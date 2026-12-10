@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -12,9 +14,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // A write under a self-managed SnapContext creates a clone; after ONDISK the
@@ -52,12 +51,12 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 	route := poolPlace(t, ctx, 1, object, "")
 	o := mutationConnection(t, c, ctx, route)
 	updated := []byte("updated head")
-	w := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(updated)), Data: updated})
-	w.ModificationTime = cephmsgr.OSDTime{Seconds: 1700006000}
-	w.SnapContext = cephmsgr.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
+	w := pools.request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(updated)), Data: updated})
+	w.ModificationTime = osd.OSDTime{Seconds: 1700006000}
+	w.SnapContext = osd.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 	reply, err := o.Request(ctx, w)
 	o.Close()
-	if err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
 		t.Fatal("ONDISK snapshot write", err)
 	}
 	name := strconv.FormatInt(int64(route.ID), 10)
@@ -89,7 +88,7 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 	route = poolPlace(t, ctx, 1, object, "")
 	o = mutationConnection(t, c, ctx, route)
 	defer o.Close()
-	list, err := o.Request(ctx, pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDListSnapshots, ListSnapshots: cephmsgr.OSDListSnapshotsInput{MaxOutputBytes: 4096}}))
+	list, err := o.Request(ctx, pools.request(route, osd.OSDOperation{Code: osd.OSDListSnapshots, ListSnapshots: osd.OSDListSnapshotsInput{MaxOutputBytes: 4096}}))
 	if err != nil {
 		t.Fatal("list snapshots", err)
 	}
@@ -162,13 +161,13 @@ func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 	o := mutationConnection(t, client, ctx, route)
 	armed.Store(true)
 	updated := []byte("snapshot updated head")
-	w := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(updated)), Data: updated})
-	w.ClientIncarnation, w.ModificationTime = 4, cephmsgr.OSDTime{Seconds: 1700007000}
-	w.SnapContext = cephmsgr.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
+	w := pools.request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(updated)), Data: updated})
+	w.ClientIncarnation, w.ModificationTime = 4, osd.OSDTime{Seconds: 1700007000}
+	w.SnapContext = osd.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 	callCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	type result struct {
-		r cephmsgr.OSDReply
+		r osd.OSDReply
 		e error
 	}
 	lost := make(chan result, 1)
@@ -202,7 +201,7 @@ func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 	again := w
 	again.Resubmit, again.RetryAttempt = &got.r.Submission, 1
 	resolved, err := o.Request(ctx, again)
-	if err != nil || resolved.UserVersion != head.Version || resolved.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if err != nil || resolved.UserVersion != head.Version || resolved.Flags&osd.OSDReplyOnDisk == 0 {
 		t.Fatalf("resubmission was not answered from the log: %v (user %d native %d)", err, resolved.UserVersion, head.Version)
 	}
 	if after := poolObserve(t, ctx, 1, object, "", ""); after.Version != head.Version || !bytes.Equal(after.Data, updated) {
@@ -211,13 +210,13 @@ func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 	if clone := poolObserveSnap(t, ctx, 1, object, "", "", snap); !bytes.Equal(clone.Data, original) {
 		t.Fatal("the clone does not hold the original bytes")
 	}
-	list, err := o.Request(ctx, pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDListSnapshots, ListSnapshots: cephmsgr.OSDListSnapshotsInput{MaxOutputBytes: 4096}}))
+	list, err := o.Request(ctx, pools.request(route, osd.OSDOperation{Code: osd.OSDListSnapshots, ListSnapshots: osd.OSDListSnapshotsInput{MaxOutputBytes: 4096}}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	clones := 0
 	for _, clone := range list.Operations[0].Snapshots.Clones {
-		if clone.ID != cephmsgr.OSDHeadSnapshot {
+		if clone.ID != osd.OSDHeadSnapshot {
 			clones++
 		}
 	}

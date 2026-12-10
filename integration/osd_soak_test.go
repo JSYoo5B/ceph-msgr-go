@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math/rand"
 	"os"
@@ -15,8 +16,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // The soak runs concurrent writers, each with its own client and object, for
@@ -143,8 +142,8 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 			defer c.Close()
 			monitor.attach(w, c)
 			defer monitor.release(w)
-			open := func() *cephmsgr.OSDConnection {
-				o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+			open := func() *osd.OSDConnection {
+				o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: route.ID, Address: route.Address})
 				if err != nil {
 					fail("open: %v", err)
 					return nil
@@ -164,11 +163,11 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 			var expected []byte
 			attr := ""
 			stamp := uint32(1700100000)
-			build := func(ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+			build := func(ops ...osd.OSDOperation) osd.OSDRequest {
 				r := request(route, ops...)
 				stamp++
-				if ops[0].Code != cephmsgr.OSDRead {
-					r.ModificationTime = cephmsgr.OSDTime{Seconds: stamp}
+				if ops[0].Code != osd.OSDRead {
+					r.ModificationTime = osd.OSDTime{Seconds: stamp}
 				}
 				return r
 			}
@@ -178,8 +177,8 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 				b[0] = byte(i)
 				return b
 			}
-			appendOp := func(b []byte) cephmsgr.OSDOperation {
-				return cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(b)), Data: b}
+			appendOp := func(b []byte) osd.OSDOperation {
+				return osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(b)), Data: b}
 			}
 			for i := 0; work.Err() == nil; i++ {
 				// A steady pace, not a throughput test: the soak is about
@@ -187,8 +186,8 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 				time.Sleep(2 * time.Millisecond)
 				switch i % 10 {
 				case 6:
-					reply, err := o.Request(ctx, build(cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(expected) + 64)}))
-					var server *cephmsgr.OSDError
+					reply, err := o.Request(ctx, build(osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(expected) + 64)}))
+					var server *osd.OSDError
 					if len(expected) == 0 && errors.As(err, &server) && server.Code == -2 {
 						reads.Add(1)
 						continue
@@ -200,7 +199,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 					reads.Add(1)
 				case 7:
 					value := strconv.Itoa(i)
-					reply, err := o.Request(ctx, build(cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "soak"}, Data: []byte(value)}))
+					reply, err := o.Request(ctx, build(osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "soak"}, Data: []byte(value)}))
 					receipts.mutation(reply, err)
 					if err != nil {
 						fail("setxattr: %v", err)
@@ -263,7 +262,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 					if len(expected) < 64<<10 {
 						continue
 					}
-					reply, err := o.Request(ctx, build(cephmsgr.OSDOperation{Code: cephmsgr.OSDTruncate, Offset: 0}))
+					reply, err := o.Request(ctx, build(osd.OSDOperation{Code: osd.OSDTruncate, Offset: 0}))
 					receipts.mutation(reply, err)
 					if err != nil {
 						fail("truncate: %v", err)

@@ -6,15 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // This scenario receives no copy wire reply. Publish null instead of the
@@ -95,7 +94,7 @@ func TestCephOSDCopyFromPrecommitReplicaLossIntegration(t *testing.T) {
 	}
 }
 
-func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed time.Time, guard *copyStallGuard, h *copyChunkHold, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt, triggerConn *cephmsgr.OSDConnection, blocked <-chan copyChunkOutcome, cancelTrigger context.CancelFunc, triggerEpoch uint32, trigger string, written []byte) {
+func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed time.Time, guard *copyStallGuard, h *copyChunkHold, copied nativeXattrSnapshot, copyKey, writeKey pgHistoryTarget, receipt *copyPrecommitReceipt, triggerConn *osd.OSDConnection, blocked <-chan copyChunkOutcome, cancelTrigger context.CancelFunc, triggerEpoch uint32, trigger string, written []byte) {
 	t, ctx := r.t, r.ctx
 	loss, stalled := receipt.Replica, &receipt.Stalled
 	loss.Source = nativeDigest(copied)

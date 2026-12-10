@@ -4,11 +4,10 @@ import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // The CRC handshake offers snappy/zstd when the peer banner supports
@@ -72,7 +71,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	t.Log("MON status command succeeded: code=0, nonempty data, negotiated compression=none")
 
 	// The admitted OSD connection also has no compression and runs a command.
-	conn, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address})
+	conn, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: base.ID, Address: base.Address})
 	if err != nil {
 		t.Fatal(err)
 	}

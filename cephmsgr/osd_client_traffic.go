@@ -6,13 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -44,7 +45,7 @@ import (
 // advertises the MOSDOp and MOSDOpReply selectors (OSDPublicFeatures), so a
 // Tentacle peer writes MOSDOp 9/3; a session without the full SERVER_SQUID
 // mask is admitted MOSDOp 8/3 only, and any other version ends the
-// session with osd.ErrRequestVersion. Replies are written 8/2 and MOSDMap
+// session with osdproto.ErrRequestVersion. Replies are written 8/2 and MOSDMap
 // 4/3; a session that lacks a bit selecting them refuses the send with
 // ErrOSDPeerFeature before any write.
 //
@@ -82,7 +83,7 @@ const (
 )
 
 // OSDBackoffAckBlock is a client's acknowledgement of a BLOCK.
-const OSDBackoffAckBlock uint8 = osd.BackoffAckBlock
+const OSDBackoffAckBlock uint8 = osdproto.BackoffAckBlock
 
 // OSDLocator is an object_locator_t: the pool, the locator key, the
 // namespace and the explicit hash (-1 for none).
@@ -107,7 +108,7 @@ type OSDReqID struct {
 type OSDRawOperation struct {
 	Code    uint16
 	Flags   uint32
-	Union   [osd.OperationUnionSize]byte
+	Union   [osdproto.OperationUnionSize]byte
 	Payload []byte
 }
 
@@ -127,7 +128,7 @@ type OSDClientOp struct {
 	Transaction      uint64
 	Priority         uint16
 	Version          uint16
-	PG               OSDPG
+	PG               osd.OSDPG
 	Shard            int8
 	Hash             uint32
 	MapEpoch         uint32
@@ -156,7 +157,7 @@ type OSDClientOp struct {
 type OSDOpReplyOperation struct {
 	Code   uint16
 	Flags  uint32
-	Union  [osd.OperationUnionSize]byte
+	Union  [osdproto.OperationUnionSize]byte
 	Result int32
 	Output []byte
 }
@@ -171,16 +172,16 @@ type OSDOpReplyOperation struct {
 // priority, 0 for the default 127.
 type OSDClientOpReply struct {
 	Object           string
-	PG               OSDPG
+	PG               osd.OSDPG
 	Flags            uint64
 	Result           int32
-	BadReplayVersion OSDVersion
+	BadReplayVersion osd.OSDVersion
 	MapEpoch         uint32
 	Operations       []OSDOpReplyOperation
 	RetryAttempt     int32
-	ReplayVersion    OSDVersion
+	ReplayVersion    osd.OSDVersion
 	UserVersion      uint64
-	Redirect         *OSDRedirect
+	Redirect         *osd.OSDRedirect
 	Trace            [3]uint64
 	Priority         uint16
 }
@@ -192,12 +193,12 @@ type OSDClientOpReply struct {
 // stock OSD acts only on ACK_BLOCK (OSD::handle_backoff, PrimaryLogPG).
 type OSDClientBackoff struct {
 	Generation uint64
-	PG         OSDPG
+	PG         osd.OSDPG
 	Shard      int8
 	MapEpoch   uint32
 	Op         uint8
 	ID         uint64
-	Begin, End OSDPGCursor
+	Begin, End osd.OSDPGCursor
 }
 
 // OSDClientCommand is a received MCommand (messages/MCommand.h): the TID
@@ -228,8 +229,8 @@ type OSDWatchNotifyMessage struct {
 	Payload          []byte
 	ReturnCode       int32
 	NotifierGlobalID uint64
-	Replies          []OSDNotifyReply
-	Missed           []OSDNotifyIdentity
+	Replies          []osd.OSDNotifyReply
+	Missed           []osd.OSDNotifyIdentity
 }
 
 // OSDMapShare is an MOSDMap 4/3 to a public peer: the FSID, the oldest and
@@ -242,7 +243,7 @@ type OSDWatchNotifyMessage struct {
 type OSDMapShare struct {
 	FSID                      ceph.FSID
 	OldestMap, NewestMap      uint32
-	IncrementalMaps, FullMaps []OSDMapBlob
+	IncrementalMaps, FullMaps []osd.OSDMapBlob
 }
 
 // osdReply is one reply handle of a received operation or command: its
@@ -308,24 +309,24 @@ func (op *OSDClientOp) Reply(ctx context.Context, r OSDClientOpReply) error {
 	if !h.peer.hasFeatures(osdOpReplyFeatures) {
 		return ErrOSDPeerFeature
 	}
-	if err := boundedElements(h.peer.limit, len(r.Operations), osd.ReplyOperationWireSize); err != nil {
+	if err := boundedElements(h.peer.limit, len(r.Operations), osdproto.ReplyOperationWireSize); err != nil {
 		return err
 	}
-	reply := osd.ServerReply{
-		Object: r.Object, PG: osd.PG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Flags: r.Flags, Result: r.Result,
-		BadReplayVersion: osd.Version{Version: r.BadReplayVersion.Version, Epoch: r.BadReplayVersion.Epoch},
+	reply := osdproto.ServerReply{
+		Object: r.Object, PG: osdproto.PG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Flags: r.Flags, Result: r.Result,
+		BadReplayVersion: osdproto.Version{Version: r.BadReplayVersion.Version, Epoch: r.BadReplayVersion.Epoch},
 		MapEpoch:         r.MapEpoch, RetryAttempt: r.RetryAttempt,
-		ReplayVersion: osd.Version{Version: r.ReplayVersion.Version, Epoch: r.ReplayVersion.Epoch},
+		ReplayVersion: osdproto.Version{Version: r.ReplayVersion.Version, Epoch: r.ReplayVersion.Epoch},
 		UserVersion:   r.UserVersion, Trace: r.Trace,
 	}
 	for _, o := range r.Operations {
-		reply.Operations = append(reply.Operations, osd.ReplyOperation{Code: o.Code, Flags: o.Flags, Union: o.Union, Result: o.Result, Output: o.Output})
+		reply.Operations = append(reply.Operations, osdproto.ReplyOperation{Code: o.Code, Flags: o.Flags, Union: o.Union, Result: o.Result, Output: o.Output})
 	}
 	if r.Redirect != nil {
-		reply.Redirect = &osd.Redirect{Locator: osd.Locator{Pool: r.Redirect.Pool, Key: r.Redirect.Key, Namespace: r.Redirect.Namespace, Hash: r.Redirect.Hash},
+		reply.Redirect = &osdproto.Redirect{Locator: osdproto.Locator{Pool: r.Redirect.Pool, Key: r.Redirect.Key, Namespace: r.Redirect.Namespace, Hash: r.Redirect.Hash},
 			Object: r.Redirect.Object, LegacyInstructions: r.Redirect.LegacyInstructions}
 	}
-	m, err := osd.EncodeServerReply(reply, h.transaction, h.peer.limit)
+	m, err := osdproto.EncodeServerReply(reply, h.transaction, h.peer.limit)
 	if err != nil {
 		return encodeError(err)
 	}
@@ -368,13 +369,13 @@ func (s *OSDPeerSession) SendBackoff(ctx context.Context, b OSDClientBackoff) er
 	if err := publicSession(s); err != nil {
 		return err
 	}
-	if b.Op != OSDBackoffBlock && b.Op != OSDBackoffUnblock {
-		return notSent(fmt.Errorf("%w: an OSD sends only BLOCK and UNBLOCK", osd.ErrOperation))
+	if b.Op != osd.OSDBackoffBlock && b.Op != osd.OSDBackoffUnblock {
+		return notSent(fmt.Errorf("%w: an OSD sends only BLOCK and UNBLOCK", osdproto.ErrOperation))
 	}
 	if !s.peer.hasFeatures(featureRadosBackoff) {
 		return ErrOSDPeerFeature
 	}
-	m, err := osd.EncodeBackoff(osd.Backoff{PG: osd.PG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard, MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID,
+	m, err := osdproto.EncodeBackoff(osdproto.Backoff{PG: osdproto.PG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard, MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID,
 		Begin: internalCursor(b.Begin), End: internalCursor(b.End)}, s.peer.limit)
 	if err != nil {
 		return encodeError(err)
@@ -382,8 +383,8 @@ func (s *OSDPeerSession) SendBackoff(ctx context.Context, b OSDClientBackoff) er
 	return s.peer.send(ctx, m, nil)
 }
 
-func internalCursor(c OSDPGCursor) osd.PGCursor {
-	return osd.PGCursor{Key: c.Key, Object: c.Object, Namespace: c.Namespace, Snap: c.Snapshot, Hash: c.Hash, Max: c.Max, Pool: c.Pool, Raw: c.Raw}
+func internalCursor(c osd.OSDPGCursor) osdproto.PGCursor {
+	return osdproto.PGCursor{Key: c.Key, Object: c.Object, Namespace: c.Namespace, Snap: c.Snapshot, Hash: c.Hash, Max: c.Max, Pool: c.Pool, Raw: c.Raw}
 }
 
 // SendWatchNotify sends an MWatchNotify 3/1 on a public session.
@@ -391,19 +392,19 @@ func (s *OSDPeerSession) SendWatchNotify(ctx context.Context, n OSDWatchNotifyMe
 	if err := publicSession(s); err != nil {
 		return err
 	}
-	if err := errors.Join(boundedElements(s.peer.limit, len(n.Replies), osd.NotifyReplyWireSize),
-		boundedElements(s.peer.limit, len(n.Missed), osd.NotifyIdentityWireSize)); err != nil {
+	if err := errors.Join(boundedElements(s.peer.limit, len(n.Replies), osdproto.NotifyReplyWireSize),
+		boundedElements(s.peer.limit, len(n.Missed), osdproto.NotifyIdentityWireSize)); err != nil {
 		return notSent(err)
 	}
-	event := osd.WatchNotifyEvent{Opcode: n.Opcode, Cookie: n.Cookie, Version: n.Version, NotifyID: n.NotifyID, Payload: n.Payload,
+	event := osdproto.WatchNotifyEvent{Opcode: n.Opcode, Cookie: n.Cookie, Version: n.Version, NotifyID: n.NotifyID, Payload: n.Payload,
 		ReturnCode: n.ReturnCode, NotifierGlobalID: n.NotifierGlobalID}
 	for _, r := range n.Replies {
-		event.Replies = append(event.Replies, osd.NotifyReply{NotifyIdentity: osd.NotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie}, Data: r.Data})
+		event.Replies = append(event.Replies, osdproto.NotifyReply{NotifyIdentity: osdproto.NotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie}, Data: r.Data})
 	}
 	for _, m := range n.Missed {
-		event.Missed = append(event.Missed, osd.NotifyIdentity{GlobalID: m.GlobalID, Cookie: m.Cookie})
+		event.Missed = append(event.Missed, osdproto.NotifyIdentity{GlobalID: m.GlobalID, Cookie: m.Cookie})
 	}
-	m, err := osd.EncodeWatchNotify(event, s.peer.limit)
+	m, err := osdproto.EncodeWatchNotify(event, s.peer.limit)
 	if err != nil {
 		return encodeError(err)
 	}
@@ -444,15 +445,15 @@ func (p *osdPeer) decodeOSDPublic(m message.Message) (OSDControlMessage, error) 
 	case ceph.OSDOpMessage:
 		squid := p.hasFeatures(featureServerSquid)
 		if m.Version == 9 && !squid || m.Version == 8 && (squid || !p.hasFeatures(osdOpRequestV8Features)) {
-			return out, fmt.Errorf("%w: %d/%d on a session with features %#x", osd.ErrRequestVersion, m.Version, m.CompatVersion, p.features)
+			return out, fmt.Errorf("%w: %d/%d on a session with features %#x", osdproto.ErrRequestVersion, m.Version, m.CompatVersion, p.features)
 		}
-		r, err := osd.DecodeServerRequest(m, p.limit)
+		r, err := osdproto.DecodeServerRequest(m, p.limit)
 		if err != nil {
 			return out, err
 		}
 		op := &OSDClientOp{
 			Generation: p.generation, Transaction: m.Transaction, Priority: m.Priority, Version: r.Version,
-			PG: OSDPG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Shard: r.Shard, Hash: r.Hash, MapEpoch: r.MapEpoch, Flags: r.Flags,
+			PG: osd.OSDPG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Shard: r.Shard, Hash: r.Hash, MapEpoch: r.MapEpoch, Flags: r.Flags,
 			ReqID:          OSDReqID(r.ReqID),
 			EffectiveReqID: OSDReqID(r.EffectiveReqID(p.peer, p.peerID, m.Transaction)),
 			Trace:          r.Trace, OTEL: r.OTEL, ClientInc: r.ClientInc, MTimeSeconds: r.MTimeSeconds, MTimeNanoseconds: r.MTimeNanoseconds,
@@ -466,12 +467,12 @@ func (p *osdPeer) decodeOSDPublic(m message.Message) (OSDControlMessage, error) 
 		}
 		out.ClientOp = op
 	case ceph.OSDBackoffMessage:
-		b, err := osd.DecodeBackoff(m, p.limit)
+		b, err := osdproto.DecodeBackoff(m, p.limit)
 		if err != nil {
 			return out, err
 		}
-		out.Backoff = &OSDClientBackoff{Generation: p.generation, PG: OSDPG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard,
-			MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID, Begin: backoffCursor(b.Begin), End: backoffCursor(b.End)}
+		out.Backoff = &OSDClientBackoff{Generation: p.generation, PG: osd.OSDPG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard,
+			MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID, Begin: osdConversions.PGCursor(b.Begin), End: osdConversions.PGCursor(b.End)}
 	case tellCommandMessage:
 		c, err := command.DecodeMgrCommandRequest(m, p.limit)
 		if err != nil {

@@ -6,11 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephOSDWatchOverflowIntegration bounds a Go watch's retained queue so
@@ -38,8 +37,8 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	owned := func(call context.Context, mode string, input omapWriteInput) omapWriteReceipt {
 		return nativeOmapWrite(t, call, base, mode, input)
 	}
-	var o *cephmsgr.OSDConnection
-	var watch *cephmsgr.OSDWatch
+	var o *osd.OSDConnection
+	var watch *osd.OSDWatch
 	var route osdFixtureOracle
 	var name string
 	prepared, watchMayExist, notifying := false, false, false
@@ -81,7 +80,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	}
 	name = seeded.Objects[0]
 	route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
-	opened, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	opened, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +93,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	// do not.
 	const payloadSize, budget = 1024, 2048
 	watchMayExist = true // An uncertain initial registration is never replayed.
-	watch, _, err = o.WatchObject(ctx, osdObjectRequest(route), cephmsgr.OSDWatchOptions{TimeoutSeconds: 30, MaxBufferedBytes: budget})
+	watch, _, err = o.WatchObject(ctx, osdObjectRequest(route), osd.OSDWatchOptions{TimeoutSeconds: 30, MaxBufferedBytes: budget})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -153,7 +152,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 		t.Fatal("explicit ping after the local overflow", err)
 	}
 	checkOSDMetadata(t, ping, route)
-	stat, err := o.Request(ctx, osdObjectRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+	stat, err := o.Request(ctx, osdObjectRequest(route, osd.OSDOperation{Code: osd.OSDStat}))
 	if err != nil {
 		t.Fatal("the shared OSD session failed with the watch stream", err)
 	}
@@ -165,11 +164,11 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 		t.Fatal("a canceled local wait must consume nothing", event, err)
 	}
 	event, err := watch.Next(ctx)
-	if err != nil || event.Opcode != cephmsgr.OSDWatchNotification || event.Cookie != watch.Cookie() || event.GlobalID != globalID || event.NotifierGlobalID != firstNotify.GlobalID || event.NotifyID == 0 || event.ReturnCode != 0 || !bytes.Equal(event.Payload, first) {
+	if err != nil || event.Opcode != osd.OSDWatchNotification || event.Cookie != watch.Cookie() || event.GlobalID != globalID || event.NotifierGlobalID != firstNotify.GlobalID || event.NotifyID == 0 || event.ReturnCode != 0 || !bytes.Equal(event.Payload, first) {
 		t.Fatal("the notification accepted before the overflow was not delivered", event, err)
 	}
 	for i := 0; i < 2; i++ {
-		if next, err := watch.Next(ctx); !errors.Is(err, cephmsgr.ErrOSDWatchOverflow) {
+		if next, err := watch.Next(ctx); !errors.Is(err, osd.ErrOSDWatchOverflow) {
 			t.Fatal("overflow must be the stable terminal cause after the accepted event", next, err)
 		}
 	}
@@ -181,7 +180,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 	if listed, err := watchReconnectList(ctx, name); err != nil || len(listed.Entries) != 0 {
 		t.Fatal("explicit unwatch left a registration", listed, err)
 	}
-	if next, err := watch.Next(ctx); !errors.Is(err, cephmsgr.ErrOSDWatchOverflow) {
+	if next, err := watch.Next(ctx); !errors.Is(err, osd.ErrOSDWatchOverflow) {
 		t.Fatal("unwatch replaced the first terminal cause", next, err)
 	}
 	after := notify([]byte{0, 'a', 'f', 't', 'e', 'r'}, 3000, false)

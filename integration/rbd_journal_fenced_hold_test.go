@@ -6,14 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The fenced-hold cells continue the replica hold of
@@ -243,12 +242,12 @@ func rbdJournalFenceControlOf(t *testing.T, s rbdJournalHeldSteps, c *control.Cl
 	snapshot := c.Snapshot()
 	control := &rbdJournalFenceControl{GlobalID: snapshot.GlobalID, AddressNonce: snapshot.AddressNonce}
 	for _, route := range routes {
-		o, err := cephmsgr.OpenOSD(s.ctx, c, cephmsgr.OSDTarget{ID: route.Primary, Address: route.Address})
+		o, err := osd.OpenOSD(s.ctx, c, osd.OSDTarget{ID: route.Primary, Address: route.Address})
 		if err != nil {
 			t.Fatalf("the control client's connection to osd.%d: %v", route.Primary, err)
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, rbdJournalFencedStatWait)
-		reply, err := o.Request(ctx, s.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+		reply, err := o.Request(ctx, s.request(route, osd.OSDOperation{Code: osd.OSDStat}))
 		cancel()
 		control.Routes = append(control.Routes, route)
 		control.Stats = append(control.Stats, rbdLockOwnerLossOutcome("stat_control", reply, err))
@@ -316,13 +315,13 @@ func rbdJournalReadOnlyAction(action string) bool { return strings.HasPrefix(act
 type rbdJournalFenceProbe struct {
 	label string
 	route rbdRoute
-	req   cephmsgr.OSDRequest
+	req   osd.OSDRequest
 }
 
 // rbdJournalFenceStat is the fenced holds' probe: one stat of the target.
 func rbdJournalFenceStat(s rbdJournalHeldSteps, target rbdRoute) func() rbdJournalFenceProbe {
 	return func() rbdJournalFenceProbe {
-		return rbdJournalFenceProbe{label: "stat_fenced", route: target, req: s.request(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})}
+		return rbdJournalFenceProbe{label: "stat_fenced", route: target, req: s.request(target, osd.OSDOperation{Code: osd.OSDStat})}
 	}
 }
 
@@ -330,7 +329,7 @@ func rbdJournalFenceStat(s rbdJournalHeldSteps, target rbdRoute) func() rbdJourn
 // is held, and the one request that probes it on the append's connection,
 // built only once the fence returned. It returns what the probe's caller
 // was told.
-func rbdJournalHeldFence(t *testing.T, s rbdJournalHeldSteps, conn *cephmsgr.OSDConnection, probe func() rbdJournalFenceProbe, pending func() bool) (cephmsgr.OSDReply, error) {
+func rbdJournalHeldFence(t *testing.T, s rbdJournalHeldSteps, conn *osd.OSDConnection, probe func() rbdJournalFenceProbe, pending func() bool) (osd.OSDReply, error) {
 	t.Helper()
 	f := s.record.Held.Fenced
 	f.Fence = &nativeRBDJournalFence{}

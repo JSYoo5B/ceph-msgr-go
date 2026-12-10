@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
@@ -13,9 +15,6 @@ import (
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type replyV8WatcherInventory struct {
@@ -28,12 +27,12 @@ type replyV8WatcherInventory struct {
 	} `json:"entries"`
 }
 type replyV8Case struct {
-	Name            string              `json:"name"`
-	Request         cephmsgr.OSDRequest `json:"request"`
-	Reply           cephmsgr.OSDReply   `json:"reply"`
+	Name            string         `json:"name"`
+	Request         osd.OSDRequest `json:"request"`
+	Reply           osd.OSDReply   `json:"reply"`
 	Before, After   omapWriteReceipt
 	WritePartMirror *omapWriteReceipt        `json:"native_write_part_mirror,omitempty"`
-	Watchers        *cephmsgr.OSDReply       `json:"standalone_watchers_reply,omitempty"`
+	Watchers        *osd.OSDReply            `json:"standalone_watchers_reply,omitempty"`
 	NativeWatchers  *replyV8WatcherInventory `json:"native_watchers,omitempty"`
 }
 
@@ -60,12 +59,12 @@ func replyV8Watchers(t *testing.T, ctx context.Context, name string) replyV8Watc
 }
 
 // Summaries preserve useful failure identity without dumping entire raw frames.
-func replyV8Summary(reply cephmsgr.OSDReply) string {
+func replyV8Summary(reply osd.OSDReply) string {
 	return fmt.Sprintf("tid=%d gid=%d code=%d flags=%#x pg=%d.%x epoch=%d user=%d legacy=%+v replay=%+v ops=%d rawFront=%d rawData=%d", reply.Transaction, reply.GlobalID, reply.Code, reply.Flags, reply.PG.Pool, reply.PG.Seed, reply.MapEpoch, reply.UserVersion, reply.LegacyVersion, reply.ReplayVersion, len(reply.Operations), len(reply.RawFront), len(reply.RawData))
 }
-func checkReplyV8Vector(t *testing.T, reply cephmsgr.OSDReply, request cephmsgr.OSDRequest, route osdFixtureOracle, results []int32) {
+func checkReplyV8Vector(t *testing.T, reply osd.OSDReply, request osd.OSDRequest, route osdFixtureOracle, results []int32) {
 	t.Helper()
-	if reply.Transaction == 0 || reply.GlobalID == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != request.ClientIncarnation || reply.Submission.MapEpoch != request.MapEpoch || reply.Submission.Attempt != 0 || !reflect.DeepEqual(reply.Submission.Placement, request.Placement) || reply.Object != route.Name || reply.PG != request.Placement.PG || reply.MapEpoch < request.MapEpoch || reply.RetryAttempt != 0 || len(reply.RawFront) == 0 || reply.Redirect.Object != "" || reply.Redirect.Pool != -1 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || len(reply.Operations) != len(request.Operations) || len(results) != len(reply.Operations) {
+	if reply.Transaction == 0 || reply.GlobalID == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != request.ClientIncarnation || reply.Submission.MapEpoch != request.MapEpoch || reply.Submission.Attempt != 0 || !reflect.DeepEqual(reply.Submission.Placement, request.Placement) || reply.Object != route.Name || reply.PG != request.Placement.PG || reply.MapEpoch < request.MapEpoch || reply.RetryAttempt != 0 || len(reply.RawFront) == 0 || reply.Redirect.Object != "" || reply.Redirect.Pool != -1 || reply.Flags&osd.OSDReplyOnDisk == 0 || len(reply.Operations) != len(request.Operations) || len(results) != len(reply.Operations) {
 		t.Fatal("v8 reply completion, identity or placement differs", replyV8Summary(reply))
 	}
 	var joined []byte
@@ -184,16 +183,16 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 	}
 	o := replicatedPGConnection(t, c, ctx, route)
 	t.Cleanup(func() { _ = o.Close() })
-	cmp := func(flags cephmsgr.OSDOperationFlags) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCompareOmap, Flags: flags, Omap: cephmsgr.OSDOmapInput{Assertions: []cephmsgr.OSDOmapAssertion{{Key: guardKey, Value: []byte("different"), Comparison: cephmsgr.OSDOmapEqual}}}}
+	cmp := func(flags osd.OSDOperationFlags) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDCompareOmap, Flags: flags, Omap: osd.OSDOmapInput{Assertions: []osd.OSDOmapAssertion{{Key: guardKey, Value: []byte("different"), Comparison: osd.OSDOmapEqual}}}}
 	}
-	set := cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: changedKey, Value: changedValue}}}}
-	read := cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: 1, Length: 4}
-	compare := int(cephmsgr.OSDOmapEqual)
-	mirror := func(flags cephmsgr.OSDOperationFlags, stamp cephmsgr.OSDTime, hint bool) omapWriteReceipt {
+	set := osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: changedKey, Value: changedValue}}}}
+	read := osd.OSDOperation{Code: osd.OSDRead, Offset: 1, Length: 4}
+	compare := int(osd.OSDOmapEqual)
+	mirror := func(flags osd.OSDOperationFlags, stamp osd.OSDTime, hint bool) omapWriteReceipt {
 		ops := []omapWriteAction{omapCmpAction(flags, guardKey, []byte("different"), compare), {Op: "set", Entries: []omapNativeEntry{{Key: []byte(changedKey), Value: changedValue}}}}
 		if hint {
-			ops = append(ops, omapWriteAction{Op: "allochint", Flags: uint32(cephmsgr.OSDFailOK), ObjectSize: 1 << 20, WriteSize: 4096, HintFlags: uint32(cephmsgr.OSDAllocHintSequentialWrite | cephmsgr.OSDAllocHintCompressible)})
+			ops = append(ops, omapWriteAction{Op: "allochint", Flags: uint32(osd.OSDFailOK), ObjectSize: 1 << 20, WriteSize: 4096, HintFlags: uint32(osd.OSDAllocHintSequentialWrite | osd.OSDAllocHintCompressible)})
 		}
 		r := replicatedPGOwned(t, ctx, base, "compare", omapWriteInput{Seed: seed, Operations: ops, MTime: &omapWriteMTime{Seconds: stamp.Seconds, Nanos: stamp.Nanoseconds}, InventoryKeys: keys, ObjectInfo: true})
 		if !r.Cleanup.Mirror || r.Aggregate == nil || len(r.Prvals) != 1 || r.Prvals[0].Index != 0 || r.Prvals[0].Prval != -125 || r.Object == name {
@@ -205,13 +204,13 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		before := observe()
 		request := replicatedPGRequest(route, read, cmp(0), set)
 		request.ClientIncarnation = 101
-		request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001200, Nanoseconds: 123456789}
+		request.ModificationTime = osd.OSDTime{Seconds: 1700001200, Nanoseconds: 123456789}
 		nativeMirror := mirror(0, request.ModificationTime, false)
 		if *nativeMirror.Aggregate != -125 || !reflect.DeepEqual(nativeMirror.Before, nativeMirror.After) {
 			t.Fatal("native CMP mismatch did not preserve mirror state", nativeMirror)
 		}
 		reply, err := o.Request(ctx, request)
-		var server *cephmsgr.OSDError
+		var server *osd.OSDError
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || server.Code != -125 || errors.As(err, &unknown) || reply.Code != -125 {
 			t.Fatal("v8 signed aggregate refusal became unknown or changed", replyV8Summary(reply), err)
@@ -235,11 +234,11 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 	}
 	t.Run("FAILOK signed result commits metadata and hint", func(t *testing.T) {
 		before := observe()
-		hint := cephmsgr.OSDOperation{Code: cephmsgr.OSDSetAllocHint, Flags: cephmsgr.OSDFailOK, AllocHint: cephmsgr.OSDAllocHint{ExpectedObjectSize: 1 << 20, ExpectedWriteSize: 4096, Flags: cephmsgr.OSDAllocHintSequentialWrite | cephmsgr.OSDAllocHintCompressible}}
-		request := replicatedPGRequest(route, read, cmp(cephmsgr.OSDFailOK), set, hint)
+		hint := osd.OSDOperation{Code: osd.OSDSetAllocHint, Flags: osd.OSDFailOK, AllocHint: osd.OSDAllocHint{ExpectedObjectSize: 1 << 20, ExpectedWriteSize: 4096, Flags: osd.OSDAllocHintSequentialWrite | osd.OSDAllocHintCompressible}}
+		request := replicatedPGRequest(route, read, cmp(osd.OSDFailOK), set, hint)
 		request.ClientIncarnation = 103
-		request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001201, Nanoseconds: 987654321}
-		nativeMirror := mirror(cephmsgr.OSDFailOK, request.ModificationTime, true)
+		request.ModificationTime = osd.OSDTime{Seconds: 1700001201, Nanoseconds: 987654321}
+		nativeMirror := mirror(osd.OSDFailOK, request.ModificationTime, true)
 		if *nativeMirror.Aggregate != 0 || nativeMirror.ObjectInfo == nil {
 			t.Fatal("native FAILOK write-part mirror failed", nativeMirror)
 		}
@@ -273,7 +272,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 	}
 	t.Run("bounded metadata outputs and standalone watchers", func(t *testing.T) {
 		before := observe()
-		request := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDGetXattr, Xattr: cephmsgr.OSDXattrInput{Name: string(attr.Name), MaxOutputBytes: 4096}}, cephmsgr.OSDOperation{Code: cephmsgr.OSDGetXattrs, Xattr: cephmsgr.OSDXattrInput{MaxOutputBytes: 4096}}, cephmsgr.OSDOperation{Code: cephmsgr.OSDGetOmapValuesByKeys, Omap: cephmsgr.OSDOmapInput{Keys: []string{changedKey, guardKey, "missing"}, MaxOutputBytes: 4096}})
+		request := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDGetXattr, Xattr: osd.OSDXattrInput{Name: string(attr.Name), MaxOutputBytes: 4096}}, osd.OSDOperation{Code: osd.OSDGetXattrs, Xattr: osd.OSDXattrInput{MaxOutputBytes: 4096}}, osd.OSDOperation{Code: osd.OSDGetOmapValuesByKeys, Omap: osd.OSDOmapInput{Keys: []string{changedKey, guardKey, "missing"}, MaxOutputBytes: 4096}})
 		request.ClientIncarnation = 105
 		reply, err := o.Request(ctx, request)
 		if err != nil || reply.Code != 0 {
@@ -284,7 +283,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		if !bytes.Equal(x.Data, attr.Value) || x.Xattr.NameLength != uint32(len(attr.Name)) || x.Xattr.ValueLength != uint32(len(attr.Value)) || !reflect.DeepEqual(xattrEncodedInventory(t, reply.Operations[1].Data), xattrInventory(before.State.nativeXattrSnapshot)) {
 			t.Fatal("v8 xattr union or native binary inventory differs", replyV8Summary(reply))
 		}
-		entries, more := decodeOmapRead(t, cephmsgr.OSDGetOmapValuesByKeys, reply.Operations[2].Data)
+		entries, more := decodeOmapRead(t, osd.OSDGetOmapValuesByKeys, reply.Operations[2].Data)
 		got := map[string]string{}
 		for _, e := range entries {
 			got[string(e.Key)] = string(e.Value)
@@ -292,11 +291,11 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 		if more != nil || !reflect.DeepEqual(got, replyV8Omap(t, before.State)) {
 			t.Fatal("v8 bounded OMAP raw payload differs from native inventory", entries)
 		}
-		if reply.UserVersion != before.State.Version || reply.ReplayVersion != (cephmsgr.OSDVersion{}) || reply.LegacyVersion.Version != before.State.Version || reply.LegacyVersion.Epoch != 0 {
+		if reply.UserVersion != before.State.Version || reply.ReplayVersion != (osd.OSDVersion{}) || reply.LegacyVersion.Version != before.State.Version || reply.LegacyVersion.Epoch != 0 {
 			t.Fatal("v8 current read versions differ", replyV8Summary(reply))
 		}
 		// LIST_WATCHERS retains its standalone-only operation contract.
-		watcherRequest := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 4096}})
+		watcherRequest := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDListWatchers, ListWatchers: osd.OSDListWatchersInput{MaxOutputBytes: 4096}})
 		watcherRequest.ClientIncarnation = 107
 		watchers, err := o.Request(ctx, watcherRequest)
 		if err != nil || watchers.Code != 0 {

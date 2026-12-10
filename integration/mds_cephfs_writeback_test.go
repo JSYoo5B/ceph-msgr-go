@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
@@ -39,7 +40,7 @@ const cephEBLOCKLISTED = -108
 func cephfsWriteOutcome(e cephfsDataObjectIO, err error) string {
 	var unknown *messenger.OutcomeUnknownError
 	switch {
-	case err == nil && e.Code == 0 && e.ReplyFlags&cephmsgr.OSDReplyOnDisk != 0:
+	case err == nil && e.Code == 0 && e.ReplyFlags&osd.OSDReplyOnDisk != 0:
 		return cephfsWriteCompleted
 	case errors.As(err, &unknown):
 		return cephfsWriteUncertain
@@ -123,7 +124,7 @@ func (l *cephfsWritebackLedger) mayResend(i int) error {
 // wait and records each outcome. It stops at the first write that did not
 // complete, as the consumer then knows its writeback is interrupted.
 func (l *cephfsWritebackLedger) writeback(d *cephfsDataIO, phase string, ino uint64, layout cephfsStriping, offset uint64, data []byte,
-	snapc cephmsgr.OSDSnapContext, mtime cephmsgr.MDSTime, trunc cephfsTrunc, wait time.Duration) []string {
+	snapc osd.OSDSnapContext, mtime cephmsgr.MDSTime, trunc cephfsTrunc, wait time.Duration) []string {
 	d.wait = wait
 	defer func() { d.wait = 0 }()
 	var outcomes []string
@@ -135,9 +136,9 @@ func (l *cephfsWritebackLedger) writeback(d *cephfsDataIO, phase string, ino uin
 			spans = append(spans, [2]uint64{offset + b.Offset, b.Length})
 		}
 		size, seq := trunc.wire(layout, ext.ObjectNo)
-		reply, e, err := d.request(cephfsObjectName(ino, ext.ObjectNo), ext.ObjectNo, "write", cephmsgr.OSDRequest{
-			ModificationTime: cephmsgr.OSDTime{Seconds: mtime.Seconds, Nanoseconds: mtime.Nanoseconds}, SnapContext: snapc,
-			Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDWrite, Offset: ext.Offset, Length: ext.Length, Data: buf, TruncateSize: size, TruncateSequence: seq}}})
+		reply, e, err := d.request(cephfsObjectName(ino, ext.ObjectNo), ext.ObjectNo, "write", osd.OSDRequest{
+			ModificationTime: osd.OSDTime{Seconds: mtime.Seconds, Nanoseconds: mtime.Nanoseconds}, SnapContext: snapc,
+			Operations: []osd.OSDOperation{{Code: osd.OSDWrite, Offset: ext.Offset, Length: ext.Length, Data: buf, TruncateSize: size, TruncateSequence: seq}}})
 		outcome := cephfsWriteOutcome(e, err)
 		if outcome == cephfsWriteCompleted && (len(reply.Operations) != 1 || reply.Operations[0].Length != ext.Length) {
 			// A trimmed extent is not the data the consumer wrote.
@@ -325,7 +326,7 @@ func (a *cephfsCapAgent) latchedFiles() []uint64 {
 // bufferedWriteback returns a markDirty WriteBack that issues one file range
 // through the ledger and reports its per-extent outcomes when it stops.
 func (l *cephfsWritebackLedger) bufferedWriteback(d *cephfsDataIO, phase string, ino uint64, layout cephfsStriping, offset uint64, data []byte,
-	snapc cephmsgr.OSDSnapContext, mtime cephmsgr.MDSTime, trunc cephfsTrunc, wait time.Duration) func() error {
+	snapc osd.OSDSnapContext, mtime cephmsgr.MDSTime, trunc cephfsTrunc, wait time.Duration) func() error {
 	return func() error {
 		out := l.writeback(d, phase, ino, layout, offset, data, snapc, mtime, trunc, wait)
 		if len(out) == 0 || slices.ContainsFunc(out, func(o string) bool { return o != cephfsWriteCompleted }) {
@@ -341,7 +342,7 @@ func (l *cephfsWritebackLedger) bufferedWriteback(d *cephfsDataIO, phase string,
 type cephfsRevokeWriteback struct {
 	Ino            uint64
 	Offset, Length uint64
-	Context        cephmsgr.OSDSnapContext
+	Context        osd.OSDSnapContext
 	Trunc          cephfsTrunc
 	ImageA         []byte
 	Ledger         *cephfsWritebackLedger
@@ -488,7 +489,7 @@ func (a *cephfsCapAgent) dirtyFlushesSince(ino uint64, since time.Time) []uint64
 }
 
 func TestCephFSWritebackLedgerClassifiesAndBoundsMetadata(t *testing.T) {
-	ondisk := cephfsDataObjectIO{ReplyFlags: cephmsgr.OSDReplyOnDisk}
+	ondisk := cephfsDataObjectIO{ReplyFlags: osd.OSDReplyOnDisk}
 	for _, tc := range []struct {
 		e    cephfsDataObjectIO
 		err  error
@@ -498,8 +499,8 @@ func TestCephFSWritebackLedgerClassifiesAndBoundsMetadata(t *testing.T) {
 		// A success without ONDISK is not a completed mutation.
 		{cephfsDataObjectIO{}, nil, cephfsWriteRefused},
 		{cephfsDataObjectIO{}, fmt.Errorf("write: %w", &messenger.OutcomeUnknownError{Cause: context.DeadlineExceeded}), cephfsWriteUncertain},
-		{cephfsDataObjectIO{OSDError: cephEBLOCKLISTED}, &cephmsgr.OSDError{Code: cephEBLOCKLISTED}, cephfsWriteFenced},
-		{cephfsDataObjectIO{OSDError: -28}, &cephmsgr.OSDError{Code: -28}, cephfsWriteRefused},
+		{cephfsDataObjectIO{OSDError: cephEBLOCKLISTED}, &osd.OSDError{Code: cephEBLOCKLISTED}, cephfsWriteFenced},
+		{cephfsDataObjectIO{OSDError: -28}, &osd.OSDError{Code: -28}, cephfsWriteRefused},
 		{cephfsDataObjectIO{}, errors.New("placement failed before transmission"), cephfsWriteRefused},
 	} {
 		if got := cephfsWriteOutcome(tc.e, tc.err); got != tc.want {

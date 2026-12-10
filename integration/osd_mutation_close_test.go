@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -12,9 +14,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers Messenger/CephX
@@ -59,11 +58,11 @@ func TestCephOSDMutationCloseIntegration(t *testing.T) {
 	defer o.Close()
 	armed.Store(true)
 	tail := []byte{0, 255, 128, 10, 'C', 'l', 'o', 's', 'e', 0, 254, 127}
-	request := osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	request := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail})
 	request.ClientIncarnation = 31
-	request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000400, Nanoseconds: 123456789}
+	request.ModificationTime = osd.OSDTime{Seconds: 1700000400, Nanoseconds: 123456789}
 	type completion struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	finished := make(chan completion, 1)
@@ -115,7 +114,7 @@ func TestCephOSDMutationCloseIntegration(t *testing.T) {
 	if ctx.Err() != nil || !errors.As(result.err, &unknown) || !errors.Is(result.err, messenger.ErrClosed) || submission.Transaction == 0 || submission.GlobalID != c.Snapshot().GlobalID || submission.ClientIncarnation != 31 || submission.MapEpoch != request.MapEpoch || submission.Attempt != 0 || result.reply.Transaction != 0 || result.reply.GlobalID != 0 || result.reply.Flags != 0 || len(result.reply.Operations) != 0 || len(result.reply.RawFront) != 0 || len(result.reply.RawData) != 0 {
 		t.Fatalf("Close lost unknown outcome/local identity: tid=%d gid=%d epoch=%d attempt=%d error=%v caller=%v", submission.Transaction, submission.GlobalID, submission.MapEpoch, submission.Attempt, result.err, ctx.Err())
 	}
-	if reply, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 1})); !errors.Is(err, messenger.ErrClosed) || reply.Submission.Transaction != 0 {
+	if reply, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Length: 1})); !errors.Is(err, messenger.ErrClosed) || reply.Submission.Transaction != 0 {
 		t.Fatal("closed handle admitted another request", err)
 	}
 	armed.Store(false)
@@ -123,7 +122,7 @@ func TestCephOSDMutationCloseIntegration(t *testing.T) {
 	publishReplicaOSDRouting(t, os.Getenv("CEPH_MSGR_CONTROL_DIR"), oracle)
 	fresh := mutationConnection(t, c, ctx, oracle)
 	defer fresh.Close()
-	read, err := fresh.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want) + 32)}))
+	read, err := fresh.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want) + 32)}))
 	if err != nil {
 		t.Fatal("fresh caller-selected OSD read after Close", err)
 	}

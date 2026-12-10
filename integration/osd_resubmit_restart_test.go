@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -12,9 +14,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // An APPEND executes but its reply is withheld, so it ends as an unknown
@@ -87,10 +86,10 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	}
 	defer c.Close()
 	tail := []byte("\x00once-across-restart\xff")
-	build := func(r osdFixtureOracle) cephmsgr.OSDRequest {
-		req := request(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	build := func(r osdFixtureOracle) osd.OSDRequest {
+		req := request(r, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail})
 		req.ClientIncarnation = 13
-		req.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001500}
+		req.ModificationTime = osd.OSDTime{Seconds: 1700001500}
 		return req
 	}
 	o := mutationConnection(t, c, ctx, target)
@@ -98,7 +97,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	call, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -151,7 +150,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 		t.Fatal("resubmission to the restarted OSD", err)
 	}
 	t.Logf("resubmitted to osd.%d after its restart (primary before osd.%d): code=%d flags=%#x user=%d epoch %d -> %d", fresh.ID, target.ID, resolved.Code, resolved.Flags, resolved.UserVersion, target.Epoch, fresh.Epoch)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.OSDReplyOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

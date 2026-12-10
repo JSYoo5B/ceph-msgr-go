@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"reflect"
 	"slices"
@@ -15,9 +17,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Shard-local PG-log control for a successful COPY_FROM2 into an optimized
@@ -458,7 +457,7 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("source and destination are not in their owned pools", sourceRoute.PGID, destinationRoute.PGID)
 	}
 	facts.checkPlacement(t, destinationRoute)
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
@@ -466,16 +465,16 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 	}()
 	gid := c.Snapshot().GlobalID
 	// send issues one Go request exactly once under its own incarnation.
-	send := func(label string, route osdFixtureOracle, incarnation uint32, seconds uint32, ops ...cephmsgr.OSDOperation) cephmsgr.OSDReply {
+	send := func(label string, route osdFixtureOracle, incarnation uint32, seconds uint32, ops ...osd.OSDOperation) osd.OSDReply {
 		t.Helper()
 		if connections[route.ID] == nil {
 			connections[route.ID] = mutationConnection(t, c, ctx, route)
 		}
 		message := request(route, ops...)
 		message.ClientIncarnation = incarnation
-		message.ModificationTime = cephmsgr.OSDTime{Seconds: seconds}
+		message.ModificationTime = osd.OSDTime{Seconds: seconds}
 		reply, err := connections[route.ID].Request(ctx, message)
-		if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
 		}
 		if reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != incarnation ||
@@ -488,14 +487,14 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 	data := []byte("ec-copy-history\x00\xff source bytes 0123456789")
 	attrName, attrValue := "ec-copy-history-attr", []byte{0xff, 0, 'H'}
 	written := send("source write", sourceRoute, writeIncarnation, 1700009000,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: attrName}, Data: attrValue})
+		osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data},
+		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: attrName}, Data: attrValue})
 	nativeSource := poolObserve(t, ctx, sourceSlot, source, "", "")
 	if nativeSource.Code != 0 || !bytes.Equal(nativeSource.Data, data) || attrNames(nativeSource)[attrName] != string(attrValue) || nativeSource.Version != written.UserVersion || written.UserVersion == 0 {
 		t.Fatal("native source differs from the one Go write", nativeSource.Code, nativeSource.Version, written.UserVersion)
 	}
 	copied := send("version-pinned COPY_FROM2", destinationRoute, copyIncarnation, 1700009001,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDCopyFrom2, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: replicated.PoolID, SourceName: source, SourceVersion: written.UserVersion}})
+		osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: replicated.PoolID, SourceName: source, SourceVersion: written.UserVersion}})
 	if got := copied.Operations[0]; got.Result != 0 || got.CopyFromVersion != written.UserVersion || got.PayloadLength != 0 {
 		t.Fatal("copy operation result differs", got.Result, got.CopyFromVersion, got.PayloadLength)
 	}
@@ -527,7 +526,7 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 		{Type: "client", Num: gid, Inc: writeIncarnation, TID: written.Transaction + 1<<20},
 	}
 	targets := append([]pgHistoryTarget{copyKey, sourceKey}, misses...)
-	version := func(reply cephmsgr.OSDReply) string {
+	version := func(reply osd.OSDReply) string {
 		return fmt.Sprintf("%d'%d", reply.ReplayVersion.Epoch, reply.ReplayVersion.Version)
 	}
 	want := copyFromHistoryWant{object: hobjectHead(destinationRoute), version: version(copied), sourceUserVersion: written.UserVersion}

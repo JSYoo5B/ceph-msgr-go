@@ -5,15 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The pinned injector runs after copy cursor completion/digest checks and before
@@ -51,11 +50,11 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 		Pool                                int64           `json:"pool"`
 		Primary                             int32           `json:"primary"`
 		PG, Hash, RouteEpoch                uint32
-		Reply                               cephmsgr.OSDReply `json:"go_reply"`
-		Readback                            cephmsgr.OSDReply `json:"read_only_reply"`
-		ServerError                         bool              `json:"signed_server_eio"`
-		Restored                            bool              `json:"option_restored"`
-		Removed                             bool              `json:"objects_removed"`
+		Reply                               osd.OSDReply `json:"go_reply"`
+		Readback                            osd.OSDReply `json:"read_only_reply"`
+		ServerError                         bool         `json:"signed_server_eio"`
+		Restored                            bool         `json:"option_restored"`
+		Removed                             bool         `json:"objects_removed"`
 	}{Pool: base.Pool}
 	prepared, optionAttempted := false, false
 	option := func(call context.Context, action string) error {
@@ -120,17 +119,17 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 	sourceRoute, target := place(src), place(dst)
 	o := mutationConnection(t, c, ctx, target)
 	defer o.Close()
-	setup := osdObjectRequest(sourceRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: []byte{0, 's', 255}}})
-	setup.ModificationTime = cephmsgr.OSDTime{Seconds: 1700011000, Nanoseconds: 123456789}
+	setup := osdObjectRequest(sourceRoute, osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: []byte{0, 's', 255}}})
+	setup.ModificationTime = osd.OSDTime{Seconds: 1700011000, Nanoseconds: 123456789}
 	if _, err := o.Request(ctx, setup); err != nil {
 		t.Fatal("source header setup", err)
 	}
 	prefill := osdObjectRequest(target,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 5, Data: []byte("stale")},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "stale"}, Data: []byte("old")},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "stale", Value: []byte("old")}}}},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: []byte("old")}})
-	prefill.ModificationTime = cephmsgr.OSDTime{Seconds: 1700011001, Nanoseconds: 987654321}
+		osd.OSDOperation{Code: osd.OSDWriteFull, Length: 5, Data: []byte("stale")},
+		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "stale"}, Data: []byte("old")},
+		osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "stale", Value: []byte("old")}}}},
+		osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: []byte("old")}})
+	prefill.ModificationTime = osd.OSDTime{Seconds: 1700011001, Nanoseconds: 987654321}
 	if _, err := o.Request(ctx, prefill); err != nil {
 		t.Fatal("late-copy populated destination setup", err)
 	}
@@ -173,13 +172,13 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 		t.Fatal("native copy injector calibration differs")
 	}
 	r := osdObjectRequest(target,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDCopyFrom2, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src, SourceVersion: source.Version}},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "late-copy-suffix"}, Data: []byte("must-not-appear")})
-	r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700011002}
+		osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src, SourceVersion: source.Version}},
+		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "late-copy-suffix"}, Data: []byte("must-not-appear")})
+	r.ModificationTime = osd.OSDTime{Seconds: 1700011002}
 	receipt.Primary, receipt.PG, receipt.Hash, receipt.RouteEpoch = target.ID, target.PG, target.Hash, target.Epoch
 	reply, err := o.Request(ctx, r)
 	receipt.Reply = reply
-	var server *cephmsgr.OSDError
+	var server *osd.OSDError
 	var unknown *messenger.OutcomeUnknownError
 	receipt.ServerError = errors.As(err, &server) && server.Code == -5 && !errors.As(err, &unknown)
 	receipt.DestinationAfter, receipt.SourceAfter = observe(dst), observe(src)
@@ -189,8 +188,8 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 		t.Fatal("late copy signed error receipt differs", err, reply)
 	}
 	copyResult, suffix := reply.Operations[0], reply.Operations[1]
-	if copyResult.Code != cephmsgr.OSDCopyFrom2 || copyResult.Result != -115 || copyResult.CopyFromVersion != source.Version || copyResult.CopyFromSnapshot != cephmsgr.OSDHeadSnapshot ||
-		suffix.Code != cephmsgr.OSDSetXattr || suffix.Result != 0 || copyResult.PayloadLength != 0 || suffix.PayloadLength != 0 || len(copyResult.Data)+len(suffix.Data) != 0 {
+	if copyResult.Code != osd.OSDCopyFrom2 || copyResult.Result != -115 || copyResult.CopyFromVersion != source.Version || copyResult.CopyFromSnapshot != osd.OSDHeadSnapshot ||
+		suffix.Code != osd.OSDSetXattr || suffix.Result != 0 || copyResult.PayloadLength != 0 || suffix.PayloadLength != 0 || len(copyResult.Data)+len(suffix.Data) != 0 {
 		t.Fatal("late copy original union/per-op representation differs", copyResult, suffix)
 	}
 	// A zero untouched suffix result does not establish suffix execution.
@@ -207,7 +206,7 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 		t.Fatal("restore and independently read back original copy-error option", err)
 	}
 	receipt.Restored = true
-	read, err := o.Request(ctx, osdObjectRequest(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 32}))
+	read, err := o.Request(ctx, osdObjectRequest(target, osd.OSDOperation{Code: osd.OSDRead, Length: 32}))
 	receipt.Readback = read
 	if err != nil || read.Transaction != reply.Transaction+1 || read.UserVersion != before.Version || len(read.Operations) != 1 || !bytes.Equal(read.Operations[0].Data, before.Data) {
 		t.Fatal("same connection read-only request after restored injector differs", err, read)

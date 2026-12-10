@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"math/bits"
@@ -18,9 +20,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Watch, snapshot and backoff state of an optimized isa pool across the
@@ -197,7 +196,7 @@ func pgBackoffBounds(seed uint32, pgNum int) (begin uint32, end uint32, endMax b
 // checkPGBackoff requires a native backoff event to be the PG-wide one of
 // route's PG on its primary's actual shard: its pool, seed, shard, source,
 // session and range bounds.
-func checkPGBackoff(event cephmsgr.OSDBackoffEvent, op uint8, route osdFixtureOracle, pgNum int, globalID uint64) error {
+func checkPGBackoff(event osd.OSDBackoffEvent, op uint8, route osdFixtureOracle, pgNum int, globalID uint64) error {
 	begin, end, endMax, err := pgBackoffBounds(route.PG, pgNum)
 	if err != nil {
 		return err
@@ -215,7 +214,7 @@ func checkPGBackoff(event cephmsgr.OSDBackoffEvent, op uint8, route osdFixtureOr
 		if !e.Max {
 			return fmt.Errorf("the range ends at %+v, not at the maximum object", e)
 		}
-	} else if e.Max || e.Pool != route.Pool || e.Hash != end || e.Object != "" || e.Key != "" || e.Namespace != "" || e.Snapshot != cephmsgr.OSDHeadSnapshot {
+	} else if e.Max || e.Pool != route.Pool || e.Hash != end || e.Object != "" || e.Key != "" || e.Namespace != "" || e.Snapshot != osd.OSDHeadSnapshot {
 		return fmt.Errorf("the range ends at %+v, not at the start of the next PG (hash %#x)", e, end)
 	}
 	return nil
@@ -250,7 +249,7 @@ type ecEpochRun struct {
 	base    osdFixtureOracle
 	hash    bool
 	pgNum   int
-	request func(osdFixtureOracle, ...cephmsgr.OSDOperation) cephmsgr.OSDRequest
+	request func(osdFixtureOracle, ...osd.OSDOperation) osd.OSDRequest
 	width   erasureWidth
 	facts   erasureFacts
 	// control runs one fixture daemon control (action, daemon, name).
@@ -574,15 +573,15 @@ func (r *ecEpochRun) primaryBack(object string, route osdFixtureOracle, outage *
 }
 
 // write sends one WRITEFULL through route's primary and requires ONDISK.
-func (r *ecEpochRun) write(label string, route osdFixtureOracle, data []byte, seconds uint32, snapc cephmsgr.OSDSnapContext) cephmsgr.OSDReply {
+func (r *ecEpochRun) write(label string, route osdFixtureOracle, data []byte, seconds uint32, snapc osd.OSDSnapContext) osd.OSDReply {
 	r.t.Helper()
 	o := mutationConnection(r.t, r.c, r.ctx, route)
 	defer o.Close()
-	request := r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data})
-	request.ModificationTime = cephmsgr.OSDTime{Seconds: seconds}
+	request := r.request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data})
+	request.ModificationTime = osd.OSDTime{Seconds: seconds}
 	request.SnapContext = snapc
 	reply, err := o.Request(r.ctx, request)
-	if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
 		r.t.Fatal(label, err, reply.Code, reply.Flags)
 	}
 	if !reflect.DeepEqual(reply.Submission.Placement, request.Placement) {
@@ -621,7 +620,7 @@ func (r *ecEpochRun) allocateSnap() uint64 {
 type ecSnapView struct {
 	data    map[uint64][]byte
 	version uint64
-	list    cephmsgr.OSDSnapshotList
+	list    osd.OSDSnapshotList
 }
 
 // readSnaps reads the head and every snapshot id of want through at's
@@ -633,8 +632,8 @@ func (r *ecEpochRun) readSnaps(label, object string, at osdFixtureOracle, want m
 	defer o.Close()
 	got := ecSnapView{data: map[uint64][]byte{}}
 	for _, snap := range slices.Sorted(maps.Keys(want)) {
-		request := r.request(at, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 1 << 16})
-		if snap != cephmsgr.OSDHeadSnapshot {
+		request := r.request(at, osd.OSDOperation{Code: osd.OSDRead, Length: 1 << 16})
+		if snap != osd.OSDHeadSnapshot {
 			request.ReadSnapshot = snap
 		}
 		reply, err := o.Request(r.ctx, request)
@@ -642,13 +641,13 @@ func (r *ecEpochRun) readSnaps(label, object string, at osdFixtureOracle, want m
 			t.Fatalf("%s: Go read at snapshot %#x through osd.%d: %v, code %d, %d operations; want %d bytes", label, snap, at.ID, err, reply.Code, len(reply.Operations), len(want[snap]))
 		}
 		native := poolObserve(t, r.ctx, 1, object, "", "")
-		if snap != cephmsgr.OSDHeadSnapshot {
+		if snap != osd.OSDHeadSnapshot {
 			native = poolObserveSnap(t, r.ctx, 1, object, "", "", snap)
 		}
 		if native.Code != 0 || !bytes.Equal(native.Data, want[snap]) {
 			t.Fatalf("%s: native read at snapshot %#x differs (%d bytes, code %d)", label, snap, len(native.Data), native.Code)
 		}
-		if snap == cephmsgr.OSDHeadSnapshot {
+		if snap == osd.OSDHeadSnapshot {
 			if reply.UserVersion != headVersion || native.Version != headVersion {
 				t.Fatalf("%s: head user version Go %d native %d; want %d", label, reply.UserVersion, native.Version, headVersion)
 			}
@@ -656,7 +655,7 @@ func (r *ecEpochRun) readSnaps(label, object string, at osdFixtureOracle, want m
 		}
 		got.data[snap] = reply.Operations[0].Data
 	}
-	listed, err := o.Request(r.ctx, r.request(at, cephmsgr.OSDOperation{Code: cephmsgr.OSDListSnapshots, ListSnapshots: cephmsgr.OSDListSnapshotsInput{MaxOutputBytes: 4096}}))
+	listed, err := o.Request(r.ctx, r.request(at, osd.OSDOperation{Code: osd.OSDListSnapshots, ListSnapshots: osd.OSDListSnapshotsInput{MaxOutputBytes: 4096}}))
 	if err != nil || listed.Code != 0 || len(listed.Operations) != 1 {
 		t.Fatal(label, "LIST_SNAPS", err, listed.Code)
 	}
@@ -668,7 +667,7 @@ func (r *ecEpochRun) readSnaps(label, object string, at osdFixtureOracle, want m
 
 // checkECClones requires the listed clones, in order, to be one per
 // snapshot id with the bytes it preserved, then the head.
-func checkECClones(t *testing.T, label string, list cephmsgr.OSDSnapshotList, sizes map[uint64]int, sequence uint64) {
+func checkECClones(t *testing.T, label string, list osd.OSDSnapshotList, sizes map[uint64]int, sequence uint64) {
 	t.Helper()
 	ids := slices.Sorted(maps.Keys(sizes))
 	if list.Sequence != sequence || len(list.Clones) != len(ids)+1 {
@@ -680,7 +679,7 @@ func checkECClones(t *testing.T, label string, list cephmsgr.OSDSnapshotList, si
 			t.Fatalf("%s: clone %d is %+v; want id %d for snapshot %d of %d bytes", label, i, c, id, id, sizes[id])
 		}
 	}
-	if head := list.Clones[len(ids)]; head.ID != cephmsgr.OSDHeadSnapshot || len(head.Snapshots) != 0 {
+	if head := list.Clones[len(ids)]; head.ID != osd.OSDHeadSnapshot || len(head.Snapshots) != 0 {
 		t.Fatalf("%s: the last entry %+v is not the head", label, head)
 	}
 }
@@ -717,7 +716,7 @@ func erasureWatchFailoverScenario(t *testing.T, width erasureWidth) {
 		watchTimeout = 120
 	)
 	route, since := r.healthy(object)
-	r.write("seed", route, bytes.Repeat([]byte{0x77, 0, 0xff, 'W'}, 1024), 1700007000, cephmsgr.OSDSnapContext{})
+	r.write("seed", route, bytes.Repeat([]byte{0x77, 0, 0xff, 'W'}, 1024), 1700007000, osd.OSDSnapContext{})
 	route, since = r.healthy(object)
 
 	watcher := dialErasureFaultClient(t, r.ctx, r.hash, "")
@@ -726,24 +725,24 @@ func erasureWatchFailoverScenario(t *testing.T, width erasureWidth) {
 	o := mutationConnection(t, watcher.Client, r.ctx, route)
 	request := r.request(route)
 	request.ClientIncarnation = incarnation
-	watch, initial, err := o.WatchObject(r.ctx, request, cephmsgr.OSDWatchOptions{TimeoutSeconds: watchTimeout, RegistrationGeneration: 3})
+	watch, initial, err := o.WatchObject(r.ctx, request, osd.OSDWatchOptions{TimeoutSeconds: watchTimeout, RegistrationGeneration: 3})
 	if err != nil {
 		t.Fatal("watch at the original primary", err)
 	}
 	cookie := watch.Cookie()
 	listed := func(label string, want int) { r.watchers(label, object, want, gid, cookie) }
 	listed("at the original primary", 1)
-	notify := func(label string, at osdFixtureOracle, w *cephmsgr.OSDWatch, payload, ack []byte) {
+	notify := func(label string, at osdFixtureOracle, w *osd.OSDWatch, payload, ack []byte) {
 		t.Helper()
 		n := mutationConnection(t, r.c, r.ctx, at)
 		defer n.Close()
-		pending, reply, err := n.NotifyObject(r.ctx, r.request(at), payload, cephmsgr.OSDWatchOptions{TimeoutSeconds: 15})
+		pending, reply, err := n.NotifyObject(r.ctx, r.request(at), payload, osd.OSDWatchOptions{TimeoutSeconds: 15})
 		if err != nil {
 			t.Fatal("notify", label, err)
 		}
 		defer pending.Close()
 		event, err := w.Next(r.ctx)
-		if err != nil || event.Opcode != cephmsgr.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != cookie || event.Source.ID != at.ID ||
+		if err != nil || event.Opcode != osd.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != cookie || event.Source.ID != at.ID ||
 			event.NotifierGlobalID != r.c.Snapshot().GlobalID {
 			t.Fatal("notification", label, event, err)
 		}
@@ -881,10 +880,10 @@ func erasureSnapshotFailoverScenario(t *testing.T, width erasureWidth) {
 	second := bytes.Repeat([]byte("ec-snap-second\x01"), 300)
 	third := bytes.Repeat([]byte("ec-snap-third\xfe\x00"), 500)
 	route, since := r.healthy(object)
-	seeded := r.write("first write", route, first, 1700008000, cephmsgr.OSDSnapContext{})
+	seeded := r.write("first write", route, first, 1700008000, osd.OSDSnapContext{})
 	allocate := r.allocateSnap
 	s1 := allocate()
-	cloned := r.write("overwrite under the first snapshot", route, second, 1700008001, cephmsgr.OSDSnapContext{Sequence: s1, Snapshots: []uint64{s1}})
+	cloned := r.write("overwrite under the first snapshot", route, second, 1700008001, osd.OSDSnapContext{Sequence: s1, Snapshots: []uint64{s1}})
 	route, since = r.healthy(object)
 	if cloned.UserVersion <= seeded.UserVersion {
 		t.Fatal("the overwrite did not advance the user version", seeded.UserVersion, cloned.UserVersion)
@@ -893,15 +892,15 @@ func erasureSnapshotFailoverScenario(t *testing.T, width erasureWidth) {
 	read := func(label string, at osdFixtureOracle, want map[uint64][]byte, headVersion uint64) ecSnapView {
 		return r.readSnaps(label, object, at, want, headVersion)
 	}
-	clones := func(label string, list cephmsgr.OSDSnapshotList, sizes map[uint64]int, sequence uint64) {
+	clones := func(label string, list osd.OSDSnapshotList, sizes map[uint64]int, sequence uint64) {
 		checkECClones(t, label, list, sizes, sequence)
 	}
-	before := read("before the outage", route, map[uint64][]byte{s1: first, cephmsgr.OSDHeadSnapshot: second}, cloned.UserVersion)
+	before := read("before the outage", route, map[uint64][]byte{s1: first, osd.OSDHeadSnapshot: second}, cloned.UserVersion)
 	clones("before the outage", before.list, map[uint64]int{s1: len(first)}, s1)
 	r.heldThrough("the reads before the outage", object, route)
 
 	fresh, outage := r.replacePrimary(object, route, since)
-	away := read("under the replacement", fresh, map[uint64][]byte{s1: first, cephmsgr.OSDHeadSnapshot: second}, cloned.UserVersion)
+	away := read("under the replacement", fresh, map[uint64][]byte{s1: first, osd.OSDHeadSnapshot: second}, cloned.UserVersion)
 	if !reflect.DeepEqual(away.list, before.list) {
 		t.Fatalf("LIST_SNAPS under the replacement %+v differs from before the outage %+v", away.list, before.list)
 	}
@@ -909,11 +908,11 @@ func erasureSnapshotFailoverScenario(t *testing.T, width erasureWidth) {
 	if s2 <= s1 {
 		t.Fatal("the second snapshot id is not newer", s1, s2)
 	}
-	degraded := r.write("overwrite under the second snapshot through the replacement", fresh, third, 1700008002, cephmsgr.OSDSnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}})
+	degraded := r.write("overwrite under the second snapshot through the replacement", fresh, third, 1700008002, osd.OSDSnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}})
 	if degraded.UserVersion <= cloned.UserVersion || degraded.Submission.Placement.PrimaryFirst == nil {
 		t.Fatal("the write through the replacement did not advance the version or was not sent with primary-first numbering", cloned.UserVersion, degraded.UserVersion, degraded.Submission.Placement)
 	}
-	want := map[uint64][]byte{s1: first, s2: second, cephmsgr.OSDHeadSnapshot: third}
+	want := map[uint64][]byte{s1: first, s2: second, osd.OSDHeadSnapshot: third}
 	sizes := map[uint64]int{s1: len(first), s2: len(second)}
 	written := read("after the write through the replacement", fresh, want, degraded.UserVersion)
 	clones("after the write through the replacement", written.list, sizes, s2)
@@ -997,7 +996,7 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 	)
 	route, _ := r.healthy(object)
 	seed := bytes.Repeat([]byte{0x42, 0, 0xff, 'B'}, 1500)
-	r.write("seed", route, seed, seeded, cephmsgr.OSDSnapContext{})
+	r.write("seed", route, seed, seeded, osd.OSDSnapContext{})
 	route, since := r.healthy(object)
 	pre := poolObserve(t, r.ctx, 1, object, "", "")
 	if pre.Code != 0 || !bytes.Equal(pre.Data, seed) || pre.Seconds != seeded || xattrInventory(pre)[attr] != "" {
@@ -1023,7 +1022,7 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 	o := mutationConnection(t, client.Client, r.ctx, route)
 	defer o.Close()
 	// One read on the connection before the outage.
-	probe := r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+	probe := r.request(route, osd.OSDOperation{Code: osd.OSDStat})
 	probe.ClientIncarnation = readIncarnation
 	if reply, err := o.Request(r.ctx, probe); err != nil || reply.Code != 0 {
 		t.Fatal("STAT before the outage", err, reply.Code)
@@ -1038,15 +1037,15 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 
 	tail := []byte("backoff\x00\xff" + object)
 	value := []byte{0, 0xff, 'b'}
-	ops := []cephmsgr.OSDOperation{
-		{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail},
-		{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: attr}, Data: value},
+	ops := []osd.OSDOperation{
+		{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
+		{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: attr}, Data: value},
 	}
 	held := r.request(route, ops...)
 	held.ClientIncarnation = heldIncarnation
-	held.ModificationTime = cephmsgr.OSDTime{Seconds: mutated}
+	held.ModificationTime = osd.OSDTime{Seconds: mutated}
 	type result struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -1067,7 +1066,7 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 			t.Fatal("no native BLOCK", err)
 		}
 	}
-	if err := checkPGBackoff(block, cephmsgr.OSDBackoffBlock, route, r.pgNum, gid); err != nil {
+	if err := checkPGBackoff(block, osd.OSDBackoffBlock, route, r.pgNum, gid); err != nil {
 		t.Fatal("native BLOCK:", err)
 	}
 	if block.MapEpoch < peered.Query.Epoch || block.Matched {
@@ -1085,23 +1084,23 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 	// Refused locally, never sent: the same object, and the same object
 	// addressed as primary-first numbering would name another shard.
 	var unknown *messenger.OutcomeUnknownError
-	refused := func(label string, request cephmsgr.OSDRequest) {
+	refused := func(label string, request osd.OSDRequest) {
 		t.Helper()
 		reply, err := o.Request(r.ctx, request)
-		if !errors.Is(err, cephmsgr.ErrOSDBackoff) || errors.As(err, &unknown) || reply.Transaction != 0 || len(reply.RawFront) != 0 ||
+		if !errors.Is(err, osd.ErrOSDBackoff) || errors.As(err, &unknown) || reply.Transaction != 0 || len(reply.RawFront) != 0 ||
 			reply.Submission.Transaction == 0 || !reflect.DeepEqual(reply.Submission.Placement, request.Placement) {
 			t.Fatal(label, "was not refused locally as an unsent request", reply.Transaction, reply.Submission, err)
 		}
 		p := reply.Submission.Placement
 		t.Logf("%s refused locally: tid %d, pg %d.%x shard %d primary-first %+v", label, reply.Submission.Transaction, p.PG.Pool, p.PG.Seed, p.Shard, p.PrimaryFirst)
 	}
-	read := r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 64})
+	read := r.request(route, osd.OSDOperation{Code: osd.OSDRead, Length: 64})
 	read.ClientIncarnation = readIncarnation
 	refused("READ of the blocked object", read)
-	renumbered := r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+	renumbered := r.request(route, osd.OSDOperation{Code: osd.OSDStat})
 	renumbered.ClientIncarnation = readIncarnation
 	renumbered.Placement.Shard = uint8(parity)
-	renumbered.Placement.PrimaryFirst = &cephmsgr.OSDPrimaryFirst{PoolSize: uint8(r.facts.size), NonprimaryShards: uint8(len(r.facts.nonprimary))}
+	renumbered.Placement.PrimaryFirst = &osd.OSDPrimaryFirst{PoolSize: uint8(r.facts.size), NonprimaryShards: uint8(len(r.facts.nonprimary))}
 	refused("STAT naming the parity shard with primary-first numbering", renumbered)
 	r.heldThrough("the BLOCK and the local refusals in the peered interval", object, *peered.After)
 
@@ -1113,7 +1112,7 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("no native UNBLOCK after the interval change", err)
 	}
-	if err := checkPGBackoff(unblock, cephmsgr.OSDBackoffUnblock, route, r.pgNum, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
+	if err := checkPGBackoff(unblock, osd.OSDBackoffUnblock, route, r.pgNum, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
 		unblock.SessionGeneration != block.SessionGeneration || unblock.MapEpoch <= block.MapEpoch ||
 		!bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatalf("native UNBLOCK %+v does not release BLOCK %d of epoch %d: %v", unblock, block.ID, block.MapEpoch, err)
@@ -1154,7 +1153,7 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("explicit resubmission after the UNBLOCK", err)
 	}
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
+	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
 		reply.Submission.MapEpoch != now.Epoch || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
 		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}

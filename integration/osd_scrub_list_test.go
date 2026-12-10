@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // SCRUBLS reads the scrub errors a PG primary retained. Before any scrub the
@@ -53,12 +52,12 @@ func TestCephOSDScrubListIntegration(t *testing.T) {
 	defer o.Close()
 	// do_scrub_ls compares the request's PG with the PG's own id unfolded, so
 	// the seed is the actual PG in every profile (PGNLS folds a raw hash).
-	target := cephmsgr.OSDPGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
-	list := func(interval uint32, snapsets bool) (cephmsgr.OSDInconsistentReply, error) {
-		return o.ListInconsistent(ctx, cephmsgr.OSDInconsistentRequest{MapEpoch: route.Epoch, PG: target, Interval: interval, Snapsets: snapsets, MaxReturn: 16, MaxOutputBytes: 64 << 10})
+	target := osd.OSDPGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
+	list := func(interval uint32, snapsets bool) (osd.OSDInconsistentReply, error) {
+		return o.ListInconsistent(ctx, osd.OSDInconsistentRequest{MapEpoch: route.Epoch, PG: target, Interval: interval, Snapsets: snapsets, MaxReturn: 16, MaxOutputBytes: 64 << 10})
 	}
 	native := func() poolReceipt { return nativePool(t, ctx, "inconsistent", map[string]any{"pgid": route.PGID}) }
-	var server *cephmsgr.OSDError
+	var server *osd.OSDError
 	var unknown *messenger.OutcomeUnknownError
 	if _, err := list(0, false); !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -2 {
 		t.Fatal("an unscrubbed PG must be a known -ENOENT", err)
@@ -74,7 +73,7 @@ func TestCephOSDScrubListIntegration(t *testing.T) {
 			break
 		}
 	}
-	r, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: replica, Address: poolPlaceOn(t, ctx, 1, object, "", &replica).Address})
+	r, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: replica, Address: poolPlaceOn(t, ctx, 1, object, "", &replica).Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +104,7 @@ func TestCephOSDScrubListIntegration(t *testing.T) {
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: scrub}); err != nil {
 		t.Fatal("deep scrub", err)
 	}
-	var found cephmsgr.OSDInconsistentReply
+	var found osd.OSDInconsistentReply
 	deadline := time.Now().Add(150 * time.Second)
 	for {
 		found, err = list(0, false)

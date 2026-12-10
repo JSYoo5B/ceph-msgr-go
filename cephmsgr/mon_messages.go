@@ -9,7 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -268,27 +268,27 @@ func decodeMonMessage(m message.Message, limit uint32) (any, error) {
 	case ceph.MDSLoadTargetsMessage:
 		return mon.DecodeMonLoadTargets(m, limit)
 	case ceph.OSDBootMessage:
-		return osd.DecodeOSDBoot(m, limit)
+		return osdproto.DecodeOSDBoot(m, limit)
 	case ceph.OSDAliveMessage:
-		return osd.DecodeOSDAlive(m, limit)
+		return osdproto.DecodeOSDAlive(m, limit)
 	case ceph.OSDFailureMessage:
-		return osd.DecodeOSDFailure(m, limit)
+		return osdproto.DecodeOSDFailure(m, limit)
 	case ceph.OSDMarkMeDownMessage:
-		return osd.DecodeMonOSDMarkMeDown(m, limit)
+		return osdproto.DecodeMonOSDMarkMeDown(m, limit)
 	case ceph.OSDMarkMeDeadMessage:
-		return osd.DecodeOSDMarkMeDead(m, limit)
+		return osdproto.DecodeOSDMarkMeDead(m, limit)
 	case ceph.OSDFullMessage:
-		return osd.DecodeOSDFull(m, limit)
+		return osdproto.DecodeOSDFull(m, limit)
 	case ceph.OSDBeaconMessage:
-		return osd.DecodeOSDBeacon(m, limit)
+		return osdproto.DecodeOSDBeacon(m, limit)
 	case ceph.OSDPGTempMessage:
-		return osd.DecodeOSDPGTemp(m, limit)
+		return osdproto.DecodeOSDPGTemp(m, limit)
 	case ceph.OSDPGCreatedMessage:
-		return osd.DecodeOSDPGCreated(m, limit)
+		return osdproto.DecodeOSDPGCreated(m, limit)
 	case ceph.OSDPGReadyToMergeMessage:
-		return osd.DecodeOSDPGReadyToMerge(m, limit)
+		return osdproto.DecodeOSDPGReadyToMerge(m, limit)
 	case ceph.MonGetPurgedSnapsMessage:
-		return osd.DecodeMonGetPurgedSnaps(m, limit)
+		return osdproto.DecodeMonGetPurgedSnaps(m, limit)
 	case ceph.RemoveSnapsMessage:
 		snaps, version, err := mds.DecodeRemoveSnaps(m, limit)
 		return MonRemoveSnaps{PaxosVersion: version, Snaps: snaps}, err
@@ -371,11 +371,11 @@ func encodeMonMessage(v any, features uint64, limit uint32) (message.Message, er
 	case MonNVMeofGwMap:
 		return mon.EncodeMonNVMeofGwMap(m.Epoch, m.Map, limit)
 	case MonGetPurgedSnapsReply:
-		return osd.EncodeMonGetPurgedSnapsReply(m, limit)
+		return osdproto.EncodeMonGetPurgedSnapsReply(m, limit)
 	case OSDPGCreate2:
-		return osd.EncodeOSDPGCreate2(m, limit)
+		return osdproto.EncodeOSDPGCreate2(m, limit)
 	case OSDMarkMeDown:
-		return osd.EncodeOSDMarkMeDown(m, limit)
+		return osdproto.EncodeOSDMarkMeDown(m, limit)
 	case MDSBeacon:
 		return mds.EncodeBeacon(m, limit)
 	case MDSRemoveSnaps:

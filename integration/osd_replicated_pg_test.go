@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -19,9 +21,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The fixture name selects both the implemented request/admission contract and
@@ -178,9 +177,9 @@ func replicatedPGOwned(t *testing.T, ctx context.Context, base osdFixtureOracle,
 	}
 	return result
 }
-func replicatedPGRequest(route osdFixtureOracle, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+func replicatedPGRequest(route osdFixtureOracle, ops ...osd.OSDOperation) osd.OSDRequest {
 	r := osdObjectRequest(route, ops...)
-	r.Placement = &cephmsgr.OSDPlacement{PG: cephmsgr.OSDPG{Pool: uint64(route.Pool), Seed: route.PG}, Primary: route.ID}
+	r.Placement = &osd.OSDPlacement{PG: osd.OSDPG{Pool: uint64(route.Pool), Seed: route.PG}, Primary: route.ID}
 	if route.PoolType == 3 {
 		r.Placement.Erasure, r.Placement.Shard, r.Placement.PrimaryFirst = true, uint8(route.Shard), routePrimaryFirst(route)
 	}
@@ -189,21 +188,21 @@ func replicatedPGRequest(route osdFixtureOracle, ops ...cephmsgr.OSDOperation) c
 
 // routePrimaryFirst gives the facts an optimized EC pool's PG needs while it
 // has a pg_temp, as a caller derives them from its map.
-func routePrimaryFirst(route osdFixtureOracle) *cephmsgr.OSDPrimaryFirst {
+func routePrimaryFirst(route osdFixtureOracle) *osd.OSDPrimaryFirst {
 	if route.PoolType != 3 || !route.PGTemp || route.Nonprimary == 0 {
 		return nil
 	}
-	return &cephmsgr.OSDPrimaryFirst{PoolSize: uint8(route.Replicas), NonprimaryShards: uint8(route.Nonprimary)}
+	return &osd.OSDPrimaryFirst{PoolSize: uint8(route.Replicas), NonprimaryShards: uint8(route.Nonprimary)}
 }
-func replicatedPGConnection(t *testing.T, c *control.Client, ctx context.Context, route osdFixtureOracle) *cephmsgr.OSDConnection {
+func replicatedPGConnection(t *testing.T, c *control.Client, ctx context.Context, route osdFixtureOracle) *osd.OSDConnection {
 	t.Helper()
-	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal("explicit replicated-PG connection", err)
 	}
 	return o
 }
-func checkReplicatedPGReply(t *testing.T, reply cephmsgr.OSDReply, route osdFixtureOracle) {
+func checkReplicatedPGReply(t *testing.T, reply osd.OSDReply, route osdFixtureOracle) {
 	t.Helper()
 	want := replicatedPGRequest(route).Placement
 	if reply.Code != 0 || reply.Transaction == 0 || reply.GlobalID == 0 || reply.Object != route.Name || reply.PG != want.PG || reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.MapEpoch != route.Epoch || reply.Submission.Attempt != 0 || !reflect.DeepEqual(reply.Submission.Placement, want) {
@@ -212,13 +211,13 @@ func checkReplicatedPGReply(t *testing.T, reply cephmsgr.OSDReply, route osdFixt
 }
 
 type replicatedPGCase struct {
-	Name       string             `json:"name"`
-	Route      osdFixtureOracle   `json:"native_placement"`
-	Before     mutationSnapshot   `json:"native_before"`
-	After      mutationSnapshot   `json:"native_after"`
-	Reply      cephmsgr.OSDReply  `json:"go_reply"`
-	Unknown    bool               `json:"unknown_outcome"`
-	FreshReply *cephmsgr.OSDReply `json:"fresh_go_reply,omitempty"`
+	Name       string           `json:"name"`
+	Route      osdFixtureOracle `json:"native_placement"`
+	Before     mutationSnapshot `json:"native_before"`
+	After      mutationSnapshot `json:"native_after"`
+	Reply      osd.OSDReply     `json:"go_reply"`
+	Unknown    bool             `json:"unknown_outcome"`
+	FreshReply *osd.OSDReply    `json:"fresh_go_reply,omitempty"`
 }
 
 // TestCephOSDReplicatedPGIntegration runs OSDProfileReplicatedPG object I/O
@@ -281,7 +280,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 		}
 		o := replicatedPGConnection(t, c, ctx, route)
 		defer o.Close()
-		reply, err := o.Request(ctx, replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(original) + 32)}))
+		reply, err := o.Request(ctx, replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(original) + 32)}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -315,19 +314,19 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 		before := replicatedPGNative(t, ctx, name)
 		o := replicatedPGConnection(t, c, ctx, route)
 		defer o.Close()
-		request := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(current)), Data: current})
+		request := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(current)), Data: current})
 		request.ClientIncarnation = 61
-		request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000900, Nanoseconds: 123456789}
+		request.ModificationTime = osd.OSDTime{Seconds: 1700000900, Nanoseconds: 123456789}
 		reply, err := o.Request(ctx, request)
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkReplicatedPGReply(t, reply, route)
 		after := replicatedPGNative(t, ctx, name)
-		if reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || after.Actual.Code != 0 || !bytes.Equal(after.Actual.Data, current) || after.Actual.Version != reply.UserVersion || after.Actual.Version <= before.Actual.Version || after.Actual.Seconds != request.ModificationTime.Seconds || after.Actual.Nanos != request.ModificationTime.Nanoseconds {
+		if reply.Flags&osd.OSDReplyOnDisk == 0 || after.Actual.Code != 0 || !bytes.Equal(after.Actual.Data, current) || after.Actual.Version != reply.UserVersion || after.Actual.Version <= before.Actual.Version || after.Actual.Seconds != request.ModificationTime.Seconds || after.Actual.Nanos != request.ModificationTime.Nanoseconds {
 			t.Fatal("native owned postcondition differs", reply, after)
 		}
-		read, err := o.Request(ctx, replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(current) + 32)}))
+		read, err := o.Request(ctx, replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(current) + 32)}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -345,8 +344,8 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 		o := replicatedPGConnection(t, c, ctx, route)
 		defer o.Close()
 		before := replicatedPGNative(t, ctx, name)
-		for _, edit := range []func(*cephmsgr.OSDRequest){func(r *cephmsgr.OSDRequest) { r.Placement = nil }, func(r *cephmsgr.OSDRequest) { r.Placement.Primary++ }, func(r *cephmsgr.OSDRequest) { r.Placement.PG.Pool++ }} {
-			r := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 1})
+		for _, edit := range []func(*osd.OSDRequest){func(r *osd.OSDRequest) { r.Placement = nil }, func(r *osd.OSDRequest) { r.Placement.Primary++ }, func(r *osd.OSDRequest) { r.Placement.PG.Pool++ }} {
+			r := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDRead, Length: 1})
 			edit(&r)
 			reply, err := o.Request(ctx, r)
 			if err == nil || reply.Submission.Transaction != 0 || len(reply.RawFront) != 0 {
@@ -405,13 +404,13 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			} else {
 				tail = append(tail, 'X')
 			}
-			request := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail})
+			request := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail})
 			request.ClientIncarnation = 63
-			request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000910, Nanoseconds: 987654321}
+			request.ModificationTime = osd.OSDTime{Seconds: 1700000910, Nanoseconds: 987654321}
 			call, cancelCall := context.WithCancel(ctx)
 			defer cancelCall()
 			type completion struct {
-				reply cephmsgr.OSDReply
+				reply osd.OSDReply
 				err   error
 			}
 			done := make(chan completion, 1)
@@ -467,7 +466,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			route = executed.Placement
 			fresh := replicatedPGConnection(t, subject, ctx, route)
 			defer fresh.Close()
-			read, err := fresh.Request(ctx, replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want) + 32)}))
+			read, err := fresh.Request(ctx, replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want) + 32)}))
 			if err != nil {
 				t.Fatal(err)
 			}

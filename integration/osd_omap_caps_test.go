@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,9 +16,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephOSDOmapServerCapsIntegration compares Go OMAPGETKEYS and
@@ -94,22 +93,22 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 	}
 	o := mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
-	page := func(code cephmsgr.OSDOpcode, start, prefix string, count uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: code, Omap: cephmsgr.OSDOmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
+	page := func(code osd.OSDOpcode, start, prefix string, count uint64) osd.OSDOperation {
+		return osd.OSDOperation{Code: code, Omap: osd.OSDOmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
 	}
-	keysPage := func(start string) cephmsgr.OSDOperation { return page(cephmsgr.OSDGetOmapKeys, start, "", 10) }
-	valsPage := func(start, prefix string) cephmsgr.OSDOperation {
-		return page(cephmsgr.OSDGetOmapValues, start, prefix, 10)
+	keysPage := func(start string) osd.OSDOperation { return page(osd.OSDGetOmapKeys, start, "", 10) }
+	valsPage := func(start, prefix string) osd.OSDOperation {
+		return page(osd.OSDGetOmapValues, start, prefix, 10)
 	}
-	bykeys := cephmsgr.OSDOperation{Code: cephmsgr.OSDGetOmapValuesByKeys, Omap: cephmsgr.OSDOmapInput{Keys: names, MaxOutputBytes: 64 << 10}}
-	actions := func(ops []cephmsgr.OSDOperation) []omapNativeAction {
+	bykeys := osd.OSDOperation{Code: osd.OSDGetOmapValuesByKeys, Omap: osd.OSDOmapInput{Keys: names, MaxOutputBytes: 64 << 10}}
+	actions := func(ops []osd.OSDOperation) []omapNativeAction {
 		result := make([]omapNativeAction, 0, len(ops))
 		for _, op := range ops {
 			action := omapNativeAction{StartAfter: []byte(op.Omap.StartAfter), Prefix: []byte(op.Omap.Prefix), MaxReturn: op.Omap.MaxEntries}
 			switch op.Code {
-			case cephmsgr.OSDGetOmapKeys:
+			case osd.OSDGetOmapKeys:
 				action.Op = "keys"
-			case cephmsgr.OSDGetOmapValues:
+			case osd.OSDGetOmapValues:
 				action.Op = "vals"
 			default:
 				action.Op = "bykeys"
@@ -129,7 +128,7 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 		Name   string            `json:"name"`
 		Capped bool              `json:"capped"`
 		Native omapNativeReceipt `json:"native"`
-		Go     cephmsgr.OSDReply `json:"go_reply"`
+		Go     osd.OSDReply      `json:"go_reply"`
 	}
 	evidence := struct {
 		Schema    int               `json:"schema_version"`
@@ -150,7 +149,7 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 	}()
 	// read sends one vector, compares every page with the native page of the
 	// same vector, and returns the decoded Go pages.
-	read := func(t *testing.T, name string, ops []cephmsgr.OSDOperation) []pageResult {
+	read := func(t *testing.T, name string, ops []osd.OSDOperation) []pageResult {
 		t.Helper()
 		input := omapNativeInput{Object: oracle.Name, InventoryKeys: keys, InventoryPages: 16, Operations: actions(ops)}
 		native := nativeOmapRead(t, ctx, base, "observe", input)
@@ -177,7 +176,7 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 			var p pageResult
 			for _, entry := range got {
 				p.Keys = append(p.Keys, string(entry.Key))
-				if op.Code == cephmsgr.OSDGetOmapValues || op.Code == cephmsgr.OSDGetOmapValuesByKeys {
+				if op.Code == osd.OSDGetOmapValues || op.Code == osd.OSDGetOmapValuesByKeys {
 					if want := entries[sort.Search(len(entries), func(j int) bool { return bytes.Compare(entries[j].Key, entry.Key) >= 0 })]; !bytes.Equal(want.Key, entry.Key) || !bytes.Equal(want.Value, entry.Value) {
 						t.Fatal("OMAP page value differs from the native seed", entry.Key)
 					}
@@ -247,28 +246,28 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 	}
 	evidence.Caps = receipt.Applied["osd."+strconv.Itoa(int(oracle.ID))]
 	t.Run("entry cap stops keys and values", func(t *testing.T) {
-		pages := read(t, "entry cap", []cephmsgr.OSDOperation{keysPage(""), valsPage("", "")})
+		pages := read(t, "entry cap", []osd.OSDOperation{keysPage(""), valsPage("", "")})
 		expect(t, pages[0], true, "a0", "a1", "a2")
 		expect(t, pages[1], true, "a0", "a1", "a2")
 	})
 	t.Run("one entry over the byte cap is returned alone", func(t *testing.T) {
-		pages := read(t, "byte cap", []cephmsgr.OSDOperation{valsPage("a3", ""), keysPage("b-small")})
+		pages := read(t, "byte cap", []osd.OSDOperation{valsPage("a3", ""), keysPage("b-small")})
 		expect(t, pages[0], true, "b-big")
 		expect(t, pages[1], true, longK)
 	})
 	t.Run("prefix stop is more and prefix end is not", func(t *testing.T) {
-		pages := read(t, "prefix", []cephmsgr.OSDOperation{valsPage("", "b"), valsPage("b-big", "b"), keysPage(longL)})
+		pages := read(t, "prefix", []osd.OSDOperation{valsPage("", "b"), valsPage("b-big", "b"), keysPage(longL)})
 		expect(t, pages[0], true, "b-big")
 		expect(t, pages[1], false, "b-small")
 		expect(t, pages[2], false, "\xff")
 	})
 	t.Run("by-keys read is not capped", func(t *testing.T) {
-		pages := read(t, "bykeys", []cephmsgr.OSDOperation{bykeys})
+		pages := read(t, "bykeys", []osd.OSDOperation{bykeys})
 		if pages[0].More != nil || !reflect.DeepEqual(pages[0].Keys, names) {
 			t.Fatalf("uncapped by-keys read returned %q", pages[0].Keys)
 		}
 	})
-	for _, code := range []cephmsgr.OSDOpcode{cephmsgr.OSDGetOmapKeys, cephmsgr.OSDGetOmapValues} {
+	for _, code := range []osd.OSDOpcode{osd.OSDGetOmapKeys, osd.OSDGetOmapValues} {
 		t.Run(fmt.Sprintf("caller walk opcode %x", code), func(t *testing.T) {
 			var walked []string
 			start := ""
@@ -276,7 +275,7 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 				if i == len(entries)+1 {
 					t.Fatal("walk did not end")
 				}
-				got := read(t, fmt.Sprintf("walk %x page %d", code, i), []cephmsgr.OSDOperation{page(code, start, "", 10)})[0]
+				got := read(t, fmt.Sprintf("walk %x page %d", code, i), []osd.OSDOperation{page(code, start, "", 10)})[0]
 				if len(got.Keys) == 0 || len(got.Keys) > 3 {
 					t.Fatal("capped page size", got.Keys)
 				}
@@ -302,11 +301,11 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 		t.Fatal("OMAP caps were not restored to the exact prior effective values")
 	}
 	t.Run("restored caps return the whole inventory", func(t *testing.T) {
-		pages := read(t, "restored", []cephmsgr.OSDOperation{keysPage(""), valsPage("", "")})
+		pages := read(t, "restored", []osd.OSDOperation{keysPage(""), valsPage("", "")})
 		expect(t, pages[0], false, names...)
 		expect(t, pages[1], false, names...)
 	})
-	if _, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})); err != nil {
+	if _, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDStat})); err != nil {
 		t.Fatal("connection after capped reads", err)
 	}
 }

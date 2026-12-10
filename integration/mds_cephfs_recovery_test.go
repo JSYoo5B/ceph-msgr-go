@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"io"
 	"maps"
 	"net"
@@ -731,7 +732,7 @@ type recoveryOSDResult struct {
 	Micros      int64
 }
 
-func recoveryOSDRead(ctx context.Context, o *cephmsgr.OSDConnection, request cephmsgr.OSDRequest, payload []byte) recoveryOSDResult {
+func recoveryOSDRead(ctx context.Context, o *osd.OSDConnection, request osd.OSDRequest, payload []byte) recoveryOSDResult {
 	begin := time.Now()
 	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
@@ -739,7 +740,7 @@ func recoveryOSDRead(ctx context.Context, o *cephmsgr.OSDConnection, request cep
 	r := recoveryOSDResult{Code: reply.Code, Transaction: reply.Transaction, GlobalID: reply.GlobalID, MapEpoch: reply.MapEpoch, PGPool: reply.PG.Pool, PGSeed: reply.PG.Seed, Micros: time.Since(begin).Microseconds()}
 	if err != nil {
 		r.Error = err.Error()
-		var osdErr *cephmsgr.OSDError
+		var osdErr *osd.OSDError
 		if errors.As(err, &osdErr) {
 			r.OSDErrCode = osdErr.Code
 		}
@@ -1328,15 +1329,15 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			t.Fatal("data object placement names another pool", fencing.Placement)
 		}
 		fencing.OSDAddress = osdDumpAddresses(t, ctx, clientF)[fencing.Placement.Primary]
-		osd, err := cephmsgr.OpenOSD(ctx, clientF, cephmsgr.OSDTarget{ID: fencing.Placement.Primary, Address: fencing.OSDAddress})
+		primary, err := osd.OpenOSD(ctx, clientF, osd.OSDTarget{ID: fencing.Placement.Primary, Address: fencing.OSDAddress})
 		if err != nil {
 			t.Fatal("open primary OSD from the CephFS client", err)
 		}
-		request := func(p recoveryPlacement) cephmsgr.OSDRequest {
-			return cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: oracle.DataPool, Name: fencing.Object, Hash: p.Hash},
-				Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDStat}, {Code: cephmsgr.OSDRead, Length: uint64(len(payload))}}}
+		request := func(p recoveryPlacement) osd.OSDRequest {
+			return osd.OSDRequest{MapEpoch: p.Epoch, Object: osd.OSDObject{Pool: oracle.DataPool, Name: fencing.Object, Hash: p.Hash},
+				Operations: []osd.OSDOperation{{Code: osd.OSDStat}, {Code: osd.OSDRead, Length: uint64(len(payload))}}}
 		}
-		fencing.ReadBefore = recoveryOSDRead(ctx, osd, request(fencing.Placement), payload)
+		fencing.ReadBefore = recoveryOSDRead(ctx, primary, request(fencing.Placement), payload)
 		if r := fencing.ReadBefore; r.Error != "" || r.Code != 0 || !r.DataEqual || r.StatSize != uint64(len(payload)) || r.GlobalID != fencing.ClientGlobalID {
 			t.Fatalf("data object read before eviction differs from the native write: %+v", r)
 		}
@@ -1381,7 +1382,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		}
 		// The request names an OSDMap epoch that includes the blocklist entry,
 		// so the OSD evaluates it with that map.
-		fencing.ReadAfter = recoveryOSDRead(ctx, osd, request(fencing.PlacementAfter), payload)
+		fencing.ReadAfter = recoveryOSDRead(ctx, primary, request(fencing.PlacementAfter), payload)
 		if r := fencing.ReadAfter; r.Error == "" || r.DataBytes != 0 || r.OSDErrCode != 0 && r.OSDErrCode != -108 {
 			t.Fatalf("fenced address instance still read object data or failed differently: %+v", r)
 		}
@@ -1389,7 +1390,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		reader := recoveryClient(t, ctx, identity, keyFile, dialsP, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
 		fencing.ReaderGlobalID, fencing.ReaderNonce = reader.Snapshot().GlobalID, reader.Snapshot().AddressNonce
 		nativeControl.goGIDs[fencing.ReaderGlobalID] = true
-		readerOSD, err := cephmsgr.OpenOSD(ctx, reader, cephmsgr.OSDTarget{ID: fencing.PlacementAfter.Primary, Address: fencing.OSDAddress})
+		readerOSD, err := osd.OpenOSD(ctx, reader, osd.OSDTarget{ID: fencing.PlacementAfter.Primary, Address: fencing.OSDAddress})
 		if err != nil {
 			t.Fatal("open primary OSD from the separate client", err)
 		}

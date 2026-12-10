@@ -6,14 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Compound class-call vectors the client admits (CALL after read-mode CALLs,
@@ -49,7 +48,7 @@ import (
 type compoundCallLeaf struct {
 	name    string
 	object  string
-	ops     []cephmsgr.OSDOperation
+	ops     []osd.OSDOperation
 	code    int32
 	results []int32
 	outputs [][]byte
@@ -64,32 +63,32 @@ type compoundCallLeaf struct {
 }
 
 type compoundCallEvidence struct {
-	Name    string             `json:"name"`
-	Refused bool               `json:"refused_locally,omitempty"`
-	Probe   *cephmsgr.OSDReply `json:"session_probe,omitempty"`
-	Object  string             `json:"object"`
-	Go      cephmsgr.OSDReply  `json:"go_reply"`
-	GoError string             `json:"go_error,omitempty"`
-	Before  omapWriteState     `json:"native_before"`
-	After   omapWriteState     `json:"native_after"`
-	WriteOp omapWriteReceipt   `json:"native_write_op"`
-	ReadOp  *omapWriteReceipt  `json:"native_read_op,omitempty"`
+	Name    string            `json:"name"`
+	Refused bool              `json:"refused_locally,omitempty"`
+	Probe   *osd.OSDReply     `json:"session_probe,omitempty"`
+	Object  string            `json:"object"`
+	Go      osd.OSDReply      `json:"go_reply"`
+	GoError string            `json:"go_error,omitempty"`
+	Before  omapWriteState    `json:"native_before"`
+	After   omapWriteState    `json:"native_after"`
+	WriteOp omapWriteReceipt  `json:"native_write_op"`
+	ReadOp  *omapWriteReceipt `json:"native_read_op,omitempty"`
 }
 
 // compoundCallOp declares the method's mode: read mode is the caller's
 // declaration that the method is registered read-only.
-func compoundCallOp(mode cephmsgr.OSDCallMode, class, method string, input []byte) cephmsgr.OSDOperation {
-	return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
+func compoundCallOp(mode osd.OSDCallMode, class, method string, input []byte) osd.OSDOperation {
+	return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
 }
 
-func compoundCallAction(t *testing.T, op cephmsgr.OSDOperation) omapWriteAction {
+func compoundCallAction(t *testing.T, op osd.OSDOperation) omapWriteAction {
 	t.Helper()
 	switch op.Code {
-	case cephmsgr.OSDCreate:
-		return omapWriteAction{Op: "create", Exclusive: op.Flags&cephmsgr.OSDExclusiveCreate != 0}
-	case cephmsgr.OSDCall:
+	case osd.OSDCreate:
+		return omapWriteAction{Op: "create", Exclusive: op.Flags&osd.OSDExclusiveCreate != 0}
+	case osd.OSDCall:
 		return omapWriteAction{Op: "call", Class: op.Class.Class, Method: op.Class.Method, Input: bytes.Clone(op.Data)}
-	case cephmsgr.OSDSetOmapValues:
+	case osd.OSDSetOmapValues:
 		var entries []omapNativeEntry
 		for _, e := range op.Omap.Entries {
 			entries = append(entries, omapNativeEntry{Key: []byte(e.Key), Value: bytes.Clone(e.Value)})
@@ -138,7 +137,7 @@ type compoundCallRunner struct {
 	c           *control.Client
 	ctx         context.Context
 	base        osdFixtureOracle
-	connections map[int32]*cephmsgr.OSDConnection
+	connections map[int32]*osd.OSDConnection
 	exists      map[string]bool
 	tick        uint32
 	// lastTransaction is the TID of the latest sent request; the client
@@ -147,7 +146,7 @@ type compoundCallRunner struct {
 	evidence        []compoundCallEvidence
 }
 
-func (r *compoundCallRunner) route(t *testing.T, name string) (osdFixtureOracle, *cephmsgr.OSDConnection) {
+func (r *compoundCallRunner) route(t *testing.T, name string) (osdFixtureOracle, *osd.OSDConnection) {
 	t.Helper()
 	want := int32(-2)
 	if r.exists[name] {
@@ -189,10 +188,10 @@ func (r *compoundCallRunner) run(t *testing.T, tc compoundCallLeaf) {
 		var actions []omapWriteAction
 		for _, op := range tc.ops {
 			actions = append(actions, compoundCallAction(t, op))
-			callOnly = callOnly && op.Code == cephmsgr.OSDCall
+			callOnly = callOnly && op.Code == osd.OSDCall
 		}
 		r.tick++
-		mtime := cephmsgr.OSDTime{Seconds: 1750000000 + r.tick, Nanoseconds: r.tick}
+		mtime := osd.OSDTime{Seconds: 1750000000 + r.tick, Nanoseconds: r.tick}
 		writeOp := nativeOmapWrite(t, r.ctx, r.base, "compare", omapWriteInput{Seed: seed, Operations: actions, MTime: &omapWriteMTime{Seconds: mtime.Seconds, Nanos: mtime.Nanoseconds}})
 		if writeOp.Aggregate == nil || !writeOp.Cleanup.Mirror {
 			t.Fatal("native write-op mirror lacks an aggregate or was not removed")
@@ -211,7 +210,7 @@ func (r *compoundCallRunner) run(t *testing.T, tc compoundCallLeaf) {
 		// vector of read-mode CALLs goes without one, whatever the OSD then
 		// executes.
 		for _, op := range tc.ops {
-			if op.Code != cephmsgr.OSDCall || op.Class.Mode == cephmsgr.OSDCallWrite {
+			if op.Code != osd.OSDCall || op.Class.Mode == osd.OSDCallWrite {
 				request.ModificationTime = mtime
 			}
 		}
@@ -224,7 +223,7 @@ func (r *compoundCallRunner) run(t *testing.T, tc compoundCallLeaf) {
 			e.GoError = err.Error()
 		}
 		defer func() { r.evidence = append(r.evidence, e) }()
-		var server *cephmsgr.OSDError
+		var server *osd.OSDError
 		if tc.code < 0 {
 			if !errors.As(err, &server) || server.Code != tc.code {
 				t.Fatal("compound CALL server result differs", err)
@@ -252,7 +251,7 @@ func (r *compoundCallRunner) run(t *testing.T, tc compoundCallLeaf) {
 			if op.Code != requested.Code || op.Result != tc.results[i] || !bytes.Equal(op.Data, tc.outputs[i]) {
 				t.Fatalf("Go op %d differs: result %d output %q, want %d %q", i, op.Result, op.Data, tc.results[i], tc.outputs[i])
 			}
-			if requested.Code != cephmsgr.OSDCall {
+			if requested.Code != osd.OSDCall {
 				continue
 			}
 			calls = append(calls, i)
@@ -325,25 +324,25 @@ func (r *compoundCallRunner) run(t *testing.T, tc compoundCallLeaf) {
 // refuse it before transmission (no TID, no submission), the object must stay
 // unchanged and the same session must serve the next request with the next
 // TID. No native client sends these vectors.
-func (r *compoundCallRunner) refuse(t *testing.T, name, object string, ops ...cephmsgr.OSDOperation) {
+func (r *compoundCallRunner) refuse(t *testing.T, name, object string, ops ...osd.OSDOperation) {
 	t.Run(name, func(t *testing.T) {
 		selected, connection := r.route(t, object)
 		before := r.observe(t, object)
 		r.tick++
 		request := osdObjectRequest(selected, ops...)
-		request.ModificationTime = cephmsgr.OSDTime{Seconds: 1750000000 + r.tick, Nanoseconds: r.tick}
+		request.ModificationTime = osd.OSDTime{Seconds: 1750000000 + r.tick, Nanoseconds: r.tick}
 		reply, refusal := connection.Request(r.ctx, request)
 		e := compoundCallEvidence{Name: name, Object: object, Refused: true, Go: reply, Before: before}
 		if refusal != nil {
 			e.GoError = refusal.Error()
 		}
 		defer func() { r.evidence = append(r.evidence, e) }()
-		if !errors.Is(refusal, cephmsgr.ErrUnsupportedOSDOperation) || reply.Transaction != 0 || reply.Submission != (cephmsgr.OSDSubmission{}) || len(reply.Operations) != 0 {
+		if !errors.Is(refusal, osd.ErrUnsupportedOSDOperation) || reply.Transaction != 0 || reply.Submission != (osd.OSDSubmission{}) || len(reply.Operations) != 0 {
 			t.Fatalf("CALL after a write-mode CALL was not refused locally: %v (tid %d, submission %+v)", refusal, reply.Transaction, reply.Submission)
 		}
-		probe, err := connection.Request(r.ctx, osdObjectRequest(selected, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+		probe, err := connection.Request(r.ctx, osdObjectRequest(selected, osd.OSDOperation{Code: osd.OSDStat}))
 		e.Probe = &probe
-		var server *cephmsgr.OSDError
+		var server *osd.OSDError
 		want := int32(-2)
 		if r.exists[object] {
 			want = 0
@@ -396,7 +395,7 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 		t.Fatal("exclusive native compound CALL baseline differs")
 	}
 	main, fresh := owned.Objects[0], owned.Objects[1:]
-	r := &compoundCallRunner{c: c, ctx: ctx, base: base, connections: map[int32]*cephmsgr.OSDConnection{}, exists: map[string]bool{main: true}}
+	r := &compoundCallRunner{c: c, ctx: ctx, base: base, connections: map[int32]*osd.OSDConnection{}, exists: map[string]bool{main: true}}
 	defer func() {
 		for _, connection := range r.connections {
 			connection.Close()
@@ -409,17 +408,17 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 			t.Error("bounded compound CALL evidence", err)
 		}
 	}()
-	create := cephmsgr.OSDOperation{Code: cephmsgr.OSDCreate}
-	exclusive := cephmsgr.OSDOperation{Code: cephmsgr.OSDCreate, Flags: cephmsgr.OSDExclusiveCreate}
-	reader := func(method string, input []byte) cephmsgr.OSDOperation {
-		return compoundCallOp(cephmsgr.OSDCallRead, "hello", method, input)
+	create := osd.OSDOperation{Code: osd.OSDCreate}
+	exclusive := osd.OSDOperation{Code: osd.OSDCreate, Flags: osd.OSDExclusiveCreate}
+	reader := func(method string, input []byte) osd.OSDOperation {
+		return compoundCallOp(osd.OSDCallRead, "hello", method, input)
 	}
-	writer := func(method string, input []byte) cephmsgr.OSDOperation {
-		return compoundCallOp(cephmsgr.OSDCallWrite, "hello", method, input)
+	writer := func(method string, input []byte) osd.OSDOperation {
+		return compoundCallOp(osd.OSDCallWrite, "hello", method, input)
 	}
 	// say_hello and replay are registered RD only; record_hello and
 	// write_return_data WR, turn_it_to_11 RD|WR; lock.assert_locked RD.
-	sayHello := func(n int) (cephmsgr.OSDOperation, []byte) {
+	sayHello := func(n int) (osd.OSDOperation, []byte) {
 		input := bytes.Repeat([]byte("x"), n)
 		if n == 0 {
 			return reader("say_hello", nil), []byte("Hello, world!")
@@ -427,7 +426,7 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 		return reader("say_hello", input), []byte("Hello, " + string(input) + "!")
 	}
 	writeReturn, writeOutput := writer("write_return_data", nil), []byte("you might see this")
-	assertLocked := func(mode cephmsgr.OSDCallMode) cephmsgr.OSDOperation {
+	assertLocked := func(mode osd.OSDCallMode) osd.OSDOperation {
 		return compoundCallOp(mode, "lock", "assert_locked", rbdLockAssertInput("ceph-msgr-compound", ""))
 	}
 	foo := func(t *testing.T, after, writeOp omapWriteState, readOp *omapWriteState) {
@@ -446,28 +445,28 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 	fifty, fiftyOut := sayHello(50)
 	sixty, sixtyOut := sayHello(60)
 	invalid, _ := sayHello(101)
-	omapSet := cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "compound-key", Value: []byte("compound-value")}}}}
+	omapSet := osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "compound-key", Value: []byte("compound-value")}}}}
 
 	// An exclusive CREATE of an existing object fails first; the method is
 	// not executed.
-	r.run(t, compoundCallLeaf{name: "exclusive create of an existing object aborts the method", object: main, ops: []cephmsgr.OSDOperation{exclusive, writer("record_hello", nil)},
+	r.run(t, compoundCallLeaf{name: "exclusive create of an existing object aborts the method", object: main, ops: []osd.OSDOperation{exclusive, writer("record_hello", nil)},
 		code: -17, results: []int32{-17, 0}, outputs: [][]byte{nil, nil}})
 	// A read-only method declared in write mode counts as a write-mode CALL.
-	r.refuse(t, "write-mode lock assertion before a method is refused", main, assertLocked(cephmsgr.OSDCallWrite), writer("turn_it_to_11", nil))
+	r.refuse(t, "write-mode lock assertion before a method is refused", main, assertLocked(osd.OSDCallWrite), writer("turn_it_to_11", nil))
 	if t.Failed() {
 		return
 	}
 	for _, tc := range []compoundCallLeaf{
 		// say_hello refuses input above 100 bytes before writing output.
-		{name: "failing first read method aborts a writing method", object: main, ops: []cephmsgr.OSDOperation{invalid, writeReturn},
+		{name: "failing first read method aborts a writing method", object: main, ops: []osd.OSDOperation{invalid, writeReturn},
 			code: -22, results: []int32{-22, 0}, outputs: [][]byte{nil, nil}, check: noFoo},
 		// cls_lock: an object without the lock xattr has no lockers (-EBUSY).
-		{name: "failed read-mode lock assertion aborts a data-writing method", object: main, ops: []cephmsgr.OSDOperation{assertLocked(cephmsgr.OSDCallRead), writer("turn_it_to_11", nil)},
+		{name: "failed read-mode lock assertion aborts a data-writing method", object: main, ops: []osd.OSDOperation{assertLocked(osd.OSDCallRead), writer("turn_it_to_11", nil)},
 			code: -16, results: []int32{-16, 0}, outputs: [][]byte{nil, nil}},
 		// osd_max_write_op_reply_len bounds each op: only the 68-byte output
 		// becomes -EOVERFLOW; the other op keeps its result and output, and
 		// nothing is committed.
-		{name: "per-op reply bound refuses only the long output", object: main, ops: []cephmsgr.OSDOperation{sixty, writeReturn},
+		{name: "per-op reply bound refuses only the long output", object: main, ops: []osd.OSDOperation{sixty, writeReturn},
 			code: -75, results: []int32{-75, 42}, outputs: [][]byte{nil, writeOutput}, lengths: []uint64{uint64(len(sixtyOut)), uint64(len(writeOutput))}, cachedAdv: true, check: noFoo},
 	} {
 		r.run(t, tc)
@@ -479,11 +478,11 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 	// including the vector that made the OSD repair the primary in a loop.
 	for _, tc := range []struct {
 		name string
-		ops  []cephmsgr.OSDOperation
+		ops  []osd.OSDOperation
 	}{
-		{"full rewrite then full read is refused", []cephmsgr.OSDOperation{writer("turn_it_to_11", nil), reader("replay", nil)}},
-		{"write method then read method is refused", []cephmsgr.OSDOperation{writeReturn, short}},
-		{"read, write, read methods are refused", []cephmsgr.OSDOperation{short, writeReturn, short}},
+		{"full rewrite then full read is refused", []osd.OSDOperation{writer("turn_it_to_11", nil), reader("replay", nil)}},
+		{"write method then read method is refused", []osd.OSDOperation{writeReturn, short}},
+		{"read, write, read methods are refused", []osd.OSDOperation{short, writeReturn, short}},
 	} {
 		r.refuse(t, tc.name, main, tc.ops...)
 		if t.Failed() {
@@ -492,13 +491,13 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 	}
 	for _, tc := range []compoundCallLeaf{
 		// The aggregate is the last executed op's return.
-		{name: "two outputs within the reply bound", object: main, ops: []cephmsgr.OSDOperation{short, writeReturn},
+		{name: "two outputs within the reply bound", object: main, ops: []osd.OSDOperation{short, writeReturn},
 			code: 42, results: []int32{0, 42}, outputs: [][]byte{shortOut, writeOutput}, commits: true, check: foo},
-		{name: "outputs above the bound in total but not per op", object: main, ops: []cephmsgr.OSDOperation{fifty, writeReturn},
+		{name: "outputs above the bound in total but not per op", object: main, ops: []osd.OSDOperation{fifty, writeReturn},
 			code: 42, results: []int32{0, 42}, outputs: [][]byte{fiftyOut, writeOutput}, commits: true, check: foo},
 		// A write after a CALL is admitted; OMAPSETVALS returns 0, so the
 		// aggregate is 0 while the method's own result stays 42.
-		{name: "aggregate is the last executed operation's return", object: main, ops: []cephmsgr.OSDOperation{writeReturn, omapSet},
+		{name: "aggregate is the last executed operation's return", object: main, ops: []osd.OSDOperation{writeReturn, omapSet},
 			code: 0, results: []int32{42, 0}, outputs: [][]byte{writeOutput, nil}, commits: true,
 			check: func(t *testing.T, after, writeOp omapWriteState, readOp *omapWriteState) {
 				foo(t, after, writeOp, readOp)
@@ -508,9 +507,9 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 				}
 			}},
 		// record_hello's cls_cxx_stat sees the staged CREATE (ctx->new_obs).
-		{name: "exclusive create is visible to the method's stat", object: fresh[0], ops: []cephmsgr.OSDOperation{exclusive, writer("record_hello", nil)},
+		{name: "exclusive create is visible to the method's stat", object: fresh[0], ops: []osd.OSDOperation{exclusive, writer("record_hello", nil)},
 			code: -17, results: []int32{0, -17}, outputs: [][]byte{nil, nil}},
-		{name: "plain create is visible to the method's stat", object: fresh[1], ops: []cephmsgr.OSDOperation{create, writer("record_hello", nil)},
+		{name: "plain create is visible to the method's stat", object: fresh[1], ops: []osd.OSDOperation{create, writer("record_hello", nil)},
 			code: -17, results: []int32{0, -17}, outputs: [][]byte{nil, nil}},
 	} {
 		r.run(t, tc)
@@ -529,9 +528,9 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 		// staged size but reads the committed store, where the object does
 		// not exist yet; nothing is committed. Safe only because the object
 		// is absent (no committed bytes to check against a staged digest).
-		{name: "write method declared read-only still runs as a write", object: fresh[2], ops: []cephmsgr.OSDOperation{reader("record_hello", nil), reader("replay", nil)},
+		{name: "write method declared read-only still runs as a write", object: fresh[2], ops: []osd.OSDOperation{reader("record_hello", nil), reader("replay", nil)},
 			code: -2, results: []int32{0, -2}, outputs: [][]byte{nil, nil}},
-		{name: "exclusive create then a method that does not stat", object: fresh[3], ops: []cephmsgr.OSDOperation{exclusive, writeReturn},
+		{name: "exclusive create then a method that does not stat", object: fresh[3], ops: []osd.OSDOperation{exclusive, writeReturn},
 			code: 42, results: []int32{0, 42}, outputs: [][]byte{nil, writeOutput}, commits: true,
 			check: func(t *testing.T, after, writeOp omapWriteState, readOp *omapWriteState) {
 				foo(t, after, writeOp, readOp)

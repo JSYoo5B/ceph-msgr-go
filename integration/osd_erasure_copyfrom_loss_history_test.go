@@ -3,12 +3,11 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"reflect"
 	"slices"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // copyLossShardReceipt is one acting shard's part of a cell's offline
@@ -240,7 +239,7 @@ func copyLossLostShardObservation(targets [][]pgHistoryLocation) error {
 // No log is evidence of absence elsewhere, and the lost store is an
 // observation of what that OSD persisted, not of what it would serve when it
 // returns.
-func copyLossDegradedHistory(t *testing.T, ctx context.Context, r *copyPrimaryChangeRun, h *copyChunkHold, facts erasureFacts, receipt *copyErasurePairLossReceipt, stage string, route osdFixtureOracle, answered *cephmsgr.OSDReply) {
+func copyLossDegradedHistory(t *testing.T, ctx context.Context, r *copyPrimaryChangeRun, h *copyChunkHold, facts erasureFacts, receipt *copyErasurePairLossReceipt, stage string, route osdFixtureOracle, answered *osd.OSDReply) {
 	t.Helper()
 	lost := int(h.route.Shard)
 	if receipt.Unknown == nil || route.ID == h.route.ID || route.Shard < 0 || lost < 0 || lost >= len(route.Acting) || route.Acting[lost] != crushItemNone || slices.Contains(route.Acting, h.route.ID) {

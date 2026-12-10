@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A notification sent while the watcher's connection is closed stays pending
@@ -34,7 +33,7 @@ func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 		}
 		return nativeOmapWrite(t, call, base, mode, input)
 	}
-	requestFor := func(route osdFixtureOracle, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.OSDOperation) osd.OSDRequest {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
@@ -60,12 +59,12 @@ func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 	} else {
 		route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
-	target := cephmsgr.OSDTarget{ID: route.ID, Address: route.Address}
-	old, err := cephmsgr.OpenOSD(ctx, c, target)
+	target := osd.OSDTarget{ID: route.ID, Address: route.Address}
+	old, err := osd.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	watch, _, err := old.WatchObject(ctx, requestFor(route), cephmsgr.OSDWatchOptions{TimeoutSeconds: 30})
+	watch, _, err := old.WatchObject(ctx, requestFor(route), osd.OSDWatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -81,12 +80,12 @@ func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer notifier.Close()
-	n, err := cephmsgr.OpenOSD(ctx, notifier, target)
+	n, err := osd.OpenOSD(ctx, notifier, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	payload, ack := []byte{0, 0xff, 'r', 'e', 'd'}, []byte{0, 'a', 'c', 'k'}
-	pending, _, err := n.NotifyObject(ctx, requestFor(route), payload, cephmsgr.OSDWatchOptions{TimeoutSeconds: 20})
+	pending, _, err := n.NotifyObject(ctx, requestFor(route), payload, osd.OSDWatchOptions{TimeoutSeconds: 20})
 	if err != nil {
 		t.Fatal("notify while the watcher is disconnected", err)
 	}
@@ -99,7 +98,7 @@ func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 	}
 	stop()
 
-	o, err := cephmsgr.OpenOSD(ctx, c, target)
+	o, err := osd.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +108,7 @@ func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 		t.Fatal("RECONNECT", err)
 	}
 	event, err := current.Next(ctx)
-	if err != nil || event.Opcode != cephmsgr.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() {
+	if err != nil || event.Opcode != osd.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() {
 		t.Fatal("pending notification was not redelivered after RECONNECT", event, err)
 	}
 	if _, err := current.Acknowledge(ctx, route.Epoch, event, ack); err != nil {

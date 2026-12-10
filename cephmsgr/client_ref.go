@@ -2,7 +2,6 @@ package cephmsgr
 
 import (
 	"context"
-	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -12,7 +11,7 @@ import (
 	"sync/atomic"
 )
 
-// clientRef is what the OSD, MDS and MON map code of this package keeps of a
+// clientRef is what the MDS and MON MDS map code of this package keeps of a
 // control.Client: the client, its core and its resolved options, which that code
 // reads and never changes. refOf returns the one clientRef of a client.
 type clientRef struct {
@@ -21,7 +20,7 @@ type clientRef struct {
 	options *control.Options
 }
 
-var clientRefKind = client.NewKind[clientRef]("OSD, MDS and MON map reference")
+var clientRefKind = client.NewKind[clientRef]("MDS and MON MDS map reference")
 
 func refOf(owner *control.Client) *clientRef {
 	core := client.Of(owner)
@@ -32,56 +31,6 @@ func refOf(owner *control.Client) *clientRef {
 
 // The state below is kept beside the client core as client kinds, never as
 // fields of control.Client.
-
-// osdMapWatchState holds the MON OSDMap watch of a client.
-type osdMapWatchState struct {
-	watch *OSDMapStream
-}
-
-var osdMapWatchKind = client.NewKind[osdMapWatchState]("MON OSDMap watch")
-
-func (c *clientRef) osdMaps() *osdMapWatchState {
-	return osdMapWatchKind.Of(c.core, func() (*osdMapWatchState, client.Hooks) {
-		w := &osdMapWatchState{}
-		return w, client.Hooks{
-			MonTypes:     []uint16{ceph.OSDMapMessage},
-			HandleMon:    c.handleMonOSDMap,
-			SourceFailed: c.stopOSDMapForFailedSession,
-			ResetSourcesLocked: func() {
-				if w.watch != nil {
-					w.watch.source = nil
-				}
-			},
-			SettleSources: func() {
-				c.core.Mu.Lock()
-				var source *messenger.Session
-				if watch := w.watch; watch != nil {
-					source = watch.observed
-				}
-				c.core.Mu.Unlock()
-				if source != nil {
-					c.stopOSDMapForFailedSession(source, source.Err())
-				}
-			},
-			AuthRejectedLocked: func(err error) func() {
-				watch := w.watch
-				if watch == nil || !watch.stopLocked(err) {
-					return nil
-				}
-				return watch.cancel
-			},
-			// Close cancels the watch even when an earlier cause ended it.
-			ClosingLocked: func(closed error) func() {
-				watch := w.watch
-				if watch == nil {
-					return nil
-				}
-				watch.stopLocked(closed)
-				return watch.cancel
-			},
-		}
-	})
-}
 
 // mdsMapWatchState holds the MON FSMap-user and MDSMap watches of a client
 // and their per-MON-session bindings.
@@ -132,38 +81,6 @@ func (c *clientRef) mdsMaps() *mdsMapWatchState {
 			},
 			AuthRejectedLocked: stop,
 			ClosingLocked:      stop,
-		}
-	})
-}
-
-// osdConnectionState holds the OSD connections of a client and its OSD
-// transaction IDs.
-type osdConnectionState struct {
-	// conns generations are local connection identities, separate from TIDs.
-	conns client.Registry[int32, *OSDConnection]
-	next  atomic.Uint64 // last issued OSD transaction ID; not guarded by the core lock
-}
-
-var osdConnectionKind = client.NewKind[osdConnectionState]("OSD connections")
-
-func (c *clientRef) osdConns() *osdConnectionState {
-	return osdConnectionKind.Of(c.core, func() (*osdConnectionState, client.Hooks) {
-		k := &osdConnectionState{}
-		return k, client.Hooks{
-			IdentityChangedLocked: func() func() {
-				var retired []*messenger.Session
-				for _, osd := range k.conns.All() {
-					if osd.session != nil {
-						osd.session.Retire()
-						retired = append(retired, osd.session)
-					}
-				}
-				return func() {
-					for _, s := range retired {
-						s.Fail(errors.New("ceph: authenticated client identity changed"))
-					}
-				}
-			},
 		}
 	})
 }

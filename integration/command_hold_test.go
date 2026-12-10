@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -15,8 +16,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // commandHold observes the connections one test client dials to one daemon
@@ -492,10 +491,10 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 			"keepalive without a transport error":    {fmt.Errorf("ended: %w", messenger.ErrKeepaliveTimeout), nil, false},
 			"another transport error":                {io.ErrUnexpectedEOF, []error{io.EOF}, false},
 			"an equal message from another error":    {errors.New("EOF"), []error{io.EOF}, false},
-			"a target refusal":                       {cephmsgr.ErrOSDCommandTarget, []error{io.EOF}, false},
+			"a target refusal":                       {osd.ErrOSDCommandTarget, []error{io.EOF}, false},
 			"an argument refusal":                    {errors.New("invalid command"), []error{io.EOF}, false},
 			"keepalive although a loss was observed": {messenger.ErrKeepaliveTimeout, []error{io.EOF}, false},
-			"a target refusal without a loss":        {cephmsgr.ErrOSDCommandTarget, nil, false},
+			"a target refusal without a loss":        {osd.ErrOSDCommandTarget, nil, false},
 			"a closed handle without a loss":         {messenger.ErrClosed, nil, false},
 			"no error":                               {nil, []error{io.EOF}, false},
 			"the second of two observed errors":      {reset, []error{io.EOF, reset}, true},

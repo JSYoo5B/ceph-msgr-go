@@ -2,12 +2,11 @@ package integration_test
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // rbdJournalLostAppendSample is a consistent record of one run in the given
@@ -21,7 +20,7 @@ func rbdJournalLostAppendSample(mode string) *rbdJournalLostAppendRecord {
 	const subject, cookie = 4321, 77
 	commit := []rbdJournalPosition{{0, 1, 4}, {3, 1, 3}, {2, 1, 2}, {1, 1, 1}}
 	entry := rbdJournalLostAppendEntry{Tag: 2, EntryTID: 0, Object: 0, ObjectName: "journal_data.3.ab.0", Offset: 8347, Length: 4173, SHA256: hash("e"),
-		ImageOffset: 40 << 10, ImageLength: 4 << 10, Timestamp: cephmsgr.OSDTime{Seconds: 1700000000, Nanoseconds: 123456789}}
+		ImageOffset: 40 << 10, ImageLength: 4 << 10, Timestamp: osd.OSDTime{Seconds: 1700000000, Nanoseconds: 123456789}}
 	event := rbdJournalLostAppendEvent{"AioWrite", 40 << 10, 4 << 10, "2023-11-14T22:13:20.123456Z"}
 	before := func(action string) *rbdJournalLostAppendView {
 		return &rbdJournalLostAppendView{Action: action, ObjectSizes: []uint64{8347, 8269, 4173, 8269}, ObjectSHA256: []string{hash("0"), hash("1"), hash("2"), hash("3")},
@@ -50,7 +49,7 @@ func rbdJournalLostAppendSample(mode string) *rbdJournalLostAppendRecord {
 	replay.NextTag, replay.LastTag = 4, rbdJournalLostAppendTag{3, true, 2, 0}
 	r := &rbdJournalLostAppendRecord{SubjectGlobalID: subject, ObserverGlobalID: 4300, ConnectionMode: mode, WatchCookie: cookie, LockCookie: "auto 77", Entry: entry,
 		Outcome: &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Class: "uncertain", UnknownOutcome: true, Canceled: true, Error: "unknown",
-			Submission: cephmsgr.OSDSubmission{Transaction: 9, GlobalID: subject}, RecordedUTC: "2023-11-14T22:13:21Z"},
+			Submission: osd.OSDSubmission{Transaction: 9, GlobalID: subject}, RecordedUTC: "2023-11-14T22:13:21Z"},
 		Gate:             &testcluster.OSDReplyGateState{Threshold: rbdJournalLostAppendThreshold, Connections: 2, Bound: true, BoundConnection: 1, BoundWriteBytes: 4400, LargeWrites: 1},
 		DialsBeforeClose: n(1), DialsTotal: n(2), PendingAfterCheckpoint: flag(true), Order: slices.Clone(rbdJournalLostAppendOrder),
 		Views: map[string]*rbdJournalLostAppendView{"setup": inspect(before("setup"), 5), "observe-locked": locked, "checkpoint": inspect(held(appended(before("checkpoint"))), 6, event),

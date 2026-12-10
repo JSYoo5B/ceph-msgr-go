@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"io"
 	"net"
 	"net/netip"
@@ -75,7 +76,7 @@ type cephfsOutcomesState struct {
 	File      *cephfsDataFileEvidence
 	Plan      cephfsWritebackOutcomes
 	Trunc     cephfsTrunc
-	Context   cephmsgr.OSDSnapContext
+	Context   osd.OSDSnapContext
 	Writer1   *cephfsWritebackLedger
 	Images    map[uint64][]byte
 	Versions  [2]uint64

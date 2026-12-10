@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"os"
@@ -16,9 +18,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // A write held inside the EC backend of an optimized isa pool (k=2,m=2,
@@ -309,20 +308,20 @@ type subWriteRun struct {
 	object string
 	route  osdFixtureOracle
 	since  uint32
-	seed   cephmsgr.OSDReply
+	seed   osd.OSDReply
 	pre    nativeXattrSnapshot
 	data   []byte
 	// other is another object of the same PG.
 	other osdFixtureOracle
 
 	fc          *erasureFaultClient
-	o           *cephmsgr.OSDConnection
+	o           *osd.OSDConnection
 	endpoint    string
 	dialed      map[string]int
 	gid         uint64
 	incarnation int32
-	ops         []cephmsgr.OSDOperation
-	held        cephmsgr.OSDRequest
+	ops         []osd.OSDOperation
+	held        osd.OSDRequest
 	tail, value []byte
 	attr        string
 	// last is the acting position of the paused shard, the last parity
@@ -356,8 +355,8 @@ func startSubWriteRun(t *testing.T, width erasureWidth, object string, incarnati
 		t.Fatalf("the stripe of k=%d chunks of %d bytes is not a positive multiple of 16", width.k, r.facts.chunk)
 	}
 	r.data = bytes.Repeat([]byte{0x53, 0, 0xff, 'S'}, stripe/4)
-	r.seed = r.write("seed", route, r.data, seeded, cephmsgr.OSDSnapContext{})
-	r.write("seed the other object", r.place(other), []byte("another object of the same PG\x00\xff"), seeded, cephmsgr.OSDSnapContext{})
+	r.seed = r.write("seed", route, r.data, seeded, osd.OSDSnapContext{})
+	r.write("seed the other object", r.place(other), []byte("another object of the same PG\x00\xff"), seeded, osd.OSDSnapContext{})
 	r.route, r.since = r.healthy(object)
 	r.other = r.place(other)
 	if r.other.PGID != r.route.PGID || r.other.ID != r.route.ID || r.other.Shard != r.route.Shard {
@@ -388,7 +387,7 @@ func startSubWriteRun(t *testing.T, width erasureWidth, object string, incarnati
 	r.ops = degradedWaitOps(r.tail, r.value, r.attr)
 	r.held = r.request(r.route, r.ops...)
 	r.held.ClientIncarnation = uint32(incarnation)
-	r.held.ModificationTime = cephmsgr.OSDTime{Seconds: mutated}
+	r.held.ModificationTime = osd.OSDTime{Seconds: mutated}
 	t.Logf("held write: APPEND %d bytes at %d and SETXATTR %s to %s on pg %s, primary osd.%d shard %d acting %v epoch %d; paused shard %d is osd.%d",
 		len(r.tail), len(r.data), r.attr, object, r.route.PGID, r.route.ID, r.route.Shard, r.route.Acting, r.route.Epoch, r.last, r.route.Acting[r.last])
 	return r
@@ -623,7 +622,7 @@ func erasureSubWriteHoldScenario(t *testing.T, width erasureWidth) {
 	before := r.osdState(paused)
 	p, call, op, committed := r.pauseAndHold()
 
-	stat := r.request(r.other, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+	stat := r.request(r.other, osd.OSDOperation{Code: osd.OSDStat})
 	stat.ClientIncarnation = uint32(r.incarnation) + 1
 	// The STAT reads no oracle input, so it is bounded by the held phase
 	// directly; the lease resumes the OSD by its deadline even while it is
@@ -649,7 +648,7 @@ func erasureSubWriteHoldScenario(t *testing.T, width erasureWidth) {
 	}
 	reply := done.reply
 	t.Logf("held write completed: tid %d code %d flags %#x user version %d replay %s epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.MapEpoch)
-	if done.err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
+	if done.err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
 		reply.UserVersion <= r.pre.Version || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != uint32(r.incarnation) {
 		t.Fatal("the held write's reply differs", done.err, reply.Code, reply.Flags, reply.Transaction, op.TID, reply.UserVersion)
 	}
@@ -746,7 +745,7 @@ func erasureSubWriteShardLostScenario(t *testing.T, width erasureWidth) {
 	}
 	reply := done.reply
 	t.Logf("held write answered: tid %d code %d flags %#x user version %d replay %s epoch %d attempt %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.MapEpoch, reply.RetryAttempt)
-	if done.err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
+	if done.err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
 		reply.UserVersion <= r.pre.Version || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != uint32(r.incarnation) {
 		t.Fatal("the held write's answer differs", done.err, reply.Code, reply.Flags, reply.Transaction, op.TID, reply.UserVersion)
 	}
@@ -903,7 +902,7 @@ func erasureSubWriteRollbackScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("the session did not end the held write within 30 s after the primary's OSD was killed;", late)
 	}
 	var unknown *messenger.OutcomeUnknownError
-	var server *cephmsgr.OSDError
+	var server *osd.OSDError
 	sub := gone.reply.Submission
 	t.Logf("held write ended by the session: %v; submission tid %d global id %d incarnation %d epoch %d attempt %d placement %+v",
 		gone.err, sub.Transaction, sub.GlobalID, sub.ClientIncarnation, sub.MapEpoch, sub.Attempt, sub.Placement)
@@ -974,7 +973,7 @@ func erasureSubWriteRollbackScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("explicit resubmission to the returned primary:", err)
 	}
 	t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %s attempt %d epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.RetryAttempt, reply.MapEpoch)
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= r.pre.Version ||
+	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= r.pre.Version ||
 		reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != back.Epoch || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != uint32(r.incarnation) {
 		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}

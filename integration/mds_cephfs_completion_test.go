@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
 	"os"
 	"path/filepath"
@@ -1415,15 +1416,15 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.OSDAddress = osdDumpAddresses(t, ctx, clientC)[e.Placement.Primary]
-			osd, err := cephmsgr.OpenOSD(ctx, clientC, cephmsgr.OSDTarget{ID: e.Placement.Primary, Address: e.OSDAddress})
+			primary, err := osd.OpenOSD(ctx, clientC, osd.OSDTarget{ID: e.Placement.Primary, Address: e.OSDAddress})
 			if err != nil {
 				t.Fatal("open primary OSD", err)
 			}
-			request := func(p recoveryPlacement) cephmsgr.OSDRequest {
-				return cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: oracle.DataPool, Name: e.Object, Hash: p.Hash},
-					Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDStat}, {Code: cephmsgr.OSDRead, Length: uint64(len(payload))}}}
+			request := func(p recoveryPlacement) osd.OSDRequest {
+				return osd.OSDRequest{MapEpoch: p.Epoch, Object: osd.OSDObject{Pool: oracle.DataPool, Name: e.Object, Hash: p.Hash},
+					Operations: []osd.OSDOperation{{Code: osd.OSDStat}, {Code: osd.OSDRead, Length: uint64(len(payload))}}}
 			}
-			e.ReadBefore = recoveryOSDRead(ctx, osd, request(e.Placement), payload)
+			e.ReadBefore = recoveryOSDRead(ctx, primary, request(e.Placement), payload)
 			if r := e.ReadBefore; r.Error != "" || r.Code != 0 || !r.DataEqual || r.GlobalID != gidC {
 				t.Fatalf("data object read before the restart differs: %+v", r)
 			}
@@ -1483,13 +1484,13 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if e.PlacementAfter, err = recoveryObjectPlacement(ctx, clientC, oracle.DataPoolName, e.Object); err != nil {
 				t.Fatal(err)
 			}
-			e.ReadAfter = recoveryOSDRead(ctx, osd, request(e.PlacementAfter), payload)
+			e.ReadAfter = recoveryOSDRead(ctx, primary, request(e.PlacementAfter), payload)
 			if r := e.ReadAfter; r.Error == "" || r.DataBytes != 0 || r.OSDErrCode != -108 {
 				t.Errorf("the fenced address instance's OSD read did not fail with -108: %+v", r)
 			}
 			reader := recoveryClient(t, ctx, identity, keyFile, newRecoveryDials(true), func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
 			nativeControl.goGIDs[reader.Snapshot().GlobalID] = true
-			readerOSD, err := cephmsgr.OpenOSD(ctx, reader, cephmsgr.OSDTarget{ID: e.PlacementAfter.Primary, Address: e.OSDAddress})
+			readerOSD, err := osd.OpenOSD(ctx, reader, osd.OSDTarget{ID: e.PlacementAfter.Primary, Address: e.OSDAddress})
 			if err != nil {
 				t.Fatal(err)
 			}

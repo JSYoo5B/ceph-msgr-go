@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -17,9 +19,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Go-originated cache-tier operations on the owned writeback tier. The product
@@ -64,12 +63,12 @@ type cacheOpGoNative struct {
 }
 
 type cacheOpGoRecord struct {
-	Label   string              `json:"label"`
-	Route   cachePoolPlacement  `json:"native_route"`
-	Request cephmsgr.OSDRequest `json:"request"`
-	Reply   cephmsgr.OSDReply   `json:"reply"`
-	Error   string              `json:"error,omitempty"`
-	Unknown bool                `json:"unknown_outcome"`
+	Label   string             `json:"label"`
+	Route   cachePoolPlacement `json:"native_route"`
+	Request osd.OSDRequest     `json:"request"`
+	Reply   osd.OSDReply       `json:"reply"`
+	Error   string             `json:"error,omitempty"`
+	Unknown bool               `json:"unknown_outcome"`
 }
 
 const (
@@ -95,17 +94,17 @@ func cacheOpGoReadNative(directory string) (cacheOpGoNative, []byte, error) {
 }
 
 // cacheOpGoRequest builds the native caller's exact request for one opcode.
-func cacheOpGoRequest(route cachePoolPlacement, code cephmsgr.OSDOpcode) cephmsgr.OSDRequest {
-	r := cephmsgr.OSDRequest{MapEpoch: route.Epoch, Object: cephmsgr.OSDObject{Pool: route.Pool, Name: route.Name, Namespace: route.Namespace, Hash: route.Hash}, Operations: []cephmsgr.OSDOperation{{Code: code}}, IgnoreCache: true}
+func cacheOpGoRequest(route cachePoolPlacement, code osd.OSDOpcode) osd.OSDRequest {
+	r := osd.OSDRequest{MapEpoch: route.Epoch, Object: osd.OSDObject{Pool: route.Pool, Name: route.Name, Namespace: route.Namespace, Hash: route.Hash}, Operations: []osd.OSDOperation{{Code: code}}, IgnoreCache: true}
 	switch code {
-	case cephmsgr.OSDCacheFlush:
+	case osd.OSDCacheFlush:
 		r.IgnoreOverlay = true
-	case cephmsgr.OSDCacheTryFlush, cephmsgr.OSDCacheEvict:
+	case osd.OSDCacheTryFlush, osd.OSDCacheEvict:
 		r.IgnoreOverlay, r.SkipRWLocks = true, true
-	case cephmsgr.OSDCachePin, cephmsgr.OSDCacheUnpin:
+	case osd.OSDCachePin, osd.OSDCacheUnpin:
 		// The native-only checkpoint pins with IGNORE_CACHE so an absent head
 		// cannot be promoted first; pin and unpin are writes with an mtime.
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000900}
+		r.ModificationTime = osd.OSDTime{Seconds: 1700000900}
 	}
 	return r
 }
@@ -213,7 +212,7 @@ func cacheOpGoCallerAccounting(a cacheOpGoLostFlushAccount) error {
 // cacheOpGoLostFlushUnknown requires the actual local outcome of the withheld
 // flush: an OutcomeUnknownError caused by cancellation, the original
 // submission identity, and no fabricated terminal reply.
-func cacheOpGoLostFlushUnknown(reply cephmsgr.OSDReply, err error, globalID uint64, epoch uint32) error {
+func cacheOpGoLostFlushUnknown(reply osd.OSDReply, err error, globalID uint64, epoch uint32) error {
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) || !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("withheld flush ended with %v, want OutcomeUnknownError from cancellation", err)
@@ -331,11 +330,11 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 	// send issues one Go request exactly once and checks its signed result,
 	// request identity and placement echo. An unknown outcome stops the test;
 	// it is never resent.
-	send := func(t *testing.T, label, name string, code cephmsgr.OSDOpcode, accept ...int32) cephmsgr.OSDReply {
+	send := func(t *testing.T, label, name string, code osd.OSDOpcode, accept ...int32) osd.OSDReply {
 		t.Helper()
 		r := route(name)
 		request := cacheOpGoRequest(r, code)
-		o, err := cephmsgr.OpenOSD(ctx, rw, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
+		o, err := osd.OpenOSD(ctx, rw, osd.OSDTarget{ID: r.ID, Address: r.Address})
 		if err != nil {
 			t.Fatal("explicit OSD", err)
 		}
@@ -354,7 +353,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			t.Fatal("Go cache reply lost identity, placement or its operation", label, reply.Code, err)
 		}
 		if reply.Code < 0 {
-			var remote *cephmsgr.OSDError
+			var remote *osd.OSDError
 			if !errors.As(err, &remote) || remote.Code != reply.Code {
 				t.Fatal("signed server refusal lost its raw error", label, reply.Code, err)
 			}
@@ -364,7 +363,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 		// Successful no-op/read and transaction-commit paths both add ONDISK.
 		// Early lookup errors instead echo requested completion bits, so ACK
 		// is not mandatory. Raw flags do not show whether a mutation occurred.
-		if reply.Code >= 0 && reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if reply.Code >= 0 && reply.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatal("selected native cache success lacks ONDISK", label, reply.Flags)
 		}
 		if op := reply.Operations[0].Result; op != 0 && op != reply.Code {
@@ -399,31 +398,31 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 		run  func(t *testing.T)
 	}{
 		{"dirty_eviction_is_refused", func(t *testing.T) {
-			send(t, "evict-dirty", cacheOpGoFlush, cephmsgr.OSDCacheEvict, -16)
+			send(t, "evict-dirty", cacheOpGoFlush, osd.OSDCacheEvict, -16)
 			o := observe(t, "after-evict-dirty")
 			if !cacheOpGoSame(o.Snapshot.Tier, seeded.Snapshot.Tier, true) || !cacheOpGoSame(o.Snapshot.Base, seeded.Snapshot.Base, true) || dirty(o) == nil || !*dirty(o) {
 				t.Fatal("dirty eviction changed native state", o)
 			}
 		}},
 		{"pinned_head_refuses_flush_and_eviction", func(t *testing.T) {
-			send(t, "pin", cacheOpGoFlush, cephmsgr.OSDCachePin, 0)
-			send(t, "pinned-flush", cacheOpGoFlush, cephmsgr.OSDCacheFlush, -1)
-			send(t, "pinned-try-flush", cacheOpGoFlush, cephmsgr.OSDCacheTryFlush, -1)
-			send(t, "pinned-evict", cacheOpGoFlush, cephmsgr.OSDCacheEvict, -1)
+			send(t, "pin", cacheOpGoFlush, osd.OSDCachePin, 0)
+			send(t, "pinned-flush", cacheOpGoFlush, osd.OSDCacheFlush, -1)
+			send(t, "pinned-try-flush", cacheOpGoFlush, osd.OSDCacheTryFlush, -1)
+			send(t, "pinned-evict", cacheOpGoFlush, osd.OSDCacheEvict, -1)
 			o := observe(t, "pinned")
 			// Pin keeps the user version and bytes; its request mtime may apply.
 			if !cacheOpGoSame(o.Snapshot.Tier, seeded.Snapshot.Tier, false) || !cacheOpGoSame(o.Snapshot.Base, seeded.Snapshot.Base, true) || dirty(o) == nil || !*dirty(o) {
 				t.Fatal("pinned refusals changed native state", o)
 			}
-			send(t, "unpin", cacheOpGoFlush, cephmsgr.OSDCacheUnpin, 0)
-			send(t, "evict-dirty-unpinned", cacheOpGoFlush, cephmsgr.OSDCacheEvict, -16)
+			send(t, "unpin", cacheOpGoFlush, osd.OSDCacheUnpin, 0)
+			send(t, "evict-dirty-unpinned", cacheOpGoFlush, osd.OSDCacheEvict, -16)
 			o = observe(t, "unpinned")
 			if !cacheOpGoSame(o.Snapshot.Tier, seeded.Snapshot.Tier, false) || !cacheOpGoSame(o.Snapshot.Base, seeded.Snapshot.Base, true) || dirty(o) == nil || !*dirty(o) {
 				t.Fatal("unpinned dirty eviction changed native state", o)
 			}
 		}},
 		{"flush_writes_back_and_cleans", func(t *testing.T) {
-			send(t, "flush", cacheOpGoFlush, cephmsgr.OSDCacheFlush, 0)
+			send(t, "flush", cacheOpGoFlush, osd.OSDCacheFlush, 0)
 			o := observe(t, "flushed")
 			if !tierOpsHolds(o.Snapshot.Base, cachePoolChanged) || !tierOpsHolds(o.Snapshot.Tier, cachePoolChanged) || dirty(o) == nil || *dirty(o) {
 				t.Fatal("Go flush did not write back the tier bytes or clear dirty", o)
@@ -435,10 +434,10 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			noops := map[string]cacheOpGoObservation{}
 			for _, tc := range []struct {
 				label, observe string
-				code           cephmsgr.OSDOpcode
+				code           osd.OSDOpcode
 			}{
-				{"flush-clean", "clean-flush", cephmsgr.OSDCacheFlush},
-				{"try-flush-clean", "clean-try-flush", cephmsgr.OSDCacheTryFlush},
+				{"flush-clean", "clean-flush", osd.OSDCacheFlush},
+				{"try-flush-clean", "clean-try-flush", osd.OSDCacheTryFlush},
 			} {
 				send(t, tc.label, cacheOpGoFlush, tc.code, 0)
 				o := observe(t, tc.observe)
@@ -450,7 +449,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			}
 		}},
 		{"try_flush_is_issued_once", func(t *testing.T) {
-			reply := send(t, "try-flush", cacheOpGoTry, cephmsgr.OSDCacheTryFlush, 0, -16)
+			reply := send(t, "try-flush", cacheOpGoTry, osd.OSDCacheTryFlush, 0, -16)
 			o := observe(t, "try-flushed")
 			receipt["try_flush"] = map[string]any{"code": reply.Code, "dirty_polls": o.DirtyPolls, "reissued": false, "base": o.Snapshot.Base}
 			if err := cacheOpGoTryFlushOutcome(reply.Code, o); err != nil {
@@ -459,7 +458,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 		}},
 		{"clean_eviction_keeps_the_base", func(t *testing.T) {
 			flushed, _ := receipt["flushed"].(cacheOpGoObservation)
-			send(t, "evict-clean", cacheOpGoFlush, cephmsgr.OSDCacheEvict, 0)
+			send(t, "evict-clean", cacheOpGoFlush, osd.OSDCacheEvict, 0)
 			o := observe(t, "evicted")
 			if o.Snapshot.Tier.Code != -2 || !cacheOpGoSame(o.Snapshot.Base, flushed.Snapshot.Base, true) {
 				t.Fatal("Go eviction left the tier head or changed the base", o)
@@ -469,9 +468,9 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			absent := map[string]cacheOpGoObservation{}
 			for _, tc := range []struct {
 				label string
-				code  cephmsgr.OSDOpcode
+				code  osd.OSDOpcode
 			}{
-				{"absent-flush", cephmsgr.OSDCacheFlush}, {"absent-try-flush", cephmsgr.OSDCacheTryFlush}, {"absent-evict", cephmsgr.OSDCacheEvict},
+				{"absent-flush", osd.OSDCacheFlush}, {"absent-try-flush", osd.OSDCacheTryFlush}, {"absent-evict", osd.OSDCacheEvict},
 			} {
 				send(t, tc.label, cacheOpGoAbsent, tc.code, 0, -2)
 				o := observe(t, tc.label)
@@ -481,8 +480,8 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 					t.Fatal("absent cache control created a head", tc.label, o)
 				}
 			}
-			send(t, "absent-pin", cacheOpGoAbsent, cephmsgr.OSDCachePin, -2)
-			send(t, "absent-unpin", cacheOpGoAbsent, cephmsgr.OSDCacheUnpin, -2)
+			send(t, "absent-pin", cacheOpGoAbsent, osd.OSDCachePin, -2)
+			send(t, "absent-unpin", cacheOpGoAbsent, osd.OSDCacheUnpin, -2)
 			o := observe(t, "absent-final")
 			if o.Snapshot.Base.Code != -2 || o.Snapshot.Tier.Code != -2 {
 				t.Fatal("absent controls created a head", o)
@@ -530,7 +529,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			}
 			clients = append(clients, lost)
 			globalID := lost.Snapshot().GlobalID
-			o, err := cephmsgr.OpenOSD(ctx, lost, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
+			o, err := osd.OpenOSD(ctx, lost, osd.OSDTarget{ID: r.ID, Address: r.Address})
 			if err != nil {
 				t.Fatal("explicit OSD", err)
 			}
@@ -543,11 +542,11 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			callCtx, cancelCall := context.WithCancel(ctx)
 			defer cancelCall()
 			type result struct {
-				reply cephmsgr.OSDReply
+				reply osd.OSDReply
 				err   error
 			}
 			finished := make(chan result, 1)
-			request := cacheOpGoRequest(r, cephmsgr.OSDCacheFlush)
+			request := cacheOpGoRequest(r, osd.OSDCacheFlush)
 			account.CallerInvocations++
 			go func() {
 				reply, err := o.Request(callCtx, request)
@@ -590,11 +589,11 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			time.Sleep(2 * time.Second)
 			account.DialsWhileBlocked = int(targetDials.Load())
 			armed.Store(false)
-			probe, err := cephmsgr.OpenOSD(ctx, lost, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
+			probe, err := osd.OpenOSD(ctx, lost, osd.OSDTarget{ID: r.ID, Address: r.Address})
 			if err != nil {
 				t.Fatal("fresh explicit OSD", err)
 			}
-			read := cephmsgr.OSDRequest{MapEpoch: r.Epoch, Object: request.Object, IgnoreCache: true, Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDRead, Length: uint64(len(cachePoolChanged) + 32)}}}
+			read := osd.OSDRequest{MapEpoch: r.Epoch, Object: request.Object, IgnoreCache: true, Operations: []osd.OSDOperation{{Code: osd.OSDRead, Length: uint64(len(cachePoolChanged) + 32)}}}
 			readback, err := probe.Request(ctx, read)
 			account.ProbeTID = readback.Submission.Transaction
 			account.DialsAfterClose = int(targetDials.Load()) - account.DialsWhileBlocked
@@ -752,17 +751,17 @@ func TestCacheOpGoLostFlushClaims(t *testing.T) {
 		}
 	}
 
-	identity := cephmsgr.OSDReply{Submission: cephmsgr.OSDSubmission{Transaction: 7, GlobalID: 42, MapEpoch: 28}}
+	identity := osd.OSDReply{Submission: osd.OSDSubmission{Transaction: 7, GlobalID: 42, MapEpoch: 28}}
 	canceled := &messenger.OutcomeUnknownError{Cause: context.Canceled}
 	if err := cacheOpGoLostFlushUnknown(identity, canceled, 42, 28); err != nil {
 		t.Fatal("withheld flush outcome refused", err)
 	}
 	fabricated := identity
-	fabricated.Transaction, fabricated.Flags = 7, cephmsgr.OSDReplyOnDisk
+	fabricated.Transaction, fabricated.Flags = 7, osd.OSDReplyOnDisk
 	lostTID := identity
 	lostTID.Submission.Transaction = 0
 	for name, c := range map[string]struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}{
 		"plain cancellation":        {identity, context.Canceled},

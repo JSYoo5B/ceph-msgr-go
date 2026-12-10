@@ -5,15 +5,14 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // A COPY_FROM whose reply never reaches the client has executed on the daemon.
@@ -82,11 +81,11 @@ func TestCephOSDCopyFromLostReplyIntegration(t *testing.T) {
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	finished := make(chan result, 1)
-	op := cephmsgr.OSDOperation{Code: cephmsgr.OSDCopyFrom2, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src}}
+	op := osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src}}
 	go func() {
 		r, e := o.Request(callCtx, osdObjectRequest(target, op))
 		finished <- result{r, e}
@@ -125,7 +124,7 @@ func TestCephOSDCopyFromLostReplyIntegration(t *testing.T) {
 	}
 	armed.Store(false)
 	o = mutationConnection(t, c, ctx, target)
-	read, err := o.Request(ctx, osdObjectRequest(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(baseline) + 32)}))
+	read, err := o.Request(ctx, osdObjectRequest(target, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(baseline) + 32)}))
 	if err != nil || read.Transaction <= got.reply.Submission.Transaction || !bytes.Equal(read.Operations[0].Data, baseline) {
 		t.Fatal("fresh session identity/readback", err)
 	}

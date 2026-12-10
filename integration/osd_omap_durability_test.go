@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -13,9 +15,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // OMAP and xattr writes committed with ONDISK survive SIGKILL of the object's
@@ -71,14 +70,14 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		target := route()
 		o := mutationConnection(t, c, ctx, target)
 		r := osdObjectRequest(target,
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: header}},
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "k2", Value: []byte{0, 1, 2}}}}},
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDRemoveOmapKeys, Omap: cephmsgr.OSDOmapInput{Keys: []string{"k0"}}},
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "durable"}, Data: []byte("yes")})
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700005000}
+			osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: header}},
+			osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "k2", Value: []byte{0, 1, 2}}}}},
+			osd.OSDOperation{Code: osd.OSDRemoveOmapKeys, Omap: osd.OSDOmapInput{Keys: []string{"k0"}}},
+			osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "durable"}, Data: []byte("yes")})
+		r.ModificationTime = osd.OSDTime{Seconds: 1700005000}
 		reply, err := o.Request(ctx, r)
 		o.Close()
-		if err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatal("ONDISK OMAP vector", err)
 		}
 		before := observe()
@@ -127,19 +126,19 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		armed.Store(true)
 		// Re-executing this vector would fail its compare (k1 is no longer "one").
 		vector := osdObjectRequest(target,
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDCompareOmap, Omap: cephmsgr.OSDOmapInput{Assertions: []cephmsgr.OSDOmapAssertion{{Key: "k1", Value: []byte("one"), Comparison: cephmsgr.OSDOmapEqual}}}},
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "k1", Value: []byte("two")}}}})
-		vector.ClientIncarnation, vector.ModificationTime = 3, cephmsgr.OSDTime{Seconds: 1700005001}
+			osd.OSDOperation{Code: osd.OSDCompareOmap, Omap: osd.OSDOmapInput{Assertions: []osd.OSDOmapAssertion{{Key: "k1", Value: []byte("one"), Comparison: osd.OSDOmapEqual}}}},
+			osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "k1", Value: []byte("two")}}}})
+		vector.ClientIncarnation, vector.ModificationTime = 3, osd.OSDTime{Seconds: 1700005001}
 		callCtx, stop := context.WithCancel(ctx)
 		defer stop()
 		lost := make(chan struct {
-			r cephmsgr.OSDReply
+			r osd.OSDReply
 			e error
 		}, 1)
 		go func() {
 			r, e := o.Request(callCtx, vector)
 			lost <- struct {
-				r cephmsgr.OSDReply
+				r osd.OSDReply
 				e error
 			}{r, e}
 		}()
@@ -173,14 +172,14 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		again := vector
 		again.Resubmit, again.RetryAttempt = &got.r.Submission, 1
 		resolved, err := o.Request(ctx, again)
-		if err != nil || resolved.UserVersion != executed.Version || resolved.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if err != nil || resolved.UserVersion != executed.Version || resolved.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatalf("resubmission was not answered from the log: %v (user %d native %d)", err, resolved.UserVersion, executed.Version)
 		}
 		// Control: the same vector as a new request now fails its compare.
 		fresh := vector
-		fresh.ModificationTime = cephmsgr.OSDTime{Seconds: 1700005002}
+		fresh.ModificationTime = osd.OSDTime{Seconds: 1700005002}
 		_, err = o.Request(ctx, fresh)
-		var server *cephmsgr.OSDError
+		var server *osd.OSDError
 		if !errors.As(err, &server) || server.Code != -125 {
 			t.Fatal("a fresh compare-then-set did not fail its compare", err)
 		}

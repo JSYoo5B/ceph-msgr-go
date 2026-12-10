@@ -12,7 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
@@ -269,11 +269,11 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 		"get-version":      mon.MonGetVersionRequest{Handle: 37, What: "osdmap"},
 		"mds-load-targets": mon.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
 		"remove-snaps":     MonRemoveSnaps{Snaps: MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
-		"osd-beacon": osd.OSDBeacon{PaxosVersion: 44, PGs: []osd.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
+		"osd-beacon": osdproto.OSDBeacon{PaxosVersion: 44, PGs: []osdproto.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
 			LastPurgedSnapsScrub: codec.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
-		"osd-pg-temp": osd.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
-			PGTemp: []osd.PGTempEntry{{PG: osd.PGID{Pool: 2, Seed: 1}, OSDs: []int32{3, 4}}}},
-		"osd-mark-me-down": osd.OSDMarkMeDown{PaxosVersion: 45, FSID: monNativeFSID, TargetOSD: 7,
+		"osd-pg-temp": osdproto.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
+			PGTemp: []osdproto.PGTempEntry{{PG: osdproto.PGID{Pool: 2, Seed: 1}, OSDs: []int32{3, 4}}}},
+		"osd-mark-me-down": osdproto.OSDMarkMeDown{PaxosVersion: 45, FSID: monNativeFSID, TargetOSD: 7,
 			TargetAddrs: monNativeAddrs(6800), Epoch: 45, RequestAck: true},
 	}[name]
 	switch name {

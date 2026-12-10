@@ -3,11 +3,10 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // rbdJournalConsumerSample is a consistent record of one consumer run with
@@ -62,7 +61,7 @@ func rbdJournalConsumerSample() *rbdJournalLostAppendRecord {
 		Views: map[string]*rbdJournalLostAppendView{"setup": setup, "observe-registered": view("observe-registered", rbdJournalConsumerSets(0, 1), 0, 0, setupCommit, nil, "connected", "connected"),
 			"disconnect-oracle": view("disconnect-oracle", rbdJournalConsumerSets(0, 1), 0, 0, setupCommit, nil, "connected", "disconnected"), "produce": final}}
 	attempt := func(label string) *rbdLockOwnerLossAttempt {
-		return &rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "applied", Submission: cephmsgr.OSDSubmission{Transaction: 9, GlobalID: 4866}, ReplyTransaction: 9}
+		return &rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Class: "applied", Submission: osd.OSDSubmission{Transaction: 9, GlobalID: 4866}, ReplyTransaction: 9}
 	}
 	header := func(minimum, active uint64, image, goPositions []rbdJournalPosition, goState uint8) rbdJournalConsumerHeader {
 		if goPositions == nil {
@@ -220,10 +219,10 @@ func TestRBDJournalConsumerClaims(t *testing.T) {
 			r.Consumer.LaggyLog = append(r.Consumer.LaggyLog, "operator(): x: flagging disconnected")
 		}},
 		"Go client trimmed": {"produce", func(r *rbdJournalLostAppendRecord) {
-			r.Requests = append(r.Requests, rbdWriteRequestEvidence{Label: "remove", Inputs: []rbdOperationInputEvidence{{Code: uint16(cephmsgr.OSDDelete)}}})
+			r.Requests = append(r.Requests, rbdWriteRequestEvidence{Label: "remove", Inputs: []rbdOperationInputEvidence{{Code: uint16(osd.OSDDelete)}}})
 		}},
 		"Go client set its state": {"produce", func(r *rbdJournalLostAppendRecord) {
-			r.Requests = append(r.Requests, rbdWriteRequestEvidence{Label: "update", Inputs: []rbdOperationInputEvidence{{Code: uint16(cephmsgr.OSDCall), Class: "journal", Method: "client_update_state"}}})
+			r.Requests = append(r.Requests, rbdWriteRequestEvidence{Label: "update", Inputs: []rbdOperationInputEvidence{{Code: uint16(osd.OSDCall), Class: "journal", Method: "client_update_state"}}})
 		}},
 	} {
 		r := rbdJournalConsumerSample()

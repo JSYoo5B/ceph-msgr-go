@@ -8,15 +8,14 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type osdFixtureOracle struct {
@@ -92,11 +91,11 @@ func osdFixture(t *testing.T) (*control.Client, context.Context, osdFixtureOracl
 	return c, ctx, oracle, data
 }
 
-func osdObjectRequest(oracle osdFixtureOracle, operations ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
-	return cephmsgr.OSDRequest{MapEpoch: oracle.Epoch, Object: cephmsgr.OSDObject{Pool: oracle.Pool, Name: oracle.Name, Namespace: oracle.Namespace, Hash: oracle.Hash}, Operations: operations}
+func osdObjectRequest(oracle osdFixtureOracle, operations ...osd.OSDOperation) osd.OSDRequest {
+	return osd.OSDRequest{MapEpoch: oracle.Epoch, Object: osd.OSDObject{Pool: oracle.Pool, Name: oracle.Name, Namespace: oracle.Namespace, Hash: oracle.Hash}, Operations: operations}
 }
 
-func checkOSDMetadata(t *testing.T, reply cephmsgr.OSDReply, oracle osdFixtureOracle) {
+func checkOSDMetadata(t *testing.T, reply osd.OSDReply, oracle osdFixtureOracle) {
 	t.Helper()
 	// Tentacle's v6 reply retains raw pg_t: its seed is the object's original
 	// placement hash. The actual mapped PG in the native map oracle is separate.
@@ -133,11 +132,11 @@ func checkOSDMetadata(t *testing.T, reply cephmsgr.OSDReply, oracle osdFixtureOr
 //fixture:shareable reads the fixture object and opens and closes client and OSD sessions only
 func TestCephOSDIOIntegration(t *testing.T) {
 	c, ctx, oracle, data := osdFixture(t)
-	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal("OSD service connection", err)
 	}
-	request := osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: oracle.Size})
+	request := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: oracle.Size})
 	reply, err := o.Request(ctx, request)
 	if err != nil {
 		t.Fatal("native stat/read", err)
@@ -150,19 +149,19 @@ func TestCephOSDIOIntegration(t *testing.T) {
 	if binary.LittleEndian.Uint64(stat[:8]) != oracle.Size || binary.LittleEndian.Uint32(stat[8:12]) != oracle.Seconds || binary.LittleEndian.Uint32(stat[12:]) != oracle.Nanoseconds {
 		t.Fatal("size or nanosecond mtime differs from native stat2", stat)
 	}
-	partial := osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: 4093, Length: 731})
+	partial := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Offset: 4093, Length: 731})
 	reply, err = o.Request(ctx, partial)
 	if err != nil || !bytes.Equal(reply.Operations[0].Data, data[4093:4824]) {
 		t.Fatal("offset read differs from native bytes", err)
 	}
-	reply, err = o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: oracle.Size + 7, Length: 32}))
+	reply, err = o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Offset: oracle.Size + 7, Length: 32}))
 	if err != nil || len(reply.Operations[0].Data) != 0 {
 		t.Fatal("EOF read", err)
 	}
-	missing := osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+	missing := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDStat})
 	missing.Object.Name += "-absent"
 	reply, err = o.Request(ctx, missing)
-	var serverError *cephmsgr.OSDError
+	var serverError *osd.OSDError
 	// This native missing-object refusal occurs before evaluating the vector:
 	// the aggregate is ENOENT while its unexecuted stat retains rval zero.
 	if !errors.As(err, &serverError) || serverError.Code != -2 || reply.Code != -2 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 || len(reply.Operations[0].Data) != 0 {
@@ -175,7 +174,7 @@ func TestCephOSDIOIntegration(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			reply, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: uint64(i), Length: 97}))
+			reply, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Offset: uint64(i), Length: 97}))
 			if err == nil && !bytes.Equal(reply.Operations[0].Data, data[i:i+97]) {
 				err = errors.New("concurrent raw read changed bytes")
 			}
@@ -210,12 +209,12 @@ func TestCephOSDIOIntegration(t *testing.T) {
 //fixture:shareable reads the fixture object and renews and closes client sessions only
 func TestCephOSDRenewalIntegration(t *testing.T) {
 	c, ctx, oracle, data := osdFixture(t)
-	target := cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address}
-	o, err := cephmsgr.OpenOSD(ctx, c, target)
+	target := osd.OSDTarget{ID: oracle.ID, Address: oracle.Address}
+	o, err := osd.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 127})
+	request := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Length: 127})
 	first, err := o.Request(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +224,7 @@ func TestCephOSDRenewalIntegration(t *testing.T) {
 	if err := o.Close(); err != nil {
 		t.Fatal(err)
 	}
-	o, err = cephmsgr.OpenOSD(ctx, c, target)
+	o, err = osd.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal("renewed OSD authorizer", err)
 	}
@@ -259,9 +258,9 @@ func TestCephOSDUnsupportedFeaturesIntegration(t *testing.T) {
 			t.Error("restore isolated legacy fixture", err)
 		}
 	}()
-	target := cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address}
+	target := osd.OSDTarget{ID: oracle.ID, Address: oracle.Address}
 	for {
-		o, err := cephmsgr.OpenOSD(ctx, c, target)
+		o, err := osd.OpenOSD(ctx, c, target)
 		if errors.Is(err, control.ErrUnsupportedFeatures) {
 			t.Log("native OSD rejected unsupported CRUSH requirements before object request")
 			return

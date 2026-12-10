@@ -3,12 +3,11 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // readFault is one receipt of the owned-pool oracle mode readfault
@@ -123,7 +122,7 @@ const historicPublish = 30 * time.Second
 // historicOp returns the one op of submission in osd's op history for
 // object. An op not yet published is read again until historicPublish
 // passes; more than one op with the request ID fails at once.
-func historicOp(t *testing.T, ctx context.Context, osd int32, object string, submission cephmsgr.OSDSubmission) readFaultOp {
+func historicOp(t *testing.T, ctx context.Context, osd int32, object string, submission osd.OSDSubmission) readFaultOp {
 	t.Helper()
 	reqid := fmt.Sprintf("client.%d.%d:%d", submission.GlobalID, submission.ClientIncarnation, submission.Transaction)
 	deadline := time.Now().Add(historicPublish)

@@ -5,12 +5,11 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // erasureDisconnectedNotifyScenario: notifications to a Go watch
@@ -38,7 +37,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 		watchTimeout = 120
 	)
 	route, _ := r.healthy(object)
-	r.write("seed", route, bytes.Repeat([]byte{0x6e, 0, 0xff, 'N'}, 1024), 1700012000, cephmsgr.OSDSnapContext{})
+	r.write("seed", route, bytes.Repeat([]byte{0x6e, 0, 0xff, 'N'}, 1024), 1700012000, osd.OSDSnapContext{})
 	route, since := r.healthy(object)
 
 	watcher := dialErasureFaultClient(t, r.ctx, r.hash, "")
@@ -47,7 +46,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	o := mutationConnection(t, watcher.Client, r.ctx, route)
 	request := r.request(route)
 	request.ClientIncarnation = incarnation
-	watch, initial, err := o.WatchObject(r.ctx, request, cephmsgr.OSDWatchOptions{TimeoutSeconds: watchTimeout, RegistrationGeneration: 3})
+	watch, initial, err := o.WatchObject(r.ctx, request, osd.OSDWatchOptions{TimeoutSeconds: watchTimeout, RegistrationGeneration: 3})
 	if err != nil {
 		t.Fatal("watch at the original primary", err)
 	}
@@ -63,7 +62,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 
 	// A notify that times out while the registration is disconnected.
 	missedPayload := []byte{0, 0xff, 'm'}
-	missed, missedReply, err := n.NotifyObject(r.ctx, r.request(fresh), missedPayload, cephmsgr.OSDWatchOptions{TimeoutSeconds: 5})
+	missed, missedReply, err := n.NotifyObject(r.ctx, r.request(fresh), missedPayload, osd.OSDWatchOptions{TimeoutSeconds: 5})
 	if err != nil {
 		t.Fatal("notify through the replacement", err)
 	}
@@ -71,7 +70,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	timedOut, err := missed.Next(waited)
 	stop()
 	missed.Close()
-	if err != nil || timedOut.Opcode != cephmsgr.OSDWatchCompletion || timedOut.ReturnCode != -110 || len(timedOut.Replies) != 0 ||
+	if err != nil || timedOut.Opcode != osd.OSDWatchCompletion || timedOut.ReturnCode != -110 || len(timedOut.Replies) != 0 ||
 		len(timedOut.Missed) != 1 || timedOut.Missed[0].GlobalID != gid || timedOut.Missed[0].Cookie != cookie {
 		t.Fatal("the notify to the disconnected registration did not time out naming it as missed", timedOut, err)
 	}
@@ -79,7 +78,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 
 	// A notify in progress when the caller RECONNECTs.
 	payload, ackData := []byte{0, 0xff, 'd'}, []byte{1, 'd'}
-	pending, pendingReply, err := n.NotifyObject(r.ctx, r.request(fresh), payload, cephmsgr.OSDWatchOptions{TimeoutSeconds: 60})
+	pending, pendingReply, err := n.NotifyObject(r.ctx, r.request(fresh), payload, osd.OSDWatchOptions{TimeoutSeconds: 60})
 	if err != nil {
 		t.Fatal("second notify through the replacement", err)
 	}
@@ -97,7 +96,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	delivered, stop := context.WithTimeout(r.ctx, 30*time.Second)
 	event, err := moved.Next(delivered)
 	stop()
-	if err != nil || event.Opcode != cephmsgr.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != cookie || event.Source.ID != fresh.ID ||
+	if err != nil || event.Opcode != osd.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != cookie || event.Source.ID != fresh.ID ||
 		event.NotifierGlobalID != r.c.Snapshot().GlobalID || event.NotifyID == timedOut.NotifyID {
 		t.Fatal("the notification in progress was not delivered after the RECONNECT", event, err)
 	}
@@ -185,9 +184,9 @@ func erasureSnapTrimFailoverScenario(t *testing.T, width erasureWidth) {
 	second := bytes.Repeat([]byte("ec-trim-second\x01"), 300)
 	third := bytes.Repeat([]byte("ec-trim-third\xfe\x00"), 500)
 	route, _ := r.healthy(object)
-	r.write("first write", route, first, 1700013000, cephmsgr.OSDSnapContext{})
+	r.write("first write", route, first, 1700013000, osd.OSDSnapContext{})
 	s1 := r.allocateSnap()
-	r.write("overwrite under the first snapshot", route, second, 1700013001, cephmsgr.OSDSnapContext{Sequence: s1, Snapshots: []uint64{s1}})
+	r.write("overwrite under the first snapshot", route, second, 1700013001, osd.OSDSnapContext{Sequence: s1, Snapshots: []uint64{s1}})
 	route, since := r.healthy(object)
 
 	trim := func() copyPurgedTrimState {
@@ -221,8 +220,8 @@ func erasureSnapTrimFailoverScenario(t *testing.T, width erasureWidth) {
 	if s2 <= s1 {
 		t.Fatal("the second snapshot id is not newer", s1, s2)
 	}
-	written := r.write("overwrite under the second snapshot through the replacement", fresh, third, 1700013002, cephmsgr.OSDSnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}})
-	both := map[uint64][]byte{s1: first, s2: second, cephmsgr.OSDHeadSnapshot: third}
+	written := r.write("overwrite under the second snapshot through the replacement", fresh, third, 1700013002, osd.OSDSnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}})
+	both := map[uint64][]byte{s1: first, s2: second, osd.OSDHeadSnapshot: third}
 	checkECClones(t, "before the removal", r.readSnaps("before the removal", object, fresh, both, written.UserVersion).list, map[uint64]int{s1: len(first), s2: len(second)}, s2)
 
 	removed, err := r.c.PoolOp(r.ctx, control.PoolOpRequest{Pool: uint32(r.facts.pool), Op: control.SelfManagedSnapshotRemove, Snapshot: s1})
@@ -245,7 +244,7 @@ func erasureSnapTrimFailoverScenario(t *testing.T, width erasureWidth) {
 		t.Fatalf("the removed snapshot is pending in %s (%s), not on the replacement's undersized PG %s", pending.PGID, pending.State, lead)
 	}
 	nativeClones("pending under the replacement", pending, s1, s2)
-	list := r.readSnaps("pending under the replacement", object, fresh, map[uint64][]byte{s2: second, cephmsgr.OSDHeadSnapshot: third}, written.UserVersion).list
+	list := r.readSnaps("pending under the replacement", object, fresh, map[uint64][]byte{s2: second, osd.OSDHeadSnapshot: third}, written.UserVersion).list
 	checkECClones(t, "pending under the replacement", list, map[uint64]int{s1: len(first), s2: len(second)}, s2)
 	if again := trim(); copyPurgedPhase(again, s1) != "pending" || slices.Contains(pgStates(again.State), "clean") {
 		t.Fatalf("the removed snapshot is %q in %+v after the reads under the replacement", copyPurgedPhase(again, s1), again)
@@ -270,7 +269,7 @@ func erasureSnapTrimFailoverScenario(t *testing.T, width erasureWidth) {
 		t.Fatalf("the removed snapshot was trimmed in %s (%s), not on the returned primary's clean PG", trimmed.PGID, trimmed.State)
 	}
 	nativeClones("after the trim", trimmed, s2)
-	after := r.readSnaps("after the trim", object, back, map[uint64][]byte{s2: second, cephmsgr.OSDHeadSnapshot: third}, written.UserVersion)
+	after := r.readSnaps("after the trim", object, back, map[uint64][]byte{s2: second, osd.OSDHeadSnapshot: third}, written.UserVersion)
 	checkECClones(t, "after the trim", after.list, map[uint64]int{s2: len(second)}, s2)
 	t.Logf("snapshot %d trimmed by osd.%d (%s, %s at epoch %d): purged %v, queue %v; clone %d and the head remain",
 		s1, back.ID, trimmed.PGID, copyPurgedPhase(trimmed, s1), trimmed.Epoch, trimmed.PurgedSnaps, trimmed.RemovedSnapQueue, s2)

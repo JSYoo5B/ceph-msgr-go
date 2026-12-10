@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
@@ -15,9 +17,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Both the caller-targeted object and native mirror can map to any owned OSD.
@@ -59,11 +58,11 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 			t.Fatal("server-limit test name already exists", name)
 		}
 	}
-	set := func(name string, value []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: name}, Data: value}
+	set := func(name string, value []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: name}, Data: value}
 	}
-	remove := func(name string) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDRemoveXattr, Xattr: cephmsgr.OSDXattrInput{Name: name}}
+	remove := func(name string) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDRemoveXattr, Xattr: osd.OSDXattrInput{Name: name}}
 	}
 	active := false
 	restoreLimits := func(ctx context.Context) error {
@@ -84,18 +83,18 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 			return
 		}
 		_ = o.Close()
-		cleanup, err := cephmsgr.OpenOSD(cleanupCtx, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+		cleanup, err := osd.OpenOSD(cleanupCtx, c, osd.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 		if err != nil {
 			t.Error(err)
 			return
 		}
 		defer cleanup.Close()
-		var ops []cephmsgr.OSDOperation
+		var ops []osd.OSDOperation
 		for _, name := range names {
 			ops = append(ops, remove(name))
 		}
 		r := osdObjectRequest(oracle, ops...)
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
+		r.ModificationTime = osd.OSDTime{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
 		if _, err := cleanup.Request(cleanupCtx, r); err != nil {
 			t.Error("remove owned limit-test attributes/restore mtime", err)
 			return
@@ -139,26 +138,26 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 	}
 	type limitCase struct {
 		name    string
-		ops     []cephmsgr.OSDOperation
+		ops     []osd.OSDOperation
 		code    int32
 		results []int32
 	}
 	cases := []limitCase{
-		{"value 32 accepted", []cephmsgr.OSDOperation{set(names[0], bytes.Repeat([]byte{0xff}, 32))}, 0, []int32{0}},
-		{"value 33 EFBIG", []cephmsgr.OSDOperation{set(names[0], bytes.Repeat([]byte{0xff}, 33))}, -27, []int32{-27}},
-		{"name 32 accepted", []cephmsgr.OSDOperation{set(names[2], []byte{0, 0xff})}, 0, []int32{0}},
-		{"name 33 ENAMETOOLONG", []cephmsgr.OSDOperation{set(names[3], []byte{0, 0xff})}, -36, []int32{-36}},
-		{"earlier SET rolled back by value refusal", []cephmsgr.OSDOperation{set(names[1], []byte("staged")), set(names[0], bytes.Repeat([]byte{0xff}, 33))}, -27, []int32{0, -27}},
-		{"earlier SET rolled back by name refusal", []cephmsgr.OSDOperation{set(names[1], []byte("staged")), set(names[3], []byte{0, 0xff})}, -36, []int32{0, -36}},
+		{"value 32 accepted", []osd.OSDOperation{set(names[0], bytes.Repeat([]byte{0xff}, 32))}, 0, []int32{0}},
+		{"value 33 EFBIG", []osd.OSDOperation{set(names[0], bytes.Repeat([]byte{0xff}, 33))}, -27, []int32{-27}},
+		{"name 32 accepted", []osd.OSDOperation{set(names[2], []byte{0, 0xff})}, 0, []int32{0}},
+		{"name 33 ENAMETOOLONG", []osd.OSDOperation{set(names[3], []byte{0, 0xff})}, -36, []int32{-36}},
+		{"earlier SET rolled back by value refusal", []osd.OSDOperation{set(names[1], []byte("staged")), set(names[0], bytes.Repeat([]byte{0xff}, 33))}, -27, []int32{0, -27}},
+		{"earlier SET rolled back by name refusal", []osd.OSDOperation{set(names[1], []byte("staged")), set(names[3], []byte{0, 0xff})}, -36, []int32{0, -36}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var reset []cephmsgr.OSDOperation
+			var reset []osd.OSDOperation
 			for _, name := range names {
 				reset = append(reset, remove(name))
 			}
 			seed := osdObjectRequest(oracle, reset...)
-			seed.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000000, Nanoseconds: 123456789}
+			seed.ModificationTime = osd.OSDTime{Seconds: 1700000000, Nanoseconds: 123456789}
 			if _, err := o.Request(ctx, seed); err != nil {
 				t.Fatal("reset owned attrs", err)
 			}
@@ -171,22 +170,22 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 				t.Fatal("independent native server aggregate differs", native.Vector.Code, tc.code)
 			}
 			r := osdObjectRequest(oracle, tc.ops...)
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: input.Seconds, Nanoseconds: input.Nanos}
+			r.ModificationTime = osd.OSDTime{Seconds: input.Seconds, Nanoseconds: input.Nanos}
 			reply, err := o.Request(ctx, r)
-			var server *cephmsgr.OSDError
+			var server *osd.OSDError
 			var unknown *messenger.OutcomeUnknownError
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code || errors.As(err, &unknown) {
 					t.Fatal("native-known refusal changed to unknown/local rejection", err)
 				}
-			} else if err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+			} else if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
 				t.Fatal("successful server boundary lacks ONDISK", err)
 			}
 			if reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != r.ClientIncarnation || reply.Submission.MapEpoch != r.MapEpoch || reply.Submission.Attempt != 0 || reply.Code != tc.code || reply.Transaction == 0 || reply.GlobalID == 0 || reply.Object != oracle.Name || reply.MapEpoch < oracle.Epoch || reply.PG.Pool != uint64(oracle.Pool) || reply.PG.Seed != oracle.Hash || len(reply.Operations) != len(tc.ops) {
 				t.Fatal("raw limit reply identity/aggregate differs", reply)
 			}
 			for i, result := range reply.Operations {
-				if result.Result != tc.results[i] || result.Code != cephmsgr.OSDSetXattr || result.Xattr.NameLength != uint32(len(tc.ops[i].Xattr.Name)) || result.Xattr.ValueLength != uint32(len(tc.ops[i].Data)) || result.PayloadLength != 0 || len(result.Data) != 0 {
+				if result.Result != tc.results[i] || result.Code != osd.OSDSetXattr || result.Xattr.NameLength != uint32(len(tc.ops[i].Xattr.Name)) || result.Xattr.ValueLength != uint32(len(tc.ops[i].Data)) || result.PayloadLength != 0 || len(result.Data) != 0 {
 					t.Fatal("raw server per-op result/union differs", i, result)
 				}
 			}

@@ -6,7 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"net"
 	"net/netip"
 	"slices"
@@ -71,22 +71,24 @@ func (c OSDHeartbeatChannel) String() string {
 
 // MOSDPing wire form and ops, shared with internal/proto/osd osd_ping.go.
 type (
-	OSDPing     = osd.OSDPing
-	OSDPingSpan = osd.Span
+	OSDPing     = osdproto.OSDPing
+	OSDPingSpan = osdproto.Span
 )
 
 const (
-	OSDPingOpHeartbeat      = osd.OSDPingHeartbeat
-	OSDPingOpStartHeartbeat = osd.OSDPingStartHeartbeat
-	OSDPingOpYouDied        = osd.OSDPingYouDied
-	OSDPingOpStopHeartbeat  = osd.OSDPingStopHeartbeat
-	OSDPingOpPing           = osd.OSDPingPing
-	OSDPingOpReply          = osd.OSDPingReply
+	OSDPingOpHeartbeat      = osdproto.OSDPingHeartbeat
+	OSDPingOpStartHeartbeat = osdproto.OSDPingStartHeartbeat
+	OSDPingOpYouDied        = osdproto.OSDPingYouDied
+	OSDPingOpStopHeartbeat  = osdproto.OSDPingStopHeartbeat
+	OSDPingOpPing           = osdproto.OSDPingPing
+	OSDPingOpReply          = osdproto.OSDPingReply
 )
 
 // OSDHeartbeatPadding is the MOSDPing padding a stock OSD writes for its
 // osd_heartbeat_min_size.
-func OSDHeartbeatPadding(minMessageSize uint32) uint32 { return osd.OSDPingPadding(minMessageSize) }
+func OSDHeartbeatPadding(minMessageSize uint32) uint32 {
+	return osdproto.OSDPingPadding(minMessageSize)
+}
 
 // OSDHeartbeatIdentity is what one heartbeat session established.
 type OSDHeartbeatIdentity struct {
@@ -155,7 +157,7 @@ func (h *OSDHeartbeatSession) Next(ctx context.Context) (OSDControlMessage, erro
 
 // SendPing sends p as MOSDPing 5/4, every field as given.
 func (h *OSDHeartbeatSession) SendPing(ctx context.Context, p OSDPing) error {
-	message, err := osd.EncodeOSDPing(p, h.peer.limit)
+	message, err := osdproto.EncodeOSDPing(p, h.peer.limit)
 	return h.peer.send(ctx, message, err)
 }
 

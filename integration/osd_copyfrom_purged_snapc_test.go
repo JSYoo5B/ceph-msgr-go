@@ -8,15 +8,14 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // copyPurgedTrimState is one native snaptrim observation of the owned pool
@@ -148,14 +147,14 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	defer cancel()
 
 	type cell struct {
-		Name        string                  `json:"name"`
-		Code        cephmsgr.OSDOpcode      `json:"opcode"`
-		SnapContext cephmsgr.OSDSnapContext `json:"snap_context"`
-		Seed        cephmsgr.OSDReply       `json:"seed_reply"`
-		Reply       cephmsgr.OSDReply       `json:"reply"`
-		Error       string                  `json:"error,omitempty"`
-		After       nativeXattrSnapshot     `json:"after"`
-		Clone       *nativeXattrSnapshot    `json:"destination_clone,omitempty"`
+		Name        string               `json:"name"`
+		Code        osd.OSDOpcode        `json:"opcode"`
+		SnapContext osd.OSDSnapContext   `json:"snap_context"`
+		Seed        osd.OSDReply         `json:"seed_reply"`
+		Reply       osd.OSDReply         `json:"reply"`
+		Error       string               `json:"error,omitempty"`
+		After       nativeXattrSnapshot  `json:"after"`
+		Clone       *nativeXattrSnapshot `json:"destination_clone,omitempty"`
 	}
 	receipt := struct {
 		Pool         int64                          `json:"pool_id"`
@@ -194,8 +193,8 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	const src = "copy-purged-source"
 	source := poolSeed(t, ctx, 1, src, "", []byte("purged-source\x00\xff"), []nativeXattrEntry{{Name: []byte("marker"), Value: []byte("source")}})
 	receipt.Source = source
-	codes := []cephmsgr.OSDOpcode{cephmsgr.OSDCopyFrom, cephmsgr.OSDCopyFrom2}
-	destination := func(code cephmsgr.OSDOpcode, name string) string { return fmt.Sprintf("copy-purged-%x-%s", code, name) }
+	codes := []osd.OSDOpcode{osd.OSDCopyFrom, osd.OSDCopyFrom2}
+	destination := func(code osd.OSDOpcode, name string) string { return fmt.Sprintf("copy-purged-%x-%s", code, name) }
 	var watched []string
 	for _, code := range codes {
 		for _, name := range []string{"purged-only", "purged-newest", "pruned-only", "pruned-newest"} {
@@ -310,7 +309,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	wait(t, "purged", []string{"queued", "pending"}, "purged", 60*time.Second)
 
 	seq := uint32(0)
-	run := func(t *testing.T, code cephmsgr.OSDOpcode, name string, epoch uint32, snapc cephmsgr.OSDSnapContext) cell {
+	run := func(t *testing.T, code osd.OSDOpcode, name string, epoch uint32, snapc osd.OSDSnapContext) cell {
 		t.Helper()
 		dst := destination(code, name)
 		route := poolPlace(t, ctx, 1, dst, "")
@@ -319,24 +318,24 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		label := []byte("seed-" + dst)
 		seq++
 		seedReq := request(route,
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(label)), Data: label},
-			cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "marker"}, Data: label})
-		seedReq.ModificationTime = cephmsgr.OSDTime{Seconds: 1700096000, Nanoseconds: seq}
+			osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(label)), Data: label},
+			osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "marker"}, Data: label})
+		seedReq.ModificationTime = osd.OSDTime{Seconds: 1700096000, Nanoseconds: seq}
 		seedReply, err := o.Request(ctx, seedReq)
-		if err != nil || seedReply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if err != nil || seedReply.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatal("destination seed", dst, seedReply, err)
 		}
-		r := request(route, cephmsgr.OSDOperation{Code: code, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: receipt.Pool, SourceName: src}})
+		r := request(route, osd.OSDOperation{Code: code, CopyFrom: osd.OSDCopyFromInput{SourcePool: receipt.Pool, SourceName: src}})
 		r.SnapContext = snapc
 		r.MapEpoch = max(r.MapEpoch, epoch)
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700097000}
+		r.ModificationTime = osd.OSDTime{Seconds: 1700097000}
 		reply, err := o.Request(ctx, r)
 		entry := cell{Name: fmt.Sprintf("%x/%s", code, name), Code: code, SnapContext: snapc, Seed: seedReply, Reply: reply, After: poolObserve(t, ctx, 1, dst, "", "")}
 		if err != nil {
 			entry.Error = err.Error()
 		}
 		t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Name, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
-		if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.Transaction == 0 || reply.Object != dst ||
+		if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.Transaction == 0 || reply.Object != dst ||
 			len(reply.Operations) != 1 || reply.Operations[0].Result != 0 || reply.Operations[0].Code != code {
 			t.Fatalf("%s: copy receipt %+v %v", entry.Name, reply, err)
 		}
@@ -359,7 +358,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	// check compares the destination's native listsnaps with the model: the
 	// snapset seq is the context seq, and a clone (when made) has the removed
 	// id and the listed snapshots, sized like the seed.
-	check := func(t *testing.T, s copyPurgedTrimState, code cephmsgr.OSDOpcode, name string, clone []uint64) {
+	check := func(t *testing.T, s copyPurgedTrimState, code osd.OSDOpcode, name string, clone []uint64) {
 		t.Helper()
 		dst := destination(code, name)
 		l := s.ListSnaps[dst].listing(t, dst)
@@ -385,8 +384,8 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 			t.Fatalf("%s: native clone differs from id %d holding %v: %s", dst, removed, clone, s.ListSnaps[dst].JSON)
 		}
 	}
-	only := cephmsgr.OSDSnapContext{Sequence: removed, Snapshots: []uint64{removed}}
-	newest := cephmsgr.OSDSnapContext{Sequence: removed, Snapshots: []uint64{removed, live}}
+	only := osd.OSDSnapContext{Sequence: removed, Snapshots: []uint64{removed}}
+	newest := osd.OSDSnapContext{Sequence: removed, Snapshots: []uint64{removed, live}}
 	t.Run("purged", func(t *testing.T) {
 		for _, code := range codes {
 			run(t, code, "purged-only", receipt.Removal.Epoch, only)

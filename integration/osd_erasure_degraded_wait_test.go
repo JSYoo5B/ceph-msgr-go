@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"os"
@@ -13,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A write to an object that a returned shard of an optimized isa pool
@@ -118,7 +117,7 @@ type degradedObject struct {
 	other osdFixtureOracle
 	// written is the reply of the overwrite while the shard was away, and
 	// pre the native object after the return.
-	written cephmsgr.OSDReply
+	written osd.OSDReply
 	pre     nativeXattrSnapshot
 	data    []byte
 	// returned is the OSD of the shard that is missing the object.
@@ -148,8 +147,8 @@ func (r *ecEpochRun) degradedObject(object string, seeded, degradedAt uint32) de
 	if other == "" {
 		t.Fatal("no name of 64 candidates maps to the PG of", object, route.PGID)
 	}
-	r.write("seed", route, bytes.Repeat([]byte{0x44, 0, 0xff, 'W'}, 1500), seeded, cephmsgr.OSDSnapContext{})
-	r.write("seed the other object", r.place(other), []byte("another object of the same PG\x00\xff"), seeded, cephmsgr.OSDSnapContext{})
+	r.write("seed", route, bytes.Repeat([]byte{0x44, 0, 0xff, 'W'}, 1500), seeded, osd.OSDSnapContext{})
+	r.write("seed the other object", r.place(other), []byte("another object of the same PG\x00\xff"), seeded, osd.OSDSnapContext{})
 	route, since := r.healthy(object)
 	d.route = route
 
@@ -157,7 +156,7 @@ func (r *ecEpochRun) degradedObject(object string, seeded, degradedAt uint32) de
 	parity := r.kill(route.Acting[last])
 	absent := r.waitState("active without the last parity shard", object, func(o pgIntervalObservation) error { return o.activeWithout(route, []int{last}, since) })
 	d.data = bytes.Repeat([]byte("written while the parity shard is away\x02"), 100)
-	d.written = r.write("overwrite while the shard is away", *absent.After, d.data, degradedAt, cephmsgr.OSDSnapContext{})
+	d.written = r.write("overwrite while the shard is away", *absent.After, d.data, degradedAt, osd.OSDSnapContext{})
 	r.heldThrough("the overwrite while the shard is away", object, *absent.After)
 
 	// Registered after the run's own cleanups, so its cleanup runs before
@@ -315,10 +314,10 @@ func (r *ecEpochRun) stayedUp(before osdMapState, through uint32) {
 }
 
 // degradedWaitOps is the held write: an APPEND of tail and a SETXATTR.
-func degradedWaitOps(tail, value []byte, attr string) []cephmsgr.OSDOperation {
-	return []cephmsgr.OSDOperation{
-		{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail},
-		{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: attr}, Data: value},
+func degradedWaitOps(tail, value []byte, attr string) []osd.OSDOperation {
+	return []osd.OSDOperation{
+		{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
+		{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: attr}, Data: value},
 	}
 }
 
@@ -363,12 +362,12 @@ func erasureDegradedWriteWaitScenario(t *testing.T, width erasureWidth) {
 	value := []byte{0, 0xff, 'w'}
 	held := r.request(d.now, degradedWaitOps(tail, value, attr)...)
 	held.ClientIncarnation = heldIncarnation
-	held.ModificationTime = cephmsgr.OSDTime{Seconds: mutated}
+	held.ModificationTime = osd.OSDTime{Seconds: mutated}
 
 	p := r.pause(d.returned)
 	call := startHeldCall(r.ctx, o, held)
 	op := r.waitDegraded(d, p, call, gid, heldIncarnation)
-	stat := r.request(d.other, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+	stat := r.request(d.other, osd.OSDOperation{Code: osd.OSDStat})
 	stat.ClientIncarnation = heldIncarnation + 1
 	statReply, err := o.Request(p.held, stat)
 	r.checkHeld(p, "the STAT of another object of the PG")
@@ -391,7 +390,7 @@ func erasureDegradedWriteWaitScenario(t *testing.T, width erasureWidth) {
 	}
 	reply := done.reply
 	t.Logf("held write completed: tid %d code %d flags %#x user version %d replay %s epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.MapEpoch)
-	if done.err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
+	if done.err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
 		reply.UserVersion <= d.pre.Version || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
 		t.Fatal("the held write's reply differs", done.err, reply.Code, reply.Flags, reply.Transaction, op.TID, reply.UserVersion)
 	}
@@ -444,7 +443,7 @@ func TestCephOSDErasureOptimizedK4M2DegradedWriteWaitIntegration(t *testing.T) {
 }
 
 // versionAfter reports whether a is a newer PG version than b.
-func versionAfter(a, b cephmsgr.OSDVersion) bool {
+func versionAfter(a, b osd.OSDVersion) bool {
 	return a.Epoch > b.Epoch || a.Epoch == b.Epoch && a.Version > b.Version
 }
 
@@ -498,7 +497,7 @@ func erasureDegradedWaitAtDyingPrimaryScenario(t *testing.T, width erasureWidth)
 	ops := degradedWaitOps(tail, value, attr)
 	held := r.request(d.now, ops...)
 	held.ClientIncarnation = heldIncarnation
-	held.ModificationTime = cephmsgr.OSDTime{Seconds: mutated}
+	held.ModificationTime = osd.OSDTime{Seconds: mutated}
 
 	returned := r.osdState(d.returned)
 	p := r.pause(d.returned)
@@ -515,7 +514,7 @@ func erasureDegradedWaitAtDyingPrimaryScenario(t *testing.T, width erasureWidth)
 		t.Fatal("the session did not end the held write within 30 s after the primary's OSD was killed;", late)
 	}
 	var unknown *messenger.OutcomeUnknownError
-	var server *cephmsgr.OSDError
+	var server *osd.OSDError
 	sub := lost.reply.Submission
 	t.Logf("held write ended by the session: %v; submission tid %d global id %d incarnation %d epoch %d attempt %d placement %+v",
 		lost.err, sub.Transaction, sub.GlobalID, sub.ClientIncarnation, sub.MapEpoch, sub.Attempt, sub.Placement)
@@ -581,7 +580,7 @@ func erasureDegradedWaitAtDyingPrimaryScenario(t *testing.T, width erasureWidth)
 		t.Fatal("explicit resubmission to the returned primary:", err)
 	}
 	t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %s attempt %d epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.RetryAttempt, reply.MapEpoch)
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= d.pre.Version ||
+	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= d.pre.Version ||
 		reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != back.Epoch || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
 		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}
@@ -727,13 +726,13 @@ func TestCheckDegradedWait(t *testing.T) {
 
 func TestVersionAfter(t *testing.T) {
 	for _, c := range []struct {
-		a, b cephmsgr.OSDVersion
+		a, b osd.OSDVersion
 		want bool
 	}{
-		{cephmsgr.OSDVersion{Epoch: 27, Version: 3}, cephmsgr.OSDVersion{Epoch: 27, Version: 2}, true},
-		{cephmsgr.OSDVersion{Epoch: 28, Version: 1}, cephmsgr.OSDVersion{Epoch: 27, Version: 2}, true},
-		{cephmsgr.OSDVersion{Epoch: 27, Version: 2}, cephmsgr.OSDVersion{Epoch: 27, Version: 2}, false},
-		{cephmsgr.OSDVersion{Epoch: 26, Version: 9}, cephmsgr.OSDVersion{Epoch: 27, Version: 2}, false},
+		{osd.OSDVersion{Epoch: 27, Version: 3}, osd.OSDVersion{Epoch: 27, Version: 2}, true},
+		{osd.OSDVersion{Epoch: 28, Version: 1}, osd.OSDVersion{Epoch: 27, Version: 2}, true},
+		{osd.OSDVersion{Epoch: 27, Version: 2}, osd.OSDVersion{Epoch: 27, Version: 2}, false},
+		{osd.OSDVersion{Epoch: 26, Version: 9}, osd.OSDVersion{Epoch: 27, Version: 2}, false},
 	} {
 		if got := versionAfter(c.a, c.b); got != c.want {
 			t.Errorf("versionAfter(%+v, %+v) = %v", c.a, c.b, got)

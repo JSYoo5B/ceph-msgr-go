@@ -5,15 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // copyErasurePairLossReceipt adds both pool identities and independently
@@ -184,7 +183,7 @@ type copyErasurePairLossAfter func(*testing.T, context.Context, *copyPrimaryChan
 // copyErasurePairLossDegraded runs inside settleDestinationLoss while the
 // destination PG is degraded (copyPrimaryRecovery.degraded), with the cell's
 // destination facts and receipt.
-type copyErasurePairLossDegraded func(*testing.T, context.Context, *copyPrimaryChangeRun, *copyChunkHold, erasureFacts, *copyErasurePairLossReceipt, string, osdFixtureOracle, *cephmsgr.OSDReply)
+type copyErasurePairLossDegraded func(*testing.T, context.Context, *copyPrimaryChangeRun, *copyChunkHold, erasureFacts, *copyErasurePairLossReceipt, string, osdFixtureOracle, *osd.OSDReply)
 
 // copyErasurePairLossHooks are a row's additions to its cells; nil hooks add
 // nothing.
@@ -228,7 +227,7 @@ func runCopyErasurePairLoss(t *testing.T, pair erasureCopyPair, name string, cel
 				mu.Unlock()
 			})
 			if hooks.degraded != nil {
-				recovery.degraded = func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *cephmsgr.OSDReply) {
+				recovery.degraded = func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *osd.OSDReply) {
 					hooks.degraded(t, ctx, r, h, dstFacts, &receipt, stage, route, answered)
 				}
 				t.Cleanup(func() { recovery.degraded = nil })
@@ -281,7 +280,7 @@ func (r *copyPrimaryChangeRun) snapshotWant(source nativeXattrSnapshot, data []b
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	var want copySnapshotLossWant
-	var cloning cephmsgr.OSDReply
+	var cloning osd.OSDReply
 	want.snap, _, cloning = r.cloneSource(source)
 	want.clone, want.head = source, poolObserve(t, ctx, 1, r.source, "", "")
 	if want.head.Code != 0 || !bytes.Equal(want.head.Data, data) || want.head.Version != cloning.UserVersion || want.head.Version <= source.Version {

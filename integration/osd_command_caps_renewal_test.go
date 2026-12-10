@@ -6,11 +6,10 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // The OSD evaluates the capabilities carried in the client's OSD service
@@ -65,8 +64,8 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	target := cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}
-	version := func(o *cephmsgr.OSDConnection) int32 {
+	target := osd.OSDTarget{ID: base.ID, Address: base.Address}
+	version := func(o *osd.OSDConnection) int32 {
 		result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		var command *ceph.CommandError
 		var unknown *messenger.OutcomeUnknownError
@@ -75,7 +74,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 		}
 		return result.Code
 	}
-	held, err := cephmsgr.OpenOSD(ctx, client, target)
+	held, err := osd.OpenOSD(ctx, client, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +104,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	}
 	heldAfter := version(held)
 	held.Close()
-	reopened, err := cephmsgr.OpenOSD(ctx, client, target)
+	reopened, err := osd.OpenOSD(ctx, client, target)
 	if err != nil {
 		t.Fatal(err)
 	}

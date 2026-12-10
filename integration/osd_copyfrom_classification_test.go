@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 	"os"
@@ -13,9 +15,6 @@ import (
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Independently read a real clone and head before crossing source snapshots
@@ -44,12 +43,12 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	type cell struct {
-		Name      string                    `json:"name"`
-		Input     cephmsgr.OSDCopyFromInput `json:"input"`
-		Reply     cephmsgr.OSDReply         `json:"reply"`
-		SeedReply cephmsgr.OSDReply         `json:"seed_reply"`
-		Before    omapWriteState            `json:"before"`
-		After     omapWriteState            `json:"after"`
+		Name      string               `json:"name"`
+		Input     osd.OSDCopyFromInput `json:"input"`
+		Reply     osd.OSDReply         `json:"reply"`
+		SeedReply osd.OSDReply         `json:"seed_reply"`
+		Before    omapWriteState       `json:"before"`
+		After     omapWriteState       `json:"after"`
 	}
 	receipt := struct {
 		Clone    snapOracleRead `json:"clone"`
@@ -86,14 +85,14 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 	defer sourceConn.Close()
 	// Raise the source user version so the lower nonzero assertion is distinct
 	// from version zero, which disables checking.
-	setup := request(srcRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: []byte("header")}})
+	setup := request(srcRoute, osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: []byte("header")}})
 	if _, err := sourceConn.Request(ctx, setup); err != nil {
 		t.Fatal(err)
 	}
 	snap := nativeSnapCreate(t, ctx, base, 1)[0]
-	overwrite := request(srcRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 9, Data: []byte("head-data")}, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "marker"}, Data: []byte("head")})
-	overwrite.SnapContext = cephmsgr.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
-	overwrite.ModificationTime = cephmsgr.OSDTime{Seconds: 1700010000}
+	overwrite := request(srcRoute, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 9, Data: []byte("head-data")}, osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "marker"}, Data: []byte("head")})
+	overwrite.SnapContext = osd.OSDSnapContext{Sequence: snap, Snapshots: []uint64{snap}}
+	overwrite.ModificationTime = osd.OSDTime{Seconds: 1700010000}
 	if _, err := sourceConn.Request(ctx, overwrite); err != nil {
 		t.Fatal(err)
 	}
@@ -110,44 +109,44 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 	observe := func(name string) omapWriteState {
 		return nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: name, InventoryKeys: [][]byte{[]byte("sentinel")}}).State
 	}
-	for index, code := range []cephmsgr.OSDOpcode{cephmsgr.OSDCopyFrom, cephmsgr.OSDCopyFrom2} {
+	for index, code := range []osd.OSDOpcode{osd.OSDCopyFrom, osd.OSDCopyFrom2} {
 		t.Run(fmt.Sprintf("opcode-%x", code), func(t *testing.T) {
 			dst := owned.Objects[index+1]
 			route := place(dst)
 			o := mutationConnection(t, c, ctx, route)
 			defer o.Close()
-			if _, err := o.Request(ctx, request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 4, Data: []byte("seed")})); err != nil {
+			if _, err := o.Request(ctx, request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 4, Data: []byte("seed")})); err != nil {
 				t.Fatal(err)
 			}
-			good := cephmsgr.OSDOperation{Code: code, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src}}
-			read := request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 64})
+			good := osd.OSDOperation{Code: code, CopyFrom: osd.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src}}
+			read := request(route, osd.OSDOperation{Code: osd.OSDRead, Length: 64})
 			first, err := o.Request(ctx, read)
 			if err != nil {
 				t.Fatal(err)
 			}
 			beforeRefusals := observe(dst)
-			edits := []func(*cephmsgr.OSDRequest){
-				func(r *cephmsgr.OSDRequest) { r.Operations[0].Flags = cephmsgr.OSDFailOK },
-				func(r *cephmsgr.OSDRequest) { r.Operations[0].Flags = cephmsgr.OSDExclusiveCreate },
-				func(r *cephmsgr.OSDRequest) { r.Operations[0].CopyFrom.SourceFadvise = cephmsgr.OSDFailOK },
-				func(r *cephmsgr.OSDRequest) { r.Operations[0].CopyFrom.SourceSnapshot = math.MaxUint64 },
-				func(r *cephmsgr.OSDRequest) { r.Operations[0].CopyFrom.TruncateSize = 1 },
-				func(r *cephmsgr.OSDRequest) {
+			edits := []func(*osd.OSDRequest){
+				func(r *osd.OSDRequest) { r.Operations[0].Flags = osd.OSDFailOK },
+				func(r *osd.OSDRequest) { r.Operations[0].Flags = osd.OSDExclusiveCreate },
+				func(r *osd.OSDRequest) { r.Operations[0].CopyFrom.SourceFadvise = osd.OSDFailOK },
+				func(r *osd.OSDRequest) { r.Operations[0].CopyFrom.SourceSnapshot = math.MaxUint64 },
+				func(r *osd.OSDRequest) { r.Operations[0].CopyFrom.TruncateSize = 1 },
+				func(r *osd.OSDRequest) {
 					r.Operations[0].CopyFrom.TruncateSequence = 1
 					r.Operations[0].CopyFrom.TruncateSize = math.MaxUint64
 				},
-				func(r *cephmsgr.OSDRequest) { r.ReadSnapshot = snap },
+				func(r *osd.OSDRequest) { r.ReadSnapshot = snap },
 			}
-			if code == cephmsgr.OSDCopyFrom {
-				edits = append(edits, func(r *cephmsgr.OSDRequest) { r.Operations[0].CopyFrom.TruncateSequence = 2 })
+			if code == osd.OSDCopyFrom {
+				edits = append(edits, func(r *osd.OSDRequest) { r.Operations[0].CopyFrom.TruncateSequence = 2 })
 			}
 			for _, edit := range edits {
 				r := request(route, good)
 				edit(&r)
 				reply, err := o.Request(ctx, r)
-				var server *cephmsgr.OSDError
+				var server *osd.OSDError
 				var unknown *messenger.OutcomeUnknownError
-				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
+				if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.OSDSubmission{}) || reply.Transaction != 0 {
 					t.Fatal("local refusal was submitted", reply, err)
 				}
 				receipt.Refusals++
@@ -177,14 +176,14 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 						sentinel := []byte(label)
 						header := []byte("header-" + label)
 						seed := request(route,
-							cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(sentinel)), Data: sentinel},
-							cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "marker"}, Data: sentinel},
-							cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "destination-only"}, Data: sentinel},
-							cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: header}},
-							cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "sentinel", Value: sentinel}}}})
-						seed.ModificationTime = cephmsgr.OSDTime{Seconds: 1700030000, Nanoseconds: uint32(len(receipt.Cells) + 1)}
+							osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(sentinel)), Data: sentinel},
+							osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "marker"}, Data: sentinel},
+							osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "destination-only"}, Data: sentinel},
+							osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: header}},
+							osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "sentinel", Value: sentinel}}}})
+						seed.ModificationTime = osd.OSDTime{Seconds: 1700030000, Nanoseconds: uint32(len(receipt.Cells) + 1)}
 						seedReply, seedErr := o.Request(ctx, seed)
-						if seedErr != nil || seedReply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+						if seedErr != nil || seedReply.Flags&osd.OSDReplyOnDisk == 0 {
 							t.Fatal("destination sentinel setup", seedReply, seedErr)
 						}
 						before := observe(dst)
@@ -203,18 +202,18 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 							t.Fatal("destination sentinel is not distinguishable from the selected source")
 						}
 						r := request(route, op)
-						r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700020000}
+						r.ModificationTime = osd.OSDTime{Seconds: 1700020000}
 						reply, err := o.Request(ctx, r)
 						after := observe(dst)
 						receipt.Cells = append(receipt.Cells, cell{Name: fmt.Sprintf("%x/%s/%s", code, source.name, version.name), Input: op.CopyFrom, Reply: reply, SeedReply: seedReply, Before: before, After: after})
-						var server *cephmsgr.OSDError
+						var server *osd.OSDError
 						var unknown *messenger.OutcomeUnknownError
 						if version.code == 0 && err != nil || version.code != 0 && (!errors.As(err, &server) || server.Code != version.code || errors.As(err, &unknown)) {
 							t.Fatal("copy result", reply, err)
 						}
 						wantSnap := source.snap
 						if wantSnap == 0 {
-							wantSnap = cephmsgr.OSDHeadSnapshot
+							wantSnap = osd.OSDHeadSnapshot
 						}
 						if reply.Code != version.code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Object != dst || reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || len(reply.Operations) != 1 || len(reply.RawData) != 0 {
 							t.Fatal("raw receipt", reply)
@@ -232,7 +231,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 								t.Fatal("refused copy changed populated destination")
 							}
 						} else {
-							if reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || after.Code != 0 || after.Version != source.state.Version || reply.UserVersion != after.Version || !bytes.Equal(after.Data, source.state.Operations[1].Data) || !reflect.DeepEqual(xattrInventory(after.nativeXattrSnapshot), copyClassificationXattrs(source.state.Xattrs())) {
+							if reply.Flags&osd.OSDReplyOnDisk == 0 || after.Code != 0 || after.Version != source.state.Version || reply.UserVersion != after.Version || !bytes.Equal(after.Data, source.state.Operations[1].Data) || !reflect.DeepEqual(xattrInventory(after.nativeXattrSnapshot), copyClassificationXattrs(source.state.Xattrs())) {
 								t.Fatal("native copy state", after, reply)
 							}
 							// The native pre-copy source observation and post-copy destination

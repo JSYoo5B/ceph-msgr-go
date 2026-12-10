@@ -6,11 +6,10 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // MaxFrameSize bounds an OSD command's reply. The same stable output
@@ -31,7 +30,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	show := ceph.Command{JSON: []byte(`{"prefix":"config help","format":"json"}`)}
-	target := cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}
+	target := osd.OSDTarget{ID: base.ID, Address: base.Address}
 	reference := mutationConnection(t, c, ctx, base)
 	full, err := reference.Command(ctx, show)
 	reference.Close()
@@ -56,7 +55,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 
 	// Just above: the output plus a small allowance for the reply's front.
 	above := dial(size + 1024)
-	o, err := cephmsgr.OpenOSD(ctx, above, target)
+	o, err := osd.OpenOSD(ctx, above, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +67,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 
 	// Just below: the reply frame cannot fit.
 	below := dial(size - 1024)
-	o, err = cephmsgr.OpenOSD(ctx, below, target)
+	o, err = osd.OpenOSD(ctx, below, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +81,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 		t.Fatal("the connection that failed on the frame limit silently recovered")
 	}
 	o.Close()
-	o, err = cephmsgr.OpenOSD(ctx, below, target)
+	o, err = osd.OpenOSD(ctx, below, target)
 	if err != nil {
 		t.Fatal("reopen after the frame limit", err)
 	}

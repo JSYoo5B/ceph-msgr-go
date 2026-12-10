@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // TestCephOSDErasureOptimizedK2M2DegradedReadCompoundIntegration sends the
@@ -148,7 +147,7 @@ func TestCephOSDErasureOptimizedK2M2DegradedReadCompoundIntegration(t *testing.T
 		}{
 			{"read-read", []readCompoundOp{rcRead(0, uint64(size/2)), rcRead(uint64(size/2), uint64(size/2))}, 0},
 			{"assert-read-cmpext", []readCompoundOp{rcAssert(model.version), rcRead(0, uint64(size)), rcCmpExt(uint64(chunk), model.data[chunk:chunk+16])}, 0},
-			{"read-cmpxattr-true", []readCompoundOp{rcRead(uint64(chunk), uint64(chunk)), rcCmpXattr("a", cephmsgr.OSDXattrEqual, []byte("alpha"))}, 1},
+			{"read-cmpxattr-true", []readCompoundOp{rcRead(uint64(chunk), uint64(chunk)), rcCmpXattr("a", osd.OSDXattrEqual, []byte("alpha"))}, 1},
 		} {
 			reply, err := o.Request(ctx, r.request(shardNow, opsOf(tc.ops)...))
 			native := nativeReadCompoundRun(t, ctx, 1, shardName, tc.ops)
@@ -206,8 +205,8 @@ func TestCephOSDErasureOptimizedK2M2DegradedReadCompoundIntegration(t *testing.T
 	}
 }
 
-func opsOf(ops []readCompoundOp) []cephmsgr.OSDOperation {
-	out := make([]cephmsgr.OSDOperation, len(ops))
+func opsOf(ops []readCompoundOp) []osd.OSDOperation {
+	out := make([]osd.OSDOperation, len(ops))
 	for i, op := range ops {
 		out[i] = op.op
 	}

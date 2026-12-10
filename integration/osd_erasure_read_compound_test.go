@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration classifies the
@@ -118,19 +117,19 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 	}{
 		{"read-read", []readCompoundOp{rcRead(0, 32), rcRead(32, 32)}, 0, -1},
 		{"assert-read-cmpext", []readCompoundOp{rcAssert(v), rcRead(0, 16), rcCmpExt(16, data[16:20])}, 0, -1},
-		{"read-cmpxattr-true", []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", cephmsgr.OSDXattrEqual, []byte("alpha"))}, 1, -1},
+		{"read-cmpxattr-true", []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", osd.OSDXattrEqual, []byte("alpha"))}, 1, -1},
 		{"stat-xattrs-say-hello", []readCompoundOp{rcStat(), rcXattrs(), rcCall("hello", "say_hello", []byte("ec"), rcHello("ec"))}, 0, -1},
-		{"xattrs-cmpxattr-true", []readCompoundOp{rcXattrs(), rcCmpXattr("b", cephmsgr.OSDXattrEqual, []byte{0, 255, 'b', 0})}, 1, -1},
-		{"omap-reads-empty", []readCompoundOp{rcKeys("", 8), rcVals("", "", 8), rcByKeys("k1"), rcOmapCmp("k1", nil, cephmsgr.OSDOmapEqual)}, 0, -1},
+		{"xattrs-cmpxattr-true", []readCompoundOp{rcXattrs(), rcCmpXattr("b", osd.OSDXattrEqual, []byte{0, 255, 'b', 0})}, 1, -1},
+		{"omap-reads-empty", []readCompoundOp{rcKeys("", 8), rcVals("", "", 8), rcByKeys("k1"), rcOmapCmp("k1", nil, osd.OSDOmapEqual)}, 0, -1},
 		{"stat-replay-eopnotsupp", []readCompoundOp{rcStat(), rcCall("hello", "replay", nil, nil)}, -95, 1},
 		{"xattrs-object-prefix-enoent", []readCompoundOp{rcXattrs(), rcCall("rbd", "get_object_prefix", nil, nil), rcCall("hello", "say_hello", []byte("z"), rcHello("z"))}, -2, 1},
-		{"read-cmpxattr-false-assert", []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", cephmsgr.OSDXattrEqual, []byte("wrong")), rcAssert(v)}, -125, 1},
+		{"read-cmpxattr-false-assert", []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", osd.OSDXattrEqual, []byte("wrong")), rcAssert(v)}, -125, 1},
 		{"read-cmpext-mismatch-read", []readCompoundOp{rcRead(0, 8), rcCmpExt(16, wrong), rcRead(8, 8)}, -4098, 1},
 		{"assert-lower-read", []readCompoundOp{rcAssert(v - 1), rcRead(0, 8)}, -34, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ops := make([]cephmsgr.OSDOperation, len(tc.ops))
+			ops := make([]osd.OSDOperation, len(tc.ops))
 			for i, op := range tc.ops {
 				ops[i] = op.op
 			}
@@ -144,12 +143,12 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 		}
 	}
 	t.Run("omap-write-eopnotsupp", func(t *testing.T) {
-		set := cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "k1", Value: []byte("v1")}}}}
+		set := osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "k1", Value: []byte("v1")}}}}
 		r := replicatedPGRequest(route, set)
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000800}
+		r.ModificationTime = osd.OSDTime{Seconds: 1700000800}
 		reply, err := o.Request(ctx, r)
-		var server *cephmsgr.OSDError
-		if !errors.As(err, &server) || server.Code != -95 || reply.Code != -95 || len(reply.Operations) != 1 || reply.Operations[0].Code != cephmsgr.OSDSetOmapValues {
+		var server *osd.OSDError
+		if !errors.As(err, &server) || server.Code != -95 || reply.Code != -95 || len(reply.Operations) != 1 || reply.Operations[0].Code != osd.OSDSetOmapValues {
 			t.Fatal("an EC OMAP write was not refused with -95", reply.Code, err)
 		}
 	})
@@ -167,7 +166,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 			{"stat-then-call", []readCompoundOp{rcStat(), say}, 1},
 		} {
 			n := nativeReadCompoundRun(t, ctx, 1, object, tc.ops)
-			call := n.Native.Operations[slices.IndexFunc(tc.ops, func(op readCompoundOp) bool { return op.op.Code == cephmsgr.OSDCall })]
+			call := n.Native.Operations[slices.IndexFunc(tc.ops, func(op readCompoundOp) bool { return op.op.Code == osd.OSDCall })]
 			if n.Native.Aggregate != 0 || call.Prval == nil || *call.Prval != 0 || !bytes.Equal(call.Output, bytes.Repeat(rcHello("ec"), tc.times)) {
 				t.Fatalf("%s: native say_hello output %q, want it %d times", tc.name, call.Output, tc.times)
 			}
@@ -181,24 +180,24 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		say := rcCall("hello", "say_hello", []byte("ec"), nil).op
-		getxattr := cephmsgr.OSDOperation{Code: cephmsgr.OSDGetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "a", MaxOutputBytes: 64}}
+		getxattr := osd.OSDOperation{Code: osd.OSDGetXattr, Xattr: osd.OSDXattrInput{Name: "a", MaxOutputBytes: 64}}
 		for name, tc := range map[string]struct {
-			ops  []cephmsgr.OSDOperation
+			ops  []osd.OSDOperation
 			want error
 		}{
-			"checksum-read":    {[]cephmsgr.OSDOperation{rcChecksum(2, 0, 16, 8, 1).op, rcRead(0, 8).op}, nil},
-			"sparse-read-read": {[]cephmsgr.OSDOperation{{Code: cephmsgr.OSDSparseRead, Length: 16, SparseRead: cephmsgr.OSDSparseReadInput{MaxOutputBytes: 4096}}, rcRead(0, 8).op}, nil},
-			"read-stat":        {[]cephmsgr.OSDOperation{rcRead(0, 32).op, rcStat().op}, cephmsgr.ErrUnsupportedOSDOperation},
-			"stat-read":        {[]cephmsgr.OSDOperation{rcStat().op, rcRead(0, 64).op}, cephmsgr.ErrUnsupportedOSDOperation},
-			"xattrs-read":      {[]cephmsgr.OSDOperation{rcXattrs().op, rcRead(0, 16).op}, cephmsgr.ErrUnsupportedOSDOperation},
-			"cmpext-getxattr":  {[]cephmsgr.OSDOperation{rcCmpExt(16, data[16:20]).op, getxattr}, cephmsgr.ErrUnsupportedOSDOperation},
-			"read-omap-keys":   {[]cephmsgr.OSDOperation{rcRead(0, 8).op, rcKeys("", 8).op}, cephmsgr.ErrUnsupportedOSDOperation},
-			"read-say-hello":   {[]cephmsgr.OSDOperation{rcRead(0, 8).op, say}, cephmsgr.ErrUnsupportedOSDOperation},
+			"checksum-read":    {[]osd.OSDOperation{rcChecksum(2, 0, 16, 8, 1).op, rcRead(0, 8).op}, nil},
+			"sparse-read-read": {[]osd.OSDOperation{{Code: osd.OSDSparseRead, Length: 16, SparseRead: osd.OSDSparseReadInput{MaxOutputBytes: 4096}}, rcRead(0, 8).op}, nil},
+			"read-stat":        {[]osd.OSDOperation{rcRead(0, 32).op, rcStat().op}, osd.ErrUnsupportedOSDOperation},
+			"stat-read":        {[]osd.OSDOperation{rcStat().op, rcRead(0, 64).op}, osd.ErrUnsupportedOSDOperation},
+			"xattrs-read":      {[]osd.OSDOperation{rcXattrs().op, rcRead(0, 16).op}, osd.ErrUnsupportedOSDOperation},
+			"cmpext-getxattr":  {[]osd.OSDOperation{rcCmpExt(16, data[16:20]).op, getxattr}, osd.ErrUnsupportedOSDOperation},
+			"read-omap-keys":   {[]osd.OSDOperation{rcRead(0, 8).op, rcKeys("", 8).op}, osd.ErrUnsupportedOSDOperation},
+			"read-say-hello":   {[]osd.OSDOperation{rcRead(0, 8).op, say}, osd.ErrUnsupportedOSDOperation},
 		} {
 			reply, err := o.Request(ctx, replicatedPGRequest(route, tc.ops...))
-			var server *cephmsgr.OSDError
+			var server *osd.OSDError
 			var unknown *messenger.OutcomeUnknownError
-			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
+			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.OSDSubmission{}) || reply.Transaction != 0 {
 				t.Fatal("a client-refused EC compound was transmitted", name, reply.Submission, err)
 			}
 		}

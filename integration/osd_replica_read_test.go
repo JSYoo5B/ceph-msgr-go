@@ -4,11 +4,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // BALANCE_READS and LOCALIZE_READS let any acting-set member serve a read-only
@@ -68,7 +67,7 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 		}
 		replica := id != primaryRoute.ID
 		connection := mutationConnection(t, c, ctx, route)
-		send := func(timeout time.Duration, configure func(*cephmsgr.OSDRequest), ops ...cephmsgr.OSDOperation) (cephmsgr.OSDReply, error) {
+		send := func(timeout time.Duration, configure func(*osd.OSDRequest), ops ...osd.OSDOperation) (osd.OSDReply, error) {
 			r := pools.request(route, ops...)
 			if r.Placement != nil {
 				r.Placement.Primary = route.PrimaryID
@@ -78,15 +77,15 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 			defer stop()
 			return connection.Request(callCtx, r)
 		}
-		read := cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(data) + 8)}
-		stat := cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}
-		attr := cephmsgr.OSDOperation{Code: cephmsgr.OSDGetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "replica-attr", MaxOutputBytes: 64}}
+		read := osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(data) + 8)}
+		stat := osd.OSDOperation{Code: osd.OSDStat}
+		attr := osd.OSDOperation{Code: osd.OSDGetXattr, Xattr: osd.OSDXattrInput{Name: "replica-attr", MaxOutputBytes: 64}}
 		for _, flag := range []struct {
 			name      string
-			configure func(*cephmsgr.OSDRequest)
+			configure func(*osd.OSDRequest)
 		}{
-			{"balance", func(r *cephmsgr.OSDRequest) { r.BalanceReads = true }},
-			{"localize", func(r *cephmsgr.OSDRequest) { r.LocalizeReads = true }},
+			{"balance", func(r *osd.OSDRequest) { r.BalanceReads = true }},
+			{"localize", func(r *osd.OSDRequest) { r.LocalizeReads = true }},
 		} {
 			reply, err := send(20*time.Second, flag.configure, read, stat, attr)
 			if err != nil {
@@ -97,7 +96,7 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 			}
 		}
 		if replica {
-			_, err := send(4*time.Second, func(r *cephmsgr.OSDRequest) {}, read)
+			_, err := send(4*time.Second, func(r *osd.OSDRequest) {}, read)
 			if err == nil {
 				t.Fatalf("osd.%d answered a read without a replica-read flag", id)
 			}
@@ -108,10 +107,10 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 	t.Run("misuse is refused before submission", func(t *testing.T) {
 		o := mutationConnection(t, c, ctx, primaryRoute)
 		defer o.Close()
-		w := pools.request(primaryRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 1, Data: []byte{1}})
-		w.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000900}
+		w := pools.request(primaryRoute, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 1, Data: []byte{1}})
+		w.ModificationTime = osd.OSDTime{Seconds: 1700000900}
 		w.BalanceReads = true
-		if reply, err := o.Request(ctx, w); err == nil || reply.Submission != (cephmsgr.OSDSubmission{}) {
+		if reply, err := o.Request(ctx, w); err == nil || reply.Submission != (osd.OSDSubmission{}) {
 			t.Fatal("a write carried a replica-read flag", err)
 		}
 	})

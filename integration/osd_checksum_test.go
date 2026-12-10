@@ -5,14 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type checksumNativeReceipt struct {
@@ -88,7 +87,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 		t.Fatal("checksum fixture ownership missing")
 	}
 	main, absent := owned.Objects[0], owned.Objects[1]
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, conn := range connections {
 			conn.Close()
@@ -99,7 +98,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 		Type   uint8                 `json:"type"`
 		Seed   uint64                `json:"seed"`
 		Native checksumNativeReceipt `json:"native"`
-		Go     cephmsgr.OSDReply     `json:"go"`
+		Go     osd.OSDReply          `json:"go"`
 	}
 	var evidence []caseReceipt
 	defer func() {
@@ -114,7 +113,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 	for _, algorithm := range []struct {
 		name string
 		kind uint8
-	}{{"CRC32C", cephmsgr.OSDChecksumCRC32C}, {"XXHASH32", cephmsgr.OSDChecksumXXHash32}, {"XXHASH64", cephmsgr.OSDChecksumXXHash64}} {
+	}{{"CRC32C", osd.OSDChecksumCRC32C}, {"XXHASH32", osd.OSDChecksumXXHash32}, {"XXHASH64", osd.OSDChecksumXXHash64}} {
 		for _, tc := range []struct {
 			name, object   string
 			offset, length uint64
@@ -133,7 +132,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 		} {
 			t.Run(algorithm.name+"/"+tc.name, func(t *testing.T) {
 				seed := tc.seed
-				if algorithm.kind == cephmsgr.OSDChecksumXXHash64 && seed != 0 {
+				if algorithm.kind == osd.OSDChecksumXXHash64 && seed != 0 {
 					seed |= 0xfedcba9800000000 // Exercise bits that a uint32 projection would lose.
 				}
 				native := nativeChecksum(t, ctx, tc.object, tc.offset, tc.length, tc.chunk, seed, algorithm.kind, 0)
@@ -144,10 +143,10 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 				if connections[selected.ID] == nil {
 					connections[selected.ID] = mutationConnection(t, c, ctx, selected)
 				}
-				op := cephmsgr.OSDOperation{Code: cephmsgr.OSDChecksum, Offset: tc.offset, Length: tc.length, Checksum: cephmsgr.OSDChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: seed}}
+				op := osd.OSDOperation{Code: osd.OSDChecksum, Offset: tc.offset, Length: tc.length, Checksum: osd.OSDChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: seed}}
 				reply, err := connections[selected.ID].Request(ctx, osdObjectRequest(selected, op))
 				if tc.code < 0 {
-					var server *cephmsgr.OSDError
+					var server *osd.OSDError
 					if !errors.As(err, &server) || server.Code != tc.code {
 						t.Fatal("checksum signed error", err)
 					}

@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 from snapshots and removed heads of
@@ -123,7 +122,7 @@ func copyErasureSnapshotChange(t *testing.T, ctx context.Context, pools ownedPoo
 	for i := range data {
 		data[i] = byte(i*59 + i>>8 + 29)
 	}
-	write := r.writeSourceHead("source write", 1700009900, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009900, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -327,7 +326,7 @@ func copyErasureToErasure(t *testing.T, ctx context.Context, pools ownedPools, r
 	for i := range data {
 		data[i] = byte(i*61 + i>>8 + 31)
 	}
-	write := r.writeSourceHead("source write", 1700010000, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700010000, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -335,9 +334,9 @@ func copyErasureToErasure(t *testing.T, ctx context.Context, pools ownedPools, r
 	receipt.SourceBytes, receipt.CopiedUser, receipt.Cursors = len(data), copied.Version, []int{0, 0}
 	sourceKeys := []pgHistoryTarget{{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: write.Transaction}}
 	snapshot := cell.source == "snapshot-head-change"
-	var snapc cephmsgr.OSDSnapContext
+	var snapc osd.OSDSnapContext
 	if snapshot {
-		var cloning cephmsgr.OSDReply
+		var cloning osd.OSDReply
 		receipt.SnapID, snapc, cloning = r.cloneSource(copied)
 		sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: cloning.Transaction})
 	}
@@ -353,7 +352,7 @@ func copyErasureToErasure(t *testing.T, ctx context.Context, pools ownedPools, r
 	h := r.holdAtChunk(request, route, src, 2, firstAssert, copied.Version, receipt.Cursors, &receipt.Steps)
 	receipt.BarrierReqid, receipt.HeldChunk, receipt.Temporary = h.op.Reqid, h.read.OSDOps, h.temp
 
-	var changed cephmsgr.OSDReply
+	var changed osd.OSDReply
 	if cell.source != "data" {
 		changed = r.writeSourceHead("head write between chunks", 1700010020, []byte("EC-to-EC source changed between chunks"), []byte{4}, snapc)
 		receipt.MutationUser = changed.UserVersion

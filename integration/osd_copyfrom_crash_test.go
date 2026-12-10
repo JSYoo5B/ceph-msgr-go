@@ -4,15 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // An ONDISK COPY_FROM2 reply means the copied bytes, xattrs and OMAP are
@@ -64,10 +63,10 @@ func TestCephOSDCopyFromCrashIntegration(t *testing.T) {
 	target := route()
 	o := mutationConnection(t, c, ctx, target)
 	defer o.Close()
-	request := osdObjectRequest(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDCopyFrom2, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src}})
-	request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000300, Nanoseconds: 161803398}
+	request := osdObjectRequest(target, osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src}})
+	request.ModificationTime = osd.OSDTime{Seconds: 1700000300, Nanoseconds: 161803398}
 	reply, err := o.Request(ctx, request)
-	if err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
 		t.Fatal("ONDISK copy before forced termination", err)
 	}
 	observe := func() omapWriteState {
@@ -111,7 +110,7 @@ func TestCephOSDCopyFromCrashIntegration(t *testing.T) {
 	target = route()
 	o = mutationConnection(t, c, ctx, target)
 	defer o.Close()
-	read, err := o.Request(ctx, osdObjectRequest(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(baseline) + 8)}))
+	read, err := o.Request(ctx, osdObjectRequest(target, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(baseline) + 8)}))
 	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != before.Version || !bytes.Equal(read.Operations[0].Data, baseline) {
 		t.Fatal("fresh explicit OSD session lost identity or bytes", err)
 	}

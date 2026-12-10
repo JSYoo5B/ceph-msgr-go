@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -24,9 +25,9 @@ func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {
 	ctx := context.Background()
 	op := &OSDClientOp{handle: &osdReply{peer: s.peer}}
 	reply := OSDClientOpReply{Object: "o", Operations: make([]OSDOpReplyOperation, 1<<16)}
-	notify := OSDWatchNotifyMessage{Opcode: OSDWatchCompletion, Replies: make([]OSDNotifyReply, 1<<16)}
-	missed := OSDWatchNotifyMessage{Opcode: OSDWatchCompletion, Missed: make([]OSDNotifyIdentity, 1<<16)}
-	share := OSDMapShare{FSID: [16]byte{1}, NewestMap: 1, FullMaps: make([]OSDMapBlob, 1<<16)}
+	notify := OSDWatchNotifyMessage{Opcode: osd.OSDWatchCompletion, Replies: make([]osd.OSDNotifyReply, 1<<16)}
+	missed := OSDWatchNotifyMessage{Opcode: osd.OSDWatchCompletion, Missed: make([]osd.OSDNotifyIdentity, 1<<16)}
+	share := OSDMapShare{FSID: [16]byte{1}, NewestMap: 1, FullMaps: make([]osd.OSDMapBlob, 1<<16)}
 	for name, send := range map[string]func() error{
 		"reply operations":  func() error { return op.Reply(ctx, reply) },
 		"notify replies":    func() error { return s.SendWatchNotify(ctx, notify) },

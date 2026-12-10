@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Sixteen concurrent two-operation requests on one OSD connection and one
@@ -47,8 +46,8 @@ func TestCephOSDMutationConcurrencyIntegration(t *testing.T) {
 			if appendMode {
 				baseline = []byte{0, 255, 128, 10, 1, 254, 0, 127}
 			}
-			seed := osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(baseline)), Data: baseline})
-			seed.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000299, Nanoseconds: 123456789}
+			seed := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(baseline)), Data: baseline})
+			seed.ModificationTime = osd.OSDTime{Seconds: 1700000299, Nanoseconds: 123456789}
 			before, err := o.Request(ctx, seed)
 			if err != nil {
 				t.Fatal("seed concurrent object", err)
@@ -59,26 +58,26 @@ func TestCephOSDMutationConcurrencyIntegration(t *testing.T) {
 			}
 			type completion struct {
 				id    int
-				reply cephmsgr.OSDReply
+				reply osd.OSDReply
 				err   error
 			}
 			start := make(chan struct{})
 			finished := make(chan completion, count)
 			var workers sync.WaitGroup
-			mtime := cephmsgr.OSDTime{Seconds: 1700000300, Nanoseconds: 987654321}
+			mtime := osd.OSDTime{Seconds: 1700000300, Nanoseconds: 987654321}
 			for id := 1; id <= count; id++ {
 				workers.Add(1)
 				go func(id int) {
 					defer workers.Done()
 					data := record(id)
-					code, offset := cephmsgr.OSDWrite, uint64((id-1)*recordSize)
+					code, offset := osd.OSDWrite, uint64((id-1)*recordSize)
 					secondOffset := offset + recordSize/2
 					if appendMode {
-						code, offset, secondOffset = cephmsgr.OSDAppend, 0, 0
+						code, offset, secondOffset = osd.OSDAppend, 0, 0
 					}
 					request := osdObjectRequest(oracle,
-						cephmsgr.OSDOperation{Code: code, Offset: offset, Length: recordSize / 2, Data: data[:recordSize/2]},
-						cephmsgr.OSDOperation{Code: code, Offset: secondOffset, Length: recordSize / 2, Data: data[recordSize/2:]})
+						osd.OSDOperation{Code: code, Offset: offset, Length: recordSize / 2, Data: data[:recordSize/2]},
+						osd.OSDOperation{Code: code, Offset: secondOffset, Length: recordSize / 2, Data: data[recordSize/2:]})
 					request.ClientIncarnation, request.ModificationTime = 37, mtime
 					<-start
 					reply, err := o.Request(ctx, request)
@@ -97,13 +96,13 @@ func TestCephOSDMutationConcurrencyIntegration(t *testing.T) {
 				}
 				reply := result.reply
 				checkOSDMetadata(t, reply, oracle)
-				if reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != 37 || reply.Submission.MapEpoch != oracle.Epoch || reply.Submission.Attempt != 0 || len(reply.Operations) != 2 || reply.UserVersion <= before.UserVersion || versions[reply.UserVersion] {
+				if reply.Flags&osd.OSDReplyOnDisk == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != 37 || reply.Submission.MapEpoch != oracle.Epoch || reply.Submission.Attempt != 0 || len(reply.Operations) != 2 || reply.UserVersion <= before.UserVersion || versions[reply.UserVersion] {
 					t.Fatalf("concurrent completion %d lacks unique committed identity/version", result.id)
 				}
 				for i, op := range reply.Operations {
-					code, offset := cephmsgr.OSDWrite, uint64((result.id-1)*recordSize+i*recordSize/2)
+					code, offset := osd.OSDWrite, uint64((result.id-1)*recordSize+i*recordSize/2)
 					if appendMode {
-						code, offset = cephmsgr.OSDAppend, 0
+						code, offset = osd.OSDAppend, 0
 					}
 					if op.Code != code || op.Flags != 0 || op.Offset != offset || op.Length != recordSize/2 || op.Result != 0 || op.PayloadLength != 0 || len(op.Data) != 0 {
 						t.Fatalf("concurrent request %d operation %d lost completion metadata", result.id, i)
@@ -150,7 +149,7 @@ func TestCephOSDMutationConcurrencyIntegration(t *testing.T) {
 					t.Fatal("concurrent independent extents differ from native readback")
 				}
 			}
-			read, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(data))}))
+			read, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(data))}))
 			if err != nil || read.Transaction <= tids[len(tids)-1] || read.UserVersion != native.Actual.Version || len(read.Operations) != 1 || !bytes.Equal(read.Operations[0].Data, data) {
 				t.Fatal("Go read after concurrent writes differs from native bytes/version", err)
 			}

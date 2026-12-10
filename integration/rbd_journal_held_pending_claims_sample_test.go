@@ -2,13 +2,12 @@ package integration_test
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // rbdJournalHeldPendingSample is a consistent record of one pending-append
@@ -31,7 +30,7 @@ func rbdJournalHeldPendingSample(mode string) *rbdJournalLostAppendRecord {
 	for i, hold := range holds {
 		e := rbdJournalLostAppendEntry{Tag: tag, EntryTID: uint64(i), Object: uint64(i), ObjectName: fmt.Sprintf("journal_data.3.ab.%d", i), Offset: int(setupSizes[i]), Length: 4198,
 			SHA256: hash(string(rune('e' + i))), ImageOffset: []uint64{40 << 10, 120 << 10, 160 << 10}[i], ImageLength: 4 << 10,
-			Timestamp: cephmsgr.OSDTime{Seconds: 1700000000 + uint32(i), Nanoseconds: 5000}}
+			Timestamp: osd.OSDTime{Seconds: 1700000000 + uint32(i), Nanoseconds: 5000}}
 		named := uint32(30)
 		if hold == rbdJournalHoldMap {
 			named += rbdJournalForcedPendingEpochs
@@ -39,7 +38,7 @@ func rbdJournalHeldPendingSample(mode string) *rbdJournalLostAppendRecord {
 		p.Calls = append(p.Calls, rbdJournalHeldCall{Label: fmt.Sprintf("journal_append_%d", i), Phase: "go-held-pending", Entry: e, Hold: hold, NamedEpoch: named,
 			BeforeSize: setupSizes[i], BeforeSHA256: setupSHA[i], AppliedSHA256: hash(string(rune('x' + i))),
 			Outcome: &rbdJournalLostAppendOutcome{Label: fmt.Sprintf("journal_append_%d", i), CallerInvocations: 1,
-				Submission: cephmsgr.OSDSubmission{Transaction: uint64(10 + i), GlobalID: subject, MapEpoch: named}, RecordedUTC: "2026-11-23T13:33:51Z"}})
+				Submission: osd.OSDSubmission{Transaction: uint64(10 + i), GlobalID: subject, MapEpoch: named}, RecordedUTC: "2026-11-23T13:33:51Z"}})
 	}
 	p.Calls[0].Phase = "go-lost-append"
 	e := p.Calls[0].Entry

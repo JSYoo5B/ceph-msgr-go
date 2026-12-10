@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net/netip"
 	"path/filepath"
 	"reflect"
@@ -15,9 +17,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephRBDJournalForcedBreakPendingIntegration breaks the lock of a live
@@ -537,7 +536,7 @@ type rbdJournalForcedPendingSteps struct {
 	rbdJournalForcedBreakSteps
 	dir      string
 	closeAll func() error
-	connect  func(*testing.T, rbdRoute) *cephmsgr.OSDConnection
+	connect  func(*testing.T, rbdRoute) *osd.OSDConnection
 	dials    func() int
 	after    []byte
 	timings  map[string]string
@@ -551,8 +550,8 @@ type rbdJournalForcedPendingSteps struct {
 func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingSteps) {
 	r, e, ol, fp := s.record, s.entry, s.record.OwnerLoss, s.record.ForcedPending
 	ctx := s.ctx
-	classOp := func(class, method string, mode cephmsgr.OSDCallMode, input []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	digest := func(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 	prefix := e.ObjectName[:len(e.ObjectName)-len(strconv.FormatUint(e.Object, 10))]
@@ -565,7 +564,7 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	}
 
 	// Entry 0, answered: the subject neither applies nor commits it.
-	reply := s.send(t, s.conn, s.gid, "journal_append", e.ObjectName, classOp("journal", "append", cephmsgr.OSDCallWrite, s.appendInput))
+	reply := s.send(t, s.conn, s.gid, "journal_append", e.ObjectName, classOp("journal", "append", osd.OSDCallWrite, s.appendInput))
 	r.Outcome = &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Class: "applied", Submission: reply.Submission, ReplyTransaction: reply.Transaction,
 		ReplyCode: reply.Code, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
 	s.done("append")
@@ -592,10 +591,10 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	type pendingCall struct {
 		label  string
 		route  rbdRoute
-		req    cephmsgr.OSDRequest
+		req    osd.OSDRequest
 		cancel context.CancelFunc
 		done   chan struct{}
-		reply  cephmsgr.OSDReply
+		reply  osd.OSDReply
 		err    error
 	}
 	var calls []*pendingCall
@@ -635,7 +634,7 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 		fp.Entries = append(fp.Entries, *entry)
 		route := s.route(t, entry.ObjectName)
 		route.Epoch = fp.NamedEpoch
-		req := s.request(route, classOp("journal", "append", cephmsgr.OSDCallWrite, appendInput(data)))
+		req := s.request(route, classOp("journal", "append", osd.OSDCallWrite, appendInput(data)))
 		req.ModificationTime = s.now()
 		callCtx, cancelCall := context.WithCancel(ctx)
 		call := &pendingCall{label: label, route: route, req: req, cancel: cancelCall, done: make(chan struct{})}
@@ -720,13 +719,13 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	fp.NewWatchObject = e.ObjectName
 	newWatch := s.request(route0)
 	newWatch.Operations = nil
-	bounded := func(f func(context.Context) (cephmsgr.OSDReply, error)) (cephmsgr.OSDReply, error) {
+	bounded := func(f func(context.Context) (osd.OSDReply, error)) (osd.OSDReply, error) {
 		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		return f(callCtx)
 	}
-	reply, err = bounded(func(ctx context.Context) (cephmsgr.OSDReply, error) {
-		_, reply, err := conn.WatchObject(ctx, newWatch, cephmsgr.OSDWatchOptions{TimeoutSeconds: rbdJournalLostAppendWatchTimeout})
+	reply, err = bounded(func(ctx context.Context) (osd.OSDReply, error) {
+		_, reply, err := conn.WatchObject(ctx, newWatch, osd.OSDWatchOptions{TimeoutSeconds: rbdJournalLostAppendWatchTimeout})
 		return reply, err
 	})
 	s.keep("reopened_watch_register", route0, newWatch, reply, err)
@@ -740,9 +739,9 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	before := objectsBlob[s.locked.JournalObjects[probe.Object].Offset : s.locked.JournalObjects[probe.Object].Offset+s.locked.JournalObjects[probe.Object].Size]
 	fp.ProbeObjectSHA256 = digest(append(slices.Clone(before), probeBytes...))
 	probeRoute := s.route(t, probe.ObjectName)
-	probeRequest := s.request(probeRoute, classOp("journal", "append", cephmsgr.OSDCallWrite, appendInput(probeBytes)))
+	probeRequest := s.request(probeRoute, classOp("journal", "append", osd.OSDCallWrite, appendInput(probeBytes)))
 	probeRequest.ModificationTime = s.now()
-	reply, err = bounded(func(ctx context.Context) (cephmsgr.OSDReply, error) { return conn.Request(ctx, probeRequest) })
+	reply, err = bounded(func(ctx context.Context) (osd.OSDReply, error) { return conn.Request(ctx, probeRequest) })
 	s.keep("journal_append_reopened", probeRoute, probeRequest, reply, err)
 	reopenedAppend := rbdLockOwnerLossOutcome("journal_append_reopened", reply, err)
 	fp.ReopenedAppend = &reopenedAppend
@@ -757,11 +756,11 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	}
 	defer fresh.Close()
 	fp.FreshGlobalID, fp.FreshNonce = fresh.Snapshot().GlobalID, fresh.Snapshot().AddressNonce
-	freshConn, err := cephmsgr.OpenOSD(ctx, fresh, cephmsgr.OSDTarget{ID: route0.Primary, Address: route0.Address})
+	freshConn, err := osd.OpenOSD(ctx, fresh, osd.OSDTarget{ID: route0.Primary, Address: route0.Address})
 	if err != nil {
 		t.Fatal("the new client's connection to osd", route0.Primary, err)
 	}
-	nw, reply, err := freshConn.WatchObject(ctx, newWatch, cephmsgr.OSDWatchOptions{TimeoutSeconds: rbdJournalLostAppendWatchTimeout})
+	nw, reply, err := freshConn.WatchObject(ctx, newWatch, osd.OSDWatchOptions{TimeoutSeconds: rbdJournalLostAppendWatchTimeout})
 	registered := rbdLockOwnerLossOutcome("new_watch_register", reply, err)
 	fp.NewWatch = &registered
 	if err != nil {
@@ -769,7 +768,7 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	}
 	fp.NewWatchCookie = nw.Cookie()
 	listed := s.send(t, freshConn, fp.FreshGlobalID, "list_watchers_new_client", e.ObjectName,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 4096}})
+		osd.OSDOperation{Code: osd.OSDListWatchers, ListWatchers: osd.OSDListWatchersInput{MaxOutputBytes: 4096}})
 	for _, w := range listed.Operations[0].Watchers {
 		if uint64(w.NameNumber) == fp.FreshGlobalID && w.Cookie == fp.NewWatchCookie {
 			fp.NewAddress = fmt.Sprintf("%s/%d", w.Address.Endpoint, w.Address.Nonce)

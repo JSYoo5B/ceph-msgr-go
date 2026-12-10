@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"regexp"
 	"slices"
@@ -14,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // msrRuleReceipt is the owned-pool oracle's mode msrrule
@@ -165,12 +164,12 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 	stat := func(client *control.Client) error {
 		attempt, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
-		o, err := cephmsgr.OpenOSD(attempt, client, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address})
+		o, err := osd.OpenOSD(attempt, client, osd.OSDTarget{ID: base.ID, Address: base.Address})
 		if err != nil {
 			return err
 		}
 		defer o.Close()
-		_, err = o.Request(attempt, replicatedPGRequest(base, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+		_, err = o.Request(attempt, replicatedPGRequest(base, osd.OSDOperation{Code: osd.OSDStat}))
 		return err
 	}
 	pause := func() { time.Sleep(500 * time.Millisecond) }

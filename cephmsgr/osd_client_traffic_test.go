@@ -5,13 +5,14 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -42,9 +43,9 @@ const allFeatures = policy.OSDPublicFeatures | 1<<35
 
 func testRequest(t *testing.T, features uint64, transaction uint64) message.Message {
 	t.Helper()
-	m, err := osd.EncodeRequestV9(osd.V9Request{PG: osd.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osd.Request{
-		ClientInc: 7, MapEpoch: 77, Locator: osd.Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "go-obj", Hash: 0x8c3d2115,
-		Operations: []osd.Operation{{Code: ceph.OSDOpWrite, Offset: 4096, Length: 5, Data: []byte("hello")}, {Code: ceph.OSDOpRead, Length: 16}},
+	m, err := osdproto.EncodeRequestV9(osdproto.V9Request{PG: osdproto.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osdproto.Request{
+		ClientInc: 7, MapEpoch: 77, Locator: osdproto.Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "go-obj", Hash: 0x8c3d2115,
+		Operations: []osdproto.Operation{{Code: ceph.OSDOpWrite, Offset: 4096, Length: 5, Data: []byte("hello")}, {Code: ceph.OSDOpRead, Length: 16}},
 	}}, features, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +66,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		t.Fatal("operation", in, err)
 	}
 	op := in.ClientOp
-	if op.Transaction != 0x1122 || op.Version != 9 || op.PG != (OSDPG{Pool: 5, Seed: 0x15}) || op.Shard != -1 || op.MapEpoch != 77 ||
+	if op.Transaction != 0x1122 || op.Version != 9 || op.PG != (osd.OSDPG{Pool: 5, Seed: 0x15}) || op.Shard != -1 || op.MapEpoch != 77 ||
 		op.Object != "go-obj" || op.Locator != (OSDLocator{Pool: 5, Namespace: "ns", Hash: -1}) || op.Hash != 0x8c3d2115 ||
 		len(op.Operations) != 2 || string(op.Operations[0].Payload) != "hello" || op.Operations[1].Code != ceph.OSDOpRead ||
 		op.Generation != id.Generation || len(op.OTEL) != 7 {
@@ -79,8 +80,8 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if !bytes.Equal(in.Front, testRequest(t, id.Features, 0x1122).Front) {
 		t.Fatal("raw front differs from the written one")
 	}
-	reply := OSDClientOpReply{Object: "go-obj", PG: op.PG, Flags: osd.FlagAck | osd.FlagOnDisk, MapEpoch: 78,
-		ReplayVersion: OSDVersion{Epoch: 78, Version: 1234}, BadReplayVersion: OSDVersion{Epoch: 78, Version: 1234}, UserVersion: 1234,
+	reply := OSDClientOpReply{Object: "go-obj", PG: op.PG, Flags: osdproto.FlagAck | osdproto.FlagOnDisk, MapEpoch: 78,
+		ReplayVersion: osd.OSDVersion{Epoch: 78, Version: 1234}, BadReplayVersion: osd.OSDVersion{Epoch: 78, Version: 1234}, UserVersion: 1234,
 		Operations: []OSDOpReplyOperation{{Code: op.Operations[0].Code, Union: op.Operations[0].Union},
 			{Code: op.Operations[1].Code, Union: op.Operations[1].Union, Output: []byte("0123456789abcdef")}}}
 	if err := op.Reply(bounded(t), reply); err != nil {
@@ -90,7 +91,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		t.Fatal("second reply", err)
 	}
 	got := client.next(t)
-	decoded, err := osd.DecodeReplyV8(got, 0)
+	decoded, err := osdproto.DecodeReplyV8(got, 0)
 	if err != nil || got.Transaction != 0x1122 || decoded.UserVersion != 1234 || decoded.MapEpoch != 78 ||
 		len(decoded.Operations) != 2 || string(decoded.Operations[1].Data) != "0123456789abcdef" || !decoded.OnDisk() {
 		t.Fatal("client view of the reply", decoded, err)
@@ -114,16 +115,16 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	}
 
 	// Backoff, both directions, and watch events and maps out.
-	block := OSDClientBackoff{PG: op.PG, Shard: -1, MapEpoch: 77, Op: OSDBackoffBlock, ID: 9,
-		Begin: OSDPGCursor{Object: "a", Hash: 0x15, Pool: 5, Snapshot: osd.NoSnap}, End: OSDPGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Snapshot: osd.NoSnap}}
+	block := OSDClientBackoff{PG: op.PG, Shard: -1, MapEpoch: 77, Op: osd.OSDBackoffBlock, ID: 9,
+		Begin: osd.OSDPGCursor{Object: "a", Hash: 0x15, Pool: 5, Snapshot: osdproto.NoSnap}, End: osd.OSDPGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Snapshot: osdproto.NoSnap}}
 	if err := server.SendBackoff(bounded(t), block); err != nil {
 		t.Fatal(err)
 	}
-	b, err := osd.DecodeBackoff(client.next(t), 0)
-	if err != nil || b.Op != osd.BackoffBlock || b.ID != 9 || b.Begin.Object != "a" {
+	b, err := osdproto.DecodeBackoff(client.next(t), 0)
+	if err != nil || b.Op != osdproto.BackoffBlock || b.ID != 9 || b.Begin.Object != "a" {
 		t.Fatal("block", b, err)
 	}
-	ack, err := osd.EncodeBackoffAck(b, 0)
+	ack, err := osdproto.EncodeBackoffAck(b, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,16 +136,16 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := server.SendBackoff(bounded(t), OSDClientBackoff{Op: OSDBackoffAckBlock}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("an OSD does not send ACK_BLOCK", err)
 	}
-	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: OSDWatchCompletion, Cookie: 1, NotifyID: 2, ReturnCode: -110,
-		Replies: []OSDNotifyReply{{OSDNotifyIdentity: OSDNotifyIdentity{GlobalID: 4100, Cookie: 1}, Data: []byte("pong")}},
-		Missed:  []OSDNotifyIdentity{{GlobalID: 4200, Cookie: 3}}}); err != nil {
+	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: osd.OSDWatchCompletion, Cookie: 1, NotifyID: 2, ReturnCode: -110,
+		Replies: []osd.OSDNotifyReply{{OSDNotifyIdentity: osd.OSDNotifyIdentity{GlobalID: 4100, Cookie: 1}, Data: []byte("pong")}},
+		Missed:  []osd.OSDNotifyIdentity{{GlobalID: 4200, Cookie: 3}}}); err != nil {
 		t.Fatal(err)
 	}
-	event, err := osd.DecodeWatchEvent(client.next(t), 0)
-	if err != nil || event.Opcode != osd.WatchEventComplete || len(event.Replies) != 1 || string(event.Replies[0].Data) != "pong" || len(event.Missed) != 1 {
+	event, err := osdproto.DecodeWatchEvent(client.next(t), 0)
+	if err != nil || event.Opcode != osdproto.WatchEventComplete || len(event.Replies) != 1 || string(event.Replies[0].Data) != "pong" || len(event.Missed) != 1 {
 		t.Fatal("watch completion", event, err)
 	}
-	share := OSDMapShare{FSID: [16]byte{1}, OldestMap: 60, NewestMap: 80, FullMaps: []OSDMapBlob{{Epoch: 80, Data: []byte("map")}}}
+	share := OSDMapShare{FSID: [16]byte{1}, OldestMap: 60, NewestMap: 80, FullMaps: []osd.OSDMapBlob{{Epoch: 80, Data: []byte("map")}}}
 	if err := server.SendOSDMap(bounded(t), share); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +166,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrOSDReplyDone) {
 		t.Fatal("reply after a written reply", err)
 	}
-	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: OSDWatchNotification}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := server.SendWatchNotify(bounded(t), OSDWatchNotifyMessage{Opcode: osd.OSDWatchNotification}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 }
@@ -177,14 +178,14 @@ func TestOSDPublicSessionAdmitsTheVersionsWrittenForItsFeatures(t *testing.T) {
 	client, server := publicTrafficSession(t, noSquid)
 	m := testRequest(t, allFeatures, 1)
 	client.message(t, m)
-	if _, err := server.Next(bounded(t)); !errors.Is(err, osd.ErrRequestVersion) {
+	if _, err := server.Next(bounded(t)); !errors.Is(err, osdproto.ErrRequestVersion) {
 		t.Fatal("MOSDOp 9 without SERVER_SQUID", err)
 	}
 	// A reply needs NEW_OSDOPREPLY_ENCODING; maps need OSDENC.
 	client, server = publicTrafficSession(t, allFeatures&^(1<<58|1<<13|1<<49))
-	v8, err := osd.EncodeRequestV8(osd.V8Request{PG: osd.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osd.Request{
-		ClientInc: 7, MapEpoch: 77, Locator: osd.Locator{Pool: 5, Hash: -1}, Object: "o", Hash: 0x15,
-		Operations: []osd.Operation{{Code: ceph.OSDOpStat}}}}, allFeatures&^(1<<49), 0)
+	v8, err := osdproto.EncodeRequestV8(osdproto.V8Request{PG: osdproto.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osdproto.Request{
+		ClientInc: 7, MapEpoch: 77, Locator: osdproto.Locator{Pool: 5, Hash: -1}, Object: "o", Hash: 0x15,
+		Operations: []osdproto.Operation{{Code: ceph.OSDOpStat}}}}, allFeatures&^(1<<49), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

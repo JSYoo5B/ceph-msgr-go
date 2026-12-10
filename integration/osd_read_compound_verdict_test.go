@@ -5,11 +5,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"runtime"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // verdictRecorder is a testing.TB whose Fatal ends only the goroutine that
@@ -53,13 +52,13 @@ type rcVerdictCase struct {
 	code    int32
 	failing int
 	model   readCompoundModel
-	reply   cephmsgr.OSDReply
+	reply   osd.OSDReply
 	err     error
 	native  nativeReadCompound
 }
 
 func (c rcVerdictCase) clone() rcVerdictCase {
-	c.reply.Operations = append([]cephmsgr.OSDOperationResult(nil), c.reply.Operations...)
+	c.reply.Operations = append([]osd.OSDOperationResult(nil), c.reply.Operations...)
 	c.reply.RawData = bytes.Clone(c.reply.RawData)
 	ops := append([]nativeReadCompoundOutput(nil), c.native.Native.Operations...)
 	c.native.Native.Operations = ops
@@ -85,14 +84,14 @@ func rcVerdictGuarded() rcVerdictCase {
 	stat = binary.LittleEndian.AppendUint32(stat, 1700000700)
 	stat = binary.LittleEndian.AppendUint32(stat, 5)
 	xattrs := []byte{2, 0, 0, 0, 1, 0, 0, 0, 'a', 5, 0, 0, 0, 'a', 'l', 'p', 'h', 'a', 1, 0, 0, 0, 'b', 2, 0, 0, 0, 0, 1}
-	c := rcVerdictCase{ops: []readCompoundOp{rcRead(0, 4), rcStat(), rcXattrs(), rcCmpXattr("a", cephmsgr.OSDXattrEqual, []byte("x")), rcRead(4, 4)},
-		code: -125, failing: 3, model: m, err: &cephmsgr.OSDError{Code: -125}}
-	c.reply = cephmsgr.OSDReply{Submission: cephmsgr.OSDSubmission{Transaction: 5}, Transaction: 5, Object: "o", Code: -125, Operations: []cephmsgr.OSDOperationResult{
-		{Code: cephmsgr.OSDRead, Length: 4, PayloadLength: 4, Data: []byte("0123")},
-		{Code: cephmsgr.OSDStat, PayloadLength: 16, Data: stat},
-		{Code: cephmsgr.OSDGetXattrs, PayloadLength: uint32(len(xattrs)), Data: xattrs},
-		{Code: cephmsgr.OSDCompareXattr, Result: -125},
-		{Code: cephmsgr.OSDRead, Offset: 4, Length: 4},
+	c := rcVerdictCase{ops: []readCompoundOp{rcRead(0, 4), rcStat(), rcXattrs(), rcCmpXattr("a", osd.OSDXattrEqual, []byte("x")), rcRead(4, 4)},
+		code: -125, failing: 3, model: m, err: &osd.OSDError{Code: -125}}
+	c.reply = osd.OSDReply{Submission: osd.OSDSubmission{Transaction: 5}, Transaction: 5, Object: "o", Code: -125, Operations: []osd.OSDOperationResult{
+		{Code: osd.OSDRead, Length: 4, PayloadLength: 4, Data: []byte("0123")},
+		{Code: osd.OSDStat, PayloadLength: 16, Data: stat},
+		{Code: osd.OSDGetXattrs, PayloadLength: uint32(len(xattrs)), Data: xattrs},
+		{Code: osd.OSDCompareXattr, Result: -125},
+		{Code: osd.OSDRead, Offset: 4, Length: 4},
 	}}
 	c.reply.RawData = append(append([]byte("0123"), stat...), xattrs...)
 	c.native.Native.Aggregate = -125
@@ -112,13 +111,13 @@ func rcVerdictOmapCall() rcVerdictCase {
 	m := rcVerdictModel()
 	page := []byte{2, 0, 0, 0, 2, 0, 0, 0, 'k', '2', 1, 0, 0, 0, 0, 2, 0, 0, 0, 'k', '3', 2, 0, 0, 0, 'v', '3', 0}
 	hello := rcHello("x")
-	c := rcVerdictCase{ops: []readCompoundOp{rcVals("k1", "k", 8), rcRead(8, 8), rcCall("hello", "say_hello", []byte("x"), hello), rcOmapCmp("k1", []byte("no"), cephmsgr.OSDOmapEqual)},
-		code: -125, failing: 3, model: m, err: &cephmsgr.OSDError{Code: -125}}
-	c.reply = cephmsgr.OSDReply{Submission: cephmsgr.OSDSubmission{Transaction: 6}, Transaction: 6, Object: "o", Code: -125, Operations: []cephmsgr.OSDOperationResult{
-		{Code: cephmsgr.OSDGetOmapValues, PayloadLength: uint32(len(page)), Data: page},
-		{Code: cephmsgr.OSDRead, Offset: 8, Length: 8, PayloadLength: 8, Data: []byte("89abcdef")},
-		{Code: cephmsgr.OSDCall, PayloadLength: uint32(len(hello)), Data: hello},
-		{Code: cephmsgr.OSDCompareOmap, Result: -125},
+	c := rcVerdictCase{ops: []readCompoundOp{rcVals("k1", "k", 8), rcRead(8, 8), rcCall("hello", "say_hello", []byte("x"), hello), rcOmapCmp("k1", []byte("no"), osd.OSDOmapEqual)},
+		code: -125, failing: 3, model: m, err: &osd.OSDError{Code: -125}}
+	c.reply = osd.OSDReply{Submission: osd.OSDSubmission{Transaction: 6}, Transaction: 6, Object: "o", Code: -125, Operations: []osd.OSDOperationResult{
+		{Code: osd.OSDGetOmapValues, PayloadLength: uint32(len(page)), Data: page},
+		{Code: osd.OSDRead, Offset: 8, Length: 8, PayloadLength: 8, Data: []byte("89abcdef")},
+		{Code: osd.OSDCall, PayloadLength: uint32(len(hello)), Data: hello},
+		{Code: osd.OSDCompareOmap, Result: -125},
 	}}
 	c.reply.RawData = append(append(append([]byte(nil), page...), "89abcdef"...), hello...)
 	more := false
@@ -153,7 +152,7 @@ func TestReadCompoundVerdictRefusesEachDifference(t *testing.T) {
 		"other-object":         {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Object = "p" }, "identity"},
 		"resent":               {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.RetryAttempt = 1 }, "attempt"},
 		"other-transaction":    {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Transaction = 6 }, "identity"},
-		"go-op-order":          {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Operations[1].Code = cephmsgr.OSDRead }, "op 1 identity"},
+		"go-op-order":          {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Operations[1].Code = osd.OSDRead }, "op 1 identity"},
 		"native-op-order":      {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Operations[2].Op = "stat" }, "op 2 identity"},
 		"earlier-result":       {rcVerdictGuarded, func(c *rcVerdictCase) { c.reply.Operations[1].Result = -2 }, "op 1 result"},
 		"earlier-native-prval": {rcVerdictGuarded, func(c *rcVerdictCase) { c.native.Native.Operations[0].Prval = rcPrval(-5) }, "op 0 result"},

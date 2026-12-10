@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"maps"
 	"os"
 	"path/filepath"
@@ -20,10 +23,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Test-only RBD group encodings, restating the pinned
@@ -611,11 +610,11 @@ type rbdGroupRequestEvidence struct {
 	Label        string
 	Route        rbdRoute
 	ReadSnapshot uint64 `json:",omitempty"`
-	Submission   cephmsgr.OSDSubmission
+	Submission   osd.OSDSubmission
 	Transaction  uint64
 	GlobalID     uint64
 	MapEpoch     uint32
-	PG           cephmsgr.OSDPG
+	PG           osd.OSDPG
 	Code         int32
 	Flags        uint64
 	UserVersion  uint64
@@ -704,7 +703,7 @@ type rbdGroupEvidence struct {
 // to the test, which answers it on Answer (nil is an empty acknowledgement)
 // or closes Answer to leave the request unanswered.
 type rbdGroupHeld struct {
-	Event    cephmsgr.OSDWatchEvent
+	Event    osd.OSDWatchEvent
 	Op       uint32
 	Request  rbdAsyncRequestID
 	Received time.Time
@@ -771,7 +770,7 @@ func (r *rbdGroupResponder) answerLockRequests(ack []byte) {
 // rbdGroupArrival is one watch event as the Go client delivered it: its
 // arrival time and the notification record receive opened for it.
 type rbdGroupArrival struct {
-	event      cephmsgr.OSDWatchEvent
+	event      osd.OSDWatchEvent
 	received   time.Time
 	n          rbdGroupNotification
 	allowed    []uint32
@@ -780,7 +779,7 @@ type rbdGroupArrival struct {
 
 // receive opens the record of one notification when it arrives: it is in
 // flight until record appends it.
-func (r *rbdGroupResponder) receive(received, started time.Time, event cephmsgr.OSDWatchEvent) rbdGroupArrival {
+func (r *rbdGroupResponder) receive(received, started time.Time, event osd.OSDWatchEvent) rbdGroupArrival {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.ledger.receive(event.NotifyID)
@@ -809,10 +808,10 @@ func (r *rbdGroupResponder) settle(ctx context.Context, ids ...uint64) ([]rbdGro
 	}, ids)
 }
 
-func (r *rbdGroupResponder) handle(ctx context.Context, w *cephmsgr.OSDWatch, epoch uint32, a rbdGroupArrival) {
+func (r *rbdGroupResponder) handle(ctx context.Context, w *osd.OSDWatch, epoch uint32, a rbdGroupArrival) {
 	event, received, n, allowed := a.event, a.received, a.n, a.allowed
 	defer func() { r.record(n) }()
-	if event.Opcode != cephmsgr.OSDWatchNotification || event.Cookie != w.Cookie() {
+	if event.Opcode != osd.OSDWatchNotification || event.Cookie != w.Cookie() {
 		n.Unexpected = true
 		r.fail(fmt.Errorf("unexpected member header watch event opcode %d cookie %d", event.Opcode, event.Cookie))
 		return
@@ -1134,7 +1133,7 @@ func TestRBDGroupCreationSettlement(t *testing.T) {
 				if notifier == 0 {
 					notifier = native
 				}
-				n := r.receive(time.Now(), started, cephmsgr.OSDWatchEvent{Opcode: cephmsgr.OSDWatchNotification, NotifyID: s.id, NotifierGlobalID: notifier, Cookie: 1}).n
+				n := r.receive(time.Now(), started, osd.OSDWatchEvent{Opcode: osd.OSDWatchNotification, NotifyID: s.id, NotifierGlobalID: notifier, Cookie: 1}).n
 				n.Op, n.AckHex, n.AckDisposition = s.op, hex.EncodeToString(s.ack), rbdAckDispositionOf(s.omit, s.ack, nil)
 				return n
 			}
@@ -1519,7 +1518,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	}
 
 	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, o := range connections {
 			o.Close()
@@ -1527,7 +1526,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	}()
 	// route places one object of an owned pool; pool is the ID the caller
 	// read for this object (a member tuple's pool), which must be owned.
-	route := func(t *testing.T, pool int64, object string) (rbdRoute, *cephmsgr.OSDConnection) {
+	route := func(t *testing.T, pool int64, object string) (rbdRoute, *osd.OSDConnection) {
 		t.Helper()
 		name, owned := poolNames[pool]
 		if !owned {
@@ -1542,7 +1541,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 			t.Fatal("caller-side RBD object placement differs", r)
 		}
 		if connections[r.Primary] == nil {
-			o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: r.Primary, Address: r.Address})
+			o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: r.Primary, Address: r.Address})
 			if err != nil {
 				t.Fatal("explicit OSD connection", err)
 			}
@@ -1550,14 +1549,14 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 		}
 		return r, connections[r.Primary]
 	}
-	osdRequest := func(r rbdRoute, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
-		return cephmsgr.OSDRequest{MapEpoch: r.Epoch, Object: cephmsgr.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
+	osdRequest := func(r rbdRoute, ops ...osd.OSDOperation) osd.OSDRequest {
+		return osd.OSDRequest{MapEpoch: r.Epoch, Object: osd.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
 	}
 	var evidenceMu sync.Mutex
-	record := func(label string, r rbdRoute, req cephmsgr.OSDRequest, reply cephmsgr.OSDReply, err error) {
+	record := func(label string, r rbdRoute, req osd.OSDRequest, reply osd.OSDReply, err error) {
 		e := rbdGroupRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
-		if len(req.Operations) == 1 && req.Operations[0].Code == cephmsgr.OSDCall {
+		if len(req.Operations) == 1 && req.Operations[0].Code == osd.OSDCall {
 			e.InputHex = hex.EncodeToString(req.Operations[0].Data)
 		}
 		for _, op := range reply.Operations {
@@ -1566,7 +1565,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 			if len(op.Data) <= 512 {
 				o.DataHex = hex.EncodeToString(op.Data)
 			}
-			if op.Code == cephmsgr.OSDCall {
+			if op.Code == osd.OSDCall {
 				o.ClassOutput = op.Class.OutputLength
 			}
 			e.Operations = append(e.Operations, o)
@@ -1578,7 +1577,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 		evidence.Requests = append(evidence.Requests, e)
 		evidenceMu.Unlock()
 	}
-	checkReply := func(t *testing.T, r rbdRoute, reply cephmsgr.OSDReply, code int32) {
+	checkReply := func(t *testing.T, r rbdRoute, reply osd.OSDReply, code int32) {
 		t.Helper()
 		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
 			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 {
@@ -1592,27 +1591,27 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	write := func(t *testing.T, label string, pool int64, object, class, method string, input []byte) {
 		t.Helper()
 		r, o := route(t, pool, object)
-		req := osdRequest(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: cephmsgr.OSDCallWrite, MaxOutputBytes: 8192}})
+		req := osdRequest(r, osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: osd.OSDCallWrite, MaxOutputBytes: 8192}})
 		now := time.Now()
-		req.ModificationTime = cephmsgr.OSDTime{Seconds: uint32(now.Unix()), Nanoseconds: uint32(now.Nanosecond())}
+		req.ModificationTime = osd.OSDTime{Seconds: uint32(now.Unix()), Nanoseconds: uint32(now.Nanosecond())}
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if err != nil {
 			t.Fatalf("Go CALL %s.%s (%s): %v", class, method, label, err)
 		}
 		checkReply(t, r, reply, 0)
-		if reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.UserVersion == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
+		if reply.Flags&osd.OSDReplyOnDisk == 0 || reply.UserVersion == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 			t.Fatalf("Go CALL %s.%s (%s) was not applied on disk", class, method, label)
 		}
 	}
 	call := func(t *testing.T, label string, pool int64, object, class, method string, input []byte, code int32) []byte {
 		t.Helper()
 		r, o := route(t, pool, object)
-		req := osdRequest(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: cephmsgr.OSDCallRead, MaxOutputBytes: 8192}})
+		req := osdRequest(r, osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: osd.OSDCallRead, MaxOutputBytes: 8192}})
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
 		if code != 0 {
-			var server *cephmsgr.OSDError
+			var server *osd.OSDError
 			if !errors.As(err, &server) || server.Code != code {
 				t.Fatalf("Go CALL %s.%s (%s): want server result %d, got %v", class, method, label, code, err)
 			}
@@ -1829,7 +1828,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 				for j, object := range view.Objects {
 					objectName := fmt.Sprintf("%s.%016x", image.Stat.Prefix, j)
 					r, o := route(t, image.PoolID, objectName)
-					req := osdRequest(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: objectSize})
+					req := osdRequest(r, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: objectSize})
 					req.ReadSnapshot = view.SnapID
 					reply, err := o.Request(ctx, req)
 					record(fmt.Sprintf("%s_read_%s_%s_%d", phase, image.Key, view.Label, j), r, req, reply, err)
@@ -1838,7 +1837,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 						t.Fatal("native object view order differs", image.Key, view.Label, j)
 					}
 					if !object.Exists {
-						var server *cephmsgr.OSDError
+						var server *osd.OSDError
 						if !errors.As(err, &server) || server.Code != -2 {
 							t.Fatalf("%s %s object %d: native librados reports ENOENT, Go %v", image.Key, view.Label, j, err)
 						}
@@ -1905,7 +1904,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	wr, wo := route(t, secondID, memberHeader("b"))
 	watchRequest := osdRequest(wr)
 	watchRequest.Operations = nil
-	w, reply, err := wo.WatchObject(ctx, watchRequest, cephmsgr.OSDWatchOptions{TimeoutSeconds: 30})
+	w, reply, err := wo.WatchObject(ctx, watchRequest, osd.OSDWatchOptions{TimeoutSeconds: 30})
 	record("member_watch_register", wr, watchRequest, reply, err)
 	if err != nil {
 		t.Fatal("Go member header watch", err)

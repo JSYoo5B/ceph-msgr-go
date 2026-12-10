@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,10 +22,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephRBDBaseIntegration checks that the explicit OSD API carries the
@@ -217,20 +216,20 @@ type rbdOperationEvidence struct {
 	DataSHA256  string
 	DataHex     string `json:",omitempty"`
 	ClassOutput uint64 `json:",omitempty"`
-	Extents     []cephmsgr.OSDExtent
-	Snapshots   *cephmsgr.OSDSnapshotList `json:",omitempty"`
-	Watchers    []cephmsgr.OSDWatcher     `json:",omitempty"`
+	Extents     []osd.OSDExtent
+	Snapshots   *osd.OSDSnapshotList `json:",omitempty"`
+	Watchers    []osd.OSDWatcher     `json:",omitempty"`
 }
 
 type rbdRequestEvidence struct {
 	Label        string
 	Route        rbdRoute
 	ReadSnapshot uint64 `json:",omitempty"`
-	Submission   cephmsgr.OSDSubmission
+	Submission   osd.OSDSubmission
 	Transaction  uint64
 	GlobalID     uint64
 	MapEpoch     uint32
-	PG           cephmsgr.OSDPG
+	PG           osd.OSDPG
 	Code         int32
 	Flags        uint64
 	UserVersion  uint64
@@ -399,25 +398,25 @@ func rbdObjectExtents(offset, length uint64, order int) [][3]uint64 {
 }
 
 // rbdObjectWrites lists the in-object ranges a plan's extents touch.
-func rbdObjectWrites(extents []nativeRBDExtent, order int) map[uint64][]cephmsgr.OSDExtent {
-	result := map[uint64][]cephmsgr.OSDExtent{}
+func rbdObjectWrites(extents []nativeRBDExtent, order int) map[uint64][]osd.OSDExtent {
+	result := map[uint64][]osd.OSDExtent{}
 	for _, e := range extents {
 		for _, piece := range rbdObjectExtents(e.Offset, e.Length, order) {
-			result[piece[0]] = append(result[piece[0]], cephmsgr.OSDExtent{Offset: piece[1], Length: piece[2]})
+			result[piece[0]] = append(result[piece[0]], osd.OSDExtent{Offset: piece[1], Length: piece[2]})
 		}
 	}
 	return result
 }
 
 // rbdSubtract returns [0, size) minus the given ranges, merged and ordered.
-func rbdSubtract(size uint64, ranges []cephmsgr.OSDExtent) []cephmsgr.OSDExtent {
+func rbdSubtract(size uint64, ranges []osd.OSDExtent) []osd.OSDExtent {
 	covered := make([]bool, size)
 	for _, r := range ranges {
 		for i := r.Offset; i < r.Offset+r.Length && i < size; i++ {
 			covered[i] = true
 		}
 	}
-	var result []cephmsgr.OSDExtent
+	var result []osd.OSDExtent
 	for i := uint64(0); i < size; {
 		if covered[i] {
 			i++
@@ -427,7 +426,7 @@ func rbdSubtract(size uint64, ranges []cephmsgr.OSDExtent) []cephmsgr.OSDExtent 
 		for i < size && !covered[i] {
 			i++
 		}
-		result = append(result, cephmsgr.OSDExtent{Offset: start, Length: i - start})
+		result = append(result, osd.OSDExtent{Offset: start, Length: i - start})
 	}
 	return result
 }
@@ -436,7 +435,7 @@ func TestRBDBaseTestOnlyLayoutAndDecoders(t *testing.T) {
 	if got := rbdObjectExtents(32<<10, 40<<10, 16); !reflect.DeepEqual(got, [][3]uint64{{0, 32 << 10, 32 << 10}, {1, 0, 8 << 10}}) {
 		t.Fatal("image extent mapping", got)
 	}
-	if got := rbdSubtract(32<<10, []cephmsgr.OSDExtent{{Offset: 0, Length: 8 << 10}}); !reflect.DeepEqual(got, []cephmsgr.OSDExtent{{Offset: 8 << 10, Length: 24 << 10}}) {
+	if got := rbdSubtract(32<<10, []osd.OSDExtent{{Offset: 0, Length: 8 << 10}}); !reflect.DeepEqual(got, []osd.OSDExtent{{Offset: 8 << 10, Length: 24 << 10}}) {
 		t.Fatal("overlap subtraction", got)
 	}
 	info := []byte{1, 1, 0, 0, 0, 0}
@@ -572,13 +571,13 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		}
 	}()
 	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, o := range connections {
 			o.Close()
 		}
 	}()
-	route := func(t *testing.T, object string) (rbdRoute, *cephmsgr.OSDConnection) {
+	route := func(t *testing.T, object string) (rbdRoute, *osd.OSDConnection) {
 		t.Helper()
 		p, err := recoveryObjectPlacement(ctx, c, plan.Pool, object)
 		if err != nil {
@@ -589,7 +588,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			t.Fatal("caller-side RBD object placement differs", r)
 		}
 		if connections[r.Primary] == nil {
-			o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: r.Primary, Address: r.Address})
+			o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: r.Primary, Address: r.Address})
 			if err != nil {
 				t.Fatal("explicit OSD connection", err)
 			}
@@ -597,10 +596,10 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		}
 		return r, connections[r.Primary]
 	}
-	request := func(r rbdRoute, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
-		return cephmsgr.OSDRequest{MapEpoch: r.Epoch, Object: cephmsgr.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
+	request := func(r rbdRoute, ops ...osd.OSDOperation) osd.OSDRequest {
+		return osd.OSDRequest{MapEpoch: r.Epoch, Object: osd.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
 	}
-	record := func(label string, r rbdRoute, req cephmsgr.OSDRequest, reply cephmsgr.OSDReply, err error) {
+	record := func(label string, r rbdRoute, req osd.OSDRequest, reply osd.OSDReply, err error) {
 		e := rbdRequestEvidence{Label: label, Route: r, ReadSnapshot: req.ReadSnapshot, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
 		for _, op := range reply.Operations {
@@ -609,10 +608,10 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			if len(op.Data) <= 512 {
 				o.DataHex = hex.EncodeToString(op.Data)
 			}
-			if op.Code == cephmsgr.OSDCall {
+			if op.Code == osd.OSDCall {
 				o.ClassOutput = op.Class.OutputLength
 			}
-			if op.Code == cephmsgr.OSDListSnapshots {
+			if op.Code == osd.OSDListSnapshots {
 				list := op.Snapshots
 				o.Snapshots = &list
 			}
@@ -624,17 +623,17 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		evidence.Requests = append(evidence.Requests, e)
 	}
 	// checkReply asserts request identity, the raw-hash PG echo and the epoch.
-	checkReply := func(t *testing.T, r rbdRoute, reply cephmsgr.OSDReply, code int32) {
+	checkReply := func(t *testing.T, r rbdRoute, reply osd.OSDReply, code int32) {
 		t.Helper()
 		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != c.Snapshot().GlobalID || reply.Submission.MapEpoch != r.Epoch ||
 			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 {
 			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch)
 		}
 	}
-	call := func(t *testing.T, label, object, method string, input []byte) ([]byte, cephmsgr.OSDReply) {
+	call := func(t *testing.T, label, object, method string, input []byte) ([]byte, osd.OSDReply) {
 		t.Helper()
 		r, o := route(t, object)
-		op := cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: "rbd", Method: method, Mode: cephmsgr.OSDCallRead, MaxOutputBytes: 4096}}
+		op := osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: "rbd", Method: method, Mode: osd.OSDCallRead, MaxOutputBytes: 4096}}
 		req := request(r, op)
 		reply, err := o.Request(ctx, req)
 		record(label, r, req, reply, err)
@@ -757,13 +756,13 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				view = native.Objects[i].Snap
 			}
 			r, o := route(t, name)
-			req := request(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: objectSize})
+			req := request(r, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: objectSize})
 			req.ReadSnapshot = snap
 			reply, err := o.Request(ctx, req)
 			record(fmt.Sprintf("read_%s_%d", label, i), r, req, reply, err)
 			extent := image[uint64(i)*objectSize : uint64(i+1)*objectSize]
 			if !view.Exists {
-				var server *cephmsgr.OSDError
+				var server *osd.OSDError
 				if !errors.As(err, &server) || server.Code != -2 {
 					t.Fatalf("%s object %d: native librados reports ENOENT, Go %v", label, i, err)
 				}
@@ -813,14 +812,14 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			if !view.Exists {
 				continue
 			}
-			written := append(append([]cephmsgr.OSDExtent{}, preWrites[uint64(i)]...), postWrites[uint64(i)]...)
+			written := append(append([]osd.OSDExtent{}, preWrites[uint64(i)]...), postWrites[uint64(i)]...)
 			holes := rbdSubtract(view.Size, written)
 			object := nativeBytes(view, views["objects_head"])
 			r, o := route(t, name)
 			// The whole object range, then each hole of the image extents alone.
-			spans := append([]cephmsgr.OSDExtent{{Offset: 0, Length: objectSize}}, holes...)
+			spans := append([]osd.OSDExtent{{Offset: 0, Length: objectSize}}, holes...)
 			for j, span := range spans {
-				op := cephmsgr.OSDOperation{Code: cephmsgr.OSDSparseRead, Offset: span.Offset, Length: span.Length, SparseRead: cephmsgr.OSDSparseReadInput{MaxOutputBytes: 1 << 20}}
+				op := osd.OSDOperation{Code: osd.OSDSparseRead, Offset: span.Offset, Length: span.Length, SparseRead: osd.OSDSparseReadInput{MaxOutputBytes: 1 << 20}}
 				req := request(r, op)
 				reply, err := o.Request(ctx, req)
 				record(fmt.Sprintf("sparse_read_%d_%d", i, j), r, req, reply, err)
@@ -844,16 +843,16 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				if bluestore {
 					// BlueStore reports logical extents: the 4 KiB-aligned holes
 					// of the image extents are omitted, every write is covered.
-					want := []cephmsgr.OSDExtent(nil)
+					want := []osd.OSDExtent(nil)
 					for _, w := range rbdSubtract(view.Size, holes) {
 						if lo, hi := max(w.Offset, span.Offset), min(w.Offset+w.Length, end); lo < hi {
-							want = append(want, cephmsgr.OSDExtent{Offset: lo, Length: hi - lo})
+							want = append(want, osd.OSDExtent{Offset: lo, Length: hi - lo})
 						}
 					}
 					if len(got.Extents)+len(want) != 0 && !reflect.DeepEqual(got.Extents, want) {
 						t.Fatalf("object %d BlueStore extents %+v in %+v differ from the written ranges %+v", i, got.Extents, span, want)
 					}
-				} else if !reflect.DeepEqual(got.Extents, []cephmsgr.OSDExtent{{Offset: span.Offset, Length: end - span.Offset}}) {
+				} else if !reflect.DeepEqual(got.Extents, []osd.OSDExtent{{Offset: span.Offset, Length: end - span.Offset}}) {
 					// MemStore::fiemap reports the whole requested range up to EOF.
 					t.Fatalf("object %d MemStore extents in %+v differ: %+v", i, span, got.Extents)
 				}
@@ -869,7 +868,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				continue
 			}
 			r, o := route(t, name)
-			req := request(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDListSnapshots, ListSnapshots: cephmsgr.OSDListSnapshotsInput{MaxOutputBytes: 4096}})
+			req := request(r, osd.OSDOperation{Code: osd.OSDListSnapshots, ListSnapshots: osd.OSDListSnapshotsInput{MaxOutputBytes: 4096}})
 			reply, err := o.Request(ctx, req)
 			record(fmt.Sprintf("list_snaps_%d", i), r, req, reply, err)
 			if err != nil {
@@ -878,7 +877,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			list := reply.Operations[0].Snapshots
 			changed := len(postWrites[uint64(i)]) != 0
 			last := len(list.Clones) - 1
-			if last < 0 || list.Clones[last].ID != cephmsgr.OSDHeadSnapshot || list.Clones[last].Size != head.Size {
+			if last < 0 || list.Clones[last].ID != osd.OSDHeadSnapshot || list.Clones[last].Size != head.Size {
 				t.Fatalf("object %d LIST_SNAPS head entry differs from native head size %d: %+v", i, head.Size, list)
 			}
 			switch {
@@ -909,9 +908,9 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	t.Run("header_watch_notify", func(t *testing.T) {
 		header := "rbd_header." + imageID
 		r, o := route(t, header)
-		listWatchers := func(t *testing.T, label string) []cephmsgr.OSDWatcher {
+		listWatchers := func(t *testing.T, label string) []osd.OSDWatcher {
 			t.Helper()
-			req := request(r, cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 4096}})
+			req := request(r, osd.OSDOperation{Code: osd.OSDListWatchers, ListWatchers: osd.OSDListWatchersInput{MaxOutputBytes: 4096}})
 			reply, err := o.Request(ctx, req)
 			record(label, r, req, reply, err)
 			if err != nil {
@@ -925,7 +924,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		}
 		watchRequest := request(r)
 		watchRequest.Operations = nil
-		w, reply, err := o.WatchObject(ctx, watchRequest, cephmsgr.OSDWatchOptions{TimeoutSeconds: 60})
+		w, reply, err := o.WatchObject(ctx, watchRequest, osd.OSDWatchOptions{TimeoutSeconds: 60})
 		record("watch_register", r, watchRequest, reply, err)
 		if err != nil {
 			t.Fatal("Go header watch", err)
@@ -1010,7 +1009,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			}
 		}
 		received := map[uint64]time.Time{}
-		next := func(t *testing.T, label string) cephmsgr.OSDWatchEvent {
+		next := func(t *testing.T, label string) osd.OSDWatchEvent {
 			t.Helper()
 			wait, stop := context.WithTimeout(ctx, 20*time.Second)
 			defer stop()
@@ -1019,13 +1018,13 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				t.Fatal(label, err)
 			}
 			received[event.NotifyID] = time.Now()
-			if event.Opcode != cephmsgr.OSDWatchNotification || event.Cookie != w.Cookie() || event.NotifyID == 0 || event.NotifierGlobalID != opened.NativeGlobalID ||
+			if event.Opcode != osd.OSDWatchNotification || event.Cookie != w.Cookie() || event.NotifyID == 0 || event.NotifierGlobalID != opened.NativeGlobalID ||
 				event.GlobalID != gid || event.Source.ID != r.Primary || !bytes.Equal(event.Payload, rbdHeaderUpdateNotify) {
 				t.Fatalf("%s: librbd header update notify differs: opcode=%d cookie=%d notifier=%d payload=%x", label, event.Opcode, event.Cookie, event.NotifierGlobalID, event.Payload)
 			}
 			return event
 		}
-		addEvent := func(event cephmsgr.OSDWatchEvent, disposition string, ackErr error) {
+		addEvent := func(event osd.OSDWatchEvent, disposition string, ackErr error) {
 			n := rbdWatchEventEvidence{Opcode: event.Opcode, Cookie: event.Cookie, NotifyID: event.NotifyID, NotifierGlobalID: event.NotifierGlobalID,
 				ReturnCode: event.ReturnCode, GlobalID: event.GlobalID, SessionGeneration: event.SessionGeneration, PayloadHex: hex.EncodeToString(event.Payload),
 				RawFrontHex: hex.EncodeToString(event.RawFront), RawDataHex: hex.EncodeToString(event.RawData), ReceivedAfterNS: received[event.NotifyID].Sub(started).Nanoseconds(),

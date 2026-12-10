@@ -7,6 +7,8 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -17,9 +19,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // MPoolOp is the only route to self-managed snapshot ids (no CLI command
@@ -76,9 +75,9 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 		route := poolPlace(t, ctx, 1, object, "")
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
-		overwrite := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 5, Data: []byte("after")})
-		overwrite.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001100}
-		overwrite.SnapContext = cephmsgr.OSDSnapContext{Sequence: native.SnapID, Snapshots: []uint64{native.SnapID}}
+		overwrite := pools.request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 5, Data: []byte("after")})
+		overwrite.ModificationTime = osd.OSDTime{Seconds: 1700001100}
+		overwrite.SnapContext = osd.OSDSnapContext{Sequence: native.SnapID, Snapshots: []uint64{native.SnapID}}
 		if _, err := o.Request(ctx, overwrite); err != nil {
 			t.Fatal("write under an allocated SnapContext", err)
 		}
@@ -139,8 +138,8 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 		route := poolPlace(t, ctx, 2, object, "")
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
-		overwrite := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 3, Data: []byte("new")})
-		overwrite.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001200}
+		overwrite := pools.request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 3, Data: []byte("new")})
+		overwrite.ModificationTime = osd.OSDTime{Seconds: 1700001200}
 		if _, err := o.Request(ctx, overwrite); err != nil {
 			t.Fatal(err)
 		}

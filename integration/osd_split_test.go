@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -16,9 +18,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type nativeSplitPG struct {
@@ -135,7 +134,7 @@ func checkSplitState(t *testing.T, s nativeSplitState, route osdFixtureOracle, c
 		t.Fatal("native actual/target/pending PG state differs", s, route)
 	}
 }
-func checkSplitUnknown(t *testing.T, reply cephmsgr.OSDReply, err error, request cephmsgr.OSDRequest, cause error) {
+func checkSplitUnknown(t *testing.T, reply osd.OSDReply, err error, request osd.OSDRequest, cause error) {
 	t.Helper()
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &unknown) || !errors.Is(err, cause) || reply.Submission.Transaction == 0 || reply.Submission.GlobalID == 0 || reply.Submission.ClientIncarnation != request.ClientIncarnation || reply.Submission.MapEpoch != request.MapEpoch || reply.Submission.Attempt != 0 || !reflect.DeepEqual(reply.Submission.Placement, request.Placement) || reply.Transaction != 0 || len(reply.RawFront) != 0 || len(reply.RawData) != 0 {
@@ -168,14 +167,14 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	t.Cleanup(cancel)
 	var start, observed, finish nativeSplitScope
-	var oldUnknown, staleUnknown, initialReply, freshRead, freshAppend cephmsgr.OSDReply
+	var oldUnknown, staleUnknown, initialReply, freshRead, freshAppend osd.OSDReply
 	var baseline, executed, staleObservation, final mutationSnapshot
 	var oldRoute, freshRoute osdFixtureOracle
 	var faultDials, staleDials atomic.Int32
 	prepared, started, restored, cleaned := false, false, false, false
 	var name, cleanupError string
 	var pendingCancel context.CancelFunc
-	var faultConn, staleConn *cephmsgr.OSDConnection
+	var faultConn, staleConn *osd.OSDConnection
 	var faultClient, staleClient *control.Client
 	t.Cleanup(func() {
 		defer func() {
@@ -183,7 +182,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 				Scope                                                          string `json:"scope"`
 				Start, Observed, Finish                                        nativeSplitScope
 				OldPlacement, FreshPlacement                                   osdFixtureOracle
-				Initial, OriginalUnknown, StaleUnknown, FreshRead, FreshAppend cephmsgr.OSDReply
+				Initial, OriginalUnknown, StaleUnknown, FreshRead, FreshAppend osd.OSDReply
 				Baseline, ExecutedBeforeSplit, StaleTimeObservation, Final     mutationSnapshot
 				FaultOSDDials, StaleOSDDials                                   int32
 				Restored, Cleaned                                              bool
@@ -263,7 +262,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	}
 	original := []byte{0, 255, 128, 's', 'p', 'l', 'i', 't', 0}
 	setup := replicatedPGConnection(t, c, ctx, oldRoute)
-	initial := replicatedPGRequest(oldRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(original)), Data: original})
+	initial := replicatedPGRequest(oldRoute, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(original)), Data: original})
 	initial.ClientIncarnation = 89
 	var err error
 	initialReply, err = setup.Request(ctx, initial)
@@ -307,13 +306,13 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	}
 	faultConn = replicatedPGConnection(t, faultClient, ctx, oldRoute)
 	oldTail := []byte("\x00before-split-once\xff")
-	oldRequest := replicatedPGRequest(oldRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(oldTail)), Data: oldTail})
+	oldRequest := replicatedPGRequest(oldRoute, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(oldTail)), Data: oldTail})
 	oldRequest.ClientIncarnation = 91
-	oldRequest.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001100, Nanoseconds: 123456789}
+	oldRequest.ModificationTime = osd.OSDTime{Seconds: 1700001100, Nanoseconds: 123456789}
 	call, stopCall := context.WithCancel(ctx)
 	pendingCancel = stopCall
 	type completion struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	done := make(chan completion, 1)
@@ -391,7 +390,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	}
 	staleConn = replicatedPGConnection(t, staleClient, ctx, freshRoute)
 	sentinel := []byte("\x00stale-parent-must-remain-unknown\xff")
-	staleRequest := replicatedPGRequest(oldRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(sentinel)), Data: sentinel})
+	staleRequest := replicatedPGRequest(oldRoute, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(sentinel)), Data: sentinel})
 	staleRequest.ClientIncarnation = 95
 	short, stopShort := context.WithTimeout(ctx, 2*time.Second)
 	staleUnknown, err = staleConn.Request(short, staleRequest)
@@ -421,7 +420,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	}
 	// The unchanged snapshot above is a time-bounded observation. The original
 	// OutcomeUnknown replies remain unknown; no stale mutation is replayed.
-	freshRead, err = staleConn.Request(ctx, replicatedPGRequest(freshRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(wantOld) + 128)}))
+	freshRead, err = staleConn.Request(ctx, replicatedPGRequest(freshRoute, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(wantOld) + 128)}))
 	if err != nil {
 		t.Fatal("caller supplied current child read", err)
 	}
@@ -430,9 +429,9 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 		t.Fatal("fresh child read/native bytes differ", freshRead)
 	}
 	freshTail := []byte("\x00fresh-child-once\xfe")
-	newRequest := replicatedPGRequest(freshRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(freshTail)), Data: freshTail})
+	newRequest := replicatedPGRequest(freshRoute, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(freshTail)), Data: freshTail})
 	newRequest.ClientIncarnation = 97
-	newRequest.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001110, Nanoseconds: 987654321}
+	newRequest.ModificationTime = osd.OSDTime{Seconds: 1700001110, Nanoseconds: 987654321}
 	freshAppend, err = staleConn.Request(ctx, newRequest)
 	if err != nil {
 		t.Fatal("new explicit child mutation", err)
@@ -440,7 +439,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	checkReplicatedPGReply(t, freshAppend, freshRoute)
 	final = replicatedPGNative(t, ctx, name).Actual
 	wantFinal := append(bytes.Clone(wantOld), freshTail...)
-	if freshAppend.Flags&cephmsgr.OSDReplyOnDisk == 0 || final.Code != 0 || !bytes.Equal(final.Data, wantFinal) || bytes.Contains(final.Data, sentinel) || final.Version != freshAppend.UserVersion || final.Version <= executed.Version || final.Seconds != newRequest.ModificationTime.Seconds || final.Nanos != newRequest.ModificationTime.Nanoseconds || staleDials.Load() != 1 || faultDials.Load() != 1 {
+	if freshAppend.Flags&osd.OSDReplyOnDisk == 0 || final.Code != 0 || !bytes.Equal(final.Data, wantFinal) || bytes.Contains(final.Data, sentinel) || final.Version != freshAppend.UserVersion || final.Version <= executed.Version || final.Seconds != newRequest.ModificationTime.Seconds || final.Nanos != newRequest.ModificationTime.Nanoseconds || staleDials.Load() != 1 || faultDials.Load() != 1 {
 		t.Fatal("fresh child native exact-once postcondition differs", final, freshAppend)
 	}
 	if !reflect.DeepEqual(oldUnknown.Submission.Placement, oldRequest.Placement) || !reflect.DeepEqual(staleUnknown.Submission.Placement, staleRequest.Placement) || oldUnknown.Submission.MapEpoch != oldRequest.MapEpoch || staleUnknown.Submission.MapEpoch != staleRequest.MapEpoch {

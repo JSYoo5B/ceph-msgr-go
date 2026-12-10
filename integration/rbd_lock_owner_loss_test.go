@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -20,10 +23,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephRBDLockOwnerLossIntegration hands an image's exclusive lock over
@@ -249,7 +248,7 @@ type rbdLockOwnerLossAttempt struct {
 	// Canceled says that the caller's own context ended the wait.
 	Canceled         bool
 	Error            string
-	Submission       cephmsgr.OSDSubmission
+	Submission       osd.OSDSubmission
 	ReplyTransaction uint64
 	ReplyMapEpoch    uint32
 	OperationResults []int32
@@ -619,11 +618,11 @@ func rbdLockOwnerLossClaims(r *rbdLockOwnerLossRecord, stage string) []string {
 	for _, e := range notes[min(len(notes), 1):min(len(notes), 1+requests)] {
 		asked[e.NotifyID] = true
 	}
-	if len(events) < 2 || events[len(events)-1].Opcode != cephmsgr.OSDWatchDisconnect || r.ZombieWatchEnd != "disconnected" || len(events)-1 > requests {
+	if len(events) < 2 || events[len(events)-1].Opcode != osd.OSDWatchDisconnect || r.ZombieWatchEnd != "disconnected" || len(events)-1 > requests {
 		fail("zombie watch: not at least one native RequestLock followed by the OSD's DISCONNECT (%d events, ended %q, observer saw %d requests)", len(events), r.ZombieWatchEnd, requests)
 	}
 	for i, e := range events[:max(len(events)-1, 0)] {
-		if e.Opcode != cephmsgr.OSDWatchNotification || e.Op != rbdNotifyRequestLock || e.Client != n.id() || e.NotifierGlobalID != n.GlobalID || e.Force || !asked[e.NotifyID] {
+		if e.Opcode != osd.OSDWatchNotification || e.Op != rbdNotifyRequestLock || e.Client != n.id() || e.NotifierGlobalID != n.GlobalID || e.Force || !asked[e.NotifyID] {
 			fail("zombie watch: event %d is not one of the native RequestLocks the observer saw: %s", i, text(e))
 		}
 	}
@@ -867,8 +866,8 @@ func rbdLockOwnerLossClaims(r *rbdLockOwnerLossRecord, stage string) []string {
 
 // rbdLockOwnerLossOutcome is the raw outcome of one request that was sent
 // once: what its caller was told.
-func rbdLockOwnerLossOutcome(label string, reply cephmsgr.OSDReply, err error) rbdLockOwnerLossAttempt {
-	var server *cephmsgr.OSDError
+func rbdLockOwnerLossOutcome(label string, reply osd.OSDReply, err error) rbdLockOwnerLossAttempt {
+	var server *osd.OSDError
 	var unknown *messenger.OutcomeUnknownError
 	a := rbdLockOwnerLossAttempt{Label: label, Invocations: 1, Code: reply.Code, UnknownOutcome: errors.As(err, &unknown), Canceled: errors.Is(err, context.Canceled),
 		Submission: reply.Submission, ReplyTransaction: reply.Transaction, ReplyMapEpoch: reply.MapEpoch}
@@ -1015,7 +1014,7 @@ func rbdLockOwnerLossBlocks(entries []nativeRBDLockBlock) ([]rbdLockOwnerLossBlo
 
 // runRBDLockResponder answers every notification on w through r until ctx
 // ends, and pings the watch every rbdLockPingInterval it holds.
-func runRBDLockResponder(ctx context.Context, w *cephmsgr.OSDWatch, epoch uint32, self rbdClientID, r *rbdLockResponder, started time.Time) {
+func runRBDLockResponder(ctx context.Context, w *osd.OSDWatch, epoch uint32, self rbdClientID, r *rbdLockResponder, started time.Time) {
 	lastPing := time.Now()
 	for {
 		if time.Since(lastPing) >= rbdLockPingInterval {
@@ -1215,7 +1214,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		role   string
 		client *control.Client
 		gid    uint64
-		conn   *cephmsgr.OSDConnection
+		conn   *osd.OSDConnection
 	}
 	dial := func(t *testing.T, role string) *party {
 		t.Helper()
@@ -1360,24 +1359,24 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		return r
 	}
 	headerRoute := route(t, header)
-	target := cephmsgr.OSDTarget{ID: headerRoute.Primary, Address: headerRoute.Address}
+	target := osd.OSDTarget{ID: headerRoute.Primary, Address: headerRoute.Address}
 	open := func(t *testing.T, p *party) {
 		t.Helper()
-		o, err := cephmsgr.OpenOSD(ctx, p.client, target)
+		o, err := osd.OpenOSD(ctx, p.client, target)
 		if err != nil {
 			t.Fatal(p.role, "explicit OSD connection", err)
 		}
 		p.conn = o
 	}
-	now := func() cephmsgr.OSDTime {
+	now := func() osd.OSDTime {
 		t := time.Now()
-		return cephmsgr.OSDTime{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
+		return osd.OSDTime{Seconds: uint32(t.Unix()), Nanoseconds: uint32(t.Nanosecond())}
 	}
 	var recordMu sync.Mutex
-	keep := func(label string, r rbdRoute, req cephmsgr.OSDRequest, reply cephmsgr.OSDReply, err error) {
+	keep := func(label string, r rbdRoute, req osd.OSDRequest, reply osd.OSDReply, err error) {
 		e := rbdWriteRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID,
 			MapEpoch: reply.MapEpoch, PG: reply.PG, Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion, LegacyVersion: reply.LegacyVersion, ReplayVersion: reply.ReplayVersion}
-		if req.ModificationTime != (cephmsgr.OSDTime{}) {
+		if req.ModificationTime != (osd.OSDTime{}) {
 			mtime := req.ModificationTime
 			e.ModificationTime = &mtime
 		}
@@ -1403,16 +1402,16 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		record.Requests = append(record.Requests, e)
 		recordMu.Unlock()
 	}
-	mutating := func(ops []cephmsgr.OSDOperation) bool {
-		return slices.ContainsFunc(ops, func(op cephmsgr.OSDOperation) bool {
-			return op.Code == cephmsgr.OSDCall && op.Class.Mode == cephmsgr.OSDCallWrite || op.Code == cephmsgr.OSDWrite || op.Code == cephmsgr.OSDSetAllocHint
+	mutating := func(ops []osd.OSDOperation) bool {
+		return slices.ContainsFunc(ops, func(op osd.OSDOperation) bool {
+			return op.Code == osd.OSDCall && op.Class.Mode == osd.OSDCallWrite || op.Code == osd.OSDWrite || op.Code == osd.OSDSetAllocHint
 		})
 	}
 	// submit sends one request once and returns whatever came back.
-	submit := func(t *testing.T, p *party, label, object string, ops ...cephmsgr.OSDOperation) (rbdRoute, cephmsgr.OSDReply, error) {
+	submit := func(t *testing.T, p *party, label, object string, ops ...osd.OSDOperation) (rbdRoute, osd.OSDReply, error) {
 		t.Helper()
 		r := route(t, object)
-		req := cephmsgr.OSDRequest{MapEpoch: r.Epoch, Object: cephmsgr.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
+		req := osd.OSDRequest{MapEpoch: r.Epoch, Object: osd.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops}
 		if mutating(ops) {
 			req.ModificationTime = now()
 		}
@@ -1424,41 +1423,41 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// known requires the one expected outcome of a request: the given code as
 	// a received OSD answer with the reply identity of this submission. An
 	// unknown outcome carries a zero reply code and is never a success.
-	known := func(t *testing.T, p *party, label string, r rbdRoute, reply cephmsgr.OSDReply, err error, code int32, ops []cephmsgr.OSDOperation) {
+	known := func(t *testing.T, p *party, label string, r rbdRoute, reply osd.OSDReply, err error, code int32, ops []osd.OSDOperation) {
 		t.Helper()
-		var server *cephmsgr.OSDError
+		var server *osd.OSDError
 		if code == 0 && err != nil || code != 0 && (!errors.As(err, &server) || server.Code != code) {
 			t.Fatalf("Go %s %s: result differs from %d: %v", p.role, label, code, err)
 		}
 		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != p.gid || reply.Submission.MapEpoch != r.Epoch ||
 			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 || len(reply.Operations) != len(ops) ||
-			mutating(ops) && code == 0 && (reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.UserVersion == 0) {
+			mutating(ops) && code == 0 && (reply.Flags&osd.OSDReplyOnDisk == 0 || reply.UserVersion == 0) {
 			t.Fatalf("Go %s %s: OSD reply identity differs: code=%d tid=%d gid=%d epoch=%d flags=%#x", p.role, label, reply.Code, reply.Transaction, reply.GlobalID, reply.MapEpoch, reply.Flags)
 		}
 	}
-	sendOn := func(t *testing.T, p *party, label, object string, code int32, ops ...cephmsgr.OSDOperation) (rbdRoute, cephmsgr.OSDReply) {
+	sendOn := func(t *testing.T, p *party, label, object string, code int32, ops ...osd.OSDOperation) (rbdRoute, osd.OSDReply) {
 		t.Helper()
 		r, reply, err := submit(t, p, label, object, ops...)
 		known(t, p, label, r, reply, err, code, ops)
 		return r, reply
 	}
-	send := func(t *testing.T, p *party, label, object string, code int32, ops ...cephmsgr.OSDOperation) cephmsgr.OSDReply {
+	send := func(t *testing.T, p *party, label, object string, code int32, ops ...osd.OSDOperation) osd.OSDReply {
 		t.Helper()
 		_, reply := sendOn(t, p, label, object, code, ops...)
 		return reply
 	}
 	// attempt keeps the raw outcome of one request without requiring it.
-	attempt := func(t *testing.T, p *party, label, object string, ops ...cephmsgr.OSDOperation) rbdLockOwnerLossAttempt {
+	attempt := func(t *testing.T, p *party, label, object string, ops ...osd.OSDOperation) rbdLockOwnerLossAttempt {
 		t.Helper()
 		_, reply, err := submit(t, p, label, object, ops...)
 		return rbdLockOwnerLossOutcome(label, reply, err)
 	}
-	classOp := func(class, method string, mode cephmsgr.OSDCallMode, input []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
+	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 4096}}
 	}
 	lockInfo := func(t *testing.T, p *party, label, object, tag string) ([]byte, []rbdLockOwnerLossLocker) {
 		t.Helper()
-		out := send(t, p, label, object, 0, classOp("lock", "get_info", cephmsgr.OSDCallRead, rbdLockGetInfoInput())).Operations[0].Data
+		out := send(t, p, label, object, 0, classOp("lock", "get_info", osd.OSDCallRead, rbdLockGetInfoInput())).Operations[0].Data
 		lockers, err := rbdLockOwnerLossLockers(out, tag)
 		if err != nil {
 			t.Fatal(p.role, label, err)
@@ -1469,8 +1468,8 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// absent.
 	readRaw := func(t *testing.T, p *party, label, object string) []byte {
 		t.Helper()
-		r, reply, err := submit(t, p, label, object, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: objectSize})
-		var server *cephmsgr.OSDError
+		r, reply, err := submit(t, p, label, object, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: objectSize})
+		var server *osd.OSDError
 		if errors.As(err, &server) && server.Code == -2 && reply.Code == -2 {
 			return nil
 		}
@@ -1482,7 +1481,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	}
 	listWatchers := func(t *testing.T, p *party, label string) []rbdLockOwnerLossWatcher {
 		t.Helper()
-		reply := send(t, p, label, header, 0, cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 4096}})
+		reply := send(t, p, label, header, 0, osd.OSDOperation{Code: osd.OSDListWatchers, ListWatchers: osd.OSDListWatchersInput{MaxOutputBytes: 4096}})
 		watchers := []rbdLockOwnerLossWatcher{}
 		for _, w := range reply.Operations[0].Watchers {
 			if w.NameType != rbdEntityClient || w.TimeoutSeconds != rbdLockOwnerLossWatchTimeout {
@@ -1543,11 +1542,11 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		record.Views[label] = v
 		return v
 	}
-	notify := func(t *testing.T, p *party, label string, payload []byte) *cephmsgr.OSDNotify {
+	notify := func(t *testing.T, p *party, label string, payload []byte) *osd.OSDNotify {
 		t.Helper()
 		r := route(t, header)
-		req := cephmsgr.OSDRequest{MapEpoch: r.Epoch, Object: cephmsgr.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}}
-		n, reply, err := p.conn.NotifyObject(ctx, req, payload, cephmsgr.OSDWatchOptions{TimeoutSeconds: 5})
+		req := osd.OSDRequest{MapEpoch: r.Epoch, Object: osd.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}}
+		n, reply, err := p.conn.NotifyObject(ctx, req, payload, osd.OSDWatchOptions{TimeoutSeconds: 5})
 		keep(p.role+":"+label, r, req, reply, err)
 		if err != nil {
 			t.Fatal("Go notify", p.role, label, err)
@@ -1556,7 +1555,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	}
 	// completed waits for a notify's completion and requires an empty
 	// acknowledgement from each of the given watches and nobody missed.
-	completed := func(t *testing.T, p *party, label string, n *cephmsgr.OSDNotify, payload []byte, begun time.Time, from ...rbdLockOwnerLossParty) {
+	completed := func(t *testing.T, p *party, label string, n *osd.OSDNotify, payload []byte, begun time.Time, from ...rbdLockOwnerLossParty) {
 		t.Helper()
 		defer n.Close()
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
@@ -1572,7 +1571,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 			e.Replies = append(e.Replies, rbdNotifyReplyEvidence{GlobalID: reply.GlobalID, Cookie: reply.Cookie, DataHex: hex.EncodeToString(reply.Data)})
 		}
 		record.GoNotifies = append(record.GoNotifies, e)
-		if completion.Opcode != cephmsgr.OSDWatchCompletion || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 || len(completion.Replies) != len(from) {
+		if completion.Opcode != osd.OSDWatchCompletion || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 || len(completion.Replies) != len(from) {
 			t.Fatalf("%s %s completion differs: %+v", p.role, label, e)
 		}
 		for _, w := range from {
@@ -1583,10 +1582,10 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 			}
 		}
 	}
-	watchRequest := cephmsgr.OSDRequest{MapEpoch: headerRoute.Epoch, Object: cephmsgr.OSDObject{Pool: headerRoute.Pool, Name: headerRoute.Object, Hash: headerRoute.Hash}}
-	watch := func(t *testing.T, p *party) *cephmsgr.OSDWatch {
+	watchRequest := osd.OSDRequest{MapEpoch: headerRoute.Epoch, Object: osd.OSDObject{Pool: headerRoute.Pool, Name: headerRoute.Object, Hash: headerRoute.Hash}}
+	watch := func(t *testing.T, p *party) *osd.OSDWatch {
 		t.Helper()
-		w, reply, err := p.conn.WatchObject(ctx, watchRequest, cephmsgr.OSDWatchOptions{TimeoutSeconds: rbdLockOwnerLossWatchTimeout})
+		w, reply, err := p.conn.WatchObject(ctx, watchRequest, osd.OSDWatchOptions{TimeoutSeconds: rbdLockOwnerLossWatchTimeout})
 		keep(p.role+":watch_register", headerRoute, watchRequest, reply, err)
 		if err != nil {
 			t.Fatal(p.role, "header watch", err)
@@ -1637,10 +1636,10 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	type pendingCall struct {
 		label  string
 		route  rbdRoute
-		req    cephmsgr.OSDRequest
+		req    osd.OSDRequest
 		cancel context.CancelFunc
 		done   chan struct{}
-		reply  cephmsgr.OSDReply
+		reply  osd.OSDReply
 		err    error
 	}
 	var pendingCalls []*pendingCall
@@ -1667,7 +1666,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		record.Pending.Requests[i] = rbdLockOwnerLossOutcome(c.label, c.reply, c.err)
 	}
 	var breaker *party
-	var bw *cephmsgr.OSDWatch
+	var bw *osd.OSDWatch
 	var breakerStop context.CancelFunc
 	var breakerDone chan struct{}
 	var controlDone chan struct{}
@@ -1677,8 +1676,8 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		for _, u := range [][2]string{{mapObject, ""}, {header, cookie}} {
 			r := headerRoute
 			r.Object = u[0]
-			req := cephmsgr.OSDRequest{MapEpoch: max(r.Epoch, epochFloor), Object: cephmsgr.OSDObject{Pool: r.Pool, Name: u[0], Hash: r.Hash}, ModificationTime: now(),
-				Operations: []cephmsgr.OSDOperation{classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(u[1]))}}
+			req := osd.OSDRequest{MapEpoch: max(r.Epoch, epochFloor), Object: osd.OSDObject{Pool: r.Pool, Name: u[0], Hash: r.Hash}, ModificationTime: now(),
+				Operations: []osd.OSDOperation{classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(u[1]))}}
 			if p, err := recoveryObjectPlacement(cleanup, observer.client, plan.Pool, u[0]); err == nil {
 				req.Object.Hash, req.MapEpoch = p.Hash, max(p.Epoch, epochFloor)
 			}
@@ -1702,7 +1701,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 				// opened after that one is closed releases.
 				cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
 				_ = zombie.conn.Close()
-				if o, err := cephmsgr.OpenOSD(cleanup, zombie.client, target); err == nil {
+				if o, err := osd.OpenOSD(cleanup, zombie.client, target); err == nil {
 					zombie.conn = o
 				}
 				stop()
@@ -1744,8 +1743,8 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	watchRegistered := time.Now()
 	record.Zombie.WatchCookie, record.Zombie.LockCookie = zw.Cookie(), rbdLockCookie(zw.Cookie())
 	zombieLocked = true
-	send(t, zombie, "lock_lock", header, 0, classOp("lock", "lock", cephmsgr.OSDCallWrite, rbdLockLockInput(record.Zombie.LockCookie)))
-	send(t, zombie, "map_lock_lock", mapObject, 0, classOp("lock", "lock", cephmsgr.OSDCallWrite, rbdLockLockInputFor("", "")))
+	send(t, zombie, "lock_lock", header, 0, classOp("lock", "lock", osd.OSDCallWrite, rbdLockLockInput(record.Zombie.LockCookie)))
+	send(t, zombie, "map_lock_lock", mapObject, 0, classOp("lock", "lock", osd.OSDCallWrite, rbdLockLockInputFor("", "")))
 	_, lockers := lockInfo(t, zombie, "lock_get_info", header, rbdLockTag)
 	if len(lockers) != 1 || lockers[0].Entity != fmt.Sprintf("client.%d", zombie.gid) || lockers[0].Cookie != record.Zombie.LockCookie {
 		t.Fatal("the zombie does not hold the image's exclusive lock", lockers)
@@ -1760,7 +1759,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	own, stopOwn := context.WithTimeout(ctx, 20*time.Second)
 	event, err := zw.Next(own)
 	stopOwn()
-	if err != nil || event.Opcode != cephmsgr.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.NotifierGlobalID != zombie.gid {
+	if err != nil || event.Opcode != osd.OSDWatchNotification || !bytes.Equal(event.Payload, payload) || event.NotifierGlobalID != zombie.gid {
 		t.Fatal("the zombie did not receive its own AcquiredLock", event.Opcode, err)
 	}
 	acknowledged, err := zw.Acknowledge(ctx, headerRoute.Epoch, event, nil)
@@ -1777,14 +1776,14 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// The mutations of an owner without the lock: librbd's guarded object-map
 	// update for an object nobody wrote, and a data write to it.
 	fencedObject := objectCount - 1
-	mapUpdate := []cephmsgr.OSDOperation{
-		classOp("lock", "assert_locked", cephmsgr.OSDCallRead, rbdLockAssertInput("", "")),
-		classOp("rbd", "object_map_update", cephmsgr.OSDCallWrite, rbdObjectMapUpdateInput(fencedObject, fencedObject+1, rbdObjectExists, nil))}
-	dataWrite := func(phase string, offset uint64) []cephmsgr.OSDOperation {
+	mapUpdate := []osd.OSDOperation{
+		classOp("lock", "assert_locked", osd.OSDCallRead, rbdLockAssertInput("", "")),
+		classOp("rbd", "object_map_update", osd.OSDCallWrite, rbdObjectMapUpdateInput(fencedObject, fencedObject+1, rbdObjectExists, nil))}
+	dataWrite := func(phase string, offset uint64) []osd.OSDOperation {
 		data := rbdLockPattern(token, phase, fencedObject*objectSize+offset, 4*k)
-		return []cephmsgr.OSDOperation{
-			{Code: cephmsgr.OSDSetAllocHint, Flags: cephmsgr.OSDFailOK, AllocHint: cephmsgr.OSDAllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
-			{Code: cephmsgr.OSDWrite, Offset: offset, Length: uint64(len(data)), Data: data}}
+		return []osd.OSDOperation{
+			{Code: osd.OSDSetAllocHint, Flags: osd.OSDFailOK, AllocHint: osd.OSDAllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
+			{Code: osd.OSDWrite, Offset: offset, Length: uint64(len(data)), Data: data}}
 	}
 	fencedName := fmt.Sprintf("%s.%016x", prefix, fencedObject)
 	if pendingVariant {
@@ -1798,13 +1797,13 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		conn := zombie.conn
 		for _, c := range []struct {
 			label, object string
-			ops           []cephmsgr.OSDOperation
+			ops           []osd.OSDOperation
 		}{{rbdLockOwnerLossCanceled, mapObject, mapUpdate}, {rbdLockOwnerLossAwaited, fencedName, dataWrite("pending", 16*k)}} {
 			r := route(t, c.object)
 			r.Epoch = p.NamedEpoch
 			callCtx, cancelCall := context.WithCancel(ctx)
 			call := &pendingCall{label: c.label, route: r, cancel: cancelCall, done: make(chan struct{}),
-				req: cephmsgr.OSDRequest{MapEpoch: r.Epoch, Object: cephmsgr.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: c.ops, ModificationTime: now()}}
+				req: osd.OSDRequest{MapEpoch: r.Epoch, Object: osd.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: c.ops, ModificationTime: now()}}
 			pendingCalls = append(pendingCalls, call)
 			p.Requests = append(p.Requests, rbdLockOwnerLossAttempt{Label: c.label, Invocations: 1})
 			go func() {
@@ -1901,7 +1900,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		t.Helper()
 		record.Fenced = append(record.Fenced, attempt(t, p, "object_map_update", mapObject, mapUpdate...))
 		record.Fenced = append(record.Fenced, attempt(t, p, "data_write", fencedName, dataWrite("fenced", 8*k)...))
-		record.Fenced = append(record.Fenced, attempt(t, p, "lock_unlock", header, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(record.Zombie.LockCookie))))
+		record.Fenced = append(record.Fenced, attempt(t, p, "lock_unlock", header, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(record.Zombie.LockCookie))))
 		done("fenced_attempts")
 	}
 	if pendingVariant {
@@ -1922,13 +1921,13 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		stop()
 		if err != nil {
 			record.ZombieWatchEnd = err.Error()
-			if errors.Is(err, cephmsgr.ErrOSDWatchDisconnected) {
+			if errors.Is(err, osd.ErrOSDWatchDisconnected) {
 				record.ZombieWatchEnd = "disconnected"
 			}
 			break
 		}
 		e := rbdLockOwnerLossEvent{Opcode: event.Opcode, NotifyID: event.NotifyID, NotifierGlobalID: event.NotifierGlobalID, PayloadHex: hex.EncodeToString(event.Payload)}
-		if event.Opcode == cephmsgr.OSDWatchNotification {
+		if event.Opcode == osd.OSDWatchNotification {
 			m, err := decodeRBDNotifyMessage(event.Payload)
 			if err != nil {
 				t.Fatal("the zombie's queued notification does not decode", err)
@@ -1948,7 +1947,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 			t.Fatal("close the zombie's fenced connection", err)
 		}
 		open(t, zombie)
-		_, reply, err := submit(t, zombie, "new_connection_lock_get_info", header, classOp("lock", "get_info", cephmsgr.OSDCallRead, rbdLockGetInfoInput()))
+		_, reply, err := submit(t, zombie, "new_connection_lock_get_info", header, classOp("lock", "get_info", osd.OSDCallRead, rbdLockGetInfoInput()))
 		again := rbdLockOwnerLossOutcome("new_connection_lock_get_info", reply, err)
 		record.NewConnection = &again
 		if err == nil && len(reply.Operations) == 1 {
@@ -2055,7 +2054,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// Every break and acquire call below must be answered with its one
 	// expected code as a known OSD answer; anything else, an unknown
 	// outcome included, stops the sequence before the next mutation.
-	firstOps := []cephmsgr.OSDOperation{classOp("lock", "lock", cephmsgr.OSDCallWrite, rbdLockLockInput(record.Breaker.LockCookie))}
+	firstOps := []osd.OSDOperation{classOp("lock", "lock", osd.OSDCallWrite, rbdLockLockInput(record.Breaker.LockCookie))}
 	firstRoute, firstReply, firstErr := submit(t, breaker, "break_first_lock", header, firstOps...)
 	brk.FirstLockCode = firstReply.Code
 	if firstErr == nil && firstReply.Code == 0 {
@@ -2132,34 +2131,34 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		}
 		return input
 	}
-	r, reply := sendOn(t, breaker, "break_lock", header, 0, classOp("lock", "break_lock", cephmsgr.OSDCallWrite, breakInput(brk.Locker)))
+	r, reply := sendOn(t, breaker, "break_lock", header, 0, classOp("lock", "break_lock", osd.OSDCallWrite, breakInput(brk.Locker)))
 	brk.BreakRequestEpoch, brk.BreakReplyEpoch, brk.BreakCode = r.Epoch, reply.MapEpoch, reply.Code
 	done("break_lock")
 	// The header lock may be held from the moment this request is sent, so
 	// the cleanup releases it whatever the outcome; ownership is announced
 	// only after the known answer.
 	breakerLocked = true
-	reply = send(t, breaker, "lock_lock", header, 0, classOp("lock", "lock", cephmsgr.OSDCallWrite, rbdLockLockInput(record.Breaker.LockCookie)))
+	reply = send(t, breaker, "lock_lock", header, 0, classOp("lock", "lock", osd.OSDCallWrite, rbdLockLockInput(record.Breaker.LockCookie)))
 	brk.LockCode = reply.Code
 	breakerResponder.setOwning(true)
 	done("go_lock")
 	// object_map::LockRequest: lock, and on -EBUSY read the lockers, break
 	// each of them in one write and lock again.
-	reply = send(t, breaker, "map_first_lock", mapObject, rbdLockBusy, classOp("lock", "lock", cephmsgr.OSDCallWrite, rbdLockLockInputFor("", "")))
+	reply = send(t, breaker, "map_first_lock", mapObject, rbdLockBusy, classOp("lock", "lock", osd.OSDCallWrite, rbdLockLockInputFor("", "")))
 	brk.MapFirstLockCode = reply.Code
 	_, brk.MapLockers = lockInfo(t, breaker, "map_get_lockers", mapObject, "")
 	// break_lock is built only from the killed owner's sole record.
 	if err := rbdLockOwnerLossMapBreakTarget(record.NativeOwner, brk.MapLockers); err != nil {
 		t.Fatal("before the object-map break_lock:", err)
 	}
-	reply = send(t, breaker, "map_break_lock", mapObject, 0, classOp("lock", "break_lock", cephmsgr.OSDCallWrite, breakInput(brk.MapLockers[0])))
+	reply = send(t, breaker, "map_break_lock", mapObject, 0, classOp("lock", "break_lock", osd.OSDCallWrite, breakInput(brk.MapLockers[0])))
 	brk.MapBreakCode = reply.Code
-	reply = send(t, breaker, "map_lock_lock", mapObject, 0, classOp("lock", "lock", cephmsgr.OSDCallWrite, rbdLockLockInputFor("", "")))
+	reply = send(t, breaker, "map_lock_lock", mapObject, 0, classOp("lock", "lock", osd.OSDCallWrite, rbdLockLockInputFor("", "")))
 	brk.MapLockCode = reply.Code
 	done("map_break_lock")
 	// The owner's work: load the object map, announce the lock, mark the
 	// object and write it, as in the exclusive-lock acceptance.
-	if m, err := decodeRBDObjectMap(send(t, breaker, "object_map_load", mapObject, 0, classOp("rbd", "object_map_load", cephmsgr.OSDCallRead, nil)).Operations[0].Data); err != nil || !slices.Equal(m.States, []uint8{1, 1, 0, 0, 0}) {
+	if m, err := decodeRBDObjectMap(send(t, breaker, "object_map_load", mapObject, 0, classOp("rbd", "object_map_load", osd.OSDCallRead, nil)).Operations[0].Data); err != nil || !slices.Equal(m.States, []uint8{1, 1, 0, 0, 0}) {
 		t.Fatal("the breaker loaded another object map than the killed owner left", m.States, err)
 	}
 	payload, begun = rbdLockNotify(rbdNotifyAcquiredLock, record.Breaker.id()), time.Now()
@@ -2173,12 +2172,12 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		t.Fatal("the Go extent of the plan is not inside one object", plan.GoWrites)
 	}
 	number, offset, length := pieces[0][0], pieces[0][1], pieces[0][2]
-	send(t, breaker, "object_map_update", mapObject, 0, classOp("lock", "assert_locked", cephmsgr.OSDCallRead, rbdLockAssertInput("", "")),
-		classOp("rbd", "object_map_update", cephmsgr.OSDCallWrite, rbdObjectMapUpdateInput(number, number+1, rbdObjectExists, nil)))
+	send(t, breaker, "object_map_update", mapObject, 0, classOp("lock", "assert_locked", osd.OSDCallRead, rbdLockAssertInput("", "")),
+		classOp("rbd", "object_map_update", osd.OSDCallWrite, rbdObjectMapUpdateInput(number, number+1, rbdObjectExists, nil)))
 	goObject := fmt.Sprintf("%s.%016x", prefix, number)
 	send(t, breaker, "data_write", goObject, 0,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetAllocHint, Flags: cephmsgr.OSDFailOK, AllocHint: cephmsgr.OSDAllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: offset, Length: length, Data: goData})
+		osd.OSDOperation{Code: osd.OSDSetAllocHint, Flags: osd.OSDFailOK, AllocHint: osd.OSDAllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
+		osd.OSDOperation{Code: osd.OSDWrite, Offset: offset, Length: length, Data: goData})
 	apply("go-break", "go", plan.GoWrites)
 	done("go_write")
 	goView(t, "go-broke")
@@ -2242,8 +2241,8 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// The breaker releases as librbd's PreReleaseRequest and ReleaseRequest
 	// do and removes its watch.
 	breakerResponder.setOwning(false)
-	send(t, breaker, "map_lock_unlock", mapObject, 0, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput("")))
-	send(t, breaker, "lock_unlock", header, 0, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(record.Breaker.LockCookie)))
+	send(t, breaker, "map_lock_unlock", mapObject, 0, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput("")))
+	send(t, breaker, "lock_unlock", header, 0, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(record.Breaker.LockCookie)))
 	breakerReleased = true
 	payload, begun = rbdLockNotify(rbdNotifyReleasedLock, record.Breaker.id()), time.Now()
 	completed(t, breaker, "notify_released_lock", notify(t, breaker, "notify_released_lock", payload), payload, begun, record.Breaker, record.Observer)

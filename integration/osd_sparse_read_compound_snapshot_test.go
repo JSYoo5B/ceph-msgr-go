@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // poolSparseMap is the sparsemap mode of the owned-pool oracle
@@ -18,14 +17,14 @@ import (
 // and bytes at that snapshot around it.
 type poolSparseMap struct {
 	SparseMap struct {
-		Pool      string               `json:"pool"`
-		Object    string               `json:"object"`
-		Snap      string               `json:"snap"`
-		SnapID    uint64               `json:"snap_id"`
-		Code      int32                `json:"code"`
-		Full      []cephmsgr.OSDExtent `json:"native_full_extents"`
-		State     nativeXattrSnapshot  `json:"state"`
-		Unchanged bool                 `json:"unchanged"`
+		Pool      string              `json:"pool"`
+		Object    string              `json:"object"`
+		Snap      string              `json:"snap"`
+		SnapID    uint64              `json:"snap_id"`
+		Code      int32               `json:"code"`
+		Full      []osd.OSDExtent     `json:"native_full_extents"`
+		State     nativeXattrSnapshot `json:"state"`
+		Unchanged bool                `json:"unchanged"`
 	} `json:"sparse_map"`
 }
 
@@ -90,7 +89,7 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		snapName                           = "compound-snap"
 	)
 	routes := map[string]osdFixtureOracle{}
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
@@ -109,7 +108,7 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		}
 	}
 	place()
-	send := func(name string, configure func(*cephmsgr.OSDRequest), ops ...cephmsgr.OSDOperation) (cephmsgr.OSDReply, error) {
+	send := func(name string, configure func(*osd.OSDRequest), ops ...osd.OSDOperation) (osd.OSDReply, error) {
 		r := pools.request(routes[name], ops...)
 		if configure != nil {
 			configure(&r)
@@ -117,19 +116,19 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		return connections[routes[name].ID].Request(ctx, r)
 	}
 	tick := uint32(0)
-	write := func(name string, op cephmsgr.OSDOperation) {
+	write := func(name string, op osd.OSDOperation) {
 		t.Helper()
 		tick++
-		reply, err := send(name, func(r *cephmsgr.OSDRequest) {
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700009000 + tick, Nanoseconds: tick}
+		reply, err := send(name, func(r *osd.OSDRequest) {
+			r.ModificationTime = osd.OSDTime{Seconds: 1700009000 + tick, Nanoseconds: tick}
 		}, op)
-		if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatal("owned snapshot compound write", name, reply.Code, err)
 		}
 	}
-	data := func(offset uint64, label byte, n int) cephmsgr.OSDOperation {
+	data := func(offset uint64, label byte, n int) osd.OSDOperation {
 		b := bytes.Repeat([]byte{label, 0, 255, byte(offset >> 12)}, (n+3)/4)[:n]
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: offset, Length: uint64(n), Data: b}
+		return osd.OSDOperation{Code: osd.OSDWrite, Offset: offset, Length: uint64(n), Data: b}
 	}
 	// Before the snapshot: holes between three allocated ranges on the clone
 	// object and the deleted object, a dense head and one range on the
@@ -154,16 +153,16 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 	write(clone, data(0x10000, 'h', 64))
 	write(clone, data(0x24000, 'h', 4))
 	write(created, data(0, 'c', 32))
-	write(deleted, cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete})
+	write(deleted, osd.OSDOperation{Code: osd.OSDDelete})
 
-	sr := func(offset, length uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDSparseRead, Offset: offset, Length: length, SparseRead: cephmsgr.OSDSparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
+	sr := func(offset, length uint64) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDSparseRead, Offset: offset, Length: length, SparseRead: osd.OSDSparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
 	}
-	rd := func(offset, length uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: offset, Length: length}
+	rd := func(offset, length uint64) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDRead, Offset: offset, Length: length}
 	}
-	hint := func(op cephmsgr.OSDOperation, flags uint32) cephmsgr.OSDOperation {
-		op.Flags = cephmsgr.OSDOperationFlags(flags)
+	hint := func(op osd.OSDOperation, flags uint32) osd.OSDOperation {
+		op.Flags = osd.OSDOperationFlags(flags)
 		return op
 	}
 	const (
@@ -176,14 +175,14 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		// observe names the native observation the snap id resolves to: the
 		// pool snapshot, or the head for an id above every allocated one.
 		observe string
-		ops     []cephmsgr.OSDOperation
+		ops     []osd.OSDOperation
 	}{
-		{"clone-librbd-mixed", clone, snap.SnapID, snapName, []cephmsgr.OSDOperation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}},
-		{"clone-fadvise-each", clone, snap.SnapID, snapName, []cephmsgr.OSDOperation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}},
-		{"clone-size-clips", clone, snap.SnapID, snapName, []cephmsgr.OSDOperation{sr(0x20000, 0x10000), rd(0x20002, 100), sr(0x24000, 16), rd(0x24000, 4)}},
-		{"unchanged-resolves-head", unchanged, snap.SnapID, snapName, []cephmsgr.OSDOperation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
-		{"deleted-head-clone", deleted, snap.SnapID, snapName, []cephmsgr.OSDOperation{sr(0, 0x10000), rd(8190, 10), sr(0x11000, 0x20000)}},
-		{"above-seq-resolves-head", clone, above, "", []cephmsgr.OSDOperation{sr(0, 0x10000), rd(0x10000, 0x40), sr(0x20000, 0x10000)}},
+		{"clone-librbd-mixed", clone, snap.SnapID, snapName, []osd.OSDOperation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}},
+		{"clone-fadvise-each", clone, snap.SnapID, snapName, []osd.OSDOperation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}},
+		{"clone-size-clips", clone, snap.SnapID, snapName, []osd.OSDOperation{sr(0x20000, 0x10000), rd(0x20002, 100), sr(0x24000, 16), rd(0x24000, 4)}},
+		{"unchanged-resolves-head", unchanged, snap.SnapID, snapName, []osd.OSDOperation{sr(0, 0x10000), rd(0, 16), sr(0x8ffe, 8)}},
+		{"deleted-head-clone", deleted, snap.SnapID, snapName, []osd.OSDOperation{sr(0, 0x10000), rd(8190, 10), sr(0x11000, 0x20000)}},
+		{"above-seq-resolves-head", clone, above, "", []osd.OSDOperation{sr(0, 0x10000), rd(0x10000, 0x40), sr(0x20000, 0x10000)}},
 	}
 	headBefore := map[string]poolSparseMap{}
 	for _, name := range []string{clone, unchanged, created, deleted} {
@@ -204,7 +203,7 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 			if native.Code != 0 || len(native.Full) == 0 {
 				t.Fatal("independent native allocation map at the snapshot missing", native.Code)
 			}
-			at := func(r *cephmsgr.OSDRequest) { r.ReadSnapshot = tc.snap }
+			at := func(r *osd.OSDRequest) { r.ReadSnapshot = tc.snap }
 			reply, err := send(tc.object, at, tc.ops...)
 			if err != nil || reply.Code != 0 || len(reply.Operations) != len(tc.ops) {
 				t.Fatal("Go snapshot SPARSE_READ compound failed", reply.Code, err)
@@ -219,7 +218,7 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 				if got.Code != op.Code || got.Flags != uint32(op.Flags) || got.Result != 0 || got.Offset != op.Offset || got.Length != length || got.PayloadLength != uint32(len(got.Data)) {
 					t.Fatal("per-op union/result differs from the native snapshot model", i, got.Code, got.Length, length, got.Result)
 				}
-				if op.Code == cephmsgr.OSDRead {
+				if op.Code == osd.OSDRead {
 					if !bytes.Equal(got.Data, want) {
 						t.Fatal("READ bytes differ from native bytes at the snapshot", i)
 					}
@@ -249,9 +248,9 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		if native.Code != -2 || headBefore[created].SparseMap.Code != 0 {
 			t.Fatal("independent native absence at the snapshot not observed", native.Code)
 		}
-		ops := []cephmsgr.OSDOperation{sr(0, 8), rd(0, 8), sr(8, 8)}
-		reply, err := send(created, func(r *cephmsgr.OSDRequest) { r.ReadSnapshot = snap.SnapID }, ops...)
-		var remote *cephmsgr.OSDError
+		ops := []osd.OSDOperation{sr(0, 8), rd(0, 8), sr(8, 8)}
+		reply, err := send(created, func(r *osd.OSDRequest) { r.ReadSnapshot = snap.SnapID }, ops...)
+		var remote *osd.OSDError
 		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) || !errors.As(err, &remote) || remote.Code != -2 || reply.Code != -2 || len(reply.RawData) != 0 || len(reply.Operations) != len(ops) {
 			t.Fatal("snapshot-absent compound differs from native ENOENT", reply.Code, err)
@@ -267,31 +266,31 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		}
 	})
 	t.Run("refused-shapes-not-sent", func(t *testing.T) {
-		at := func(r *cephmsgr.OSDRequest) { r.ReadSnapshot = snap.SnapID }
-		baseline := []cephmsgr.OSDOperation{sr(0, 8), rd(0, 8)}
+		at := func(r *osd.OSDRequest) { r.ReadSnapshot = snap.SnapID }
+		baseline := []osd.OSDOperation{sr(0, 8), rd(0, 8)}
 		first, err := send(clone, at, baseline...)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for name, tc := range map[string]struct {
-			configure func(*cephmsgr.OSDRequest)
-			ops       []cephmsgr.OSDOperation
+			configure func(*osd.OSDRequest)
+			ops       []osd.OSDOperation
 		}{
-			"snapdir": {func(r *cephmsgr.OSDRequest) { r.ReadSnapshot = ^uint64(0) }, baseline},
-			"snapcontext": {func(r *cephmsgr.OSDRequest) {
+			"snapdir": {func(r *osd.OSDRequest) { r.ReadSnapshot = ^uint64(0) }, baseline},
+			"snapcontext": {func(r *osd.OSDRequest) {
 				at(r)
-				r.SnapContext = cephmsgr.OSDSnapContext{Sequence: snap.SnapID, Snapshots: []uint64{snap.SnapID}}
+				r.SnapContext = osd.OSDSnapContext{Sequence: snap.SnapID, Snapshots: []uint64{snap.SnapID}}
 			}, baseline},
-			"failok":  {at, []cephmsgr.OSDOperation{hint(sr(0, 8), uint32(cephmsgr.OSDFailOK)), rd(0, 8)}},
-			"stat":    {at, []cephmsgr.OSDOperation{sr(0, 8), {Code: cephmsgr.OSDStat}}},
-			"mapext":  {at, []cephmsgr.OSDOperation{{Code: cephmsgr.OSDMapExt, Length: 8, MapExt: cephmsgr.OSDMapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
-			"isdirty": {at, []cephmsgr.OSDOperation{sr(0, 8), {Code: cephmsgr.OSDIsdirty}}},
-			"undirty": {nil, []cephmsgr.OSDOperation{sr(0, 8), {Code: cephmsgr.OSDUndirty}}},
+			"failok":  {at, []osd.OSDOperation{hint(sr(0, 8), uint32(osd.OSDFailOK)), rd(0, 8)}},
+			"stat":    {at, []osd.OSDOperation{sr(0, 8), {Code: osd.OSDStat}}},
+			"mapext":  {at, []osd.OSDOperation{{Code: osd.OSDMapExt, Length: 8, MapExt: osd.OSDMapExtInput{MaxOutputBytes: 64}}, sr(0, 8)}},
+			"isdirty": {at, []osd.OSDOperation{sr(0, 8), {Code: osd.OSDIsdirty}}},
+			"undirty": {nil, []osd.OSDOperation{sr(0, 8), {Code: osd.OSDUndirty}}},
 		} {
 			reply, err := send(clone, tc.configure, tc.ops...)
-			var server *cephmsgr.OSDError
+			var server *osd.OSDError
 			var unknown *messenger.OutcomeUnknownError
-			if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (cephmsgr.OSDSubmission{}) || reply.Transaction != 0 {
+			if err == nil || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.OSDSubmission{}) || reply.Transaction != 0 {
 				t.Fatal("unreviewed snapshot compound was transmitted", name, reply.Submission, err)
 			}
 		}

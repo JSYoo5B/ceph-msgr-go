@@ -8,11 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // The journal-mode phases of the RBD mirror checkpoint
@@ -126,7 +125,7 @@ type rbdMirrorMigration struct {
 
 // rbdMirrorGoCall sends one read-mode class call through the Go session to
 // the source OSD and returns its output, or nil with the server's code.
-func rbdMirrorGoCall(t *testing.T, ctx context.Context, c *control.Client, o *cephmsgr.OSDConnection, object, class, method string, input []byte) ([]byte, int32) {
+func rbdMirrorGoCall(t *testing.T, ctx context.Context, c *control.Client, o *osd.OSDConnection, object, class, method string, input []byte) ([]byte, int32) {
 	t.Helper()
 	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", object)
 	if err != nil {
@@ -134,10 +133,10 @@ func rbdMirrorGoCall(t *testing.T, ctx context.Context, c *control.Client, o *ce
 	}
 	call, stop := context.WithTimeout(ctx, 20*time.Second)
 	defer stop()
-	reply, err := o.Request(call, cephmsgr.OSDRequest{MapEpoch: p.Epoch, Object: cephmsgr.OSDObject{Pool: p.PoolID, Name: object, Hash: p.Hash},
-		Operations: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: cephmsgr.OSDCallRead,
+	reply, err := o.Request(call, osd.OSDRequest{MapEpoch: p.Epoch, Object: osd.OSDObject{Pool: p.PoolID, Name: object, Hash: p.Hash},
+		Operations: []osd.OSDOperation{{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: osd.OSDCallRead,
 			MaxOutputBytes: 65536}}}})
-	var server *cephmsgr.OSDError
+	var server *osd.OSDError
 	if errors.As(err, &server) {
 		return nil, server.Code
 	}
@@ -148,7 +147,7 @@ func rbdMirrorGoCall(t *testing.T, ctx context.Context, c *control.Client, o *ce
 }
 
 // rbdMirrorGoClients reads the source journal's registered clients.
-func rbdMirrorGoClients(t *testing.T, ctx context.Context, c *control.Client, o *cephmsgr.OSDConnection, imageID string) []rbdJournalClient {
+func rbdMirrorGoClients(t *testing.T, ctx context.Context, c *control.Client, o *osd.OSDConnection, imageID string) []rbdJournalClient {
 	t.Helper()
 	out, code := rbdMirrorGoCall(t, ctx, c, o, "journal."+imageID, "journal", "client_list", rbdJournalClientListInput())
 	clients, err := decodeRBDJournalClients(out)
@@ -268,7 +267,7 @@ func rbdMirrorPatchEntries(entries []rbdJournalEntry, front rbdJournalPosition, 
 // settled again at the newest entry Go decoded (both clients, read by Go
 // as native status lists them), and the destination replays no entry
 // behind. The restore's lease refusal and absent helpers are its receipt.
-func rbdMirrorJournalFaultClaims(t *testing.T, ctx context.Context, c *control.Client, o *cephmsgr.OSDConnection, r rbdMirrorReceipt, before []byte, cut bool,
+func rbdMirrorJournalFaultClaims(t *testing.T, ctx context.Context, c *control.Client, o *osd.OSDConnection, r rbdMirrorReceipt, before []byte, cut bool,
 	summary map[string]any) {
 	t.Helper()
 	f := r.JournalFault
@@ -411,7 +410,7 @@ func rbdMirrorJournalFaultClaims(t *testing.T, ctx context.Context, c *control.C
 //     primary; the
 //     daemon replays jmig2 to the destination under that ID, non-primary,
 //     with no entry behind and the data object Go reads at the source.
-func rbdMirrorMigrationClaims(t *testing.T, ctx context.Context, c *control.Client, o *cephmsgr.OSDConnection, r rbdMirrorReceipt, step string, summary map[string]any) {
+func rbdMirrorMigrationClaims(t *testing.T, ctx context.Context, c *control.Client, o *osd.OSDConnection, r rbdMirrorReceipt, step string, summary map[string]any) {
 	t.Helper()
 	m := r.Migration
 	src := m.Created.ID
@@ -530,7 +529,7 @@ func TestRBDMirrorJournalPatchEntries(t *testing.T) {
 		return rbdJournalEntry{Object: id % 4, Tag: tag, EntryID: id, Payload: payload}
 	}
 	write := func(offset uint64, data []byte) []byte {
-		return rbdJournalWriteEvent(offset, data, cephmsgr.OSDTime{Seconds: 1})
+		return rbdJournalWriteEvent(offset, data, osd.OSDTime{Seconds: 1})
 	}
 	flush := rbdJournalFlushEventForTest()
 	old := entry(3, 4, write(0, []byte("old")))

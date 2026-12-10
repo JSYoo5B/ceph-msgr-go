@@ -1,0 +1,46 @@
+// Package clientconv carries to the daemon roles the conversions between the
+// public types of a client package and the codec types of internal/proto.
+// The client package owns those conversions and installs them from its
+// package initialization; a daemon role imports the client package, so it
+// reads them after that initialization. Each conversion keeps one
+// implementation without becoming public API of the client package. Being
+// internal, the package is unreachable from other modules.
+package clientconv
+
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+)
+
+// OSD holds the conversions of package client/osd for its operation type Op,
+// reply type Reply, PG cursor type Cursor and OSDMap batch type Batch.
+type OSD[Op, Reply, Cursor, Batch any] struct {
+	// Operation copies the fields every request operation carries: opcode,
+	// flags, extent, truncation, data, version and the xattr, OMAP and
+	// class inputs.
+	Operation func(Op) osdproto.Operation
+	// Reply copies a decoded reply, with its raw front and data, into the
+	// public reply.
+	Reply func(osdproto.Reply) Reply
+	// PGCursor copies a decoded PG cursor, such as a backoff range bound.
+	PGCursor func(osdproto.PGCursor) Cursor
+	// MapBatch copies a decoded MOSDMap with its header versions.
+	MapBatch func(message.Message, maps.OSDMessage) Batch
+}
+
+var osdConversions any
+
+// SetOSD installs the OSD conversions. Package client/osd calls it from its
+// initialization; it is not for concurrent use.
+func SetOSD[Op, Reply, Cursor, Batch any](c OSD[Op, Reply, Cursor, Batch]) { osdConversions = c }
+
+// OSDOf returns the installed OSD conversions. It panics when none are
+// installed for these types.
+func OSDOf[Op, Reply, Cursor, Batch any]() OSD[Op, Reply, Cursor, Batch] {
+	c, ok := osdConversions.(OSD[Op, Reply, Cursor, Batch])
+	if !ok {
+		panic("clientconv: no OSD conversions for these types")
+	}
+	return c
+}

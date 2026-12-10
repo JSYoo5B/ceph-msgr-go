@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"net"
@@ -21,9 +23,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // An EC mutation is in flight on the optimized isa k=2,m=2 pool when its PG's
@@ -255,8 +254,8 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		seedRoute := poolPlace(t, ctx, 1, object, "")
 		facts.checkPlacement(t, seedRoute)
 		so := mutationConnection(t, c, ctx, seedRoute)
-		r := request(seedRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(seed)), Data: seed})
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: seeded}
+		r := request(seedRoute, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(seed)), Data: seed})
+		r.ModificationTime = osd.OSDTime{Seconds: seeded}
 		if _, err := so.Request(ctx, r); err != nil {
 			t.Fatal("seed", err)
 		}
@@ -278,19 +277,19 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		o := mutationConnection(t, fc.Client, ctx, route)
 		tail := []byte("in-flight\x00\xff" + object)
 		value := []byte{0, 0xff, 'I'}
-		ops := []cephmsgr.OSDOperation{
-			{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail},
-			{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: attr}, Data: value},
+		ops := []osd.OSDOperation{
+			{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail},
+			{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: attr}, Data: value},
 		}
 		first := request(route, ops...)
 		first.ClientIncarnation = incarnation
-		first.ModificationTime = cephmsgr.OSDTime{Seconds: mutated}
+		first.ModificationTime = osd.OSDTime{Seconds: mutated}
 		if retryApplied {
 			first.ModificationTime.Nanoseconds = 123456789
 		}
 		// This fingerprints semantic input, excluding the explicitly changed
 		// routing and retry envelope. It is not a hash of captured wire bytes.
-		fingerprint := func(r cephmsgr.OSDRequest) [32]byte {
+		fingerprint := func(r osd.OSDRequest) [32]byte {
 			r.MapEpoch, r.Placement, r.Resubmit, r.RetryAttempt = 0, nil, nil, 0
 			data, err := json.Marshal(r)
 			if err != nil {
@@ -302,7 +301,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		want := append(bytes.Clone(seed), tail...)
 
 		type result struct {
-			reply cephmsgr.OSDReply
+			reply osd.OSDReply
 			err   error
 		}
 		finished := make(chan result, 1)
@@ -369,7 +368,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 			lost = <-finished
 		}
 		var unknown *messenger.OutcomeUnknownError
-		var server *cephmsgr.OSDError
+		var server *osd.OSDError
 		sub := lost.reply.Submission
 		t.Logf("first attempt ended by %s: %v; submission tid %d global id %d incarnation %d epoch %d attempt %d placement %+v",
 			ended, lost.err, sub.Transaction, sub.GlobalID, sub.ClientIncarnation, sub.MapEpoch, sub.Attempt, sub.Placement)
@@ -454,7 +453,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				t.Fatalf("resubmission completed outside the observation window: %s", elapsed)
 			}
 			t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %+v attempt %d epoch %d operations %+v", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, reply.ReplayVersion, reply.RetryAttempt, reply.MapEpoch, reply.Operations)
-			if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 ||
+			if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.RetryAttempt != 1 ||
 				reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != fresh.Epoch ||
 				reply.Submission.GlobalID != sub.GlobalID || reply.Submission.ClientIncarnation != sub.ClientIncarnation || reply.Submission.Attempt != sub.Attempt {
 				t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.Submission.MapEpoch)
@@ -481,7 +480,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				control.ModificationTime = first.ModificationTime
 				control.ModificationTime.Seconds++
 				controlReply, err := ro.Request(ctx, control)
-				if err != nil || controlReply.Transaction == sub.Transaction || controlReply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+				if err != nil || controlReply.Transaction == sub.Transaction || controlReply.Flags&osd.OSDReplyOnDisk == 0 {
 					t.Fatal("fresh-transaction append control", err, controlReply.Transaction, controlReply.Flags)
 				}
 				controlState := poolObserve(t, ctx, 1, object, "", "")

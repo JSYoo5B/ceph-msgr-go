@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"maps"
 	"os"
 	"reflect"
@@ -15,9 +17,6 @@ import (
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Shard-local bytes of one object of an optimized isa pool. The fixture
@@ -311,7 +310,7 @@ func (r *ecEpochRun) readContent(label string, route osdFixtureOracle, data []by
 	r.t.Helper()
 	o := mutationConnection(r.t, r.c, r.ctx, route)
 	defer o.Close()
-	reply, err := o.Request(r.ctx, r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(data))}))
+	reply, err := o.Request(r.ctx, r.request(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(data))}))
 	if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 || !bytes.Equal(reply.Operations[0].Data, data) || reply.UserVersion != version {
 		r.t.Fatalf("%s: err=%v code=%d version %d (want %d)", label, err, reply.Code, reply.UserVersion, version)
 	}
@@ -403,7 +402,7 @@ func erasureShardBytesRecoveryScenario(t *testing.T, width erasureWidth) {
 		}
 	}
 	route, since := r.healthy(object)
-	first := r.write("first full write", route, contents[0], 1700013000, cephmsgr.OSDSnapContext{})
+	first := r.write("first full write", route, contents[0], 1700013000, osd.OSDSnapContext{})
 	r.heldThrough("the first full write", object, route)
 	r.requireContent("native read of the first write", object, route, contents[0], first.UserVersion)
 	r.shardBytes("after the first write", object, route, map[string][]byte{"native": contents[0]}, positions(size, "native", nil))
@@ -413,7 +412,7 @@ func erasureShardBytesRecoveryScenario(t *testing.T, width erasureWidth) {
 	outage := r.kill(route.Acting[victim])
 	absent := r.waitState("active without the data shard", object, func(o pgIntervalObservation) error { return o.activeWithout(route, []int{victim}, since) })
 	away := *absent.After
-	second := r.write("full write without the data shard", away, contents[1], 1700013001, cephmsgr.OSDSnapContext{})
+	second := r.write("full write without the data shard", away, contents[1], 1700013001, osd.OSDSnapContext{})
 	r.heldThrough("the write without the data shard", object, away)
 	if second.UserVersion <= first.UserVersion || second.ReplayVersion.Epoch < absent.Query.SameIntervalSince {
 		t.Fatalf("the write without the data shard is at %s, user version %d; the interval started at epoch %d", replayVersion(second), second.UserVersion, absent.Query.SameIntervalSince)
@@ -437,12 +436,12 @@ func erasureShardBytesRecoveryScenario(t *testing.T, width erasureWidth) {
 	// The primary's OSD away.
 	primaryOutage := r.kill(back.ID)
 	replacement, replacedSince := r.awaitReplacement(object, back, seen.Query.SameIntervalSince)
-	request := r.request(replacement, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull})
+	request := r.request(replacement, osd.OSDOperation{Code: osd.OSDWriteFull})
 	if request.Placement == nil || request.Placement.PrimaryFirst == nil || int(request.Placement.Shard) != int(replacement.Shard) {
 		t.Fatalf("the request through the replacement carries %+v; want actual shard %d with primary-first numbering", request.Placement, replacement.Shard)
 	}
 	t.Logf("the replacement osd.%d leads on actual shard %d; the request carries that shard with primary-first numbering %+v", replacement.ID, replacement.Shard, *request.Placement.PrimaryFirst)
-	third := r.write("full write through the replacement primary", replacement, contents[2], 1700013002, cephmsgr.OSDSnapContext{})
+	third := r.write("full write through the replacement primary", replacement, contents[2], 1700013002, osd.OSDSnapContext{})
 	r.heldThrough("the write through the replacement primary", object, replacement)
 	if third.UserVersion <= second.UserVersion {
 		t.Fatalf("the write through the replacement has user version %d after %d", third.UserVersion, second.UserVersion)

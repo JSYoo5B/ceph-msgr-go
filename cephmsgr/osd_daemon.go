@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"slices"
@@ -77,7 +78,7 @@ var ErrOSDMonitorExpired = errors.New("ceph: OSD daemon MON session handle expir
 // ErrOSDControlContent refuses consumer content the pinned encoder could not
 // have written: a malformed raw structure, map keys out of order or
 // duplicated, or a frame over MaxFrameSize. Nothing was sent.
-var ErrOSDControlContent = osd.ErrOSDControlContent
+var ErrOSDControlContent = osdproto.ErrOSDControlContent
 
 // Wire types of the OSD role's control messages, shared with the encoders
 // and decoders (internal/proto/osd osd_control.go). PaxosVersion is the
@@ -85,31 +86,31 @@ var ErrOSDControlContent = osd.ErrOSDControlContent
 // a MON holds a message whose version it has not committed until it has.
 type (
 	OSDAddress             = ceph.Address
-	PGID                   = osd.PGID
-	SPGID                  = osd.SPGID
-	EVersion               = osd.EVersion
+	PGID                   = osdproto.PGID
+	SPGID                  = osdproto.SPGID
+	EVersion               = osdproto.EVersion
 	UTime                  = codec.UTime
-	SnapInterval           = osd.SnapInterval
-	OSDBoot                = osd.OSDBoot
-	OSDAlive               = osd.OSDAlive
-	OSDFailure             = osd.OSDFailure
-	OSDMarkMeDown          = osd.OSDMarkMeDown
-	OSDMarkMeDead          = osd.OSDMarkMeDead
-	OSDFull                = osd.OSDFull
-	OSDBeacon              = osd.OSDBeacon
-	OSDPGTemp              = osd.OSDPGTemp
-	OSDPGTempEntry         = osd.PGTempEntry
-	OSDPGCreated           = osd.OSDPGCreated
-	OSDPGReadyToMerge      = osd.OSDPGReadyToMerge
-	MonGetPurgedSnaps      = osd.MonGetPurgedSnaps
-	MonGetPurgedSnapsReply = osd.MonGetPurgedSnapsReply
-	PurgedSnapsEpoch       = osd.PurgedSnapsEpoch
-	PurgedSnapsPool        = osd.PurgedSnapsPool
-	OSDPGCreate2           = osd.OSDPGCreate2
-	OSDPGCreate            = osd.PGCreate
-	OSDPGCreateExtra       = osd.PGCreateExtra
-	OSDScrub2              = osd.OSDScrub2
-	OSDForceRecovery       = osd.OSDForceRecovery
+	SnapInterval           = osdproto.SnapInterval
+	OSDBoot                = osdproto.OSDBoot
+	OSDAlive               = osdproto.OSDAlive
+	OSDFailure             = osdproto.OSDFailure
+	OSDMarkMeDown          = osdproto.OSDMarkMeDown
+	OSDMarkMeDead          = osdproto.OSDMarkMeDead
+	OSDFull                = osdproto.OSDFull
+	OSDBeacon              = osdproto.OSDBeacon
+	OSDPGTemp              = osdproto.OSDPGTemp
+	OSDPGTempEntry         = osdproto.PGTempEntry
+	OSDPGCreated           = osdproto.OSDPGCreated
+	OSDPGReadyToMerge      = osdproto.OSDPGReadyToMerge
+	MonGetPurgedSnaps      = osdproto.MonGetPurgedSnaps
+	MonGetPurgedSnapsReply = osdproto.MonGetPurgedSnapsReply
+	PurgedSnapsEpoch       = osdproto.PurgedSnapsEpoch
+	PurgedSnapsPool        = osdproto.PurgedSnapsPool
+	OSDPGCreate2           = osdproto.OSDPGCreate2
+	OSDPGCreate            = osdproto.PGCreate
+	OSDPGCreateExtra       = osdproto.PGCreateExtra
+	OSDScrub2              = osdproto.OSDScrub2
+	OSDForceRecovery       = osdproto.OSDForceRecovery
 )
 
 // MonSubscribeItem is one MMonSubscribe entry of a daemon role's
@@ -119,9 +120,9 @@ type MonSubscribeItem = mon.SubscribeItem
 
 // MOSDFailure flags.
 const (
-	OSDFailureAlive     = osd.OSDFailureAlive
-	OSDFailureFailed    = osd.OSDFailureFailed
-	OSDFailureImmediate = osd.OSDFailureImmediate
+	OSDFailureAlive     = osdproto.OSDFailureAlive
+	OSDFailureFailed    = osdproto.OSDFailureFailed
+	OSDFailureImmediate = osdproto.OSDFailureImmediate
 )
 
 // OSDDaemonOptions configures DialOSDDaemon. Fields mean what they mean on
@@ -335,7 +336,7 @@ type OSDControlMessage struct {
 	Version, CompatVersion uint16
 	Front, Middle, Data    []byte
 
-	OSDMap        *OSDMapBatch
+	OSDMap        *osd.OSDMapBatch
 	MgrMap        *ManagerMap
 	PGCreate      *OSDPGCreate2
 	PurgedSnaps   *MonGetPurgedSnapsReply
@@ -370,7 +371,7 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		}
 		var decoded maps.OSDMessage
 		if decoded, err = maps.DecodeOSDMessage(m, limit); err == nil {
-			batch := publicOSDMapBatch(m, decoded)
+			batch := osdConversions.MapBatch(m, decoded)
 			out.OSDMap = &batch
 		}
 	case ceph.MgrMapMessage:
@@ -382,28 +383,28 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 			}
 		}
 	case ceph.OSDPGCreate2Message:
-		var c osd.OSDPGCreate2
-		if c, err = osd.DecodeOSDPGCreate2(m, limit); err == nil {
+		var c osdproto.OSDPGCreate2
+		if c, err = osdproto.DecodeOSDPGCreate2(m, limit); err == nil {
 			out.PGCreate = &c
 		}
 	case ceph.MonGetPurgedSnapsReplyMessage:
-		var r osd.MonGetPurgedSnapsReply
-		if r, err = osd.DecodeMonGetPurgedSnapsReply(m, limit); err == nil {
+		var r osdproto.MonGetPurgedSnapsReply
+		if r, err = osdproto.DecodeMonGetPurgedSnapsReply(m, limit); err == nil {
 			out.PurgedSnaps = &r
 		}
 	case ceph.OSDMarkMeDownMessage:
-		var r osd.OSDMarkMeDown
-		if r, err = osd.DecodeOSDMarkMeDown(m, limit); err == nil {
+		var r osdproto.OSDMarkMeDown
+		if r, err = osdproto.DecodeOSDMarkMeDown(m, limit); err == nil {
 			out.MarkMeDown = &r
 		}
 	case ceph.OSDScrub2Message:
-		var r osd.OSDScrub2
-		if r, err = osd.DecodeOSDScrub2(m, limit); err == nil {
+		var r osdproto.OSDScrub2
+		if r, err = osdproto.DecodeOSDScrub2(m, limit); err == nil {
 			out.Scrub = &r
 		}
 	case ceph.OSDForceRecoveryMessage:
-		var r osd.OSDForceRecovery
-		if r, err = osd.DecodeOSDForceRecovery(m, limit); err == nil {
+		var r osdproto.OSDForceRecovery
+		if r, err = osdproto.DecodeOSDForceRecovery(m, limit); err == nil {
 			out.ForceRecovery = &r
 		}
 	case ceph.MgrConfigureMessage:
@@ -415,8 +416,8 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		}
 	case ceph.OSDPingMessage:
 		if peer == uint8(ceph.EntityTypeOSD) {
-			var p osd.OSDPing
-			if p, err = osd.DecodeOSDPing(m, limit); err == nil {
+			var p osdproto.OSDPing
+			if p, err = osdproto.DecodeOSDPing(m, limit); err == nil {
 				out.Ping = &p
 			}
 		}
@@ -563,69 +564,69 @@ func (m *OSDMonitorSession) limit() uint32 { return m.daemon.core.options.MaxFra
 // unchanged; a stock MON ignores a boot whose claim lacks the full
 // SERVER_REEF mask and logs why (OSDMonitor::preprocess_boot).
 func (m *OSDMonitorSession) SendBoot(ctx context.Context, b OSDBoot) error {
-	message, err := osd.EncodeOSDBoot(b, m.limit())
+	message, err := osdproto.EncodeOSDBoot(b, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendAlive sends MOSDAlive 1/0.
 func (m *OSDMonitorSession) SendAlive(ctx context.Context, a OSDAlive) error {
-	message, err := osd.EncodeOSDAlive(a, m.limit())
+	message, err := osdproto.EncodeOSDAlive(a, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendFailure sends MOSDFailure 4/4: a failure report, or with
 // OSDFailureAlive the cancellation of one.
 func (m *OSDMonitorSession) SendFailure(ctx context.Context, f OSDFailure) error {
-	message, err := osd.EncodeOSDFailure(f, m.limit())
+	message, err := osdproto.EncodeOSDFailure(f, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendMarkMeDown sends MOSDMarkMeDown 4/3. With RequestAck the MON echoes
 // it, delivered through Next.
 func (m *OSDMonitorSession) SendMarkMeDown(ctx context.Context, r OSDMarkMeDown) error {
-	message, err := osd.EncodeOSDMarkMeDown(r, m.limit())
+	message, err := osdproto.EncodeOSDMarkMeDown(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendMarkMeDead sends MOSDMarkMeDead 1/1.
 func (m *OSDMonitorSession) SendMarkMeDead(ctx context.Context, r OSDMarkMeDead) error {
-	message, err := osd.EncodeOSDMarkMeDead(r, m.limit())
+	message, err := osdproto.EncodeOSDMarkMeDead(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendFull sends MOSDFull 1/0.
 func (m *OSDMonitorSession) SendFull(ctx context.Context, f OSDFull) error {
-	message, err := osd.EncodeOSDFull(f, m.limit())
+	message, err := osdproto.EncodeOSDFull(f, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendBeacon sends MOSDBeacon 3/1.
 func (m *OSDMonitorSession) SendBeacon(ctx context.Context, b OSDBeacon) error {
-	message, err := osd.EncodeOSDBeacon(b, m.limit())
+	message, err := osdproto.EncodeOSDBeacon(b, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendPGTemp sends MOSDPGTemp 2/1; entries in ascending PG order.
 func (m *OSDMonitorSession) SendPGTemp(ctx context.Context, t OSDPGTemp) error {
-	message, err := osd.EncodeOSDPGTemp(t, m.limit())
+	message, err := osdproto.EncodeOSDPGTemp(t, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendPGCreated sends MOSDPGCreated 1/0.
 func (m *OSDMonitorSession) SendPGCreated(ctx context.Context, c OSDPGCreated) error {
-	message, err := osd.EncodeOSDPGCreated(c, m.limit())
+	message, err := osdproto.EncodeOSDPGCreated(c, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendPGReadyToMerge sends MOSDPGReadyToMerge 1/0.
 func (m *OSDMonitorSession) SendPGReadyToMerge(ctx context.Context, r OSDPGReadyToMerge) error {
-	message, err := osd.EncodeOSDPGReadyToMerge(r, m.limit())
+	message, err := osdproto.EncodeOSDPGReadyToMerge(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // GetPurgedSnaps sends MMonGetPurgedSnaps 1/0; the reply arrives through
 // Next.
 func (m *OSDMonitorSession) GetPurgedSnaps(ctx context.Context, g MonGetPurgedSnaps) error {
-	message, err := osd.EncodeMonGetPurgedSnaps(g, m.limit())
+	message, err := osdproto.EncodeMonGetPurgedSnaps(g, m.limit())
 	return m.send(ctx, message, err)
 }

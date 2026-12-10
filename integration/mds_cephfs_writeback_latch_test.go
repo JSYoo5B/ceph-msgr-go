@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 	"sync/atomic"
@@ -153,7 +154,7 @@ func TestCephFSRevokeWritebackLatchHoldsBufferUntilEviction(t *testing.T) {
 	h.a.mu.Lock()
 	c, dirty := h.a.caps[cephfsLatchTestIno], h.a.dirty[cephfsLatchTestIno]
 	dirty.Dirty = cephCapFileWR
-	snapErr := h.a.queueCapSnapLocked(c, dirty, cephmsgr.OSDSnapContext{Sequence: 1})
+	snapErr := h.a.queueCapSnapLocked(c, dirty, osd.OSDSnapContext{Sequence: 1})
 	dirty.Dirty = 0
 	h.a.mu.Unlock()
 	if snapErr == nil {

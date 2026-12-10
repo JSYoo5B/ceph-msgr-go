@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -434,9 +435,9 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 // caller still supplies every target explicitly; this is test-only routing.
 type osdCommandFixture struct {
 	options  control.Options
-	target   OSDTarget
+	target   osd.OSDTarget
 	endpoint string
-	pg       OSDCommandPG
+	pg       osd.OSDCommandPG
 	pgid     string
 }
 
@@ -493,18 +494,18 @@ func osdCommandOutcomeFixture(t *testing.T) (osdCommandFixture, context.Context)
 	if err != nil || json.Unmarshal(dump.Data, &osds) != nil {
 		t.Fatal("native osd dump", err)
 	}
-	for _, osd := range osds.OSDs {
-		for _, address := range osd.Public.Addrvec {
-			if osd.ID == primary && address.Type == "v2" && fixture.endpoint == "" {
+	for _, entry := range osds.OSDs {
+		for _, address := range entry.Public.Addrvec {
+			if entry.ID == primary && address.Type == "v2" && fixture.endpoint == "" {
 				fixture.endpoint = address.Addr
-				fixture.target = OSDTarget{ID: primary, Address: "v2:" + address.Addr + "/" + strconv.FormatUint(address.Nonce, 10)}
+				fixture.target = osd.OSDTarget{ID: primary, Address: "v2:" + address.Addr + "/" + strconv.FormatUint(address.Nonce, 10)}
 			}
 		}
 	}
 	if fixture.endpoint == "" {
 		t.Fatal("native osd dump lacks the primary's v2 address", primary)
 	}
-	fixture.pg = OSDCommandPG{Pool: uint64(oracle.Pool), Seed: oracle.Seed, Primary: primary, MapEpoch: placement.Epoch}
+	fixture.pg = osd.OSDCommandPG{Pool: uint64(oracle.Pool), Seed: oracle.Seed, Primary: primary, MapEpoch: placement.Epoch}
 	return fixture, ctx
 }
 
@@ -515,12 +516,12 @@ func (f osdCommandFixture) cell(kind string) daemonCommandCell {
 		cell.target.PGID = f.pgid
 	}
 	cell.open = func(ctx context.Context, c *control.Client) (daemonCommandHandle, error) {
-		o, err := OpenOSD(ctx, c, f.target)
+		o, err := osd.OpenOSD(ctx, c, f.target)
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}
 		return daemonCommandHandle{close: func() { o.Close() }, command: func(ctx context.Context, command ceph.Command) (ceph.Result, uint64, error) {
-			var result OSDCommandResult
+			var result osd.OSDCommandResult
 			var err error
 			if kind == "pg" {
 				result, err = o.PGCommand(ctx, f.pg, command)

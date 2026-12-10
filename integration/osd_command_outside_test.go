@@ -5,13 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A PG command sent to an OSD outside the PG's acting set (the caller names
@@ -65,7 +64,7 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 
 	o := mutationConnection(t, c, ctx, osdFixtureOracle{ID: outside, Address: addresses[outside]})
 	defer o.Close()
-	pg := cephmsgr.OSDCommandPG{Pool: uint64(place.Pool), Seed: place.PG, Primary: outside, MapEpoch: place.Epoch}
+	pg := osd.OSDCommandPG{Pool: uint64(place.Pool), Seed: place.PG, Primary: outside, MapEpoch: place.Epoch}
 	result, err := o.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
 	var commandErr *ceph.CommandError
 	var unknown *messenger.OutcomeUnknownError

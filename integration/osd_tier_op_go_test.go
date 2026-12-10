@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
@@ -15,9 +17,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Go-originated TIER_PROMOTE, TIER_FLUSH and TIER_EVICT on two owned plain
@@ -139,13 +138,13 @@ func tierGoFingerprints(seed []byte) ([]string, [][]byte) {
 }
 
 type tierGoRecord struct {
-	Label        string              `json:"label"`
-	Request      cephmsgr.OSDRequest `json:"request"`
-	Reply        cephmsgr.OSDReply   `json:"reply"`
-	Error        string              `json:"error,omitempty"`
-	Unknown      bool                `json:"unknown_outcome"`
-	NativeObject string              `json:"native_object,omitempty"`
-	NativeCode   *int32              `json:"native_code,omitempty"`
+	Label        string         `json:"label"`
+	Request      osd.OSDRequest `json:"request"`
+	Reply        osd.OSDReply   `json:"reply"`
+	Error        string         `json:"error,omitempty"`
+	Unknown      bool           `json:"unknown_outcome"`
+	NativeObject string         `json:"native_object,omitempty"`
+	NativeCode   *int32         `json:"native_code,omitempty"`
 }
 
 // tierGoOracle runs one closed call of the native tier observer and returns
@@ -280,7 +279,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 		}
 	}
 	receipt["routes"] = routes
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, c := range connections {
 			c.Close()
@@ -302,7 +301,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 	// identity and placement echo. The per-op result must be zero or the
 	// aggregate unless perOp names the expected value. An unknown outcome
 	// stops the test; it is never resent.
-	send := func(t *testing.T, label, object string, op cephmsgr.OSDOperation, want int32, perOp ...int32) cephmsgr.OSDReply {
+	send := func(t *testing.T, label, object string, op osd.OSDOperation, want int32, perOp ...int32) osd.OSDReply {
 		t.Helper()
 		route := routes[object]
 		if connections[route.ID] == nil {
@@ -310,11 +309,11 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 		}
 		request := pools.request(route, op)
 		switch op.Code {
-		case cephmsgr.OSDTierFlush, cephmsgr.OSDTierEvict:
+		case osd.OSDTierFlush, osd.OSDTierEvict:
 			// The native rados tier-flush/tier-evict request flags.
 			request.IgnoreCache, request.IgnoreOverlay = true, true
-		case cephmsgr.OSDTierPromote, cephmsgr.OSDDelete, cephmsgr.OSDUndirty:
-			request.ModificationTime = cephmsgr.OSDTime{Seconds: tierGoMTime}
+		case osd.OSDTierPromote, osd.OSDDelete, osd.OSDUndirty:
+			request.ModificationTime = osd.OSDTime{Seconds: tierGoMTime}
 		}
 		reply, err := connections[route.ID].Request(ctx, request)
 		entry := tierGoRecord{Label: label, Request: request, Reply: reply}
@@ -332,11 +331,11 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			t.Fatal("Go reply lost identity, placement or its operation", label, reply.Code, err)
 		}
 		if reply.Code < 0 {
-			var remote *cephmsgr.OSDError
+			var remote *osd.OSDError
 			if !errors.As(err, &remote) || remote.Code != reply.Code {
 				t.Fatal("signed server refusal lost its raw error", label, reply.Code, err)
 			}
-		} else if err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		} else if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatal("successful reply returned an error or lacks ONDISK", label, reply.Flags, err)
 		}
 		allowed := []int32{0, reply.Code}
@@ -351,13 +350,13 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 		}
 		return reply
 	}
-	operation := map[cephmsgr.OSDOpcode]string{cephmsgr.OSDTierPromote: "tier-promote", cephmsgr.OSDTierFlush: "tier-flush", cephmsgr.OSDTierEvict: "tier-evict"}
+	operation := map[osd.OSDOpcode]string{osd.OSDTierPromote: "tier-promote", osd.OSDTierFlush: "tier-flush", osd.OSDTierEvict: "tier-evict"}
 	// pair sends one Go tier operation to the Go object and has the native
 	// twin issue the same operation once on its own object. Both must return
 	// the source-derived signed code.
-	pair := func(t *testing.T, label string, code cephmsgr.OSDOpcode, set [2]tierGoTwin, want int32, perOp ...int32) {
+	pair := func(t *testing.T, label string, code osd.OSDOpcode, set [2]tierGoTwin, want int32, perOp ...int32) {
 		t.Helper()
-		send(t, label, set[0].name, cephmsgr.OSDOperation{Code: code}, want, perOp...)
+		send(t, label, set[0].name, osd.OSDOperation{Code: code}, want, perOp...)
 		var native struct {
 			Code    int32  `json:"code"`
 			Version uint64 `json:"version"`
@@ -402,9 +401,9 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 				t.Fatal("absent control exists")
 			}
 			absent := [2]tierGoTwin{{name: tierGoAbsent}, {name: tierGoAbsent}}
-			pair(t, "absent-promote", cephmsgr.OSDTierPromote, absent, -2)
-			pair(t, "absent-flush", cephmsgr.OSDTierFlush, absent, -2)
-			pair(t, "absent-evict", cephmsgr.OSDTierEvict, absent, -2)
+			pair(t, "absent-promote", osd.OSDTierPromote, absent, -2)
+			pair(t, "absent-flush", osd.OSDTierFlush, absent, -2)
+			pair(t, "absent-evict", osd.OSDTierEvict, absent, -2)
 			if observe(t, "absent-after", tierGoAbsent).Code != -2 {
 				t.Fatal("refused tier operations created the absent object")
 			}
@@ -419,9 +418,9 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			}
 			// A plain object has no manifest; the source pool has no
 			// fingerprint algorithm or dedup tier yet.
-			pair(t, "plain-evict", cephmsgr.OSDTierEvict, tierGoPlain, -22)
-			pair(t, "plain-flush", cephmsgr.OSDTierFlush, tierGoPlain, -22)
-			pair(t, "plain-promote", cephmsgr.OSDTierPromote, tierGoPlain, 0)
+			pair(t, "plain-evict", osd.OSDTierEvict, tierGoPlain, -22)
+			pair(t, "plain-flush", osd.OSDTierFlush, tierGoPlain, -22)
+			pair(t, "plain-promote", osd.OSDTierPromote, tierGoPlain, 0)
 			for i, twin := range tierGoPlain {
 				if after := observe(t, "plain-after", twin.name); !tierGoSame(after, plain[i]) {
 					t.Fatal("refused or no-op tier operation changed the plain object", twin.name, after, plain[i])
@@ -432,8 +431,8 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			for i, twin := range tierGoChunk {
 				poolSeed(t, ctx, 1, twin.name, "", twin.seed, nil)
 				poolSeed(t, ctx, 2, twin.target, "", twin.data, nil)
-				send(t, "chunk-set-"+twin.name, twin.name, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetChunk, Flags: cephmsgr.OSDWithReference,
-					Chunk: cephmsgr.OSDChunkInput{SourceLength: 16, TargetPool: pools.ids[2], TargetName: twin.target}}, 0)
+				send(t, "chunk-set-"+twin.name, twin.name, osd.OSDOperation{Code: osd.OSDSetChunk, Flags: osd.OSDWithReference,
+					Chunk: osd.OSDChunkInput{SourceLength: 16, TargetPool: pools.ids[2], TargetName: twin.target}}, 0)
 				chunked[i] = observe(t, "chunk-set", twin.name)
 				chunkTargets[i] = poolObserve(t, ctx, 2, twin.target, "", "")
 				if refs, ok := setChunkGoRefsAttr(chunkTargets[i]); !tierGoHolds(chunked[i], twin.seed, true, 0) || !ok || !bytes.Equal(refs, chunkRefs(twin.name)) || !bytes.Equal(chunkTargets[i].Data, twin.data) {
@@ -442,25 +441,25 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			}
 			// A dirty chunked manifest takes the dedup flush, which the
 			// source pool has not configured yet.
-			pair(t, "chunk-dirty-flush", cephmsgr.OSDTierFlush, tierGoChunk, -22)
+			pair(t, "chunk-dirty-flush", osd.OSDTierFlush, tierGoChunk, -22)
 			for i, twin := range tierGoChunk {
 				if after := observe(t, "chunk-dirty-flush", twin.name); !tierGoSame(after, chunked[i]) {
 					t.Fatal("refused dirty flush changed the chunked object", twin.name)
 				}
-				send(t, "chunk-undirty-"+twin.name, twin.name, cephmsgr.OSDOperation{Code: cephmsgr.OSDUndirty}, 0)
+				send(t, "chunk-undirty-"+twin.name, twin.name, osd.OSDOperation{Code: osd.OSDUndirty}, 0)
 				chunked[i] = observe(t, "chunk-undirtied", twin.name)
 				if !tierGoHolds(chunked[i], twin.seed, false, 0) {
 					t.Fatal("UNDIRTY did not leave a clean chunked object", twin.name)
 				}
 			}
 			// A clean chunked manifest is already flushed.
-			pair(t, "chunk-clean-flush", cephmsgr.OSDTierFlush, tierGoChunk, 0)
+			pair(t, "chunk-clean-flush", osd.OSDTierFlush, tierGoChunk, 0)
 			for i, twin := range tierGoChunk {
 				if after := observe(t, "chunk-clean-flush", twin.name); !tierGoSame(after, chunked[i]) {
 					t.Fatal("clean flush changed the chunked object", twin.name)
 				}
 			}
-			pair(t, "chunk-evict", cephmsgr.OSDTierEvict, tierGoChunk, 0)
+			pair(t, "chunk-evict", osd.OSDTierEvict, tierGoChunk, 0)
 			for i, twin := range tierGoChunk {
 				// The chunk range is punched locally, the rest stays, and the
 				// cache-mode operation changes neither user version nor mtime.
@@ -475,7 +474,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 					t.Fatal("evict changed the chunk target or its reference", twin.target)
 				}
 			}
-			pair(t, "chunk-promote", cephmsgr.OSDTierPromote, tierGoChunk, 0)
+			pair(t, "chunk-promote", osd.OSDTierPromote, tierGoChunk, 0)
 			var promoted [2]tierGoLocal
 			for i, twin := range tierGoChunk {
 				// Promote copies the chunk target's bytes into the chunk range;
@@ -502,8 +501,8 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			for i, twin := range tierGoRedirect {
 				poolSeed(t, ctx, 1, twin.name, "", twin.seed, nil)
 				target := poolSeed(t, ctx, 2, twin.target, "", twin.data, nil)
-				send(t, "redirect-set-"+twin.name, twin.name, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetRedirect,
-					Redirect: cephmsgr.OSDRedirectInput{TargetPool: pools.ids[2], TargetName: twin.target, TargetVersion: target.Version}}, 0)
+				send(t, "redirect-set-"+twin.name, twin.name, osd.OSDOperation{Code: osd.OSDSetRedirect,
+					Redirect: osd.OSDRedirectInput{TargetPool: pools.ids[2], TargetName: twin.target, TargetVersion: target.Version}}, 0)
 				redirected[i] = observe(t, "redirect-set", twin.name)
 				if redirected[i].Code != 0 || redirected[i].Size != 0 || redirected[i].Version != target.Version {
 					t.Fatal("redirected object is not an empty local manifest at the target version", twin.name, redirected[i])
@@ -511,13 +510,13 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			}
 			// A redirect manifest has no chunks: evict succeeds without a
 			// transaction and changes nothing.
-			pair(t, "redirect-evict", cephmsgr.OSDTierEvict, tierGoRedirect, 0)
+			pair(t, "redirect-evict", osd.OSDTierEvict, tierGoRedirect, 0)
 			for i, twin := range tierGoRedirect {
 				if after := observe(t, "redirect-evict", twin.name); !tierGoSame(after, redirected[i]) {
 					t.Fatal("evict changed the redirected object", twin.name)
 				}
 			}
-			pair(t, "redirect-promote", cephmsgr.OSDTierPromote, tierGoRedirect, 0)
+			pair(t, "redirect-promote", osd.OSDTierPromote, tierGoRedirect, 0)
 			for i, twin := range tierGoRedirect {
 				after := observe(t, "redirect-promoted", twin.name)
 				target := poolObserve(t, ctx, 2, twin.target, "", "")
@@ -525,7 +524,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 					t.Fatalf("promoted redirect differs: %s %q v%d (target v%d) dirty %v/%v", twin.name, after.Data, after.Version, target.Version, d, ok)
 				}
 				// The manifest is gone: UNSET_MANIFEST is refused on a plain object.
-				send(t, "redirect-unset-"+twin.name, twin.name, cephmsgr.OSDOperation{Code: cephmsgr.OSDUnsetManifest}, -95)
+				send(t, "redirect-unset-"+twin.name, twin.name, osd.OSDOperation{Code: osd.OSDUnsetManifest}, -95)
 				redirected[i] = after
 			}
 		}},
@@ -556,7 +555,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			// references, right after the clean transaction is submitted, so
 			// the observation polls; it keeps the handler's per-op -EAGAIN
 			// beside the aggregate 0.
-			pair(t, "dedup-flush", cephmsgr.OSDTierFlush, tierGoDedup, 0, -11)
+			pair(t, "dedup-flush", osd.OSDTierFlush, tierGoDedup, 0, -11)
 			polls := map[string]int{}
 			for i, twin := range tierGoDedup {
 				names, chunks := tierGoFingerprints(twin.seed)
@@ -580,13 +579,13 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			}
 			receipt["dedup_flush_polls"] = polls
 			// The flushed manifest is clean: a second flush changes nothing.
-			pair(t, "dedup-clean-flush", cephmsgr.OSDTierFlush, tierGoDedup, 0)
+			pair(t, "dedup-clean-flush", osd.OSDTierFlush, tierGoDedup, 0)
 			for i, twin := range tierGoDedup {
 				if after := observe(t, "dedup-clean-flush", twin.name); !tierGoSame(after, deduped[i]) {
 					t.Fatal("clean flush changed the dedup source", twin.name)
 				}
 			}
-			pair(t, "dedup-evict", cephmsgr.OSDTierEvict, tierGoDedup, 0)
+			pair(t, "dedup-evict", osd.OSDTierEvict, tierGoDedup, 0)
 			for i, twin := range tierGoDedup {
 				_, chunks := tierGoFingerprints(twin.seed)
 				after := observe(t, "dedup-evicted", twin.name, 0, 16)
@@ -595,7 +594,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 					t.Fatalf("evicted dedup source differs: %s %q v%d proxied %+v", twin.name, after.Data, after.Version, after.Proxied)
 				}
 			}
-			pair(t, "dedup-promote", cephmsgr.OSDTierPromote, tierGoDedup, 0)
+			pair(t, "dedup-promote", osd.OSDTierPromote, tierGoDedup, 0)
 			for _, twin := range tierGoDedup {
 				after := observe(t, "dedup-promoted", twin.name)
 				if after.Code != 0 || !bytes.Equal(after.Data, twin.seed) {
@@ -605,7 +604,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			// Deleting each source releases its chunk references; cls_cas
 			// removes each dedup chunk with its last reference.
 			for _, twin := range tierGoDedup {
-				send(t, "dedup-delete-"+twin.name, twin.name, cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete}, 0)
+				send(t, "dedup-delete-"+twin.name, twin.name, osd.OSDOperation{Code: osd.OSDDelete}, 0)
 				names, _ := tierGoFingerprints(twin.seed)
 				polls["release-"+twin.name] = poll(t, "dedup-release-"+twin.name, func() (bool, any) {
 					codes := map[string]int{}

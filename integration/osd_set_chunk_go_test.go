@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math/bits"
 	"os"
@@ -14,9 +16,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Go-originated SET_CHUNK on two owned plain replicated pools. The product
@@ -120,11 +119,11 @@ func setChunkGoSourceKept(seeded, after nativeXattrSnapshot) bool {
 }
 
 type setChunkGoRecord struct {
-	Label   string              `json:"label"`
-	Request cephmsgr.OSDRequest `json:"request"`
-	Reply   cephmsgr.OSDReply   `json:"reply"`
-	Error   string              `json:"error,omitempty"`
-	Unknown bool                `json:"unknown_outcome"`
+	Label   string         `json:"label"`
+	Request osd.OSDRequest `json:"request"`
+	Reply   osd.OSDReply   `json:"reply"`
+	Error   string         `json:"error,omitempty"`
+	Unknown bool           `json:"unknown_outcome"`
 }
 
 // TestCephOSDSetChunkGoIntegration sends every SET_CHUNK, UNSET_MANIFEST and
@@ -197,7 +196,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 	if _, ok := setChunkGoRefsAttr(seededTarget); ok || poolObserve(t, ctx, 1, setChunkGoAbsentSource, "", "").Code != -2 || poolObserve(t, ctx, 2, setChunkGoAbsentTarget, "", "").Code != -2 {
 		t.Fatal("seeded target already referenced or absent controls exist")
 	}
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, c := range connections {
 			c.Close()
@@ -209,15 +208,15 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 		}
 		return route.Hash
 	}
-	chunk := func(length uint64, target string, targetOffset uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDSetChunk, Flags: cephmsgr.OSDWithReference,
-			Chunk: cephmsgr.OSDChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target, TargetOffset: targetOffset}}
+	chunk := func(length uint64, target string, targetOffset uint64) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDSetChunk, Flags: osd.OSDWithReference,
+			Chunk: osd.OSDChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target, TargetOffset: targetOffset}}
 	}
 	// send issues one Go request exactly once and checks its signed result,
 	// identity and placement echo. The per-op result must be zero or the
 	// aggregate unless perOp names the expected value. An unknown outcome
 	// stops the test; it is never resent.
-	send := func(t *testing.T, label, source string, op cephmsgr.OSDOperation, want int32, perOp ...int32) cephmsgr.OSDReply {
+	send := func(t *testing.T, label, source string, op osd.OSDOperation, want int32, perOp ...int32) osd.OSDReply {
 		t.Helper()
 		route := routes[source]
 		if connections[route.ID] == nil {
@@ -225,10 +224,10 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 		}
 		request := pools.request(route, op)
 		switch op.Code {
-		case cephmsgr.OSDDelete:
-			request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001300}
-		case cephmsgr.OSDUnsetManifest:
-			request.ModificationTime = cephmsgr.OSDTime{Seconds: setChunkGoUnsetSeconds}
+		case osd.OSDDelete:
+			request.ModificationTime = osd.OSDTime{Seconds: 1700001300}
+		case osd.OSDUnsetManifest:
+			request.ModificationTime = osd.OSDTime{Seconds: setChunkGoUnsetSeconds}
 		}
 		reply, err := connections[route.ID].Request(ctx, request)
 		entry := setChunkGoRecord{Label: label, Request: request, Reply: reply}
@@ -246,7 +245,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			t.Fatal("Go reply lost identity, placement or its operation", label, reply.Code, err)
 		}
 		if reply.Code < 0 {
-			var remote *cephmsgr.OSDError
+			var remote *osd.OSDError
 			if !errors.As(err, &remote) || remote.Code != reply.Code {
 				t.Fatal("signed server refusal lost its raw error", label, reply.Code, err)
 			}
@@ -307,7 +306,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			self.Chunk.TargetPool = pools.ids[1]
 			unreferenced := chunk(8, setChunkGoTarget, 0)
 			unreferenced.Flags = 0
-			for label, op := range map[string]cephmsgr.OSDOperation{"nonzero-source-offset": offset, "self-target": self, "without-reference": unreferenced} {
+			for label, op := range map[string]osd.OSDOperation{"nonzero-source-offset": offset, "self-target": self, "without-reference": unreferenced} {
 				reply, err := connections[route.ID].Request(ctx, pools.request(route, op))
 				if err == nil || reply.Submission.Transaction != 0 {
 					t.Fatal("hazardous SET_CHUNK was transmitted", label, err)
@@ -362,13 +361,13 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 		{"deleting_sources_releases_references", func(t *testing.T) {
 			// Deletion drops the source's references after commit; cls_cas
 			// removes the target with its last reference. Polls are native reads.
-			send(t, "delete-source-a", setChunkGoSourceA, cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete}, 0)
+			send(t, "delete-source-a", setChunkGoSourceA, osd.OSDOperation{Code: osd.OSDDelete}, 0)
 			one := setChunkGoRefs(pools.ids[1], setChunkGoRef{setChunkGoSourceB, routes[setChunkGoSourceB].Hash})
 			_, first := poll(t, "release-a", setChunkGoTarget, func(s nativeXattrSnapshot) bool { return setChunkGoTargetHolds(s, one, both.Version) }, nil)
 			if poolObserve(t, ctx, 1, setChunkGoSourceA, "", "").Code != -2 {
 				t.Fatal("deleted Go source remains")
 			}
-			send(t, "delete-source-b", setChunkGoSourceB, cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete}, 0)
+			send(t, "delete-source-b", setChunkGoSourceB, osd.OSDOperation{Code: osd.OSDDelete}, 0)
 			_, second := poll(t, "release-b", setChunkGoTarget, func(s nativeXattrSnapshot) bool { return s.Code == -2 }, nil)
 			if poolObserve(t, ctx, 1, setChunkGoSourceB, "", "").Code != -2 {
 				t.Fatal("deleted Go source remains")
@@ -390,7 +389,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			// Sent once. The source reply does not wait for the target: the
 			// OSD drops the reference after the source commit, without a
 			// completion back to this caller.
-			reply := send(t, "unset-manifest-kept", setChunkGoKeptSource, cephmsgr.OSDOperation{Code: cephmsgr.OSDUnsetManifest}, 0)
+			reply := send(t, "unset-manifest-kept", setChunkGoKeptSource, osd.OSDOperation{Code: osd.OSDUnsetManifest}, 0)
 			kept = poolObserve(t, ctx, 1, setChunkGoKeptSource, "", "")
 			peer := poolObserve(t, ctx, 1, setChunkGoPeerSource, "", "")
 			// Both heads keep their seeded bytes. The kept source's version and
@@ -414,7 +413,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			// The source is plain again: the pinned handler refuses a second
 			// UNSET_MANIFEST on an object without a manifest, and that refusal
 			// changes neither the source nor the target.
-			send(t, "unset-manifest-again", setChunkGoKeptSource, cephmsgr.OSDOperation{Code: cephmsgr.OSDUnsetManifest}, -95)
+			send(t, "unset-manifest-again", setChunkGoKeptSource, osd.OSDOperation{Code: osd.OSDUnsetManifest}, -95)
 			if !setChunkGoSame(poolObserve(t, ctx, 1, setChunkGoKeptSource, "", ""), kept) || !setChunkGoSame(poolObserve(t, ctx, 2, setChunkGoSharedTarget, "", ""), released) {
 				t.Fatal("refused second UNSET_MANIFEST changed native state")
 			}
@@ -423,7 +422,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 			shared = released
 		}},
 		{"deleting_the_peer_removes_the_target_and_keeps_the_source", func(t *testing.T) {
-			send(t, "delete-peer-source", setChunkGoPeerSource, cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete}, 0)
+			send(t, "delete-peer-source", setChunkGoPeerSource, osd.OSDOperation{Code: osd.OSDDelete}, 0)
 			_, polls := poll(t, "release-peer", setChunkGoSharedTarget, func(s nativeXattrSnapshot) bool { return s.Code == -2 }, nil)
 			receipt["peer_release_polls"] = polls
 			if poolObserve(t, ctx, 1, setChunkGoPeerSource, "", "").Code != -2 || !setChunkGoSame(poolObserve(t, ctx, 1, setChunkGoKeptSource, "", ""), kept) {

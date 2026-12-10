@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -13,9 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const multiChunkLimit = 32 << 10
@@ -85,8 +84,8 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 		StagingPolls                        []copyStagingObservation `json:"staging_polls"`
 		TemporaryObserved                   []string                 `json:"temporary_observed"`
 		CleanupObservedMillis               int64                    `json:"cleanup_observed_after_reply_ms"`
-		Reply                               cephmsgr.OSDReply        `json:"go_reply"`
-		Readback                            cephmsgr.OSDReply        `json:"read_only_reply"`
+		Reply                               osd.OSDReply             `json:"go_reply"`
+		Readback                            osd.OSDReply             `json:"read_only_reply"`
 		ServerError                         bool                     `json:"signed_server_eio"`
 		Restored                            bool                     `json:"option_restored"`
 		Removed                             bool                     `json:"objects_removed"`
@@ -151,17 +150,17 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	sourceRoute, target := place(src), place(dst)
 	o := mutationConnection(t, c, ctx, target)
 	defer o.Close()
-	setup := osdObjectRequest(sourceRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: []byte{0, 'm', 255}}})
-	setup.ModificationTime = cephmsgr.OSDTime{Seconds: 1700012000, Nanoseconds: 123456789}
+	setup := osdObjectRequest(sourceRoute, osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: []byte{0, 'm', 255}}})
+	setup.ModificationTime = osd.OSDTime{Seconds: 1700012000, Nanoseconds: 123456789}
 	if _, err := o.Request(ctx, setup); err != nil {
 		t.Fatal("source header setup", err)
 	}
 	prefill := osdObjectRequest(target,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 5, Data: []byte("stale")},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "stale"}, Data: []byte("old")},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "stale", Value: []byte("old")}}}},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetOmapHeader, Omap: cephmsgr.OSDOmapInput{Header: []byte("old")}})
-	prefill.ModificationTime = cephmsgr.OSDTime{Seconds: 1700012001, Nanoseconds: 987654321}
+		osd.OSDOperation{Code: osd.OSDWriteFull, Length: 5, Data: []byte("stale")},
+		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "stale"}, Data: []byte("old")},
+		osd.OSDOperation{Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "stale", Value: []byte("old")}}}},
+		osd.OSDOperation{Code: osd.OSDSetOmapHeader, Omap: osd.OSDOmapInput{Header: []byte("old")}})
+	prefill.ModificationTime = osd.OSDTime{Seconds: 1700012001, Nanoseconds: 987654321}
 	if _, err := o.Request(ctx, prefill); err != nil {
 		t.Fatal("multi-chunk populated destination setup", err)
 	}
@@ -242,14 +241,14 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 		t.Fatal("native staging or copy history existed before the Go copy", receipt.StagingBefore, receipt.HistoryBefore)
 	}
 	r := osdObjectRequest(target,
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDCopyFrom2, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src, SourceVersion: source.Version}},
-		cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "multi-chunk-suffix"}, Data: []byte("must-not-appear")})
-	r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700012002}
+		osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: base.Pool, SourceName: src, SourceVersion: source.Version}},
+		osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "multi-chunk-suffix"}, Data: []byte("must-not-appear")})
+	r.ModificationTime = osd.OSDTime{Seconds: 1700012002}
 	receipt.Primary, receipt.PGID, receipt.PG, receipt.Hash, receipt.RouteEpoch = target.ID, target.PGID, target.PG, target.Hash, target.Epoch
 	reply, err := o.Request(ctx, r)
 	replied := time.Now()
 	receipt.Reply = reply
-	var server *cephmsgr.OSDError
+	var server *osd.OSDError
 	var unknown *messenger.OutcomeUnknownError
 	receipt.ServerError = errors.As(err, &server) && server.Code == -5 && !errors.As(err, &unknown)
 	if !receipt.ServerError || reply.Code != -5 || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction ||
@@ -258,8 +257,8 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 		t.Fatal("multi-chunk signed error receipt differs", err, reply)
 	}
 	copyResult, suffix := reply.Operations[0], reply.Operations[1]
-	if copyResult.Code != cephmsgr.OSDCopyFrom2 || copyResult.Result != -115 || copyResult.CopyFromVersion != source.Version || copyResult.CopyFromSnapshot != cephmsgr.OSDHeadSnapshot ||
-		suffix.Code != cephmsgr.OSDSetXattr || suffix.Result != 0 || copyResult.PayloadLength != 0 || suffix.PayloadLength != 0 || len(copyResult.Data)+len(suffix.Data) != 0 {
+	if copyResult.Code != osd.OSDCopyFrom2 || copyResult.Result != -115 || copyResult.CopyFromVersion != source.Version || copyResult.CopyFromSnapshot != osd.OSDHeadSnapshot ||
+		suffix.Code != osd.OSDSetXattr || suffix.Result != 0 || copyResult.PayloadLength != 0 || suffix.PayloadLength != 0 || len(copyResult.Data)+len(suffix.Data) != 0 {
 		t.Fatal("multi-chunk original union/per-op representation differs", copyResult, suffix)
 	}
 	// Temporary removal is submitted after the error callback. Poll a
@@ -343,7 +342,7 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	if err = json.Unmarshal(raw, &restored); err != nil || restored.Restored != "false" || restored.ChunkRestored != restored.MaxChunk || restored.MaxChunk != setting.MaxChunk {
 		t.Fatal("restored effective settings differ", err, restored)
 	}
-	read, err := o.Request(ctx, osdObjectRequest(target, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 32}))
+	read, err := o.Request(ctx, osdObjectRequest(target, osd.OSDOperation{Code: osd.OSDRead, Length: 32}))
 	receipt.Readback = read
 	if err != nil || read.Transaction != reply.Transaction+1 || read.UserVersion != before.Version || len(read.Operations) != 1 || !bytes.Equal(read.Operations[0].Data, before.Data) {
 		t.Fatal("same connection read-only request after restored settings differs", err, read)

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -12,9 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephManifestSetChunkLostReplyIntegration withholds the reply of one
@@ -72,7 +71,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	// its object name in the request front marks the transfer, including any
 	// later attempt on another OSD connection opened by this client.
 	gate := testcluster.NewOSDReplyGate(true, 4096)
-	record := map[string]any{"source_commit": mdsFreshSource, "profile": "legacy-v6", "opcode": cephmsgr.OSDSetChunk,
+	record := map[string]any{"source_commit": mdsFreshSource, "profile": "legacy-v6", "opcode": osd.OSDSetChunk,
 		"pool_ids": pools.ids, "source_before": seeded, "target_before": seededTarget}
 	defer func() {
 		record["gate"] = gate.State()
@@ -104,13 +103,13 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	if err := gate.Arm([]byte(source)); err != nil {
 		t.Fatal(err)
 	}
-	request := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetChunk, Flags: cephmsgr.OSDWithReference,
-		Chunk: cephmsgr.OSDChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target}})
+	request := pools.request(route, osd.OSDOperation{Code: osd.OSDSetChunk, Flags: osd.OSDWithReference,
+		Chunk: osd.OSDChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target}})
 	request.ClientIncarnation = 73
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type callResult struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	done := make(chan callResult, 1)
@@ -172,9 +171,9 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	// Teardown, sent once from the setup client: a committed chunk manifest
 	// drops its reference after the source DELETE commits, and cls_cas
 	// removes the target with its last reference.
-	remove := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete})
-	remove.ModificationTime = cephmsgr.OSDTime{Seconds: setChunkGoUnsetSeconds}
-	if r, err := setup.Request(ctx, remove); err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	remove := pools.request(route, osd.OSDOperation{Code: osd.OSDDelete})
+	remove.ModificationTime = osd.OSDTime{Seconds: setChunkGoUnsetSeconds}
+	if r, err := setup.Request(ctx, remove); err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&osd.OSDReplyOnDisk == 0 {
 		t.Fatalf("owned source deletion failed: %v, code %d", err, r.Code)
 	}
 	if after := poolObserve(t, ctx, 1, source, "", ""); after.Code != -2 {

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -14,9 +16,6 @@ import (
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The pending-append cells extend the held-request cells of
@@ -397,8 +396,8 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	fenced := mode == rbdJournalVariantFencedPendingHold || between || spread || multiFenced
 	erasure := rbdJournalErasure(s.mode)
 	separate := erasure || multi
-	classOp := func(class, method string, mode cephmsgr.OSDCallMode, input []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	digest := func(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 	headerRoute := s.route(t, s.header)
@@ -607,10 +606,10 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	// The appends, each submitted once and never again.
 	type call struct {
 		route  rbdRoute
-		req    cephmsgr.OSDRequest
+		req    osd.OSDRequest
 		cancel context.CancelFunc
 		done   chan struct{}
-		reply  cephmsgr.OSDReply
+		reply  osd.OSDReply
 		err    error
 	}
 	appendConn := s.conn
@@ -628,14 +627,14 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	}()
 	// request builds entry i's one append; an append sent after the fence
 	// is built only then.
-	request := func(t *testing.T, i int) (rbdRoute, cephmsgr.OSDRequest) {
+	request := func(t *testing.T, i int) (rbdRoute, osd.OSDRequest) {
 		t.Helper()
 		c := &p.Calls[i]
 		route := s.route(t, c.Entry.ObjectName)
 		if route.Primary != h.Primary && !(multi && i == 1 && route.Primary == h.Multi.SecondPrimary) && !(three && i == 2 && route.Primary == h.Multi.ThirdPrimary) {
 			t.Fatal("a journal object of the pending entries has another primary", c.Entry.ObjectName, route.Primary)
 		}
-		req := s.request(route, classOp("journal", "append", cephmsgr.OSDCallWrite, inputs[i]))
+		req := s.request(route, classOp("journal", "append", osd.OSDCallWrite, inputs[i]))
 		req.MapEpoch = c.NamedEpoch
 		req.ModificationTime = s.now()
 		return route, req
@@ -684,7 +683,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 	// returned within bound.
 	// told records what the caller of entry i was told about its one
 	// invocation.
-	told := func(i int, reply cephmsgr.OSDReply, err error) {
+	told := func(i int, reply osd.OSDReply, err error) {
 		var unknown *messenger.OutcomeUnknownError
 		class, detail := rbdMutationOutcome(reply, err)
 		p.Calls[i].Outcome = &rbdJournalLostAppendOutcome{Label: p.Calls[i].Label, CallerInvocations: 1, Class: class, UnknownOutcome: errors.As(err, &unknown),
@@ -769,7 +768,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		if multiFenced {
 			// A stat of an object of PG B on the connection to B's primary.
 			route := probeRoute(h.Multi.ProbeB)
-			req := s.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat})
+			req := s.request(route, osd.OSDOperation{Code: osd.OSDStat})
 			probeCtx, cancelProbe := context.WithTimeout(ctx, rbdJournalFencedStatWait)
 			reply, err := s.connect(t, route).Request(probeCtx, req)
 			cancelProbe()
@@ -814,7 +813,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			h.Settled = rbdJournalHeldReadOf(t, ctx, s, "observe-settled")
 			s.native(t, "observe-answered")
 			s.judge(t, "observe-answered")
-			s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
+			s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
 			s.unlocked()
 			s.done("unlock")
 			reply, err := s.w.Unwatch(ctx, headerRoute.Epoch)

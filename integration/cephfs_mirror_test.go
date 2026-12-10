@@ -7,15 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 const cephFSMirrorTestSelector = "^TestCephCephFSMirrorPathRecoveryIntegration$"
@@ -484,15 +483,15 @@ func TestCephCephFSMirrorPathRecoveryIntegration(t *testing.T) {
 	summary["initial_sync_seconds"] = r.Initial.SyncSeconds
 
 	// The Go session to the same source OSD exists before the fault.
-	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal("source OSD session", err)
 	}
-	readOracle := func(label string) cephmsgr.OSDReply {
+	readOracle := func(label string) osd.OSDReply {
 		t.Helper()
 		call, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
-		reply, err := o.Request(call, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: oracle.Size}))
+		reply, err := o.Request(call, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: oracle.Size}))
 		if err != nil {
 			t.Fatal(label, "Go read", err)
 		}

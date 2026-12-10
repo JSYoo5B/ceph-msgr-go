@@ -6,11 +6,10 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A watcher's exact address (from the independent native watcher list) is
@@ -38,7 +37,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		}
 		return nativeOmapWrite(t, call, base, mode, input)
 	}
-	requestFor := func(route osdFixtureOracle, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.OSDOperation) osd.OSDRequest {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
@@ -75,12 +74,12 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer watcher.Close()
-	o, err := cephmsgr.OpenOSD(ctx, watcher, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	o, err := osd.OpenOSD(ctx, watcher, osd.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer o.Close()
-	w, _, err := o.WatchObject(ctx, requestFor(route), cephmsgr.OSDWatchOptions{TimeoutSeconds: 30})
+	w, _, err := o.WatchObject(ctx, requestFor(route), osd.OSDWatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -113,11 +112,11 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 	wait, stop := context.WithTimeout(ctx, 60*time.Second)
 	event, err := w.Next(wait)
 	stop()
-	if err != nil || event.Opcode != cephmsgr.OSDWatchDisconnect || event.Cookie != w.Cookie() {
+	if err != nil || event.Opcode != osd.OSDWatchDisconnect || event.Cookie != w.Cookie() {
 		t.Fatalf("expected a DISCONNECT for the blocklisted watch: %+v %v", event, err)
 	}
 	t.Logf("DISCONNECT %s after the blocklist", time.Since(blocked).Round(time.Millisecond))
-	if _, err := w.Next(ctx); !errors.Is(err, cephmsgr.ErrOSDWatchDisconnected) {
+	if _, err := w.Next(ctx); !errors.Is(err, osd.ErrOSDWatchDisconnected) {
 		t.Fatal("the handle did not end after DISCONNECT", err)
 	}
 	for deadline := time.Now().Add(60 * time.Second); ; {
@@ -131,9 +130,9 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	call, stopCall := context.WithTimeout(ctx, 10*time.Second)
-	reply, err := o.Request(call, requestFor(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+	reply, err := o.Request(call, requestFor(route, osd.OSDOperation{Code: osd.OSDStat}))
 	stopCall()
-	var server *cephmsgr.OSDError
+	var server *osd.OSDError
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -108 || reply.Code != -108 {
 		t.Fatal("a blocklisted client's STAT must be a known -108 (ESHUTDOWN)", reply.Code, err)

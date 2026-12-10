@@ -5,14 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type writeSameNativeInput struct {
@@ -155,9 +154,9 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 		Name        string                 `json:"name"`
 		Input       writeSameNativeInput   `json:"input"`
 		Seed        writeSameNativeReceipt `json:"seed"`
-		Preparation []cephmsgr.OSDReply    `json:"go_truncate_preparation,omitempty"`
+		Preparation []osd.OSDReply         `json:"go_truncate_preparation,omitempty"`
 		Native      writeSameNativeReceipt `json:"native"`
-		Go          cephmsgr.OSDReply      `json:"go_reply"`
+		Go          osd.OSDReply           `json:"go_reply"`
 		GoError     string                 `json:"go_error,omitempty"`
 		After       writeSameNativeReceipt `json:"after"`
 	}
@@ -187,7 +186,7 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 					t.Fatal("closed fixture clipping preparation needs one explicitly verified primary")
 				}
 				for _, target := range []osdFixtureOracle{route, mirrorRoute} {
-					op := cephmsgr.OSDOperation{Code: cephmsgr.OSDTruncate, Offset: 6, TruncateSize: 6, TruncateSequence: uint32(index + 2)}
+					op := osd.OSDOperation{Code: osd.OSDTruncate, Offset: 6, TruncateSize: 6, TruncateSequence: uint32(index + 2)}
 					req := osdObjectRequest(target, op)
 					if isReplicatedPGFixtureProfile() {
 						req = replicatedPGRequest(target, op)
@@ -215,21 +214,21 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 			receipts[index].Input = input
 			native := nativeWriteSame(t, ctx, input)
 			receipts[index].Native = native
-			op := cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteSame, Offset: tc.offset, Length: tc.length, Data: tc.pattern, Flags: cephmsgr.OSDOperationFlags(tc.flags)}
-			ops := []cephmsgr.OSDOperation{op}
+			op := osd.OSDOperation{Code: osd.OSDWriteSame, Offset: tc.offset, Length: tc.length, Data: tc.pattern, Flags: osd.OSDOperationFlags(tc.flags)}
+			ops := []osd.OSDOperation{op}
 			expected := []int32{0}
 			aggregate := int32(0)
 			if tc.action == "guard" {
-				ops = append(ops, cephmsgr.OSDOperation{Code: cephmsgr.OSDCompareXattr, Xattr: cephmsgr.OSDXattrInput{Name: "marker", Mode: cephmsgr.OSDXattrString, Comparison: cephmsgr.OSDXattrEqual}, Data: []byte("never")})
+				ops = append(ops, osd.OSDOperation{Code: osd.OSDCompareXattr, Xattr: osd.OSDXattrInput{Name: "marker", Mode: osd.OSDXattrString, Comparison: osd.OSDXattrEqual}, Data: []byte("never")})
 				expected = append(expected, -125)
 				aggregate = -125
 			}
 			if tc.action == "append" || tc.action == "failok" {
-				ops = append(ops, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: 6, Data: []byte{'t', 'a', 'i', 'l', 0, 255}})
+				ops = append(ops, osd.OSDOperation{Code: osd.OSDAppend, Length: 6, Data: []byte{'t', 'a', 'i', 'l', 0, 255}})
 				expected = append(expected, 0)
 			}
 			if tc.action == "append" || tc.action == "guard" || tc.action == "failok" {
-				ops = append(ops, cephmsgr.OSDOperation{Code: cephmsgr.OSDSetXattr, Xattr: cephmsgr.OSDXattrInput{Name: "marker"}, Data: []byte("writesame-native-marker")}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRemoveXattr, Xattr: cephmsgr.OSDXattrInput{Name: "remove"}})
+				ops = append(ops, osd.OSDOperation{Code: osd.OSDSetXattr, Xattr: osd.OSDXattrInput{Name: "marker"}, Data: []byte("writesame-native-marker")}, osd.OSDOperation{Code: osd.OSDRemoveXattr, Xattr: osd.OSDXattrInput{Name: "remove"}})
 				expected = append(expected, 0, 0)
 			}
 			if tc.offset == 1<<32 {
@@ -242,9 +241,9 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 			if isReplicatedPGFixtureProfile() {
 				request = replicatedPGRequest(route, ops...)
 			}
-			request.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000001}
+			request.ModificationTime = osd.OSDTime{Seconds: 1700000001}
 			if input.Snap > 0 {
-				request.SnapContext = cephmsgr.OSDSnapContext{Sequence: input.Snap, Snapshots: []uint64{input.Snap}}
+				request.SnapContext = osd.OSDSnapContext{Sequence: input.Snap, Snapshots: []uint64{input.Snap}}
 			}
 			reply, err := connection.Request(ctx, request)
 			receipts[index].Go = reply
@@ -258,7 +257,7 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 				t.Fatal("independent native aggregate differs", native.Native.Code, reply.Code, aggregate, err)
 			}
 			if aggregate < 0 {
-				var server *cephmsgr.OSDError
+				var server *osd.OSDError
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.As(err, &server) || server.Code != aggregate || errors.As(err, &unknown) {
 					t.Fatal("known signed refusal", err)
@@ -278,7 +277,7 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 			if ws.Offset != tc.offset || ws.Length != tc.length || ws.WriteSamePatternLength != uint64(len(tc.pattern)) || ws.TruncateSize != 0 || ws.TruncateSequence != 0 {
 				t.Fatal("logical/pattern union lost or clipped echo fabricated", ws)
 			}
-			if aggregate >= 0 && reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+			if aggregate >= 0 && reply.Flags&osd.OSDReplyOnDisk == 0 {
 				t.Fatal("successful vector lacks ONDISK")
 			}
 			if !xattrSnapshotEqual(after.After, native.MirrorAfter, false) {

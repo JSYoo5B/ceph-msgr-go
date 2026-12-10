@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -13,8 +14,6 @@ import (
 	"sort"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Test-only model of the pinned server comparison (buffer.h:1269-1297 under
@@ -29,21 +28,21 @@ func omapNativeLess(left, right []byte) bool {
 	return len(left) < len(right)
 }
 
-func omapModelCompare(exists bool, values map[string][]byte, assertions []cephmsgr.OSDOmapAssertion) int32 {
+func omapModelCompare(exists bool, values map[string][]byte, assertions []osd.OSDOmapAssertion) int32 {
 	if !exists {
 		return -2
 	}
-	ordered := append([]cephmsgr.OSDOmapAssertion(nil), assertions...)
+	ordered := append([]osd.OSDOmapAssertion(nil), assertions...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
 	for _, assertion := range ordered {
 		stored := values[assertion.Key] // missing key compares as empty
 		var ok bool
 		switch assertion.Comparison {
-		case cephmsgr.OSDOmapEqual:
+		case osd.OSDOmapEqual:
 			ok = bytes.Equal(stored, assertion.Value)
-		case cephmsgr.OSDOmapLess:
+		case osd.OSDOmapLess:
 			ok = omapNativeLess(stored, assertion.Value)
-		case cephmsgr.OSDOmapGreater:
+		case osd.OSDOmapGreater:
 			ok = omapNativeLess(assertion.Value, stored)
 		default:
 			return -22
@@ -55,7 +54,7 @@ func omapModelCompare(exists bool, values map[string][]byte, assertions []cephms
 	return 0
 }
 
-func omapCmpAction(flags cephmsgr.OSDOperationFlags, key string, value []byte, comparison int) omapWriteAction {
+func omapCmpAction(flags osd.OSDOperationFlags, key string, value []byte, comparison int) omapWriteAction {
 	return omapWriteAction{Op: "cmp", Flags: uint32(flags), Key: []byte(key), Value: append([]byte{}, value...), Comparison: &comparison}
 }
 
@@ -107,14 +106,14 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 		t.Fatal("exclusive native OMAP comparison baseline differs")
 	}
 	main, absent := owned.Objects[0], owned.Objects[1]
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
 	placements := map[string]osdFixtureOracle{}
-	route := func(name string, exists bool) (osdFixtureOracle, *cephmsgr.OSDConnection) {
+	route := func(name string, exists bool) (osdFixtureOracle, *osd.OSDConnection) {
 		if selected, ok := placements[name]; ok {
 			return selected, connections[selected.ID]
 		}
@@ -134,10 +133,10 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 		return selected, connections[selected.ID]
 	}
 	type caseEvidence struct {
-		Name   string            `json:"name"`
-		Native omapWriteReceipt  `json:"native"`
-		Go     cephmsgr.OSDReply `json:"go_reply"`
-		Model  int32             `json:"model"`
+		Name   string           `json:"name"`
+		Native omapWriteReceipt `json:"native"`
+		Go     osd.OSDReply     `json:"go_reply"`
+		Model  int32            `json:"model"`
 	}
 	evidence := struct {
 		Schema int            `json:"schema_version"`
@@ -155,26 +154,26 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	assertion := func(key string, value []byte, comparison cephmsgr.OSDOmapComparison) cephmsgr.OSDOmapAssertion {
-		return cephmsgr.OSDOmapAssertion{Key: key, Value: value, Comparison: comparison}
+	assertion := func(key string, value []byte, comparison osd.OSDOmapComparison) osd.OSDOmapAssertion {
+		return osd.OSDOmapAssertion{Key: key, Value: value, Comparison: comparison}
 	}
-	compareOp := func(flags cephmsgr.OSDOperationFlags, assertions ...cephmsgr.OSDOmapAssertion) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCompareOmap, Flags: flags, Omap: cephmsgr.OSDOmapInput{Assertions: assertions}}
+	compareOp := func(flags osd.OSDOperationFlags, assertions ...osd.OSDOmapAssertion) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDCompareOmap, Flags: flags, Omap: osd.OSDOmapInput{Assertions: assertions}}
 	}
 	// One C cmp2 call is one operation with one assertion. A multi-assertion
 	// Go operation is mirrored by single-assertion C operations in key order,
 	// which is indirect evidence for the aggregate only.
-	nativeActions := func(ops []cephmsgr.OSDOperation) []omapWriteAction {
+	nativeActions := func(ops []osd.OSDOperation) []omapWriteAction {
 		var actions []omapWriteAction
 		for _, op := range ops {
 			switch op.Code {
-			case cephmsgr.OSDCompareOmap:
-				ordered := append([]cephmsgr.OSDOmapAssertion(nil), op.Omap.Assertions...)
+			case osd.OSDCompareOmap:
+				ordered := append([]osd.OSDOmapAssertion(nil), op.Omap.Assertions...)
 				sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
 				for _, a := range ordered {
 					actions = append(actions, omapCmpAction(op.Flags, a.Key, a.Value, int(a.Comparison)))
 				}
-			case cephmsgr.OSDSetOmapValues:
+			case osd.OSDSetOmapValues:
 				action := omapWriteAction{Op: "set", Flags: uint32(op.Flags)}
 				for _, entry := range op.Omap.Entries {
 					action.Entries = append(action.Entries, omapNativeEntry{Key: []byte(entry.Key), Value: append([]byte{}, entry.Value...)})
@@ -190,7 +189,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 	type step struct {
 		name    string
 		object  string
-		ops     []cephmsgr.OSDOperation
+		ops     []osd.OSDOperation
 		code    int32
 		results []int32 // nil means all zero
 		direct  bool    // one native C operation per Go operation
@@ -202,7 +201,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			selected, connection := route(tc.object, exists)
 			write := false
 			for _, op := range tc.ops {
-				write = write || op.Code != cephmsgr.OSDCompareOmap
+				write = write || op.Code != osd.OSDCompareOmap
 			}
 			request := osdObjectRequest(selected, tc.ops...)
 			var native omapWriteReceipt
@@ -210,7 +209,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			var prvals []omapNativePrval
 			if write {
 				tick++
-				request.ModificationTime = cephmsgr.OSDTime{Seconds: 1720000000 + tick, Nanoseconds: tick}
+				request.ModificationTime = osd.OSDTime{Seconds: 1720000000 + tick, Nanoseconds: tick}
 				native = nativeOmapWrite(t, ctx, base, "compare", omapWriteInput{Seed: &omapWriteSeed{Baseline: baseline, Entries: omapWriteEntries(model)}, Operations: nativeActions(tc.ops),
 					MTime: &omapWriteMTime{Seconds: request.ModificationTime.Seconds, Nanos: request.ModificationTime.Nanoseconds}, InventoryKeys: inventory})
 				if native.Aggregate == nil || !native.Cleanup.Mirror {
@@ -226,7 +225,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			}
 			before := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: tc.object, InventoryKeys: inventory}).State
 			reply, err := connection.Request(ctx, request)
-			var server *cephmsgr.OSDError
+			var server *osd.OSDError
 			var unknown *messenger.OutcomeUnknownError
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code || errors.As(err, &unknown) {
@@ -239,7 +238,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 				t.Fatalf("Go/native aggregate or identity differs: go=%d native=%d want=%d", reply.Code, nativeAggregate, tc.code)
 			}
 			var model0 int32
-			if tc.ops[0].Code == cephmsgr.OSDCompareOmap {
+			if tc.ops[0].Code == osd.OSDCompareOmap {
 				model0 = omapModelCompare(exists, model, tc.ops[0].Omap.Assertions)
 			}
 			for i, result := range reply.Operations {
@@ -251,7 +250,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 				if result.PayloadLength != 0 || exists && result.Result != want {
 					t.Fatalf("Go OMAP comparison per-op result/output differs: op=%d got=%d want=%d", i, result.Result, want)
 				}
-				if tc.direct && exists && tc.ops[i].Code == cephmsgr.OSDCompareOmap {
+				if tc.direct && exists && tc.ops[i].Code == osd.OSDCompareOmap {
 					if prvals[i].Index != i || prvals[i].Prval != result.Result {
 						t.Fatalf("Go per-op result differs from native C prval: op=%d go=%d native=%+v", i, result.Result, prvals)
 					}
@@ -260,7 +259,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			for _, p := range prvals {
 				t.Logf("native prval index=%d value=%d", p.Index, p.Prval)
 			}
-			if tc.ops[0].Code == cephmsgr.OSDCompareOmap && (exists && model0 != reply.Operations[0].Result || !exists && model0 != reply.Code) {
+			if tc.ops[0].Code == osd.OSDCompareOmap && (exists && model0 != reply.Operations[0].Result || !exists && model0 != reply.Code) {
 				t.Fatalf("Go OMAP comparison differs from the signed-char model: go=%d model=%d", reply.Operations[0].Result, model0)
 			}
 			after := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: tc.object, InventoryKeys: inventory}).State
@@ -285,47 +284,47 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 		name       string
 		key        string
 		operand    []byte
-		comparison cephmsgr.OSDOmapComparison
+		comparison osd.OSDOmapComparison
 		want       int32
 	}{
-		{"signed 0x80 less than 0x7f", "s80", []byte{0x7f}, cephmsgr.OSDOmapLess, 0},
-		{"signed 0x80 not greater than 0x7f", "s80", []byte{0x7f}, cephmsgr.OSDOmapGreater, -125},
-		{"signed 0x7f greater than 0x80", "s7f", []byte{0x80}, cephmsgr.OSDOmapGreater, 0},
-		{"signed 0xff less than 0x00", "sff", []byte{0}, cephmsgr.OSDOmapLess, 0},
-		{"signed tail 01 80 less than 01 7f", "s0180", []byte{1, 0x7f}, cephmsgr.OSDOmapLess, 0},
-		{"control 0xff greater than 0x80", "sff", []byte{0x80}, cephmsgr.OSDOmapGreater, 0},
-		{"length beats negative tail", "sa80", []byte("a"), cephmsgr.OSDOmapGreater, 0},
-		{"prefix less than longer", "sab", []byte("abc"), cephmsgr.OSDOmapLess, 0},
-		{"prefix not equal to longer", "sab", []byte("abc"), cephmsgr.OSDOmapEqual, -125},
-		{"prefix not greater than longer", "sab", []byte("abc"), cephmsgr.OSDOmapGreater, -125},
-		{"empty value equals empty", "e", []byte{}, cephmsgr.OSDOmapEqual, 0},
-		{"missing key equals empty", "missing", []byte{}, cephmsgr.OSDOmapEqual, 0},
-		{"missing key not less than empty", "missing", []byte{}, cephmsgr.OSDOmapLess, -125},
-		{"empty less than 0x80", "e", []byte{0x80}, cephmsgr.OSDOmapLess, 0},
-		{"NUL byte greater than empty", "s00", []byte{}, cephmsgr.OSDOmapGreater, 0},
-		{"embedded NUL ordering", "snul", []byte("a\x00c"), cephmsgr.OSDOmapLess, 0},
-		{"embedded NUL equality", "snul", []byte("a\x00b"), cephmsgr.OSDOmapEqual, 0},
+		{"signed 0x80 less than 0x7f", "s80", []byte{0x7f}, osd.OSDOmapLess, 0},
+		{"signed 0x80 not greater than 0x7f", "s80", []byte{0x7f}, osd.OSDOmapGreater, -125},
+		{"signed 0x7f greater than 0x80", "s7f", []byte{0x80}, osd.OSDOmapGreater, 0},
+		{"signed 0xff less than 0x00", "sff", []byte{0}, osd.OSDOmapLess, 0},
+		{"signed tail 01 80 less than 01 7f", "s0180", []byte{1, 0x7f}, osd.OSDOmapLess, 0},
+		{"control 0xff greater than 0x80", "sff", []byte{0x80}, osd.OSDOmapGreater, 0},
+		{"length beats negative tail", "sa80", []byte("a"), osd.OSDOmapGreater, 0},
+		{"prefix less than longer", "sab", []byte("abc"), osd.OSDOmapLess, 0},
+		{"prefix not equal to longer", "sab", []byte("abc"), osd.OSDOmapEqual, -125},
+		{"prefix not greater than longer", "sab", []byte("abc"), osd.OSDOmapGreater, -125},
+		{"empty value equals empty", "e", []byte{}, osd.OSDOmapEqual, 0},
+		{"missing key equals empty", "missing", []byte{}, osd.OSDOmapEqual, 0},
+		{"missing key not less than empty", "missing", []byte{}, osd.OSDOmapLess, -125},
+		{"empty less than 0x80", "e", []byte{0x80}, osd.OSDOmapLess, 0},
+		{"NUL byte greater than empty", "s00", []byte{}, osd.OSDOmapGreater, 0},
+		{"embedded NUL ordering", "snul", []byte("a\x00c"), osd.OSDOmapLess, 0},
+		{"embedded NUL equality", "snul", []byte("a\x00b"), osd.OSDOmapEqual, 0},
 	} {
-		if got := omapModelCompare(true, model, []cephmsgr.OSDOmapAssertion{assertion(tc.key, tc.operand, tc.comparison)}); got != tc.want {
+		if got := omapModelCompare(true, model, []osd.OSDOmapAssertion{assertion(tc.key, tc.operand, tc.comparison)}); got != tc.want {
 			t.Fatal("test expectation disagrees with the signed-char model", tc.name, got)
 		}
 		steps = append(steps, step{name: tc.name, object: main, code: tc.want, results: []int32{tc.want}, direct: true,
-			ops: []cephmsgr.OSDOperation{compareOp(0, assertion(tc.key, tc.operand, tc.comparison))}})
+			ops: []osd.OSDOperation{compareOp(0, assertion(tc.key, tc.operand, tc.comparison))}})
 	}
 	steps = append(steps,
-		step{name: "two assertions pass in key order", object: main, ops: []cephmsgr.OSDOperation{compareOp(0, assertion("sab", []byte("abc"), cephmsgr.OSDOmapLess), assertion("s80", []byte{0x7f}, cephmsgr.OSDOmapLess))}},
+		step{name: "two assertions pass in key order", object: main, ops: []osd.OSDOperation{compareOp(0, assertion("sab", []byte("abc"), osd.OSDOmapLess), assertion("s80", []byte{0x7f}, osd.OSDOmapLess))}},
 		step{name: "later key failure cancels one operation", object: main, code: -125, results: []int32{-125},
-			ops: []cephmsgr.OSDOperation{compareOp(0, assertion("sab", []byte("abc"), cephmsgr.OSDOmapEqual), assertion("s80", []byte{0x7f}, cephmsgr.OSDOmapLess))}},
+			ops: []osd.OSDOperation{compareOp(0, assertion("sab", []byte("abc"), osd.OSDOmapEqual), assertion("s80", []byte{0x7f}, osd.OSDOmapLess))}},
 		step{name: "second operation failure stops the vector", object: main, code: -125, results: []int32{0, -125}, direct: true,
-			ops: []cephmsgr.OSDOperation{compareOp(0, assertion("s80", []byte{0x7f}, cephmsgr.OSDOmapLess)), compareOp(0, assertion("sab", []byte("abc"), cephmsgr.OSDOmapEqual))}},
-		step{name: "missing object is known ENOENT", object: absent, code: -2, direct: true, ops: []cephmsgr.OSDOperation{compareOp(0, assertion("k", nil, cephmsgr.OSDOmapEqual))}},
+			ops: []osd.OSDOperation{compareOp(0, assertion("s80", []byte{0x7f}, osd.OSDOmapLess)), compareOp(0, assertion("sab", []byte("abc"), osd.OSDOmapEqual))}},
+		step{name: "missing object is known ENOENT", object: absent, code: -2, direct: true, ops: []osd.OSDOperation{compareOp(0, assertion("k", nil, osd.OSDOmapEqual))}},
 		step{name: "passing guard commits the write", object: main, direct: true,
-			ops:   []cephmsgr.OSDOperation{compareOp(0, assertion("s80", []byte{0x7f}, cephmsgr.OSDOmapLess)), {Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "cmp-set", Value: []byte("1")}}}}},
+			ops:   []osd.OSDOperation{compareOp(0, assertion("s80", []byte{0x7f}, osd.OSDOmapLess)), {Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "cmp-set", Value: []byte("1")}}}}},
 			apply: func() { model["cmp-set"] = []byte("1") }},
 		step{name: "failing guard cancels the write", object: main, code: -125, results: []int32{-125, 0}, direct: true,
-			ops: []cephmsgr.OSDOperation{compareOp(0, assertion("sab", []byte("abc"), cephmsgr.OSDOmapEqual)), {Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "cmp-fail", Value: []byte("x")}}}}}},
+			ops: []osd.OSDOperation{compareOp(0, assertion("sab", []byte("abc"), osd.OSDOmapEqual)), {Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "cmp-fail", Value: []byte("x")}}}}}},
 		step{name: "FAILOK guard failure lets the write commit", object: main, results: []int32{-125, 0}, direct: true,
-			ops:   []cephmsgr.OSDOperation{compareOp(cephmsgr.OSDFailOK, assertion("sab", []byte("abc"), cephmsgr.OSDOmapEqual)), {Code: cephmsgr.OSDSetOmapValues, Omap: cephmsgr.OSDOmapInput{Entries: []cephmsgr.OSDOmapEntry{{Key: "cmp-failok", Value: []byte("y")}}}}},
+			ops:   []osd.OSDOperation{compareOp(osd.OSDFailOK, assertion("sab", []byte("abc"), osd.OSDOmapEqual)), {Code: osd.OSDSetOmapValues, Omap: osd.OSDOmapInput{Entries: []osd.OSDOmapEntry{{Key: "cmp-failok", Value: []byte("y")}}}}},
 			apply: func() { model["cmp-failok"] = []byte("y") }},
 	)
 	for _, tc := range steps {
@@ -343,8 +342,8 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			if native.Vector == nil || native.Vector.Aggregate != -22 || len(native.Vector.Prvals) != 1 || native.Vector.Prvals[0].Prval != -22 {
 				t.Fatal("native server did not refuse an unsupported OMAP comparison identifier", id, native.Vector)
 			}
-			reply, err := connection.Request(ctx, osdObjectRequest(selected, compareOp(0, assertion("s80", []byte{0x80}, cephmsgr.OSDOmapComparison(id)))))
-			if !errors.Is(err, cephmsgr.ErrUnsupportedOSDOperation) || reply.Submission.Transaction != 0 {
+			reply, err := connection.Request(ctx, osdObjectRequest(selected, compareOp(0, assertion("s80", []byte{0x80}, osd.OSDOmapComparison(id)))))
+			if !errors.Is(err, osd.ErrUnsupportedOSDOperation) || reply.Submission.Transaction != 0 {
 				t.Fatal("Go transmitted an unsupported OMAP comparison identifier", id, err)
 			}
 			evidence.Cases = append(evidence.Cases, caseEvidence{Name: fmt.Sprintf("unsupported identifier %d", id), Native: native, Model: -22})

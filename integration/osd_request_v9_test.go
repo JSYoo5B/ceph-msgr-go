@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"net"
 	"os"
 	"path/filepath"
@@ -17,20 +20,16 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type v9RuntimeExpected struct {
-	Name        string            `json:"name"`
-	Reply       cephmsgr.OSDReply `json:"go_reply"`
-	Route       osdFixtureOracle  `json:"native_route"`
-	Incarnation uint32            `json:"client_incarnation"`
-	PGOp        bool              `json:"pg_op"`
-	Error       string            `json:"error,omitempty"`
-	Unknown     bool              `json:"outcome_unknown"`
+	Name        string           `json:"name"`
+	Reply       osd.OSDReply     `json:"go_reply"`
+	Route       osdFixtureOracle `json:"native_route"`
+	Incarnation uint32           `json:"client_incarnation"`
+	PGOp        bool             `json:"pg_op"`
+	Error       string           `json:"error,omitempty"`
+	Unknown     bool             `json:"outcome_unknown"`
 }
 
 // checkActualV9Prefix interprets the pinned native prefix as consumer evidence.
@@ -202,7 +201,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 		taps[0].Arm()
 		tapsMu.Unlock()
 	}
-	readRequest := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(seed) + 32)})
+	readRequest := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDStat}, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(seed) + 32)})
 	readRequest.ClientIncarnation = 161
 	first, err := o.Request(ctx, readRequest)
 	if err != nil {
@@ -214,9 +213,9 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 	}
 	expected = append(expected, v9RuntimeExpected{Name: "stat-read", Reply: first, Route: route, Incarnation: 161})
 	tail := []byte{0, 255, 128, 'v', '9', '-', 'o', 'n', 'c', 'e', 0}
-	write := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail})
+	write := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail})
 	write.ClientIncarnation = 163
-	write.ModificationTime = cephmsgr.OSDTime{Seconds: 1700001400, Nanoseconds: 123456789}
+	write.ModificationTime = osd.OSDTime{Seconds: 1700001400, Nanoseconds: 123456789}
 	appended, err := o.Request(ctx, write)
 	// A sent mutation error is never resubmitted by this acceptance helper.
 	writeEvidence := v9RuntimeExpected{Name: "append-once", Reply: appended, Route: route, Incarnation: 163}
@@ -233,11 +232,11 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 	native = replicatedPGNative(t, ctx, route.Name)
 	after = native.Actual
 	want := append(bytes.Clone(seed), tail...)
-	if after.Code != 0 || !bytes.Equal(after.Data, want) || after.Version <= before.Version || after.Version != appended.UserVersion || after.Seconds != write.ModificationTime.Seconds || after.Nanos != write.ModificationTime.Nanoseconds || appended.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if after.Code != 0 || !bytes.Equal(after.Data, want) || after.Version <= before.Version || after.Version != appended.UserVersion || after.Seconds != write.ModificationTime.Seconds || after.Nanos != write.ModificationTime.Nanoseconds || appended.Flags&osd.OSDReplyOnDisk == 0 {
 		t.Fatal("native v9 APPEND postcondition differs", replyV8Summary(appended), after.Version)
 	}
 	route = native.Placement
-	freshRequest := replicatedPGRequest(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want) + 32)})
+	freshRequest := replicatedPGRequest(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want) + 32)})
 	freshRequest.ClientIncarnation = 165
 	fresh, err := o.Request(ctx, freshRequest)
 	if err != nil {
@@ -248,9 +247,9 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 		t.Fatal("native v9 fresh readback differs", replyV8Summary(fresh))
 	}
 	expected = append(expected, v9RuntimeExpected{Name: "fresh-read", Reply: fresh, Route: route, Incarnation: 165})
-	pageRequest := cephmsgr.OSDPGListRequest{ClientIncarnation: 167, MapEpoch: route.Epoch, PG: cephmsgr.OSDPGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}, Namespace: route.Namespace, Count: 1, MaxOutputBytes: 4096}
+	pageRequest := osd.OSDPGListRequest{ClientIncarnation: 167, MapEpoch: route.Epoch, PG: osd.OSDPGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}, Namespace: route.Namespace, Count: 1, MaxOutputBytes: 4096}
 	page, err := o.ListPG(ctx, pageRequest)
-	if err != nil || len(page.Entries) > 1 || page.Submission.Transaction == 0 || page.Submission.ClientIncarnation != 167 || page.Submission.MapEpoch != route.Epoch || page.PG != (cephmsgr.OSDPG{Pool: uint64(route.Pool), Seed: route.PG}) {
+	if err != nil || len(page.Entries) > 1 || page.Submission.Transaction == 0 || page.Submission.ClientIncarnation != 167 || page.Submission.MapEpoch != route.Epoch || page.PG != (osd.OSDPG{Pool: uint64(route.Pool), Seed: route.PG}) {
 		t.Fatal("v9 PGOP request/reply metadata differs", page.Submission, err)
 	}
 	expected = append(expected, v9RuntimeExpected{Name: "PGNLS-page", Reply: page.OSDReply, Route: route, Incarnation: 167, PGOp: true})

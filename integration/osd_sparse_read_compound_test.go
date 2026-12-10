@@ -5,12 +5,11 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // sparseReadCompoundExpect derives one operation's result from independent
@@ -18,9 +17,9 @@ import (
 // the C librados stat/read bytes. The native client did not execute the Go
 // compound or a partial SPARSE_READ; this is an intersection model over
 // native readback, labeled as such in each case log.
-func sparseReadCompoundExpect(op cephmsgr.OSDOperation, full []cephmsgr.OSDExtent, data []byte) (uint64, []cephmsgr.OSDExtent, []byte) {
+func sparseReadCompoundExpect(op osd.OSDOperation, full []osd.OSDExtent, data []byte) (uint64, []osd.OSDExtent, []byte) {
 	size := uint64(len(data))
-	if op.Code == cephmsgr.OSDRead {
+	if op.Code == osd.OSDRead {
 		if op.Offset >= size {
 			return 0, nil, nil
 		}
@@ -28,11 +27,11 @@ func sparseReadCompoundExpect(op cephmsgr.OSDOperation, full []cephmsgr.OSDExten
 		return end - op.Offset, nil, data[op.Offset:end]
 	}
 	end := min(op.Offset+op.Length, size)
-	extents, bytesOut := []cephmsgr.OSDExtent{}, []byte{}
+	extents, bytesOut := []osd.OSDExtent{}, []byte{}
 	for _, e := range full {
 		lo, hi := max(e.Offset, op.Offset), min(e.Offset+e.Length, end)
 		if lo < hi {
-			extents = append(extents, cephmsgr.OSDExtent{Offset: lo, Length: hi - lo})
+			extents = append(extents, osd.OSDExtent{Offset: lo, Length: hi - lo})
 			bytesOut = append(bytesOut, data[lo:hi]...)
 		}
 	}
@@ -89,13 +88,13 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 	}
 	dense, sparse, absent := owned.Objects[0], owned.Objects[1], owned.Objects[2]
 	routes := map[string]osdFixtureOracle{}
-	connections := map[string]*cephmsgr.OSDConnection{}
+	connections := map[string]*osd.OSDConnection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	request := func(name string, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	request := func(name string, ops ...osd.OSDOperation) osd.OSDRequest {
 		if isReplicatedPGFixtureProfile() {
 			return replicatedPGRequest(routes[name], ops...)
 		}
@@ -113,19 +112,19 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 	// ranges. The active store decides the allocation map; the native CLI
 	// observes it independently.
 	for _, offset := range []uint64{8192, 0x11000, 0x20000} {
-		write := cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: offset, Length: 4, Data: []byte{0, 255, 66, byte(offset >> 12)}}
-		if reply, err := connections[sparse].Request(ctx, request(sparse, write)); err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		write := osd.OSDOperation{Code: osd.OSDWrite, Offset: offset, Length: 4, Data: []byte{0, 255, 66, byte(offset >> 12)}}
+		if reply, err := connections[sparse].Request(ctx, request(sparse, write)); err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatal("owned sparse object write", reply, err)
 		}
 	}
-	sr := func(offset, length uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDSparseRead, Offset: offset, Length: length, SparseRead: cephmsgr.OSDSparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
+	sr := func(offset, length uint64) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDSparseRead, Offset: offset, Length: length, SparseRead: osd.OSDSparseReadInput{MaxOutputBytes: uint32(length) + 4096}}
 	}
-	rd := func(offset, length uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: offset, Length: length}
+	rd := func(offset, length uint64) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDRead, Offset: offset, Length: length}
 	}
-	hint := func(op cephmsgr.OSDOperation, flags uint32) cephmsgr.OSDOperation {
-		op.Flags = cephmsgr.OSDOperationFlags(flags)
+	hint := func(op osd.OSDOperation, flags uint32) osd.OSDOperation {
+		op.Flags = osd.OSDOperationFlags(flags)
 		return op
 	}
 	const (
@@ -133,13 +132,13 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 	)
 	cases := []struct {
 		name, object string
-		ops          []cephmsgr.OSDOperation
+		ops          []osd.OSDOperation
 	}{
-		{"dense-mixed", dense, []cephmsgr.OSDOperation{sr(0, 16), rd(16, 16), sr(8, 8)}},
-		{"dense-eof", dense, []cephmsgr.OSDOperation{sr(29, 100), rd(30, 10), sr(64, 1), rd(64, 1)}},
-		{"librbd-mixed", sparse, []cephmsgr.OSDOperation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}},
-		{"sparse-pair-holes", sparse, []cephmsgr.OSDOperation{sr(0, 4096), sr(8190, 10), rd(8190, 10)}},
-		{"fadvise-each", sparse, []cephmsgr.OSDOperation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}},
+		{"dense-mixed", dense, []osd.OSDOperation{sr(0, 16), rd(16, 16), sr(8, 8)}},
+		{"dense-eof", dense, []osd.OSDOperation{sr(29, 100), rd(30, 10), sr(64, 1), rd(64, 1)}},
+		{"librbd-mixed", sparse, []osd.OSDOperation{sr(0, 0x10000), rd(0x10000, 0x1000), hint(sr(0x11000, 0x20000), sequential)}},
+		{"sparse-pair-holes", sparse, []osd.OSDOperation{sr(0, 4096), sr(8190, 10), rd(8190, 10)}},
+		{"fadvise-each", sparse, []osd.OSDOperation{hint(sr(0, 0x9000), random), hint(rd(4096, 4096), noCache), hint(sr(0x10ffe, 8), dontNeed), hint(rd(0x20000, 16), willNeed)}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -162,7 +161,7 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 				if got.Code != op.Code || got.Flags != uint32(op.Flags) || got.Result != 0 || got.Offset != op.Offset || got.Length != length || got.PayloadLength != uint32(len(got.Data)) {
 					t.Fatal("per-op union/result differs from native readback model", i, got.Code, got.Length, length, got.Result)
 				}
-				if op.Code == cephmsgr.OSDRead {
+				if op.Code == osd.OSDRead {
 					if !bytes.Equal(got.Data, want) {
 						t.Fatal("READ bytes differ from native read", i)
 					}
@@ -194,9 +193,9 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 		if native.Code != -2 {
 			t.Fatal("independent native absence not observed", native.Code)
 		}
-		ops := []cephmsgr.OSDOperation{sr(0, 8), rd(0, 8), sr(8, 8)}
+		ops := []osd.OSDOperation{sr(0, 8), rd(0, 8), sr(8, 8)}
 		reply, err := connections[absent].Request(ctx, request(absent, ops...))
-		var remote *cephmsgr.OSDError
+		var remote *osd.OSDError
 		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) || !errors.As(err, &remote) || remote.Code != -2 || reply.Code != -2 || len(reply.RawData) != 0 || len(reply.Operations) != len(ops) {
 			t.Fatal("missing-object compound differs from native ENOENT", reply.Code, err)
@@ -206,17 +205,17 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 				t.Fatal("early aggregate error claimed an executed prefix", i, got)
 			}
 		}
-		fresh, err := connections[absent].Request(ctx, request(absent, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}))
+		fresh, err := connections[absent].Request(ctx, request(absent, osd.OSDOperation{Code: osd.OSDStat}))
 		if !errors.As(err, &remote) || fresh.Code != -2 || errors.As(err, &unknown) {
 			t.Fatal("signed compound error poisoned the session", err)
 		}
 	})
 	t.Run("refused-shapes-not-sent", func(t *testing.T) {
-		for name, ops := range map[string][]cephmsgr.OSDOperation{
-			"stat":   {sr(0, 8), {Code: cephmsgr.OSDStat}},
-			"mapext": {{Code: cephmsgr.OSDMapExt, Length: 8, MapExt: cephmsgr.OSDMapExtInput{MaxOutputBytes: 64}}, rd(0, 8)},
-			"failok": {hint(sr(0, 8), uint32(cephmsgr.OSDFailOK)), rd(0, 8)},
-			"write":  {sr(0, 8), {Code: cephmsgr.OSDWrite, Length: 1, Data: []byte{1}}},
+		for name, ops := range map[string][]osd.OSDOperation{
+			"stat":   {sr(0, 8), {Code: osd.OSDStat}},
+			"mapext": {{Code: osd.OSDMapExt, Length: 8, MapExt: osd.OSDMapExtInput{MaxOutputBytes: 64}}, rd(0, 8)},
+			"failok": {hint(sr(0, 8), uint32(osd.OSDFailOK)), rd(0, 8)},
+			"write":  {sr(0, 8), {Code: osd.OSDWrite, Length: 1, Data: []byte{1}}},
 		} {
 			reply, err := connections[dense].Request(ctx, request(dense, ops...))
 			var unknown *messenger.OutcomeUnknownError

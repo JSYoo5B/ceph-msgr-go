@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -13,9 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The CRC gate recognizes the owned object name in outgoing MOSDOp frames and
@@ -46,21 +45,21 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 	route := poolPlace(t, ctx, 1, source, "")
 	setup := mutationConnection(t, setupClient, ctx, route)
 	defer setup.Close()
-	apply := func(op cephmsgr.OSDOperation) {
+	apply := func(op osd.OSDOperation) {
 		t.Helper()
 		req := pools.request(route, op)
-		req.ModificationTime = cephmsgr.OSDTime{Seconds: tierGoMTime}
-		if op.Code == cephmsgr.OSDSetChunk {
-			req.ModificationTime = cephmsgr.OSDTime{}
+		req.ModificationTime = osd.OSDTime{Seconds: tierGoMTime}
+		if op.Code == osd.OSDSetChunk {
+			req.ModificationTime = osd.OSDTime{}
 		}
 		r, err := setup.Request(ctx, req)
-		if err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		if err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatalf("owned manifest operation %#x failed: %v, code %d", op.Code, err, r.Code)
 		}
 	}
-	apply(cephmsgr.OSDOperation{Code: cephmsgr.OSDSetChunk, Flags: cephmsgr.OSDWithReference,
-		Chunk: cephmsgr.OSDChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target}})
-	apply(cephmsgr.OSDOperation{Code: cephmsgr.OSDUndirty})
+	apply(osd.OSDOperation{Code: osd.OSDSetChunk, Flags: osd.OSDWithReference,
+		Chunk: osd.OSDChunkInput{SourceLength: length, TargetPool: pools.ids[2], TargetName: target}})
+	apply(osd.OSDOperation{Code: osd.OSDUndirty})
 	before := tierGoObserve(t, ctx, source)
 	chunk := poolObserve(t, ctx, 2, target, "", "")
 	refs, ok := setChunkGoRefsAttr(chunk)
@@ -73,7 +72,7 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 	// its object name in the request front marks the transfer, including any
 	// later attempt on another OSD connection opened by this client.
 	gate := testcluster.NewOSDReplyGate(true, 4096)
-	record := map[string]any{"source_commit": mdsFreshSource, "profile": "legacy-v6", "opcode": cephmsgr.OSDTierEvict,
+	record := map[string]any{"source_commit": mdsFreshSource, "profile": "legacy-v6", "opcode": osd.OSDTierEvict,
 		"pool_ids": pools.ids, "before": before, "chunk_before": chunk}
 	defer func() {
 		record["gate"] = gate.State()
@@ -105,13 +104,13 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 	if err := gate.Arm([]byte(source)); err != nil {
 		t.Fatal(err)
 	}
-	request := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDTierEvict})
+	request := pools.request(route, osd.OSDOperation{Code: osd.OSDTierEvict})
 	request.IgnoreCache, request.IgnoreOverlay = true, true
 	request.ClientIncarnation = 71
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type callResult struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	done := make(chan callResult, 1)
@@ -167,7 +166,7 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 		t.Fatal("withheld tier evict reply or marked request count differs", state)
 	}
 
-	apply(cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete})
+	apply(osd.OSDOperation{Code: osd.OSDDelete})
 	if after := tierGoObserve(t, ctx, source); after.Code != -2 {
 		t.Fatal("deleted manifest still present", after.Code)
 	}

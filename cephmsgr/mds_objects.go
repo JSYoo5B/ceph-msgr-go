@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -55,7 +56,7 @@ import (
 // OmapSetValues, OmapSetHeader, OmapRemoveKeys and OmapClear; GetXattr and
 // SetXattr; plus Call with a raw class payload (input and output carried as
 // bytes), which src/mds does not issue at the pinned tag but a consumer may.
-// Every request is a MOSDOp v6 encoded by osd.EncodeRequest from the
+// Every request is a MOSDOp v6 encoded by osdproto.EncodeRequest from the
 // caller's object, locator, map epoch, flags and payloads, and every reply a
 // MOSDOpReply 6/2 decoded and checked against the request by the same code
 // the CLIENT OSD session uses. Caller placement (the v8/v9 forms), watch,
@@ -81,12 +82,12 @@ import (
 // ErrMDSInboundOverflow.
 
 // mdsObjectOperations is the part-3 operation subset.
-var mdsObjectOperations = map[OSDOpcode]bool{
-	OSDOpcode(ceph.OSDOpRead): true, OSDOpcode(ceph.OSDOpWrite): true, OSDOpcode(ceph.OSDOpWriteFull): true, OSDOpcode(ceph.OSDOpZero): true,
-	OSDOpcode(ceph.OSDOpTruncate): true, OSDOpcode(ceph.OSDOpStat): true, OSDOpcode(ceph.OSDOpCreate): true, OSDOpcode(ceph.OSDOpDelete): true,
-	OSDOpcode(ceph.OSDOpOmapGetValues): true, OSDOpcode(ceph.OSDOpOmapGetValuesByKeys): true, OSDOpcode(ceph.OSDOpOmapGetHeader): true,
-	OSDOpcode(ceph.OSDOpOmapSetValues): true, OSDOpcode(ceph.OSDOpOmapSetHeader): true, OSDOpcode(ceph.OSDOpOmapRemoveKeys): true,
-	OSDOpcode(ceph.OSDOpOmapClear): true, OSDOpcode(ceph.OSDOpGetXattr): true, OSDOpcode(ceph.OSDOpSetXattr): true, OSDOpcode(ceph.OSDOpCall): true,
+var mdsObjectOperations = map[osd.OSDOpcode]bool{
+	osd.OSDOpcode(ceph.OSDOpRead): true, osd.OSDOpcode(ceph.OSDOpWrite): true, osd.OSDOpcode(ceph.OSDOpWriteFull): true, osd.OSDOpcode(ceph.OSDOpZero): true,
+	osd.OSDOpcode(ceph.OSDOpTruncate): true, osd.OSDOpcode(ceph.OSDOpStat): true, osd.OSDOpcode(ceph.OSDOpCreate): true, osd.OSDOpcode(ceph.OSDOpDelete): true,
+	osd.OSDOpcode(ceph.OSDOpOmapGetValues): true, osd.OSDOpcode(ceph.OSDOpOmapGetValuesByKeys): true, osd.OSDOpcode(ceph.OSDOpOmapGetHeader): true,
+	osd.OSDOpcode(ceph.OSDOpOmapSetValues): true, osd.OSDOpcode(ceph.OSDOpOmapSetHeader): true, osd.OSDOpcode(ceph.OSDOpOmapRemoveKeys): true,
+	osd.OSDOpcode(ceph.OSDOpOmapClear): true, osd.OSDOpcode(ceph.OSDOpGetXattr): true, osd.OSDOpcode(ceph.OSDOpSetXattr): true, osd.OSDOpcode(ceph.OSDOpCall): true,
 }
 
 // MDSObjectSession is one OSD session of an MDS daemon. Its methods are safe
@@ -96,7 +97,7 @@ type MDSObjectSession struct {
 	daemon     *MDSDaemon
 	session    *messenger.Session
 	inbound    *inboundQueue[MDSControlMessage]
-	target     OSDTarget
+	target     osd.OSDTarget
 	name       uint64
 	generation uint64
 	features   uint64
@@ -126,7 +127,7 @@ func (t *mdsObjectTransactions) take() (uint64, error) {
 // the daemon's other service tickets); a refusal by the OSD (a key without
 // osd caps on the pool is refused per request, not here) is returned as it
 // is.
-func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSession, error) {
+func (m *MDSDaemon) OpenOSD(ctx context.Context, target osd.OSDTarget) (*MDSObjectSession, error) {
 	d := m.core
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -183,7 +184,7 @@ func (s *MDSObjectSession) receive(m message.Message) error {
 }
 
 // Target is the OSD this session was opened to.
-func (s *MDSObjectSession) Target() OSDTarget { return s.target }
+func (s *MDSObjectSession) Target() osd.OSDTarget { return s.target }
 
 // MessengerName is the numeric name the session presented.
 func (s *MDSObjectSession) MessengerName() uint64 { return s.name }
@@ -219,26 +220,26 @@ func (s *MDSObjectSession) Close() error {
 // section above) and returns the OSD's reply. ctx governs the local wait;
 // its cancellation after the write started yields an messenger.OutcomeUnknownError,
 // never a remote cancellation.
-func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSDReply, error) {
-	var result OSDReply
+func (s *MDSObjectSession) Request(ctx context.Context, request osd.OSDRequest) (osd.OSDReply, error) {
+	var result osd.OSDReply
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 	if request.Placement != nil || request.Resubmit != nil || request.RetryAttempt != 0 || request.IgnoreCache || request.IgnoreOverlay {
-		return result, fmt.Errorf("%w: an MDS object request carries no placement, resubmission or cache-tier flag", ErrUnsupportedOSDOperation)
+		return result, fmt.Errorf("%w: an MDS object request carries no placement, resubmission or cache-tier flag", osd.ErrUnsupportedOSDOperation)
 	}
-	if len(request.Operations) == 0 || len(request.Operations) > osd.MaxOperations {
-		return result, osd.ErrRequest
+	if len(request.Operations) == 0 || len(request.Operations) > osdproto.MaxOperations {
+		return result, osdproto.ErrRequest
 	}
 	for _, op := range request.Operations {
 		if !mdsObjectOperations[op.Code] {
-			return result, fmt.Errorf("%w: opcode %#x is outside the MDS object subset", ErrUnsupportedOSDOperation, uint16(op.Code))
+			return result, fmt.Errorf("%w: opcode %#x is outside the MDS object subset", osd.ErrUnsupportedOSDOperation, uint16(op.Code))
 		}
 	}
 	if cause := s.session.Err(); cause != nil {
 		return result, mdsPeerExpired(cause)
 	}
-	if err := osd.OmapEntryBound(len(request.Operations), func(i int) (int, int) {
+	if err := osdproto.OmapEntryBound(len(request.Operations), func(i int) (int, int) {
 		return len(request.Operations[i].Omap.Entries), len(request.Operations[i].Omap.Assertions)
 	}, s.limit); err != nil {
 		return result, err
@@ -254,43 +255,41 @@ func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSD
 	case <-s.session.Done():
 		return result, mdsPeerExpired(s.session.Err())
 	}
-	input := osd.Request{
+	input := osdproto.Request{
 		ClientInc: request.ClientIncarnation, MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,
 		MapEpoch: request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
-		Locator:    osd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		Operations: make([]osd.Operation, len(request.Operations)),
+		Locator:    osdproto.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
+		Operations: make([]osdproto.Operation, len(request.Operations)),
 		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots,
 		EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce, BalanceReads: request.BalanceReads,
 		LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect, OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks}
 	for i, op := range request.Operations {
-		input.Operations[i] = osd.Operation{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length,
-			TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence, Data: op.Data, Version: op.Version,
-			Xattr: xattrWireInput(op.Xattr), Omap: omapWireInput(op.Omap), Class: classWireInput(op.Class)}
+		input.Operations[i] = osdConversions.Operation(op)
 	}
-	m, err := osd.EncodeRequest(input, s.features, s.limit)
+	m, err := osdproto.EncodeRequest(input, s.features, s.limit)
 	if err != nil {
-		if errors.Is(err, osd.ErrFeatures) {
+		if errors.Is(err, osdproto.ErrFeatures) {
 			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
 		}
 		return result, err
 	}
 	globalID := s.daemon.Identity().GlobalID
 	reply, err := s.session.Call(ctx, m)
-	result.Submission = OSDSubmission{Transaction: reply.Transaction, GlobalID: globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch}
+	result.Submission = osd.OSDSubmission{Transaction: reply.Transaction, GlobalID: globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch}
 	if err != nil {
 		if cause := s.session.Err(); errors.Is(err, messenger.ErrNotSent) && ctx.Err() == nil && cause != nil {
 			return result, mdsPeerExpired(cause)
 		}
 		return result, err
 	}
-	decoded, err := osd.DecodeReply(reply, s.limit)
+	decoded, err := osdproto.DecodeReply(reply, s.limit)
 	submission := result.Submission
-	result = publicOSDReply(decoded)
+	result = osdConversions.Reply(decoded)
 	result.Submission = submission
 	result.Transaction, result.GlobalID = reply.Transaction, globalID
-	redirect := errors.Is(err, osd.ErrRedirect)
+	redirect := errors.Is(err, osdproto.ErrRedirect)
 	if err == nil || redirect {
-		err = osd.ValidateReply(input, decoded, redirect)
+		err = osdproto.ValidateReply(input, decoded, redirect)
 	}
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)
@@ -298,10 +297,10 @@ func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSD
 		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	if redirect {
-		return result, ErrOSDRedirect
+		return result, osd.ErrOSDRedirect
 	}
 	if result.Code < 0 {
-		return result, &OSDError{Code: result.Code}
+		return result, &osd.OSDError{Code: result.Code}
 	}
 	return result, nil
 }

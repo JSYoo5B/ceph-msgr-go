@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -13,9 +15,6 @@ import (
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // requireCopyPairProfile admits the failover controls only on a
@@ -99,13 +98,13 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 		publishReplicaOSDRouting(t, dir, adoptMutationPlacement(t, base, fresh))
 	}()
 	started := time.Now()
-	r := pools.request(dstRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDCopyFrom2, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: pools.ids[1], SourceName: source}})
-	r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700006000}
+	r := pools.request(dstRoute, osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: pools.ids[1], SourceName: source}})
+	r.ModificationTime = osd.OSDTime{Seconds: 1700006000}
 	call, stop := context.WithTimeout(ctx, 150*time.Second)
 	reply, err := o.Request(call, r)
 	stop()
 	elapsed := time.Since(started)
-	if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 {
 		t.Fatal("copy while the source primary was frozen", elapsed, err)
 	}
 	moved := poolPlace(t, ctx, 1, source, "")
@@ -201,10 +200,10 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 	}
 	defer restore()
 
-	r := pools.request(dstRoute, cephmsgr.OSDOperation{Code: cephmsgr.OSDCopyFrom2, CopyFrom: cephmsgr.OSDCopyFromInput{SourcePool: pools.ids[1], SourceName: source}})
-	r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700006100}
+	r := pools.request(dstRoute, osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: osd.OSDCopyFromInput{SourcePool: pools.ids[1], SourceName: source}})
+	r.ModificationTime = osd.OSDTime{Seconds: 1700006100}
 	type outcome struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	done := make(chan outcome, 1)

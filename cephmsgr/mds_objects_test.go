@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -96,10 +97,10 @@ func dialTestMDSWithOSD(t *testing.T, osd *fakeMDSOSD, dials *atomic.Int32) *MDS
 	return d
 }
 
-func mdsObjectCallRequest() OSDRequest {
-	return OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
-		Object:     OSDObject{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
-		Operations: []OSDOperation{{Code: OSDCall, Data: []byte("Tester"), Class: OSDClassInput{Class: "hello", Method: "say_hello", Mode: OSDCallRead, MaxOutputBytes: 64}}}}
+func mdsObjectCallRequest() osd.OSDRequest {
+	return osd.OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
+		Object:     osd.OSDObject{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
+		Operations: []osd.OSDOperation{{Code: osd.OSDCall, Data: []byte("Tester"), Class: osd.OSDClassInput{Class: "hello", Method: "say_hello", Mode: osd.OSDCallRead, MaxOutputBytes: 64}}}}
 }
 
 func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
@@ -111,10 +112,10 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := d.OpenOSD(ctx, OSDTarget{ID: -1, Address: "192.0.2.1:6804"}); err == nil {
+	if _, err := d.OpenOSD(ctx, osd.OSDTarget{ID: -1, Address: "192.0.2.1:6804"}); err == nil {
 		t.Fatal("OSD session with a negative ID")
 	}
-	s, err := d.OpenOSD(ctx, OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	s, err := d.OpenOSD(ctx, osd.OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,20 +137,20 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 
 	// Operations outside the subset, placement, resubmission and cache-tier
 	// flags are refused before anything is sent.
-	for _, bad := range []OSDRequest{
-		{MapEpoch: 1, Object: OSDObject{Pool: 1, Name: "x"}, Operations: []OSDOperation{{Code: OSDAppend, Data: []byte("a")}}},
-		{MapEpoch: 1, Object: OSDObject{Pool: 1, Name: "x"}, Operations: []OSDOperation{{Code: OSDRead, Length: 1}}, Placement: &OSDPlacement{}},
-		{MapEpoch: 1, Object: OSDObject{Pool: 1, Name: "x"}, Operations: []OSDOperation{{Code: OSDRead, Length: 1}}, RetryAttempt: 1},
-		{MapEpoch: 1, Object: OSDObject{Pool: 1, Name: "x"}, Operations: []OSDOperation{{Code: OSDRead, Length: 1}}, IgnoreCache: true},
+	for _, bad := range []osd.OSDRequest{
+		{MapEpoch: 1, Object: osd.OSDObject{Pool: 1, Name: "x"}, Operations: []osd.OSDOperation{{Code: osd.OSDAppend, Data: []byte("a")}}},
+		{MapEpoch: 1, Object: osd.OSDObject{Pool: 1, Name: "x"}, Operations: []osd.OSDOperation{{Code: osd.OSDRead, Length: 1}}, Placement: &osd.OSDPlacement{}},
+		{MapEpoch: 1, Object: osd.OSDObject{Pool: 1, Name: "x"}, Operations: []osd.OSDOperation{{Code: osd.OSDRead, Length: 1}}, RetryAttempt: 1},
+		{MapEpoch: 1, Object: osd.OSDObject{Pool: 1, Name: "x"}, Operations: []osd.OSDOperation{{Code: osd.OSDRead, Length: 1}}, IgnoreCache: true},
 	} {
-		if _, err := s.Request(ctx, bad); !errors.Is(err, ErrUnsupportedOSDOperation) {
+		if _, err := s.Request(ctx, bad); !errors.Is(err, osd.ErrUnsupportedOSDOperation) {
 			t.Fatal("refused request", bad, err)
 		}
 	}
 
 	front, data := prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-read-output.front.hex"), prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-read-output.data.hex")
 	type response struct {
-		reply OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	finished := make(chan response, 1)
@@ -171,7 +172,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := <-finished
-	if got.err != nil || got.reply.Submission != (OSDSubmission{Transaction: 1, GlobalID: 50, ClientIncarnation: 1, MapEpoch: 11}) ||
+	if got.err != nil || got.reply.Submission != (osd.OSDSubmission{Transaction: 1, GlobalID: 50, ClientIncarnation: 1, MapEpoch: 11}) ||
 		got.reply.Object != "call-codec" || len(got.reply.Operations) != 1 || string(got.reply.Operations[0].Data) != "Hello, Tester!" ||
 		!bytes.Equal(got.reply.RawFront, front) {
 		t.Fatal("native reply", got.reply, got.err)
@@ -182,7 +183,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	}
 
 	// A second session of the daemon continues the same TID counter.
-	s2, err := d.OpenOSD(ctx, OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	s2, err := d.OpenOSD(ctx, osd.OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,9 +231,9 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	// A negative OSD result is a known refusal with the reply.
 	refusalFront := prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-eopnotsupp.front.hex")
 	go func() {
-		r, err := s.Request(ctx, OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
-			Object:     OSDObject{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
-			Operations: []OSDOperation{{Code: OSDCall, Data: []byte(""), Class: OSDClassInput{Class: "hello", Method: "nope", Mode: OSDCallRead, MaxOutputBytes: 64}}}})
+		r, err := s.Request(ctx, osd.OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
+			Object:     osd.OSDObject{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
+			Operations: []osd.OSDOperation{{Code: osd.OSDCall, Data: []byte(""), Class: osd.OSDClassInput{Class: "hello", Method: "nope", Mode: osd.OSDCallRead, MaxOutputBytes: 64}}}})
 		finished <- response{r, err}
 	}()
 	request = <-fake.requests
@@ -240,7 +241,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = <-finished
-	var server *OSDError
+	var server *osd.OSDError
 	if !errors.As(got.err, &server) || server.Code != -95 || errors.As(got.err, &unknown) {
 		t.Fatal("known refusal", got.err)
 	}
@@ -275,13 +276,13 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	f.next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	s, err := d.OpenOSD(ctx, OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	s, err := d.OpenOSD(ctx, osd.OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := <-fake.conns
 	type response struct {
-		reply OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	start := func(ctx context.Context) chan response {
@@ -361,7 +362,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 		t.Fatal("slots held after close", n)
 	}
 	// A new session of the daemon gets every slot again.
-	s2, err := d.OpenOSD(ctx, OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	s2, err := d.OpenOSD(ctx, osd.OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +396,7 @@ func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
 	f.next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	s, err := d.OpenOSD(ctx, OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
+	s, err := d.OpenOSD(ctx, osd.OSDTarget{ID: 3, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}

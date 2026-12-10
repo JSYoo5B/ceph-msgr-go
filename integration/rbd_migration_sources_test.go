@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,10 +21,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Test-only encodings of the migration-sources acceptance, restating the
@@ -502,13 +501,13 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 	evidence.ParentSnapID = setup.ParentSnapID
 
 	addresses := osdDumpAddresses(t, ctx, c)
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, o := range connections {
 			o.Close()
 		}
 	}()
-	route := func(t *testing.T, pool int64, object string) (rbdRoute, *cephmsgr.OSDConnection) {
+	route := func(t *testing.T, pool int64, object string) (rbdRoute, *osd.OSDConnection) {
 		t.Helper()
 		name, owned := poolNames[pool]
 		if !owned {
@@ -523,7 +522,7 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 			t.Fatal("caller-side RBD object placement differs", r)
 		}
 		if connections[r.Primary] == nil {
-			o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: r.Primary, Address: r.Address})
+			o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: r.Primary, Address: r.Address})
 			if err != nil {
 				t.Fatal("explicit OSD connection", err)
 			}
@@ -531,14 +530,14 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		}
 		return r, connections[r.Primary]
 	}
-	send := func(t *testing.T, label string, pool int64, object string, readSnap uint64, ops ...cephmsgr.OSDOperation) (cephmsgr.OSDReply, error) {
+	send := func(t *testing.T, label string, pool int64, object string, readSnap uint64, ops ...osd.OSDOperation) (osd.OSDReply, error) {
 		t.Helper()
 		r, o := route(t, pool, object)
-		req := cephmsgr.OSDRequest{MapEpoch: r.Epoch, Object: cephmsgr.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops, ReadSnapshot: readSnap}
+		req := osd.OSDRequest{MapEpoch: r.Epoch, Object: osd.OSDObject{Pool: r.Pool, Name: r.Object, Hash: r.Hash}, Operations: ops, ReadSnapshot: readSnap}
 		reply, err := o.Request(ctx, req)
 		e := rbdGroupRequestEvidence{Label: label, Route: r, Submission: reply.Submission, Transaction: reply.Transaction, GlobalID: reply.GlobalID, MapEpoch: reply.MapEpoch, PG: reply.PG,
 			Code: reply.Code, Flags: reply.Flags, UserVersion: reply.UserVersion}
-		if len(ops) == 1 && ops[0].Code == cephmsgr.OSDCall {
+		if len(ops) == 1 && ops[0].Code == osd.OSDCall {
 			e.InputHex = hex.EncodeToString(ops[0].Data)
 		}
 		if err != nil {
@@ -558,10 +557,10 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 		if n.Object != object || n.Class != class || n.Method != method || n.InputHex != hex.EncodeToString(input) {
 			t.Fatalf("%s: native exec of %s.%s names another object or input: %+v (want %s, %x)", label, class, method, n, object, input)
 		}
-		reply, err := send(t, label, pool, object, 0, cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input,
-			Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: cephmsgr.OSDCallRead, MaxOutputBytes: 8192}})
+		reply, err := send(t, label, pool, object, 0, osd.OSDOperation{Code: osd.OSDCall, Data: input,
+			Class: osd.OSDClassInput{Class: class, Method: method, Mode: osd.OSDCallRead, MaxOutputBytes: 8192}})
 		if n.Code != 0 {
-			var server *cephmsgr.OSDError
+			var server *osd.OSDError
 			if !errors.As(err, &server) || server.Code != n.Code || reply.Code != n.Code {
 				t.Fatalf("%s: Go CALL %s.%s: native result %d, Go %v", label, class, method, n.Code, err)
 			}
@@ -721,10 +720,10 @@ func TestCephRBDMigrationSourcesIntegration(t *testing.T) {
 			}
 			for j, o := range v.Objects {
 				object := fmt.Sprintf("rbd_data.%s.%016x", v.ImageID, j)
-				reply, err := send(t, fmt.Sprintf("%s_read_%d", label, j), pool, object, 0, cephmsgr.OSDOperation{Code: cephmsgr.OSDStat},
-					cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: objectSize})
+				reply, err := send(t, fmt.Sprintf("%s_read_%d", label, j), pool, object, 0, osd.OSDOperation{Code: osd.OSDStat},
+					osd.OSDOperation{Code: osd.OSDRead, Length: objectSize})
 				if o.Errno == 2 {
-					var server *cephmsgr.OSDError
+					var server *osd.OSDError
 					if !errors.As(err, &server) || server.Code != -2 {
 						t.Fatalf("%s object %d: native librados reports ENOENT, Go %v", label, j, err)
 					}

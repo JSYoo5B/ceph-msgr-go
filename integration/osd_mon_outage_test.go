@@ -6,15 +6,14 @@ import (
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // OSD sessions authenticate with the OSD service ticket and do not pass
@@ -100,7 +99,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +124,8 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 			default:
 			}
 			b := []byte{byte(i), byte(i >> 8), 'w'}
-			r := request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(b)), Data: b})
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700005000}
+			r := request(route, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(b)), Data: b})
+			r.ModificationTime = osd.OSDTime{Seconds: 1700005000}
 			call, done := context.WithTimeout(ctx, 10*time.Second)
 			_, err := o.Request(call, r)
 			done()

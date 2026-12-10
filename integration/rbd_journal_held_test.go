@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -14,9 +16,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // The held-request journal cells run the lost-append-reply setup on three
@@ -485,9 +484,9 @@ type rbdJournalHeldSteps struct {
 	// gate: the positive control of a fence.
 	fresh    func() (*control.Client, error)
 	dials    *atomic.Int32
-	dialOf   func(*cephmsgr.OSDConnection) int
+	dialOf   func(*osd.OSDConnection) int
 	closeAll func() error
-	connect  func(*testing.T, rbdRoute) *cephmsgr.OSDConnection
+	connect  func(*testing.T, rbdRoute) *osd.OSDConnection
 	// outcome writes the outcome record file.
 	outcome func() error
 	// unlocked marks the lock released, so the compensating unlock of a
@@ -544,8 +543,8 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 	r, e, h := s.record, s.entry, s.record.Held
 	ctx := s.ctx
 	gid := s.gid
-	classOp := func(class, method string, mode cephmsgr.OSDCallMode, input []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	headerRoute := s.route(t, s.header)
 	watchRequest := s.request(headerRoute)
@@ -634,7 +633,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		appendConn = s.connect(t, targetRoute)
 	}
 	h.AppendConnection = s.dialOf(appendConn)
-	appendRequest := s.request(targetRoute, classOp("journal", "append", cephmsgr.OSDCallWrite, s.appendInput))
+	appendRequest := s.request(targetRoute, classOp("journal", "append", osd.OSDCallWrite, s.appendInput))
 	if mode == rbdJournalVariantHeldPrimaryChange {
 		// Leave room to change the acting primary before advancing the map
 		// to the request's epoch.
@@ -645,7 +644,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 	callCtx, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	type result struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	finished := make(chan result, 1)
@@ -704,7 +703,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		h.Settled = rbdJournalHeldReadOf(t, ctx, s, "observe-settled")
 		s.native(t, "observe-answered")
 		s.judge(t, "observe-answered")
-		s.send(t, nil, gid, "lock_unlock", s.header, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
+		s.send(t, nil, gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
 		s.unlocked()
 		s.done("unlock")
 		reply, err := s.w.Unwatch(ctx, headerRoute.Epoch)
@@ -847,12 +846,12 @@ func rbdJournalHeldAdvance(t *testing.T, ctx context.Context, s rbdJournalHeldSt
 // changed or died: it closes the subject's connections, reattaches the watch
 // on the header's new primary, reads the lock record and the listed
 // watchers there, unlocks and unwatches. The append is never sent again.
-func rbdJournalHeldHandoff(t *testing.T, s rbdJournalHeldSteps, watchRequest cephmsgr.OSDRequest) {
+func rbdJournalHeldHandoff(t *testing.T, s rbdJournalHeldSteps, watchRequest osd.OSDRequest) {
 	t.Helper()
 	r, h := s.record, s.record.Held
 	ctx := s.ctx
-	classOp := func(class, method string, mode cephmsgr.OSDCallMode, input []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	before := int(s.dials.Load())
 	r.DialsBeforeClose = &before
@@ -872,19 +871,19 @@ func rbdJournalHeldHandoff(t *testing.T, s rbdJournalHeldSteps, watchRequest cep
 		t.Fatal("subject image header watch reconnect on the new primary", err)
 	}
 	s.done("watch_reconnected")
-	got := s.send(t, nil, s.gid, "lock_get_info_after", s.header, classOp("lock", "get_info", cephmsgr.OSDCallRead, rbdLockGetInfoInput()))
+	got := s.send(t, nil, s.gid, "lock_get_info_after", s.header, classOp("lock", "get_info", osd.OSDCallRead, rbdLockGetInfoInput()))
 	info, err := decodeRBDLockInfo(got.Operations[0].Data)
 	if err != nil || len(info.Lockers) != 1 || info.Lockers[0].NameNumber != int64(s.gid) || info.Lockers[0].Cookie != r.LockCookie {
 		t.Fatal("the subject lost the image's exclusive lock", info, err)
 	}
 	h.LockerAddress = fmt.Sprintf("%s/%d", info.Lockers[0].Address.Endpoint, info.Lockers[0].Address.Nonce)
-	listed := s.send(t, nil, s.gid, "list_watchers_after", s.header, cephmsgr.OSDOperation{Code: cephmsgr.OSDListWatchers, ListWatchers: cephmsgr.OSDListWatchersInput{MaxOutputBytes: 4096}})
+	listed := s.send(t, nil, s.gid, "list_watchers_after", s.header, osd.OSDOperation{Code: osd.OSDListWatchers, ListWatchers: osd.OSDListWatchersInput{MaxOutputBytes: 4096}})
 	for _, watcher := range listed.Operations[0].Watchers {
 		if uint64(watcher.NameNumber) == s.gid && watcher.Cookie == r.WatchCookie {
 			h.WatcherAddress = fmt.Sprintf("%s/%d", watcher.Address.Endpoint, watcher.Address.Nonce)
 		}
 	}
-	s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
+	s.send(t, nil, s.gid, "lock_unlock", s.header, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
 	s.unlocked()
 	s.done("unlock")
 	reply, err = w2.Unwatch(ctx, headerRoute.Epoch)

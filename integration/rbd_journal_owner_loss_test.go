@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
 	"regexp"
 	"slices"
@@ -14,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // TestCephRBDJournalOwnerLossIntegration loses the lock owner of a
@@ -671,16 +670,16 @@ type rbdJournalForcedBreakSteps struct {
 	plan        nativeRBDJournalPlan
 	token       string
 	gid         uint64
-	w           *cephmsgr.OSDWatch
-	conn        *cephmsgr.OSDConnection
+	w           *osd.OSDWatch
+	conn        *osd.OSDConnection
 	appendInput []byte
 	splay       uint64
 	locked      *nativeRBDJournal
 	route       func(*testing.T, string) rbdRoute
-	request     func(rbdRoute, ...cephmsgr.OSDOperation) cephmsgr.OSDRequest
-	keep        func(string, rbdRoute, cephmsgr.OSDRequest, cephmsgr.OSDReply, error)
-	now         func() cephmsgr.OSDTime
-	send        func(*testing.T, *cephmsgr.OSDConnection, uint64, string, string, ...cephmsgr.OSDOperation) cephmsgr.OSDReply
+	request     func(rbdRoute, ...osd.OSDOperation) osd.OSDRequest
+	keep        func(string, rbdRoute, osd.OSDRequest, osd.OSDReply, error)
+	now         func() osd.OSDTime
+	send        func(*testing.T, *osd.OSDConnection, uint64, string, string, ...osd.OSDOperation) osd.OSDReply
 	native      func(*testing.T, string) *nativeRBDJournal
 	judge       func(*testing.T, string)
 	done        func(string)
@@ -693,13 +692,13 @@ type rbdJournalForcedBreakSteps struct {
 // observation and the native takeover.
 func runRBDJournalForcedBreak(t *testing.T, s rbdJournalForcedBreakSteps) {
 	r, e, ol := s.record, s.entry, s.record.OwnerLoss
-	classOp := func(class, method string, mode cephmsgr.OSDCallMode, input []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDCall, Data: input, Class: cephmsgr.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
+	classOp := func(class, method string, mode osd.OSDCallMode, input []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDCall, Data: input, Class: osd.OSDClassInput{Class: class, Method: method, Mode: mode, MaxOutputBytes: 65536}}
 	}
 	ctx := s.ctx
 
 	// The append, answered: the subject neither applies nor commits it.
-	reply := s.send(t, s.conn, s.gid, "journal_append", e.ObjectName, classOp("journal", "append", cephmsgr.OSDCallWrite, s.appendInput))
+	reply := s.send(t, s.conn, s.gid, "journal_append", e.ObjectName, classOp("journal", "append", osd.OSDCallWrite, s.appendInput))
 	r.Outcome = &rbdJournalLostAppendOutcome{Label: "journal_append", CallerInvocations: 1, Class: "applied", Submission: reply.Submission, ReplyTransaction: reply.Transaction,
 		ReplyCode: reply.Code, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
 	s.done("append")
@@ -745,21 +744,21 @@ func runRBDJournalForcedBreak(t *testing.T, s rbdJournalForcedBreakSteps) {
 	if probeObject%s.splay == 0 {
 		t.Fatal("the fenced entry's splay offset is in another object set")
 	}
-	fence := func(label string, route rbdRoute, req cephmsgr.OSDRequest, call func() (cephmsgr.OSDReply, error)) {
+	fence := func(label string, route rbdRoute, req osd.OSDRequest, call func() (osd.OSDReply, error)) {
 		reply, err := call()
 		s.keep(label, route, req, reply, err)
 		ol.Fenced = append(ol.Fenced, rbdLockOwnerLossOutcome(label, reply, err))
 	}
-	fence("watch_ping_fenced", headerRoute, watchRequest, func() (cephmsgr.OSDReply, error) { return s.w.Ping(ctx, headerRoute.Epoch) })
+	fence("watch_ping_fenced", headerRoute, watchRequest, func() (osd.OSDReply, error) { return s.w.Ping(ctx, headerRoute.Epoch) })
 	probeRoute := s.route(t, ol.Probe.ObjectName)
 	// journal.append input: the journal object's soft limit, as for the
 	// owned entry, then the entry bytes.
-	probe := s.request(probeRoute, classOp("journal", "append", cephmsgr.OSDCallWrite, append(slices.Clone(s.appendInput[:8]), rbdJournalBL(probeBytes)...)))
+	probe := s.request(probeRoute, classOp("journal", "append", osd.OSDCallWrite, append(slices.Clone(s.appendInput[:8]), rbdJournalBL(probeBytes)...)))
 	probe.ModificationTime = s.now()
-	fence("journal_append_fenced", probeRoute, probe, func() (cephmsgr.OSDReply, error) { return s.conn.Request(ctx, probe) })
-	unlock := s.request(headerRoute, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
+	fence("journal_append_fenced", probeRoute, probe, func() (osd.OSDReply, error) { return s.conn.Request(ctx, probe) })
+	unlock := s.request(headerRoute, classOp("lock", "unlock", osd.OSDCallWrite, rbdLockUnlockInput(r.LockCookie)))
 	unlock.ModificationTime = s.now()
-	fence("lock_unlock_fenced", headerRoute, unlock, func() (cephmsgr.OSDReply, error) { return s.conn.Request(ctx, unlock) })
+	fence("lock_unlock_fenced", headerRoute, unlock, func() (osd.OSDReply, error) { return s.conn.Request(ctx, unlock) })
 	s.done("fenced")
 	s.native(t, "observe-fenced")
 	s.judge(t, "observe-fenced")

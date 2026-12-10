@@ -9,7 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -152,7 +152,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	if err := m.SendFull(bounded(t), OSDFull{PaxosVersion: 41, MapEpoch: 41, State: 2}); err != nil {
 		t.Fatal(err)
 	}
-	want, _ := osd.EncodeOSDMarkMeDown(down, 1<<20)
+	want, _ := osdproto.EncodeOSDMarkMeDown(down, 1<<20)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		f.mu.Lock()
@@ -396,9 +396,9 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 	if cid.Accepted || cid.PeerID != 3 || cid.IdentityBound || cid.Remote != p.address.Endpoint || cid.Features != sid.Features {
 		t.Fatal("dialed identity", cid)
 	}
-	delta := osd.SpanOf(-2500 * time.Microsecond)
+	delta := osdproto.SpanOf(-2500 * time.Microsecond)
 	ping := OSDPing{FSID: [16]byte{1}, MapEpoch: 9, Op: OSDPingOpPing, PingStamp: UTime{Seconds: 5, Nanoseconds: 6}, UpFrom: 8,
-		MonoPingStamp: osd.SpanOf(time.Second), MonoSendStamp: osd.SpanOf(2 * time.Second), DeltaUB: &delta, Padding: OSDHeartbeatPadding(2000)}
+		MonoPingStamp: osdproto.SpanOf(time.Second), MonoSendStamp: osdproto.SpanOf(2 * time.Second), DeltaUB: &delta, Padding: OSDHeartbeatPadding(2000)}
 	if err := client.SendPing(bounded(t), ping); err != nil {
 		t.Fatal(err)
 	}

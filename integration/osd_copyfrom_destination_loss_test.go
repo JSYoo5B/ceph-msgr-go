@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"path/filepath"
@@ -19,9 +21,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Destination primary loss after a COPY_FROM or COPY_FROM2 finished reading
@@ -332,7 +331,7 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	call, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	type outcome struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	done := make(chan outcome, 1)

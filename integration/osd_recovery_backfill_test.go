@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
 	"os"
 	"slices"
@@ -14,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Which native path brings an OSD that missed writes up to date: log-based
@@ -210,7 +209,7 @@ type recoveryRun struct {
 	t       *testing.T
 	ctx     context.Context
 	c       *control.Client
-	request func(osdFixtureOracle, ...cephmsgr.OSDOperation) cephmsgr.OSDRequest
+	request func(osdFixtureOracle, ...osd.OSDOperation) osd.OSDRequest
 	erasure bool
 	width   int
 	pgid    string
@@ -361,10 +360,10 @@ func (r *recoveryRun) write(name string) {
 	route := poolPlace(r.t, r.ctx, 1, name, "")
 	o := mutationConnection(r.t, r.c, r.ctx, route)
 	defer o.Close()
-	req := r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(data)), Data: data})
-	req.ModificationTime = cephmsgr.OSDTime{Seconds: 1700030400}
+	req := r.request(route, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(data)), Data: data})
+	req.ModificationTime = osd.OSDTime{Seconds: 1700030400}
 	reply, err := o.Request(r.ctx, req)
-	if err != nil || reply.Code != 0 || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&osd.OSDReplyOnDisk == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 		r.t.Fatalf("Go write of %s through osd.%d: err=%v code=%d flags=%#x; not resent", name, route.ID, err, reply.Code, reply.Flags)
 	}
 	r.contents[name] = data
@@ -379,7 +378,7 @@ func (r *recoveryRun) readAll(label string) {
 		want := r.contents[name]
 		route := poolPlace(r.t, r.ctx, 1, name, "")
 		o := mutationConnection(r.t, r.c, r.ctx, route)
-		reply, err := o.Request(r.ctx, r.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want)) + 64}))
+		reply, err := o.Request(r.ctx, r.request(route, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want)) + 64}))
 		o.Close()
 		if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || !bytes.Equal(reply.Operations[0].Data, want) {
 			r.t.Fatalf("%s: Go read of %s through osd.%d: err=%v code=%d", label, name, route.ID, err, reply.Code)

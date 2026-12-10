@@ -12,6 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"io"
 	"maps"
@@ -1264,7 +1265,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	defer readerClient.Close()
 	stockPublic := nativeV2Address(t, stock.Public.Addrvec)
-	osd0, err := cephmsgr.OpenOSD(ctx, readerClient, cephmsgr.OSDTarget{ID: 0, Address: fmt.Sprintf("v2:%v/%d", stockPublic.Endpoint, stockPublic.Nonce)})
+	osd0, err := osd.OpenOSD(ctx, readerClient, osd.OSDTarget{ID: 0, Address: fmt.Sprintf("v2:%v/%d", stockPublic.Endpoint, stockPublic.Nonce)})
 	if err != nil {
 		t.Fatal("open osd.0", err)
 	}

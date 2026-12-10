@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
@@ -17,9 +19,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // poolReceipt is the closed result of the owned-pool native oracle. A mode
@@ -224,7 +223,7 @@ func readNativePoolResult(ctx context.Context, mode string, input, result any) (
 
 type ownedPools struct {
 	ids     map[int]int64
-	request func(osdFixtureOracle, ...cephmsgr.OSDOperation) cephmsgr.OSDRequest
+	request func(osdFixtureOracle, ...osd.OSDOperation) osd.OSDRequest
 }
 
 // createOwnedPools builds disposable pools in the fixture's own shape and
@@ -331,19 +330,19 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 	pools := createOwnedPools(t, ctx, base, 1, 2)
 	data := []byte{0, 0xff, 'x', 'p', 'o', 'o', 'l', 10, 1, 2, 3, 4, 5, 6, 7, 8, 9}
 	attrs := []nativeXattrEntry{{Name: []byte("pool-attr"), Value: []byte{0xff, 0, 'P'}}}
-	connections := map[int32]*cephmsgr.OSDConnection{}
+	connections := map[int32]*osd.OSDConnection{}
 	defer func() {
 		for _, connection := range connections {
 			connection.Close()
 		}
 	}()
-	copyTo := func(slot int, object, namespace string, in cephmsgr.OSDCopyFromInput) (osdFixtureOracle, cephmsgr.OSDReply, error) {
+	copyTo := func(slot int, object, namespace string, in osd.OSDCopyFromInput) (osdFixtureOracle, osd.OSDReply, error) {
 		route := poolPlace(t, ctx, slot, object, namespace)
 		if connections[route.ID] == nil {
 			connections[route.ID] = mutationConnection(t, c, ctx, route)
 		}
-		r := pools.request(route, cephmsgr.OSDOperation{Code: cephmsgr.OSDCopyFrom2, CopyFrom: in})
-		r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000600}
+		r := pools.request(route, osd.OSDOperation{Code: osd.OSDCopyFrom2, CopyFrom: in})
+		r.ModificationTime = osd.OSDTime{Seconds: 1700000600}
 		reply, err := connections[route.ID].Request(ctx, r)
 		return route, reply, err
 	}
@@ -363,7 +362,7 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			seeded := poolSeed(t, ctx, tc.srcSlot, tc.source, tc.srcNS, data, attrs)
-			in := cephmsgr.OSDCopyFromInput{SourcePool: pools.ids[tc.srcSlot], SourceName: tc.source, SourceNamespace: tc.copySrcNS}
+			in := osd.OSDCopyFromInput{SourcePool: pools.ids[tc.srcSlot], SourceName: tc.source, SourceNamespace: tc.copySrcNS}
 			route, reply, err := copyTo(tc.dstSlot, tc.destination, tc.dstNS, in)
 			after := poolObserve(t, ctx, tc.dstSlot, tc.destination, tc.dstNS, "")
 			source := poolObserve(t, ctx, tc.srcSlot, tc.source, tc.srcNS, "")
@@ -371,7 +370,7 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 				t.Fatal("copy altered the source")
 			}
 			if tc.expectCopy {
-				if err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 || reply.Code != 0 {
+				if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 || reply.Code != 0 {
 					t.Fatal("cross-pool copy", err)
 				}
 				if after.Code != 0 || !bytes.Equal(after.Data, data) || !reflect.DeepEqual(attrNames(after), attrNames(seeded)) || reply.UserVersion != after.Version {
@@ -382,7 +381,7 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 				}
 				return
 			}
-			var server *cephmsgr.OSDError
+			var server *osd.OSDError
 			var unknown *messenger.OutcomeUnknownError
 			if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != tc.want || after.Code != -2 {
 				t.Fatal("expected a known refusal that leaves no destination", err, after.Code)
@@ -425,10 +424,10 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 	route := poolPlace(t, ctx, 1, object, "")
 	connection := mutationConnection(t, c, ctx, route)
 	defer connection.Close()
-	send := func(configure func(*cephmsgr.OSDRequest), ops ...cephmsgr.OSDOperation) (cephmsgr.OSDReply, error) {
+	send := func(configure func(*osd.OSDRequest), ops ...osd.OSDOperation) (osd.OSDReply, error) {
 		r := pools.request(route, ops...)
-		if ops[0].Code != cephmsgr.OSDRead && ops[0].Code != cephmsgr.OSDListSnapshots {
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000700}
+		if ops[0].Code != osd.OSDRead && ops[0].Code != osd.OSDListSnapshots {
+			r.ModificationTime = osd.OSDTime{Seconds: 1700000700}
 		}
 		if configure != nil {
 			configure(&r)
@@ -436,7 +435,7 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 		return connection.Request(ctx, r)
 	}
 	newHead := []byte("new head after the pool snapshot\x00\xff")
-	if _, err := send(nil, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(newHead)), Data: newHead}); err != nil {
+	if _, err := send(nil, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(newHead)), Data: newHead}); err != nil {
 		t.Fatal("head overwrite in a pool-snapshot pool", err)
 	}
 	head := poolObserve(t, ctx, 1, object, "", "")
@@ -445,7 +444,7 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 		t.Fatalf("native head/clone differ: head=%x clone=%x", head.Data, clone.Data)
 	}
 	t.Run("read at the pool snapshot", func(t *testing.T) {
-		reply, err := send(func(r *cephmsgr.OSDRequest) { r.ReadSnapshot = snap.SnapID }, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(original) + 16)})
+		reply, err := send(func(r *osd.OSDRequest) { r.ReadSnapshot = snap.SnapID }, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(original) + 16)})
 		if err != nil {
 			t.Fatal("snapshot read", err)
 		}
@@ -454,7 +453,7 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 		}
 	})
 	t.Run("list snapshots", func(t *testing.T) {
-		reply, err := send(nil, cephmsgr.OSDOperation{Code: cephmsgr.OSDListSnapshots, ListSnapshots: cephmsgr.OSDListSnapshotsInput{MaxOutputBytes: 4096}})
+		reply, err := send(nil, osd.OSDOperation{Code: osd.OSDListSnapshots, ListSnapshots: osd.OSDListSnapshotsInput{MaxOutputBytes: 4096}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -471,9 +470,9 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 	})
 	t.Run("client SnapContext in a pool-snapshot pool", func(t *testing.T) {
 		before := poolObserve(t, ctx, 1, object, "", "")
-		reply, err := send(func(r *cephmsgr.OSDRequest) {
-			r.SnapContext = cephmsgr.OSDSnapContext{Sequence: snap.SnapID + 1, Snapshots: []uint64{snap.SnapID + 1}}
-		}, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: 4, Data: []byte("ctx!")})
+		reply, err := send(func(r *osd.OSDRequest) {
+			r.SnapContext = osd.OSDSnapContext{Sequence: snap.SnapID + 1, Snapshots: []uint64{snap.SnapID + 1}}
+		}, osd.OSDOperation{Code: osd.OSDWriteFull, Length: 4, Data: []byte("ctx!")})
 		after := poolObserve(t, ctx, 1, object, "", "")
 		var unknown *messenger.OutcomeUnknownError
 		if errors.As(err, &unknown) {
@@ -488,8 +487,8 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 		}
 	})
 	t.Run("rollback to the pool snapshot", func(t *testing.T) {
-		reply, err := send(nil, cephmsgr.OSDOperation{Code: cephmsgr.OSDRollback, Snapshot: snap.SnapID})
-		if err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+		reply, err := send(nil, osd.OSDOperation{Code: osd.OSDRollback, Snapshot: snap.SnapID})
+		if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
 			t.Fatal("rollback", err)
 		}
 		after := poolObserve(t, ctx, 1, object, "", "")

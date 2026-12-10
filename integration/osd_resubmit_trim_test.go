@@ -6,10 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Duplicate detection covers only requests the PG still remembers. With the
@@ -66,12 +65,12 @@ func TestCephOSDResubmitAfterTrimIntegration(t *testing.T) {
 	}
 	o := mutationConnection(t, c, ctx, route)
 	defer o.Close()
-	appendOp := func(b []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(b)), Data: b}
+	appendOp := func(b []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(b)), Data: b}
 	}
 	original := pools.request(route, appendOp([]byte("once")))
 	original.ClientIncarnation = 5
-	original.ModificationTime = cephmsgr.OSDTime{Seconds: 1700004000}
+	original.ModificationTime = osd.OSDTime{Seconds: 1700004000}
 	first, err := o.Request(ctx, original)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +85,7 @@ func TestCephOSDResubmitAfterTrimIntegration(t *testing.T) {
 	defer f.Close()
 	for i := 0; i < 200; i++ {
 		w := pools.request(filler, appendOp([]byte{byte(i)}))
-		w.ModificationTime = cephmsgr.OSDTime{Seconds: 1700004001}
+		w.ModificationTime = osd.OSDTime{Seconds: 1700004001}
 		if _, err := f.Request(ctx, w); err != nil {
 			t.Fatal("filler write", i, err)
 		}

@@ -6,12 +6,11 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 func nativeCompoundSnapshot(t *testing.T, ctx context.Context, label string) mutationSnapshot {
@@ -51,13 +50,13 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 	defer restoreMutationObject(t, c, oracle, original)
 	o := mutationConnection(t, c, ctx, oracle)
 	baseline := []byte{0, 255, 65, 66, 67, 68, 69, 70, 128, 10, 88, 89}
-	write := func(code cephmsgr.OSDOpcode, offset uint64, data []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: code, Offset: offset, Length: uint64(len(data)), Data: data}
+	write := func(code osd.OSDOpcode, offset uint64, data []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: code, Offset: offset, Length: uint64(len(data)), Data: data}
 	}
-	read := func(offset, length uint64) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: offset, Length: length}
+	read := func(offset, length uint64) osd.OSDOperation {
+		return osd.OSDOperation{Code: osd.OSDRead, Offset: offset, Length: length}
 	}
-	stat := cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}
+	stat := osd.OSDOperation{Code: osd.OSDStat}
 	type output struct {
 		data   []byte
 		size   *uint64
@@ -74,50 +73,50 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 	// They are not a native reconstruction of this mixed READ/WRITE vector.
 	cases := []struct {
 		name    string
-		ops     []cephmsgr.OSDOperation
+		ops     []osd.OSDOperation
 		outputs []output
 		after   []byte
 		code    int32
 	}{
 		{
 			name: "interleaved payload boundaries",
-			ops: []cephmsgr.OSDOperation{read(1, 3), stat, write(cephmsgr.OSDWrite, 2, []byte{9, 0}), read(1, 4),
-				write(cephmsgr.OSDAppend, 0, []byte{254, 0}), stat, read(11, 8)},
+			ops: []osd.OSDOperation{read(1, 3), stat, write(osd.OSDWrite, 2, []byte{9, 0}), read(1, 4),
+				write(osd.OSDAppend, 0, []byte{254, 0}), stat, read(11, 8)},
 			outputs: []output{{data: baseline[1:4]}, statOutput(12), {}, {data: baseline[1:5]}, {}, statOutput(14), {data: baseline[11:]}},
 			after:   []byte{0, 255, 9, 0, 67, 68, 69, 70, 128, 10, 88, 89, 254, 0},
 		},
 		{
 			name:    "writefull stages size before read",
-			ops:     []cephmsgr.OSDOperation{stat, write(cephmsgr.OSDWriteFull, 0, []byte{99, 0, 254}), read(1, 2), stat, read(3, 5)},
+			ops:     []osd.OSDOperation{stat, write(osd.OSDWriteFull, 0, []byte{99, 0, 254}), read(1, 2), stat, read(3, 5)},
 			outputs: []output{statOutput(12), {}, {data: baseline[1:3]}, statOutput(3), {}},
 			after:   []byte{99, 0, 254},
 		},
 		{
 			name:    "truncate growth reads prior storage EOF",
-			ops:     []cephmsgr.OSDOperation{{Code: cephmsgr.OSDTruncate, Offset: 16}, stat, read(10, 6)},
+			ops:     []osd.OSDOperation{{Code: osd.OSDTruncate, Offset: 16}, stat, read(10, 6)},
 			outputs: []output{{}, statOutput(16), {data: baseline[10:]}},
 			after:   append(append([]byte(nil), baseline...), 0, 0, 0, 0),
 		},
 		{
 			name: "failed guard rolls back staged mutation and preserves earlier output",
-			ops: []cephmsgr.OSDOperation{read(1, 2), {Code: cephmsgr.OSDTruncate, Offset: 4}, stat, read(0, 10),
-				{Code: cephmsgr.OSDAssertVersion}, write(cephmsgr.OSDAppend, 0, []byte{77}), read(1, 1)},
+			ops: []osd.OSDOperation{read(1, 2), {Code: osd.OSDTruncate, Offset: 4}, stat, read(0, 10),
+				{Code: osd.OSDAssertVersion}, write(osd.OSDAppend, 0, []byte{77}), read(1, 1)},
 			outputs: []output{{data: baseline[1:3]}, {}, statOutput(4), {data: baseline[:4]}, {result: -75}, {}, {}},
 			after:   baseline,
 			code:    -75,
 		},
 		{
 			name: "failok stat keeps error and later create commits",
-			ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDDelete}, {Code: cephmsgr.OSDStat, Flags: cephmsgr.OSDFailOK},
-				{Code: cephmsgr.OSDCreate, Flags: cephmsgr.OSDExclusiveCreate}, stat, read(0, 2)},
+			ops: []osd.OSDOperation{{Code: osd.OSDDelete}, {Code: osd.OSDStat, Flags: osd.OSDFailOK},
+				{Code: osd.OSDCreate, Flags: osd.OSDExclusiveCreate}, stat, read(0, 2)},
 			outputs: []output{{}, {result: -2}, {}, statOutput(0), {}},
 			after:   []byte{},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			seed := osdObjectRequest(oracle, write(cephmsgr.OSDWriteFull, 0, baseline))
-			seed.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000100, Nanoseconds: 234567890}
+			seed := osdObjectRequest(oracle, write(osd.OSDWriteFull, 0, baseline))
+			seed.ModificationTime = osd.OSDTime{Seconds: 1700000100, Nanoseconds: 234567890}
 			if _, err := o.Request(ctx, seed); err != nil {
 				t.Fatal("seed", err)
 			}
@@ -126,14 +125,14 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 				t.Fatalf("independent native baseline: %+v", before)
 			}
 			for i := range tc.ops {
-				if tc.ops[i].Code == cephmsgr.OSDAssertVersion {
+				if tc.ops[i].Code == osd.OSDAssertVersion {
 					tc.ops[i].Version = before.Version + 1
 				}
 			}
 			r := osdObjectRequest(oracle, tc.ops...)
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000101, Nanoseconds: 987654321}
+			r.ModificationTime = osd.OSDTime{Seconds: 1700000101, Nanoseconds: 987654321}
 			reply, err := o.Request(ctx, r)
-			var server *cephmsgr.OSDError
+			var server *osd.OSDError
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code {
 					t.Fatalf("aggregate=%d error=%v", reply.Code, err)
@@ -141,7 +140,7 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if reply.Code != tc.code || len(reply.Operations) != len(tc.outputs) || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+			if reply.Code != tc.code || len(reply.Operations) != len(tc.outputs) || reply.Flags&osd.OSDReplyOnDisk == 0 {
 				t.Fatalf("compound completion: %+v", reply)
 			}
 			var joined []byte

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -14,9 +16,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 type mutationSnapshot struct {
@@ -55,9 +54,9 @@ func nativeMutation(t *testing.T, ctx context.Context, input any) mutationOracle
 	return result
 }
 
-func mutationConnection(t *testing.T, c *control.Client, ctx context.Context, oracle osdFixtureOracle) *cephmsgr.OSDConnection {
+func mutationConnection(t *testing.T, c *control.Client, ctx context.Context, oracle osdFixtureOracle) *osd.OSDConnection {
 	t.Helper()
-	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := osd.OpenOSD(ctx, c, osd.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +69,8 @@ func restoreMutationObject(t *testing.T, c *control.Client, oracle osdFixtureOra
 	defer cancel()
 	o := mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
-	r := osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(original)), Data: original})
-	r.ModificationTime = cephmsgr.OSDTime{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
+	r := osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(original)), Data: original})
+	r.ModificationTime = osd.OSDTime{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
 	if _, err := o.Request(ctx, r); err != nil {
 		t.Error("restore fixture object and mtime", err)
 	}
@@ -95,67 +94,67 @@ func TestCephOSDMutationsIntegration(t *testing.T) {
 	defer restoreMutationObject(t, c, oracle, original)
 	o := mutationConnection(t, c, ctx, oracle)
 	baseline := []byte{0, 255, 65, 66, 67, 68, 69, 70, 128, 10}
-	dataOp := func(code cephmsgr.OSDOpcode, offset uint64, data []byte) cephmsgr.OSDOperation {
-		return cephmsgr.OSDOperation{Code: code, Offset: offset, Length: uint64(len(data)), Data: data}
+	dataOp := func(code osd.OSDOpcode, offset uint64, data []byte) osd.OSDOperation {
+		return osd.OSDOperation{Code: code, Offset: offset, Length: uint64(len(data)), Data: data}
 	}
 	cases := []struct {
 		name          string
 		absent        bool
 		delta         int64
 		code          int32
-		ops           []cephmsgr.OSDOperation
+		ops           []osd.OSDOperation
 		shortCompare  bool
 		compareLength uint64
 	}{
-		{name: "write hole", ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDWrite, 14, []byte{0, 254})}},
-		{name: "replace shorter", ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDWriteFull, 0, []byte{128, 0, 255})}},
-		{name: "empty full", ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDWriteFull, 0, nil)}},
-		{name: "append", ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDAppend, 0, []byte{0, 254, 10})}},
-		{name: "truncate shorter", ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDTruncate, Offset: 4}}},
-		{name: "truncate extend", ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDTruncate, Offset: 15}}},
-		{name: "zero interior", ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDZero, Offset: 2, Length: 3}}},
-		{name: "zero tail normalized", ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDZero, Offset: 4, Length: 20}}},
-		{name: "zero beyond eof", ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDZero, Offset: 14, Length: 3}}},
-		{name: "create exclusive", absent: true, ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDCreate, Flags: cephmsgr.OSDExclusiveCreate}}},
-		{name: "create existing", ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDCreate}}},
-		{name: "create exclusive fails", code: -17, ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDCreate, Flags: cephmsgr.OSDExclusiveCreate}}},
-		{name: "delete", ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDDelete}}},
-		{name: "delete absent", absent: true, code: -2, ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDDelete}}},
-		{name: "version matches", ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDAssertVersion}, dataOp(cephmsgr.OSDAppend, 0, []byte{99})}},
-		{name: "version older", delta: -1, code: -34, ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDAssertVersion}, dataOp(cephmsgr.OSDAppend, 0, []byte{99})}},
-		{name: "version newer", delta: 1, code: -75, ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDAssertVersion}, dataOp(cephmsgr.OSDAppend, 0, []byte{99})}},
-		{name: "compare matches", ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDCompareExtent, 1, baseline[1:4]), dataOp(cephmsgr.OSDWrite, 2, []byte{99, 100})}},
-		{name: "compare extends past eof with zero padding", shortCompare: true, compareLength: 2, ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDCompareExtent, 8, []byte{128, 10, 0, 0}), dataOp(cephmsgr.OSDAppend, 0, []byte{99})}},
-		{name: "compare wholly beyond eof with zero padding", shortCompare: true, ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDCompareExtent, 14, []byte{0, 0, 0, 0}), dataOp(cephmsgr.OSDAppend, 0, []byte{99})}},
-		{name: "compare eof mismatch rolls back", shortCompare: true, compareLength: 2, code: -4098, ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDCompareExtent, 8, []byte{128, 10, 0, 99}), dataOp(cephmsgr.OSDAppend, 0, []byte{99})}},
-		{name: "compare eof mismatch failok commits", shortCompare: true, compareLength: 2, ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDCompareExtent, Flags: cephmsgr.OSDFailOK, Offset: 8, Length: 4, Data: []byte{128, 10, 0, 99}}, dataOp(cephmsgr.OSDAppend, 0, []byte{99})}},
-		{name: "rollback after staged write", code: -4097, ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDWrite, 8, []byte{88}), dataOp(cephmsgr.OSDCompareExtent, 0, []byte{0, 255, 0}), dataOp(cephmsgr.OSDAppend, 0, []byte{99})}},
-		{name: "compare failok commits", ops: []cephmsgr.OSDOperation{{Code: cephmsgr.OSDCompareExtent, Flags: cephmsgr.OSDFailOK, Length: 1, Data: []byte{99}}, dataOp(cephmsgr.OSDAppend, 0, []byte{99})}},
-		{name: "ordered payload vector", ops: []cephmsgr.OSDOperation{dataOp(cephmsgr.OSDWriteFull, 0, []byte{1, 0}), dataOp(cephmsgr.OSDAppend, 0, []byte{255, 3}), dataOp(cephmsgr.OSDWrite, 1, []byte{128})}},
+		{name: "write hole", ops: []osd.OSDOperation{dataOp(osd.OSDWrite, 14, []byte{0, 254})}},
+		{name: "replace shorter", ops: []osd.OSDOperation{dataOp(osd.OSDWriteFull, 0, []byte{128, 0, 255})}},
+		{name: "empty full", ops: []osd.OSDOperation{dataOp(osd.OSDWriteFull, 0, nil)}},
+		{name: "append", ops: []osd.OSDOperation{dataOp(osd.OSDAppend, 0, []byte{0, 254, 10})}},
+		{name: "truncate shorter", ops: []osd.OSDOperation{{Code: osd.OSDTruncate, Offset: 4}}},
+		{name: "truncate extend", ops: []osd.OSDOperation{{Code: osd.OSDTruncate, Offset: 15}}},
+		{name: "zero interior", ops: []osd.OSDOperation{{Code: osd.OSDZero, Offset: 2, Length: 3}}},
+		{name: "zero tail normalized", ops: []osd.OSDOperation{{Code: osd.OSDZero, Offset: 4, Length: 20}}},
+		{name: "zero beyond eof", ops: []osd.OSDOperation{{Code: osd.OSDZero, Offset: 14, Length: 3}}},
+		{name: "create exclusive", absent: true, ops: []osd.OSDOperation{{Code: osd.OSDCreate, Flags: osd.OSDExclusiveCreate}}},
+		{name: "create existing", ops: []osd.OSDOperation{{Code: osd.OSDCreate}}},
+		{name: "create exclusive fails", code: -17, ops: []osd.OSDOperation{{Code: osd.OSDCreate, Flags: osd.OSDExclusiveCreate}}},
+		{name: "delete", ops: []osd.OSDOperation{{Code: osd.OSDDelete}}},
+		{name: "delete absent", absent: true, code: -2, ops: []osd.OSDOperation{{Code: osd.OSDDelete}}},
+		{name: "version matches", ops: []osd.OSDOperation{{Code: osd.OSDAssertVersion}, dataOp(osd.OSDAppend, 0, []byte{99})}},
+		{name: "version older", delta: -1, code: -34, ops: []osd.OSDOperation{{Code: osd.OSDAssertVersion}, dataOp(osd.OSDAppend, 0, []byte{99})}},
+		{name: "version newer", delta: 1, code: -75, ops: []osd.OSDOperation{{Code: osd.OSDAssertVersion}, dataOp(osd.OSDAppend, 0, []byte{99})}},
+		{name: "compare matches", ops: []osd.OSDOperation{dataOp(osd.OSDCompareExtent, 1, baseline[1:4]), dataOp(osd.OSDWrite, 2, []byte{99, 100})}},
+		{name: "compare extends past eof with zero padding", shortCompare: true, compareLength: 2, ops: []osd.OSDOperation{dataOp(osd.OSDCompareExtent, 8, []byte{128, 10, 0, 0}), dataOp(osd.OSDAppend, 0, []byte{99})}},
+		{name: "compare wholly beyond eof with zero padding", shortCompare: true, ops: []osd.OSDOperation{dataOp(osd.OSDCompareExtent, 14, []byte{0, 0, 0, 0}), dataOp(osd.OSDAppend, 0, []byte{99})}},
+		{name: "compare eof mismatch rolls back", shortCompare: true, compareLength: 2, code: -4098, ops: []osd.OSDOperation{dataOp(osd.OSDCompareExtent, 8, []byte{128, 10, 0, 99}), dataOp(osd.OSDAppend, 0, []byte{99})}},
+		{name: "compare eof mismatch failok commits", shortCompare: true, compareLength: 2, ops: []osd.OSDOperation{{Code: osd.OSDCompareExtent, Flags: osd.OSDFailOK, Offset: 8, Length: 4, Data: []byte{128, 10, 0, 99}}, dataOp(osd.OSDAppend, 0, []byte{99})}},
+		{name: "rollback after staged write", code: -4097, ops: []osd.OSDOperation{dataOp(osd.OSDWrite, 8, []byte{88}), dataOp(osd.OSDCompareExtent, 0, []byte{0, 255, 0}), dataOp(osd.OSDAppend, 0, []byte{99})}},
+		{name: "compare failok commits", ops: []osd.OSDOperation{{Code: osd.OSDCompareExtent, Flags: osd.OSDFailOK, Length: 1, Data: []byte{99}}, dataOp(osd.OSDAppend, 0, []byte{99})}},
+		{name: "ordered payload vector", ops: []osd.OSDOperation{dataOp(osd.OSDWriteFull, 0, []byte{1, 0}), dataOp(osd.OSDAppend, 0, []byte{255, 3}), dataOp(osd.OSDWrite, 1, []byte{128})}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			seed := osdObjectRequest(oracle, dataOp(cephmsgr.OSDWriteFull, 0, baseline))
-			seed.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000000, Nanoseconds: 123456789}
+			seed := osdObjectRequest(oracle, dataOp(osd.OSDWriteFull, 0, baseline))
+			seed.ModificationTime = osd.OSDTime{Seconds: 1700000000, Nanoseconds: 123456789}
 			before, err := o.Request(ctx, seed)
 			if err != nil {
 				t.Fatal("seed", err)
 			}
 			if tc.absent {
-				if _, err = o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDDelete})); err != nil {
+				if _, err = o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDDelete})); err != nil {
 					t.Fatal(err)
 				}
 			}
 			for i := range tc.ops {
-				if tc.ops[i].Code == cephmsgr.OSDAssertVersion {
+				if tc.ops[i].Code == osd.OSDAssertVersion {
 					tc.ops[i].Version = uint64(int64(before.UserVersion) + tc.delta)
 				}
 			}
 			r := osdObjectRequest(oracle, tc.ops...)
 			r.ClientIncarnation = 7
-			r.ModificationTime = cephmsgr.OSDTime{Seconds: 1700000001, Nanoseconds: 987654321}
+			r.ModificationTime = osd.OSDTime{Seconds: 1700000001, Nanoseconds: 987654321}
 			reply, err := o.Request(ctx, r)
-			var server *cephmsgr.OSDError
+			var server *osd.OSDError
 			if tc.code < 0 {
 				if !errors.As(err, &server) || server.Code != tc.code {
 					t.Fatalf("server result=%d error=%v", reply.Code, err)
@@ -163,20 +162,20 @@ func TestCephOSDMutationsIntegration(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if reply.Code != tc.code || reply.Submission.Transaction != reply.Transaction || reply.Submission.ClientIncarnation != 7 || reply.Submission.MapEpoch != oracle.Epoch || len(reply.Operations) != len(tc.ops) || tc.code == 0 && reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+			if reply.Code != tc.code || reply.Submission.Transaction != reply.Transaction || reply.Submission.ClientIncarnation != 7 || reply.Submission.MapEpoch != oracle.Epoch || len(reply.Operations) != len(tc.ops) || tc.code == 0 && reply.Flags&osd.OSDReplyOnDisk == 0 {
 				t.Fatalf("completion metadata: %+v", reply)
 			}
 			native := nativeMutation(t, ctx, map[string]any{"compare": true, "exists": !tc.absent, "baseline": baseline, "operations": tc.ops, "version_delta": tc.delta, "seconds": r.ModificationTime.Seconds, "nanos": r.ModificationTime.Nanoseconds})
 			ignoredComparison := false
 			for _, op := range tc.ops {
-				ignoredComparison = ignoredComparison || op.Code == cephmsgr.OSDCompareExtent && op.Flags&cephmsgr.OSDFailOK != 0
+				ignoredComparison = ignoredComparison || op.Code == osd.OSDCompareExtent && op.Flags&osd.OSDFailOK != 0
 			}
 			if (native.Code != reply.Code && !(ignoredComparison && native.Code == -5 && reply.Code == 0)) || native.Actual.Code != native.Native.Code || !bytes.Equal(native.Actual.Data, native.Native.Data) || native.Actual.Code == 0 && (native.Actual.Seconds != native.Native.Seconds || native.Actual.Nanos != native.Native.Nanos) {
 				t.Fatalf("Go/native code or object differs: Go=%d native=%+v", reply.Code, native)
 			}
 			j := 0
 			for i, op := range tc.ops {
-				if op.Code == cephmsgr.OSDCompareExtent {
+				if op.Code == osd.OSDCompareExtent {
 					if tc.shortCompare && reply.Operations[i].Length != tc.compareLength {
 						t.Fatalf("native EOF normalized compare length=%d; want=%d", reply.Operations[i].Length, tc.compareLength)
 					}
@@ -235,12 +234,12 @@ func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
-		reply cephmsgr.OSDReply
+		reply osd.OSDReply
 		err   error
 	}
 	finished := make(chan result, 1)
 	go func() {
-		r, e := o.Request(callCtx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDAppend, Length: uint64(len(tail)), Data: tail}))
+		r, e := o.Request(callCtx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDAppend, Length: uint64(len(tail)), Data: tail}))
 		finished <- result{r, e}
 	}()
 	select {
@@ -271,7 +270,7 @@ func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
 	}
 	armed.Store(false)
 	o = mutationConnection(t, c, ctx, oracle)
-	read, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want) + 32)}))
+	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want) + 32)}))
 	if err != nil || read.Transaction <= got.reply.Submission.Transaction || !bytes.Equal(read.Operations[0].Data, want) {
 		t.Fatal("fresh session identity/readback", err)
 	}
@@ -302,8 +301,8 @@ func TestCephOSDMutationRestartIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
 	want := append([]byte{0, 255, 128}, bytes.Repeat([]byte("persisted-by-bluestore"), 512)...)
-	reply, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDWriteFull, Length: uint64(len(want)), Data: want}))
-	if err != nil || reply.Flags&cephmsgr.OSDReplyOnDisk == 0 {
+	reply, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDWriteFull, Length: uint64(len(want)), Data: want}))
+	if err != nil || reply.Flags&osd.OSDReplyOnDisk == 0 {
 		t.Fatal("ONDISK write before restart", err)
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -329,7 +328,7 @@ func TestCephOSDMutationRestartIntegration(t *testing.T) {
 	publishReplicaOSDRouting(t, dir, oracle)
 	o = mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
-	read, err := o.Request(ctx, osdObjectRequest(oracle, cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: uint64(len(want))}))
+	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.OSDOperation{Code: osd.OSDRead, Length: uint64(len(want))}))
 	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != native.Actual.Version || !bytes.Equal(read.Operations[0].Data, want) {
 		t.Fatal("Go readback after restart", err)
 	}

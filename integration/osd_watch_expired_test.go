@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A watch (5-second timeout) whose connection is closed without UNWATCH stays
@@ -36,7 +35,7 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 		}
 		return nativeOmapWrite(t, call, base, mode, input)
 	}
-	requestFor := func(route osdFixtureOracle, ops ...cephmsgr.OSDOperation) cephmsgr.OSDRequest {
+	requestFor := func(route osdFixtureOracle, ops ...osd.OSDOperation) osd.OSDRequest {
 		if modern {
 			return replicatedPGRequest(route, ops...)
 		}
@@ -62,13 +61,13 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 	} else {
 		route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
-	target := cephmsgr.OSDTarget{ID: route.ID, Address: route.Address}
-	old, err := cephmsgr.OpenOSD(ctx, c, target)
+	target := osd.OSDTarget{ID: route.ID, Address: route.Address}
+	old, err := osd.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const timeout = 5
-	watch, _, err := old.WatchObject(ctx, requestFor(route), cephmsgr.OSDWatchOptions{TimeoutSeconds: timeout})
+	watch, _, err := old.WatchObject(ctx, requestFor(route), osd.OSDWatchOptions{TimeoutSeconds: timeout})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
@@ -92,13 +91,13 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 		t.Fatalf("the disconnected watch was removed after %s, before its %ds timeout", expired, timeout)
 	}
 
-	o, err := cephmsgr.OpenOSD(ctx, c, target)
+	o, err := osd.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer o.Close()
 	again, reply, err := o.ReconnectWatch(ctx, watch, requestFor(route))
-	var server *cephmsgr.OSDError
+	var server *osd.OSDError
 	var unknown *messenger.OutcomeUnknownError
 	// A handle returned with an operation error only owns the receipt.
 	if again != nil {

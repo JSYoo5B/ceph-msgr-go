@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func preparedCapSnapAgent(t *testing.T) (*cephfsCapAgent, *[]uint64) {
 	var writes []uint64
 	for _, follows := range []uint64{2, 3} {
 		key := cephfsFlushSnapKey{17, follows}
-		a.capSnaps[key] = &cephfsCapSnap{Ino: 17, Context: cephmsgr.OSDSnapContext{Sequence: follows, Snapshots: []uint64{follows}}, Buffered: true,
+		a.capSnaps[key] = &cephfsCapSnap{Ino: 17, Context: osd.OSDSnapContext{Sequence: follows, Snapshots: []uint64{follows}}, Buffered: true,
 			Caps: cephmsgr.MDSCaps{Op: cephmsgr.MDSCapOpFlushSnap, Ino: 17, Realm: 1, MigrateSeq: 5, Dirty: cephCapFileWR, SnapFollows: follows,
 				Size: follows * 10, MTime: cephmsgr.MDSTime{Seconds: uint32(follows * 100)}, SnapTrace: []byte{1}, Xattrs: []byte{2}, Flock: []byte{3}, InlineData: []byte{4}, FscryptAuth: []byte{5}, FscryptFile: []byte{6}},
 			writeBack: func() error { writes = append(writes, follows); return nil }}

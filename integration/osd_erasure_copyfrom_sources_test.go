@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
@@ -13,9 +15,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 from an optimized erasure-coded
@@ -125,7 +124,7 @@ func copyErasureSource(t *testing.T, ctx context.Context, pools ownedPools, reco
 	for i := range data {
 		data[i] = byte(i*41 + i>>8 + 13)
 	}
-	write := r.writeSourceHead("source write", 1700009600, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009600, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
 	copied := poolObserve(t, ctx, 1, r.source, "", "")
 	if copied.Code != 0 || !bytes.Equal(copied.Data, data) || copied.Version != write.UserVersion {
 		t.Fatalf("native source differs from the Go write: code %d version %d (reply %d)", copied.Code, copied.Version, write.UserVersion)
@@ -142,9 +141,9 @@ func copyErasureSource(t *testing.T, ctx context.Context, pools ownedPools, reco
 	receipt.BarrierReqid, receipt.HeldChunk, receipt.Temporary = h.op.Reqid, h.read.OSDOps, h.temp
 
 	want, user := int32(0), copied.Version
-	var changed cephmsgr.OSDReply
+	var changed osd.OSDReply
 	if cell.changed {
-		changed = r.writeSourceHead("head write between chunks", 1700009620, []byte("EC source changed between chunks"), []byte{4}, cephmsgr.OSDSnapContext{})
+		changed = r.writeSourceHead("head write between chunks", 1700009620, []byte("EC source changed between chunks"), []byte{4}, osd.OSDSnapContext{})
 		receipt.MutationUser = changed.UserVersion
 		sourceKeys = append(sourceKeys, pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: changed.Transaction})
 		if changed.UserVersion <= copied.Version {
@@ -349,7 +348,7 @@ func copyErasureChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, r
 	for i := range data {
 		data[i] = byte(i*43 + i>>7 + 17)
 	}
-	write := r.writeSourceHead("source write", 1700009700, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009700, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
 	receipt.SourceBytes, receipt.SourceUser = len(data), write.UserVersion
 
 	route, src := r.placeForCopy()
@@ -626,7 +625,7 @@ type copyErasureHold struct {
 	r       *copyPrimaryChangeRun
 	h       *copyChunkHold
 	held    *copyHeldCommit
-	request cephmsgr.OSDRequest
+	request osd.OSDRequest
 	// primary is the destination primary and frozen the OSD of shard 1.
 	primary, frozen int32
 	seeded          nativeXattrSnapshot
@@ -634,9 +633,9 @@ type copyErasureHold struct {
 	blockerSeed     nativeXattrSnapshot
 	// blockerWrite is the 16-byte write held behind the frozen shard, sent
 	// on blockerConn; its outcome arrives on blocked.
-	blockerWrite cephmsgr.OSDOperation
+	blockerWrite osd.OSDOperation
 	blockerAt    osdFixtureOracle
-	blockerConn  *cephmsgr.OSDConnection
+	blockerConn  *osd.OSDConnection
 	blocked      chan copyChunkOutcome
 	// start is when the frozen OSD was paused; the fixture resumes it at
 	// thawDeadline. work bounds the hold's observations.
@@ -828,7 +827,7 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 	for i := range data {
 		data[i] = byte(i*53 + i>>7 + 23)
 	}
-	write := r.writeSourceHead("source write", 1700009800, data, []byte{9, 0xfe}, cephmsgr.OSDSnapContext{})
+	write := r.writeSourceHead("source write", 1700009800, data, []byte{9, 0xfe}, osd.OSDSnapContext{})
 	receipt.SourceBytes, receipt.SourceUser = len(data), write.UserVersion
 	writeKey := pgHistoryTarget{Type: "client", Num: r.gid, Inc: copyPrimaryWriteIncarnation, TID: write.Transaction}
 	var want copySnapshotLossWant
@@ -865,9 +864,9 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 	e.blockerAt = blockerAt
 	e.blockerConn = mutationConnection(t, r.client, ctx, blockerAt)
 	t.Cleanup(func() { e.blockerConn.Close() })
-	e.blockerWrite = cephmsgr.OSDOperation{Code: cephmsgr.OSDWrite, Offset: uint64(facts.chunk) + 100, Length: 16, Data: []byte("blocks the queue")}
+	e.blockerWrite = osd.OSDOperation{Code: osd.OSDWrite, Offset: uint64(facts.chunk) + 100, Length: 16, Data: []byte("blocks the queue")}
 	blockerRequest := r.pools.request(blockerAt, e.blockerWrite)
-	blockerRequest.ClientIncarnation, blockerRequest.ModificationTime = copyHeldBlockerIncarnation, cephmsgr.OSDTime{Seconds: 1700009810}
+	blockerRequest.ClientIncarnation, blockerRequest.ModificationTime = copyHeldBlockerIncarnation, osd.OSDTime{Seconds: 1700009810}
 	e.blocked = make(chan copyChunkOutcome, 1)
 	call, cancel := context.WithTimeout(ctx, 300*time.Second)
 	t.Cleanup(cancel)

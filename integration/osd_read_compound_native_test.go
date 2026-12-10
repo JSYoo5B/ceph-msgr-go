@@ -6,22 +6,21 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"reflect"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // readCompoundOp is one operation of a read-only compound with the action
 // tools/osd_pool_mode_readcompound_oracle.py builds natively for it, and the
 // source-derived per-op result it has when it executes successfully.
 type readCompoundOp struct {
-	op     cephmsgr.OSDOperation
+	op     osd.OSDOperation
 	native map[string]any
 	want   int32
 	// output is the source-derived output of a successful CALL.
@@ -36,46 +35,46 @@ func nb(data []byte) []byte {
 }
 
 func rcRead(offset, length uint64) readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Offset: offset, Length: length},
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDRead, Offset: offset, Length: length},
 		native: map[string]any{"op": "read", "offset": offset, "length": length}}
 }
 
 func rcStat() readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDStat}, native: map[string]any{"op": "stat"}}
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDStat}, native: map[string]any{"op": "stat"}}
 }
 
 func rcAssert(version uint64) readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDAssertVersion, Version: version},
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDAssertVersion, Version: version},
 		native: map[string]any{"op": "assert", "version": version}}
 }
 
 func rcCmpExt(offset uint64, data []byte) readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDCompareExtent, Offset: offset, Length: uint64(len(data)), Data: data},
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDCompareExtent, Offset: offset, Length: uint64(len(data)), Data: data},
 		native: map[string]any{"op": "cmpext", "offset": offset, "data": nb(data)}}
 }
 
 func rcXattrs() readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDGetXattrs, Xattr: cephmsgr.OSDXattrInput{MaxOutputBytes: 64 << 10}},
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDGetXattrs, Xattr: osd.OSDXattrInput{MaxOutputBytes: 64 << 10}},
 		native: map[string]any{"op": "getxattrs"}}
 }
 
-var rcXattrComparisons = map[cephmsgr.OSDXattrComparison]string{cephmsgr.OSDXattrEqual: "eq", cephmsgr.OSDXattrNotEqual: "ne",
-	cephmsgr.OSDXattrGreater: "gt", cephmsgr.OSDXattrGreaterEqual: "gte", cephmsgr.OSDXattrLess: "lt", cephmsgr.OSDXattrLessEqual: "lte"}
+var rcXattrComparisons = map[osd.OSDXattrComparison]string{osd.OSDXattrEqual: "eq", osd.OSDXattrNotEqual: "ne",
+	osd.OSDXattrGreater: "gt", osd.OSDXattrGreaterEqual: "gte", osd.OSDXattrLess: "lt", osd.OSDXattrLessEqual: "lte"}
 
 // rcCmpXattr is a STRING comparison; the pinned do_xattr_cmp_str returns 1
 // for a true comparison, which stays the operation's result.
-func rcCmpXattr(name string, comparison cephmsgr.OSDXattrComparison, value []byte) readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDCompareXattr, Xattr: cephmsgr.OSDXattrInput{Name: name, Comparison: comparison, Mode: cephmsgr.OSDXattrString}, Data: value},
+func rcCmpXattr(name string, comparison osd.OSDXattrComparison, value []byte) readCompoundOp {
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDCompareXattr, Xattr: osd.OSDXattrInput{Name: name, Comparison: comparison, Mode: osd.OSDXattrString}, Data: value},
 		native: map[string]any{"op": "cmpxattr", "name": []byte(name), "comparison": rcXattrComparisons[comparison], "value": nb(value)}, want: 1}
 }
 
 func rcKeys(after string, max uint64) readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDGetOmapKeys, Omap: cephmsgr.OSDOmapInput{StartAfter: after, MaxEntries: max, MaxOutputBytes: 64 << 10}},
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDGetOmapKeys, Omap: osd.OSDOmapInput{StartAfter: after, MaxEntries: max, MaxOutputBytes: 64 << 10}},
 		native: map[string]any{"op": "keys", "start_after": nb([]byte(after)), "max_return": max}}
 }
 
 func rcVals(after, prefix string, max uint64) readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDGetOmapValues, Omap: cephmsgr.OSDOmapInput{StartAfter: after, Prefix: prefix, MaxEntries: max, MaxOutputBytes: 64 << 10}},
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDGetOmapValues, Omap: osd.OSDOmapInput{StartAfter: after, Prefix: prefix, MaxEntries: max, MaxOutputBytes: 64 << 10}},
 		native: map[string]any{"op": "vals", "start_after": nb([]byte(after)), "prefix": nb([]byte(prefix)), "max_return": max}}
 }
 
@@ -84,24 +83,24 @@ func rcByKeys(keys ...string) readCompoundOp {
 	for _, k := range keys {
 		raw = append(raw, nb([]byte(k)))
 	}
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDGetOmapValuesByKeys, Omap: cephmsgr.OSDOmapInput{Keys: keys, MaxOutputBytes: 64 << 10}},
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDGetOmapValuesByKeys, Omap: osd.OSDOmapInput{Keys: keys, MaxOutputBytes: 64 << 10}},
 		native: map[string]any{"op": "bykeys", "keys": raw}}
 }
 
-func rcOmapCmp(key string, value []byte, comparison cephmsgr.OSDOmapComparison) readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDCompareOmap, Omap: cephmsgr.OSDOmapInput{Assertions: []cephmsgr.OSDOmapAssertion{{Key: key, Value: value, Comparison: comparison}}}},
+func rcOmapCmp(key string, value []byte, comparison osd.OSDOmapComparison) readCompoundOp {
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDCompareOmap, Omap: osd.OSDOmapInput{Assertions: []osd.OSDOmapAssertion{{Key: key, Value: value, Comparison: comparison}}}},
 		native: map[string]any{"op": "omapcmp", "key": nb([]byte(key)), "comparison": int(comparison), "value": nb(value)}}
 }
 
 // rcCall is a read-mode CALL; output is what the method returns when it
 // succeeds.
 func rcCall(class, method string, input, output []byte) readCompoundOp {
-	return readCompoundOp{op: compoundCallOp(cephmsgr.OSDCallRead, class, method, input),
+	return readCompoundOp{op: compoundCallOp(osd.OSDCallRead, class, method, input),
 		native: map[string]any{"op": "exec", "class": class, "method": method, "input": nb(input)}, output: output}
 }
 
 func rcChecksum(kind uint8, offset, length uint64, chunk uint32, seed uint64) readCompoundOp {
-	return readCompoundOp{op: cephmsgr.OSDOperation{Code: cephmsgr.OSDChecksum, Offset: offset, Length: length, Checksum: cephmsgr.OSDChecksumInput{Type: kind, ChunkSize: chunk, Seed: seed}},
+	return readCompoundOp{op: osd.OSDOperation{Code: osd.OSDChecksum, Offset: offset, Length: length, Checksum: osd.OSDChecksumInput{Type: kind, ChunkSize: chunk, Seed: seed}},
 		native: map[string]any{"op": "checksum", "type": kind, "offset": offset, "length": length, "chunk_size": chunk, "seed": seed}}
 }
 
@@ -293,9 +292,9 @@ func sameXattrMaps(a, b map[string][]byte) bool {
 // only on failure), so its per-op result is the previous operation's, for
 // example the 1 of a true CMPXATTR. Every other operation here assigns its
 // own result.
-func rcCarriesResult(code cephmsgr.OSDOpcode) bool {
+func rcCarriesResult(code osd.OSDOpcode) bool {
 	switch code {
-	case cephmsgr.OSDStat, cephmsgr.OSDAssertVersion, cephmsgr.OSDGetOmapKeys, cephmsgr.OSDGetOmapValues, cephmsgr.OSDGetOmapValuesByKeys, cephmsgr.OSDCompareOmap:
+	case osd.OSDStat, osd.OSDAssertVersion, osd.OSDGetOmapKeys, osd.OSDGetOmapValues, osd.OSDGetOmapValuesByKeys, osd.OSDCompareOmap:
 		return true
 	}
 	return false
@@ -309,9 +308,9 @@ func rcCarriesResult(code cephmsgr.OSDOpcode) bool {
 // after failing reports a result or output, in Go and natively. Native
 // prvals of operations after failing are convenience-callback results and
 // are reported, not compared.
-func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int32, failing int, model readCompoundModel, reply cephmsgr.OSDReply, err error, native nativeReadCompound) {
+func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int32, failing int, model readCompoundModel, reply osd.OSDReply, err error, native nativeReadCompound) {
 	t.Helper()
-	var server *cephmsgr.OSDError
+	var server *osd.OSDError
 	var unknown *messenger.OutcomeUnknownError
 	if code < 0 {
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != code {
@@ -337,7 +336,7 @@ func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int
 			if got.Result != 0 || got.PayloadLength != 0 || len(got.Data) != 0 {
 				t.Fatalf("%s: op %d after the failure reports result %d, %d bytes", name, i, got.Result, got.PayloadLength)
 			}
-			if len(n.Data) != 0 || n.Attributes != nil || n.Entries != nil || len(n.Output) != 0 || len(n.Values) != 0 || op.op.Code == cephmsgr.OSDStat && !n.Unchanged {
+			if len(n.Data) != 0 || n.Attributes != nil || n.Entries != nil || len(n.Output) != 0 || len(n.Values) != 0 || op.op.Code == osd.OSDStat && !n.Unchanged {
 				t.Fatalf("%s: native op %d after the failure reports output", name, i)
 			}
 			continue
@@ -360,7 +359,7 @@ func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int
 			continue
 		}
 		switch op.op.Code {
-		case cephmsgr.OSDRead:
+		case osd.OSDRead:
 			end := min(op.op.Offset+op.op.Length, uint64(len(model.data)))
 			var expect []byte
 			if op.op.Offset < end {
@@ -369,20 +368,20 @@ func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int
 			if !bytes.Equal(got.Data, expect) || !bytes.Equal(n.Data, expect) || n.CountUnchanged || got.Length != uint64(len(expect)) {
 				t.Fatalf("%s: READ %d bytes differ from native and the model", name, i)
 			}
-		case cephmsgr.OSDStat:
+		case osd.OSDStat:
 			stat := binary.LittleEndian.AppendUint64(nil, uint64(len(model.data)))
 			stat = binary.LittleEndian.AppendUint32(stat, uint32(model.seconds))
 			stat = binary.LittleEndian.AppendUint32(stat, uint32(model.nanos))
 			if !bytes.Equal(got.Data, stat) || n.Size != uint64(len(model.data)) || n.Seconds != model.seconds || n.Nanos != model.nanos {
 				t.Fatalf("%s: STAT %d output %x differs from native size %d mtime %d.%d", name, i, got.Data, n.Size, n.Seconds, n.Nanos)
 			}
-		case cephmsgr.OSDGetXattrs:
+		case osd.OSDGetXattrs:
 			if g := decodeRCXattrs(t, got.Data); !sameXattrMaps(g, model.attrs) || !sameXattrMaps(rcNativeAttrs(n.Attributes), model.attrs) {
 				t.Fatalf("%s: GETXATTRS %d differs from native and the model", name, i)
 			}
-		case cephmsgr.OSDGetOmapKeys, cephmsgr.OSDGetOmapValues:
+		case osd.OSDGetOmapKeys, osd.OSDGetOmapValues:
 			page, more := model.rcOmapPage(op.op.Omap.StartAfter, op.op.Omap.Prefix, op.op.Omap.MaxEntries)
-			if op.op.Code == cephmsgr.OSDGetOmapKeys {
+			if op.op.Code == osd.OSDGetOmapKeys {
 				for j := range page {
 					page[j].Value = []byte{}
 				}
@@ -391,7 +390,7 @@ func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int
 			if !sameOmapEntries(entries, page) || gotMore == nil || *gotMore != more || !sameOmapEntries(n.Entries, page) || n.More == nil || *n.More != more {
 				t.Fatalf("%s: OMAP page %d differs from native and the model: Go %q more %v, native %q more %v, model %q more %v", name, i, entries, rcBool(gotMore), n.Entries, rcBool(n.More), page, more)
 			}
-		case cephmsgr.OSDGetOmapValuesByKeys:
+		case osd.OSDGetOmapValuesByKeys:
 			page := []omapNativeEntry{}
 			keys := slices.Clone(op.op.Omap.Keys)
 			sort.Strings(keys)
@@ -404,11 +403,11 @@ func checkReadCompound(t testing.TB, name string, ops []readCompoundOp, code int
 			if !sameOmapEntries(entries, page) || !sameOmapEntries(n.Entries, page) {
 				t.Fatalf("%s: OMAP by-keys %d differs from native and the model", name, i)
 			}
-		case cephmsgr.OSDCall:
+		case osd.OSDCall:
 			if !bytes.Equal(got.Data, op.output) || !bytes.Equal(n.Output, op.output) {
 				t.Fatalf("%s: CALL %d output %q differs from native %q or the method's %q", name, i, got.Data, n.Output, op.output)
 			}
-		case cephmsgr.OSDChecksum:
+		case osd.OSDChecksum:
 			if len(got.Checksum.Values) == 0 || !reflect.DeepEqual(got.Checksum.Values, n.Values) {
 				t.Fatalf("%s: CHECKSUM %d values %v differ from native %v", name, i, got.Checksum.Values, n.Values)
 			}
@@ -431,7 +430,7 @@ func rcBool(b *bool) string {
 }
 
 // rcSummary is a one-line record of one compound for the test log.
-func rcSummary(ops []readCompoundOp, reply cephmsgr.OSDReply) string {
+func rcSummary(ops []readCompoundOp, reply osd.OSDReply) string {
 	parts := make([]string, len(ops))
 	for i, op := range ops {
 		result := int32(0)
