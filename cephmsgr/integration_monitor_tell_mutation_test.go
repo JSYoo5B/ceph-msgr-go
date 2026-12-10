@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -18,7 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-func goMonTellValue(t *testing.T, ctx context.Context, c *Client, target string) int64 {
+func goMonTellValue(t *testing.T, ctx context.Context, c *control.Client, target string) int64 {
 	t.Helper()
 	result, err := c.MonTellTo(ctx, target, monTellGetCommand())
 	value, ok := parseMonTellEffective(result.Data)
@@ -63,7 +65,7 @@ func TestCephAppliedCurrentMonitorTellIsNotReplayedIntegration(t *testing.T) {
 func testAppliedMonitorTell(t *testing.T, current bool) {
 	t.Helper()
 	observer, ctx := fixtureClient(t, 3*time.Minute)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	const target = "b"
 	role := "mon." + target
 	var nonce [16]byte
@@ -74,7 +76,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	// Baseline effective value and runtime override presence come from fresh
 	// native views before any mutation. The effective value alone cannot show
 	// whether an override exists.
-	initial, err := observeNativeMonTell(ctx, control, token, "initial", target)
+	initial, err := observeNativeMonTell(ctx, controlDir, token, "initial", target)
 	if err != nil {
 		t.Fatal("native baseline observation", err)
 	}
@@ -98,7 +100,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		receipt, err := observeNativeMonTell(cleanup, control, token, "restore", target)
+		receipt, err := observeNativeMonTell(cleanup, controlDir, token, "restore", target)
 		if err != nil {
 			t.Error("native restoration did not return; its outcome remains uncertain and is not retried", err)
 			return
@@ -117,7 +119,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 				return
 			case <-time.After(100 * time.Millisecond):
 			}
-			if receipt, err = observeNativeMonTell(cleanup, control, token, "restored", target); err != nil {
+			if receipt, err = observeNativeMonTell(cleanup, controlDir, token, "restored", target); err != nil {
 				t.Error("fresh native restored observation", err)
 				return
 			}
@@ -167,14 +169,14 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		}}
 		return &commandWriteProbe{Conn: identified, writes: &writes}, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.core.Mu.Lock()
-	primary := c.core.Mon
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	primary := client.Of(c).Mon
+	client.Of(c).Mu.Unlock()
 	if current {
 		_, peer, err := testcluster.SplitPeer(primary.RemoteAddr().String())
 		if err != nil || peer != role {
@@ -182,15 +184,15 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		}
 	}
 	probe.enabled.Store(options.ConnectionMode == messenger.CRCMode)
-	c.core.Mu.Lock()
-	fsid := c.core.FSID
-	c.core.Mu.Unlock()
-	identity := monTellOutcomeIdentity{PrimaryGlobalID: c.core.SnapshotAuth().GlobalID, Target: role, Baseline: original}
+	client.Of(c).Mu.Lock()
+	fsid := client.Of(c).FSID
+	client.Of(c).Mu.Unlock()
+	identity := monTellOutcomeIdentity{PrimaryGlobalID: client.Of(c).SnapshotAuth().GlobalID, Target: role, Baseline: original}
 	writeIdentity := func() {
 		if current {
-			writeCurrentMonTellOutcomeIdentity(t, control, identity)
+			writeCurrentMonTellOutcomeIdentity(t, controlDir, identity)
 		} else {
-			writeMonTellOutcomeIdentity(t, control, identity)
+			writeMonTellOutcomeIdentity(t, controlDir, identity)
 		}
 	}
 	commandA := monTellSetCommand(a, 40<<10)
@@ -207,7 +209,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		finished <- err
 	}()
 	// A is established natively while its reply is still withheld.
-	applied := requireNativeMonTellState(t, ctx, control, token, "applied", target, nativeMonTellState{a, &a}, &original, finished)
+	applied := requireNativeMonTellState(t, ctx, controlDir, token, "applied", target, nativeMonTellState{a, &a}, &original, finished)
 	t.Log(nativeMonTellSummary(applied))
 	select {
 	case <-blocked:
@@ -236,7 +238,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	if _, err := observer.MonTellTo(ctx, target, monTellSetCommand(b, 0)); err != nil {
 		t.Fatal("independent Tell overwrite", err)
 	}
-	overwritten := requireNativeMonTellState(t, ctx, control, token, "overwritten", target, nativeMonTellState{b, &b}, &a, finished)
+	overwritten := requireNativeMonTellState(t, ctx, controlDir, token, "overwritten", target, nativeMonTellState{b, &b}, &a, finished)
 	t.Log(nativeMonTellSummary(overwritten))
 	if writes.Load() != 1 {
 		t.Fatal("more than one local padded Tell write before the subject connection ended", writes.Load())
@@ -249,9 +251,9 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		t.Fatal("the exact-target gate never recorded its withheld connection")
 	}
 	if current {
-		c.core.Mu.Lock()
-		stillPrimary := c.core.Mon == primary && c.core.MonReady
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		stillPrimary := client.Of(c).Mon == primary && client.Of(c).MonReady
+		client.Of(c).Mu.Unlock()
 		if !stillPrimary || primary.Err() != nil {
 			t.Fatal("the original primary changed before the controlled current-Tell loss")
 		}
@@ -289,9 +291,9 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		if err := c.WaitMonReady(ctx); err != nil {
 			t.Fatal("current-MON client did not recover after its unanswered Tell", err)
 		}
-		c.core.Mu.Lock()
-		recoveredPrimary := c.core.Mon
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		recoveredPrimary := client.Of(c).Mon
+		client.Of(c).Mu.Unlock()
 		if recoveredPrimary == primary || recoveredPrimary == nil || recoveredPrimary.Err() != nil {
 			t.Fatal("recovery reused the terminated primary MON session")
 		}
@@ -308,7 +310,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	if got := goMonTellValue(t, ctx, observer, target); got != b {
 		t.Fatal("a fresh independent Go session did not read B", got, b)
 	}
-	recovered := requireNativeMonTellState(t, ctx, control, token, "recovered", target, nativeMonTellState{b, &b}, nil, nil)
+	recovered := requireNativeMonTellState(t, ctx, controlDir, token, "recovered", target, nativeMonTellState{b, &b}, nil, nil)
 	t.Log(nativeMonTellSummary(recovered))
 	if after, _ := nativeMonTellStable(recovered.Views, target); after != rank {
 		t.Fatal("native daemon identity changed during the cell", after, rank)
@@ -322,7 +324,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		if observed.Type != ceph.TellCommandMessage || observed.Connection == submitted.Connection || observed.Peer != role {
 			t.Fatal("fresh read did not use another exact-target Tell connection", observed.Type, observed.Connection, observed.Peer)
 		}
-		identity.Recovery, identity.RecoveryPrimaryGlobalID = &observed, c.core.SnapshotAuth().GlobalID
+		identity.Recovery, identity.RecoveryPrimaryGlobalID = &observed, client.Of(c).SnapshotAuth().GlobalID
 		t.Logf("fresh CRC Tell read: peer=%s connection=%d tid=%d sequence=%d; original local mutation writes=1", observed.Peer, observed.Connection, observed.Transaction, observed.Sequence)
 	} else {
 		t.Log("secure mode: native state and padded local write count checked; CRC transaction receipt is unavailable")

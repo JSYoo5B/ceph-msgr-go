@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"testing"
@@ -14,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func reconnectSlotFixture(t *testing.T, count, queued int) (*Client, *MDSConnection, *MDSSession, MDSReconnectState) {
+func reconnectSlotFixture(t *testing.T, count, queued int) (*clientRef, *MDSConnection, *MDSSession, MDSReconnectState) {
 	t.Helper()
 	local, remote := net.Pipe()
 	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
@@ -27,10 +28,10 @@ func reconnectSlotFixture(t *testing.T, count, queued int) (*Client, *MDSConnect
 			t.Fatal("could not stage the bounded writer queue", err)
 		}
 	}
-	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 4096}, core: &client.Core{Ctx: context.Background(), Auth: &cephx.Client{GlobalID: 20}, Calls: make(chan struct{}, 4)}}
-	old := &MDSConnection{client: refOf(c), globalID: 20, target: MDSTarget{FilesystemID: 7, Rank: 0}, address: ceph.Address{Nonce: 1}}
+	c := &clientRef{options: &control.Options{EnableCephFS: true, MaxFrameSize: 4096}, core: &client.Core{Ctx: context.Background(), Auth: &cephx.Client{GlobalID: 20}, Calls: make(chan struct{}, 4)}}
+	old := &MDSConnection{client: c, globalID: 20, target: MDSTarget{FilesystemID: 7, Rank: 0}, address: ceph.Address{Nonce: 1}}
 	lost := &MDSSession{conn: old, state: MDSSessionLost, generation: 1, open: MDSSessionOpenInfo{SupportedFeatures: allMDSCephFSFeatures}}
-	m := &MDSConnection{client: refOf(c), globalID: 20, target: old.target, address: ceph.Address{Nonce: 2}, ctx: context.Background(), session: transport}
+	m := &MDSConnection{client: c, globalID: 20, target: old.target, address: ceph.Address{Nonce: 2}, ctx: context.Background(), session: transport}
 	var state MDSReconnectState
 	for i := range count {
 		state.Resubmit = append(state.Resubmit, &MDSRequestCall{session: lost, transaction: uint64(7 + i), op: MDSOpGetattr, resolved: true,
@@ -43,13 +44,13 @@ func TestCephFSReconnectPrePrepareRefusalReturnsSlots(t *testing.T) {
 	transportFailure := errors.New("new transport already failed")
 	for _, test := range []struct {
 		name string
-		edit func(*Client, *MDSConnection)
+		edit func(*clientRef, *MDSConnection)
 		want error
 	}{
-		{"existing-session", func(_ *Client, m *MDSConnection) { m.cephfs = &MDSSession{} }, ErrMDSSessionExists},
-		{"closed-connection", func(_ *Client, m *MDSConnection) { m.closed = true }, messenger.ErrClosed},
-		{"changed-identity", func(c *Client, _ *MDSConnection) { c.core.Auth = &cephx.Client{GlobalID: 21} }, ErrMDSIdentityChanged},
-		{"failed-transport", func(_ *Client, m *MDSConnection) { m.session.Fail(transportFailure) }, transportFailure},
+		{"existing-session", func(_ *clientRef, m *MDSConnection) { m.cephfs = &MDSSession{} }, ErrMDSSessionExists},
+		{"closed-connection", func(_ *clientRef, m *MDSConnection) { m.closed = true }, messenger.ErrClosed},
+		{"changed-identity", func(c *clientRef, _ *MDSConnection) { c.core.Auth = &cephx.Client{GlobalID: 21} }, ErrMDSIdentityChanged},
+		{"failed-transport", func(_ *clientRef, m *MDSConnection) { m.session.Fail(transportFailure) }, transportFailure},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c, m, lost, state := reconnectSlotFixture(t, 2, 0)

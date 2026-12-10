@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -19,7 +21,7 @@ import (
 
 // These read-only tests are opt-in and use actual daemon responses as the
 // oracle. No Ceph executable is invoked by the client or by the Go test.
-func integrationOptions(t *testing.T) Options {
+func integrationOptions(t *testing.T) control.Options {
 	t.Helper()
 	monitors := os.Getenv("CEPH_MSGR_MONITORS")
 	if monitors == "" {
@@ -44,7 +46,7 @@ func integrationOptions(t *testing.T) Options {
 	default:
 		t.Fatal("CEPH_MSGR_TEST_CONNECTION_MODE must be secure or crc")
 	}
-	return Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: mode}
+	return control.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: mode}
 }
 
 //scenario:suite mon-mgr.aes-svc-aes256k.ip4 key=aes service=aes256k family=4 stress=
@@ -62,7 +64,7 @@ func TestCephIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +76,7 @@ func TestCephIntegration(t *testing.T) {
 		if cipher == "aes" || cephx.FromKey(options.Key).Type() == cephx.AES {
 			want = cephx.AES
 		}
-		if got := c.core.SnapshotAuth().Tickets[ceph.EntityTypeMgr].Key.Type(); got != want {
+		if got := client.Of(c).SnapshotAuth().Tickets[ceph.EntityTypeMgr].Key.Type(); got != want {
 			t.Fatalf("MGR service ticket cipher: got %d want %d", got, want)
 		}
 		t.Logf("credential type=%d MGR service ticket type=%d", cephx.FromKey(options.Key).Type(), want)
@@ -111,27 +113,27 @@ func TestCephIntegration(t *testing.T) {
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail and stops mon.a through stop-mon-a; mon.a is never restarted
 func TestCephRecoveryIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Skip("requires the disposable integration/run.sh fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	initial := c.core.SnapshotAuth()
+	initial := client.Of(c).SnapshotAuth()
 	// The fixture issues 12-second tickets. Observe genuine renewal with the
 	// same global ID and newly issued future ticket lifetimes.
 	for {
-		c.core.Mu.Lock()
-		renewed := c.core.Auth.GlobalID == initial.GlobalID
+		client.Of(c).Mu.Lock()
+		renewed := client.Of(c).Auth.GlobalID == initial.GlobalID
 		for service, old := range initial.Tickets {
-			renewed = renewed && c.core.Auth.Tickets[service].Expires.After(old.Expires)
+			renewed = renewed && client.Of(c).Auth.Tickets[service].Expires.After(old.Expires)
 		}
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Unlock()
 		if renewed {
 			break
 		}
@@ -144,17 +146,17 @@ func TestCephRecoveryIntegration(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
 		t.Fatal("renewed MGR ticket", err)
 	}
-	c.core.Mu.Lock()
-	oldID, name := c.core.MgrMap.GlobalID, c.core.MgrMap.Name
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	oldID, name := client.Of(c).MgrMap.GlobalID, client.Of(c).MgrMap.Name
+	client.Of(c).Mu.Unlock()
 	cmd, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: cmd}); err != nil {
 		t.Fatal("MGR fault injection", err)
 	}
 	for {
-		c.core.Mu.Lock()
-		changed, signal := c.core.MgrMap.Available && c.core.MgrMap.GlobalID != oldID, c.core.Changed
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		changed, signal := client.Of(c).MgrMap.Available && client.Of(c).MgrMap.GlobalID != oldID, client.Of(c).Changed
+		client.Of(c).Mu.Unlock()
 		if changed {
 			break
 		}
@@ -168,10 +170,10 @@ func TestCephRecoveryIntegration(t *testing.T) {
 		t.Fatal("command after MGR takeover", err)
 	}
 	// Initial Dial and renewal choose MON a while it is available.
-	c.core.Mu.Lock()
-	oldMonitor := c.core.Mon
-	c.core.Mu.Unlock()
-	if err := os.WriteFile(filepath.Join(control, "stop-mon-a"), nil, 0600); err != nil {
+	client.Of(c).Mu.Lock()
+	oldMonitor := client.Of(c).Mon
+	client.Of(c).Mu.Unlock()
+	if err := os.WriteFile(filepath.Join(controlDir, "stop-mon-a"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	select {

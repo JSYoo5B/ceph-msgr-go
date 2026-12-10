@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -32,7 +32,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	options.ConnectTimeout = 5 * time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
 	seedFault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("mapped lifecycle authentication", err)
 	}
@@ -51,7 +51,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if initial.GlobalID == 0 || !initial.Monitor.Ready || !initial.Manager.Ready || !initial.Manager.Available {
 		t.Fatal("mapped lifecycle did not establish MON/MGR sessions", initial)
 	}
-	checkMapped := func(stage string, state cephmsgr.State) {
+	checkMapped := func(stage string, state control.State) {
 		t.Helper()
 		if state.Closed || state.FSID.String() != fsid || state.GlobalID != initial.GlobalID || state.AuthRejection != nil || state.Monitor.MapEpoch == 0 || state.Monitor.MinimumRelease < 20 || state.Manager.MapEpoch == 0 {
 			t.Fatal(stage, "lost authenticated cluster/client identity", state)
@@ -72,7 +72,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 			deadline = previous.MgrTicket.Expires
 		}
 		renew, stop := context.WithDeadline(ctx, deadline)
-		state := waitClientState(t, c, renew, func(s cephmsgr.State) bool {
+		state := waitClientState(t, c, renew, func(s control.State) bool {
 			checkMapped("renewal", s)
 			return s.Monitor.Ready && s.Manager.Ready && s.Manager.Available && s.AuthTicket.Expires.After(previous.AuthTicket.Expires) && s.MgrTicket.Expires.After(previous.MgrTicket.Expires)
 		})
@@ -96,7 +96,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if err := seedFault.interrupt(); err != nil {
 		t.Fatal("inject mapped client MON TCP connection loss", err)
 	}
-	recovered := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(s control.State) bool {
 		checkMapped("learned MON recovery", s)
 		_, peerRole, err := testcluster.SplitPeer(s.Monitor.Endpoint)
 		return s.Monitor.Ready && err == nil && (peerRole == "mon.b" || peerRole == "mon.c")
@@ -113,7 +113,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	observerOptions := options
 	observerOptions.Monitors = strings.Split(os.Getenv("CEPH_MSGR_MONITORS"), ",")
 	observerOptions.DialContext = nil // Independent default dialer has no client fault.
-	observer, err := cephmsgr.Dial(ctx, observerOptions)
+	observer, err := control.Dial(ctx, observerOptions)
 	if err != nil {
 		t.Fatal("independent mapped observer authentication", err)
 	}
@@ -127,7 +127,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if err != nil || result.Code != 0 {
 		t.Fatal("once-only mapped MGR fail", result.Code, err)
 	}
-	replacement := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	replacement := waitClientState(t, c, ctx, func(s control.State) bool {
 		checkMapped("MGR takeover", s)
 		return s.Monitor.Ready && s.Manager.Available && s.Manager.MapEpoch > beforeTakeover.Manager.MapEpoch && s.Manager.GlobalID != beforeTakeover.Manager.GlobalID && s.Manager.Name != beforeTakeover.Manager.Name
 	})
@@ -144,7 +144,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &server) != nil || !server.Available || server.Epoch <= beforeTakeover.Manager.MapEpoch || server.GlobalID == 0 || server.GlobalID == beforeTakeover.Manager.GlobalID || server.Name == beforeTakeover.Manager.Name {
 		t.Fatal("independent mapped MgrMap query did not confirm takeover", result.Code, err, server)
 	}
-	replacement = waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	replacement = waitClientState(t, c, ctx, func(s control.State) bool {
 		checkMapped("confirmed MGR takeover", s)
 		return s.Monitor.Ready && s.Manager.Available && s.Manager.MapEpoch >= server.Epoch && s.Manager.GlobalID == server.GlobalID && s.Manager.Name == server.Name
 	})

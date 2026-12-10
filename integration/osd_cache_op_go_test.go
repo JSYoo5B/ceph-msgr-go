@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -262,7 +263,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 	records := []cacheOpGoRecord{}
 	controls := []map[string]any{}
 	receipt := map[string]any{"source_commit": mdsFreshSource, "plan": initial.Plan, "observer_issues_cache_operations": false}
-	control := func(wait context.Context, args ...string) (cacheOpGoNative, error) {
+	nativeControl := func(wait context.Context, args ...string) (cacheOpGoNative, error) {
 		err := testcluster.RequestControl(wait, directory, "osd-cache-pools", "osd-cache-pools-completed", append([]string{initial.Plan.Token, "go-ops"}, args...)...)
 		n, raw, readErr := cacheOpGoReadNative(directory)
 		controls = append(controls, map[string]any{"args": args, "native_bytes": len(raw), "native_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "phase": n.Phase, "native_error": n.Error})
@@ -271,7 +272,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 		}
 		return n, errors.Join(err, readErr)
 	}
-	var clients []*cephmsgr.Client
+	var clients []*control.Client
 	prepared := false
 	t.Cleanup(func() {
 		for _, c := range clients {
@@ -280,7 +281,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 		if prepared {
 			clean, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer stop()
-			final, err := control(clean, "finish")
+			final, err := nativeControl(clean, "finish")
 			receipt["final_native"] = map[string]any{"phase": final.Phase, "cleanup": final.Cleanup, "steps": len(final.Steps)}
 			if err != nil || !final.Cleanup.Complete || final.Phase != "finished" {
 				t.Error("owned Go cache-op head cleanup", err, final.Error)
@@ -295,7 +296,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			t.Error(e)
 		}
 	})
-	n, err := control(ctx, "prepare")
+	n, err := nativeControl(ctx, "prepare")
 	prepared = err == nil || n.Phase != ""
 	if err != nil || n.Phase != "prepared" || len(n.Placements) != 8 || len(n.Seeded) != 3 {
 		t.Fatal("native Go cache-op preparation", n.Phase, n.Error, err)
@@ -320,7 +321,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	options.Identity = initial.Plan.Clients["rw"]
-	rw, err := cephmsgr.Dial(ctx, options)
+	rw, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +380,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 	}
 	observe := func(t *testing.T, label string) cacheOpGoObservation {
 		t.Helper()
-		n, err := control(ctx, "observe", label)
+		n, err := nativeControl(ctx, "observe", label)
 		o, ok := n.Labels[label]
 		if err != nil || !ok {
 			t.Fatal("native observation", label, n.Error, err)
@@ -523,7 +524,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 					}
 				}}, nil
 			}
-			lost, err := cephmsgr.Dial(ctx, lostOptions)
+			lost, err := control.Dial(ctx, lostOptions)
 			if err != nil {
 				t.Fatal(err)
 			}

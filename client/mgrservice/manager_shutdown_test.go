@@ -3,6 +3,7 @@ package mgrservice
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
@@ -10,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
@@ -35,7 +35,7 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			c, err := cephmsgr.Dial(ctx, options)
+			c, err := control.Dial(ctx, options)
 			t.Cleanup(func() {
 				finishCleanup()
 				peer.Close()

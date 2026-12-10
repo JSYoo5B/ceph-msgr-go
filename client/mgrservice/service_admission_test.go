@@ -3,10 +3,10 @@ package mgrservice
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 )
 
@@ -14,7 +14,7 @@ import (
 // handle's workers are admitted afterwards. These tests drive the two steps of
 // Open separately, so Client.Close runs exactly between them without
 // a sleep or a hook in the product.
-func dialedMgrService(t *testing.T, mgr *serviceMGR, daemon string) (*cephmsgr.Client, *Service) {
+func dialedMgrService(t *testing.T, mgr *serviceMGR, daemon string) (*control.Client, *Service) {
 	t.Helper()
 	c, ctx := dialClient(t, mgr)
 	svc := newService(client.Of(c), Options{Service: "svc", Daemon: daemon, DisableBeacon: true})
@@ -30,7 +30,7 @@ func dialedMgrService(t *testing.T, mgr *serviceMGR, daemon string) (*cephmsgr.C
 	return c, svc
 }
 
-func reservedMgrServices(c *cephmsgr.Client) int {
+func reservedMgrServices(c *control.Client) int {
 	client.Of(c).Mu.Lock()
 	defer client.Of(c).Mu.Unlock()
 	return registry(client.Of(c)).services.Len()

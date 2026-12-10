@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"net"
@@ -85,7 +86,7 @@ func TestCephOSDErasureOptimizedK4M2InFlightMutationIntegration(t *testing.T) {
 // endpoint and counts every OSD dial, so a test can show that nothing
 // reconnected or resent after an unknown outcome.
 type erasureFaultClient struct {
-	*cephmsgr.Client
+	*control.Client
 	target     atomic.Pointer[string]
 	blockReads atomic.Bool
 	dropWrites atomic.Bool
@@ -149,7 +150,7 @@ func dialErasureFaultClient(t *testing.T, ctx context.Context, hash bool, target
 				}
 			}}, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("fault client admission", err)
 	}

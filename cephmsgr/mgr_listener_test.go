@@ -150,8 +150,8 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	if f, err := r.Read(); err != nil || f.Tag != transport.Hello {
 		return fail(fmt.Errorf("hello: %v", err))
 	}
-	_, sessionBytes := mockCredential()
-	session, _ := mockCredential()
+	_, sessionBytes := clienttest.CredentialKey()
+	session, _ := clienttest.CredentialKey()
 	client, err := cephx.NewClient("client.osd", cephx.FromKey(session), ceph.EntityTypeAuth|ceph.EntityTypeMDS|ceph.EntityTypeMgr|ceph.EntityTypeOSD)
 	if err != nil {
 		return fail(err)
@@ -295,7 +295,7 @@ func newListenerFixture(t *testing.T, options MgrListenerOptions) *listenerFixtu
 		t.Fatal(err)
 	}
 	f.daemon = d
-	ring, _ := mockCredential()
+	ring, _ := clienttest.CredentialKey()
 	f.ring = cephx.FromKey(ring)
 	bound, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

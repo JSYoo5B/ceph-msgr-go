@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"io"
 	"net"
 	"sync"
@@ -11,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -35,7 +35,7 @@ type seedPathFaultStats struct {
 	Rejected    int
 }
 
-func installSeedPathFault(options *cephmsgr.Options) *seedPathFault {
+func installSeedPathFault(options *control.Options) *seedPathFault {
 	dial := options.DialContext
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -104,7 +104,7 @@ func (f *seedPathFault) interrupt() error {
 	return nil
 }
 
-func (f *seedPathFault) cleanupAfterClientClose(t *testing.T, c *cephmsgr.Client) {
+func (f *seedPathFault) cleanupAfterClientClose(t *testing.T, c *control.Client) {
 	t.Helper()
 	t.Cleanup(func() {
 		// This cleanup is independent of an expired test context and needs no
@@ -168,7 +168,7 @@ func TestSeedPathFaultBlocksLateDialAndClosesLatestOutsideLock(t *testing.T) {
 	}
 	started, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	options := cephmsgr.Options{DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+	options := control.Options{DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		index := int(calls.Add(1)) - 1
 		if index == 2 {
 			close(started)

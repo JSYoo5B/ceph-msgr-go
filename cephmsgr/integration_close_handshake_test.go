@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync"
@@ -47,7 +48,7 @@ func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 		}
 		return conn, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	t.Cleanup(func() {
 		finishCleanup()
 		if c != nil {

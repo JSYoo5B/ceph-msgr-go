@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
@@ -427,7 +428,7 @@ samePGPair:
 	secondOptions := integrationOptions(t)
 	secondOptions.EnableOSD = true
 	secondOptions.OSDProfile = replicatedPGFixtureOSDProfile(t)
-	c2, err := cephmsgr.Dial(ctx, secondOptions)
+	c2, err := control.Dial(ctx, secondOptions)
 	if err != nil {
 		t.Fatal("second independent client", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"reflect"
@@ -418,7 +419,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		if isReplicatedPGFixtureProfile() {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		independent, err := cephmsgr.Dial(ctx, options)
+		independent, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

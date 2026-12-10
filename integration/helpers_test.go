@@ -5,17 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func integrationOptions(t *testing.T) cephmsgr.Options {
+func integrationOptions(t *testing.T) control.Options {
 	t.Helper()
 	monitors := os.Getenv("CEPH_MSGR_MONITORS")
 	if monitors == "" {
@@ -29,7 +29,7 @@ func integrationOptions(t *testing.T) cephmsgr.Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cephmsgr.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: integrationConnectionMode(t)}
+	return control.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: integrationConnectionMode(t)}
 }
 
 func integrationConnectionMode(t *testing.T) messenger.ConnectionMode {
@@ -48,14 +48,14 @@ func integrationConnectionMode(t *testing.T) messenger.ConnectionMode {
 	}
 }
 
-func fixtureClient(t *testing.T, timeout time.Duration) (*cephmsgr.Client, context.Context) {
+func fixtureClient(t *testing.T, timeout time.Duration) (*control.Client, context.Context) {
 	t.Helper()
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("configuration and module changes require the disposable fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	t.Cleanup(cancel)
-	c, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func fixtureClient(t *testing.T, timeout time.Duration) (*cephmsgr.Client, conte
 	return c, ctx
 }
 
-func waitClientState(t *testing.T, c *cephmsgr.Client, ctx context.Context, matches func(cephmsgr.State) bool) cephmsgr.State {
+func waitClientState(t *testing.T, c *control.Client, ctx context.Context, matches func(control.State) bool) control.State {
 	t.Helper()
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()
@@ -80,7 +80,7 @@ func waitClientState(t *testing.T, c *cephmsgr.Client, ctx context.Context, matc
 	}
 }
 
-func fixtureRecoveryRead(ctx context.Context, c *cephmsgr.Client, mgr bool) error {
+func fixtureRecoveryRead(ctx context.Context, c *control.Client, mgr bool) error {
 	call, prefix := c.MonCommand, "status"
 	if mgr {
 		call, prefix = c.MgrCommand, "pg stat"
@@ -94,7 +94,7 @@ func fixtureRecoveryRead(ctx context.Context, c *cephmsgr.Client, mgr bool) erro
 			}
 			return nil
 		}
-		if !testcluster.IsRecoveryError(err, cephmsgr.ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
+		if !testcluster.IsRecoveryError(err, control.ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
 			return err
 		}
 		// This is a read-only oracle. Mutations are never retried by this

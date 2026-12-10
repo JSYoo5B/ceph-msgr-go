@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"net"
@@ -344,7 +345,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		dials *mdsCommandDials
 	}
 	var dialRecords []dialRecord
-	control := &mdsSessionsControl{dir: dir, oracle: oracle, fresh: fresh, incarn: *incarnation.MDS.Incarnation, receipts: &receipts}
+	nativeControl := &mdsSessionsControl{dir: dir, oracle: oracle, fresh: fresh, incarn: *incarnation.MDS.Incarnation, receipts: &receipts}
 	started := time.Now()
 	caseTimes := map[string]int64{}
 	t.Cleanup(func() {
@@ -373,7 +374,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Error("preserve MDS sessions public evidence", err)
 		}
 	})
-	newClient := func(t *testing.T, name, id, key string, configure ...func(*cephmsgr.Options)) (*cephmsgr.Client, *cephmsgr.MDSConnection, *mdsCommandDials) {
+	newClient := func(t *testing.T, name, id, key string, configure ...func(*control.Options)) (*control.Client, *cephmsgr.MDSConnection, *mdsCommandDials) {
 		t.Helper()
 		client, dials := mdsCommandClient(t, ctx, id, key, fresh.MDS.Endpoint, true, configure...)
 		dialRecords = append(dialRecords, dialRecord{name, dials})
@@ -406,7 +407,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// populated rank 0 of the active daemon that the native fs dump names,
 	// and its msgr2 address is exactly the target every session below uses.
 	if !leaf("mdsmap_selects_active_rank", func(t *testing.T) {
-		watcher, _ := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, false, func(o *cephmsgr.Options) { o.EnableMDSMaps = true })
+		watcher, _ := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, false, func(o *control.Options) { o.EnableMDSMaps = true })
 		defer watcher.Close()
 		stream, err := cephmsgr.WatchMDSMaps(ctx, watcher, fresh.FSCID, cephmsgr.MDSMapOptions{})
 		if err != nil {
@@ -442,7 +443,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var v2 []cephmsgr.MDSMapAddress
+		var v2 []control.MDSMapAddress
 		for _, a := range d.Addresses {
 			if a.Type == 2 {
 				v2 = append(v2, a)
@@ -492,7 +493,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if !bytes.Equal(status.Open.SupportedFeatures, supported) || !bytes.Equal(status.Open.MetricFlags, metric) {
 			t.Fatalf("live OPEN feature images differ from the native vector: supported=%x metric=%x", status.Open.SupportedFeatures, status.Open.MetricFlags)
 		}
-		native, err := control.request(ctx, "observe", gidA)
+		native, err := nativeControl.request(ctx, "observe", gidA)
 		if err != nil {
 			t.Fatal("native observation", err)
 		}
@@ -531,7 +532,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		}
 		e := describeMDSSession("A-renewal", identity, sA)
 		sessions = append(sessions, e)
-		native, err := control.request(ctx, "observe", gidA)
+		native, err := nativeControl.request(ctx, "observe", gidA)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -543,7 +544,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 
 	if !leaf("stale_and_automatic_resume", func(t *testing.T) {
-		on, err := control.request(ctx, "stale-on")
+		on, err := nativeControl.request(ctx, "stale-on")
 		if err != nil {
 			t.Fatal("apply owned stale window", err)
 		}
@@ -611,7 +612,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if e.StaleAfterConfirmedMillis < 25_000 || len(anomalies) != 0 || e.EventsAfterStaleWindowSample != "" || sA.Status().State != cephmsgr.MDSSessionOpen {
 			t.Fatal("stale timing or the renewing session's state differs", e.StaleAfterConfirmedMillis, anomalies, e.EventsAfterStaleWindowSample)
 		}
-		native, err := control.request(ctx, "observe", gidA, gidB)
+		native, err := nativeControl.request(ctx, "observe", gidA, gidB)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -621,7 +622,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err := checkNativeOpenSession(native.session(gidB), identity, metaB); err != nil {
 			t.Fatal("resumed session is not natively open", err)
 		}
-		off, err := control.request(ctx, "stale-off")
+		off, err := nativeControl.request(ctx, "stale-off")
 		if err != nil {
 			t.Fatal("restore owned stale window", err)
 		}
@@ -654,7 +655,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 				t.Fatal("Close was not confirmed by the MDS", c.name, err, c.s.Err())
 			}
 		}
-		native, err := control.request(ctx, "observe", gidA, gidB)
+		native, err := nativeControl.request(ctx, "observe", gidA, gidB)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -683,7 +684,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if s != nil || rejected == nil || rejected.Blocklisted || rejected.Flags != 0 || rejected.Metadata["error_string"] != rejected.Reason || errors.Is(err, cephmsgr.ErrMDSSessionActive) {
 			t.Fatal("explicit native REJECT was not returned unchanged", name, err)
 		}
-		native, err := control.request(ctx, "observe", gid)
+		native, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -694,7 +695,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 
 	if !leaf("reject_refused_sessions", func(t *testing.T) {
-		on, err := control.request(ctx, "refuse-on")
+		on, err := nativeControl.request(ctx, "refuse-on")
 		if err != nil || !on.Map.Refuse || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("refuse_client_session was not applied", err)
 		}
@@ -704,7 +705,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if !strings.Contains(rejected.Reason, "new sessions are not permitted") {
 			t.Fatalf("refused-session REJECT reason differs: %q", rejected.Reason)
 		}
-		off, err := control.request(ctx, "refuse-off")
+		off, err := nativeControl.request(ctx, "refuse-off")
 		if err != nil || off.Map.Refuse != base.Map.Refuse || off.Mutation == nil || off.Mutation.State != "restored" {
 			t.Fatal("refuse_client_session was not restored", err)
 		}
@@ -722,7 +723,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if s.Status().Generation != 2 || closeErr != nil || !errors.Is(s.Err(), cephmsgr.ErrMDSSessionClosed) {
 			t.Fatal("reopened session did not close confirmed", closeErr, e)
 		}
-		native, err := control.request(ctx, "observe", gid)
+		native, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil || native.session(gid) != nil {
 			t.Fatal("reopened session remained after close", err)
 		}
@@ -731,7 +732,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}
 
 	if !leaf("reject_missing_required_feature", func(t *testing.T) {
-		on, err := control.request(ctx, "require-on")
+		on, err := nativeControl.request(ctx, "require-on")
 		if err != nil || on.Map.Required["feature_9"] != "reply_encoding" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("reply_encoding requirement was not applied", err)
 		}
@@ -740,7 +741,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if !strings.Contains(rejected.Reason, "missing required features") {
 			t.Fatalf("required-feature REJECT reason differs: %q", rejected.Reason)
 		}
-		off, err := control.request(ctx, "require-off")
+		off, err := nativeControl.request(ctx, "require-off")
 		if err != nil || !maps.Equal(off.Map.Required, base.Map.Required) || off.Mutation == nil || off.Mutation.State != "restored" {
 			t.Fatal("required client features were not restored", err)
 		}
@@ -765,13 +766,13 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		}
 		profiles := []struct {
 			name      string
-			configure func(*cephmsgr.Options)
-			client    *cephmsgr.Client
+			configure func(*control.Options)
+			client    *control.Client
 			conn      *cephmsgr.MDSConnection
 		}{
-			{name: "Q-session-profile", configure: func(*cephmsgr.Options) {}},
-			{name: "R-cephfs-profile", configure: func(o *cephmsgr.Options) { o.EnableCephFS = true }},
-			{name: "S-charmap-opt-in", configure: func(o *cephmsgr.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true }},
+			{name: "Q-session-profile", configure: func(*control.Options) {}},
+			{name: "R-cephfs-profile", configure: func(o *control.Options) { o.EnableCephFS = true }},
+			{name: "S-charmap-opt-in", configure: func(o *control.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true }},
 		}
 		for i := range profiles {
 			p := &profiles[i]
@@ -779,7 +780,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		}
 		for _, w := range withheld {
 			key := fmt.Sprintf("feature_%d", w.bit)
-			on, err := control.request(ctx, w.action+"-on")
+			on, err := nativeControl.request(ctx, w.action+"-on")
 			if err != nil || on.Map.Required[key] != w.feature || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 				t.Fatal("withheld-feature requirement was not applied", w.feature, err)
 			}
@@ -793,7 +794,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 					t.Fatalf("%s refusal for required %s differs: %q, want %q", p.name, w.feature, rejected.Reason, want)
 				}
 			}
-			off, err := control.request(ctx, w.action+"-off")
+			off, err := nativeControl.request(ctx, w.action+"-off")
 			if err != nil || !maps.Equal(off.Map.Required, base.Map.Required) || off.Mutation == nil || off.Mutation.State != "restored" {
 				t.Fatal("withheld-feature requirement was not restored", w.feature, err)
 			}
@@ -807,12 +808,12 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// acceptance is an open in each profile while the owned filesystem
 	// requires it, with the native session list as the independent observer.
 	if !leaf("admit_required_reclaim_client", func(t *testing.T) {
-		on, err := control.request(ctx, "require-reclaim-on")
+		on, err := nativeControl.request(ctx, "require-reclaim-on")
 		if err != nil || on.Map.Required["feature_10"] != "reclaim_client" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("reclaim_client requirement was not applied", err)
 		}
 		sessionClient, sessionConn, _ := newClient(t, "I", identity, freshKey)
-		cephfsClient, cephfsConn, _ := newClient(t, "J", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS = true })
+		cephfsClient, cephfsConn, _ := newClient(t, "J", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
 		if !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(sessionClient), ceph.CephFSFeatureReclaimClient) || !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(cephfsClient), ceph.CephFSFeatureReclaimClient) {
 			t.Fatal("a profile does not declare RECLAIM_CLIENT")
 		}
@@ -837,7 +838,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 			admitted[c.name] = s
 		}
-		native, err := control.request(ctx, "observe", sessionGID, cephfsGID)
+		native, err := nativeControl.request(ctx, "observe", sessionGID, cephfsGID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -857,11 +858,11 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 				t.Fatal("session admitted under reclaim_client did not close confirmed", name, err)
 			}
 		}
-		closed, err := control.request(ctx, "observe", sessionGID, cephfsGID)
+		closed, err := nativeControl.request(ctx, "observe", sessionGID, cephfsGID)
 		if err != nil || closed.session(sessionGID) != nil || closed.session(cephfsGID) != nil {
 			t.Fatal("admitted sessions remained after close", err)
 		}
-		off, err := control.request(ctx, "require-reclaim-off")
+		off, err := nativeControl.request(ctx, "require-reclaim-off")
 		if err != nil || !maps.Equal(off.Map.Required, base.Map.Required) || off.Mutation == nil || off.Mutation.State != "restored" {
 			t.Fatal("reclaim_client requirement was not restored", err)
 		}
@@ -872,7 +873,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// MULTI_RECONNECT is declared only by CephFS: the session-only profile
 	// cannot submit reconnect state and must retain its explicit REJECT.
 	if !leaf("admit_required_multi_reconnect_only_for_cephfs", func(t *testing.T) {
-		on, err := control.request(ctx, "require-multi-on")
+		on, err := nativeControl.request(ctx, "require-multi-on")
 		if err != nil || on.Map.Required["feature_12"] != "multi_reconnect" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("multi_reconnect requirement was not applied", err)
 		}
@@ -884,7 +885,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if !strings.Contains(rejected.Reason, "missing required features") {
 			t.Fatal("session-only MULTI_RECONNECT refusal lost the native reason", rejected.Reason)
 		}
-		c, conn, _ := newClient(t, "L", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS = true })
+		c, conn, _ := newClient(t, "L", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
 		if !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(c), ceph.CephFSFeatureMultiReconnect) {
 			t.Fatal("CephFS profile does not declare MULTI_RECONNECT")
 		}
@@ -898,7 +899,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err != nil || !cephmsgr.MDSFeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureMultiReconnect) {
 			t.Fatal("MDS OPEN does not advertise MULTI_RECONNECT", err)
 		}
-		native, err := control.request(ctx, "observe", gid)
+		native, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -912,11 +913,11 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err != nil || !errors.Is(s.Err(), cephmsgr.ErrMDSSessionClosed) {
 			t.Fatal("admitted MULTI_RECONNECT session close was not confirmed", err)
 		}
-		closed, err := control.request(ctx, "observe", gid)
+		closed, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil || closed.session(gid) != nil {
 			t.Fatal("admitted MULTI_RECONNECT session remained after close", err)
 		}
-		off, err := control.request(ctx, "require-multi-off")
+		off, err := nativeControl.request(ctx, "require-multi-off")
 		if err != nil || !maps.Equal(off.Map.Required, base.Map.Required) || off.Mutation == nil || off.Mutation.State != "restored" {
 			t.Fatal("multi_reconnect requirement was not restored", err)
 		}
@@ -929,7 +930,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// request and keeps its explicit REJECT. This requirement is also what the
 	// deprecated min_compat_client maps Octopus and later releases to.
 	if !leaf("admit_required_deleg_ino_only_for_cephfs", func(t *testing.T) {
-		on, err := control.request(ctx, "require-deleg-on")
+		on, err := nativeControl.request(ctx, "require-deleg-on")
 		if err != nil || on.Map.Required["feature_13"] != "deleg_ino" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("deleg_ino requirement was not applied", err)
 		}
@@ -941,7 +942,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if !strings.Contains(rejected.Reason, "missing required features") {
 			t.Fatal("session-only DELEG_INO refusal lost the native reason", rejected.Reason)
 		}
-		c, conn, _ := newClient(t, "N", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS = true })
+		c, conn, _ := newClient(t, "N", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
 		if !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(c), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("CephFS profile does not declare DELEG_INO")
 		}
@@ -955,7 +956,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err != nil || !cephmsgr.MDSFeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureDelegIno) {
 			t.Fatal("MDS OPEN does not advertise DELEG_INO", err)
 		}
-		native, err := control.request(ctx, "observe", gid)
+		native, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -974,11 +975,11 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err != nil || !errors.Is(s.Err(), cephmsgr.ErrMDSSessionClosed) {
 			t.Fatal("admitted DELEG_INO session close was not confirmed", err)
 		}
-		closed, err := control.request(ctx, "observe", gid)
+		closed, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil || closed.session(gid) != nil {
 			t.Fatal("admitted DELEG_INO session remained after close", err)
 		}
-		off, err := control.request(ctx, "require-deleg-off")
+		off, err := nativeControl.request(ctx, "require-deleg-off")
 		if err != nil || !maps.Equal(off.Map.Required, base.Map.Required) || off.Mutation == nil || off.Mutation.State != "restored" {
 			t.Fatal("deleg_ino requirement was not restored", err)
 		}
@@ -991,11 +992,11 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// native reason and admits the opt-in, whose MDS session record keeps the
 	// bit; admission itself creates no entry.
 	if !leaf("admit_required_charmap_only_with_the_opt_in", func(t *testing.T) {
-		on, err := control.request(ctx, "require-charmap-on")
+		on, err := nativeControl.request(ctx, "require-charmap-on")
 		if err != nil || on.Map.Required["feature_22"] != "charmap" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("charmap requirement was not applied", err)
 		}
-		plain, plainConn, _ := newClient(t, "O", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS = true })
+		plain, plainConn, _ := newClient(t, "O", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
 		if cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(plain), ceph.CephFSFeatureCharmap) {
 			t.Fatal("the default CephFS profile declares CHARMAP")
 		}
@@ -1003,7 +1004,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if !strings.Contains(rejected.Reason, "missing required features") {
 			t.Fatal("default CephFS CHARMAP refusal lost the native reason", rejected.Reason)
 		}
-		c, conn, _ := newClient(t, "P", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true })
+		c, conn, _ := newClient(t, "P", identity, freshKey, func(o *control.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true })
 		if !bytes.Equal(cephmsgr.MDSClientFeatures(c), cephmsgr.MDSCephFSCharmapClientFeatures()) {
 			t.Fatal("the opt-in does not declare the CephFS bitset plus CHARMAP", cephmsgr.MDSClientFeatures(c))
 		}
@@ -1017,7 +1018,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err != nil || !cephmsgr.MDSFeatureBitsetHas(open.SupportedFeatures, ceph.CephFSFeatureCharmap) {
 			t.Fatal("MDS OPEN does not advertise CHARMAP", err)
 		}
-		native, err := control.request(ctx, "observe", gid)
+		native, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1031,11 +1032,11 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err != nil || !errors.Is(s.Err(), cephmsgr.ErrMDSSessionClosed) {
 			t.Fatal("admitted CHARMAP session close was not confirmed", err)
 		}
-		closed, err := control.request(ctx, "observe", gid)
+		closed, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil || closed.session(gid) != nil {
 			t.Fatal("admitted CHARMAP session remained after close", err)
 		}
-		off, err := control.request(ctx, "require-charmap-off")
+		off, err := nativeControl.request(ctx, "require-charmap-off")
 		if err != nil || !maps.Equal(off.Map.Required, base.Map.Required) || off.Mutation == nil || off.Mutation.State != "restored" {
 			t.Fatal("charmap requirement was not restored", err)
 		}
@@ -1066,7 +1067,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if _, err := waitMDSSession(ctx, s, 5*time.Second, func(s cephmsgr.MDSSessionStatus) bool { return s.LastRenewal.Sequence >= 1 }); err != nil {
 			t.Fatal(err)
 		}
-		before, err := control.request(ctx, "observe", gid)
+		before, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1078,7 +1079,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("eviction target address is already blocklisted")
 		}
 		requested := time.Now()
-		evicted, err := control.request(ctx, "evict", gid)
+		evicted, err := nativeControl.request(ctx, "evict", gid)
 		if err != nil {
 			t.Fatal("native eviction", err)
 		}
@@ -1114,7 +1115,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if s.Status().State != cephmsgr.MDSSessionLost || s.Err() == nil || errors.Is(s.Err(), cephmsgr.ErrMDSSessionClosed) || !errors.Is(closeErr, cephmsgr.ErrMDSSessionActive) || !errors.Is(reopenErr, cephmsgr.ErrMDSSessionActive) || dials.MDS.Load() != 1 {
 			t.Fatal("evicted session was not Lost with an unresolved address guard", s.Status().State, s.Err(), closeErr, reopenErr, dials.MDS.Load())
 		}
-		after, err := control.request(ctx, "observe", gid)
+		after, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1130,7 +1131,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// address. When traffic resumes the client must report the session Lost,
 	// never resurrect it.
 	if !leaf("autoclose_eviction_is_lost", func(t *testing.T) {
-		on, err := control.request(ctx, "autoclose-on")
+		on, err := nativeControl.request(ctx, "autoclose-on")
 		if err != nil {
 			t.Fatal("apply owned autoclose window", err)
 		}
@@ -1138,7 +1139,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("native autoclose window was not applied", on.Map, on.DeferStale)
 		}
 		defer func() {
-			if _, err := control.request(context.Background(), "stale-off"); err != nil {
+			if _, err := nativeControl.request(context.Background(), "stale-off"); err != nil {
 				t.Error("restore the autoclose window", err)
 			}
 		}()
@@ -1146,7 +1147,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		release := make(chan struct{})
 		var releaseOnce sync.Once
 		defer releaseOnce.Do(func() { close(release) })
-		client, dials := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, true, func(o *cephmsgr.Options) {
+		client, dials := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, true, func(o *control.Options) {
 			dial := o.DialContext
 			o.DialContext = func(call context.Context, network, address string) (net.Conn, error) {
 				conn, err := dial(call, network, address)
@@ -1171,7 +1172,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if _, err := waitMDSSession(ctx, sG, 5*time.Second, func(s cephmsgr.MDSSessionStatus) bool { return s.LastRenewal.Sequence >= 1 }); err != nil {
 			t.Fatal(err)
 		}
-		before, err := control.request(ctx, "observe", gid)
+		before, err := nativeControl.request(ctx, "observe", gid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1183,7 +1184,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		silenced := time.Now()
 		var after nativeMDSSessionsReceipt
 		for {
-			if after, err = control.request(ctx, "observe", gid); err != nil {
+			if after, err = nativeControl.request(ctx, "observe", gid); err != nil {
 				t.Fatal(err)
 			}
 			if after.session(gid) == nil && after.blocked(victim.Address) != nil {
@@ -1230,7 +1231,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("open reclaiming session", err)
 		}
 		closeLater(t, taker)
-		before, err := control.request(ctx, "observe", victimGID, reclaimGID)
+		before, err := nativeControl.request(ctx, "observe", victimGID, reclaimGID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1249,7 +1250,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			sessions = append(sessions, e)
 			t.Fatal("reclaim of an absent uuid", missing, err)
 		}
-		afterMiss, err := control.request(ctx, "observe", victimGID, reclaimGID)
+		afterMiss, err := nativeControl.request(ctx, "observe", victimGID, reclaimGID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1269,7 +1270,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if reply.Result != 0 || reply.Epoch == 0 || len(reply.Addresses) != 1 || reply.Addresses[0].Endpoint.Port() != 0 || reply.Addresses[0].Nonce == 0 || !strings.Contains(victimNative.Address, reply.Addresses[0].Endpoint.Addr().String()) || !strings.Contains(victimNative.Address, fmt.Sprint(reply.Addresses[0].Nonce)) {
 			t.Fatal("reclaim reply does not identify the evicted session", reply)
 		}
-		after, err := control.request(ctx, "observe", victimGID, reclaimGID)
+		after, err := nativeControl.request(ctx, "observe", victimGID, reclaimGID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1287,7 +1288,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err := taker.FinishReclaim(ctx); err != nil {
 			t.Fatal("finish reclaim", err)
 		}
-		if still, err := control.request(ctx, "observe", reclaimGID); err != nil || still.session(reclaimGID) == nil {
+		if still, err := nativeControl.request(ctx, "observe", reclaimGID); err != nil || still.session(reclaimGID) == nil {
 			t.Fatal("FINISH disturbed the reclaiming session", err)
 		}
 	}) {

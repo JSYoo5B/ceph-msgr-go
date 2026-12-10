@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"math"
 	"os"
 	"path/filepath"
@@ -27,7 +28,7 @@ func monMapEpoch(batch cephmsgr.OSDMapBatch) uint32 {
 	return epoch
 }
 
-func verifyNativeMonMaps(t *testing.T, ctx context.Context, control string, batches ...cephmsgr.OSDMapBatch) {
+func verifyNativeMonMaps(t *testing.T, ctx context.Context, controlDir string, batches ...cephmsgr.OSDMapBatch) {
 	t.Helper()
 	var records []map[string]any
 	var fsid string
@@ -47,7 +48,7 @@ func verifyNativeMonMaps(t *testing.T, ctx context.Context, control string, batc
 					continue
 				}
 				seen[name] = true
-				if err := os.WriteFile(filepath.Join(control, name), blob.Data, 0644); err != nil {
+				if err := os.WriteFile(filepath.Join(controlDir, name), blob.Data, 0644); err != nil {
 					t.Fatal(err)
 				}
 				records = append(records, map[string]any{"kind": set.kind, "epoch": blob.Epoch})
@@ -60,12 +61,12 @@ func verifyNativeMonMaps(t *testing.T, ctx context.Context, control string, batc
 	}
 	verify, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	if err := testcluster.ControlDaemonInput(verify, control, "verify", "osd-maps", "received", testcluster.ControlInput{Name: "osd-map-manifest.json", Data: manifest}); err != nil {
+	if err := testcluster.ControlDaemonInput(verify, controlDir, "verify", "osd-maps", "received", testcluster.ControlInput{Name: "osd-map-manifest.json", Data: manifest}); err != nil {
 		t.Fatal("native MON map decoder and negotiated-feature encoder", err)
 	}
 }
 
-func changeMonMapOnce(t *testing.T, ctx context.Context, c *cephmsgr.Client, set bool) uint32 {
+func changeMonMapOnce(t *testing.T, ctx context.Context, c *control.Client, set bool) uint32 {
 	t.Helper()
 	prefix := "osd unset"
 	if set {
@@ -101,7 +102,7 @@ func waitMonOSDEpoch(t *testing.T, ctx context.Context, s *cephmsgr.OSDMapStream
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable sets noout, removed by a deferred checked osd unset noout; otherwise map reads
 func TestCephMonOSDMapsIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, 60*time.Second)
 	initial := c.Snapshot()
 	latest, err := cephmsgr.RequestOSDMaps(ctx, c, cephmsgr.OSDMapRequest{})
@@ -177,14 +178,14 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 	if state.GlobalID != initial.GlobalID || state.Manager.Ready || !state.OSDTicket.Expires.IsZero() {
 		t.Fatal("MON maps changed shared identity or opened data service", state)
 	}
-	verifyNativeMonMaps(t, ctx, control, latest, full, incremental, publication)
+	verifyNativeMonMaps(t, ctx, controlDir, latest, full, incremental, publication)
 	t.Logf("MON latest full, exact full/incremental ranges, future empty reply, concurrent private requests and live subscription verified at epoch %d without OSD ticket/connection", newEpoch)
 }
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable toggles noout and ends with a checked osd unset; client-only seed fault
 func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	options := integrationOptions(t)
@@ -192,13 +193,13 @@ func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 	options.ConnectTimeout = 2 * time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
 	fault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	fault.cleanupAfterClientClose(t, c)
-	admin, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +218,7 @@ func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 	for cycle := 1; cycle <= 2; cycle++ {
 		deadline := previous.AuthTicket.Expires
 		renewal, stop := context.WithDeadline(ctx, deadline)
-		updated := waitClientState(t, c, renewal, func(s cephmsgr.State) bool {
+		updated := waitClientState(t, c, renewal, func(s control.State) bool {
 			return s.Monitor.Ready && s.AuthTicket.Expires.After(previous.AuthTicket.Expires)
 		})
 		stop()
@@ -231,7 +232,7 @@ func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 	if err := fault.interrupt(); err != nil {
 		t.Fatal(err)
 	}
-	recovered := waitClientState(t, c, ctx, func(s cephmsgr.State) bool { return s.Monitor.Ready && s.Monitor.Endpoint != previous.Monitor.Endpoint })
+	recovered := waitClientState(t, c, ctx, func(s control.State) bool { return s.Monitor.Ready && s.Monitor.Endpoint != previous.Monitor.Endpoint })
 	epoch := changeMonMapOnce(t, ctx, admin, true)
 	defer func() {
 		restore, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -242,7 +243,7 @@ func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 	if recovered.GlobalID != previous.GlobalID || recovered.FSID != initial.FSID || recovered.Manager.Ready || !recovered.OSDTicket.Expires.IsZero() {
 		t.Fatal("map recovery changed identity or opened data connection")
 	}
-	verifyNativeMonMaps(t, ctx, control, batches...)
+	verifyNativeMonMaps(t, ctx, controlDir, batches...)
 	if err := stream.Close(); err != nil {
 		t.Fatal(err)
 	}

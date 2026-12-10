@@ -356,7 +356,7 @@ type OSDRequest struct {
 	// proceed without the OSD's object lock; a writing vector refuses it.
 	SkipRWLocks bool
 	// IgnoreCache sends CEPH_OSD_FLAG_IGNORE_CACHE to the caller-selected
-	// pool/primary, with EnableOSDCachePools selected before Dial. Initially
+	// pool/primary, with EnableOSDCachePools selected before control.Dial. Initially
 	// only standalone head STAT/READ/WRITEFULL/DELETE on replicated placement
 	// are admitted, without request replay, snapshot, replica-read, ordering,
 	// redirect, lock-bypass, per-op flags or extent-truncate combinations.

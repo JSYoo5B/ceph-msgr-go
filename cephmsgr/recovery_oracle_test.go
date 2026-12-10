@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -39,7 +40,7 @@ func TestRecoveryReadOracleRejectsMalformedReply(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			c, err := Dial(ctx, options)
+			c, err := control.Dial(ctx, options)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -48,7 +49,7 @@ func TestRecoveryReadOracleRejectsMalformedReply(t *testing.T) {
 			defer stop()
 			err = fixtureRecoveryRead(read, c, mgr)
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || commands.Load() != 1 {
+			if !errors.As(err, &unknown) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || commands.Load() != 1 {
 				t.Fatal("recovery oracle hid a malformed response by retrying it", commands.Load(), err)
 			}
 		})

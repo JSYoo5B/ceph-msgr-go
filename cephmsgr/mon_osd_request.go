@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -25,7 +26,7 @@ type OSDMapRequest struct {
 // RequestOSDMaps receives one raw MOSDMap on a private authenticated MON
 // connection. The main MON's identity, subscriptions and commands are preserved.
 // Parallel requests each own a connection, bounded by MaxInFlight alongside
-// commands. ctx governs setup, transmission and the wait; Client.Close joins
+// commands. ctx governs setup, transmission and the wait; control.Client.Close joins
 // their workers. No OSD ticket or data connection is needed.
 //
 // The zero request subscribes once for the latest full map. Tentacle silently
@@ -40,7 +41,7 @@ type OSDMapRequest struct {
 // MOSDMap replies have no request correlation ID. A fresh connection isolates
 // this request from watches and prior replies. No automatic replay occurs after
 // transmission; cancellation ends only the local wait.
-func RequestOSDMaps(ctx context.Context, owner *Client, request OSDMapRequest) (OSDMapBatch, error) {
+func RequestOSDMaps(ctx context.Context, owner *control.Client, request OSDMapRequest) (OSDMapBatch, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return OSDMapBatch{}, err

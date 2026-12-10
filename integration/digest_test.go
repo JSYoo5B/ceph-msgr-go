@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -14,11 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-func digestObjects(t *testing.T, digest cephmsgr.ClusterDigest) (map[string]any, map[string]any) {
+func digestObjects(t *testing.T, digest control.ClusterDigest) (map[string]any, map[string]any) {
 	t.Helper()
 	var status, health map[string]any
 	if json.Unmarshal(digest.MonStatus, &status) != nil || json.Unmarshal(digest.Health, &health) != nil || status["name"] == nil || health["status"] == nil {
@@ -27,7 +27,7 @@ func digestObjects(t *testing.T, digest cephmsgr.ClusterDigest) (map[string]any,
 	return status, health
 }
 
-func waitDigest(t *testing.T, ctx context.Context, stream *cephmsgr.DigestStream, matches func(map[string]any, map[string]any) bool) cephmsgr.ClusterDigest {
+func waitDigest(t *testing.T, ctx context.Context, stream *control.DigestStream, matches func(map[string]any, map[string]any) bool) control.ClusterDigest {
 	t.Helper()
 	for {
 		digest, err := stream.Next(ctx)
@@ -62,14 +62,14 @@ func digestFixtureMonitorName(t *testing.T, endpoint string) string {
 	return name
 }
 
-func verifyNativeDigest(t *testing.T, ctx context.Context, control, label string, digest cephmsgr.ClusterDigest) {
+func verifyNativeDigest(t *testing.T, ctx context.Context, controlDir, label string, digest control.ClusterDigest) {
 	t.Helper()
 	status, health := digestObjects(t, digest)
 	name := status["name"].(string)
-	if err := testcluster.ControlDaemon(ctx, control, "verify", "digest", name+" "+label); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "verify", "digest", name+" "+label); err != nil {
 		t.Fatal("fresh independent native digest oracle", err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "digest-oracle.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "digest-oracle.json"))
 	var oracle struct {
 		Name, Label string
 		Health      map[string]any `json:"health"`
@@ -94,7 +94,7 @@ func verifyNativeDigest(t *testing.T, ctx context.Context, control, label string
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated a failed unmute leaves a sticky health mute; health mutes are not in the start-state check
 func TestCephDigestIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	options := integrationOptions(t)
@@ -112,7 +112,7 @@ func TestCephDigestIntegration(t *testing.T) {
 		return dial(ctx, network, address)
 	}
 	seedFault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,14 +133,14 @@ func TestCephDigestIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("command did not occupy the sole slot", ctx.Err())
 	}
-	stream, err := c.WatchDigest(ctx, cephmsgr.DigestOptions{})
+	stream, err := c.WatchDigest(ctx, control.DigestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stream.Close() })
 	baseline := waitDigest(t, ctx, stream, func(status, health map[string]any) bool { return status["name"] == initialName })
-	verifyNativeDigest(t, ctx, control, "initial", baseline)
-	if _, err := c.WatchDigest(ctx, cephmsgr.DigestOptions{}); !errors.Is(err, cephmsgr.ErrDigestWatchActive) {
+	verifyNativeDigest(t, ctx, controlDir, "initial", baseline)
+	if _, err := c.WatchDigest(ctx, control.DigestOptions{}); !errors.Is(err, control.ErrDigestWatchActive) {
 		t.Fatal("second digest watch acquired the slot", err)
 	}
 	stopHeld()
@@ -180,7 +180,7 @@ func TestCephDigestIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
 		defer stop()
-		admin, err := cephmsgr.Dial(cleanup, integrationOptions(t))
+		admin, err := control.Dial(cleanup, integrationOptions(t))
 		if err != nil {
 			t.Error("cleanup digest fixture mute", err)
 			return
@@ -194,14 +194,14 @@ func TestCephDigestIntegration(t *testing.T) {
 	command("health mute", map[string]any{"code": sentinel, "sticky": true})
 	cleanupMute = true
 	muted := waitDigest(t, ctx, stream, func(status, health map[string]any) bool { return digestMute(health, sentinel) })
-	verifyNativeDigest(t, ctx, control, "muted", muted)
+	verifyNativeDigest(t, ctx, controlDir, "muted", muted)
 	cleanupMute = false // Do not replay an uncertain unmute during cleanup.
 	command("health unmute", map[string]any{"code": sentinel})
 	unmuted := waitDigest(t, ctx, stream, func(status, health map[string]any) bool { return !digestMute(health, sentinel) })
-	verifyNativeDigest(t, ctx, control, "unmuted", unmuted)
+	verifyNativeDigest(t, ctx, controlDir, "unmuted", unmuted)
 	previous := c.Snapshot()
 	beforeExpiry, stopExpiry := context.WithDeadline(ctx, previous.AuthTicket.Expires)
-	renewed := waitClientState(t, c, beforeExpiry, func(state cephmsgr.State) bool {
+	renewed := waitClientState(t, c, beforeExpiry, func(state control.State) bool {
 		return state.Monitor.Ready && state.AuthTicket.Expires.After(previous.AuthTicket.Expires)
 	})
 	stopExpiry()
@@ -221,28 +221,28 @@ func TestCephDigestIntegration(t *testing.T) {
 	}
 	stopQuiet()
 	renewalName := digestFixtureMonitorName(t, renewed.Monitor.Endpoint)
-	verifyNativeDigest(t, ctx, control, "renewal", waitDigest(t, ctx, stream, func(status, health map[string]any) bool { return status["name"] == renewalName }))
+	verifyNativeDigest(t, ctx, controlDir, "renewal", waitDigest(t, ctx, stream, func(status, health map[string]any) bool { return status["name"] == renewalName }))
 	if err := seedFault.interrupt(); err != nil {
 		t.Fatal("interrupt sole seed client path", err)
 	}
-	recovered := waitClientState(t, c, ctx, func(state cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(state control.State) bool {
 		return state.Monitor.Ready && state.Monitor.Endpoint != initial.Monitor.Endpoint
 	})
 	recoveredName := digestFixtureMonitorName(t, recovered.Monitor.Endpoint)
 	learned := waitDigest(t, ctx, stream, func(status, health map[string]any) bool { return status["name"] == recoveredName })
-	verifyNativeDigest(t, ctx, control, "learned-mon", learned)
+	verifyNativeDigest(t, ctx, controlDir, "learned-mon", learned)
 	if recovered.GlobalID != initial.GlobalID || recovered.FSID != initial.FSID || managerDials.Load() != 0 || recovered.Manager.Ready {
 		t.Fatal("digest recovery identity/lazy MGR", recovered, managerDials.Load())
 	}
 	if err := stream.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := c.WatchDigest(ctx, cephmsgr.DigestOptions{})
+	reopened, err := c.WatchDigest(ctx, control.DigestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { reopened.Close() })
-	verifyNativeDigest(t, ctx, control, "reopen", waitDigest(t, ctx, reopened, func(status, health map[string]any) bool { return status["name"] == recoveredName }))
+	verifyNativeDigest(t, ctx, controlDir, "reopen", waitDigest(t, ctx, reopened, func(status, health map[string]any) bool { return status["name"] == recoveredName }))
 	if err := fixtureRecoveryRead(ctx, c, false); err != nil {
 		t.Fatal("ordinary command after digest reopen", err)
 	}

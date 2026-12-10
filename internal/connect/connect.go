@@ -1,4 +1,4 @@
-// Package connect holds the helpers that the client side (cephmsgr.Client and
+// Package connect holds the helpers that the client side (control.Client and
 // the client core in internal/client) and the daemon roles share to reach and
 // authenticate a Ceph peer: monitor seed and dial address forms, the CephX
 // credential snapshots taken before a handshake, the connection-mode mapping,

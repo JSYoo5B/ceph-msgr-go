@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -44,7 +46,7 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 		"above-sequence": func(r *OSDRequest) { r.SnapContext = OSDSnapContext{Sequence: 5, Snapshots: []uint64{7}} },
 		"ignore-cache":   func(r *OSDRequest) { r.IgnoreCache = true },
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range cases {
 			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
 				o := backoffUnitConnection()
@@ -54,7 +56,7 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{EnforceSnapContext: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDWriteFull, Length: 1, Data: []byte{1}}}}
-				if profile.replicatedPG() {
+				if replicatedPG(profile) {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(&r)
@@ -70,9 +72,9 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 	}
 }
 
-func enforceSnapProfileOpen(t *testing.T, profile OSDProfile) (*Client, *OSDConnection, *osdTestPeer, context.Context) {
+func enforceSnapProfileOpen(t *testing.T, profile control.OSDProfile) (*control.Client, *OSDConnection, *osdTestPeer, context.Context) {
 	t.Helper()
-	if profile == OSDProfileObjectHash {
+	if profile == control.OSDProfileObjectHash {
 		c, peers, _ := osdTestClient(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		t.Cleanup(cancel)
@@ -87,7 +89,7 @@ func enforceSnapProfileOpen(t *testing.T, profile OSDProfile) (*Client, *OSDConn
 			t.Fatal(ctx.Err())
 		}
 	}
-	if profile == OSDProfileReplicatedPG {
+	if profile == control.OSDProfileReplicatedPG {
 		c, o, p, ctx, _ := backoffTransportOpen(t)
 		return c, o, p, ctx
 	}
@@ -96,7 +98,7 @@ func enforceSnapProfileOpen(t *testing.T, profile OSDProfile) (*Client, *OSDConn
 }
 
 func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testing.T) {
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
 			c, o, peer, ctx := enforceSnapProfileOpen(t, profile)
 			request := osdValidationRequest()
@@ -105,7 +107,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			request.ModificationTime = OSDTime{Seconds: 1700000000, Nanoseconds: 5}
 			request.SnapContext = OSDSnapContext{Sequence: 7, Snapshots: []uint64{7, 5}}
 			request.OrderSnapshots = true
-			if profile.replicatedPG() {
+			if replicatedPG(profile) {
 				request.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(request.Object.Pool), Seed: 3}, Primary: o.target.ID}
 			}
 			type result struct {
@@ -135,7 +137,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			request.EnforceSnapContext = true
 			enforced, unknown := run(request)
 			at := 8
-			if profile.replicatedPG() {
+			if replicatedPG(profile) {
 				at = 32
 			}
 			flags := binary.LittleEndian.Uint32(enforced.Front[at:])
@@ -162,7 +164,7 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			}
 			normalizedRetry := bytes.Clone(again.Front)
 			retryAt := len(normalizedRetry) - 12
-			if !profile.replicatedPG() {
+			if !replicatedPG(profile) {
 				retryAt -= 27
 			}
 			if binary.LittleEndian.Uint32(normalizedRetry[retryAt:]) != 1 {
@@ -270,9 +272,9 @@ func TestOSDEnforceSnapContextRejectedReconnectRetainsOldPing(t *testing.T) {
 	if got != nil || !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 		t.Fatal("invalid flag reached reconnect submission", got, reply, err)
 	}
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	unchanged := watch.registration.owner == watch.OSDWatchStream && watch.registration.generation == 5 && watch.registration.lastSessionGeneration == old.generation && watch.terminal == nil && old.watchState.streams[watch.cookie] == watch.OSDWatchStream && (next.watchState == nil || len(next.watchState.streams) == 0)
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	if !unchanged {
 		t.Fatal("rejected reconnect transferred authority")
 	}

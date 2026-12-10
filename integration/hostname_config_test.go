@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -14,18 +15,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-func verifyNativeHostnameConfig(t *testing.T, ctx context.Context, control, label string, want map[string]string) {
+func verifyNativeHostnameConfig(t *testing.T, ctx context.Context, controlDir, label string, want map[string]string) {
 	t.Helper()
 	probe, stop := context.WithTimeout(ctx, 35*time.Second)
 	defer stop()
-	if err := testcluster.ControlDaemon(probe, control, "verify", "hostname-config", label); err != nil {
+	if err := testcluster.ControlDaemon(probe, controlDir, "verify", "hostname-config", label); err != nil {
 		t.Fatal("fresh native hostname/config oracle", label, err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "hostname-config-oracle.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "hostname-config-oracle.json"))
 	var oracle struct {
 		RequestID uint64            `json:"request_id"`
 		Label     string            `json:"label"`
@@ -39,10 +39,10 @@ func verifyNativeHostnameConfig(t *testing.T, ctx context.Context, control, labe
 //scenario:covers Messenger/CephX
 //fixture:isolated adds CRUSH buckets and watches the cluster log; neither the hierarchy nor the log is in the start-state check
 func TestCephHostnameConfigIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	defer cancel()
-	admin, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,12 +83,12 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 	set("client.test/host:fixture-host-a", "61")
 
 	type viewer struct {
-		client *cephmsgr.Client
-		stream *cephmsgr.ConfigStream
+		client *control.Client
+		stream *control.ConfigStream
 	}
 	viewers := make(map[string]viewer)
 	want := map[string]string{"fixture-host-a": "41", "fixture-host-b": "42", "": "40", " raw-hostname ": "40"}
-	var subject *cephmsgr.Client
+	var subject *control.Client
 	var fault *seedPathFault
 	var managerDials atomic.Uint32
 	for _, hostname := range []string{"fixture-host-a", "fixture-host-b", "", " raw-hostname "} {
@@ -109,7 +109,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 			}
 			fault = installSeedPathFault(&options)
 		}
-		c, err := cephmsgr.Dial(ctx, options)
+		c, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("authenticate hostname viewer", hostname, err)
 		}
@@ -119,7 +119,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 			fault.cleanupAfterClientClose(t, c)
 			options.Hostname = "fixture-host-b" // Caller reassignment cannot retarget this client.
 		}
-		stream, err := c.WatchConfig(ctx, cephmsgr.ConfigOptions{})
+		stream, err := c.WatchConfig(ctx, control.ConfigOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +129,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 			t.Fatal("hostname changed wire value or opened a MGR connection", hostname)
 		}
 	}
-	verifyNativeHostnameConfig(t, ctx, control, "initial", want)
+	verifyNativeHostnameConfig(t, ctx, controlDir, "initial", want)
 
 	// Hold the sole command slot before transmission while config, log and
 	// digest registration proceed independently on the same admitted session.
@@ -158,12 +158,12 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	logs, err := subject.WatchLogs(ctx, cephmsgr.LogOptions{})
+	logs, err := subject.WatchLogs(ctx, control.LogOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { logs.Close() })
-	digest, err := subject.WatchDigest(ctx, cephmsgr.DigestOptions{})
+	digest, err := subject.WatchDigest(ctx, control.DigestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 	set("client.test/root:host-root-a", "43")
 	want["fixture-host-a"] = "43"
 	waitEffectiveConfig(t, ctx, viewers["fixture-host-a"].stream, map[string]string{configFixtureOption: "43"})
-	verifyNativeHostnameConfig(t, ctx, control, "subscriptions", want)
+	verifyNativeHostnameConfig(t, ctx, controlDir, "subscriptions", want)
 	stopHeld()
 	gate.unblock()
 	select {
@@ -191,36 +191,36 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 		if err := v.stream.Close(); err != nil {
 			t.Fatal(err)
 		}
-		v.stream, err = v.client.WatchConfig(ctx, cephmsgr.ConfigOptions{})
+		v.stream, err = v.client.WatchConfig(ctx, control.ConfigOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		viewers[hostname] = v
 		waitEffectiveConfig(t, ctx, v.stream, map[string]string{configFixtureOption: want[hostname]})
 	}
-	verifyNativeHostnameConfig(t, ctx, control, "reopen", want)
+	verifyNativeHostnameConfig(t, ctx, controlDir, "reopen", want)
 	previous := subject.Snapshot()
 	renewal, stopRenewal := context.WithDeadline(ctx, previous.AuthTicket.Expires)
-	waitClientState(t, subject, renewal, func(s cephmsgr.State) bool {
+	waitClientState(t, subject, renewal, func(s control.State) bool {
 		return s.Monitor.Ready && s.AuthTicket.Expires.After(previous.AuthTicket.Expires)
 	})
 	stopRenewal()
 	set("client.test/root:host-root-a", "44")
 	want["fixture-host-a"] = "44"
 	waitEffectiveConfig(t, ctx, viewers["fixture-host-a"].stream, map[string]string{configFixtureOption: "44"})
-	verifyNativeHostnameConfig(t, ctx, control, "renewal", want)
+	verifyNativeHostnameConfig(t, ctx, controlDir, "renewal", want)
 	before := subject.Snapshot()
 	if err := fault.interrupt(); err != nil {
 		t.Fatal(err)
 	}
-	recovered := waitClientState(t, subject, ctx, func(s cephmsgr.State) bool {
+	recovered := waitClientState(t, subject, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Monitor.Endpoint != before.Monitor.Endpoint
 	})
 	waitEffectiveConfig(t, ctx, viewers["fixture-host-a"].stream, map[string]string{configFixtureOption: "44"})
 	set("client.test/root:host-root-a", "45")
 	want["fixture-host-a"] = "45"
 	waitEffectiveConfig(t, ctx, viewers["fixture-host-a"].stream, map[string]string{configFixtureOption: "45"})
-	verifyNativeHostnameConfig(t, ctx, control, "learned", want)
+	verifyNativeHostnameConfig(t, ctx, controlDir, "learned", want)
 	if subject.Snapshot().GlobalID != before.GlobalID || managerDials.Load() != 0 || recovered.Manager.Ready {
 		t.Fatal("hostname recovery changed identity or opened MGR", subject.Snapshot(), managerDials.Load())
 	}

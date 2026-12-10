@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -117,7 +118,7 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 				}
 			}}, nil
 		}
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

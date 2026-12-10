@@ -7,6 +7,8 @@ import (
 	"errors"
 	"flag"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
@@ -59,24 +61,24 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapLargeSelector {
 		t.Skip("large ServiceMap cell requires its exclusive selector " + serviceMapLargeSelector)
 	}
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Skip("large ServiceMap cell requires the disposable fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	dial := func(configure func(*Options)) *Client {
+	dial := func(configure func(*control.Options)) *control.Client {
 		t.Helper()
 		options := integrationOptions(t)
 		configure(&options)
-		c, err := Dial(ctx, options)
+		c, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { c.Close() })
 		return c
 	}
-	open := func(c *Client, options ServiceMapOptions) *ServiceMapStream {
+	open := func(c *control.Client, options control.ServiceMapOptions) *control.ServiceMapStream {
 		t.Helper()
 		watch, err := c.WatchServiceMap(ctx, options)
 		if err != nil {
@@ -85,17 +87,17 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		t.Cleanup(func() { watch.Close() })
 		return watch
 	}
-	admitted := dial(func(*Options) {})
-	budgeted := dial(func(*Options) {})
-	framed := dial(func(o *Options) { o.MaxFrameSize = serviceMapLargeFrameLimit })
-	identities := map[*Client]State{admitted: admitted.Snapshot(), budgeted: budgeted.Snapshot(), framed: framed.Snapshot()}
-	admittedWatch := open(admitted, ServiceMapOptions{})
-	budgetedWatch := open(budgeted, ServiceMapOptions{MaxBufferedBytes: serviceMapLargeBudget})
-	framedWatch := open(framed, ServiceMapOptions{})
+	admitted := dial(func(*control.Options) {})
+	budgeted := dial(func(*control.Options) {})
+	framed := dial(func(o *control.Options) { o.MaxFrameSize = serviceMapLargeFrameLimit })
+	identities := map[*control.Client]control.State{admitted: admitted.Snapshot(), budgeted: budgeted.Snapshot(), framed: framed.Snapshot()}
+	admittedWatch := open(admitted, control.ServiceMapOptions{})
+	budgetedWatch := open(budgeted, control.ServiceMapOptions{MaxBufferedBytes: serviceMapLargeBudget})
+	framedWatch := open(framed, control.ServiceMapOptions{})
 
 	token := serviceLifecycleToken(t)
 	daemon := "holder-" + token[:16]
-	absent := func(m ServiceMap) bool {
+	absent := func(m control.ServiceMap) bool {
 		_, found := m.Services["ceph-msgr"].Daemons[daemon]
 		return m.Epoch != 0 && len(m.Raw) != 0 && !found
 	}
@@ -104,9 +106,9 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	baseline := waitServiceLifecycleMap(t, ctx, admittedWatch, absent)
 	framedBaseline := waitServiceLifecycleMap(t, ctx, framedWatch, absent)
 	for {
-		budgeted.core.Mu.Lock()
-		pending := budgetedWatch.pending != nil
-		budgeted.core.Mu.Unlock()
+		client.Of(budgeted).Mu.Lock()
+		pending := client.WatchOf(budgetedWatch).Pending
+		client.Of(budgeted).Mu.Unlock()
 		if pending {
 			break
 		}
@@ -119,12 +121,12 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	if len(baseline.Raw)+512 > serviceMapLargeBudget {
 		t.Fatal("the fixture's ordinary ServiceMap already exceeds the cell's budget", len(baseline.Raw))
 	}
-	budgeted.core.Mu.Lock()
-	budgetedSource := budgetedWatch.watch.source
-	budgeted.core.Mu.Unlock()
-	framed.core.Mu.Lock()
-	framedSource := framedWatch.watch.source
-	framed.core.Mu.Unlock()
+	client.Of(budgeted).Mu.Lock()
+	budgetedSource := client.WatchOf(budgetedWatch).Source
+	client.Of(budgeted).Mu.Unlock()
+	client.Of(framed).Mu.Lock()
+	framedSource := client.WatchOf(framedWatch).Source
+	client.Of(framed).Mu.Unlock()
 	if budgetedSource == nil || framedSource == nil {
 		t.Fatal("limited watches have no registered MON source")
 	}
@@ -134,7 +136,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		t.Cleanup(func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
 			defer stop()
-			r, err := observeNativeServiceHolder(cleanup, control, owned, "cleanup")
+			r, err := observeNativeServiceHolder(cleanup, controlDir, owned, "cleanup")
 			if err != nil {
 				t.Error("native holder cleanup", err)
 				return
@@ -145,7 +147,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 			t.Logf("holder cleanup state=%s killed=%t restored=%v", r.State, r.Killed, r.Restored != nil && *r.Restored)
 		})
 	}
-	start, err := observeNativeServiceHolder(ctx, control, token, "start-large")
+	start, err := observeNativeServiceHolder(ctx, controlDir, token, "start-large")
 	if err != nil {
 		t.Fatal("start large native holder", err)
 	}
@@ -155,7 +157,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	}
 	padding := serviceHolderPadding(token, "start-large")
 	registered := summarizeServiceHolderPadding(padding)
-	native := waitServiceHolder(t, ctx, control, token, "large registration", func(r nativeServiceHolderReceipt) bool {
+	native := waitServiceHolder(t, ctx, controlDir, token, "large registration", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, ready) && r.Holder != nil && r.Holder.Alive
 	})
 	if ready.serviceHolderPadSummary != registered || native.View.Entry.serviceHolderPadSummary != registered {
@@ -163,7 +165,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	}
 
 	// Default limits: admitted with the native identity and raw metadata.
-	holds := func(m ServiceMap) bool { return serviceLifecyclePresent(m, native, ready) }
+	holds := func(m control.ServiceMap) bool { return serviceLifecyclePresent(m, native, ready) }
 	large := waitServiceLifecycleMap(t, ctx, admittedWatch, holds)
 	requireServiceMapLargeDaemon(t, large, daemon, ready, padding)
 	if len(large.Raw) <= serviceMapLargeFrameLimit || len(large.Raw)+512 <= serviceMapLargeBudget || len(large.Raw) <= registered.Bytes {
@@ -186,7 +188,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		}
 		drained++
 	}
-	if again, err := budgetedWatch.Next(ctx); overflow != ErrServiceMapOverflow || err != ErrServiceMapOverflow || again.Raw != nil || drained == 0 {
+	if again, err := budgetedWatch.Next(ctx); overflow != control.ErrServiceMapOverflow || err != control.ErrServiceMapOverflow || again.Raw != nil || drained == 0 {
 		t.Fatal("budget overflow was not the stable cause after the accepted maps", overflow, err, drained)
 	}
 	// Ticket renewal may have retired the source meanwhile; it must not have failed.
@@ -194,7 +196,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		t.Fatal("watch budget overflow failed the shared MON session", err)
 	}
 	requireServiceMapLargeClient(t, ctx, budgeted, identities[budgeted], "after the watch budget overflow")
-	budgetedAgain := open(budgeted, ServiceMapOptions{})
+	budgetedAgain := open(budgeted, control.ServiceMapOptions{})
 	again := waitServiceLifecycleMap(t, ctx, budgetedAgain, holds)
 	requireServiceMapLargeDaemon(t, again, daemon, ready, padding)
 	budgetedAgain.Close()
@@ -213,7 +215,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 			t.Fatal("frame-limited watch delivered the oversized map", m.Epoch, len(m.Raw))
 		}
 	}
-	if _, err := framedWatch.Next(ctx); !errors.Is(limit, messenger.ErrLimitExceeded) || errors.Is(limit, ErrServiceMapOverflow) || err != limit {
+	if _, err := framedWatch.Next(ctx); !errors.Is(limit, messenger.ErrLimitExceeded) || errors.Is(limit, control.ErrServiceMapOverflow) || err != limit {
 		t.Fatal("frame limit was not the stable session cause", limit, err)
 	}
 	requireServiceMapLargeClient(t, ctx, framed, identities[framed], "after the frame limit")
@@ -222,14 +224,14 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 
 	// Removal: the admitted watch follows it, and the frame-limited client
 	// can watch again once the map fits its frames.
-	released, err := observeNativeServiceHolder(ctx, control, token, "release")
+	released, err := observeNativeServiceHolder(ctx, controlDir, token, "release")
 	if err != nil || released.State != "released" || released.Exited == nil || released.Exited.Reason != "released" || !released.Exited.ShutdownReturned {
 		t.Fatal("native holder release did not return a released shutdown", err)
 	}
 	absenceCtx, stopAbsence := context.WithTimeout(ctx, 120*time.Second)
 	defer stopAbsence()
 	var since time.Time
-	gone := waitServiceHolder(t, absenceCtx, control, token, "stable native removal", func(r nativeServiceHolderReceipt) bool {
+	gone := waitServiceHolder(t, absenceCtx, controlDir, token, "stable native removal", func(r nativeServiceHolderReceipt) bool {
 		if !serviceHolderAbsent(r) {
 			since = time.Time{}
 			return false
@@ -239,15 +241,15 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		}
 		return time.Since(since) >= 2*time.Second
 	})
-	removed := waitServiceLifecycleMap(t, absenceCtx, admittedWatch, func(m ServiceMap) bool {
+	removed := waitServiceLifecycleMap(t, absenceCtx, admittedWatch, func(m control.ServiceMap) bool {
 		return serviceLifecycleAbsent(m, large.Epoch, daemon)
 	})
-	framedAgain := open(framed, ServiceMapOptions{})
-	small := waitServiceLifecycleMap(t, absenceCtx, framedAgain, func(m ServiceMap) bool {
+	framedAgain := open(framed, control.ServiceMapOptions{})
+	small := waitServiceLifecycleMap(t, absenceCtx, framedAgain, func(m control.ServiceMap) bool {
 		return serviceLifecycleAbsent(m, large.Epoch, daemon)
 	})
 	framedAgain.Close()
-	if r, err := observeNativeServiceHolder(ctx, control, token, "cleanup"); err != nil || !serviceHolderRestored(r) || r.Holder == nil || r.Holder.Alive {
+	if r, err := observeNativeServiceHolder(ctx, controlDir, token, "cleanup"); err != nil || !serviceHolderRestored(r) || r.Holder == nil || r.Holder.Alive {
 		t.Fatal("released holder baseline was not restored without a kill", err)
 	}
 	for c, before := range identities {
@@ -259,7 +261,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	// Collection cap: a valid native map with 65537 padding entries, and the
 	// holder's own identity keys, in one daemon. Only the admitted client still watches, with default limits.
 	wideDaemon := "holder-" + wideToken[:16]
-	wideStart, err := observeNativeServiceHolder(ctx, control, wideToken, "start-wide")
+	wideStart, err := observeNativeServiceHolder(ctx, controlDir, wideToken, "start-wide")
 	if err != nil {
 		t.Fatal("start wide native holder", err)
 	}
@@ -267,7 +269,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wideNative := waitServiceHolder(t, ctx, control, wideToken, "wide registration", func(r nativeServiceHolderReceipt) bool {
+	wideNative := waitServiceHolder(t, ctx, controlDir, wideToken, "wide registration", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, wideReady) && r.Holder != nil && r.Holder.Alive
 	})
 	// Keys counts padding entries only. The holder adds its own identity
@@ -286,21 +288,21 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 			t.Fatal("watch delivered a map above the collection cap", m.Epoch, len(m.Raw))
 		}
 	}
-	if _, err := admittedWatch.Next(ctx); !errors.Is(capped, messenger.ErrLimitExceeded) || !errors.Is(capped, ErrMalformedMessage) || errors.Is(capped, ErrServiceMapOverflow) || err != capped {
+	if _, err := admittedWatch.Next(ctx); !errors.Is(capped, messenger.ErrLimitExceeded) || !errors.Is(capped, control.ErrMalformedMessage) || errors.Is(capped, control.ErrServiceMapOverflow) || err != capped {
 		t.Fatal("collection cap was not the stable session cause", capped, err)
 	}
 	settleServiceMapLargeSession(admitted)
 	requireServiceMapLargeClient(t, ctx, admitted, identities[admitted], "after the collection cap")
 	t.Logf("collection cap: native epoch=%d GID=%d padding keys=%d bytes=%d beside the holder's identity keys (valid native map); default-limit watch ended with %v; client GID=%d recovered",
 		*wideNative.View.Epoch, wideReady.GID, wideNative.View.Entry.Keys, wideNative.View.Entry.Bytes, capped, identities[admitted].GlobalID)
-	wideReleased, err := observeNativeServiceHolder(ctx, control, wideToken, "release")
+	wideReleased, err := observeNativeServiceHolder(ctx, controlDir, wideToken, "release")
 	if err != nil || wideReleased.State != "released" || wideReleased.Exited == nil || wideReleased.Exited.Reason != "released" || !wideReleased.Exited.ShutdownReturned {
 		t.Fatal("wide native holder release did not return a released shutdown", err)
 	}
 	wideCtx, stopWide := context.WithTimeout(ctx, 120*time.Second)
 	defer stopWide()
 	since = time.Time{}
-	wideGone := waitServiceHolder(t, wideCtx, control, wideToken, "stable native removal of the wide registration", func(r nativeServiceHolderReceipt) bool {
+	wideGone := waitServiceHolder(t, wideCtx, controlDir, wideToken, "stable native removal of the wide registration", func(r nativeServiceHolderReceipt) bool {
 		if !serviceHolderAbsent(r) {
 			since = time.Time{}
 			return false
@@ -318,10 +320,10 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	}
 	// The watch opens only after native removal, so the MON's current map
 	// is already below the cap.
-	final := waitServiceLifecycleMap(t, wideCtx, open(admitted, ServiceMapOptions{}), func(m ServiceMap) bool {
+	final := waitServiceLifecycleMap(t, wideCtx, open(admitted, control.ServiceMapOptions{}), func(m control.ServiceMap) bool {
 		return serviceLifecycleAbsent(m, *wideNative.View.Epoch, daemon, wideDaemon)
 	})
-	if r, err := observeNativeServiceHolder(ctx, control, wideToken, "cleanup"); err != nil || !serviceHolderRestored(r) || r.Holder == nil || r.Holder.Alive {
+	if r, err := observeNativeServiceHolder(ctx, controlDir, wideToken, "cleanup"); err != nil || !serviceHolderRestored(r) || r.Holder == nil || r.Holder.Alive {
 		t.Fatal("released wide holder baseline was not restored without a kill", err)
 	}
 	for c, before := range identities {
@@ -335,10 +337,10 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 // fails that session immediately afterwards; a command issued in between
 // would be admitted to the failing session and end as an unknown outcome.
 // The bound only covers a session that was already replaced.
-func settleServiceMapLargeSession(c *Client) {
-	c.core.Mu.Lock()
-	current := c.core.Mon
-	c.core.Mu.Unlock()
+func settleServiceMapLargeSession(c *control.Client) {
+	client.Of(c).Mu.Lock()
+	current := client.Of(c).Mon
+	client.Of(c).Mu.Unlock()
 	if current == nil {
 		return
 	}
@@ -351,7 +353,7 @@ func settleServiceMapLargeSession(c *Client) {
 // requireServiceMapLargeDaemon checks the owned daemon of a delivered map
 // against the holder's GID and the independently recomputed padding, and
 // that the retained raw map decodes to the same daemon on its own.
-func requireServiceMapLargeDaemon(t *testing.T, m ServiceMap, daemon string, ready nativeServiceHolderReady, padding map[string]string) {
+func requireServiceMapLargeDaemon(t *testing.T, m control.ServiceMap, daemon string, ready nativeServiceHolderReady, padding map[string]string) {
 	t.Helper()
 	d := m.Services["ceph-msgr"].Daemons[daemon]
 	if d.GID != ready.GID || summarizeServiceHolderPadding(d.Metadata) != ready.serviceHolderPadSummary {
@@ -373,7 +375,7 @@ func requireServiceMapLargeDaemon(t *testing.T, m ServiceMap, daemon string, rea
 // not rejected and still completes a command on an admitted MON session.
 // The command is not "status": its reply embeds the whole ServiceMap and
 // would itself exceed the frame-limited client's MaxFrameSize.
-func requireServiceMapLargeClient(t *testing.T, ctx context.Context, c *Client, before State, phase string) {
+func requireServiceMapLargeClient(t *testing.T, ctx context.Context, c *control.Client, before control.State, phase string) {
 	t.Helper()
 	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mon dump","format":"json"}`)})
 	after := c.Snapshot()

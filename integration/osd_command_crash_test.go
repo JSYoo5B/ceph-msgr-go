@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strconv"
@@ -80,14 +81,14 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		hold   *commandHold
 		handle *cephmsgr.OSDConnection
 	}
-	open := func(configure func(*cephmsgr.Options)) side {
+	open := func(configure func(*control.Options)) side {
 		t.Helper()
 		hold := newCommandHold(4096, daemonEndpoint(base.Address))
 		options := integrationOptions(t)
 		options.EnableOSD = true
 		options.DialContext = hold.dialer(options.DialContext)
 		configure(&options)
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +107,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	// end the session first, after the connection had already returned its
 	// error. Should the kill not end the connection, the test's deadline
 	// reports it.
-	idle := func(options *cephmsgr.Options) {
+	idle := func(options *control.Options) {
 		options.KeepaliveInterval, options.KeepaliveTimeout = time.Hour, 2*time.Hour
 	}
 	ended := open(idle)
@@ -214,7 +215,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	options.EnableOSD = true
 	options.DialContext = stale.dialer(options.DialContext)
-	probe, err := cephmsgr.Dial(ctx, options)
+	probe, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -54,7 +55,7 @@ func nativeMutation(t *testing.T, ctx context.Context, input any) mutationOracle
 	return result
 }
 
-func mutationConnection(t *testing.T, c *cephmsgr.Client, ctx context.Context, oracle osdFixtureOracle) *cephmsgr.OSDConnection {
+func mutationConnection(t *testing.T, c *control.Client, ctx context.Context, oracle osdFixtureOracle) *cephmsgr.OSDConnection {
 	t.Helper()
 	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
@@ -63,7 +64,7 @@ func mutationConnection(t *testing.T, c *cephmsgr.Client, ctx context.Context, o
 	return o
 }
 
-func restoreMutationObject(t *testing.T, c *cephmsgr.Client, oracle osdFixtureOracle, original []byte) {
+func restoreMutationObject(t *testing.T, c *control.Client, oracle osdFixtureOracle, original []byte) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -223,7 +224,7 @@ func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
 			}
 		}}, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +358,7 @@ func adoptMutationPlacement(t *testing.T, original, fresh osdFixtureOracle) osdF
 	return original
 }
 
-func recoverMutationFixture(t *testing.T, c *cephmsgr.Client, oracle osdFixtureOracle, original []byte, stoppedName string, stopped bool) {
+func recoverMutationFixture(t *testing.T, c *control.Client, oracle osdFixtureOracle, original []byte, stoppedName string, stopped bool) {
 	t.Helper()
 	// The controller permits 90 s for native recovery reservation retries;
 	// leave separate room for daemon restart and native placement/restoration.

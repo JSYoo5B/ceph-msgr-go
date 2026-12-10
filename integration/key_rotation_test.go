@@ -5,23 +5,22 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 //scenario:covers Messenger/CephX
 //fixture:isolated replaces the key of the fixture's client.revocable and re-imports a test copy; auth is not checked
 func TestCephReplacedCredentialIntegration(t *testing.T) {
 	admin, ctx := fixtureClient(t, time.Minute)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	readKey := func(name string) []byte {
 		t.Helper()
-		encoded, err := os.ReadFile(filepath.Join(control, name))
+		encoded, err := os.ReadFile(filepath.Join(controlDir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +48,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := cephmsgr.Dial(ctx, options)
+	old, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +94,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := cephmsgr.Dial(ctx, options)
+	fresh, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("explicit new-key client authentication", err)
 	}

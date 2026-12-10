@@ -3,12 +3,11 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // The multi-PG cells hold appends of the one Go lock owner in two PGs at
@@ -362,7 +361,7 @@ type rbdJournalMultiPG struct {
 
 // rbdJournalMultiPGProbe finds an object name of the journal pool in pgid,
 // by the OSDMap, for the fenced mode's stats.
-func rbdJournalMultiPGProbe(t *testing.T, ctx context.Context, c *cephmsgr.Client, pool, token, pgid string) string {
+func rbdJournalMultiPGProbe(t *testing.T, ctx context.Context, c *control.Client, pool, token, pgid string) string {
 	t.Helper()
 	for i := 0; i < 64; i++ {
 		name := fmt.Sprintf("ceph-msgr-probe-%s-%d", token[:8], i)

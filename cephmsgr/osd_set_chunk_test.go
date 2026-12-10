@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
@@ -71,7 +72,7 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 			}
 		},
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
 			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
 				o := backoffUnitConnection()
@@ -80,7 +81,7 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{setChunkTestOperation()}}
-				if profile.replicatedPG() {
+				if replicatedPG(profile) {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(&r)
@@ -104,7 +105,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 		r OSDReply
 		e error
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
 			var o *OSDConnection
 			var peer *osdTestPeer
@@ -114,7 +115,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			input.ClientIncarnation = 23
 			input.Operations = []OSDOperation{setChunkTestOperation()}
 			offset := 8
-			if profile == OSDProfileObjectHash {
+			if profile == control.OSDProfileObjectHash {
 				c, peers, d := osdTestClient(t)
 				var err error
 				if o, err = OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"}); err != nil {
@@ -142,7 +143,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			// the aggregate while the per-op result keeps -EINPROGRESS (observed
 			// live); both pass through unchanged.
 			var reply message.Message
-			if profile == OSDProfileObjectHash {
+			if profile == control.OSDProfileObjectHash {
 				reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, OSDReplyOnDisk)
 			} else {
 				reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{-115}, -2, OSDReplyOnDisk, false)
@@ -187,7 +188,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 		r OSDReply
 		e error
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, tc := range []struct {
 			name  string
 			flags uint64
@@ -199,7 +200,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				ctx := context.Background()
 				input := osdValidationRequest()
 				input.Operations = []OSDOperation{setChunkTestOperation()}
-				if profile == OSDProfileObjectHash {
+				if profile == control.OSDProfileObjectHash {
 					c, peers, _ := osdTestClient(t)
 					var err error
 					if o, err = OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"}); err != nil {
@@ -214,7 +215,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 				sent := peer.next(t)
 				var reply message.Message
-				if profile == OSDProfileObjectHash {
+				if profile == control.OSDProfileObjectHash {
 					reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{0}, 0, tc.flags)
 				} else {
 					reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{0}, 0, tc.flags, false)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -93,7 +94,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 		}
 		return conn, err
 	}
-	client, err := cephmsgr.Dial(ctx, opts)
+	client, err := control.Dial(ctx, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

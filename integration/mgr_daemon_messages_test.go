@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"net"
@@ -502,22 +503,22 @@ func fsidString(f [16]byte) string {
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated stops both stock MGRs, makes a test MGR active, writes into an owned pool and changes nothing else; restarts the MGRs
 func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
-	if _, admitted := mgrDaemonDump(t, ctx, control, "messages-admission"); !admitted {
+	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "messages-admission"); !admitted {
 		t.Skip("stopping the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	var base osdFixtureOracle
-	if raw, err := os.ReadFile(filepath.Join(control, "osd-oracle.json")); err != nil || json.Unmarshal(raw, &base) != nil {
+	if raw, err := os.ReadFile(filepath.Join(controlDir, "osd-oracle.json")); err != nil || json.Unmarshal(raw, &base) != nil {
 		t.Fatal("fixture OSD oracle", err)
 	}
 	options := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, options)
+	admin, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -638,7 +639,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		}
 	}()
 	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleStandby })
-	stock := waitMgrDump(t, ctx, control, "messages-standby", func(d nativeMgrDump) bool {
+	stock := waitMgrDump(t, ctx, controlDir, "messages-standby", func(d nativeMgrDump) bool {
 		return d.Epoch >= standby.Map.Epoch && d.standby(gid, name)
 	})
 	stockNames := []string{stock.ActiveName}
@@ -655,13 +656,13 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer stop()
 		for _, n := range stockNames {
-			if err := testcluster.ControlDaemon(cleanup, control, "start", "mgr", n); err != nil {
+			if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
 				t.Error("restart stock MGR", n, err)
 			}
 		}
 	}()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
 			t.Fatal("stop stock MGR", n, err)
 		}
 	}
@@ -670,7 +671,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	}
 	nextMgrEvent(t, ctx, daemon, "selection", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleActive })
 	beacons.set(cephmsgr.MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "messages"}, Features: mgrFeatures})
-	waitMgrDump(t, ctx, control, "messages-available", func(d nativeMgrDump) bool {
+	waitMgrDump(t, ctx, controlDir, "messages-available", func(d nativeMgrDump) bool {
 		return d.ActiveGID == gid && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
 	})
 
@@ -1182,13 +1183,13 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	}
 	daemon.Close()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)
 		}
 	}
 	restored = true
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
-	back := waitMgrDump(t, ctx, control, "messages-restored", func(d nativeMgrDump) bool {
+	back := waitMgrDump(t, ctx, controlDir, "messages-restored", func(d nativeMgrDump) bool {
 		return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
 	})
 	t.Logf("restored: stock %s/%d active at native epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)

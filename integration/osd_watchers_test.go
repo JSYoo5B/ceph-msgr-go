@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -165,7 +166,7 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 	t.Run("populated output over local budget fails only its connection", func(t *testing.T) {
 		options := integrationOptions(t)
 		options.EnableOSD = true
-		independent, err := cephmsgr.Dial(ctx, options)
+		independent, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
@@ -50,7 +51,7 @@ func TestOSDTierOperationPreflight(t *testing.T) {
 	if err := o.validateCacheOperation(OSDRequest{Operations: []OSDOperation{{Code: OSDRead, Length: 1}}, IgnoreOverlay: true}); !errors.Is(err, osd.ErrRequest) {
 		t.Fatal("IgnoreOverlay admitted on a READ", err)
 	}
-	if err := o.validateIgnoreCache(OSDRequest{Operations: []OSDOperation{{Code: OSDRead, Length: 1}}, IgnoreCache: true}); !errors.Is(err, ErrUnsupportedFeatures) {
+	if err := o.validateIgnoreCache(OSDRequest{Operations: []OSDOperation{{Code: OSDRead, Length: 1}}, IgnoreCache: true}); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal("IgnoreCache READ admitted without EnableOSDCachePools", err)
 	}
 }
@@ -89,7 +90,7 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 		},
 	}
 	readEdits := map[string]func(*OSDRequest){"mtime": func(r *OSDRequest) { r.ModificationTime.Seconds = 1 }}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, code := range []OSDOpcode{OSDTierPromote, OSDTierFlush, OSDTierEvict} {
 			cases := map[string]func(*OSDRequest){}
 			for name, edit := range edits {
@@ -108,7 +109,7 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 					o.client.core.Calls = make(chan struct{}, 1)
 					o.client.core.Calls <- struct{}{}
 					r := tierTestRequest(code)
-					if profile.replicatedPG() {
+					if replicatedPG(profile) {
 						r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 					}
 					edit(&r)
@@ -126,7 +127,7 @@ func TestOSDTierOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 
 // tierTestOpen opens one OSD connection of the profile and returns the
 // request input with its placement and the request-flag offset of the front.
-func tierTestOpen(t *testing.T, profile OSDProfile, code OSDOpcode) (*OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32, OSDRequest, int) {
+func tierTestOpen(t *testing.T, profile control.OSDProfile, code OSDOpcode) (*OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32, OSDRequest, int) {
 	t.Helper()
 	ctx := context.Background()
 	input := osdValidationRequest()
@@ -139,7 +140,7 @@ func tierTestOpen(t *testing.T, profile OSDProfile, code OSDOpcode) (*OSDConnect
 	} else {
 		input.IgnoreCache, input.IgnoreOverlay = true, true
 	}
-	if profile == OSDProfileObjectHash {
+	if profile == control.OSDProfileObjectHash {
 		c, peers, dials := osdTestClient(t)
 		o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 		if err != nil {
@@ -152,9 +153,9 @@ func tierTestOpen(t *testing.T, profile OSDProfile, code OSDOpcode) (*OSDConnect
 	return o, peer, ctx, dials, input, 32
 }
 
-func tierTestReply(t *testing.T, profile OSDProfile, input OSDRequest, perOp, code int32, flags uint64) message.Message {
+func tierTestReply(t *testing.T, profile control.OSDProfile, input OSDRequest, perOp, code int32, flags uint64) message.Message {
 	t.Helper()
-	if profile == OSDProfileObjectHash {
+	if profile == control.OSDProfileObjectHash {
 		return osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{perOp}, code, flags)
 	}
 	return replyV8ProfileMessage(input, make([][]byte, 1), []int32{perOp}, code, flags, false)
@@ -170,7 +171,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 		r OSDReply
 		e error
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, tc := range []struct {
 			code  OSDOpcode
 			flags uint64
@@ -253,7 +254,7 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 		r OSDReply
 		e error
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, code := range []OSDOpcode{OSDTierPromote, OSDTierFlush, OSDTierEvict} {
 			for _, tc := range []struct {
 				name  string
@@ -315,7 +316,7 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 		r OSDReply
 		e error
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, tc := range []struct {
 			name  string
 			code  OSDOpcode

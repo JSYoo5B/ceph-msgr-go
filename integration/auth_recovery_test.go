@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -16,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -71,10 +71,10 @@ func TestAuthenticationRejectionOracle(t *testing.T) {
 		{"missing cause", &messenger.OutcomeUnknownError{}, false},
 		{"different code", errors.Join(rejection(), &ceph.AuthenticationError{Method: 2, Code: -1}), false},
 		{"different method", errors.Join(rejection(), &ceph.AuthenticationError{Method: 1, Code: -13}), false},
-		{"joined protocol failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), cephmsgr.ErrMalformedMessage)}, false},
+		{"joined protocol failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), control.ErrMalformedMessage)}, false},
 		{"joined crypto failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), transport.ErrAuthentication)}, false},
 		{"joined unknown failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), errors.New("unrecognized failure"))}, false},
-		{"transport cannot mask protocol", errors.Join(rejection(), resetErr, cephmsgr.ErrMalformedMessage), false},
+		{"transport cannot mask protocol", errors.Join(rejection(), resetErr, control.ErrMalformedMessage), false},
 		{"net operation wraps unknown", errors.Join(rejection(), &net.OpError{Err: errors.New("unrecognized failure")}), false},
 		{"net operation wraps crypto", errors.Join(rejection(), &net.OpError{Err: transport.ErrAuthentication}), false},
 		{"net error spoof", errors.Join(rejection(), authOracleNetError{}), false},
@@ -101,7 +101,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse fixture credential: %q", fmt.Sprint(err))
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatalf("initial revocable client authentication: %q", fmt.Sprint(err))
 	}
@@ -129,7 +129,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	// distinct from ticket expiration or a locally canceled discovery wait.
 	var server *ceph.AuthenticationError
 	for {
-		fresh, rejected := cephmsgr.Dial(ctx, options)
+		fresh, rejected := control.Dial(ctx, options)
 		if fresh != nil {
 			fresh.Close()
 		} else {
@@ -213,7 +213,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatalf("MGR after credential restoration: %q", fmt.Sprint(err))
 	}
-	recoveredState := waitClientState(t, c, ctx, func(s cephmsgr.State) bool { return s.Monitor.Ready && s.Manager.Ready })
+	recoveredState := waitClientState(t, c, ctx, func(s control.State) bool { return s.Monitor.Ready && s.Manager.Ready })
 	if recoveredState.AuthRejection != nil || !recoveredState.Monitor.Ready || !recoveredState.Manager.Ready || recoveredState.Closed || recoveredState.GlobalID != rejectedState.GlobalID {
 		t.Fatal("public state did not recover with the restored credential", recoveredState)
 	}

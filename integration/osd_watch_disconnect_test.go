@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 //fixture:shareable watches owned UUID objects and deletes them; checked cleanup removes the remaining owned objects
 func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
-	var c *cephmsgr.Client
+	var c *control.Client
 	var base osdFixtureOracle
 	if modern {
 		c, _, base, _ = replicatedPGFixture(t)
@@ -135,7 +136,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		if modern {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		deleter, err := cephmsgr.Dial(ctx, options)
+		deleter, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

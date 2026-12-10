@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"testing"
 	"time"
 )
@@ -26,7 +28,7 @@ import (
 func TestCephDialContextLifetimeIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	setup, cancelSetup := context.WithTimeout(context.Background(), 30*time.Second)
-	c, err := Dial(setup, options)
+	c, err := control.Dial(setup, options)
 	cancelSetup()
 	if err != nil {
 		t.Fatal(err)
@@ -36,15 +38,15 @@ func TestCephDialContextLifetimeIntegration(t *testing.T) {
 	defer cancel()
 	status := ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
 	stat := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
-	c.core.Mu.Lock()
-	mon := c.core.Mon
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	mon := client.Of(c).Mon
+	client.Of(c).Mu.Unlock()
 	if result, err := c.MonCommand(ctx, status); err != nil || !json.Valid(result.Data) {
 		t.Fatal("MON status after the Dial context ended", err)
 	}
-	c.core.Mu.Lock()
-	current := c.core.Mon
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	current := client.Of(c).Mon
+	client.Of(c).Mu.Unlock()
 	if current != mon || mon.Err() != nil {
 		t.Fatal("canceling the Dial context ended or replaced the admitted MON session", mon.Err())
 	}
@@ -55,25 +57,25 @@ func TestCephDialContextLifetimeIntegration(t *testing.T) {
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("MGR pg stat", err)
 	}
-	c.core.Mu.Lock()
-	mgr := c.core.Mgr
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	mgr := client.Of(c).Mgr
+	client.Of(c).Mu.Unlock()
 	if result, err := c.MgrCommand(ctx, stat); err != nil || !json.Valid(result.Data) {
 		t.Fatal("MGR pg stat after the opening call's context ended", err)
 	}
-	c.core.Mu.Lock()
-	reused := c.core.Mgr
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	reused := client.Of(c).Mgr
+	client.Of(c).Mu.Unlock()
 	if mgr == nil || reused != mgr || mgr.Err() != nil {
 		t.Fatal("canceling the opening call's context ended or replaced the shared MGR session")
 	}
 
 	mon.Fail(errors.New("test: injected local MON connection loss"))
 	for {
-		c.core.Mu.Lock()
-		recovered := c.core.Mon != mon && c.core.MonReady
-		changed := c.core.Changed
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		recovered := client.Of(c).Mon != mon && client.Of(c).MonReady
+		changed := client.Of(c).Changed
+		client.Of(c).Mu.Unlock()
 		if recovered {
 			break
 		}

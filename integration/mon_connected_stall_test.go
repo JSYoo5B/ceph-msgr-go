@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -35,8 +35,8 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 		fixture = replicatedPGFixture
 	}
 	c, _, base, _ := fixture(t)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	requireUsableFixture(t, control)
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -54,12 +54,12 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 	// The two-second keepalive detects the frozen session. Fresh requests on
 	// a replacement session still need to drain across the ensuing election.
 	leaderStopMonitorOptions(&options)
-	pinned, err := cephmsgr.Dial(ctx, options)
+	pinned, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pinned.Close()
-	first, err := pinned.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: pool, Op: cephmsgr.SelfManagedSnapshotCreate})
+	first, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: pool, Op: control.SelfManagedSnapshotCreate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 	frozenEndpoint := pinned.Snapshot().Monitor.Endpoint
 	monState := c.Snapshot().Monitor
 
-	lease := pauseDaemon(t, ctx, control, "mon", peon, leaseUntil(ctx))
+	lease := pauseDaemon(t, ctx, controlDir, "mon", peon, leaseUntil(ctx))
 	paused, recycled := true, false
 	defer func() {
 		if recycled {
@@ -77,18 +77,18 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 		defer stop()
 		if paused {
 			if err := endDaemonLease(restore, lease); err != nil {
-				markFixtureUnusable(t, control, "paused MON did not resume")
+				markFixtureUnusable(t, controlDir, "paused MON did not resume")
 				t.Error(err)
 				return
 			}
 		}
-		if err := recycleResumedMon(restore, control, peon); err != nil {
-			markFixtureUnusable(t, control, "resumed MON did not restart")
+		if err := recycleResumedMon(restore, controlDir, peon); err != nil {
+			markFixtureUnusable(t, controlDir, "resumed MON did not restart")
 			t.Error(err)
 			return
 		}
-		if _, err := settleNativeMonitorElection(restore, c, control, "restarted", monState, monState.Members); err != nil {
-			markFixtureUnusable(t, control, "election did not settle after the MON restart")
+		if _, err := settleNativeMonitorElection(restore, c, controlDir, "restarted", monState, monState.Members); err != nil {
+			markFixtureUnusable(t, controlDir, "election did not settle after the MON restart")
 			t.Error(err)
 		}
 	}()
@@ -100,7 +100,7 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 	results := make(chan outcome, 3)
 	started := time.Now()
 	go func() {
-		_, err := pinned.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: pool, Op: cephmsgr.SelfManagedSnapshotCreate})
+		_, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: pool, Op: control.SelfManagedSnapshotCreate})
 		results <- outcome{"pool op", err}
 	}()
 	go func() {
@@ -108,7 +108,7 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 		results <- outcome{"statfs", err}
 	}()
 	go func() {
-		_, err := pinned.MapVersion(ctx, cephmsgr.OSDMapKind)
+		_, err := pinned.MapVersion(ctx, control.OSDMapKind)
 		results <- outcome{"map version", err}
 	}()
 	for range 3 {
@@ -122,7 +122,7 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 
 	// The client recovers to another MON on its own; fresh requests succeed.
 	recovered := time.Now()
-	version, err := pinned.MapVersion(ctx, cephmsgr.OSDMapKind)
+	version, err := pinned.MapVersion(ctx, control.OSDMapKind)
 	if err != nil || version.Newest == 0 {
 		t.Fatal("map version after the connected MON froze", err)
 	}
@@ -148,15 +148,15 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 	if settled != baseline && settled != baseline+1 {
 		t.Fatalf("native snap_seq %d after the resume: expected %d or %d", settled, baseline, baseline+1)
 	}
-	if err := recycleResumedMon(ctx, control, peon); err != nil {
+	if err := recycleResumedMon(ctx, controlDir, peon); err != nil {
 		t.Fatal("restart the resumed MON", err)
 	}
 	recycled = true
-	waitNativeMonitorElection(t, ctx, c, control, "restarted", monState, monState.Members)
+	waitNativeMonitorElection(t, ctx, c, controlDir, "restarted", monState, monState.Members)
 	if seq := info().SnapSeq; seq != settled {
 		t.Fatalf("native snap_seq moved from %d to %d without a request", settled, seq)
 	}
-	next, err := pinned.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: pool, Op: cephmsgr.SelfManagedSnapshotCreate})
+	next, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: pool, Op: control.SelfManagedSnapshotCreate})
 	if err != nil {
 		t.Fatal("allocation after the resume", err)
 	}
@@ -183,8 +183,8 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 		fixture = replicatedPGFixture
 	}
 	c, _, base, _ := fixture(t)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	requireUsableFixture(t, control)
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	pools := createOwnedPools(t, ctx, base, 1)
@@ -201,12 +201,12 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	// Keep failure detection separate from draining fresh admitted requests
 	// across the election and a possible authentication renewal.
 	leaderStopMonitorOptions(&options)
-	pinned, err := cephmsgr.Dial(ctx, options)
+	pinned, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pinned.Close()
-	first, err := pinned.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: pool, Op: cephmsgr.SelfManagedSnapshotCreate})
+	first, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: pool, Op: control.SelfManagedSnapshotCreate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	stoppedEndpoint := pinned.Snapshot().Monitor.Endpoint
 	monState := c.Snapshot().Monitor
 
-	lease := pauseDaemon(t, ctx, control, "mon", leader, leaseUntil(ctx))
+	lease := pauseDaemon(t, ctx, controlDir, "mon", leader, leaseUntil(ctx))
 	paused, stopped, recycled := true, false, false
 	defer func() {
 		if recycled && !stopped {
@@ -224,27 +224,27 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 		defer stop()
 		if paused {
 			if err := endDaemonLease(restore, lease); err != nil {
-				markFixtureUnusable(t, control, "paused leader MON did not resume")
+				markFixtureUnusable(t, controlDir, "paused leader MON did not resume")
 				t.Error(err)
 				return
 			}
 		}
 		if stopped {
-			if err := testcluster.ControlDaemon(restore, control, "start", "mon", peon); err != nil {
-				markFixtureUnusable(t, control, "stopped MON did not restart")
+			if err := testcluster.ControlDaemon(restore, controlDir, "start", "mon", peon); err != nil {
+				markFixtureUnusable(t, controlDir, "stopped MON did not restart")
 				t.Error(err)
 				return
 			}
 		}
 		if !recycled {
-			if err := recycleResumedMon(restore, control, leader); err != nil {
-				markFixtureUnusable(t, control, "resumed leader MON did not restart")
+			if err := recycleResumedMon(restore, controlDir, leader); err != nil {
+				markFixtureUnusable(t, controlDir, "resumed leader MON did not restart")
 				t.Error(err)
 				return
 			}
 		}
-		if _, err := settleNativeMonitorElection(restore, c, control, "restarted", monState, monState.Members); err != nil {
-			markFixtureUnusable(t, control, "election did not settle after the MON restart")
+		if _, err := settleNativeMonitorElection(restore, c, controlDir, "restarted", monState, monState.Members); err != nil {
+			markFixtureUnusable(t, controlDir, "election did not settle after the MON restart")
 			t.Error(err)
 		}
 	}()
@@ -257,7 +257,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	}
 	results := make(chan outcome, 3)
 	go func() {
-		_, err := pinned.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: pool, Op: cephmsgr.SelfManagedSnapshotCreate})
+		_, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: pool, Op: control.SelfManagedSnapshotCreate})
 		results <- outcome{"pool op", err}
 	}()
 	go func() {
@@ -265,7 +265,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 		results <- outcome{"statfs", err}
 	}()
 	go func() {
-		_, err := pinned.MapVersion(ctx, cephmsgr.OSDMapKind)
+		_, err := pinned.MapVersion(ctx, control.OSDMapKind)
 		results <- outcome{"map version", err}
 	}()
 	time.Sleep(time.Second)
@@ -276,7 +276,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	}
 	stopping := time.Now()
 	stopped = true
-	if err := testcluster.ControlDaemon(ctx, control, "stop", "mon", peon); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", peon); err != nil {
 		t.Fatal("stop connected MON", err)
 	}
 	for range 3 {
@@ -293,7 +293,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	}
 	paused = false
 	recovered := time.Now()
-	version, err := pinned.MapVersion(ctx, cephmsgr.OSDMapKind)
+	version, err := pinned.MapVersion(ctx, control.OSDMapKind)
 	if err != nil || version.Newest == 0 {
 		t.Fatal("map version after the connected MON stopped", err)
 	}
@@ -310,19 +310,19 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 		t.Fatalf("native snap_seq %d: expected %d or %d", held, baseline, baseline+1)
 	}
 
-	if err := testcluster.ControlDaemon(ctx, control, "start", "mon", peon); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", peon); err != nil {
 		t.Fatal("restart MON", err)
 	}
 	stopped = false
-	if err := recycleResumedMon(ctx, control, leader); err != nil {
+	if err := recycleResumedMon(ctx, controlDir, leader); err != nil {
 		t.Fatal("restart the resumed leader", err)
 	}
 	recycled = true
-	waitNativeMonitorElection(t, ctx, c, control, "restarted", monState, monState.Members)
+	waitNativeMonitorElection(t, ctx, c, controlDir, "restarted", monState, monState.Members)
 	if seq := info().SnapSeq; seq != held {
 		t.Fatalf("native snap_seq moved from %d to %d without a request", held, seq)
 	}
-	next, err := pinned.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: pool, Op: cephmsgr.SelfManagedSnapshotCreate})
+	next, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: pool, Op: control.SelfManagedSnapshotCreate})
 	if err != nil {
 		t.Fatal("allocation after the restart", err)
 	}
@@ -334,7 +334,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 
 // quorumPeonSeed returns the quorum leader's name and a peon's name with the
 // configured seed that reaches it. It skips without a full quorum of three.
-func quorumPeonSeed(t *testing.T, ctx context.Context, c *cephmsgr.Client) (leader, peon, seed string) {
+func quorumPeonSeed(t *testing.T, ctx context.Context, c *control.Client) (leader, peon, seed string) {
 	t.Helper()
 	quorum, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 	var status struct {
@@ -377,11 +377,11 @@ func quorumPeonSeed(t *testing.T, ctx context.Context, c *cephmsgr.Client) (lead
 // to retire its daemon sessions, but is not an OSDMap recovery barrier: a later
 // pool probe still failed in one recorded run with this restart. Keep these
 // tests opt-in until that failure is explained.
-func recycleResumedMon(ctx context.Context, control, name string) error {
-	if err := testcluster.ControlDaemon(ctx, control, "stop", "mon", name); err != nil {
+func recycleResumedMon(ctx context.Context, controlDir, name string) error {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", name); err != nil {
 		return err
 	}
-	return testcluster.ControlDaemon(ctx, control, "start", "mon", name)
+	return testcluster.ControlDaemon(ctx, controlDir, "start", "mon", name)
 }
 
 // requireMonFreezeOptIn skips the connected-MON freeze tests unless

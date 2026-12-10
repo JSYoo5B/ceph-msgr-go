@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -112,7 +113,7 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("parse fixture readonly key", err)
 	}
-	reader, err := cephmsgr.Dial(ctx, options)
+	reader, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate explicit readonly identity", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -71,7 +72,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		Head        snapOracleRead            `json:"source_head"`
 		Source      snapToolResult            `json:"source_list_snaps"`
 		NativeReads map[string]snapOracleRead `json:"native_snap_reads"`
-		Removal     cephmsgr.PoolOpResult     `json:"snap_removal"`
+		Removal     control.PoolOpResult      `json:"snap_removal"`
 		Pending     snapToolResult            `json:"source_list_snaps_pending"`
 		Trimmed     snapToolResult            `json:"source_list_snaps_trimmed"`
 		Cells       []cell                    `json:"cells"`
@@ -306,7 +307,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	// in its snap_trimq and clone s3, now covering only a removed snapshot,
 	// stays on disk.
 	snapTrim := holdSnapTrim(t, ctx, c)
-	removed, err := c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(base.Pool), Op: cephmsgr.SelfManagedSnapshotRemove, Snapshot: s3})
+	removed, err := c.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(base.Pool), Op: control.SelfManagedSnapshotRemove, Snapshot: s3})
 	receipt.Removal = removed
 	if err != nil || removed.Code != 0 || removed.Epoch == 0 {
 		t.Fatal("remove self-managed snap", s3, removed, err)

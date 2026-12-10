@@ -1,6 +1,7 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 )
 
@@ -14,9 +15,9 @@ func TestServiceLifecyclePresenceRequiresNativeIdentity(t *testing.T) {
 		View: &nativeServiceHolderView{Code: &code, Epoch: &nativeEpoch, Present: true,
 			Entry: &nativeServiceHolderEntry{GID: &gid, StartEpoch: &startEpoch, Role: &role, Daemon: &daemon}}}
 	ready := nativeServiceHolderReady{GID: gid}
-	makeMap := func() ServiceMap {
-		return ServiceMap{Epoch: nativeEpoch, Raw: []byte{1}, Services: map[string]ServiceEntry{"ceph-msgr": {
-			Daemons: map[string]ServiceDaemon{daemon: {GID: gid, StartEpoch: startEpoch, Metadata: map[string]string{"ceph_msgr_role": role, "ceph_msgr_daemon": daemon}}},
+	makeMap := func() control.ServiceMap {
+		return control.ServiceMap{Epoch: nativeEpoch, Raw: []byte{1}, Services: map[string]control.ServiceEntry{"ceph-msgr": {
+			Daemons: map[string]control.ServiceDaemon{daemon: {GID: gid, StartEpoch: startEpoch, Metadata: map[string]string{"ceph_msgr_role": role, "ceph_msgr_daemon": daemon}}},
 		}}}
 	}
 	if !serviceLifecyclePresent(makeMap(), r, ready) {
@@ -45,7 +46,7 @@ func TestServiceLifecyclePresenceRequiresNativeIdentity(t *testing.T) {
 }
 
 func TestServiceLifecycleAbsenceRequiresNewerOwnedMap(t *testing.T) {
-	m := ServiceMap{Epoch: 9, Raw: []byte{1}}
+	m := control.ServiceMap{Epoch: 9, Raw: []byte{1}}
 	if serviceLifecycleAbsent(m, 9, "a", "b") {
 		t.Fatal("stale pre-release absence accepted")
 	}
@@ -53,7 +54,7 @@ func TestServiceLifecycleAbsenceRequiresNewerOwnedMap(t *testing.T) {
 	if !serviceLifecycleAbsent(m, 9, "a", "b") {
 		t.Fatal("new full map with missing owned service refused")
 	}
-	m.Services = map[string]ServiceEntry{"ceph-msgr": {Daemons: map[string]ServiceDaemon{"b": {GID: 7}}}}
+	m.Services = map[string]control.ServiceEntry{"ceph-msgr": {Daemons: map[string]control.ServiceDaemon{"b": {GID: 7}}}}
 	if serviceLifecycleAbsent(m, 9, "a", "b") {
 		t.Fatal("partial removal accepted")
 	}

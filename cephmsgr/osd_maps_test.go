@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -53,11 +54,11 @@ func osdMapsWrite(peer *osdTestPeer, message message.Message) error {
 	return peer.writer.Write(transport.MessageFrame(message))
 }
 
-func osdMapsOpen(t *testing.T, limit uint32) (*Client, *OSDConnection, *osdTestPeer, context.Context) {
+func osdMapsOpen(t *testing.T, limit uint32) (*control.Client, *OSDConnection, *osdTestPeer, context.Context) {
 	t.Helper()
 	c, peers, _ := osdTestClient(t)
 	if limit != 0 {
-		c.options.MaxBufferedOSDMapBytes = limit // Set before OSD workers start.
+		refOf(c).options.MaxBufferedOSDMapBytes = limit // Set before OSD workers start.
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	t.Cleanup(cancel)
@@ -252,7 +253,7 @@ func TestOSDMapInvalidPublicationsFailWithStableCauseAfterClose(t *testing.T) {
 				_ = osdMapsWrite(peer, invalid)
 				err := osdMapsAwaitResult(t, ctx, result)
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) {
+				if !errors.As(err, &unknown) || !errors.Is(err, control.ErrMalformedMessage) {
 					t.Fatal("invalid publication did not fail the started request with its raw cause", err)
 				}
 				if closer == "handle" {
@@ -265,7 +266,7 @@ func TestOSDMapInvalidPublicationsFailWithStableCauseAfterClose(t *testing.T) {
 					t.Fatal("invalid later map or shutdown discarded accepted publication", batch, err)
 				}
 				_, cause := o.NextMap(ctx)
-				if !errors.Is(cause, ErrMalformedMessage) {
+				if !errors.Is(cause, control.ErrMalformedMessage) {
 					t.Fatal("malformed map cause was replaced by shutdown", cause)
 				}
 				if _, err := o.NextMap(ctx); err != cause {
@@ -317,25 +318,25 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 			held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			var releaseOnce sync.Once
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
-			c := &Client{options: Options{MaxFrameSize: wire.DefaultLimit, MaxBufferedOSDMapBytes: 1024}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
+			c := &clientRef{options: &control.Options{MaxFrameSize: wire.DefaultLimit, MaxBufferedOSDMapBytes: 1024}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
 			osdBase, osdCancel := context.WithCancel(base)
-			o := &OSDConnection{client: refOf(c), ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
+			o := &OSDConnection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 			close(o.setupDone)
 			source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, o.stopMaps)
 			o.session = source
-			refOf(c).osdConns().conns.Put(0, o)
+			c.osdConns().conns.Put(0, o)
 			c.core.Sessions[source] = struct{}{}
 			// Register real cleanup ownership without protocol workers: failure
 			// publishes Err and Done before Conn.Close or onClose completes.
 			c.core.WG.Add(1)
 			go func() { source.Wait(); c.core.WG.Done() }()
-			t.Cleanup(func() { finish(); c.Close(); peer.Close(); osdCancel() })
+			t.Cleanup(func() { finish(); c.core.Close(); peer.Close(); osdCancel() })
 			if err := o.handleMap(source, osdMapsMessage(1, [16]byte{1}, nil, []OSDMapBlob{{Epoch: 7, Data: []byte{1}}})); err != nil {
 				t.Fatal(err)
 			}
 			cause := &net.OpError{Op: "write", Net: "tcp", Err: io.ErrUnexpectedEOF}
 			go source.Fail(cause)
-			awaitCleanup(t, ctx, held.Closing)
+			clienttest.AwaitCleanup(t, ctx, held.Closing)
 			if source.Err() != cause {
 				t.Fatal("network failure was not published before cleanup blocked", source.Err())
 			}
@@ -347,7 +348,7 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 				want := ErrOSDMapOverflow
 				if late == "malformed" {
 					message.Front = message.Front[:len(message.Front)-1]
-					want = ErrMalformedMessage
+					want = control.ErrMalformedMessage
 				}
 				callbackErr := o.handleMap(source, message)
 				if !errors.Is(callbackErr, want) {
@@ -358,7 +359,7 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 				source.Fail(callbackErr)
 			}
 			closed := make(chan error, 1)
-			go func() { closed <- c.Close() }()
+			go func() { c.core.Close(); closed <- nil }()
 			batch, err := o.NextMap(ctx)
 			if err != nil || len(batch.FullMaps) != 1 || batch.FullMaps[0].Epoch != 7 {
 				t.Fatal("accepted batch was hidden by delayed cleanup", batch, err)
@@ -409,17 +410,17 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
-	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, Sessions: make(map[*messenger.Session]struct{})}}
+	c := &clientRef{options: &control.Options{}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, Sessions: make(map[*messenger.Session]struct{})}}
 	osdBase, osdCancel := context.WithCancel(base)
-	o := &OSDConnection{client: refOf(c), ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
+	o := &OSDConnection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 	close(o.setupDone)
 	source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, o.stopMaps)
 	o.session = source
-	refOf(c).osdConns().conns.Put(0, o)
+	c.osdConns().conns.Put(0, o)
 	c.core.Sessions[source] = struct{}{}
 	c.core.WG.Add(1)
 	go func() { source.Wait(); c.core.WG.Done() }()
-	t.Cleanup(func() { finish(); c.Close(); peer.Close(); osdCancel() })
+	t.Cleanup(func() { finish(); c.core.Close(); peer.Close(); osdCancel() })
 
 	// Close cancels this context before failing its active session. Cancellation
 	// alone must not fix messenger.ErrClosed while a concurrent writer is still able to
@@ -448,7 +449,7 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 
 	cause := &net.OpError{Op: "read", Net: "tcp", Err: io.ErrUnexpectedEOF}
 	go source.Fail(cause)
-	awaitCleanup(t, ctx, held.Closing)
+	clienttest.AwaitCleanup(t, ctx, held.Closing)
 	if err := osdMapsAwaitResult(t, ctx, result); err != cause {
 		t.Fatal("NextMap lost the session's network cause after connection cancellation", err, cause)
 	}

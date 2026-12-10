@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"slices"
@@ -216,14 +217,14 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		current.Source != mdsFreshSource || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
 		t.Fatal("charmap oracle, native caps or closed plan differs")
 	}
-	control := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
+	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
 	target := func(d nativeMDSCephFSDaemon) cephmsgr.MDSTarget {
 		return cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", d.Endpoint, d.Nonce)}
 	}
 	dials := newRecoveryDials(false, current.MDS.Endpoint)
-	client := recoveryClient(t, ctx, identity, key, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableCephFSCharmap = true, true, true })
+	client := recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableCephFSCharmap = true, true, true })
 	snap := client.Snapshot()
-	control.goGIDs[snap.GlobalID] = true
+	nativeControl.goGIDs[snap.GlobalID] = true
 	if !bytes.Equal(cephmsgr.MDSClientFeatures(client), cephmsgr.MDSCephFSCharmapClientFeatures()) {
 		t.Fatal("the opt-in client does not declare the charmap bitset", cephmsgr.MDSClientFeatures(client))
 	}
@@ -246,7 +247,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if agent != nil {
 			facts["agent"] = agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "plan": plan, "facts": facts, "replies": replies, "native": control.receipts, "case_ms": caseTimes})
+		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "plan": plan, "facts": facts, "replies": replies, "native": nativeControl.receipts, "case_ms": caseTimes})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("charmap evidence exceeds bound")
 		}
@@ -259,7 +260,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	})
 	req := func(t *testing.T, action string, args ...string) nativeMDSCephFSCompletionReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, args...)
+		r, err := nativeControl.request(ctx, action, args...)
 		if err != nil {
 			t.Fatal("charmap control", action, err)
 		}
@@ -455,9 +456,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	symlinkTarget := plan.Entries[1].Name
 
 	if !leaf("default_profile_refused_in_charmap_directory", func(t *testing.T) {
-		plain, _ := mdsCommandClient(t, ctx, identity, key, current.MDS.Endpoint, true, func(o *cephmsgr.Options) { o.EnableCephFS = true })
+		plain, _ := mdsCommandClient(t, ctx, identity, key, current.MDS.Endpoint, true, func(o *control.Options) { o.EnableCephFS = true })
 		gid := plain.Snapshot().GlobalID
-		control.goGIDs[gid] = true
+		nativeControl.goGIDs[gid] = true
 		conn, err := cephmsgr.OpenMDS(ctx, plain, target(current.MDS))
 		if err != nil {
 			t.Fatal(err)
@@ -741,9 +742,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		// It refuses a default CephFS session with the native reason, which
 		// prints the missing bit 22 as one feature_bitset_t block, and keeps
 		// no session for it.
-		plain, _ := mdsCommandClient(t, ctx, identity, key, next.Endpoint, true, func(o *cephmsgr.Options) { o.EnableCephFS = true })
+		plain, _ := mdsCommandClient(t, ctx, identity, key, next.Endpoint, true, func(o *control.Options) { o.EnableCephFS = true })
 		plainGID := plain.Snapshot().GlobalID
-		control.goGIDs[plainGID] = true
+		nativeControl.goGIDs[plainGID] = true
 		plainConn, err := cephmsgr.OpenMDS(ctx, plain, target(*next))
 		if err != nil {
 			t.Fatal(err)
@@ -787,11 +788,11 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		// A default CephFS session that lacks bit 22 holds a cap across a
 		// second restart. The fixture adds the requirement while no daemon
 		// holds the rank, so no incarnation could evict the session for it.
-		before := control.mds
+		before := nativeControl.mds
 		plainDials := newRecoveryDials(false, before.Endpoint)
-		plain := recoveryClient(t, ctx, identity, key, plainDials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS = true, true })
+		plain := recoveryClient(t, ctx, identity, key, plainDials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 		plainSnap := plain.Snapshot()
-		control.goGIDs[plainSnap.GlobalID] = true
+		nativeControl.goGIDs[plainSnap.GlobalID] = true
 		plainConn, err := cephmsgr.OpenMDS(ctx, plain, target(before))
 		if err != nil {
 			t.Fatal(err)
@@ -965,7 +966,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 				t.Fatal("remove", step.name, first.Result)
 			}
 		}
-		native, err := control.stat(ctx, "dir")
+		native, err := nativeControl.stat(ctx, "dir")
 		if err != nil || native.Exists || native.Errno != 2 {
 			t.Fatal("native owned directory remained", native, err)
 		}

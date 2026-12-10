@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -40,8 +42,8 @@ type daemonCommandCell struct {
 	endpoint, address string
 	// options are the subject client's options before its connections are
 	// observed; the independent Go reader uses them unchanged.
-	options Options
-	open    func(context.Context, *Client) (daemonCommandHandle, error)
+	options control.Options
+	open    func(context.Context, *control.Client) (daemonCommandHandle, error)
 	// values returns the distinct states A (applied by Go) and B (the native
 	// overwrite) for a bounded baseline.
 	values func(baseline nativeMonTellState) (a, b nativeMonTellState, err error)
@@ -87,7 +89,7 @@ func goDaemonCommandValue(t *testing.T, ctx context.Context, cell daemonCommandC
 // reply frame is identified in this mode.
 func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell daemonCommandCell) {
 	decoded := cell.options.ConnectionMode == messenger.CRCMode
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	role := cell.target.daemon()
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
@@ -96,7 +98,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	token := fmt.Sprintf("%x", nonce)
 	// Baseline state comes from the daemon's own admin socket before any
 	// mutation, bracketed by fresh native map reads of the daemon.
-	initial, err := observeNativeDaemonCommand(ctx, control, token, "initial", cell.target)
+	initial, err := observeNativeDaemonCommand(ctx, controlDir, token, "initial", cell.target)
 	if err != nil {
 		t.Fatal("native baseline observation", err)
 	}
@@ -121,7 +123,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		receipt, err := observeNativeDaemonCommand(cleanup, control, token, "restore", cell.target)
+		receipt, err := observeNativeDaemonCommand(cleanup, controlDir, token, "restore", cell.target)
 		if err != nil {
 			t.Error("native restoration did not return; its outcome remains uncertain and is not retried", err)
 			return
@@ -137,7 +139,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		t.Log("native restoration submitted once:", nativeDaemonCommandSummary(receipt))
 		// A separate fresh read, after the restoration returned, must show both
 		// the original value and the original provenance.
-		restored, err := observeNativeDaemonCommand(cleanup, control, token, "restored", cell.target)
+		restored, err := observeNativeDaemonCommand(cleanup, controlDir, token, "restored", cell.target)
 		if err != nil {
 			t.Error("fresh native restored observation", err)
 			return
@@ -149,7 +151,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		t.Log("restored baseline:", nativeDaemonCommandSummary(restored))
 	}()
 	// An independent Go client reads the same baseline through the channel.
-	reader, err := Dial(ctx, cell.options)
+	reader, err := control.Dial(ctx, cell.options)
 	if err != nil {
 		t.Fatal("dial the independent reader", err)
 	}
@@ -195,7 +197,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		}
 		return &commandWriteProbe{Conn: &monOutcomeConn{Conn: gated, record: probe, connection: id, peer: peer}, writes: &writes}, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,10 +207,10 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		t.Fatal("open the subject daemon connection", err)
 	}
 	defer func() { handle.close() }()
-	c.core.Mu.Lock()
-	fsid := c.core.FSID
-	c.core.Mu.Unlock()
-	identity := daemonCommandOutcomeIdentity{API: cell.api, FramesDecoded: decoded, Target: cell.target, ClientGlobalID: c.core.SnapshotAuth().GlobalID,
+	client.Of(c).Mu.Lock()
+	fsid := client.Of(c).FSID
+	client.Of(c).Mu.Unlock()
+	identity := daemonCommandOutcomeIdentity{API: cell.api, FramesDecoded: decoded, Target: cell.target, ClientGlobalID: client.Of(c).SnapshotAuth().GlobalID,
 		Incarnation: daemon.incarnation, Address: daemon.address, Baseline: baseline.value, OverridePresent: baseline.override != nil}
 	commandA := cell.mutation(a)
 	frontA := command.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front
@@ -293,9 +295,9 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	if decoded {
 		// A is established on the target daemon's own admin socket while its
 		// reply is still withheld.
-		applied = requireNativeDaemonCommand(t, ctx, control, token, "applied", cell.target, daemon, a)
+		applied = requireNativeDaemonCommand(t, ctx, controlDir, token, "applied", cell.target, daemon, a)
 	} else {
-		applied = awaitNativeDaemonCommand(t, ctx, control, token, "applied", cell.target, daemon, a, baseline, finished)
+		applied = awaitNativeDaemonCommand(t, ctx, controlDir, token, "applied", cell.target, daemon, a, baseline, finished)
 		// The daemon sent something after the padded write and none of it
 		// reached the session. The bytes are not attributed to a reply.
 		select {
@@ -311,7 +313,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		t.Fatal("initial mutation was not written exactly once", count)
 	}
 	identity.PaddedWrites = writes.Load()
-	writeDaemonCommandOutcomeIdentity(t, control, identity)
+	writeDaemonCommandOutcomeIdentity(t, controlDir, identity)
 	if decoded {
 		t.Logf("original CRC command submission: api=%s peer=%s connection=%d client_global_id=%d tid=%d sequence=%d complete_local_write=true; withheld reply type=%d tid=%d sequence=%d frame_bytes=%d",
 			cell.api, submitted.Peer, submitted.Connection, identity.ClientGlobalID, submitted.Transaction, submitted.Sequence, held.Type, held.Transaction, held.Sequence, held.FrameBytes)
@@ -322,7 +324,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	t.Log(nativeDaemonCommandSummary(applied))
 	// One native overwrite establishes distinct B. A replay of A would
 	// overwrite it.
-	overwritten := requireNativeDaemonCommand(t, ctx, control, token, "overwrite", cell.target, daemon, b)
+	overwritten := requireNativeDaemonCommand(t, ctx, controlDir, token, "overwrite", cell.target, daemon, b)
 	if !overwritten.Mutation.applied("overwrite") {
 		t.Fatal("the native overwrite was refused, did not return successfully or reached another daemon incarnation", nativeDaemonCommandSummary(overwritten))
 	}
@@ -359,7 +361,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 			t.Fatal("the caller's retained submission is not the written transaction", originalTransaction, submitted.Transaction)
 		}
 		identity.OutcomeUnknown, identity.CallerTransaction = true, originalTransaction
-		writeDaemonCommandOutcomeIdentity(t, control, identity)
+		writeDaemonCommandOutcomeIdentity(t, controlDir, identity)
 		t.Log("original caller retained messenger.OutcomeUnknownError; later observations do not acknowledge it:", err)
 	case <-ctx.Done():
 		t.Fatal("ending the subject connection did not release the pending command", ctx.Err())
@@ -379,7 +381,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	if got := goDaemonCommandValue(t, ctx, cell, readerHandle); got != b.value {
 		t.Fatal("an independent Go client did not read B", got, b.value)
 	}
-	recovered := requireNativeDaemonCommand(t, ctx, control, token, "recovered", cell.target, daemon, b)
+	recovered := requireNativeDaemonCommand(t, ctx, controlDir, token, "recovered", cell.target, daemon, b)
 	t.Log(nativeDaemonCommandSummary(recovered))
 	if writes.Load() != 1 {
 		t.Fatal("A was written again", writes.Load())
@@ -422,7 +424,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		t.Logf("fresh secure command read: peer=%s later dials=%v; padded local writes=1; the read's connection and transaction are not identified", role, later)
 	}
 	identity.PaddedWrites = writes.Load()
-	writeDaemonCommandOutcomeIdentity(t, control, identity)
+	writeDaemonCommandOutcomeIdentity(t, controlDir, identity)
 	t.Logf("%s to %s (incarnation %d) applied state %d; native overwrite %d confirmed on the same daemon; fresh Go and native reads kept %d; padded local writes=%d (not a server execution count)",
 		cell.api, role, daemon.incarnation, a.value, b.value, b.value, writes.Load())
 }
@@ -431,7 +433,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 // acting primary of the fixture's object PG and that OSD's v2 address. The
 // caller still supplies every target explicitly; this is test-only routing.
 type osdCommandFixture struct {
-	options  Options
+	options  control.Options
 	target   OSDTarget
 	endpoint string
 	pg       OSDCommandPG
@@ -440,9 +442,9 @@ type osdCommandFixture struct {
 
 func osdCommandOutcomeFixture(t *testing.T) (osdCommandFixture, context.Context) {
 	t.Helper()
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	profile := os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE")
-	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || control == "" || profile != "" && profile != "legacy-v6" {
+	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || controlDir == "" || profile != "" && profile != "legacy-v6" {
 		t.Skip("requires the opt-in disposable legacy-v6 OSD fixture")
 	}
 	options := integrationOptions(t)
@@ -454,14 +456,14 @@ func osdCommandOutcomeFixture(t *testing.T) (osdCommandFixture, context.Context)
 		Seed uint32 `json:"pg_seed"`
 		PGID string `json:"pgid"`
 	}
-	if err := readNativeReceiptFile(filepath.Join(control, "osd-oracle.json"), 1<<20, errors.New("OSD fixture oracle exceeds its bound"), &oracle); err != nil {
+	if err := readNativeReceiptFile(filepath.Join(controlDir, "osd-oracle.json"), 1<<20, errors.New("OSD fixture oracle exceeds its bound"), &oracle); err != nil {
 		t.Fatal("read the OSD fixture oracle", err)
 	}
 	fixture := osdCommandFixture{options: options, pgid: fmt.Sprintf("%d.%x", oracle.Pool, oracle.Seed)}
 	if oracle.Pool < 0 || fixture.pgid != oracle.PGID || !daemonCommandPGPattern.MatchString(fixture.pgid) {
 		t.Fatal("the OSD fixture oracle names no canonical PG", oracle.PGID)
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,7 +514,7 @@ func (f osdCommandFixture) cell(kind string) daemonCommandCell {
 	if kind == "pg" {
 		cell.target.PGID = f.pgid
 	}
-	cell.open = func(ctx context.Context, c *Client) (daemonCommandHandle, error) {
+	cell.open = func(ctx context.Context, c *control.Client) (daemonCommandHandle, error) {
 		o, err := OpenOSD(ctx, c, f.target)
 		if err != nil {
 			return daemonCommandHandle{}, err
@@ -625,8 +627,8 @@ func TestCephAppliedPGCommandIsNotReplayedIntegration(t *testing.T) {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:shareable sets an MDS runtime override; cleanup restores it natively and a fresh read shows the baseline
 func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") != "1" || control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") != "1" || controlDir == "" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_COMMANDS=1 for the owned raw MDS command fixture")
 	}
 	options := integrationOptions(t)
@@ -649,10 +651,10 @@ func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
 		} `json:"mds"`
 	}
 	bound := errors.New("MDS fixture oracle exceeds its bound")
-	if err := readNativeReceiptFile(filepath.Join(control, "mds-commands-oracle.json"), 1<<20, bound, &scope); err != nil {
+	if err := readNativeReceiptFile(filepath.Join(controlDir, "mds-commands-oracle.json"), 1<<20, bound, &scope); err != nil {
 		t.Fatal(err)
 	}
-	if err := readNativeReceiptFile(filepath.Join(control, "mds-fresh-oracle.json"), 1<<20, bound, &fresh); err != nil {
+	if err := readNativeReceiptFile(filepath.Join(controlDir, "mds-fresh-oracle.json"), 1<<20, bound, &fresh); err != nil {
 		t.Fatal(err)
 	}
 	if scope.FSCID != fresh.FSCID || scope.MDSGID != fresh.MDS.GID || fresh.MDS.Rank != 0 || fresh.MDS.State != "up:active" ||
@@ -675,7 +677,7 @@ func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
 		endpoint: fresh.MDS.Endpoint, address: address, options: options, values: optionDaemonCommandValues,
 		read: monTellGetCommand(), value: parseMonTellEffective,
 		mutation: func(a nativeMonTellState) ceph.Command { return monTellSetCommand(a.value, 40<<10) }}
-	cell.open = func(ctx context.Context, c *Client) (daemonCommandHandle, error) {
+	cell.open = func(ctx context.Context, c *control.Client) (daemonCommandHandle, error) {
 		m, err := OpenMDS(ctx, c, target)
 		if err != nil {
 			return daemonCommandHandle{}, err

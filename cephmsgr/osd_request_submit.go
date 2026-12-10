@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -136,7 +137,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	var err error
 	if request.Placement != nil {
 		p := request.Placement.PG
-		if c.options.OSDProfile.requestV9() {
+		if requestV9(c.options.OSDProfile) {
 			m, err = osd.EncodeRequestV9(osd.V9Request{Request: input, PG: osd.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)
 		} else {
 			m, err = osd.EncodeRequestV8(osd.V8Request{Request: input, PG: osd.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)
@@ -146,7 +147,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 	}
 	if err != nil {
 		if errors.Is(err, osd.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", ErrUnsupportedFeatures, err)
+			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
 		}
 		return result, err
 	}

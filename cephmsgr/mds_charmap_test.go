@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 	"time"
 
@@ -23,7 +24,7 @@ func TestCephFSCharmapOptInRequiresCephFS(t *testing.T) {
 	defer cancel()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableMDS, options.EnableCephFSCharmap = true, true
-	if c, err := Dial(ctx, options); err == nil || err.Error() != "ceph: EnableCephFSCharmap requires EnableCephFS" {
+	if c, err := control.Dial(ctx, options); err == nil || err.Error() != "ceph: EnableCephFSCharmap requires EnableCephFS" {
 		if c != nil {
 			c.Close()
 		}
@@ -41,7 +42,7 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 	if !bytes.Equal(MDSCephFSCharmapClientFeatures(), want) || MDSFeatureBitsetHas(MDSCephFSClientFeatures(), ceph.CephFSFeatureCharmap) {
 		t.Fatal("the opt-in bitset is not the CephFS bitset plus CHARMAP", MDSCephFSCharmapClientFeatures())
 	}
-	c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *Options) { o.EnableCephFSCharmap = true })
+	c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *control.Options) { o.EnableCephFSCharmap = true })
 	got := MDSClientFeatures(c)
 	if !bytes.Equal(got, mds.CephFSCharmapClientFeatures) {
 		t.Fatal("opt-in client reports another declaration", got)

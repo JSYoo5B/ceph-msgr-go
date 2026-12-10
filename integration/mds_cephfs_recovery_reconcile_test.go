@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"os"
 	"path/filepath"
@@ -12,8 +13,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A failure to set up the fresh cleanup client of the restart reconciliation
@@ -34,10 +33,10 @@ func TestCephFSRecoveryReconcileKeepsSetupFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused := errors.New("injected MON dial refusal")
-	options := cephmsgr.Options{Monitors: []string{"127.0.0.1:3300"}, ExpectedFSID: "00000000-0000-4000-8000-000000000000",
+	options := control.Options{Monitors: []string{"127.0.0.1:3300"}, ExpectedFSID: "00000000-0000-4000-8000-000000000000",
 		DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, refused }}
 	const identity = "client.mds-cephfs-recovery-test"
-	configure := func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS = true, true }
+	configure := func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true }
 	dial := func(keyPath string) error {
 		ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
@@ -14,17 +15,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated adds and removes a spare MON with a settled election, then runs mgr fail; the MGR is not restored
 func TestCephMapWaitIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	prepareNativeManagerFailover(t, ctx, control)
+	prepareNativeManagerFailover(t, ctx, controlDir)
 	options := integrationOptions(t)
 	options.MaxInFlight = 1
 	dial := options.DialContext
@@ -36,18 +36,18 @@ func TestCephMapWaitIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, address)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	admin, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { admin.Close() })
-	mon := nativeMonitorMapWait(t, ctx, c, control, "initial")
-	mgr := nativeManagerSnapshot(t, ctx, c, control, "initial").Manager
+	mon := nativeMonitorMapWait(t, ctx, c, controlDir, "initial")
+	mgr := nativeManagerSnapshot(t, ctx, c, controlDir, "initial").Manager
 	initial, err := c.WaitMgrMap(ctx, 0)
 	if err != nil || initial.MapEpoch < mgr.MapEpoch || initial.Ready {
 		t.Fatal("initial manager wait", initial, err)
@@ -76,7 +76,7 @@ func TestCephMapWaitIntegration(t *testing.T) {
 		t.Fatal("sole command slot not occupied", ctx.Err())
 	}
 	type monResult struct {
-		state cephmsgr.MonitorState
+		state control.MonitorState
 		err   error
 	}
 	awaitedMon := make(chan monResult, 1)
@@ -104,36 +104,36 @@ func TestCephMapWaitIntegration(t *testing.T) {
 		if err != nil || result.Code != 0 {
 			// Submitted once; an uncertain remove is never resubmitted.
 			t.Errorf("remove disposable spare MON: code=%d error=%v", result.Code, err)
-			markFixtureUnusable(t, control, fmt.Sprintf("cleanup mon rm map-wait-spare: code=%d error=%v", result.Code, err))
+			markFixtureUnusable(t, controlDir, fmt.Sprintf("cleanup mon rm map-wait-spare: code=%d error=%v", result.Code, err))
 			return
 		}
 		removed := before
-		for err == nil && slices.ContainsFunc(removed.Members, func(m cephmsgr.MonitorMember) bool { return m.Name == "map-wait-spare" }) {
+		for err == nil && slices.ContainsFunc(removed.Members, func(m control.MonitorMember) bool { return m.Name == "map-wait-spare" }) {
 			removed, err = admin.WaitMonMap(cleanup, removed.MapEpoch)
 		}
 		summary := ""
 		if err == nil {
-			summary, err = settleNativeMonitorElection(cleanup, admin, control, "removed", removed, mon.Members)
+			summary, err = settleNativeMonitorElection(cleanup, admin, controlDir, "removed", removed, mon.Members)
 		}
 		if err != nil {
 			t.Errorf("fixture error: cleanup MON remove did not reach a settled election: %v", err)
-			markFixtureUnusable(t, control, fmt.Sprintf("cleanup MON remove did not reach a settled election: %v", err))
+			markFixtureUnusable(t, controlDir, fmt.Sprintf("cleanup MON remove did not reach a settled election: %v", err))
 			return
 		}
 		t.Log("cleanup", summary)
 	})
-	var added cephmsgr.MonitorState
+	var added control.MonitorState
 	select {
 	case result := <-awaitedMon:
 		added = result.state
-		if result.err != nil || added.MapEpoch <= mon.MapEpoch || !slices.ContainsFunc(added.Members, func(m cephmsgr.MonitorMember) bool { return m.Name == "map-wait-spare" }) {
+		if result.err != nil || added.MapEpoch <= mon.MapEpoch || !slices.ContainsFunc(added.Members, func(m control.MonitorMember) bool { return m.Name == "map-wait-spare" }) {
 			t.Fatal("added member did not wake map wait", added, result.err)
 		}
 	case <-ctx.Done():
 		t.Fatal("wait added MON map", ctx.Err())
 	}
-	waitNativeMonitorElection(t, ctx, c, control, "added", added, mon.Members)
-	nativeMonitorMapWait(t, ctx, c, control, "added")
+	waitNativeMonitorElection(t, ctx, c, controlDir, "added", added, mon.Members)
+	nativeMonitorMapWait(t, ctx, c, controlDir, "added")
 	added.Members[0].Name = "caller-owned"
 	if c.Snapshot().Monitor.Members[0].Name == "caller-owned" {
 		t.Fatal("waited members alias client map")
@@ -142,24 +142,24 @@ func TestCephMapWaitIntegration(t *testing.T) {
 	removeSubmitted = true
 	command("mon rm", map[string]any{"name": "map-wait-spare"})
 	removed, err := c.WaitMonMap(ctx, added.MapEpoch)
-	if err != nil || slices.ContainsFunc(removed.Members, func(m cephmsgr.MonitorMember) bool { return m.Name == "map-wait-spare" }) {
+	if err != nil || slices.ContainsFunc(removed.Members, func(m control.MonitorMember) bool { return m.Name == "map-wait-spare" }) {
 		t.Fatal("removed member did not wake map wait", removed, err)
 	}
-	waitNativeMonitorElection(t, ctx, c, control, "removed", removed, mon.Members)
-	nativeMonitorMapWait(t, ctx, c, control, "removed")
+	waitNativeMonitorElection(t, ctx, c, controlDir, "removed", removed, mon.Members)
+	nativeMonitorMapWait(t, ctx, c, controlDir, "removed")
 	// MON membership changes can trigger elections while an earlier failed
 	// native MGR respawns. Establish actual standby availability before this
 	// separate MGR failover, preserving any native AUTH refusal and restoration.
-	prepareNativeManagerFailover(t, ctx, control)
-	mgr = nativeManagerSnapshot(t, ctx, c, control, "restored").Manager
+	prepareNativeManagerFailover(t, ctx, controlDir)
+	mgr = nativeManagerSnapshot(t, ctx, c, controlDir, "restored").Manager
 	type mgrResult struct {
-		state cephmsgr.ManagerState
+		state control.ManagerState
 		err   error
 	}
 	awaitedMgr := make(chan mgrResult, 1)
 	go func() { state, err := c.WaitMgrMap(ctx, mgr.MapEpoch); awaitedMgr <- mgrResult{state, err} }()
 	command("mgr fail", map[string]any{"who": mgr.Name})
-	var replacement cephmsgr.ManagerState
+	var replacement control.ManagerState
 	select {
 	case result := <-awaitedMgr:
 		replacement = result.state
@@ -175,7 +175,7 @@ func TestCephMapWaitIntegration(t *testing.T) {
 			t.Fatal("wait available replacement", err)
 		}
 	}
-	verified := nativeManagerSnapshot(t, ctx, c, control, "replacement").Manager
+	verified := nativeManagerSnapshot(t, ctx, c, controlDir, "replacement").Manager
 	if verified.Name != replacement.Name || verified.Ready || managerDials.Load() != 0 {
 		t.Fatal("map waiting opened MGR or lost promotion", verified, managerDials.Load())
 	}

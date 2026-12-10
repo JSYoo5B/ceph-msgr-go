@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"io"
 	"net"
@@ -20,7 +22,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx.Client) (bool, error) {
+func fixtureRejectsOldProof(ctx context.Context, options control.Options, initial *cephx.Client) (bool, error) {
 	for _, seed := range options.Monitors {
 		endpoint, address, err := connect.SeedAddress(seed)
 		if err != nil {
@@ -64,13 +66,13 @@ func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx
 //scenario:covers Messenger/CephX
 //fixture:isolated stops all MONs until tickets expire; start waits for quorum only, MGR and daemon re-auth not proven
 func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_EXPIRE_TICKETS") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_EXPIRE_TICKETS") != "1" {
 		t.Skip("requires an isolated ticket expiration fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	c, err := Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +81,8 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(setting.Data)) != "false" {
 		t.Fatal("fixture does not enforce secure global ID reclaim", err, string(setting.Data))
 	}
-	initial := c.core.SnapshotAuth()
-	if err := controlFixtureMonitors(ctx, control, false); err != nil {
+	initial := client.Of(c).SnapshotAuth()
+	if err := controlFixtureMonitors(ctx, controlDir, false); err != nil {
 		t.Fatal(err)
 	}
 	// Expire the actual Ceph-issued authentication ticket while no MON can
@@ -95,7 +97,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if err := controlFixtureMonitors(ctx, control, true); err != nil {
+	if err := controlFixtureMonitors(ctx, controlDir, true); err != nil {
 		t.Fatal(err)
 	}
 	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
@@ -107,7 +109,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 		// Acceptance depends on whether the MON still has this ticket's
 		// rotating secret. A new caller-created client authenticates with its
 		// long-term key; the rejected client must not reset its identity itself.
-		fresh, freshErr := Dial(ctx, integrationOptions(t))
+		fresh, freshErr := control.Dial(ctx, integrationOptions(t))
 		if freshErr != nil {
 			t.Fatal("fresh authentication after expired proof rejection", freshErr)
 		}
@@ -115,7 +117,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 		if err := fixtureRecoveryRead(ctx, fresh, false); err != nil {
 			t.Fatal(err)
 		}
-		if fresh.core.SnapshotAuth().GlobalID == initial.GlobalID || c.core.SnapshotAuth().GlobalID != initial.GlobalID {
+		if client.Of(fresh).SnapshotAuth().GlobalID == initial.GlobalID || client.Of(c).SnapshotAuth().GlobalID != initial.GlobalID {
 			t.Fatal("rejected identity was automatically reclaimed")
 		}
 		t.Logf("expired proof rejected with code=%d; explicit fresh Dial obtained a new identity", rejection.Code)
@@ -124,7 +126,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	if !json.Valid(result.Data) {
 		t.Fatal("MON after authentication ticket expiration", err)
 	}
-	current := c.core.SnapshotAuth()
+	current := client.Of(c).SnapshotAuth()
 	if current.GlobalID != initial.GlobalID || !current.Tickets[ceph.EntityTypeAuth].Expires.After(initial.Tickets[ceph.EntityTypeAuth].Expires) {
 		t.Fatal("accepted reclaim did not preserve identity and renew the ticket", initial.GlobalID, current.GlobalID)
 	}
@@ -134,8 +136,8 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 //scenario:covers Messenger/CephX
 //fixture:isolated stops all MONs for about 48s while keys rotate; start waits for quorum only, MGR availability not proven
 func TestCephDiscardedTicketProofIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_EXPIRE_TICKETS") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_EXPIRE_TICKETS") != "1" {
 		t.Skip("requires an isolated ticket expiration fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -152,13 +154,13 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, endpoint)
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	blocked.Store(true)
-	if err := controlFixtureMonitors(ctx, control, false); err != nil {
+	if err := controlFixtureMonitors(ctx, controlDir, false); err != nil {
 		t.Fatal(err)
 	}
 	// Capture the proof after the coordinator reaches a blocked setup. A
@@ -168,10 +170,10 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("recovery did not reach the setup barrier", ctx.Err())
 	}
-	initial := c.core.SnapshotAuth()
-	c.core.Mu.Lock()
-	preservedAuth := c.core.Auth
-	c.core.Mu.Unlock()
+	initial := client.Of(c).SnapshotAuth()
+	client.Of(c).Mu.Lock()
+	preservedAuth := client.Of(c).Auth
+	client.Of(c).Mu.Unlock()
 	// Stop this client's recovery while the proof ages. MON persistence can
 	// briefly retain an old secret after restart, so let the running quorum
 	// complete rotation before allowing this client to reclaim its identity.
@@ -180,10 +182,10 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	if err := controlFixtureMonitors(ctx, control, true); err != nil {
+	if err := controlFixtureMonitors(ctx, controlDir, true); err != nil {
 		t.Fatal(err)
 	}
-	probeOptions := c.options
+	probeOptions := *refOf(c).options
 	probeOptions.DialContext = dial
 	started := time.Now()
 	for {
@@ -201,9 +203,9 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 		}
 	}
 	t.Logf("all MONs reject preserved auth secret ID=%d with -13 after %s of running quorum", initial.Tickets[ceph.EntityTypeAuth].SecretID, time.Since(started).Round(time.Millisecond))
-	c.core.Mu.Lock()
-	unchanged := c.core.Auth == preservedAuth
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	unchanged := client.Of(c).Auth == preservedAuth
+	client.Of(c).Mu.Unlock()
 	if !unchanged {
 		t.Fatal("blocked client replaced the proof whose disposal was observed")
 	}
@@ -216,7 +218,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 			t.Fatal("discarded proof did not block command admission with the server rejection", err)
 		}
 	}
-	fresh, err := Dial(ctx, integrationOptions(t))
+	fresh, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal("explicit fresh authentication", err)
 	}
@@ -224,7 +226,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	if err := fixtureRecoveryRead(ctx, fresh, false); err != nil {
 		t.Fatal(err)
 	}
-	if c.core.SnapshotAuth().GlobalID != initial.GlobalID || fresh.core.SnapshotAuth().GlobalID == initial.GlobalID {
+	if client.Of(c).SnapshotAuth().GlobalID != initial.GlobalID || client.Of(fresh).SnapshotAuth().GlobalID == initial.GlobalID {
 		t.Fatal("rejected client silently replaced its identity")
 	}
 	t.Log("discarded proof: server rejection blocks MON/MGR admission; explicit fresh Dial succeeds")

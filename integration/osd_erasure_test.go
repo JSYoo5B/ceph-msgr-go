@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
@@ -165,7 +166,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		if hash {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		fresh, err := cephmsgr.Dial(ctx, options)
+		fresh, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("MON admission refused the client", err)
 		}
@@ -294,7 +295,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		if hash {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		notifier, err := cephmsgr.Dial(ctx, options)
+		notifier, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

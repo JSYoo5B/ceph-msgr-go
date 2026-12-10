@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -15,10 +16,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-var ErrOSDDisabled = errors.New("ceph: OSD communication requires EnableOSD")
 var ErrOSDConnectionLimit = errors.New("ceph: OSD connection limit reached")
 var ErrOSDTargetChanged = errors.New("ceph: OSD ID already has a different connection target")
-var ErrUnsupportedFeatures = transport.ErrFeatures
 
 // OSDTarget is chosen by the caller's routing layer. ID is the nonnegative OSD
 // number, including osd.0. Address is a numeric Messenger v2 IP:port with an
@@ -38,8 +37,9 @@ func (o *OSDConnection) Compression() string {
 }
 
 // OSDConnection is a client-owned, explicitly targeted lossy Messenger session
-// to one OSD. OpenOSD creates it and requires Options.EnableOSD before
-// Dial, plus an OSDTarget that the caller selected from its own cluster map.
+// to one OSD. OpenOSD creates it and requires control.Options.EnableOSD
+// before control.Dial, plus an OSDTarget that the caller selected from its
+// own cluster map.
 // The client calculates no placement, follows no redirect and resubmits no
 // request automatically; replies carry the wire placement and epoch fields
 // for the caller's routing layer.
@@ -49,7 +49,7 @@ func (o *OSDConnection) Compression() string {
 // open OSD ID fails with ErrOSDTargetChanged until the old handle is closed.
 // Close releases the MaxOSDConnections slot and waits for cleanup; a request
 // whose transmission had started then returns an messenger.OutcomeUnknownError.
-// Client.Close also ends the handle. A failed handle stays failed and is never
+// control.Client.Close also ends the handle. A failed handle stays failed and is never
 // reconnected, and its requests are never replayed: Close it and call OpenOSD
 // again for a fresh connection.
 //
@@ -87,7 +87,7 @@ type OSDConnection struct {
 // handle's lifetime. It does not discover an address, calculate placement, or
 // advertise the MON-only CRUSH admission exception. Unsupported OSD feature
 // requirements fail with ErrUnsupportedFeatures before object transmission.
-func OpenOSD(ctx context.Context, owner *Client, target OSDTarget) (*OSDConnection, error) {
+func OpenOSD(ctx context.Context, owner *control.Client, target OSDTarget) (*OSDConnection, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -96,10 +96,10 @@ func OpenOSD(ctx context.Context, owner *Client, target OSDTarget) (*OSDConnecti
 		return nil, messenger.ErrClosed
 	}
 	if !c.options.EnableOSD {
-		return nil, ErrOSDDisabled
+		return nil, control.ErrOSDDisabled
 	}
-	if !c.options.OSDProfile.valid() {
-		return nil, fmt.Errorf("%w: unknown OSD profile", ErrUnsupportedFeatures)
+	if !validProfile(c.options.OSDProfile) {
+		return nil, fmt.Errorf("%w: unknown OSD profile", control.ErrUnsupportedFeatures)
 	}
 	_, address, err := connect.SeedAddress(target.Address)
 	if err != nil || target.ID < 0 || !address.Endpoint.IsValid() {
@@ -203,7 +203,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 			return err
 		}
 		linked, release := c.core.LinkedContext(ctx)
-		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, uint64(o.target.ID), policy.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: o.client.options.OSDProfile.replicatedPG(), ReplicatedPGReplyV8: o.client.options.OSDProfile.replyV8(), ReplicatedPGRequestV9: o.client.options.OSDProfile.requestV9()})
+		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, uint64(o.target.ID), policy.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: replicatedPG(o.client.options.OSDProfile), ReplicatedPGReplyV8: replyV8(o.client.options.OSDProfile), ReplicatedPGRequestV9: requestV9(o.client.options.OSDProfile)})
 		release()
 		if err != nil {
 			return err
@@ -214,7 +214,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		}
 		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextOSDTransaction
-		if o.client.options.OSDProfile.replicatedPG() {
+		if replicatedPG(o.client.options.OSDProfile) {
 			config.BeforeWrite = o.beforeWriteBackoff
 		}
 		var s *messenger.Session
@@ -225,7 +225,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 			if m.Type == ceph.WatchNotifyMessage {
 				return o.handleWatch(s, m)
 			}
-			if m.Type == ceph.OSDBackoffMessage && o.client.options.OSDProfile.replicatedPG() {
+			if m.Type == ceph.OSDBackoffMessage && replicatedPG(o.client.options.OSDProfile) {
 				return o.handleBackoff(s, m)
 			}
 			// Other routing and backoff instructions remain unsupported.
@@ -235,7 +235,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		stale := c.core.Closed || o.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID
 		if !stale {
 			o.session, o.features, o.globalID, o.compression = s, tr.Features, auth.GlobalID, tr.Compression
-			if o.client.options.OSDProfile.replicatedPG() {
+			if replicatedPG(o.client.options.OSDProfile) {
 				b := o.backoffsLocked()
 				b.mu.Lock()
 				b.gateInstalled = true

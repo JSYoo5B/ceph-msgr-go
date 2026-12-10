@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -60,7 +61,7 @@ type OSDMapStream struct {
 // the epoch last consumed by Next. This is a delivery cursor, not an applied map.
 // Closing is local: no remote unsubscribe is implied. MOSDMap has no generation
 // identifier, so late batches from a prior watch on the same MON may arrive.
-func WatchOSDMaps(ctx context.Context, owner *Client, options OSDMapOptions) (*OSDMapStream, error) {
+func WatchOSDMaps(ctx context.Context, owner *control.Client, options OSDMapOptions) (*OSDMapStream, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err

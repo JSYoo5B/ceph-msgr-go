@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -37,8 +38,8 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 			in.SourceCloneID, in.SourceIgnoreOverlay, in.SourceIgnoreCache = true, true, true
 		}, cache: true, snapshot: 9, want: osd.CopyFromMapSnapClone | osd.CopyFromIgnoreOverlay | osd.CopyFromIgnoreCache},
 		{name: "changed flag echo", code: OSDCopyFrom, edit: func(in *OSDCopyFromInput) { in.SourceCloneID = true }, snapshot: 6, want: osd.CopyFromMapSnapClone, badEcho: true},
-		{name: "ignore cache without opt-in", code: OSDCopyFrom2, edit: func(in *OSDCopyFromInput) { in.SourceIgnoreCache = true }, refusal: ErrUnsupportedFeatures},
-		{name: "ignore overlay without opt-in", code: OSDCopyFrom, edit: func(in *OSDCopyFromInput) { in.SourceIgnoreOverlay = true }, refusal: ErrUnsupportedFeatures},
+		{name: "ignore cache without opt-in", code: OSDCopyFrom2, edit: func(in *OSDCopyFromInput) { in.SourceIgnoreCache = true }, refusal: control.ErrUnsupportedFeatures},
+		{name: "ignore overlay without opt-in", code: OSDCopyFrom, edit: func(in *OSDCopyFromInput) { in.SourceIgnoreOverlay = true }, refusal: control.ErrUnsupportedFeatures},
 		{name: "clone id at the head", code: OSDCopyFrom2, edit: func(in *OSDCopyFromInput) { in.SourceCloneID = true }, refusal: osd.ErrRequest},
 		{name: "clone id at nosnap", code: OSDCopyFrom, edit: func(in *OSDCopyFromInput) { in.SourceCloneID = true }, snapshot: OSDHeadSnapshot, refusal: osd.ErrRequest},
 	} {

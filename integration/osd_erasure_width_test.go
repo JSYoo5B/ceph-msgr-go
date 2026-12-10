@@ -6,13 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // erasureWidth is one closed erasure-code pool width of the owned-pool
@@ -75,7 +74,7 @@ var digits = regexp.MustCompile(`[0-9]+`)
 
 // erasurePoolMapFacts compares the owned-pool oracle's receipt with the Go
 // client's own authenticated MON view of the same pool, profile and rule.
-func erasurePoolMapFacts(t *testing.T, ctx context.Context, c *cephmsgr.Client, created poolReceipt, width erasureWidth, optimized bool) erasureFacts {
+func erasurePoolMapFacts(t *testing.T, ctx context.Context, c *control.Client, created poolReceipt, width erasureWidth, optimized bool) erasureFacts {
 	t.Helper()
 	dump, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {

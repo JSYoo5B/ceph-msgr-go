@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 //scenario:covers CLIENT to MON/MGR
@@ -37,7 +36,7 @@ func TestCephConfigCommandsIntegration(t *testing.T) {
 	}
 }
 
-func checkModuleCommands(t *testing.T, c *cephmsgr.Client, ctx context.Context) {
+func checkModuleCommands(t *testing.T, c *control.Client, ctx context.Context) {
 	t.Helper()
 	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"balancer status"}`)})
 	var balancer map[string]json.RawMessage
@@ -54,7 +53,7 @@ func checkModuleCommands(t *testing.T, c *cephmsgr.Client, ctx context.Context) 
 	}
 }
 
-func waitIostatState(t *testing.T, c *cephmsgr.Client, ctx context.Context, enabled bool) {
+func waitIostatState(t *testing.T, c *control.Client, ctx context.Context, enabled bool) {
 	t.Helper()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
@@ -72,7 +71,7 @@ func waitIostatState(t *testing.T, c *cephmsgr.Client, ctx context.Context, enab
 			// Module reloading can restart the MGR listener. Only this read
 			// probe is repeated; enable/disable commands are sent once.
 			var connection *net.OpError
-			if !errors.As(err, &connection) && !errors.Is(err, cephmsgr.ErrManagerChanged) && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, net.ErrClosed) {
+			if !errors.As(err, &connection) && !errors.Is(err, control.ErrManagerChanged) && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, net.ErrClosed) {
 				t.Fatal("unexpected module state error", err)
 			}
 		}
@@ -102,7 +101,7 @@ func TestCephMgrModulesIntegration(t *testing.T) {
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("MGR fail", err)
 	}
-	waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Manager.Available && s.Manager.GlobalID != manager.GlobalID
 	})
 	waitIostatState(t, c, ctx, true)

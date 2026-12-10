@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
@@ -42,7 +43,7 @@ func sparseReadCompoundPayload(offset uint64, data []byte) []byte {
 
 // Authenticated synthetic transcript, deliberately not a native byte oracle.
 // lengths overrides each reply union's extent length (the returned bytes).
-func sparseReadCompoundMessage(input OSDRequest, profile OSDProfile, outputs [][]byte, lengths []uint64, results []int32, aggregate int32) message.Message {
+func sparseReadCompoundMessage(input OSDRequest, profile control.OSDProfile, outputs [][]byte, lengths []uint64, results []int32, aggregate int32) message.Message {
 	m := checksumCompoundMessage(input, profile, outputs, results, aggregate, false)
 	first := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
 	for i := range input.Operations {
@@ -116,7 +117,7 @@ func TestOSDSparseReadCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 // flag on the wire; its early error is a replica's -EAGAIN bounce, which is
 // reported as the server's code and not resent.
 func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, kind := range []string{"success", "terminal", "early-error", "snapshot-success", "snapshot-terminal", "snapshot-early-error", "balance-success", "balance-early-error", "localize-snapshot-success", "localize-snapshot-early-error"} {
 			t.Run(profileNameForCacheTest(profile)+"/"+kind, func(t *testing.T) {
 				c, o, peer, ctx := enforceSnapProfileOpen(t, profile)
@@ -131,7 +132,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 				if snapshot, found := strings.CutPrefix(kind, "snapshot-"); found {
 					kind, r.ReadSnapshot = snapshot, 3
 				}
-				if profile.replicatedPG() {
+				if replicatedPG(profile) {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
 					if replica != 0 {
 						// The PG's primary is another OSD: only the replica
@@ -263,7 +264,7 @@ func TestOSDSparseReadCompoundMalformedFailsSession(t *testing.T) {
 			case "length":
 				lengths[0] = 64
 			}
-			m := sparseReadCompoundMessage(r, OSDProfileReplicatedPGReplyV8, outputs, lengths, codes, aggregate)
+			m := sparseReadCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, lengths, codes, aggregate)
 			m.Transaction = sent.Transaction
 			_ = osdMapsWrite(peer, m)
 			select {

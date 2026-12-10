@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
@@ -41,25 +42,25 @@ type nativeMDSRoleObject struct {
 // admits the Go MDS daemon beside an owned filesystem, or skips.
 func testControlForMDSRole(t *testing.T) string {
 	t.Helper()
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if answer, err := mgrPeerMDS(ctx, control, "mds-role-mds-admission", "admission"); err != nil || !answer.Admitted {
+	if answer, err := mgrPeerMDS(ctx, controlDir, "mds-role-mds-admission", "admission"); err != nil || !answer.Admitted {
 		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds", err)
 	}
-	if !mdsRole(t, ctx, control, "mds-role-admission", "admission").Admitted {
+	if !mdsRole(t, ctx, controlDir, "mds-role-admission", "admission").Admitted {
 		t.Skip("the Go MDS daemon requires this test alone with fixture capability mds-role-control")
 	}
-	return control
+	return controlDir
 }
 
-func nativeMDSObject(t *testing.T, ctx context.Context, control, label, pool, namespace, object string) nativeMDSRoleObject {
+func nativeMDSObject(t *testing.T, ctx context.Context, controlDir, label, pool, namespace, object string) nativeMDSRoleObject {
 	t.Helper()
-	receipt := mdsRole(t, ctx, control, label, "objects", pool+":"+namespace+":"+object)
+	receipt := mdsRole(t, ctx, controlDir, label, "objects", pool+":"+namespace+":"+object)
 	var o nativeMDSRoleObject
 	if receipt.Error != "" || json.Unmarshal(receipt.Objects, &o) != nil {
 		t.Fatal("native object read", label, receipt.Error, string(receipt.Objects))
@@ -70,7 +71,7 @@ func nativeMDSObject(t *testing.T, ctx context.Context, control, label, pool, na
 // mdsObjectPlacement asks the MON for object's placement in namespace: the
 // OSD hashes the namespace with the name (pg_pool_t::hash_key), so the hash
 // of the same name outside the namespace would store a different object.
-func mdsObjectPlacement(ctx context.Context, c *cephmsgr.Client, pool, namespace, object string) (recoveryPlacement, error) {
+func mdsObjectPlacement(ctx context.Context, c *control.Client, pool, namespace, object string) (recoveryPlacement, error) {
 	var p recoveryPlacement
 	command, _ := json.Marshal(map[string]string{"prefix": "osd map", "pool": pool, "object": object, "nspace": namespace, "format": "json"})
 	result, err := c.MonCommand(ctx, ceph.Command{JSON: command})
@@ -165,7 +166,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated owned MDS filesystem and keys; blocklists the Go MDS address; widens osd.0 op history; restores each
 func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
-	control := testControlForMDSRole(t)
+	controlDir := testControlForMDSRole(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	base := integrationOptions(t)
@@ -184,18 +185,18 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		}
 		return conn, err
 	}
-	admin, err := cephmsgr.Dial(ctx, adminOptions)
+	admin, err := control.Dial(ctx, adminOptions)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer admin.Close()
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
-	started, err := mgrPeerMDS(ctx, control, "mds-objects-start", "start")
+	started, err := mgrPeerMDS(ctx, controlDir, "mds-objects-start", "start")
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 6*time.Minute)
 		defer stop()
-		receipt, err := mgrPeerMDS(cleanup, control, "mds-objects-finish", "finish")
+		receipt, err := mgrPeerMDS(cleanup, controlDir, "mds-objects-finish", "finish")
 		if err != nil || receipt.Error != "" || !receipt.Cleanup.Confirmed {
 			t.Errorf("owned filesystem cleanup: %v %+v", err, receipt)
 		}
@@ -485,7 +486,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		{"go.10000000001.00000000", nativeMDSRoleObject{Exists: true, Data: []byte{}, Omap: map[string][]byte{}}},
 		{"go.purge.00000000", nativeMDSRoleObject{}},
 	} {
-		got := nativeMDSObject(t, ctx, control, "mds-objects-"+o.object, pool, namespace, o.object)
+		got := nativeMDSObject(t, ctx, controlDir, "mds-objects-"+o.object, pool, namespace, o.object)
 		if got.Exists != o.want.Exists || got.Size != o.want.Size || !bytes.Equal(got.Data, o.want.Data) || !bytes.Equal(got.OmapHeader, o.want.OmapHeader) ||
 			fmt.Sprint(got.Omap) != fmt.Sprint(o.want.Omap) || len(got.Xattrs) != len(o.want.Xattrs) || !bytes.Equal(got.Xattrs["parent"], o.want.Xattrs["parent"]) {
 			t.Fatalf("native read of %s differs: %+v", o.object, got)
@@ -516,7 +517,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		if !errors.As(err, &server) || server.Code != -1 || errors.As(err, &unknown) {
 			t.Fatal("write with osd allow r", err, reply.Code)
 		}
-		if got := nativeMDSObject(t, ctx, control, "mds-objects-eperm", pool, namespace, "go.400.00000002"); got.Exists {
+		if got := nativeMDSObject(t, ctx, controlDir, "mds-objects-eperm", pool, namespace, "go.400.00000002"); got.Exists {
 			t.Fatal("refused write created the object")
 		}
 		read, err := request(rs, "go.400.00000000", cephmsgr.OSDOperation{Code: cephmsgr.OSDRead, Length: 4096})
@@ -566,7 +567,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	}
 	t.Logf("blocklisted: %d OSD sessions ended before the OSD answered", ended)
 	t.Logf("after osd blocklist add %s: write refused with %d at map epoch %d", addr, blocked.Code, blocked.MapEpoch)
-	if got := nativeMDSObject(t, ctx, control, "mds-objects-blocklisted", pool, namespace, "go.400.00000003"); got.Exists {
+	if got := nativeMDSObject(t, ctx, controlDir, "mds-objects-blocklisted", pool, namespace, "go.400.00000003"); got.Exists {
 		t.Fatal("blocklisted write created the object")
 	}
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "osd blocklist", "blocklistop": "rm", "addr": addr})
@@ -609,7 +610,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		t.Fatal("write lost after its frame was sent", err, reply.Submission)
 	}
 	<-lossy.Done()
-	got := nativeMDSObject(t, ctx, control, "mds-objects-lost", pool, namespace, "go.400.00000004")
+	got := nativeMDSObject(t, ctx, controlDir, "mds-objects-lost", pool, namespace, "go.400.00000004")
 	t.Logf("write TID %d lost after its frame: OutcomeUnknownError (%v); the native reader finds the object exists=%t size=%d", reply.Submission.Transaction, unknown.Cause, got.Exists, got.Size)
 	if got.Exists && !bytes.Equal(got.Data, big) {
 		t.Fatal("native state after the lost write is neither absent nor the write", got.Size)

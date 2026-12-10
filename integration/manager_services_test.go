@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"net"
 	"strings"
@@ -9,14 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated enables prometheus and runs mgr fail; the active MGR is not restored
 func TestCephManagerServicesIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	options := integrationOptions(t)
@@ -29,12 +29,12 @@ func TestCephManagerServicesIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, address)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	initial := nativeManagerSnapshot(t, ctx, c, control, "initial")
+	initial := nativeManagerSnapshot(t, ctx, c, controlDir, "initial")
 	if len(initial.Manager.Services) != 0 {
 		t.Fatal("ordinary fixture already advertises services", initial.Manager.Services)
 	}
@@ -69,7 +69,7 @@ func TestCephManagerServicesIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		admin, err := cephmsgr.Dial(cleanup, integrationOptions(t))
+		admin, err := control.Dial(cleanup, integrationOptions(t))
 		if err != nil {
 			t.Error("disable fixture prometheus", err)
 			return
@@ -80,8 +80,8 @@ func TestCephManagerServicesIntegration(t *testing.T) {
 			t.Error("disable fixture prometheus", err)
 		}
 	})
-	waitClientState(t, c, ctx, func(state cephmsgr.State) bool { return state.Manager.Services["prometheus"] != "" })
-	enabled := nativeManagerSnapshot(t, ctx, c, control, "restored")
+	waitClientState(t, c, ctx, func(state control.State) bool { return state.Manager.Services["prometheus"] != "" })
+	enabled := nativeManagerSnapshot(t, ctx, c, controlDir, "restored")
 	expectedPort := map[string]string{"a": ":9280/", "b": ":9281/"}
 	if !strings.HasSuffix(enabled.Manager.Services["prometheus"], expectedPort[enabled.Manager.Name]) {
 		t.Fatal("service URI did not use active daemon's localized role", enabled.Manager)
@@ -94,20 +94,20 @@ func TestCephManagerServicesIntegration(t *testing.T) {
 	}
 	// Transmit each fixture mutation once; only map observation is repeated.
 	command("mgr fail", map[string]any{"who": enabled.Manager.Name})
-	waitClientState(t, c, ctx, func(state cephmsgr.State) bool {
+	waitClientState(t, c, ctx, func(state control.State) bool {
 		return state.Manager.Available && state.Manager.Name != enabled.Manager.Name && state.Manager.Services["prometheus"] != ""
 	})
-	replacement := nativeManagerSnapshot(t, ctx, c, control, "replacement")
+	replacement := nativeManagerSnapshot(t, ctx, c, controlDir, "replacement")
 	if !strings.HasSuffix(replacement.Manager.Services["prometheus"], expectedPort[replacement.Manager.Name]) || replacement.Manager.Services["prometheus"] == enabled.Manager.Services["prometheus"] {
 		t.Fatal("promoted daemon's service URI missing", replacement.Manager)
 	}
 	restore = false // An uncertain disable is never retried by fixture cleanup.
 	command("mgr module disable", map[string]any{"module": "prometheus"})
-	waitClientState(t, c, ctx, func(state cephmsgr.State) bool {
+	waitClientState(t, c, ctx, func(state control.State) bool {
 		_, present := state.Manager.Services["prometheus"]
 		return state.Manager.MapEpoch > replacement.Manager.MapEpoch && !present
 	})
-	disabled := nativeManagerSnapshot(t, ctx, c, control, "disabled")
+	disabled := nativeManagerSnapshot(t, ctx, c, controlDir, "disabled")
 	if len(disabled.Manager.Services) != 0 || disabled.Manager.Ready || managerDials.Load() != 0 {
 		t.Fatal("removed service retained or discovery opened MGR", disabled.Manager, managerDials.Load())
 	}

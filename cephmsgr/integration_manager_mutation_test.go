@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -20,12 +22,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-func fixtureBalancerMode(t *testing.T, c *Client, ctx context.Context) string {
+func fixtureBalancerMode(t *testing.T, c *control.Client, ctx context.Context) string {
 	t.Helper()
 	return fixtureBalancerModeWith(t, c, ctx, ceph.Command{JSON: []byte(`{"prefix":"balancer status"}`)})
 }
 
-func fixtureBalancerModeWith(t *testing.T, c *Client, ctx context.Context, command ceph.Command) string {
+func fixtureBalancerModeWith(t *testing.T, c *control.Client, ctx context.Context, command ceph.Command) string {
 	t.Helper()
 	result, err := c.MgrCommand(ctx, command)
 	var status struct {
@@ -54,7 +56,7 @@ func fixtureBalancerModeWith(t *testing.T, c *Client, ctx context.Context, comma
 //fixture:isolated runs mgr fail (failover not undone); the balancer mode is restored and checked with fresh native views
 func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	observer, ctx := fixtureClient(t, 3*time.Minute)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
@@ -63,7 +65,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	// Capture the baseline effective mode and explicit entry presence through
 	// fresh native views before any mutation. An effective value alone cannot
 	// show whether an explicit override exists.
-	initial, err := observeNativeMgrOutcome(ctx, control, token, "initial")
+	initial, err := observeNativeMgrOutcome(ctx, controlDir, token, "initial")
 	if err != nil {
 		t.Fatal("native baseline observation", err)
 	}
@@ -85,7 +87,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		receipt, err := observeNativeMgrOutcome(cleanup, control, token, "restore")
+		receipt, err := observeNativeMgrOutcome(cleanup, controlDir, token, "restore")
 		if err != nil {
 			t.Error("native restoration did not return; its outcome remains uncertain and is not retried", err)
 			return
@@ -104,7 +106,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 				return
 			case <-time.After(100 * time.Millisecond):
 			}
-			if receipt, err = observeNativeMgrOutcome(cleanup, control, token, "restored"); err != nil {
+			if receipt, err = observeNativeMgrOutcome(cleanup, controlDir, token, "restored"); err != nil {
 				t.Error("fresh native restored observation", err)
 				return
 			}
@@ -138,7 +140,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		}
 		return conn, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,10 +149,10 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		t.Fatal("Go client and native baseline disagree before the mutation", got, original)
 	}
 	probe.enabled.Store(options.ConnectionMode == messenger.CRCMode)
-	c.core.Mu.Lock()
-	name, originalGID, fsid := c.core.MgrMap.Name, c.core.MgrMap.GlobalID, c.core.FSID
-	c.core.Mu.Unlock()
-	identity := mgrOutcomeIdentity{ClientGlobalID: c.core.SnapshotAuth().GlobalID, OriginalManager: name, OriginalGID: originalGID}
+	client.Of(c).Mu.Lock()
+	name, originalGID, fsid := client.Of(c).MgrMap.Name, client.Of(c).MgrMap.GlobalID, client.Of(c).FSID
+	client.Of(c).Mu.Unlock()
+	identity := mgrOutcomeIdentity{ClientGlobalID: client.Of(c).SnapshotAuth().GlobalID, OriginalManager: name, OriginalGID: originalGID}
 	mutation, _ := json.Marshal(map[string]string{"prefix": "balancer mode", "mode": wanted})
 	mutation = append(mutation, bytes.Repeat([]byte{' '}, 40<<10)...)
 	mutationFront := command.CommandMessage(true, fsid, []string{string(mutation)}, nil).Front
@@ -163,7 +165,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		finished <- err
 	}()
 	// Native MGR and MON views must both establish A while its reply is withheld.
-	applied := requireNativeMgrState(t, ctx, control, token, "applied", nativeMgrState{wanted, explicitMgrMode(wanted)}, original,
+	applied := requireNativeMgrState(t, ctx, controlDir, token, "applied", nativeMgrState{wanted, explicitMgrMode(wanted)}, original,
 		func(gid uint64) bool { return gid == originalGID }, finished)
 	t.Log(nativeMgrSummary(applied))
 	if active, _, _ := nativeMgrStable(applied.Views); active != name {
@@ -190,14 +192,14 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 			submitted.Peer, submitted.Connection, identity.ClientGlobalID, submitted.Transaction, submitted.Sequence)
 	}
 	identity.PaddedWrites = writes.Load()
-	writeMgrOutcomeIdentity(t, control, identity)
+	writeMgrOutcomeIdentity(t, controlDir, identity)
 	// Another client submits a distinct overwrite B, independently confirmed
 	// before replacement. Any later replay of A would overwrite B.
 	overwrite, _ := json.Marshal(map[string]string{"prefix": "balancer mode", "mode": original})
 	if _, err := observer.MgrCommand(ctx, ceph.Command{JSON: overwrite}); err != nil {
 		t.Fatal("independent mode overwrite", err)
 	}
-	overwritten := requireNativeMgrState(t, ctx, control, token, "overwritten", nativeMgrState{original, explicitMgrMode(original)}, wanted,
+	overwritten := requireNativeMgrState(t, ctx, controlDir, token, "overwritten", nativeMgrState{original, explicitMgrMode(original)}, wanted,
 		func(gid uint64) bool { return gid == originalGID }, finished)
 	t.Log(nativeMgrSummary(overwritten))
 	if writes.Load() != 1 {
@@ -210,14 +212,14 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	select {
 	case err := <-finished:
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &unknown) || !errors.Is(err, ErrManagerChanged) {
+		if !errors.As(err, &unknown) || !errors.Is(err, control.ErrManagerChanged) {
 			t.Fatal("applied mutation did not retain its unknown outcome on MGR replacement", err)
 		}
 		if originalResult.Code != 0 || originalResult.Message != "" || len(originalResult.Data) != 0 {
 			t.Fatal("unanswered mutation unexpectedly gained an acknowledged server result", originalResult)
 		}
 		identity.OutcomeUnknown = true
-		writeMgrOutcomeIdentity(t, control, identity)
+		writeMgrOutcomeIdentity(t, controlDir, identity)
 		t.Log("original caller retained messenger.OutcomeUnknownError; later native observations do not acknowledge it")
 	case <-ctx.Done():
 		t.Fatal("MGR replacement did not release the pending mutation", ctx.Err())
@@ -226,15 +228,15 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	if got := fixtureBalancerModeWith(t, c, ctx, read); got != original || writes.Load() != 1 {
 		t.Fatal("fresh MGR replayed the applied mutation", got, original, writes.Load())
 	}
-	c.core.Mu.Lock()
-	recoveryName, recoveryGID := c.core.MgrMap.Name, c.core.MgrMap.GlobalID
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	recoveryName, recoveryGID := client.Of(c).MgrMap.Name, client.Of(c).MgrMap.GlobalID
+	client.Of(c).Mu.Unlock()
 	if recoveryGID == originalGID || recoveryGID == 0 {
 		t.Fatal("recovery did not use a different active MGR GID", recoveryGID, originalGID)
 	}
 	// Post-replacement native reads are bracketed by one unchanged active
 	// name/GID that differs from the original MGR's GID.
-	recovered := requireNativeMgrState(t, ctx, control, token, "recovered", nativeMgrState{original, explicitMgrMode(original)}, "",
+	recovered := requireNativeMgrState(t, ctx, controlDir, token, "recovered", nativeMgrState{original, explicitMgrMode(original)}, "",
 		func(gid uint64) bool { return gid == recoveryGID }, nil)
 	t.Log(nativeMgrSummary(recovered))
 	if active, _, _ := nativeMgrStable(recovered.Views); active != recoveryName {
@@ -250,13 +252,13 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		if observed.Type != ceph.MgrCommandMessage || observed.Connection == submitted.Connection || observed.Peer != "mgr."+recoveryName {
 			t.Fatal("recovery read did not use the replacement MGR connection", observed.Peer, recoveryName)
 		}
-		identity.Recovery, identity.RecoveryGlobalID = &observed, c.core.SnapshotAuth().GlobalID
+		identity.Recovery, identity.RecoveryGlobalID = &observed, client.Of(c).SnapshotAuth().GlobalID
 		t.Logf("recovery CRC MGR read: peer=%s connection=%d client_global_id=%d tid=%d sequence=%d; original local mutation writes=1",
 			observed.Peer, observed.Connection, identity.RecoveryGlobalID, observed.Transaction, observed.Sequence)
 	} else {
 		t.Log("secure mode: native state and padded local write count checked; CRC transaction receipt is unavailable")
 	}
-	writeMgrOutcomeIdentity(t, control, identity)
+	writeMgrOutcomeIdentity(t, controlDir, identity)
 	t.Logf("MGR %s (gid %d) applied %s; independent overwrite %s confirmed natively; replacement %s (gid %d) kept %s; padded local writes=%d (not a server execution count)",
 		name, originalGID, wanted, original, recoveryName, recoveryGID, original, writes.Load())
 }

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"net"
 	"os"
 	"path/filepath"
@@ -70,8 +72,8 @@ func TestCephMonServiceMapLifecycleFailedMonHoldIntegration(t *testing.T) {
 }
 
 func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Skip("ServiceMap lifecycle requires the disposable fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
@@ -96,18 +98,18 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 			return nil, err
 		}
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	initial := c.Snapshot()
-	watch, err := c.WatchServiceMap(ctx, ServiceMapOptions{})
+	watch, err := c.WatchServiceMap(ctx, control.ServiceMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer watch.Close()
-	cell := &serviceLifecycleCell{client: c, watch: watch, control: control, since: time.Now()}
+	cell := &serviceLifecycleCell{client: c, watch: watch, control: controlDir, since: time.Now()}
 
 	tokenA := serviceLifecycleToken(t)
 	tokenB := serviceLifecycleToken(t)
@@ -115,7 +117,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 		t.Cleanup(func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
 			defer stop()
-			r, err := observeNativeServiceHolder(cleanup, control, token, "cleanup")
+			r, err := observeNativeServiceHolder(cleanup, controlDir, token, "cleanup")
 			if err != nil {
 				t.Error("native holder cleanup", err)
 				return
@@ -126,17 +128,17 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 			t.Logf("holder cleanup state=%s killed=%t restored=%v", r.State, r.Killed, r.Restored != nil && *r.Restored)
 		})
 	}
-	startA, readyA := startServiceLifecycleHolder(t, ctx, control, tokenA, cell)
-	nativeA := waitServiceHolder(t, ctx, control, tokenA, "registered A", func(r nativeServiceHolderReceipt) bool {
+	startA, readyA := startServiceLifecycleHolder(t, ctx, controlDir, tokenA, cell)
+	nativeA := waitServiceHolder(t, ctx, controlDir, tokenA, "registered A", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, readyA) && r.Holder != nil && r.Holder.Alive
 	})
 	// One cursor follows the stream through every phase.
-	first := cell.read(t, ctx, "failed-registration", tokenA, func(m ServiceMap) bool {
+	first := cell.read(t, ctx, "failed-registration", tokenA, func(m control.ServiceMap) bool {
 		return serviceLifecyclePresent(m, nativeA, readyA)
 	})
-	c.core.Mu.Lock()
-	old := watch.watch.source
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	old := client.WatchOf(watch).Source
+	client.Of(c).Mu.Unlock()
 	if old == nil || old.Err() != nil {
 		t.Fatal("watch has no live registered MON source")
 	}
@@ -156,19 +158,19 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 			// Consume ownership before sending: an uncertain start must not be
 			// retried, nor may a later quorum-read failure replay it.
 			restartAttempted = true
-			if err := testcluster.ControlDaemon(restore, control, "start", "mon", name); err != nil {
+			if err := testcluster.ControlDaemon(restore, controlDir, "start", "mon", name); err != nil {
 				t.Error("restore stopped watch MON", err)
 				return
 			}
 		}
-		if err := serviceLifecycleQuorum(restore, control, initial); err != nil {
+		if err := serviceLifecycleQuorum(restore, controlDir, initial); err != nil {
 			t.Error("restore full native quorum", err)
 		}
 	}()
 	// Ownership precedes the request: an uncertain stop still needs restoration.
 	cell.since = time.Now().Add(-serviceLifecycleLogLead)
 	stopped = true
-	if err := testcluster.ControlDaemon(ctx, control, "stop", "mon", name); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", name); err != nil {
 		t.Fatal("stop watch's MON", err)
 	}
 	select {
@@ -184,15 +186,15 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 		defer func() { t.Logf("held failed dials to stopped %s: %d", role, held.Load()) }()
 	}
 	// The native holder must remain alive through the real stop/recovery.
-	heldA, err := observeNativeServiceHolder(ctx, control, tokenA, "observe")
+	heldA, err := observeNativeServiceHolder(ctx, controlDir, tokenA, "observe")
 	if err != nil || !serviceHolderPresent(heldA, readyA) || heldA.Holder == nil || !heldA.Holder.Alive {
 		t.Fatal("A was not held across connected-MON recovery", err)
 	}
-	startB, readyB := startServiceLifecycleHolder(t, ctx, control, tokenB, cell)
-	nativeB := waitServiceHolder(t, ctx, control, tokenB, "post-recovery B", func(r nativeServiceHolderReceipt) bool {
+	startB, readyB := startServiceLifecycleHolder(t, ctx, controlDir, tokenB, cell)
+	nativeB := waitServiceHolder(t, ctx, controlDir, tokenB, "post-recovery B", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, readyB) && r.Holder != nil && r.Holder.Alive
 	})
-	wantRecovered := func(m ServiceMap) bool {
+	wantRecovered := func(m control.ServiceMap) bool {
 		return m.Epoch > first.Epoch && serviceLifecyclePresent(m, heldA, readyA) && serviceLifecyclePresent(m, nativeB, readyB)
 	}
 	// Precondition of the recovery assertion: B is in the map the MGR last
@@ -217,7 +219,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 
 	releasedAt := time.Now()
 	for _, token := range []string{tokenA, tokenB} {
-		r, err := observeNativeServiceHolder(ctx, control, token, "release")
+		r, err := observeNativeServiceHolder(ctx, controlDir, token, "release")
 		if err != nil || r.State != "released" || r.Exited == nil || r.Exited.Reason != "released" || !r.Exited.ShutdownReturned {
 			t.Fatal("native holder release did not return a released shutdown", err)
 		}
@@ -227,7 +229,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 	var nativeAbsent [2]nativeServiceHolderReceipt
 	for i, token := range []string{tokenA, tokenB} {
 		var since time.Time
-		nativeAbsent[i] = waitServiceHolder(t, absenceCtx, control, token, "stable native removal", func(r nativeServiceHolderReceipt) bool {
+		nativeAbsent[i] = waitServiceHolder(t, absenceCtx, controlDir, token, "stable native removal", func(r nativeServiceHolderReceipt) bool {
 			if !serviceHolderAbsent(r) {
 				since = time.Time{}
 				return false
@@ -238,20 +240,20 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 			return time.Since(since) >= 2*time.Second
 		})
 	}
-	removed := cell.read(t, absenceCtx, "failed-removal", tokenB, func(m ServiceMap) bool {
+	removed := cell.read(t, absenceCtx, "failed-removal", tokenB, func(m control.ServiceMap) bool {
 		return serviceLifecycleAbsent(m, recovered.Epoch, startA.Daemon, startB.Daemon)
 	})
 	for _, token := range []string{tokenA, tokenB} {
-		r, err := observeNativeServiceHolder(ctx, control, token, "cleanup")
+		r, err := observeNativeServiceHolder(ctx, controlDir, token, "cleanup")
 		if err != nil || !serviceHolderRestored(r) || r.Holder == nil || r.Holder.Alive {
 			t.Fatal("released holder baseline was not restored without a kill", err)
 		}
 	}
 	restartAttempted = true
-	if err := testcluster.ControlDaemon(ctx, control, "start", "mon", name); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", name); err != nil {
 		t.Fatal("restart watch MON", err)
 	}
-	if err := serviceLifecycleQuorum(ctx, control, initial); err != nil {
+	if err := serviceLifecycleQuorum(ctx, controlDir, initial); err != nil {
 		t.Fatal(err)
 	}
 	stopped = false
@@ -274,10 +276,10 @@ func serviceLifecycleToken(t *testing.T) string {
 // both registrations up to the end of ctx; a cap that could end first would
 // let the holder's own exit remove an entry the recovery predicate requires,
 // and no later map could then satisfy it.
-func startServiceLifecycleHolder(t *testing.T, ctx context.Context, control, token string, cell *serviceLifecycleCell) (nativeServiceHolderReceipt, nativeServiceHolderReady) {
+func startServiceLifecycleHolder(t *testing.T, ctx context.Context, controlDir, token string, cell *serviceLifecycleCell) (nativeServiceHolderReceipt, nativeServiceHolderReady) {
 	t.Helper()
 	requested := time.Now()
-	r, err := observeNativeServiceHolder(ctx, control, token, "start")
+	r, err := observeNativeServiceHolder(ctx, controlDir, token, "start")
 	if err != nil {
 		t.Fatal("start native holder", err)
 	}
@@ -303,7 +305,7 @@ func serviceLifecycleHolderOutlives(ctx context.Context, requested time.Time, re
 	return nil
 }
 
-func serviceLifecyclePresent(m ServiceMap, r nativeServiceHolderReceipt, ready nativeServiceHolderReady) bool {
+func serviceLifecyclePresent(m control.ServiceMap, r nativeServiceHolderReceipt, ready nativeServiceHolderReady) bool {
 	if !serviceHolderPresent(r, ready) || m.Epoch == 0 || len(m.Raw) == 0 {
 		return false
 	}
@@ -313,7 +315,7 @@ func serviceLifecyclePresent(m ServiceMap, r nativeServiceHolderReceipt, ready n
 		(m.Epoch != *r.View.Epoch || r.View.Entry.StartEpoch != nil && d.StartEpoch == *r.View.Entry.StartEpoch)
 }
 
-func serviceLifecycleAbsent(m ServiceMap, previous uint32, daemons ...string) bool {
+func serviceLifecycleAbsent(m control.ServiceMap, previous uint32, daemons ...string) bool {
 	if m.Epoch <= previous || len(m.Raw) == 0 {
 		return false
 	}
@@ -325,7 +327,7 @@ func serviceLifecycleAbsent(m ServiceMap, previous uint32, daemons ...string) bo
 	return true
 }
 
-func waitServiceLifecycleMap(t *testing.T, ctx context.Context, watch *ServiceMapStream, accept func(ServiceMap) bool) ServiceMap {
+func waitServiceLifecycleMap(t *testing.T, ctx context.Context, watch *control.ServiceMapStream, accept func(control.ServiceMap) bool) control.ServiceMap {
 	t.Helper()
 	for {
 		m, err := watch.Next(ctx)
@@ -338,13 +340,14 @@ func waitServiceLifecycleMap(t *testing.T, ctx context.Context, watch *ServiceMa
 	}
 }
 
-func waitServiceLifecycleSource(ctx context.Context, watch *ServiceMapStream, old *messenger.Session) error {
-	c := watch.watch.client
+func waitServiceLifecycleSource(ctx context.Context, watch *control.ServiceMapStream, old *messenger.Session) error {
+	core := client.WatchOf(watch).Core
 	for {
-		c.core.Mu.Lock()
-		current := c.monWatches().serviceMap == watch && watch.watch.source != nil && watch.watch.source != old && c.core.Mon == watch.watch.source && c.core.MonReady && watch.watch.terminal == nil
-		changed := c.core.Changed
-		c.core.Mu.Unlock()
+		core.Mu.Lock()
+		view := client.WatchOf(watch)
+		current := view.SlotHeld && view.Source != nil && view.Source != old && core.Mon == view.Source && core.MonReady && view.Terminal == nil
+		changed := core.Changed
+		core.Mu.Unlock()
 		if current {
 			return nil
 		}
@@ -359,38 +362,38 @@ func waitServiceLifecycleSource(ctx context.Context, watch *ServiceMapStream, ol
 
 // The fixture's existing native barrier verifies the authenticated monmap and
 // full owned quorum at one unchanged election epoch over two separated reads.
-func serviceLifecycleQuorum(ctx context.Context, control string, initial State) error {
+func serviceLifecycleQuorum(ctx context.Context, controlDir string, initial control.State) error {
 	quorum := make([]string, len(initial.Monitor.Members))
 	for i, m := range initial.Monitor.Members {
 		quorum[i] = m.Name
 	}
 	slices.Sort(quorum)
 	type expectation struct {
-		FSID    string          `json:"fsid"`
-		Epoch   uint32          `json:"epoch"`
-		Members []MonitorMember `json:"members"`
-		Quorum  []string        `json:"quorum"`
-		Label   string          `json:"label"`
+		FSID    string                  `json:"fsid"`
+		Epoch   uint32                  `json:"epoch"`
+		Members []control.MonitorMember `json:"members"`
+		Quorum  []string                `json:"quorum"`
+		Label   string                  `json:"label"`
 	}
 	expected := expectation{initial.FSID.String(), initial.Monitor.MapEpoch, initial.Monitor.Members, quorum, "restarted"}
 	input, err := json.Marshal(expected)
 	if err != nil {
 		return err
 	}
-	if err := testcluster.RequestControl(ctx, control, "wait-monitor-election", "monitor-election-settled", string(input)); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "wait-monitor-election", "monitor-election-settled", string(input)); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(filepath.Join(control, "monitor-election-settled.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "monitor-election-settled.json"))
 	var receipt struct {
 		SchemaVersion int             `json:"schema_version"`
 		Expected      json.RawMessage `json:"expected"`
 		First, Second struct {
-			FSID          string          `json:"fsid"`
-			MapEpoch      uint32          `json:"map_epoch"`
-			Members       []MonitorMember `json:"members"`
-			Quorum        []string        `json:"quorum"`
-			ElectionEpoch uint64          `json:"election_epoch"`
-			ObservedAt    time.Time       `json:"observed_at"`
+			FSID          string                  `json:"fsid"`
+			MapEpoch      uint32                  `json:"map_epoch"`
+			Members       []control.MonitorMember `json:"members"`
+			Quorum        []string                `json:"quorum"`
+			ElectionEpoch uint64                  `json:"election_epoch"`
+			ObservedAt    time.Time               `json:"observed_at"`
 		}
 	}
 	if err != nil || len(data) > 16<<10 || json.Unmarshal(data, &receipt) != nil || receipt.SchemaVersion != 1 {

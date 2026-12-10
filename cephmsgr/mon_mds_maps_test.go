@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -37,7 +38,7 @@ type monMDSMapsTestSubscription struct {
 
 type monMDSMapsTestPeer struct {
 	conn          net.Conn
-	sends         chan logTestSend
+	sends         chan monMapTestSend
 	subscriptions chan monMDSMapsTestSubscription
 	commands      chan message.Message
 	requests      chan message.Message
@@ -194,7 +195,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 
 func (p *monMDSMapsTestPeer) send(t *testing.T, ctx context.Context, m message.Message) {
 	t.Helper()
-	request := logTestSend{message: m, result: make(chan error, 1)}
+	request := monMapTestSend{message: m, result: make(chan error, 1)}
 	select {
 	case p.sends <- request:
 	case err := <-p.errors:
@@ -228,7 +229,7 @@ func (p *monMDSMapsTestPeer) subscription(t *testing.T, ctx context.Context, top
 	}
 }
 
-func monMDSMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (*Client, context.Context, <-chan *monMDSMapsTestPeer) {
+func monMDSMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (*control.Client, context.Context, <-chan *monMDSMapsTestPeer) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	options := mockOptions(t, 20, [16]byte{1})
@@ -246,7 +247,7 @@ func monMDSMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 			return nil, err
 		}
 		client, server := net.Pipe()
-		p := &monMDSMapsTestPeer{conn: server, sends: make(chan logTestSend), subscriptions: make(chan monMDSMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
+		p := &monMDSMapsTestPeer{conn: server, sends: make(chan monMapTestSend), subscriptions: make(chan monMDSMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
 		mu.Lock()
 		index := len(all)
 		early := index != 0
@@ -259,7 +260,7 @@ func monMDSMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 		go p.serve(early)
 		return client, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		cancel()
 		t.Fatal("admit MON MDS map fixture", err)
@@ -292,7 +293,7 @@ func monMDSMapsTestNextPeer(t *testing.T, ctx context.Context, peers <-chan *mon
 	}
 }
 
-func monMDSMapsTestBarrier(t *testing.T, ctx context.Context, c *Client) {
+func monMDSMapsTestBarrier(t *testing.T, ctx context.Context, c *control.Client) {
 	t.Helper()
 	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || result.Code != 0 || result.Message != "MON map-side status" || !bytes.Equal(result.Data, []byte{0, 255, 7}) {
@@ -408,9 +409,9 @@ func TestMonMDSMapsRecoveryUsesHighestAcceptedAndNewSource(t *testing.T) {
 	}
 	defer stream.Close()
 	p.subscription(t, ctx, "mdsmap.0", 8)
-	c.core.Mu.Lock()
-	old := c.core.Mon
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	old := client.Of(c).Mon
+	client.Of(c).Mu.Unlock()
 	p.send(t, ctx, mdsMapsTestMessage(t, false, 3))
 	p.send(t, ctx, mdsMapsTestMessage(t, false, 6))
 	p.send(t, ctx, mdsMapsTestMessage(t, false, 6))
@@ -463,9 +464,9 @@ func TestMonMDSMapsRecoveryUsesHighestAcceptedAndNewSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	// No regressing/duplicate or stale-source frames remain queued.
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	fsCount, mdsCount := fs.watch.queueCount, stream.watch.queueCount
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	if fsCount != 0 || mdsCount != 0 {
 		t.Fatal(fsCount, mdsCount)
 	}
@@ -621,10 +622,10 @@ func TestMonMDSMapsCancellationAndAdmissionBounds(t *testing.T) {
 	}
 	monMDSMapsTestBarrier(t, ctx, c)
 	disabled, disabledCtx, _ := monOSDMapsTestFixture(t)
-	if _, err := WatchFSMapUser(disabledCtx, disabled, FSMapUserOptions{}); !errors.Is(err, ErrUnsupportedFeatures) {
+	if _, err := WatchFSMapUser(disabledCtx, disabled, FSMapUserOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal(err)
 	}
-	if _, err := WatchMDSMaps(disabledCtx, disabled, 0, MDSMapOptions{}); !errors.Is(err, ErrUnsupportedFeatures) {
+	if _, err := WatchMDSMaps(disabledCtx, disabled, 0, MDSMapOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal(err)
 	}
 }
@@ -641,38 +642,38 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 				var once sync.Once
 				finish := func() { once.Do(func() { close(release) }) }
-				c := &Client{options: Options{MaxFrameSize: 64 << 10, EnableMDSMaps: true}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
+				c := &clientRef{options: &control.Options{MaxFrameSize: 64 << 10, EnableMDSMaps: true}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
 				watchBase, watchCancel := context.WithCancel(base)
-				gate := &logTestLoopGate{Context: watchBase, entered: make(chan struct{}), release: make(chan struct{})}
-				gate.armed.Store(true)
-				s := &monMDSMapWatch{client: refOf(c), ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, isMDS: isMDS, filesystemID: 7, id: 1, changed: make(chan struct{})}
+				gate := &clienttest.LoopGate{Context: watchBase, Entered: make(chan struct{}), Release: make(chan struct{})}
+				gate.Armed.Store(true)
+				s := &monMDSMapWatch{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, isMDS: isMDS, filesystemID: 7, id: 1, changed: make(chan struct{})}
 				var source *messenger.Session
-				source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { refOf(c).stopMDSMapsForFailedSession(source, err) })
+				source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { c.stopMDSMapsForFailedSession(source, err) })
 				c.core.Mon, c.core.MonReady = source, true
 				if isMDS {
-					refOf(c).mdsMaps().mdsMap = s
+					c.mdsMaps().mdsMap = s
 				} else {
-					refOf(c).mdsMaps().fsMap = s
+					c.mdsMaps().fsMap = s
 				}
 				s.source, s.observed = source, source
 				c.core.Sessions[source] = struct{}{}
 				c.core.WG.Add(2)
 				go func() { source.Wait(); c.core.WG.Done() }()
 				go s.run()
-				t.Cleanup(func() { gate.unblock(); finish(); c.Close(); peer.Close(); watchCancel() })
-				awaitCleanup(t, ctx, gate.entered)
-				if err := refOf(c).handleMonMDSMap(source, mdsMapsTestMessage(t, isMDS, 5)); err != nil {
+				t.Cleanup(func() { gate.Unblock(); finish(); c.core.Close(); peer.Close(); watchCancel() })
+				clienttest.AwaitCleanup(t, ctx, gate.Entered)
+				if err := c.handleMonMDSMap(source, mdsMapsTestMessage(t, isMDS, 5)); err != nil {
 					t.Fatal(err)
 				}
 				cause := &net.OpError{Op: "read", Net: "tcp", Err: transport.ErrCRC}
 				go source.Fail(cause)
-				awaitCleanup(t, ctx, held.Closing)
+				clienttest.AwaitCleanup(t, ctx, held.Closing)
 				closed := make(chan error, 1)
 				switch late {
 				case "watch-close":
 					go func() { closed <- s.close(ErrMDSMapStreamClosed) }()
 				case "client-close":
-					go func() { closed <- c.Close() }()
+					go func() { c.core.Close(); closed <- nil }()
 				case "lifetime-cancel":
 					watchCancel()
 				case "auth-rejection":
@@ -686,12 +687,12 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 						s.limit = s.bufferedBytes
 						c.core.Mu.Unlock()
 					}
-					err := refOf(c).handleMonMDSMap(source, message)
+					err := c.handleMonMDSMap(source, message)
 					if err != nil {
 						source.Fail(err)
 					}
 				}
-				gate.unblock()
+				gate.Unblock()
 				q, err := s.next(ctx)
 				epoch := q.fs.Epoch
 				if isMDS {
@@ -738,13 +739,13 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 	for _, counter := range []string{"watch", "source"} {
 		t.Run(counter, func(t *testing.T) {
 			c, ctx, _ := monMDSMapsTestFixture(t)
-			c.core.Mu.Lock()
+			client.Of(c).Mu.Lock()
 			if counter == "watch" {
 				refOf(c).mdsMaps().nextWatchID = math.MaxUint64
 			} else {
 				refOf(c).mdsMaps().generation = math.MaxUint64
 			}
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Unlock()
 			stream, err := WatchMDSMaps(ctx, c, 7, MDSMapOptions{})
 			if counter == "watch" {
 				if !errors.Is(err, ErrMDSMapEpochExhausted) {

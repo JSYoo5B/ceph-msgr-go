@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -82,13 +83,13 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 				if request.Type != ceph.OSDOpMessage || request.Transaction == 0 {
 					t.Fatal("mutation was not sent", request)
 				}
-				control := unsupportedOSDControl(typ)
+				controlMessage := unsupportedOSDControl(typ)
 				if collision {
-					control.Transaction = request.Transaction
+					controlMessage.Transaction = request.Transaction
 				}
 				// A complete peer write can race with receiver-triggered Close.
 				// The resulting error is checked at the operation, not here.
-				_ = osdMapsWrite(peer, control)
+				_ = osdMapsWrite(peer, controlMessage)
 				var got response
 				select {
 				case got = <-finished:
@@ -97,20 +98,20 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 				}
 				var unknown *messenger.OutcomeUnknownError
 				var serverError *OSDError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, ErrUnsupportedFeatures) || errors.As(got.err, &serverError) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, control.ErrUnsupportedFeatures) || errors.As(got.err, &serverError) {
 					t.Fatal("control became a completion or lost unsupported/unknown cause", got.err)
 				}
 				want := OSDSubmission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 9, MapEpoch: 5}
 				if got.reply.Submission != want || got.reply.Transaction != 0 || got.reply.GlobalID != 0 || got.reply.Flags != 0 || len(got.reply.Operations) != 0 || len(got.reply.RawFront) != 0 || len(got.reply.RawData) != 0 {
 					t.Fatalf("control fabricated a reply or discarded local submission: %+v", got.reply)
 				}
-				if _, err := o.NextMap(ctx); !errors.Is(err, ErrUnsupportedFeatures) {
+				if _, err := o.NextMap(ctx); !errors.Is(err, control.ErrUnsupportedFeatures) {
 					t.Fatal("OSD session did not expose its terminal control error", err)
 				}
 				if err := o.Close(); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := o.NextMap(ctx); !errors.Is(err, ErrUnsupportedFeatures) {
+				if _, err := o.NextMap(ctx); !errors.Is(err, control.ErrUnsupportedFeatures) {
 					t.Fatal("Close overwrote the unsupported terminal cause", err)
 				}
 				// Close waits for session workers. The peer's completion closes

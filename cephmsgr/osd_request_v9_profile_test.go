@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -16,7 +18,7 @@ import (
 )
 
 func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.T) {
-	c, peers, dials := reconnectProfileTestClient(t, OSDProfileReplicatedPGRequestV9ReplyV8)
+	c, peers, dials := reconnectProfileTestClient(t, control.OSDProfileReplicatedPGRequestV9ReplyV8)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	old, oldPeer := reconnectOpen(t, c, peers, 0)
@@ -33,12 +35,12 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 		initial <- registered{w, err}
 	}()
 	sent := oldPeer.next(t)
-	assertReplicatedRequestProfile(t, c.options.OSDProfile, sent)
-	c.core.Mu.Lock()
+	assertReplicatedRequestProfile(t, refOf(c).options.OSDProfile, sent)
+	client.Of(c).Mu.Lock()
 	var cookie uint64
 	for cookie = range old.watchState.streams {
 	}
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	replyWatch := func(peer *osdTestPeer, req message.Message, input OSDRequest, action uint8, generation uint32) {
 		t.Helper()
 		input.Operations = []OSDOperation{{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: cookie, Action: action, Generation: generation}}}
@@ -72,9 +74,9 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 		if w != nil || err == nil || result.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("failed preflight submitted", result, err)
 		}
-		c.core.Mu.Lock()
+		client.Of(c).Mu.Lock()
 		unchanged := watch.w.registration.owner == watch.w.OSDWatchStream && watch.w.registration.generation == 7 && watch.w.terminal == nil && (next.watchState == nil || len(next.watchState.streams) == 0)
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Unlock()
 		if !unchanged {
 			t.Fatal("failed preflight consumed old authority")
 		}
@@ -88,15 +90,15 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	pinged := make(chan error, 1)
 	go func() { _, err := watch.w.Ping(ctx, route.MapEpoch); pinged <- err }()
 	ping := oldPeer.next(t)
-	assertReplicatedRequestProfile(t, c.options.OSDProfile, ping)
+	assertReplicatedRequestProfile(t, refOf(c).options.OSDProfile, ping)
 	replyWatch(oldPeer, ping, route, OSDWatchPing, 7)
 	if err := <-pinged; err != nil {
 		t.Fatal("old owner lost Ping", err)
 	}
 	done := startReconnect(ctx, next, watch.w, nextRoute)
 	reconnect := nextPeer.next(t)
-	assertReplicatedRequestProfile(t, c.options.OSDProfile, reconnect)
-	decoded, err := osd.DecodeRequestV9AdmissionTarget(reconnect, c.options.MaxFrameSize)
+	assertReplicatedRequestProfile(t, refOf(c).options.OSDProfile, reconnect)
+	decoded, err := osd.DecodeRequestV9AdmissionTarget(reconnect, refOf(c).options.MaxFrameSize)
 	if err != nil || decoded.PG.Seed != nextRoute.Placement.PG.Seed {
 		t.Fatal("reconnect lost explicit PG", decoded, err)
 	}
@@ -123,7 +125,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T) {
 	for _, closeConnection := range []bool{false, true} {
 		t.Run(map[bool]string{false: "cancel", true: "close"}[closeConnection], func(t *testing.T) {
-			_, o, peer, base, dials := replicatedReplyV8ProfileOpen(t, OSDProfileReplicatedPGRequestV9ReplyV8)
+			_, o, peer, base, dials := replicatedReplyV8ProfileOpen(t, control.OSDProfileReplicatedPGRequestV9ReplyV8)
 			ctx, cancel := context.WithCancel(base)
 			defer cancel()
 			input := backoffTransportRequest()
@@ -162,16 +164,16 @@ func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T
 	}
 }
 
-func assertReplicatedRequestProfile(t *testing.T, profile OSDProfile, m message.Message) {
+func assertReplicatedRequestProfile(t *testing.T, profile control.OSDProfile, m message.Message) {
 	t.Helper()
 	want := uint16(8)
-	if profile.requestV9() {
+	if requestV9(profile) {
 		want = 9
 	}
 	if m.Type != ceph.OSDOpMessage || m.Version != want || m.CompatVersion != 3 || m.Transaction == 0 {
 		t.Fatal("profile selected another request envelope", profile, m)
 	}
-	if profile.requestV9() {
+	if requestV9(profile) {
 		if len(m.Front) < 94 || !bytes.Equal(m.Front[87:94], []byte{1, 1, 1, 0, 0, 0, 0}) {
 			t.Fatal("public v9 did not emit canonical empty OTEL")
 		}
@@ -184,22 +186,22 @@ func assertReplicatedRequestProfile(t *testing.T, profile OSDProfile, m message.
 func TestOSDRequestV9ProfileRequestResultsAndNoReplay(t *testing.T) {
 	// Same authenticated synthetic transport and signed-result/completion cases
 	// as v8; only the explicit request profile differs. Native proof is separate.
-	testReplicatedReplyV8RequestResults(t, OSDProfileReplicatedPGRequestV9ReplyV8)
+	testReplicatedReplyV8RequestResults(t, control.OSDProfileReplicatedPGRequestV9ReplyV8)
 }
 
 func TestOSDRequestV9ProfileListPGStrictReplyAndNoFallback(t *testing.T) {
-	testReplicatedReplyV8PGListResults(t, OSDProfileReplicatedPGRequestV9ReplyV8)
+	testReplicatedReplyV8PGListResults(t, control.OSDProfileReplicatedPGRequestV9ReplyV8)
 }
 
 func TestOSDRequestV9ProfileAdmissionAndStrictReplySelection(t *testing.T) {
-	p := OSDProfileReplicatedPGRequestV9ReplyV8
-	if p != 3 || !p.valid() || !p.replicatedPG() || !p.replyV8() || !p.requestV9() {
+	p := control.OSDProfileReplicatedPGRequestV9ReplyV8
+	if p != 3 || !validProfile(p) || !replicatedPG(p) || !replyV8(p) || !requestV9(p) {
 		t.Fatal("fixed v9 enum/capability changed")
 	}
-	if err := validateOSDProfile(Options{OSDProfile: p}); !errors.Is(err, ErrOSDDisabled) {
+	if err := profileRefusal(control.Options{OSDProfile: p}); !errors.Is(err, control.ErrOSDDisabled) {
 		t.Fatal(err)
 	}
-	if err := validateOSDProfile(Options{EnableOSD: true, OSDProfile: p}); err != nil {
+	if err := profileRefusal(control.Options{EnableOSD: true, OSDProfile: p}); err != nil {
 		t.Fatal(err)
 	}
 	o := backoffUnitConnection()
@@ -230,7 +232,7 @@ func TestOSDRequestV9ProfileAdmissionAndStrictReplySelection(t *testing.T) {
 
 func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 	o := backoffUnitConnection()
-	o.client.options.OSDProfile = OSDProfileReplicatedPGRequestV9ReplyV8
+	o.client.options.OSDProfile = control.OSDProfileReplicatedPGRequestV9ReplyV8
 	o.backoffState.gateInstalled = true
 	point := osd.PGCursor{Pool: 7, Hash: 3, Namespace: "tenant", Snap: osd.NoSnap}
 	block := osd.Backoff{PG: osd.PG{Pool: 7, Seed: 3}, Shard: -1, MapEpoch: 15, ID: 101, Op: osd.BackoffBlock, Begin: point, End: point}
@@ -269,12 +271,12 @@ func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := o.beforeWriteBackoff(old); !errors.Is(err, ErrMalformedMessage) {
+	if err := o.beforeWriteBackoff(old); !errors.Is(err, control.ErrMalformedMessage) {
 		t.Fatal("v9 backoff fell back to v8 parser", err)
 	}
 	m.Front = bytes.Clone(m.Front)
 	m.Front[93] = 1
-	if err := o.beforeWriteBackoff(m); !errors.Is(err, ErrMalformedMessage) {
+	if err := o.beforeWriteBackoff(m); !errors.Is(err, control.ErrMalformedMessage) {
 		t.Fatal("nonempty trace escaped installed v9 writer gate", err)
 	}
 }
@@ -295,7 +297,7 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 	for name, edit := range placements {
 		t.Run(name, func(t *testing.T) {
 			o := backoffUnitConnection()
-			o.client.options.OSDProfile = OSDProfileReplicatedPGRequestV9ReplyV8
+			o.client.options.OSDProfile = control.OSDProfileReplicatedPGRequestV9ReplyV8
 			// A foreign owner holds the sole slot and the MON is unstarted, so
 			// a refusal that reached either would time out instead.
 			o.client.core.Calls = make(chan struct{}, 1)
@@ -309,7 +311,7 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 			if !errors.Is(err, ErrUnsupportedOSDOperation) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("v9 erasure placement passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
 			}
-			o.client.options.OSDProfile = OSDProfileReplicatedPGReplyV8
+			o.client.options.OSDProfile = control.OSDProfileReplicatedPGReplyV8
 			if err := o.validatePlacement(r); err != nil {
 				t.Fatal("reply-v8 profile refused its erasure placement", err)
 			}
@@ -318,7 +320,7 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 
 	// On a live v9 session the refused request sends nothing, and the next
 	// replicated request is the first frame and takes the first TID.
-	_, o, peer, ctx, _ := replicatedReplyV8ProfileOpen(t, OSDProfileReplicatedPGRequestV9ReplyV8)
+	_, o, peer, ctx, _ := replicatedReplyV8ProfileOpen(t, control.OSDProfileReplicatedPGRequestV9ReplyV8)
 	r := backoffTransportRequest()
 	r.Placement.Primary = o.target.ID
 	r.Operations = []OSDOperation{{Code: OSDStat}}

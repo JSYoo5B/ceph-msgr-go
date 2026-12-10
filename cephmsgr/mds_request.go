@@ -43,7 +43,7 @@ type (
 // Reading it needs no CHARMAP client feature: the MDS reports a charmap to
 // every REPLY_ENCODING session, and refuses only the creation of an entry in
 // such a directory (-EPERM) by a session without that feature, which only
-// Options.EnableCephFSCharmap declares. Name validation, normalization and
+// control.Options.EnableCephFSCharmap declares. Name validation, normalization and
 // folding stay with the caller.
 const MDSOptionalMetadataCharmap = mds.OptionalMetadataCharmap
 
@@ -83,7 +83,7 @@ const (
 
 var (
 	// ErrCephFSDisabled refuses CephFS metadata operations on a client
-	// without Options.EnableCephFS.
+	// without control.Options.EnableCephFS.
 	ErrCephFSDisabled = errors.New("ceph: CephFS metadata operations require EnableCephFS")
 	// ErrMDSRequestFeatures refuses requests when the MDS's OPEN did not
 	// advertise the CephFS features this request/reply codec requires.
@@ -404,7 +404,7 @@ func (s *MDSSession) submit(ctx context.Context, request MDSRequest, features []
 // original TID and stamp and the forward count the MDS reported, as native
 // clients resend a forwarded request to the new rank. Retry restarts at zero
 // on the destination. This session must name the forward's destination rank
-// on another connection of the same Client and filesystem label. Original
+// on another connection of the same control.Client and filesystem label. Original
 // embedded releases describe source-rank state and are omitted; the caller
 // may send destination capability/lease controls explicitly. Each forwarded
 // call can be resubmitted once. The MDS forwards before

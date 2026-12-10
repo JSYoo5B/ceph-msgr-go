@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -134,7 +135,7 @@ func unchangedCompoundState(before, after omapWriteState, cachedAdv bool) bool {
 }
 
 type compoundCallRunner struct {
-	c           *cephmsgr.Client
+	c           *control.Client
 	ctx         context.Context
 	base        osdFixtureOracle
 	connections map[int32]*cephmsgr.OSDConnection

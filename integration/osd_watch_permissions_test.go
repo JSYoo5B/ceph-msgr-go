@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -23,7 +24,7 @@ import (
 //fixture:shareable watches and notifies an owned object with existing keys; unwatches, and checked cleanup removes it
 func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
-	var c *cephmsgr.Client
+	var c *control.Client
 	var base osdFixtureOracle
 	if modern {
 		c, _, base, _ = replicatedPGFixture(t)
@@ -79,7 +80,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	if modern {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
-	readonly, err := cephmsgr.Dial(ctx, options)
+	readonly, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

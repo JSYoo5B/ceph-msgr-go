@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 //scenario:covers CLIENT to MON/MGR
@@ -37,11 +36,11 @@ func TestCephReadinessIntegration(t *testing.T) {
 			t.Fatal("MGR preparation left a caller waiting", ctx.Err())
 		}
 	}
-	waitClientState(t, c, ctx, func(s cephmsgr.State) bool { return s.Monitor.Ready && s.Manager.Ready })
+	waitClientState(t, c, ctx, func(s control.State) bool { return s.Monitor.Ready && s.Manager.Ready })
 
 	// Exercise genuine background ticket renewal on connections prepared
 	// without any management command from this client.
-	renewed := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	renewed := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Manager.Ready && s.AuthTicket.Expires.After(initial.AuthTicket.Expires) && s.MgrTicket.Expires.After(initial.MgrTicket.Expires)
 	})
 	if renewed.GlobalID != initial.GlobalID {
@@ -59,7 +58,7 @@ func TestCephReadinessIntegration(t *testing.T) {
 	if _, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("fail active MGR", err)
 	}
-	replacement := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	replacement := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Manager.Available && s.Manager.GlobalID != renewed.Manager.GlobalID
 	})
 	if replacement.Manager.Ready || replacement.Manager.MapEpoch <= renewed.Manager.MapEpoch {
@@ -68,7 +67,7 @@ func TestCephReadinessIntegration(t *testing.T) {
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal("prepare replacement MGR", err)
 	}
-	waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Manager.Ready && s.Manager.GlobalID == replacement.Manager.GlobalID
 	})
 

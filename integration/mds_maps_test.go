@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"io"
 	"math"
 	"net"
@@ -190,7 +191,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		}
 		return dial(call, network, endpoint)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +207,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		LocalNextCanceled, LifetimeCanceled      bool
 		SameMONMDSBindingRefused, MONPreserved   bool
 		FixtureOSDTicketObtained                 bool
-		InitialOSDTicket, FinalOSDTicket         cephmsgr.TicketState
+		InitialOSDTicket, FinalOSDTicket         control.TicketState
 		InitialMONEndpoint, FinalMONEndpoint     string
 		OSDDialAttempts                          uint32
 		RenewedSourceMDSMaps                     []cephmsgr.MDSMapUpdate
@@ -332,7 +333,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	evidence.SameMONMDSBindingRefused = true
 	// Unknown positive FSCID is a silent native subscription miss, not a
 	// remote authorization result. Use a fresh source, without implicit fallback.
-	negative, err := cephmsgr.Dial(ctx, options)
+	negative, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

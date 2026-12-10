@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A MON capability change made with `auth caps` while a client holds a MON
@@ -25,7 +24,7 @@ import (
 func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	admin, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,10 +54,10 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dial := func() *cephmsgr.Client {
+	dial := func() *control.Client {
 		options := integrationOptions(t)
 		options.Key, options.Identity = key, entity
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +65,7 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 		return client
 	}
 	write := ceph.Command{JSON: []byte(`{"prefix":"config set","who":"` + entity + `","name":"debug_ms","value":"0/0"}`)}
-	attempt := func(client *cephmsgr.Client) int32 {
+	attempt := func(client *control.Client) int32 {
 		result, err := client.MonCommand(ctx, write)
 		var refused *ceph.CommandError
 		var unknown *messenger.OutcomeUnknownError

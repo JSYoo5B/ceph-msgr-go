@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
@@ -295,7 +296,7 @@ func checkPrimaryRestarted(original, now osdFixtureOracle) error {
 // from running; after a restart it republishes the fixture's routing. It is
 // idempotent and runs from t.Cleanup of each subtest and of the test.
 type copyPrimaryRecovery struct {
-	c       *cephmsgr.Client
+	c       *control.Client
 	base    osdFixtureOracle
 	dir     string
 	out     map[int32]bool
@@ -316,7 +317,7 @@ type copyPrimaryRecovery struct {
 	degraded func(r *copyPrimaryChangeRun, h *copyChunkHold, stage string, route osdFixtureOracle, answered *cephmsgr.OSDReply)
 }
 
-func copyMonCommand(ctx context.Context, c *cephmsgr.Client, command string) error {
+func copyMonCommand(ctx context.Context, c *control.Client, command string) error {
 	_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(command)})
 	return err
 }
@@ -548,7 +549,7 @@ var copyPrimaryChangeCases = []copyPrimaryChangeCase{{"COPY_FROM", cephmsgr.OSDC
 type copyPrimaryChangeRun struct {
 	t        *testing.T
 	ctx      context.Context
-	client   *cephmsgr.Client
+	client   *control.Client
 	gid      uint64
 	pools    ownedPools
 	recovery *copyPrimaryRecovery
@@ -622,7 +623,7 @@ func newCopyPrimaryChangeRun(t *testing.T, ctx context.Context, pools ownedPools
 			}
 		}}, nil
 	}
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

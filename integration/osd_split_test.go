@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -175,7 +176,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	var name, cleanupError string
 	var pendingCancel context.CancelFunc
 	var faultConn, staleConn *cephmsgr.OSDConnection
-	var faultClient, staleClient *cephmsgr.Client
+	var faultClient, staleClient *control.Client
 	t.Cleanup(func() {
 		defer func() {
 			evidence := struct {
@@ -300,7 +301,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 			}
 		}}, nil
 	}
-	faultClient, err = cephmsgr.Dial(ctx, options)
+	faultClient, err = control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +385,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 		}
 		return conn, e
 	}
-	staleClient, err = cephmsgr.Dial(ctx, options)
+	staleClient, err = control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

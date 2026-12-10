@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"strings"
@@ -62,7 +63,7 @@ type mdsTargetKey struct{ filesystemID, rank int32 }
 // A failed handle stays terminal and is never reconnected or replaced. A new
 // MDS incarnation is another address: it needs a new handle, and reattaching
 // a Lost CephFS session to it is the explicit ReconnectSession. Close releases
-// its cached slot and waits for setup/transport cleanup. Client.Close also
+// its cached slot and waits for setup/transport cleanup. control.Client.Close also
 // owns its lifetime.
 type MDSConnection struct {
 	client    *clientRef
@@ -81,12 +82,12 @@ type MDSConnection struct {
 	features, globalID, generation uint64
 }
 
-// OpenMDS requires EnableMDS selected before Dial. ctx governs only setup and
+// OpenMDS requires EnableMDS selected before control.Dial. ctx governs only setup and
 // waiting for a concurrent setup. The returned handle lives until Close,
 // client shutdown or terminal transport failure. One handle is shared for each
 // (FilesystemID,Rank) and exact decoded address, preserving address family and
 // nonce. A different address requires closing the old handle first.
-func OpenMDS(ctx context.Context, owner *Client, target MDSTarget) (*MDSConnection, error) {
+func OpenMDS(ctx context.Context, owner *control.Client, target MDSTarget) (*MDSConnection, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err

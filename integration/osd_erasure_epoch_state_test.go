@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"math/bits"
@@ -245,7 +246,7 @@ func checkOSDDials(snapshot, now map[string]int, osds []string, at string) error
 type ecEpochRun struct {
 	t       *testing.T
 	ctx     context.Context
-	c       *cephmsgr.Client
+	c       *control.Client
 	base    osdFixtureOracle
 	hash    bool
 	pgNum   int
@@ -604,7 +605,7 @@ func (r *ecEpochRun) watchers(label, object string, want int, gid, cookie uint64
 // allocateSnap allocates the next self-managed snapshot id of the pool.
 func (r *ecEpochRun) allocateSnap() uint64 {
 	r.t.Helper()
-	allocated, err := r.c.PoolOp(r.ctx, cephmsgr.PoolOpRequest{Pool: uint32(r.facts.pool), Op: cephmsgr.SelfManagedSnapshotCreate})
+	allocated, err := r.c.PoolOp(r.ctx, control.PoolOpRequest{Pool: uint32(r.facts.pool), Op: control.SelfManagedSnapshotCreate})
 	if err != nil {
 		r.t.Fatal("allocate a self-managed snapshot id", err)
 	}

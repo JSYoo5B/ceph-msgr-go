@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -25,6 +26,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+// monMapTestSend is one message a MON map test peer sends and its result.
+type monMapTestSend struct {
+	message message.Message
+	result  chan error
+}
+
 type monOSDMapsTestSubscription struct {
 	next     uint64
 	flags    byte
@@ -34,7 +41,7 @@ type monOSDMapsTestSubscription struct {
 
 type monOSDMapsTestPeer struct {
 	conn          net.Conn
-	sends         chan logTestSend
+	sends         chan monMapTestSend
 	subscriptions chan monOSDMapsTestSubscription
 	commands      chan message.Message
 	requests      chan message.Message
@@ -190,7 +197,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 
 func (p *monOSDMapsTestPeer) send(t *testing.T, ctx context.Context, m message.Message) {
 	t.Helper()
-	request := logTestSend{message: m, result: make(chan error, 1)}
+	request := monMapTestSend{message: m, result: make(chan error, 1)}
 	select {
 	case p.sends <- request:
 	case err := <-p.errors:
@@ -224,7 +231,7 @@ func (p *monOSDMapsTestPeer) subscription(t *testing.T, ctx context.Context, nex
 	}
 }
 
-func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (*Client, context.Context, <-chan *monOSDMapsTestPeer) {
+func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (*control.Client, context.Context, <-chan *monOSDMapsTestPeer) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	options := mockOptions(t, 20, [16]byte{1})
@@ -241,7 +248,7 @@ func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 			return nil, err
 		}
 		client, server := net.Pipe()
-		p := &monOSDMapsTestPeer{conn: server, sends: make(chan logTestSend), subscriptions: make(chan monOSDMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
+		p := &monOSDMapsTestPeer{conn: server, sends: make(chan monMapTestSend), subscriptions: make(chan monOSDMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
 		mu.Lock()
 		index := len(all)
 		early := index != 0
@@ -254,7 +261,7 @@ func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 		go p.serve(early)
 		return client, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		cancel()
 		t.Fatal("admit MON OSD map fixture", err)
@@ -287,7 +294,7 @@ func monOSDMapsTestNextPeer(t *testing.T, ctx context.Context, peers <-chan *mon
 	}
 }
 
-func monOSDMapsTestBarrier(t *testing.T, ctx context.Context, c *Client) {
+func monOSDMapsTestBarrier(t *testing.T, ctx context.Context, c *control.Client) {
 	t.Helper()
 	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || result.Code != 0 || result.Message != "MON map-side status" || !bytes.Equal(result.Data, []byte{0, 255, 7}) {
@@ -323,7 +330,7 @@ func TestMonOSDMapWatchRawFIFOOwnershipAndLocalCancellation(t *testing.T) {
 	}
 	defer stream.Close()
 	p.subscription(t, ctx, 5)
-	if c.options.EnableOSD {
+	if refOf(c).options.EnableOSD {
 		t.Fatal("MON-only map fixture unexpectedly requested OSD service tickets")
 	}
 	if _, err := WatchOSDMaps(ctx, c, OSDMapOptions{}); !errors.Is(err, ErrOSDMapWatchActive) {
@@ -376,9 +383,9 @@ func TestMonOSDMapWatchRecoveryUsesAcceptedBlobCursor(t *testing.T) {
 			first.send(t, ctx, accepted)
 			first.send(t, ctx, empty)
 			monOSDMapsTestBarrier(t, ctx, c)
-			c.core.Mu.Lock()
-			previous := c.core.Mon
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Lock()
+			previous := client.Of(c).Mon
+			client.Of(c).Mu.Unlock()
 			first.conn.Close()
 			second := monOSDMapsTestNextPeer(t, ctx, peers)
 			second.subscription(t, ctx, profile.next) // queued, not consumed; never below StartEpoch.
@@ -465,9 +472,9 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			accepted := osdMapsMessage(1, [16]byte{1}, nil, []OSDMapBlob{{Epoch: 5, Data: []byte{9}}})
 			p.send(t, ctx, accepted)
 			monOSDMapsTestBarrier(t, ctx, c)
-			c.core.Mu.Lock()
-			source := c.core.Mon
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Lock()
+			source := client.Of(c).Mon
+			client.Of(c).Mu.Unlock()
 			result := make(chan error, 1)
 			go func() {
 				_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
@@ -496,7 +503,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			p.send(t, ctx, bad)
 			err = osdMapsAwaitResult(t, ctx, result)
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) {
+			if !errors.As(err, &unknown) || !errors.Is(err, control.ErrMalformedMessage) {
 				t.Fatal("malformed MON map lost started-command uncertainty", err)
 			}
 			if err := c.WaitMonReady(ctx); err != nil {
@@ -506,7 +513,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			monOSDMapsTestBarrier(t, ctx, c)
 			monOSDMapsTestBatch(t, ctx, stream, accepted)
 			cause := source.Err()
-			if !errors.Is(cause, ErrMalformedMessage) {
+			if !errors.Is(cause, control.ErrMalformedMessage) {
 				t.Fatal("session did not arbitrate malformed-map failure", cause)
 			}
 			stream.Close()
@@ -623,21 +630,21 @@ func TestMonOSDMapWatchIgnoresUnadmittedAndUnregisteredSources(t *testing.T) {
 	}
 	defer stream.Close()
 	p.subscription(t, ctx, 0)
-	c.core.Mu.Lock()
-	source := c.core.Mon
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	source := client.Of(c).Mon
+	client.Of(c).Mu.Unlock()
 	bad := message.Message{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}
 	if err := refOf(c).handleMonOSDMap(new(messenger.Session), bad); err != nil {
 		t.Fatal("unregistered source decoded an OSD map", err)
 	}
-	isolated := &Client{options: c.options, core: &client.Core{Mon: source}}
-	refOf(isolated).osdMaps().watch = &OSDMapStream{client: refOf(isolated), source: source, changed: make(chan struct{}), cancel: func() {}}
-	if err := refOf(isolated).handleMonOSDMap(source, bad); err != nil {
+	isolated := &clientRef{options: refOf(c).options, core: &client.Core{Mon: source}}
+	isolated.osdMaps().watch = &OSDMapStream{client: isolated, source: source, changed: make(chan struct{}), cancel: func() {}}
+	if err := isolated.handleMonOSDMap(source, bad); err != nil {
 		t.Fatal("unadmitted MON decoded an OSD map", err)
 	}
 	isolated.core.MonReady = true
-	refOf(isolated).osdMaps().watch.source = new(messenger.Session)
-	if err := refOf(isolated).handleMonOSDMap(source, bad); err != nil {
+	isolated.osdMaps().watch.source = new(messenger.Session)
+	if err := isolated.handleMonOSDMap(source, bad); err != nil {
 		t.Fatal("watch registered to another session decoded an OSD map", err)
 	}
 	monOSDMapsTestBarrier(t, ctx, c)
@@ -677,9 +684,9 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 			// effect on shared identity and metadata.
 			monOSDMapsTestBarrier(t, ctx, c)
 			before := c.Snapshot()
-			c.core.Mu.Lock()
-			main, auth := c.core.Mon, c.core.Auth
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Lock()
+			main, auth := client.Of(c).Mon, client.Of(c).Auth
+			client.Of(c).Mu.Unlock()
 			request := OSDMapRequest{}
 			if profile != "latest" {
 				request = OSDMapRequest{FullFirst: 7, FullLast: 10, IncrementalFirst: 11, IncrementalLast: 20}
@@ -737,9 +744,9 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 			case <-ctx.Done():
 				t.Fatal("private map request left its owned connection running", ctx.Err())
 			}
-			c.core.Mu.Lock()
-			preserved := c.core.Mon == main && c.core.Auth == auth
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Lock()
+			preserved := client.Of(c).Mon == main && client.Of(c).Auth == auth
+			client.Of(c).Mu.Unlock()
 			if !preserved || !reflect.DeepEqual(before, c.Snapshot()) {
 				t.Fatal("private map acquisition changed primary admission/identity", before, c.Snapshot())
 			}
@@ -825,33 +832,33 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			var releaseOnce sync.Once
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
-			c := &Client{options: Options{MaxFrameSize: 64 << 10}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
+			c := &clientRef{options: &control.Options{MaxFrameSize: 64 << 10}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
 			watchBase, watchCancel := context.WithCancel(base)
-			gate := &logTestLoopGate{Context: watchBase, entered: make(chan struct{}), release: make(chan struct{})}
-			gate.armed.Store(true)
-			stream := &OSDMapStream{client: refOf(c), ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 1024, changed: make(chan struct{})}
+			gate := &clienttest.LoopGate{Context: watchBase, Entered: make(chan struct{}), Release: make(chan struct{})}
+			gate.Armed.Store(true)
+			stream := &OSDMapStream{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 1024, changed: make(chan struct{})}
 			var source *messenger.Session
-			source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { refOf(c).stopOSDMapForFailedSession(source, err) })
-			c.core.Mon, c.core.MonReady, refOf(c).osdMaps().watch = source, true, stream
+			source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { c.stopOSDMapForFailedSession(source, err) })
+			c.core.Mon, c.core.MonReady, c.osdMaps().watch = source, true, stream
 			stream.source, stream.observed = source, source
 			c.core.Sessions[source] = struct{}{}
 			c.core.WG.Add(2)
 			go func() { source.Wait(); c.core.WG.Done() }()
 			go stream.run()
-			t.Cleanup(func() { gate.unblock(); finish(); c.Close(); peer.Close(); watchCancel() })
-			awaitCleanup(t, ctx, gate.entered)
+			t.Cleanup(func() { gate.Unblock(); finish(); c.core.Close(); peer.Close(); watchCancel() })
+			clienttest.AwaitCleanup(t, ctx, gate.Entered)
 			accepted := osdMapsMessage(1, [16]byte{1}, nil, []OSDMapBlob{{Epoch: 5, Data: []byte{9}}})
-			if err := refOf(c).handleMonOSDMap(source, accepted); err != nil {
+			if err := c.handleMonOSDMap(source, accepted); err != nil {
 				t.Fatal(err)
 			}
 			cause := &net.OpError{Op: "read", Net: "tcp", Err: transport.ErrCRC}
 			go source.Fail(cause)
-			awaitCleanup(t, ctx, held.Closing)
+			clienttest.AwaitCleanup(t, ctx, held.Closing)
 			closed := make(chan error, 1)
 			if late == "watch-close" {
 				go func() { closed <- stream.Close() }()
 			} else if late == "client-close" {
-				go func() { closed <- c.Close() }()
+				go func() { c.core.Close(); closed <- nil }()
 			} else if late == "lifetime-cancel" {
 				// The watch lifetime is independent of the live Next context.
 				// Neither the paused worker nor onClose can publish the earlier
@@ -871,9 +878,9 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				if late == "malformed" {
 					message.Front = message.Front[:len(message.Front)-1]
 				}
-				err := refOf(c).handleMonOSDMap(source, message)
+				err := c.handleMonOSDMap(source, message)
 				if late == "malformed" {
-					if err != nil && !errors.Is(err, ErrMalformedMessage) {
+					if err != nil && !errors.Is(err, control.ErrMalformedMessage) {
 						t.Fatal("late callback returned an unrelated error", err)
 					}
 					if err != nil {
@@ -883,7 +890,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 					t.Fatal("watch-only overflow failed the shared session", err)
 				}
 			}
-			gate.unblock()
+			gate.Unblock()
 			monOSDMapsTestBatch(t, ctx, stream, accepted)
 			if _, err := stream.Next(ctx); err != cause {
 				t.Fatal("late callback/close/cancellation replaced the session's first fatal cause", err, cause)
@@ -945,20 +952,20 @@ func TestMonOSDMapRequestFirstFatalCauseSurvivesCancellationAndCleanup(t *testin
 			case <-ctx.Done():
 				t.Fatal("private connection wrapper was not owned", ctx.Err())
 			}
-			c.core.Mu.Lock()
+			client.Of(c).Mu.Lock()
 			var source *messenger.Session
-			for candidate := range c.core.Sessions {
-				if candidate != c.core.Mon {
+			for candidate := range client.Of(c).Sessions {
+				if candidate != client.Of(c).Mon {
 					source = candidate
 				}
 			}
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Unlock()
 			if source == nil {
 				t.Fatal("private request did not register an owned session")
 			}
 			cause := &net.OpError{Op: "read", Net: "tcp", Err: transport.ErrCRC}
 			go source.Fail(cause)
-			awaitCleanup(t, ctx, held.Closing) // Err/Done published; Fail still owns blocked cleanup.
+			clienttest.AwaitCleanup(t, ctx, held.Closing) // Err/Done published; Fail still owns blocked cleanup.
 			closed := make(chan error, 1)
 			if closer == "operation" {
 				cancelOperation()
@@ -1000,7 +1007,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				defer cancelClient()
 				operation, cancelOperation := context.WithCancel(base)
 				defer cancelOperation()
-				c := &Client{core: &client.Core{Ctx: base}}
+				c := &clientRef{options: &control.Options{}, core: &client.Core{Ctx: base}}
 				conn, peer := net.Pipe()
 				release := make(chan struct{})
 				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
@@ -1015,7 +1022,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				}
 				if cause != nil {
 					go source.Fail(cause)
-					awaitCleanup(t, ctx, held.Closing)
+					clienttest.AwaitCleanup(t, ctx, held.Closing)
 				}
 				if closer == "operation" {
 					cancelOperation()
@@ -1025,7 +1032,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				// Exercise the actual Send/wait error arbitration with both events
 				// already published. The public join test deliberately leaves select
 				// ordering free; this checks the cancellation branch independently.
-				err := refOf(c).requestedOSDMapError(source, operation.Err())
+				err := c.requestedOSDMapError(source, operation.Err())
 				if failure == "fatal" {
 					if err != cause {
 						t.Fatal("local cancellation replaced the first fatal source cause", err, cause)

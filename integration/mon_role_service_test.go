@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
@@ -244,7 +245,7 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *cephmsgr.MonPeer) 
 // monServiceExchanges points the stock client, OSD, MDS and MGR programs at
 // the Go listener (control mon-role-peer) and serves each with a fakeMon;
 // it returns once each program's control completed.
-func monServiceExchanges(t *testing.T, ctx context.Context, control string, admin *cephmsgr.Client, listener *cephmsgr.MonListener,
+func monServiceExchanges(t *testing.T, ctx context.Context, control string, admin *control.Client, listener *cephmsgr.MonListener,
 	input map[string]string, fsid [16]byte, monPeers *[]monSession) {
 	osdmap := adminCommand(t, ctx, admin, map[string]any{"prefix": "osd getmap"})
 	var dump struct {
@@ -423,7 +424,7 @@ func monPostJoin(v any, fsid [16]byte) bool {
 // session can stay idle. The message is therefore observed on every held
 // MON session and on every one the listener accepts meanwhile; each
 // session's identity, acceptance and messages are logged.
-func monJoin(t *testing.T, ctx context.Context, admin *cephmsgr.Client, peer *cephmsgr.MonPeer, listener *cephmsgr.MonListener,
+func monJoin(t *testing.T, ctx context.Context, admin *control.Client, peer *cephmsgr.MonPeer, listener *cephmsgr.MonListener,
 	held []monSession, fsid [16]byte, name string, address cephmsgr.ManagerAddress, stockRanks map[uint64]string) {
 	deadline, stop := context.WithTimeout(ctx, 2*time.Minute)
 	defer stop()

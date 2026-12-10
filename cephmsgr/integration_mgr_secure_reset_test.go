@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -400,12 +402,12 @@ func (e secureSpecimenEvent) String() string {
 }
 
 // osdHandshakeEvents reads osd.0's events for endpoint.
-func osdHandshakeEvents(t *testing.T, ctx context.Context, control, label, endpoint string) []secureSpecimenEvent {
+func osdHandshakeEvents(t *testing.T, ctx context.Context, controlDir, label, endpoint string) []secureSpecimenEvent {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "mgr-handshake-log", "mgr-handshake-log-completed", label, "osd", "0", endpoint); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "mgr-handshake-log", "mgr-handshake-log-completed", label, "osd", "0", endpoint); err != nil {
 		t.Fatal("handshake log", label, err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "mgr-handshake-log.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "mgr-handshake-log.json"))
 	var receipt struct {
 		Label    string                `json:"label"`
 		Admitted bool                  `json:"admitted"`
@@ -495,20 +497,20 @@ func secureSpecimenSteps(events []secureSpecimenEvent, claimed secureSpecimenEve
 //scenario:covers Daemon-to-daemon
 //fixture:isolated stops the stock MGRs so that a Go MGR daemon becomes active; restarts them
 func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	if _, admitted := wipeDump(t, ctx, control, "secure-specimen-admission"); !admitted {
+	if _, admitted := wipeDump(t, ctx, controlDir, "secure-specimen-admission"); !admitted {
 		t.Skip("stopping the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := integrationOptions(t)
 	if connect.Mode(base.ConnectionMode) != messenger.SecureMode {
 		t.Fatal("this specimen rewrites a secure frame; the CRC specimen is TestCephMgrPeerResetIntegration's")
 	}
-	admin, err := Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +636,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		return beaconErr
 	}
 	defer endBeacons()
-	stock := wipeDumpUntil(t, ctx, control, "secure-specimen-standby", func(d wipeMgrDump) bool {
+	stock := wipeDumpUntil(t, ctx, controlDir, "secure-specimen-standby", func(d wipeMgrDump) bool {
 		return d.Available && len(d.Standbys) == 2 && slices.ContainsFunc(d.Standbys, func(s struct {
 			GID  uint64 `json:"gid"`
 			Name string `json:"name"`
@@ -656,24 +658,24 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer stop()
 		for _, n := range stockNames {
-			if err := testcluster.ControlDaemon(cleanup, control, "start", "mgr", n); err != nil {
+			if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
 				t.Error("restart stock MGR", n, err)
 			}
 		}
 	}()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
 			t.Fatal("stop stock MGR", n, err)
 		}
 	}
 	for _, n := range append(stockNames[1:], stockNames[0]) {
 		wipeCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": n})
 	}
-	wipeDumpUntil(t, ctx, control, "secure-specimen-selected", func(d wipeMgrDump) bool { return d.ActiveGID == gid })
+	wipeDumpUntil(t, ctx, controlDir, "secure-specimen-selected", func(d wipeMgrDump) bool { return d.ActiveGID == gid })
 	beaconMu.Lock()
 	beacon = MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "secure-reset-specimen"}}
 	beaconMu.Unlock()
-	active := wipeDumpUntil(t, ctx, control, "secure-specimen-available", func(d wipeMgrDump) bool {
+	active := wipeDumpUntil(t, ctx, controlDir, "secure-specimen-available", func(d wipeMgrDump) bool {
 		return d.ActiveGID == gid && d.Available && len(d.ActiveAddrs.Addrvec) == 1 && d.ActiveAddrs.Addrvec[0].Nonce == advertised[0].Nonce
 	})
 	t.Logf("Go MGR %s/%d active at native epoch %d on %v/%d; stock %v stopped", entity, gid, active.Epoch, advertised[0].Endpoint, advertised[0].Nonce, stockNames)
@@ -705,7 +707,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	endpoint := fmt.Sprintf("%s/%d", advertised[0].Endpoint, advertised[0].Nonce)
 	var claimed secureSpecimenEvent
 	for attempt, deadline := 1, time.Now().Add(time.Minute); ; attempt++ {
-		events := osdHandshakeEvents(t, ctx, control, fmt.Sprintf("secure-specimen-claim-%d", attempt), endpoint)
+		events := osdHandshakeEvents(t, ctx, controlDir, fmt.Sprintf("secure-specimen-claim-%d", attempt), endpoint)
 		if i := slices.IndexFunc(events, func(e secureSpecimenEvent) bool { return e.Kind == "ready" && e.Lossy == "0" && e.ServerCookie != "0" }); i >= 0 {
 			claimed = events[i]
 			break
@@ -725,7 +727,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		t.Fatalf("session after the reset: %+v", id)
 	}
 	t.Logf("Go listener admitted secure session %d after the reset: CLIENT_IDENT flags %d, cookie nonzero %v", id.Generation, id.PeerFlags, id.PeerCookie != 0)
-	events := osdHandshakeEvents(t, ctx, control, "secure-specimen-reset", endpoint)
+	events := osdHandshakeEvents(t, ctx, controlDir, "secure-specimen-reset", endpoint)
 	step, sequence := secureSpecimenSteps(events, claimed, cut, fmt.Sprint(id.PeerGlobalSeq), fmt.Sprint(id.Generation), gid)
 	for _, e := range sequence {
 		t.Logf("specimen osd.0 %v", e)
@@ -742,13 +744,13 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	}
 	daemon.Close()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)
 		}
 	}
 	restored = true
 	wipeCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
-	back := wipeDumpUntil(t, ctx, control, "secure-specimen-restored", func(d wipeMgrDump) bool {
+	back := wipeDumpUntil(t, ctx, controlDir, "secure-specimen-restored", func(d wipeMgrDump) bool {
 		return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
 	})
 	t.Logf("restored: stock %s/%d active at native epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)
@@ -791,7 +793,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, sessionBytes := mockCredential()
+	session, sessionBytes := clienttest.CredentialKey()
 	const secretID = 5
 	authorizer := wire.Encoder{}
 	authorizer.U8(1)

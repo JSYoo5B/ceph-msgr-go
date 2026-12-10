@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
@@ -377,7 +378,7 @@ func TestOSDClusterRefusesMalformedPeeringMessages(t *testing.T) {
 		t.Fatalf("first message %+v", in)
 	}
 	_, err = server.Next(bounded(t))
-	if !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, ErrOSDPeerVersion) {
+	if !errors.Is(err, ErrOSDPeerExpired) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, ErrOSDPeerVersion) {
 		t.Fatal("refused message", err)
 	}
 	var unknown *messenger.OutcomeUnknownError

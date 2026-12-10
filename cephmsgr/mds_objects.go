@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
@@ -267,7 +268,7 @@ func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSD
 	m, err := osd.EncodeRequest(input, s.features, s.limit)
 	if err != nil {
 		if errors.Is(err, osd.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", ErrUnsupportedFeatures, err)
+			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
 		}
 		return result, err
 	}

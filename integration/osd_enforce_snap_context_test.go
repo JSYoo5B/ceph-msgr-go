@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -98,7 +99,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	for _, name := range heads {
 		record("native seed "+name, poolSeed(t, ctx, 1, name, "", enforceSnapshotA, nil))
 	}
-	made, err := client.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: cephmsgr.PoolSnapshotCreate, Name: enforceSnapshotName})
+	made, err := client.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: control.PoolSnapshotCreate, Name: enforceSnapshotName})
 	record("public MON pool snapshot create", made)
 	if err != nil || made.Code != 0 {
 		t.Fatal("create owned pool snapshot", err)
@@ -106,7 +107,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		clean, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		removed, err := client.PoolOp(clean, cephmsgr.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: cephmsgr.PoolSnapshotRemove, Name: enforceSnapshotName})
+		removed, err := client.PoolOp(clean, control.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: control.PoolSnapshotRemove, Name: enforceSnapshotName})
 		record("public MON pool snapshot remove", removed)
 		if err != nil || removed.Code != 0 {
 			t.Error("remove owned pool snapshot", err)
@@ -141,7 +142,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 			o.Close()
 		}
 	}()
-	send := func(t *testing.T, c *cephmsgr.Client, name string, data []byte, enforce bool, snapc cephmsgr.OSDSnapContext, tick uint32) (cephmsgr.OSDReply, error) {
+	send := func(t *testing.T, c *control.Client, name string, data []byte, enforce bool, snapc cephmsgr.OSDSnapContext, tick uint32) (cephmsgr.OSDReply, error) {
 		t.Helper()
 		route := poolPlace(t, ctx, 1, name, "")
 		var o *cephmsgr.OSDConnection
@@ -271,7 +272,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ro, err := cephmsgr.Dial(ctx, options)
+		ro, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
@@ -15,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -34,7 +34,7 @@ func crashStoreKey(id string) string { return "mgr/crash/crash/" + id }
 
 // readCrashStore reads a crash record from the MON's config-key store through
 // an independent client. A missing key is reported as ok=false.
-func readCrashStore(ctx context.Context, observer *cephmsgr.Client, id string) (crashReport, bool, error) {
+func readCrashStore(ctx context.Context, observer *control.Client, id string) (crashReport, bool, error) {
 	command, _ := json.Marshal(map[string]string{"prefix": "config-key get", "key": crashStoreKey(id)})
 	result, err := observer.MonCommand(ctx, ceph.Command{JSON: command})
 	var server *ceph.CommandError
@@ -89,7 +89,7 @@ func readCrashStore(ctx context.Context, observer *cephmsgr.Client, id string) (
 func TestCephManagerCommandInputIntegration(t *testing.T) {
 	ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, 2*time.Minute)
-	observer, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	observer, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal("authenticate independent observer", err)
 	}
@@ -114,7 +114,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		admin, err := cephmsgr.Dial(cleanup, integrationOptions(t))
+		admin, err := control.Dial(cleanup, integrationOptions(t))
 		if err != nil {
 			t.Error("cleanup client", err)
 			return
@@ -202,7 +202,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 			}
 			return conn, err
 		}
-		subject, err := cephmsgr.Dial(ctx, options)
+		subject, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

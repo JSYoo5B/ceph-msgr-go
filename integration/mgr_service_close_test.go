@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -81,7 +81,7 @@ func testMgrServiceUnconfirmedClose(t *testing.T, ctx context.Context) {
 					SignalBlocked:      func() { readOnce.Do(func() { close(blocked) }) },
 					SignalWriteDropped: func() { discarded.Add(1); writeOnce.Do(func() { close(dropped) }) }}, nil
 			}
-			c, err := cephmsgr.Dial(ctx, options)
+			c, err := control.Dial(ctx, options)
 			if err != nil {
 				t.Fatal(err)
 			}

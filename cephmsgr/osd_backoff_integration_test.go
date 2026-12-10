@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -36,11 +37,11 @@ func backoffTransportFeatures(tag transport.Tag, p []byte, mask uint64) []byte {
 	return copy
 }
 
-func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+func backoffTransportOpen(t *testing.T) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableOSD = true
-	options.OSDProfile = OSDProfileReplicatedPG
+	options.OSDProfile = control.OSDProfileReplicatedPG
 	options.MaxOSDConnections = 1
 	peers := make(chan *osdTestPeer, 1)
 	ready := make(chan struct{})
@@ -87,7 +88,7 @@ func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +130,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 		t.Fatal(err)
 	}
 	event, err := o.NextBackoff(ctx)
-	if err != nil || event.ID != 17 || event.Op != OSDBackoffBlock || o.client.options.OSDProfile != OSDProfileReplicatedPG {
+	if err != nil || event.ID != 17 || event.Op != OSDBackoffBlock || o.client.options.OSDProfile != control.OSDProfileReplicatedPG {
 		t.Fatal(event, err)
 	}
 	select {
@@ -309,7 +310,7 @@ func TestOSDBackoffDefaultProfileRejectsConsumerImmediately(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-peers
-	if _, err := o.NextBackoff(context.Background()); !errors.Is(err, ErrUnsupportedFeatures) {
+	if _, err := o.NextBackoff(context.Background()); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal("unsupported backoff consumer waited or claimed support", err)
 	}
 }
@@ -364,10 +365,10 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 // The two fixed public profiles select different reply envelopes while sharing
 // the same v8 request identity. These replies only drive synthetic lifetime and
 // correlation checks; they are not independent native operation vectors.
-func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile OSDProfile, input OSDRequest, sent message.Message) {
+func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile control.OSDProfile, input OSDRequest, sent message.Message) {
 	t.Helper()
 	m := replyV8ProfileMessage(input, [][]byte{{42}}, []int32{0}, 0, osd.FlagAck|osd.FlagOnDisk, false)
-	if profile == OSDProfileReplicatedPG {
+	if profile == control.OSDProfileReplicatedPG {
 		locator := wire.Encoder{}
 		locator.U64(^uint64(0))
 		locator.U32(^uint32(0))
@@ -393,11 +394,11 @@ func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile OSDProfile
 }
 
 func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) {
-	for _, profile := range []OSDProfile{OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		t.Run(string(rune('0'+profile)), func(t *testing.T) {
 			open := backoffTransportOpen
-			if profile.replyV8() {
-				open = func(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+			if replyV8(profile) {
+				open = func(t *testing.T) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
 					return replicatedReplyV8ProfileOpen(t, profile)
 				}
 			}

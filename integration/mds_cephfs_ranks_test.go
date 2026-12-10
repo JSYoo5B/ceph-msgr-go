@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"os"
 	"path/filepath"
@@ -676,7 +677,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		topo.Ranks[0].Name != fresh.MDS.Name || topo.Ranks[0].GID != fresh.MDS.GID || topo.Ranks[0].Endpoint != fresh.MDS.Endpoint || topo.Ranks[0].Nonce != fresh.MDS.Nonce {
 		t.Fatal("owned multi-rank CephFS oracle, plan, identity or topology differ")
 	}
-	control := &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: topo, shape: nativeMDSCephFSRanksShape{Ranks: 2}}
+	nativeControl := &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: topo, shape: nativeMDSCephFSRanksShape{Ranks: 2}}
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-ranks", "root": "/"}
 	options := cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
 	dirPath := "/" + plan.Directory
@@ -730,7 +731,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			OSDDials      uint32                         `json:"osd_dials"`
 			CaseMillis    map[string]int64               `json:"case_ms"`
 			ElapsedMillis int64                          `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, opens, requests, migrations, takeover, snapshots(), facts, pushes, control.receipts, dials.attempts(), dials.OSD.Load(), caseTimes,
+		}{mdsFreshSource, oracle, opens, requests, migrations, takeover, snapshots(), facts, pushes, nativeControl.receipts, dials.attempts(), dials.OSD.Load(), caseTimes,
 			time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 12<<20 {
 			err = errors.New("MDS CephFS ranks evidence exceeds bound")
@@ -764,7 +765,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	var epoch uint32
 	observe := func(t *testing.T) nativeMDSCephFSRanksReceipt {
 		t.Helper()
-		r, err := control.request(ctx, "observe", strconv.FormatUint(control.goGID, 10))
+		r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(nativeControl.goGID, 10))
 		if err != nil {
 			t.Fatal("native observation", err)
 		}
@@ -773,7 +774,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	}
 	native := func(t *testing.T, action string, args ...string) nativeMDSCephFSRanksReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, args...)
+		r, err := nativeControl.request(ctx, action, args...)
 		if err != nil {
 			t.Fatal("native", action, args, err)
 		}
@@ -889,7 +890,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		var out [2]int64
 		for rank := range out {
 			if v := r.view(int32(rank)); v != nil {
-				if n := v.session(control.goGID); n != nil {
+				if n := v.session(nativeControl.goGID); n != nil {
 					out[rank] = n.Caps
 				}
 			}
@@ -1046,11 +1047,11 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 	}
 
-	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) {
+	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) {
 		o.EnableMDS, o.EnableCephFS, o.EnableOSD, o.MaxMDSConnections = true, true, false, 2
 	})
 	snapshot := client.Snapshot()
-	control.goGID = snapshot.GlobalID
+	nativeControl.goGID = snapshot.GlobalID
 	gid, cephfsNonce := snapshot.GlobalID, snapshot.AddressNonce
 	if gid == 0 || cephfsNonce == 0 {
 		t.Fatal("CephFS client lacks a GlobalID or shared nonce", snapshot)
@@ -1216,7 +1217,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		// rank 1 holds a replica of it (and the fragment's authority, proven
 		// by the placement above); neither daemon forwards every request to
 		// the authority.
-		prober := ranksReplicaProber{ctx: ctx, control: control, sessions: &sessions, agent: agent, epoch: func() uint32 { return epoch }, gid: gid,
+		prober := ranksReplicaProber{ctx: ctx, control: nativeControl, sessions: &sessions, agent: agent, epoch: func() uint32 { return epoch }, gid: gid,
 			observeAfter: 10 * time.Second, limit: 60 * time.Second}
 		var placedInode [2]*nativeMDSCephFSRanksInode
 		for _, rank := range []int32{0, 1} {
@@ -1312,7 +1313,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		var first cephmsgr.MDSReply
 		// An opt-in client's session on rank 1 creates the entry there with
 		// the consumer's wire name and the original as the alternate name.
-		optClient := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) {
+		optClient := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) {
 			o.EnableMDS, o.EnableCephFS, o.EnableCephFSCharmap, o.EnableOSD = true, true, true, false
 		})
 		optGID := optClient.Snapshot().GlobalID
@@ -1329,7 +1330,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		optAgent := startCephFSCapAgent(ctx, optSession)
 		optObserve := func(t *testing.T) *nativeMDSSession {
 			t.Helper()
-			r, err := control.request(ctx, "observe", strconv.FormatUint(optGID, 10))
+			r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(optGID, 10))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1451,7 +1452,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}()
 		takeover.FireStarted = time.Now()
 		afterFire := func(at time.Time) int64 { return at.Sub(takeover.FireStarted).Milliseconds() }
-		if _, err := control.request(ctx, "takeover-fire"); err != nil {
+		if _, err := nativeControl.request(ctx, "takeover-fire"); err != nil {
 			t.Fatal("native MDS fail", err)
 		}
 		takeover.FireAcked = time.Now()
@@ -1477,7 +1478,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		var newRank0 *nativeMDSCephFSRanksDaemon
 		deadline := time.Now().Add(60 * time.Second)
 		for newRank0 == nil {
-			r, err := control.request(ctx, "takeover-status")
+			r, err := nativeControl.request(ctx, "takeover-status")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1545,7 +1546,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 		deadline = time.Now().Add(60 * time.Second)
 		for {
-			r, err := control.request(ctx, "takeover-status")
+			r, err := nativeControl.request(ctx, "takeover-status")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1565,7 +1566,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			}
 			time.Sleep(250 * time.Millisecond)
 		}
-		adopted, err := control.request(ctx, "takeover-adopt")
+		adopted, err := nativeControl.request(ctx, "takeover-adopt")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1610,7 +1611,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 	// commands) sends "status" to rank 1 and to the daemon that took over
 	// rank 0; each answers as that rank with its own GID.
 	if !leaf("commands_follow_rank_targets", func(t *testing.T) {
-		monAdmin, err := cephmsgr.Dial(ctx, integrationOptions(t))
+		monAdmin, err := control.Dial(ctx, integrationOptions(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1640,7 +1641,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 		options.Identity = entity
 		options.EnableMDS, options.EnableOSD, options.EnableMDSMaps, options.MaxMDSConnections = true, false, false, 2
-		admin, err := cephmsgr.Dial(ctx, options)
+		admin, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -1212,13 +1213,13 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// its own address nonce, shared by all its OSD connections.
 	type party struct {
 		role   string
-		client *cephmsgr.Client
+		client *control.Client
 		gid    uint64
 		conn   *cephmsgr.OSDConnection
 	}
 	dial := func(t *testing.T, role string) *party {
 		t.Helper()
-		c, err := cephmsgr.Dial(ctx, options)
+		c, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("authenticate the", role, "Go client", err)
 		}

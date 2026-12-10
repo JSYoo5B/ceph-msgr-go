@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
@@ -36,7 +37,7 @@ func checksumCompoundPayload(values ...uint32) []byte {
 }
 
 // Authenticated synthetic transcript, deliberately not a native byte oracle.
-func checksumCompoundMessage(input OSDRequest, profile OSDProfile, outputs [][]byte, results []int32, aggregate int32, redirect bool) message.Message {
+func checksumCompoundMessage(input OSDRequest, profile control.OSDProfile, outputs [][]byte, results []int32, aggregate int32, redirect bool) message.Message {
 	copyInput := input
 	if copyInput.Placement == nil {
 		copyInput.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(input.Object.Pool), Seed: input.Object.Hash}}
@@ -50,7 +51,7 @@ func checksumCompoundMessage(input OSDRequest, profile OSDProfile, outputs [][]b
 			m.Front[at+20] = byte(op.Checksum.Type)
 		}
 	}
-	if !profile.replyV8() {
+	if !replyV8(profile) {
 		m.Version = 6
 		// v6 always carries the redirect structure; v8 carries its presence
 		// byte. This transcript's v6 coverage uses the empty structure.
@@ -116,12 +117,12 @@ func TestOSDChecksumCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 }
 
 func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, kind := range []string{"terminal-guard", "EOF-prefix", "early-error"} {
 			t.Run(profileNameForCacheTest(profile)+"/"+kind, func(t *testing.T) {
 				c, o, peer, ctx := enforceSnapProfileOpen(t, profile)
 				r := checksumCompoundInput()
-				if profile.replicatedPG() {
+				if replicatedPG(profile) {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: uint64(r.Object.Pool), Seed: 3}, Primary: o.target.ID}
 				}
 				type response struct {
@@ -216,7 +217,7 @@ func TestOSDChecksumCompoundMalformedErrorFailsSession(t *testing.T) {
 			case "checksum-count":
 				outputs[0] = checksumCompoundPayload(11)
 			}
-			m := checksumCompoundMessage(r, OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
+			m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, outputs, codes, aggregate, false)
 			if kind == "extra-data" {
 				m.Data = append(m.Data, 9)
 			}
@@ -288,7 +289,7 @@ func TestOSDChecksumCompoundRawRedirectRemainsUnfollowed(t *testing.T) {
 	done := make(chan response, 1)
 	go func() { got, err := o.Request(ctx, r); done <- response{got, err} }()
 	sent := peer.next(t)
-	m := checksumCompoundMessage(r, OSDProfileReplicatedPGReplyV8, [][]byte{nil, nil, nil}, []int32{0, 0, 0}, 0, true)
+	m := checksumCompoundMessage(r, control.OSDProfileReplicatedPGReplyV8, [][]byte{nil, nil, nil}, []int32{0, 0, 0}, 0, true)
 	m.Transaction = sent.Transaction
 	_ = osdMapsWrite(peer, m)
 	select {

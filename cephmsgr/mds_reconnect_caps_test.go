@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
@@ -111,10 +112,10 @@ func TestCephFSReconnectPrevalidatesEveryCapFlush(t *testing.T) {
 			if errors.As(err, &unknown) {
 				t.Fatal("local validation reported an uncertain remote operation", err)
 			}
-			c.core.Mu.Lock()
+			client.Of(c).Mu.Lock()
 			exists := m.cephfs != nil
-			c.core.Mu.Unlock()
-			if exists || len(c.core.Calls) != 0 {
+			client.Of(c).Mu.Unlock()
+			if exists || len(client.Of(c).Calls) != 0 {
 				t.Fatal("prevalidation created a session or acquired request slots")
 			}
 			select {

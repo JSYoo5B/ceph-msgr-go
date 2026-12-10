@@ -4,23 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 //scenario:covers Messenger/CephX
 //fixture:shareable authenticates fixture identities from a keyring and runs reads only
 func TestCephKeyringIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	data, err := os.ReadFile(filepath.Join(control, "clients.keyring"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "clients.keyring"))
 	if err != nil {
 		t.Fatal("read native multi-identity keyring", err)
 	}
@@ -34,7 +33,7 @@ func TestCephKeyringIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("select native keyring identity", test.identity, err)
 		}
-		encoded, err := os.ReadFile(filepath.Join(control, test.oracle))
+		encoded, err := os.ReadFile(filepath.Join(controlDir, test.oracle))
 		if err != nil {
 			t.Fatal("read independent ceph-authtool key oracle", err)
 		}
@@ -52,7 +51,7 @@ func TestCephKeyringIntegration(t *testing.T) {
 	for _, credential := range credentials {
 		options := integrationOptions(t)
 		options.Identity, options.Key = credential.identity, credential.key
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("authenticate from native text keyring", credential.identity, err)
 		}

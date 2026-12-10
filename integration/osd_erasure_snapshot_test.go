@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"slices"
 	"strconv"
@@ -140,7 +141,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 	t.Run("self-managed snapshot", func(t *testing.T) {
 		original := bytes.Repeat([]byte("ec-snap-original\x00"), 300)
 		write(t, "ec-snap", original, 0)
-		allocated, err := c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(created.PoolID), Op: cephmsgr.SelfManagedSnapshotCreate})
+		allocated, err := c.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(created.PoolID), Op: control.SelfManagedSnapshotCreate})
 		if err != nil {
 			t.Fatal("allocate", err)
 		}

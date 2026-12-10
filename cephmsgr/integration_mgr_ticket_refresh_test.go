@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,12 +101,12 @@ type authRefusal struct {
 
 // stockAuthRefusals returns the authorizer refusals of the latest process
 // of stock mgr.<name>, read from its own container log.
-func stockAuthRefusals(t *testing.T, ctx context.Context, control, label, name string) []authRefusal {
+func stockAuthRefusals(t *testing.T, ctx context.Context, controlDir, label, name string) []authRefusal {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "mgr-auth-log", "mgr-auth-log-completed", label, name); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "mgr-auth-log", "mgr-auth-log-completed", label, name); err != nil {
 		t.Fatal("stock MGR authorizer log", label, err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "mgr-auth-log.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "mgr-auth-log.json"))
 	var receipt struct {
 		Label     string `json:"label"`
 		Admitted  bool   `json:"admitted"`
@@ -151,15 +153,15 @@ func lastRefusalLine(refusals []authRefusal) int {
 // refreshing its rotating set with the cluster's service ticket TTL, one
 // with a configured TTL that makes it refresh up to 30 s late.
 type refreshCell struct {
-	t       *testing.T
-	ctx     context.Context
-	control string
-	admin   *Client
-	base    Options
-	fresh   principalListener
-	lagging principalListener
-	stock   wipeMgrDump
-	step    int
+	t          *testing.T
+	ctx        context.Context
+	controlDir string
+	admin      *control.Client
+	base       control.Options
+	fresh      principalListener
+	lagging    principalListener
+	stock      wipeMgrDump
+	step       int
 }
 
 // goVerdict presents authorizer to target and requires the verdict that
@@ -219,7 +221,7 @@ func (c *refreshCell) goGeneral(phase string, target principalListener, authoriz
 func (c *refreshCell) stockAdmit(phase string, secretID uint64, authorizer *cephx.Authorizer) {
 	c.t.Helper()
 	c.step++
-	epoch, err := lifetimeStock(c.t, c.ctx, c.control, c.admin, c.stock, fmt.Sprintf("refresh-%d", c.step), authorizer)
+	epoch, err := lifetimeStock(c.t, c.ctx, c.controlDir, c.admin, c.stock, fmt.Sprintf("refresh-%d", c.step), authorizer)
 	if err != nil {
 		c.t.Fatalf("%s: mgr.%s/%d (native epochs %d..%d) refused secret ID %d: %v", phase, c.stock.ActiveName, c.stock.ActiveGID, c.stock.Epoch, epoch, secretID, err)
 	}
@@ -232,8 +234,8 @@ func (c *refreshCell) stockAdmit(phase string, secretID uint64, authorizer *ceph
 func (c *refreshCell) stockGeneral(phase string, authorizer *cephx.Authorizer) {
 	c.t.Helper()
 	c.step++
-	baseline := lastRefusalLine(stockAuthRefusals(c.t, c.ctx, c.control, fmt.Sprintf("refresh-%d-auth-0", c.step), c.stock.ActiveName))
-	epoch, err := lifetimeStock(c.t, c.ctx, c.control, c.admin, c.stock, fmt.Sprintf("refresh-%d", c.step), authorizer)
+	baseline := lastRefusalLine(stockAuthRefusals(c.t, c.ctx, c.controlDir, fmt.Sprintf("refresh-%d-auth-0", c.step), c.stock.ActiveName))
+	epoch, err := lifetimeStock(c.t, c.ctx, c.controlDir, c.admin, c.stock, fmt.Sprintf("refresh-%d", c.step), authorizer)
 	var rejection *ceph.AuthenticationError
 	if err == nil {
 		c.t.Fatalf("%s: mgr.%s authenticated the all-ones secret ID", phase, c.stock.ActiveName)
@@ -241,7 +243,7 @@ func (c *refreshCell) stockGeneral(phase string, authorizer *cephx.Authorizer) {
 		c.t.Fatalf("%s: mgr.%s ended the all-ones handshake without an authentication refusal: %v", phase, c.stock.ActiveName, err)
 	}
 	for attempt, deadline := 1, time.Now().Add(20*time.Second); ; attempt++ {
-		refusals := stockAuthRefusals(c.t, c.ctx, c.control, fmt.Sprintf("refresh-%d-auth-%d", c.step, attempt), c.stock.ActiveName)
+		refusals := stockAuthRefusals(c.t, c.ctx, c.controlDir, fmt.Sprintf("refresh-%d-auth-%d", c.step, attempt), c.stock.ActiveName)
 		if r, ok := stockRefusalAfter(refusals, baseline, "general_secret_missing", generalSecretID); ok {
 			c.t.Logf("%s: mgr.%s/%d (native epochs %d..%d) refused the all-ones secret ID: method %d code %d; its log, line %d at %s: no general service secret for service %s secret_id %s",
 				phase, c.stock.ActiveName, c.stock.ActiveGID, c.stock.Epoch, epoch, rejection.Method, rejection.Code, r.Line, r.Time, r.Service, r.SecretID)
@@ -358,17 +360,17 @@ var errWindowMissed = errors.New("window missed")
 //scenario:covers Daemon-to-daemon
 //fixture:isolated needs the stock active MGR unchanged for several service ticket lifetimes; creates and removes two scoped MGR principals
 func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if _, admitted := wipeDump(t, ctx, control, "refresh-admission"); !admitted {
+	if _, admitted := wipeDump(t, ctx, controlDir, "refresh-admission"); !admitted {
 		t.Skip("reading the native MgrMap requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := integrationOptions(t)
-	admin, err := Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,8 +388,8 @@ func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 	if bytes.Equal(cephx.FromKey(freshKey).Signature(probe), cephx.FromKey(laggingKey).Signature(probe)) || fresh.daemon.Identity().GlobalID == lagging.daemon.Identity().GlobalID {
 		t.Fatal("the two scoped MGR principals share a key or a GID")
 	}
-	c := &refreshCell{t: t, ctx: ctx, control: control, admin: admin, base: base, fresh: fresh, lagging: lagging}
-	c.stock = wipeDumpUntil(t, ctx, control, "refresh-stock", func(d wipeMgrDump) bool { return d.Available && d.ActiveGID != 0 && len(d.ActiveAddrs.Addrvec) > 0 })
+	c := &refreshCell{t: t, ctx: ctx, controlDir: controlDir, admin: admin, base: base, fresh: fresh, lagging: lagging}
+	c.stock = wipeDumpUntil(t, ctx, controlDir, "refresh-stock", func(d wipeMgrDump) bool { return d.Available && d.ActiveGID != 0 && len(d.ActiveAddrs.Addrvec) > 0 })
 	t.Logf("fresh %s (GID %d, ServiceTicketTTL %v) and lagging %s (GID %d, ServiceTicketTTL %v) with distinct keys; stock mgr.%s/%d active at native epoch %d; MONs run service ticket TTL %v",
 		fresh.name, fresh.daemon.Identity().GlobalID, ttl, lagging.name, lagging.daemon.Identity().GlobalID, time.Hour, c.stock.ActiveName, c.stock.ActiveGID, c.stock.Epoch, ttl)
 
@@ -403,7 +405,7 @@ func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 		}
 		t.Logf("cohort %d: %v; starting the next cohort", cohort, err)
 	}
-	after, _ := wipeDump(t, ctx, control, "refresh-end")
+	after, _ := wipeDump(t, ctx, controlDir, "refresh-end")
 	if after.ActiveGID != c.stock.ActiveGID {
 		t.Fatalf("inconclusive, the stock active MGR changed during the run: %+v -> %+v", c.stock, after)
 	}
@@ -421,7 +423,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 	var retained principalTicket
 	for deadline := time.Now().Add(4 * time.Minute); ; {
 		keys := lagging.daemon.State().RotatingKeys
-		auth := c.admin.core.SnapshotAuth()
+		auth := client.Of(c.admin).SnapshotAuth()
 		ticket, ok := auth.Tickets[ceph.EntityTypeMgr]
 		if len(keys.Keys) == 3 && ok && ticket.SecretID == keys.Keys[1].ID && time.Until(ticket.Expires) >= 2*time.Second {
 			if held, _ := lifetimeHolds(fresh.daemon, ticket.SecretID); held {
@@ -503,7 +505,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey ceph.Key) er
 		if refreshChanged(splitIDs, l) {
 			return fmt.Errorf("%w: lagging refreshed before the admin held a ticket it lacks: lagging %v", errWindowMissed, wipeIDs(l))
 		}
-		auth := c.admin.core.SnapshotAuth()
+		auth := client.Of(c.admin).SnapshotAuth()
 		if ticket, ok := auth.Tickets[ceph.EntityTypeMgr]; ok && time.Until(ticket.Expires) >= 2*time.Second && !slices.Contains(wipeIDs(l), ticket.SecretID) {
 			if held, _ := lifetimeHolds(fresh.daemon, ticket.SecretID); held {
 				renewed = principalTicket{auth: auth, ticket: ticket}
@@ -595,11 +597,11 @@ func (c *refreshCell) generalCell(phase string, retained principalTicket, x uint
 		t.Fatalf("%s: inconclusive, fresh no longer holds secret ID %d", phase, x)
 	}
 	validity := time.Minute
-	control := forgedTicket(t, retained, c.base.Identity, rotating, x, validity)
-	if !c.goVerdict(phase+" sealed-control", c.fresh, x, control.authorizer(t)) || !c.goVerdict(phase+" sealed-control", c.lagging, x, control.authorizer(t)) {
+	sealedControl := forgedTicket(t, retained, c.base.Identity, rotating, x, validity)
+	if !c.goVerdict(phase+" sealed-control", c.fresh, x, sealedControl.authorizer(t)) || !c.goVerdict(phase+" sealed-control", c.lagging, x, sealedControl.authorizer(t)) {
 		t.Fatalf("%s: inconclusive, a set lost secret ID %d", phase, x)
 	}
-	c.stockAdmit(phase+" sealed-control", x, control.authorizer(t))
+	c.stockAdmit(phase+" sealed-control", x, sealedControl.authorizer(t))
 
 	rotatingGeneral := forgedTicket(t, retained, c.base.Identity, rotating, generalSecretID, validity)
 	c.goGeneral(phase+" rotating-key", c.fresh, rotatingGeneral.authorizer(t))

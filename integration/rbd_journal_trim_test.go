@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"reflect"
 	"slices"
 	"strconv"
@@ -260,7 +261,7 @@ type rbdJournalTrim struct {
 // the image client's position at the setup and the control directory.
 type rbdJournalTrimSteps struct {
 	rbdJournalForcedBreakSteps
-	observer       *cephmsgr.Client
+	observer       *control.Client
 	setup          *nativeRBDJournal
 	journalHeader  string
 	prefix         string

@@ -84,7 +84,7 @@ func TestOSDCallInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	writeCall := osdCallOp(OSDCallWrite, "write_return_data", nil, 64)
 	check("CALL after a write-mode CALL", ErrUnsupportedOSDOperation, true, writeCall, valid)
 	big := valid
-	big.Data = make([]byte, c.options.MaxFrameSize)
+	big.Data = make([]byte, refOf(c).options.MaxFrameSize)
 	check("oversized CALL input", messenger.ErrLimitExceeded, false, big)
 	if o.session.Err() != nil || dials.Load() != 1 {
 		t.Fatal("local CALL rejection failed/reconnected the session")

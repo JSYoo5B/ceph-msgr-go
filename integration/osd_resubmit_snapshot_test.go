@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strconv"
@@ -34,7 +35,7 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 	const object = "resubmit-snap-object"
 	original := bytes.Repeat([]byte("snap-original\x00"), 200)
 	poolSeed(t, ctx, 1, object, "", original, nil)
-	allocated, err := c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: cephmsgr.SelfManagedSnapshotCreate})
+	allocated, err := c.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(pools.ids[1]), Op: control.SelfManagedSnapshotCreate})
 	if err != nil {
 		t.Fatal("allocate self-managed snapshot", err)
 	}
@@ -68,7 +69,7 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 			}
 		}}, nil
 	}
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

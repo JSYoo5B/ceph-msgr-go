@@ -30,7 +30,7 @@ import (
 // preprocess_report): from a standby, or after this daemon lost the active
 // role, it drops the report without a trace on the wire. A nil SendReport
 // therefore means a local write on that MON session, never MON acceptance;
-// what the MON committed is observed through MON reads (Client.Statfs
+// what the MON committed is observed through MON reads (control.Client.Statfs
 // answers from the committed digest, `health detail` lists the committed
 // checks).
 //

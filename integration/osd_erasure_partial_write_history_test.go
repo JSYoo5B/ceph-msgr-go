@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"reflect"
 	"slices"
@@ -343,7 +344,7 @@ const (
 type partialWriteRun struct {
 	t       *testing.T
 	ctx     context.Context
-	client  *cephmsgr.Client
+	client  *control.Client
 	request func(osdFixtureOracle, ...cephmsgr.OSDOperation) cephmsgr.OSDRequest
 	width   erasureWidth
 	facts   erasureFacts

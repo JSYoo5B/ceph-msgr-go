@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"net/netip"
 	"os"
@@ -12,8 +13,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 //scenario:covers Messenger/CephX
@@ -27,7 +26,7 @@ func TestCephHostnameSeedIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	options.Monitors = []string{"v2:" + net.JoinHostPort("fixture-mon-a", mustSeedPort(t, options.Monitors[0])) + "/0"}
 	options.DialContext = nil
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate hostname seed with the resolved peer address", err)
 	}
@@ -92,7 +91,7 @@ func TestCephGenericHostnameSeedIntegration(t *testing.T) {
 		// physical proxy endpoint. Preserve it in the generic net.Addr form.
 		return &genericHostnameConn{Conn: conn, peer: genericHostnameAddr(conn.RemoteAddr().String())}, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate hostname seed through generic peer address", err)
 	}

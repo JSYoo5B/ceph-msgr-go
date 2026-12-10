@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -129,7 +130,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	if base.PoolType == 3 {
 		t.Skip("SPARSE_READ compound acceptance requires a replicated pool; EC is outside this subset")
 	}
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	ctx, cancel := context.WithTimeout(context.Background(), 900*time.Second)
 	defer cancel()
 
@@ -147,7 +148,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		Snaps        map[string]uint64                         `json:"snaps"`
 		Models       map[string]snapLifecycleModel             `json:"models"`
 		Managers     []string                                  `json:"stopped_managers"`
-		Removal      cephmsgr.PoolOpResult                     `json:"snap_removal"`
+		Removal      control.PoolOpResult                      `json:"snap_removal"`
 		States       map[string]copyPurgedTrimState            `json:"trim_states"`
 		Observations map[string]int                            `json:"observations"`
 		Clones       map[string]map[string]map[uint64][]uint64 `json:"clones"`
@@ -160,7 +161,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		}
 		raw, err := json.Marshal(receipt)
 		if err == nil {
-			err = testcluster.WritePublicEvidence(filepath.Join(control, "osd-snapshot-lifecycle-read-results.json"), raw)
+			err = testcluster.WritePublicEvidence(filepath.Join(controlDir, "osd-snapshot-lifecycle-read-results.json"), raw)
 		}
 		if err != nil {
 			t.Error("snapshot lifecycle read evidence", err)
@@ -535,7 +536,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 			}
 			o := pruneRead(ctx, "start", 30*time.Second, func(ctx context.Context, o *pruneObservation) error {
 				o.Daemon = "mgr." + name
-				return testcluster.ControlDaemon(ctx, control, "start", "mgr", name)
+				return testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", name)
 			})
 			receipt.Timeline.record(o)
 			if o.Error != "" {
@@ -560,7 +561,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		stopped[name] = true
 		o := pruneRead(ctx, "stop", 60*time.Second, func(ctx context.Context, o *pruneObservation) error {
 			o.Daemon = "mgr." + name
-			return testcluster.ControlDaemon(ctx, control, "stop", "mgr", name)
+			return testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", name)
 		})
 		receipt.Timeline.record(o)
 		if o.Error != "" {
@@ -568,7 +569,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		}
 	}
 	receipt.Managers = managers
-	receipt.Removal, err = c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(receipt.Pool), Op: cephmsgr.SelfManagedSnapshotRemove, Snapshot: s1})
+	receipt.Removal, err = c.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(receipt.Pool), Op: control.SelfManagedSnapshotRemove, Snapshot: s1})
 	if err != nil || receipt.Removal.Code != 0 || receipt.Removal.Epoch == 0 {
 		t.Fatal("remove self-managed snap", s1, receipt.Removal, err)
 	}

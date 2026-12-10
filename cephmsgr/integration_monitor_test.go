@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -21,14 +23,14 @@ import (
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable restarts the current MON 8 times; each restart control waits until the 3-MON quorum is back
 func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Skip("MON restart requires the disposable fixture")
 	}
 	baseline := runtime.NumGoroutine()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	c, err := Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,22 +72,22 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 		}()
 	}
 	for i := 0; i < 8; i++ {
-		c.core.Mu.Lock()
-		old := c.core.Mon
+		client.Of(c).Mu.Lock()
+		old := client.Of(c).Mon
 		if old == nil {
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Unlock()
 			t.Error("no current MON during recovery")
 			break
 		}
 		endpoint := old.RemoteAddr().String()
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Unlock()
 		_, role, err := testcluster.SplitPeer(endpoint)
 		name := map[string]string{"mon.a": "a", "mon.b": "b", "mon.c": "c"}[role]
 		if err != nil || name == "" {
 			t.Errorf("unexpected fixture MON endpoint: %s", endpoint)
 			break
 		}
-		if err := testcluster.RestartMonitor(ctx, control, name); err != nil {
+		if err := testcluster.RestartMonitor(ctx, controlDir, name); err != nil {
 			t.Errorf("restart MON %s: %v", name, err)
 			break
 		}

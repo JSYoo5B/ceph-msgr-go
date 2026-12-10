@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -17,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -189,7 +189,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 		}
 		t.Logf("%d rejected connections each offered CephX with secure mode only", connections)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if mode == "mon" {
 		if c != nil {
 			c.Close()
@@ -203,11 +203,11 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 		t.Fatal("secure MON authentication", err)
 	}
 	defer c.Close()
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Fatal("MGR mode recovery requires the disposable fixture control directory")
 	}
-	initial := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	initial := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Manager.Available && s.Manager.Name != "" && len(s.Manager.Endpoints) > 0
 	})
 	observer.mu.Lock()
@@ -222,7 +222,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 		if !restored {
 			restore, stop := context.WithTimeout(context.Background(), 20*time.Second)
 			defer stop()
-			if err := testcluster.ControlDaemon(restore, control, "secure", "mgr", initial.Manager.Name); err != nil {
+			if err := testcluster.ControlDaemon(restore, controlDir, "secure", "mgr", initial.Manager.Name); err != nil {
 				t.Error("restore secure fixture MGRs", err)
 			}
 		}
@@ -258,16 +258,16 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	// session on an owned MON. That is native registration evidence, not
 	// evidence of the secure mode or of this client's MGR session; the
 	// client's own new MGR GID and MGR command are checked below.
-	if err := testcluster.ControlDaemon(ctx, control, "secure", "mgr", initial.Manager.Name); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "secure", "mgr", initial.Manager.Name); err != nil {
 		t.Fatal("restore secure fixture MGRs", err)
 	}
 	restored = true
-	if receipt, err := os.ReadFile(filepath.Join(control, "mgr-transition-receipt.json")); err != nil || len(receipt) > 1<<20 || !json.Valid(receipt) {
+	if receipt, err := os.ReadFile(filepath.Join(controlDir, "mgr-transition-receipt.json")); err != nil || len(receipt) > 1<<20 || !json.Valid(receipt) {
 		t.Fatal("secure MGR restart lacks its transition receipt", err)
 	} else {
 		t.Logf("MGR_TRANSITION_RECEIPT %s", receipt)
 	}
-	waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Manager.Available && s.Manager.MapEpoch > initial.Manager.MapEpoch && s.Manager.GlobalID != initial.Manager.GlobalID
 	})
 	if err := c.WaitMgrReady(ctx); err != nil {

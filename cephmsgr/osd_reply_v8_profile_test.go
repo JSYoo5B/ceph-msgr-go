@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -21,15 +22,15 @@ import (
 
 // These authenticated synthetic peers exercise public transport and admission;
 // they do not establish live Ceph interoperability or pool compatibility.
-func replyV8ProfileOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
-	return replicatedReplyV8ProfileOpen(t, OSDProfileReplicatedPGReplyV8)
+func replyV8ProfileOpen(t *testing.T) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+	return replicatedReplyV8ProfileOpen(t, control.OSDProfileReplicatedPGReplyV8)
 }
 
-func replicatedReplyV8ProfileOpen(t *testing.T, profile OSDProfile) (*Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+func replicatedReplyV8ProfileOpen(t *testing.T, profile control.OSDProfile) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
 	return replicatedReplyV8ProfileOpenWithCache(t, profile, false)
 }
 
-func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cachePools bool) (*Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
+func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProfile, cachePools bool) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableOSD = true
@@ -47,7 +48,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cac
 		if endpoint != "192.0.2.1:6804" {
 			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte {
 				features := uint64(0)
-				if profile.replicatedPG() {
+				if replicatedPG(profile) {
 					features |= 1 << 30
 				}
 				if cachePools {
@@ -65,13 +66,13 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cac
 			defer server.Close()
 			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag transport.Tag, p []byte) []byte {
 				features := uint64(1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57 | 1<<58)
-				if !profile.replicatedPG() {
+				if !replicatedPG(profile) {
 					features = 0
 				}
 				if cachePools {
 					features |= osd.FeatureCachePool
 				}
-				if profile.requestV9() {
+				if requestV9(profile) {
 					features |= 1 << 49
 				}
 				return backoffTransportFeatures(tag, p, features)
@@ -100,7 +101,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cac
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,11 +184,11 @@ func replyV8ProfileMessage(input OSDRequest, outputs [][]byte, results []int32, 
 }
 
 func TestOSDReplyV8ProfilePlacementAdmission(t *testing.T) {
-	for _, profile := range []OSDProfile{OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8} {
-		if err := validateOSDProfile(Options{OSDProfile: profile}); !errors.Is(err, ErrOSDDisabled) {
+	for _, profile := range []control.OSDProfile{control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8} {
+		if err := profileRefusal(control.Options{OSDProfile: profile}); !errors.Is(err, control.ErrOSDDisabled) {
 			t.Fatal(profile, err)
 		}
-		if err := validateOSDProfile(Options{EnableOSD: true, OSDProfile: profile}); err != nil {
+		if err := profileRefusal(control.Options{EnableOSD: true, OSDProfile: profile}); err != nil {
 			t.Fatal(profile, err)
 		}
 		o := backoffUnitConnection()
@@ -206,16 +207,16 @@ func TestOSDReplyV8ProfilePlacementAdmission(t *testing.T) {
 			}
 		}
 	}
-	if OSDProfileObjectHash != 0 || OSDProfileReplicatedPG != 1 || OSDProfileReplicatedPGReplyV8 != 2 {
+	if control.OSDProfileObjectHash != 0 || control.OSDProfileReplicatedPG != 1 || control.OSDProfileReplicatedPGReplyV8 != 2 {
 		t.Fatal("closed fixed profiles changed")
 	}
 }
 
 func TestOSDReplyV8ProfileRequestResultAndNoReplay(t *testing.T) {
-	testReplicatedReplyV8RequestResults(t, OSDProfileReplicatedPGReplyV8)
+	testReplicatedReplyV8RequestResults(t, control.OSDProfileReplicatedPGReplyV8)
 }
 
-func testReplicatedReplyV8RequestResults(t *testing.T, profile OSDProfile) {
+func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfile) {
 	for _, kind := range []string{"read", "enoent", "unknown-error", "mutation-ondisk", "mutation-ack-only", "failed-guard", "failok", "redirect", "wrong-pg", "wrong-version", "wrong-compat", "disconnect"} {
 		t.Run(kind, func(t *testing.T) {
 			c, o, peer, ctx, dials := replicatedReplyV8ProfileOpen(t, profile)
@@ -331,10 +332,10 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile OSDProfile) {
 }
 
 func TestOSDReplyV8ProfileListPGStrictDecoder(t *testing.T) {
-	testReplicatedReplyV8PGListResults(t, OSDProfileReplicatedPGReplyV8)
+	testReplicatedReplyV8PGListResults(t, control.OSDProfileReplicatedPGReplyV8)
 }
 
-func testReplicatedReplyV8PGListResults(t *testing.T, profile OSDProfile) {
+func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile) {
 	for _, kind := range []string{"page", "end", "v6-forbidden", "redirect"} {
 		t.Run(kind, func(t *testing.T) {
 			_, o, peer, ctx, dials := replicatedReplyV8ProfileOpen(t, profile)

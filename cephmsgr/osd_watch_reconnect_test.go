@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -19,11 +21,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func reconnectTestClient(t *testing.T) (*Client, <-chan *osdTestPeer, *atomic.Uint32) {
-	return reconnectProfileTestClient(t, OSDProfileObjectHash)
+func reconnectTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.Uint32) {
+	return reconnectProfileTestClient(t, control.OSDProfileObjectHash)
 }
 
-func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-chan *osdTestPeer, *atomic.Uint32) {
+func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*control.Client, <-chan *osdTestPeer, *atomic.Uint32) {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableOSD = true
@@ -48,7 +50,7 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 				defer close(p.done)
 				defer p.conn.Close()
 				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
-					if profile.requestV9() {
+					if requestV9(profile) {
 						return backoffTransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
 					}
 					return p
@@ -74,7 +76,7 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 			}()
 		} else {
 			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
-				if profile.replicatedPG() {
+				if replicatedPG(profile) {
 					return backoffTransportFeatures(tag, p, 1<<30)
 				}
 				return p
@@ -84,7 +86,7 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +94,7 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 	return c, peers, dials
 }
 
-func reconnectOpen(t *testing.T, c *Client, peers <-chan *osdTestPeer, id int32) (*OSDConnection, *osdTestPeer) {
+func reconnectOpen(t *testing.T, c *control.Client, peers <-chan *osdTestPeer, id int32) (*OSDConnection, *osdTestPeer) {
 	t.Helper()
 	address := "192.0.2.1:6804"
 	if id == 1 {
@@ -280,9 +282,9 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 			if w != nil || e == nil || r.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before || watch.Cookie() != cookie {
 				t.Fatal("invalid handoff reached submission or changed identity", e)
 			}
-			c.core.Mu.Lock()
+			client.Of(c).Mu.Lock()
 			unchanged := watch.registration.owner == watch.OSDWatchStream && watch.registration.generation == 0 && watch.registration.lastSessionGeneration == old.generation && watch.terminal == nil && old.watchState.streams[cookie] == watch.OSDWatchStream && (next.watchState == nil || len(next.watchState.streams) == 0)
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Unlock()
 			if !unchanged {
 				t.Fatal("invalid input consumed registration authority or a stream slot")
 			}
@@ -313,24 +315,24 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 	if w, _, e := next.ReconnectWatch(ctx, &OSDWatch{OSDWatchStream: &OSDWatchStream{}}, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) {
 		t.Fatal("unconfirmed cookie received reconnect authority", e)
 	}
-	c.core.Mu.Lock()
-	c.core.Auth.GlobalID++
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	client.Of(c).Auth.GlobalID++
+	client.Of(c).Mu.Unlock()
 	if w, _, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) {
 		t.Fatal("foreign identity accepted", e)
 	}
-	c.core.Mu.Lock()
-	c.core.Auth.GlobalID--
+	client.Of(c).Mu.Lock()
+	client.Of(c).Auth.GlobalID--
 	watch.registration.generation = math.MaxUint32
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	if w, _, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) {
 		t.Fatal("generation wrapped", e)
 	}
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	if watch.registration.owner != watch.OSDWatchStream || watch.terminal != nil {
 		t.Fatal("admission failure changed old owner")
 	}
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	select {
 	case <-np.requests:
 		t.Fatal("rejected handoff transmitted")
@@ -420,9 +422,9 @@ func TestOSDWatchReconnectCanceledGateAndUncertainUnwatch(t *testing.T) {
 	if waited != nil || !errors.Is(waitErr, context.DeadlineExceeded) {
 		t.Fatal("canceled local gate wait changed ownership", waitErr)
 	}
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	owner := watch.registration.owner
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	if owner != watch.OSDWatchStream {
 		t.Fatal("canceled gate fenced old watch")
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -16,17 +17,17 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func nativeReplyV8Connection(profile OSDProfile) *OSDConnection {
+func nativeReplyV8Connection(profile control.OSDProfile) *OSDConnection {
 	// The fixed request/placement/backoff capabilities are separate from the
 	// newly selected reply encoding. No MON admission features are included.
 	features := policy.Features | 1<<8 | 1<<9
-	if profile == OSDProfileReplicatedPG || profile == OSDProfileReplicatedPGReplyV8 {
+	if profile == control.OSDProfileReplicatedPG || profile == control.OSDProfileReplicatedPGReplyV8 {
 		features |= 1<<21 | 1<<30 | 1<<56 | 1<<57
 	}
-	if profile == OSDProfileReplicatedPGReplyV8 {
+	if profile == control.OSDProfileReplicatedPGReplyV8 {
 		features |= 1 << 58
 	}
-	return &OSDConnection{client: &clientRef{options: &Options{OSDProfile: profile, MaxFrameSize: wire.DefaultLimit}, core: &client.Core{}}, features: features}
+	return &OSDConnection{client: &clientRef{options: &control.Options{OSDProfile: profile, MaxFrameSize: wire.DefaultLimit}, core: &client.Core{}}, features: features}
 }
 
 func nativeReplyV8Message(t *testing.T, name string) message.Message {
@@ -61,7 +62,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 				t.Fatal("native v8 reply unexpectedly selected a different codec", m.Version)
 			}
 			front, data := bytes.Clone(m.Front), bytes.Clone(m.Data)
-			o := nativeReplyV8Connection(OSDProfileReplicatedPGReplyV8)
+			o := nativeReplyV8Connection(control.OSDProfileReplicatedPGReplyV8)
 			r, err := o.decodeReply(m)
 			if tc.redirect {
 				if !errors.Is(err, ErrOSDRedirect) {
@@ -130,7 +131,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 
 func TestOSDReplyV8ProfileRejectsWrongEncodingAndMissingFeature(t *testing.T) {
 	m := nativeReplyV8Message(t, "reply-v8-native-success")
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG} {
 		o := nativeReplyV8Connection(profile)
 		// Even an inconsistent local feature mask must not auto-select v8.
 		o.features |= 1 << 58
@@ -138,7 +139,7 @@ func TestOSDReplyV8ProfileRejectsWrongEncodingAndMissingFeature(t *testing.T) {
 			t.Fatal("old profile accepted a v8 reply or chose its codec from features", profile, err)
 		}
 	}
-	o := nativeReplyV8Connection(OSDProfileReplicatedPGReplyV8)
+	o := nativeReplyV8Connection(control.OSDProfileReplicatedPGReplyV8)
 	o.features &^= 1 << 58
 	if _, err := o.decodeReply(m); !errors.Is(err, osd.ErrFeatures) {
 		t.Fatal("v8 codec selected without its negotiated feature", err)
@@ -146,7 +147,7 @@ func TestOSDReplyV8ProfileRejectsWrongEncodingAndMissingFeature(t *testing.T) {
 	for _, envelope := range [][2]uint16{{6, 2}, {7, 2}, {9, 2}, {8, 0}, {8, 1}, {8, 3}} {
 		bad := m
 		bad.Version, bad.CompatVersion = envelope[0], envelope[1]
-		o := nativeReplyV8Connection(OSDProfileReplicatedPGReplyV8)
+		o := nativeReplyV8Connection(control.OSDProfileReplicatedPGReplyV8)
 		if _, err := o.decodeReply(bad); !errors.Is(err, wire.ErrVersion) {
 			t.Fatal("v8 profile accepted another version or compatibility", envelope, err)
 		}
@@ -168,13 +169,13 @@ func TestOSDReplyV8ProfileDoesNotFallbackToNativeV6(t *testing.T) {
 			if m.Version != 6 {
 				t.Fatal("native v6 regression vector changed", m.Version)
 			}
-			for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG} {
+			for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG} {
 				r, err := nativeReplyV8Connection(profile).decodeReply(m)
 				if err != nil || !bytes.Equal(r.RawFront, m.Front) || !bytes.Equal(r.RawData, m.Data) || len(r.Operations) == 0 {
 					t.Fatal("prior profile lost native v6 support", profile, r, err)
 				}
 			}
-			if _, err := nativeReplyV8Connection(OSDProfileReplicatedPGReplyV8).decodeReply(m); !errors.Is(err, wire.ErrVersion) {
+			if _, err := nativeReplyV8Connection(control.OSDProfileReplicatedPGReplyV8).decodeReply(m); !errors.Is(err, wire.ErrVersion) {
 				t.Fatal("v8 profile fell back to native v6", err)
 			}
 		})

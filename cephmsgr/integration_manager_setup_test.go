@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"io"
 	"net"
 	"sync/atomic"
@@ -79,7 +81,7 @@ func TestCephManagerSetupFailoverIntegration(t *testing.T) {
 		}
 		return conn, err
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,17 +102,17 @@ func TestCephManagerSetupFailoverIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	c.core.Mu.Lock()
-	name, id := c.core.MgrMap.Name, c.core.MgrMap.GlobalID
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	name, id := client.Of(c).MgrMap.Name, client.Of(c).MgrMap.GlobalID
+	client.Of(c).Mu.Unlock()
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
 	if _, err := observer.MonCommand(ctx, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("switch MGR while another client's setup is pending", err)
 	}
 	for {
-		c.core.Mu.Lock()
-		changed, signal := c.core.MgrMap.Available && c.core.MgrMap.GlobalID != id, c.core.Changed
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		changed, signal := client.Of(c).MgrMap.Available && client.Of(c).MgrMap.GlobalID != id, client.Of(c).Changed
+		client.Of(c).Mu.Unlock()
 		if changed {
 			break
 		}

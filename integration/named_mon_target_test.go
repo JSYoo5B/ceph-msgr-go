@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -86,12 +86,12 @@ type namedMonTargetView struct {
 // "freeze" or "thaw") and decodes the receipt. Admitted is false when the run
 // did not declare the fixture capability; nothing else is read then. The
 // admin-socket fields are absent while MON c is frozen.
-func namedMonTarget(t *testing.T, ctx context.Context, control string, args ...string) namedMonTargetView {
+func namedMonTarget(t *testing.T, ctx context.Context, controlDir string, args ...string) namedMonTargetView {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "named-mon-target", "named-mon-target-completed", args...); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "named-mon-target", "named-mon-target-completed", args...); err != nil {
 		t.Fatal("named MON target control", args, err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "named-mon-target.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "named-mon-target.json"))
 	var view namedMonTargetView
 	if err != nil || len(data) > 1<<20 || json.Unmarshal(data, &view.receipt) != nil || view.receipt.Label != args[len(args)-1] {
 		t.Fatal("named MON target receipt", args, err)
@@ -138,14 +138,14 @@ func namedMonTarget(t *testing.T, ctx context.Context, control string, args ...s
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated renames MON c's address to d and back through elections and sets debug_none on that daemon; debug_none is not restored
 func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
-	if !namedMonTarget(t, ctx, control, "observe", "admission").receipt.Admitted {
+	if !namedMonTarget(t, ctx, controlDir, "observe", "admission").receipt.Admitted {
 		t.Skip("changing MON membership requires this test alone with fixture capability named-mon-target-change")
 	}
 	options := integrationOptions(t)
@@ -185,7 +185,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 		defer mu.Unlock()
 		return append([]string(nil), named...)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 			t.Fatal("named MON target change changed primary authentication, endpoints or MGR", state)
 		}
 	}
-	clientMap := func(epoch uint32) cephmsgr.MonitorState {
+	clientMap := func(epoch uint32) control.MonitorState {
 		t.Helper()
 		state := c.Snapshot().Monitor
 		for state.MapEpoch < epoch {
@@ -227,7 +227,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	if result, err := c.MonTellTo(probe, "c", setDebug("2/2")); err != nil || result.Code != 0 {
 		t.Fatal("named Tell to c before the change", result.Code, result.Message, err)
 	}
-	baseline := namedMonTarget(t, ctx, control, "observe", "baseline")
+	baseline := namedMonTarget(t, ctx, controlDir, "observe", "baseline")
 	source, ok := baseline.dump.member("c")
 	address := source.v2()
 	if !ok || address == "" || address != testcluster.PeerEndpoint("mon.c") || baseline.dump.FSID != initial.FSID.String() ||
@@ -237,7 +237,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	}
 
 	// With c frozen, its address is renamed to d.
-	frozen := namedMonTarget(t, ctx, control, "freeze")
+	frozen := namedMonTarget(t, ctx, controlDir, "freeze")
 	moved, ok := frozen.dump.member("d")
 	_, stale := frozen.dump.member("c")
 	if frozen.before.Epoch != baseline.dump.Epoch || frozen.dump.Epoch <= baseline.dump.Epoch || frozen.dump.FSID != initial.FSID.String() || stale || !ok ||
@@ -245,8 +245,8 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 		t.Fatal("native MON map after renaming c's address to d", frozen.before.Epoch, frozen.dump, frozen.quorum)
 	}
 	observed := clientMap(frozen.dump.Epoch)
-	if !slices.Contains(observed.Members, cephmsgr.MonitorMember{Name: "d", Rank: source.Rank}) ||
-		slices.ContainsFunc(observed.Members, func(m cephmsgr.MonitorMember) bool { return m.Name == "c" }) {
+	if !slices.Contains(observed.Members, control.MonitorMember{Name: "d", Rank: source.Rank}) ||
+		slices.ContainsFunc(observed.Members, func(m control.MonitorMember) bool { return m.Name == "c" }) {
 		t.Fatal("client map does not name c's address d", observed)
 	}
 	checkPrimary()
@@ -286,7 +286,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	}
 
 	// The thawed process rejoins and names its address c again.
-	thawed := namedMonTarget(t, ctx, control, "thaw")
+	thawed := namedMonTarget(t, ctx, controlDir, "thaw")
 	back, ok := thawed.dump.member("c")
 	_, stale = thawed.dump.member("d")
 	if thawed.before.Epoch != frozen.dump.Epoch || thawed.dump.Epoch <= frozen.dump.Epoch || thawed.dump.FSID != initial.FSID.String() || stale || !ok ||
@@ -311,14 +311,14 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 		t.Fatal("released named Tell did not end", ctx.Err())
 	}
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(got.err, cephmsgr.ErrMonitorTargetChanged) || errors.As(got.err, &unknown) || !knownUnsent(got.result, got.err) ||
-		errors.Is(got.err, cephmsgr.ErrMonitorNotFound) || errors.Is(got.err, messenger.ErrClosed) {
+	if !errors.Is(got.err, control.ErrMonitorTargetChanged) || errors.As(got.err, &unknown) || !knownUnsent(got.result, got.err) ||
+		errors.Is(got.err, control.ErrMonitorNotFound) || errors.Is(got.err, messenger.ErrClosed) {
 		t.Fatal("live MON target change was not a known-unsent ErrMonitorTargetChanged", got.result.Code, got.err)
 	}
 	if !slices.Equal(dialed(), []string{address, address}) {
 		t.Fatal("refused named Tell dialed another MON", dialed())
 	}
-	after := namedMonTarget(t, ctx, control, "observe", "after")
+	after := namedMonTarget(t, ctx, controlDir, "observe", "after")
 	if after.dump.Epoch != thawed.dump.Epoch || after.status.MonMap.Epoch != thawed.dump.Epoch || after.status.Name != "c" || after.debug != "2/2" ||
 		!slices.Equal(after.quorum, []string{"a", "b", "c"}) {
 		t.Fatal("the refused Tell reached the daemon at the address, or the membership moved again", after.dump.Epoch, after.status.MonMap.Epoch, after.debug, after.quorum)
@@ -332,11 +332,11 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 
 	// The client's own map follows: d is unknown and c answers again.
 	restored := clientMap(thawed.dump.Epoch)
-	if !slices.Contains(restored.Members, cephmsgr.MonitorMember{Name: "c", Rank: source.Rank}) {
+	if !slices.Contains(restored.Members, control.MonitorMember{Name: "c", Rank: source.Rank}) {
 		t.Fatal("client map did not restore c", restored)
 	}
 	command := ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)}
-	if _, err := c.MonTellTo(probe, "d", command); !errors.Is(err, cephmsgr.ErrMonitorNotFound) || errors.As(err, &unknown) {
+	if _, err := c.MonTellTo(probe, "d", command); !errors.Is(err, control.ErrMonitorNotFound) || errors.As(err, &unknown) {
 		t.Fatal("removed name d after the change", err)
 	}
 	result, err := c.MonTellTo(probe, "c", command)

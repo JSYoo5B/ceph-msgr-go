@@ -253,7 +253,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	ring, _ := mockCredential()
+	ring, _ := clienttest.CredentialKey()
 	dial := func(c testOSDConfig) (*testOSD, error) {
 		c.secretID, c.ringKey, c.target, c.service, c.required = 6, cephx.FromKey(ring), address, ceph.EntityTypeMDS, messenger.RequiredFeatures
 		return dialTestOSD(t, endpoint.String(), c)

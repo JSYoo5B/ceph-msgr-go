@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"testing"
@@ -16,7 +17,7 @@ import (
 // Keep the ordered transport queue full without starting its writer. This
 // fixes the boundary after an MDS call is tracked but before SendControl
 // admits it, without depending on network timing or a large allocation.
-func mdsSubmitBlockedAtAdmission(t *testing.T) (*Client, *MDSSession, context.CancelFunc, <-chan error) {
+func mdsSubmitBlockedAtAdmission(t *testing.T) (*clientRef, *MDSSession, context.CancelFunc, <-chan error) {
 	t.Helper()
 	local, remote := net.Pipe()
 	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
@@ -29,8 +30,8 @@ func mdsSubmitBlockedAtAdmission(t *testing.T) (*Client, *MDSSession, context.Ca
 			t.Fatal("could not fill the deterministic admission queue", err)
 		}
 	}
-	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
-	m := &MDSConnection{client: refOf(c), session: transport}
+	c := &clientRef{options: &control.Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
+	m := &MDSConnection{client: c, session: transport}
 	s := &MDSSession{conn: m, state: MDSSessionOpen, generation: 1, changed: make(chan struct{}), done: make(chan struct{}),
 		open: MDSSessionOpenInfo{SupportedFeatures: MDSCephFSClientFeatures()}}
 	m.cephfs = s

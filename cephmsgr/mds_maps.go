@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -55,7 +56,7 @@ type FSMapUserStream struct{ watch *monMDSMapWatch }
 // MDSMapStream delivers raw metadata for a caller-supplied filesystem ID.
 // MMDSMap does not carry that ID. One watch owns each MON source permanently
 // until the source closes; closing this stream does not permit a second MDS
-// map watch on that same MON session. Use a fresh Client for another watch.
+// map watch on that same MON session. Use a fresh control.Client for another watch.
 // Recovery on a fresh MON retains the explicit ID and highest accepted epoch.
 // Duplicate/decreasing epochs are ignored; no complete history is promised.
 // A map is accepted only when its cluster UUID equals the authenticated
@@ -98,10 +99,10 @@ type monMDSMapWatch struct {
 	changed              chan struct{}
 }
 
-// WatchFSMapUser requires EnableMDSMaps set before Dial. Success means local
+// WatchFSMapUser requires EnableMDSMaps set before control.Dial. Success means local
 // registration, not MON permission or map delivery. ctx owns the stream's
 // lifetime; a Next context controls only that wait. No filesystem is selected.
-func WatchFSMapUser(ctx context.Context, owner *Client, options FSMapUserOptions) (*FSMapUserStream, error) {
+func WatchFSMapUser(ctx context.Context, owner *control.Client, options FSMapUserOptions) (*FSMapUserStream, error) {
 	c := refOf(owner)
 	s, err := c.watchMONMDSMap(ctx, false, 0, options.StartEpoch, options.MaxBufferedBytes)
 	if err != nil {
@@ -113,7 +114,7 @@ func WatchFSMapUser(ctx context.Context, owner *Client, options FSMapUserOptions
 // WatchMDSMaps requires EnableMDSMaps and an explicit nonnegative filesystem
 // ID. It never resolves a name or chooses a default filesystem. Closing is a
 // local action, without a wire unsubscribe or remote cancellation guarantee.
-func WatchMDSMaps(ctx context.Context, owner *Client, filesystemID int32, options MDSMapOptions) (*MDSMapStream, error) {
+func WatchMDSMaps(ctx context.Context, owner *control.Client, filesystemID int32, options MDSMapOptions) (*MDSMapStream, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -139,7 +140,7 @@ func (c *clientRef) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, ep
 		return nil, messenger.ErrClosed
 	}
 	if !c.options.EnableMDSMaps {
-		return nil, fmt.Errorf("%w: EnableMDSMaps was not selected before Dial", ErrUnsupportedFeatures)
+		return nil, fmt.Errorf("%w: EnableMDSMaps was not selected before Dial", control.ErrUnsupportedFeatures)
 	}
 	if limit == 0 {
 		limit = c.options.MaxFrameSize

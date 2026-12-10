@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"strconv"
 	"testing"
@@ -76,7 +77,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 
 	options := integrationOptions(t)
 	options.EnableOSD = true
-	notifier, err := cephmsgr.Dial(ctx, options)
+	notifier, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

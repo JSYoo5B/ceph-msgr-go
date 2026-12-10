@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -18,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -66,7 +66,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_TEST_MON_PING") != "1" {
 		t.Skip("requires the explicit native MON ping fixture")
 	}
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	options := integrationOptions(t)
@@ -92,7 +92,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, endpoint)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 	if len(initial.Monitor.Members) != 3 || initial.GlobalID == 0 || !initial.Monitor.Ready || !initial.Manager.Ready {
 		t.Fatal("expected admitted primary MON/MGR and three MON members", initial)
 	}
-	stream, err := c.WatchLogs(ctx, cephmsgr.LogOptions{StartVersion: 1})
+	stream, err := c.WatchLogs(ctx, control.LogOptions{StartVersion: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 			t.Fatal("expected three admitted MONs", initial)
 		}
 		for _, member := range initial.Monitor.Members {
-			raw, err := os.ReadFile(filepath.Join(control, "mon-ping-native-"+member.Name+".json"))
+			raw, err := os.ReadFile(filepath.Join(controlDir, "mon-ping-native-"+member.Name+".json"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -208,7 +208,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 			t.Fatal("setup failure retried/fell back or became uncertain", attempted, err)
 		}
 		for _, name := range []string{"", "mon.a", "absent"} {
-			if _, err := c.PingMonitor(ctx, name); !errors.Is(err, cephmsgr.ErrMonitorNotFound) {
+			if _, err := c.PingMonitor(ctx, name); !errors.Is(err, control.ErrMonitorNotFound) {
 				t.Fatal(name, err)
 			}
 		}
@@ -225,7 +225,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 	})
 	t.Run("command_restricted_identity_can_ping", func(t *testing.T) {
 		restricted := integrationOptions(t)
-		rawKey, err := os.ReadFile(filepath.Join(control, "configwatch.key"))
+		rawKey, err := os.ReadFile(filepath.Join(controlDir, "configwatch.key"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -234,7 +234,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		restricted.Identity = "client.configwatch"
-		other, err := cephmsgr.Dial(ctx, restricted)
+		other, err := control.Dial(ctx, restricted)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,7 +265,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(control, "mon-ping-results.json"), append(encoded, '\n'), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(controlDir, "mon-ping-results.json"), append(encoded, '\n'), 0644); err != nil {
 		t.Fatal(err)
 	}
 }

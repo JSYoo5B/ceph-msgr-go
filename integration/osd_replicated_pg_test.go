@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -26,14 +27,14 @@ import (
 // The fixture name selects both the implemented request/admission contract and
 // its independently negotiated reply version. Keep this mapping closed so a
 // future fixture name cannot silently fall back to the older reply contract.
-func replicatedPGProfile(name string) (cephmsgr.OSDProfile, bool) {
+func replicatedPGProfile(name string) (control.OSDProfile, bool) {
 	switch name {
 	case "replicated-pg-v8":
-		return cephmsgr.OSDProfileReplicatedPG, true
+		return control.OSDProfileReplicatedPG, true
 	case "replicated-pg-reply-v8":
-		return cephmsgr.OSDProfileReplicatedPGReplyV8, true
+		return control.OSDProfileReplicatedPGReplyV8, true
 	case "replicated-pg-request-v9-reply-v8":
-		return cephmsgr.OSDProfileReplicatedPGRequestV9ReplyV8, true
+		return control.OSDProfileReplicatedPGRequestV9ReplyV8, true
 	default:
 		return 0, false
 	}
@@ -44,7 +45,7 @@ func isReplicatedPGFixtureProfile() bool {
 	return ok
 }
 
-func replicatedPGFixtureOSDProfile(t *testing.T) cephmsgr.OSDProfile {
+func replicatedPGFixtureOSDProfile(t *testing.T) control.OSDProfile {
 	t.Helper()
 	name := os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE")
 	profile, ok := replicatedPGProfile(name)
@@ -57,12 +58,12 @@ func replicatedPGFixtureOSDProfile(t *testing.T) cephmsgr.OSDProfile {
 func TestReplicatedPGFixtureProfiles(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		profile cephmsgr.OSDProfile
+		profile control.OSDProfile
 		ok      bool
 	}{
-		{"replicated-pg-v8", cephmsgr.OSDProfileReplicatedPG, true},
-		{"replicated-pg-reply-v8", cephmsgr.OSDProfileReplicatedPGReplyV8, true},
-		{"replicated-pg-request-v9-reply-v8", cephmsgr.OSDProfileReplicatedPGRequestV9ReplyV8, true},
+		{"replicated-pg-v8", control.OSDProfileReplicatedPG, true},
+		{"replicated-pg-reply-v8", control.OSDProfileReplicatedPGReplyV8, true},
+		{"replicated-pg-request-v9-reply-v8", control.OSDProfileReplicatedPGRequestV9ReplyV8, true},
 		{"", 0, false},
 		{"legacy-v6", 0, false},
 		{"replicated-pg-reply-v9", 0, false},
@@ -80,7 +81,7 @@ func TestReplicatedPGFixtureProfiles(t *testing.T) {
 
 // Select the profile before MON admission because HASHPSPOOL is a cluster-wide
 // required bit. The legacy helper deliberately skips these explicit-PG cases.
-func replicatedPGFixture(t *testing.T) (*cephmsgr.Client, context.Context, osdFixtureOracle, []byte) {
+func replicatedPGFixture(t *testing.T) (*control.Client, context.Context, osdFixtureOracle, []byte) {
 	t.Helper()
 	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || !isReplicatedPGFixtureProfile() {
 		t.Skip("requires an opt-in replicated-PG OSD fixture")
@@ -118,7 +119,7 @@ func replicatedPGFixture(t *testing.T) (*cephmsgr.Client, context.Context, osdFi
 	options := integrationOptions(t)
 	options.EnableOSD = true
 	options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("replicated-PG MON admission", err)
 	}
@@ -194,7 +195,7 @@ func routePrimaryFirst(route osdFixtureOracle) *cephmsgr.OSDPrimaryFirst {
 	}
 	return &cephmsgr.OSDPrimaryFirst{PoolSize: uint8(route.Replicas), NonprimaryShards: uint8(route.Nonprimary)}
 }
-func replicatedPGConnection(t *testing.T, c *cephmsgr.Client, ctx context.Context, route osdFixtureOracle) *cephmsgr.OSDConnection {
+func replicatedPGConnection(t *testing.T, c *control.Client, ctx context.Context, route osdFixtureOracle) *cephmsgr.OSDConnection {
 	t.Helper()
 	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
@@ -391,7 +392,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 					}
 				}}, nil
 			}
-			subject, err := cephmsgr.Dial(ctx, options)
+			subject, err := control.Dial(ctx, options)
 			if err != nil {
 				t.Fatal(err)
 			}

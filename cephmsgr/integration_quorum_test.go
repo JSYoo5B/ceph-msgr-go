@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
 	"runtime"
 	"testing"
@@ -26,7 +28,7 @@ func controlFixtureMonitors(ctx context.Context, control string, start bool) err
 // nativeQuorum asks the fixture's settled-election barrier for the quorum of
 // the named MONs over the client's last authenticated MON map (members and
 // epoch), and returns its receipt.
-func nativeQuorum(ctx context.Context, c *Client, control, label string, quorum []string) (testcluster.MonitorElectionReceipt, error) {
+func nativeQuorum(ctx context.Context, c *control.Client, control, label string, quorum []string) (testcluster.MonitorElectionReceipt, error) {
 	state := c.Snapshot()
 	expected := testcluster.MonitorElectionExpectation{FSID: state.FSID.String(), Epoch: state.Monitor.MapEpoch, Quorum: quorum, Label: label}
 	for _, m := range state.Monitor.Members {
@@ -36,7 +38,7 @@ func nativeQuorum(ctx context.Context, c *Client, control, label string, quorum 
 }
 
 // monitorNames are the members of the client's last authenticated MON map.
-func monitorNames(c *Client) []string {
+func monitorNames(c *control.Client) []string {
 	var names []string
 	for _, m := range c.Snapshot().Monitor.Members {
 		names = append(names, m.Name)
@@ -44,7 +46,7 @@ func monitorNames(c *Client) []string {
 	return names
 }
 
-func fixtureRecoveryRead(ctx context.Context, c *Client, mgr bool) error {
+func fixtureRecoveryRead(ctx context.Context, c *control.Client, mgr bool) error {
 	call, prefix := c.MonCommand, "status"
 	if mgr {
 		call, prefix = c.MgrCommand, "pg stat"
@@ -58,7 +60,7 @@ func fixtureRecoveryRead(ctx context.Context, c *Client, mgr bool) error {
 			}
 			return nil
 		}
-		if !testcluster.IsRecoveryError(err, ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
+		if !testcluster.IsRecoveryError(err, control.ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
 			return err
 		}
 		// This is a read-only oracle. Mutations are never retried by this
@@ -96,9 +98,9 @@ func TestCephCompleteMonitorOutageIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for cycle := 0; cycle < 3; cycle++ {
-		c.core.Mu.Lock()
-		old, manager := c.core.Mon, c.core.MgrMap.Name
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		old, manager := client.Of(c).Mon, client.Of(c).MgrMap.Name
+		client.Of(c).Mu.Unlock()
 		if manager == "" {
 			t.Fatal("no active manager name before the outage")
 		}

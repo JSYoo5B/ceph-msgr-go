@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -34,7 +36,7 @@ import (
 //fixture:shareable restarts one MON (control waits for 3-MON quorum); its config-key is removed and checked absent in cleanup
 func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	observer, ctx := fixtureClient(t, 2*time.Minute)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
@@ -45,7 +47,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "key": key})
 		return ceph.Command{JSON: encoded}
 	}
-	initial, err := observeNativeMonOutcome(ctx, control, token, "initial")
+	initial, err := observeNativeMonOutcome(ctx, controlDir, token, "initial")
 	if err != nil || initial.Result.Code != -2 {
 		t.Fatal("native initial absence did not establish ownership", initial.Result.Code, err)
 	}
@@ -53,7 +55,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 		defer cancel()
-		receipt, err := observeNativeMonOutcome(cleanup, control, token, "cleanup")
+		receipt, err := observeNativeMonOutcome(cleanup, controlDir, token, "cleanup")
 		if err != nil {
 			t.Error("native cleanup did not return a confirmed removal and fresh absence; outcome remains uncertain, no retry", err)
 			return
@@ -91,17 +93,17 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		identified := &monOutcomeConn{Conn: stalled, record: probe, connection: connectionID.Add(1), peer: role}
 		return &commandWriteProbe{Conn: identified, writes: &writes}, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	probe.enabled.Store(options.ConnectionMode == messenger.CRCMode)
-	originalGlobalID := c.core.SnapshotAuth().GlobalID
-	c.core.Mu.Lock()
-	old := c.core.Mon
+	originalGlobalID := client.Of(c).SnapshotAuth().GlobalID
+	client.Of(c).Mu.Lock()
+	old := client.Of(c).Mon
 	endpoint := old.RemoteAddr().String()
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	_, role, _ := testcluster.SplitPeer(endpoint)
 	name := map[string]string{"mon.a": "a", "mon.b": "b", "mon.c": "c"}[role]
 	mu.Lock()
@@ -114,14 +116,14 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	input := bytes.Repeat(append([]byte("applied MON mutation; "), 0, 0xff), 2048)
 	mutation := newCommand("config-key set")
 	mutation.Input = input
-	c.core.Mu.Lock()
-	fsid := c.core.FSID
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	fsid := client.Of(c).FSID
+	client.Of(c).Mu.Unlock()
 	mutationFront := command.CommandMessage(false, fsid, []string{string(mutation.JSON)}, input).Front
 	var originalResult ceph.Result
 	finished := make(chan error, 1)
 	go func() { var err error; originalResult, err = c.MonCommand(ctx, mutation); finished <- err }()
-	applied := requireNativeMonValue(t, ctx, control, token, "applied", input, finished)
+	applied := requireNativeMonValue(t, ctx, controlDir, token, "applied", input, finished)
 	t.Log(monOutcomeResultSummary(applied))
 	select {
 	case <-blocked:
@@ -138,7 +140,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 			t.Fatal("original CRC command lacks its authenticated MON binding")
 		}
 		identity = monOutcomeIdentity{OriginalGlobalID: originalGlobalID, Submitted: submitted}
-		writeMonOutcomeIdentity(t, control, identity)
+		writeMonOutcomeIdentity(t, controlDir, identity)
 		t.Logf("original CRC MON submission: peer=%s connection=%d global_id=%d tid=%d sequence=%d complete_local_write=true blocked_receive=true", role, submitted.Connection, originalGlobalID, submitted.Transaction, submitted.Sequence)
 	}
 	overwrite := newCommand("config-key set")
@@ -146,7 +148,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	if _, err := observer.MonCommand(ctx, overwrite); err != nil {
 		t.Fatal("commit the independent overwrite", err)
 	}
-	overwritten := requireNativeMonValue(t, ctx, control, token, "overwritten", overwrite.Input, finished)
+	overwritten := requireNativeMonValue(t, ctx, controlDir, token, "overwritten", overwrite.Input, finished)
 	t.Log(monOutcomeResultSummary(overwritten))
 	if writes.Load() != 1 {
 		t.Fatal("more than one local padded mutation write before MON replacement", writes.Load())
@@ -170,7 +172,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		t.Log("original caller retained messenger.OutcomeUnknownError; later native observations do not acknowledge it")
 		if options.ConnectionMode == messenger.CRCMode {
 			identity.OutcomeUnknown = true
-			writeMonOutcomeIdentity(t, control, identity)
+			writeMonOutcomeIdentity(t, controlDir, identity)
 		}
 	case <-ctx.Done():
 		t.Fatal("MON replacement did not release the pending mutation", ctx.Err())
@@ -179,13 +181,13 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	if err != nil || !bytes.Equal(result.Data, overwrite.Input) || writes.Load() != 1 {
 		t.Fatal("fresh MON replayed the applied mutation", err, writes.Load())
 	}
-	c.core.Mu.Lock()
-	current := c.core.Mon
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	current := client.Of(c).Mon
+	client.Of(c).Mu.Unlock()
 	if current == old || current.RemoteAddr().String() == endpoint {
 		t.Fatal("recovery did not authenticate a different MON")
 	}
-	recovered := requireNativeMonValue(t, ctx, control, token, "recovered", overwrite.Input, nil)
+	recovered := requireNativeMonValue(t, ctx, controlDir, token, "recovered", overwrite.Input, nil)
 	t.Log(monOutcomeResultSummary(recovered))
 	if options.ConnectionMode == messenger.CRCMode {
 		if after := requireMonOutcomeWrite(t, probe, mutationFront, input); after != submitted {
@@ -197,9 +199,9 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		if observed.Connection == submitted.Connection || observed.Peer == submitted.Peer {
 			t.Fatal("recovery read did not use another authenticated MON connection")
 		}
-		identity.Recovery, identity.RecoveryGlobalID = &observed, c.core.SnapshotAuth().GlobalID
-		writeMonOutcomeIdentity(t, control, identity)
-		t.Logf("recovery CRC MON read: peer=%s connection=%d global_id=%d tid=%d sequence=%d; original local mutation writes=1", observed.Peer, observed.Connection, c.core.SnapshotAuth().GlobalID, observed.Transaction, observed.Sequence)
+		identity.Recovery, identity.RecoveryGlobalID = &observed, client.Of(c).SnapshotAuth().GlobalID
+		writeMonOutcomeIdentity(t, controlDir, identity)
+		t.Logf("recovery CRC MON read: peer=%s connection=%d global_id=%d tid=%d sequence=%d; original local mutation writes=1", observed.Peer, observed.Connection, client.Of(c).SnapshotAuth().GlobalID, observed.Transaction, observed.Sequence)
 	} else {
 		t.Log("secure mode: native state and padded local write count checked; CRC transaction receipt is unavailable")
 	}

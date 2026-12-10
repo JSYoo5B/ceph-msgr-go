@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
@@ -213,8 +214,8 @@ func (o *OSDConnection) NextBackoff(ctx context.Context) (OSDBackoffEvent, error
 	if err := ctx.Err(); err != nil {
 		return OSDBackoffEvent{}, err
 	}
-	if !o.client.options.OSDProfile.replicatedPG() {
-		return OSDBackoffEvent{}, ErrUnsupportedFeatures
+	if !replicatedPG(o.client.options.OSDProfile) {
+		return OSDBackoffEvent{}, control.ErrUnsupportedFeatures
 	}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -321,7 +322,7 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 	}
 	if !b.gateInstalled {
 		b.mu.Unlock()
-		return ErrUnsupportedFeatures
+		return control.ErrUnsupportedFeatures
 	}
 	if current.acked || current.acking {
 		b.mu.Unlock()

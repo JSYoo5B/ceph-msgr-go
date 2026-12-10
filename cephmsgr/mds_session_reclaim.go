@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -17,7 +18,7 @@ import (
 type MDSReclaimReply struct {
 	Result    int32
 	Epoch     uint32
-	Addresses []MDSMapAddress
+	Addresses []control.MDSMapAddress
 }
 
 // Reclaim asks the MDS to evict the session whose client metadata uuid is
@@ -127,7 +128,7 @@ func (s *MDSSession) FinishReclaim(ctx context.Context) error {
 func publicReclaimReply(r mds.ReclaimReply) MDSReclaimReply {
 	out := MDSReclaimReply{Result: r.Result, Epoch: r.Epoch}
 	for _, a := range r.Addresses {
-		out.Addresses = append(out.Addresses, MDSMapAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID})
+		out.Addresses = append(out.Addresses, control.MDSMapAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID})
 	}
 	return out
 }

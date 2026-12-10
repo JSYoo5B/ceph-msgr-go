@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -12,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -44,8 +44,8 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 		t.Skip("the request-specific map-version relay requires the CRC fixture")
 	}
 	admin, _, _, _ := osdFixture(t)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	requireUsableFixture(t, control)
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	_, peon, seed := quorumPeonSeed(t, ctx, admin)
@@ -64,7 +64,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	// The fault must finish through actual EOF, before the unrelated
 	// keepalive timeout. Recovery retains its ordinary caller setup bound.
 	options.KeepaliveInterval, options.KeepaliveTimeout = 30*time.Second, 60*time.Second
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,14 +72,14 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	before := client.Snapshot()
 	relay.arm()
 	type outcome struct {
-		version cephmsgr.MapVersionResult
+		version control.MapVersionResult
 		err     error
 	}
 	result := make(chan outcome, 1)
 	callDone := make(chan struct{})
 	go func() {
 		defer close(callDone)
-		version, err := client.MapVersion(ctx, cephmsgr.OSDMapKind)
+		version, err := client.MapVersion(ctx, control.OSDMapKind)
 		result <- outcome{version, err}
 	}()
 	defer func() {
@@ -113,24 +113,24 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 		}
 		restore, stop := context.WithTimeout(context.Background(), 180*time.Second)
 		defer stop()
-		if err := testcluster.ControlDaemon(restore, control, "start", "mon", peon); err != nil {
-			markFixtureUnusable(t, control, "map-version stopped MON did not restart")
+		if err := testcluster.ControlDaemon(restore, controlDir, "start", "mon", peon); err != nil {
+			markFixtureUnusable(t, controlDir, "map-version stopped MON did not restart")
 			t.Error("restore stopped MON", err)
 			return
 		}
-		if _, err := settleNativeMonitorElection(restore, admin, control, "restarted", monState, monState.Members); err != nil {
-			markFixtureUnusable(t, control, "map-version full quorum did not settle after restart")
+		if _, err := settleNativeMonitorElection(restore, admin, controlDir, "restarted", monState, monState.Members); err != nil {
+			markFixtureUnusable(t, controlDir, "map-version full quorum did not settle after restart")
 			t.Error(err)
 		}
 	}()
 	// Set ownership before the control call: a controller error cannot prove
 	// that the daemon is still running, so restoration remains mandatory.
 	stopped = true
-	if err := testcluster.ControlDaemon(ctx, control, action, "mon", peon); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, action, "mon", peon); err != nil {
 		t.Fatal(action+" the reply's connected MON", err)
 	}
 	if action == "kill" {
-		requireMonKillReceipt(t, control, peon)
+		requireMonKillReceipt(t, controlDir, peon)
 	}
 	var lost outcome
 	select {
@@ -139,7 +139,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 		t.Fatal("pending request did not end after MON stop", ctx.Err())
 	}
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss(action, lost.err) || ctx.Err() != nil || lost.version != (cephmsgr.MapVersionResult{}) {
+	if !errors.As(lost.err, &unknown) || !mapVersionPeerLoss(action, lost.err) || ctx.Err() != nil || lost.version != (control.MapVersionResult{}) {
 		t.Fatal("connected "+action+" did not preserve an uncertain peer loss and empty result", lost)
 	}
 	var ended mapVersionRelayEnd
@@ -159,7 +159,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	}
 	t.Logf("connected MON %s ended by %s after server reply: peer=%s GID=%d connection=%d TID=%d sequence=%d handle=%d epoch=%d oldest=%d terminal=%v transport=%v",
 		peon, action, held.Request.Endpoint, before.GlobalID, held.Request.Connection, held.Request.TID, held.Request.Sequence, held.Request.Handle, held.Newest, held.Oldest, lost.err, ended.Err)
-	fresh, err := client.MapVersion(ctx, cephmsgr.OSDMapKind)
+	fresh, err := client.MapVersion(ctx, control.OSDMapKind)
 	if err != nil || fresh.Newest == 0 || fresh.Oldest == 0 || fresh.Oldest > fresh.Newest {
 		t.Fatal("fresh explicit map-version request after connected stop", fresh, err)
 	}
@@ -182,13 +182,13 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	}
 	t.Logf("explicit recovery: peer=%s GID=%d connection=%d TID=%d sequence=%d handle=%d epoch=%d oldest=%d native=%d; original query not replayed",
 		next.Request.Endpoint, after.GlobalID, next.Request.Connection, next.Request.TID, next.Request.Sequence, next.Request.Handle, fresh.Newest, fresh.Oldest, native)
-	if err := testcluster.ControlDaemon(ctx, control, "start", "mon", peon); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", peon); err != nil {
 		t.Fatal("restart stopped MON", err)
 	}
 	stopped = false
-	summary, err := settleNativeMonitorElection(ctx, admin, control, "restarted", monState, monState.Members)
+	summary, err := settleNativeMonitorElection(ctx, admin, controlDir, "restarted", monState, monState.Members)
 	if err != nil {
-		markFixtureUnusable(t, control, "map-version full quorum did not settle after restart")
+		markFixtureUnusable(t, controlDir, "map-version full quorum did not settle after restart")
 		t.Fatal(err)
 	}
 	t.Log(summary)

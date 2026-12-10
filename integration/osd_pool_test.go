@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
@@ -504,13 +505,13 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 // suite) instead of clearing a flag it did not set, and every change is read
 // back from the native OSDMap.
 type snapTrimHold struct {
-	c        *cephmsgr.Client
+	c        *control.Client
 	released bool
 }
 
 // holdSnapTrim sets nosnaptrim until release or the end of the test, after a
 // native readback shows it absent, and confirms natively that it is set.
-func holdSnapTrim(t *testing.T, ctx context.Context, c *cephmsgr.Client) *snapTrimHold {
+func holdSnapTrim(t *testing.T, ctx context.Context, c *control.Client) *snapTrimHold {
 	t.Helper()
 	if flags := nativePool(t, ctx, "osdflags", map[string]any{"action": "show"}); slices.Contains(flags.OSDMapFlags, "nosnaptrim") {
 		t.Fatalf("nosnaptrim is already set at epoch %d before this test sets it: %v", flags.Epoch, flags.OSDMapFlags)

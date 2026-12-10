@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,7 +19,7 @@ import (
 // explicitly resubmits the first, proves completed-flush deduplication, and
 // first-sends the second, without repeating either data writeback.
 func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCephFSDataControl,
-	client *cephmsgr.Client, dials *recoveryDials, oldConnection *cephmsgr.MDSConnection,
+	client *control.Client, dials *recoveryDials, oldConnection *cephmsgr.MDSConnection,
 	oldSession *cephmsgr.MDSSession, oldAgent *cephfsCapAgent, realms map[uint64]cephmsgr.MDSSnapRealm,
 	metadata map[string]string, io *cephfsDataIO, ino, replaySnapshot uint64, facts map[string]any,
 ) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, cephmsgr.MDSTarget) {

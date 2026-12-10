@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -17,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -171,7 +171,7 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("explicit CRC MON authentication", err)
 	}
@@ -248,7 +248,7 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	// Secure remains the default and cannot fall back against these listeners.
 	secure := integrationOptions(t)
 	secure.ConnectionMode = messenger.SecureMode
-	rejected, err := cephmsgr.Dial(ctx, secure)
+	rejected, err := control.Dial(ctx, secure)
 	if rejected != nil {
 		rejected.Close()
 		t.Fatal("secure client silently accepted the CRC-only MON")

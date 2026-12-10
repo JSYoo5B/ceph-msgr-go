@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"testing"
@@ -16,9 +17,9 @@ import (
 
 func backoffUnitConnection() *OSDConnection {
 	ctx := context.Background()
-	c := &Client{options: Options{MaxFrameSize: 4096, OSDProfile: OSDProfileReplicatedPG}, core: &client.Core{Ctx: ctx, Auth: &cephx.Client{GlobalID: 7}}}
-	o := &OSDConnection{client: refOf(c), ctx: ctx, target: OSDTarget{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)}
-	refOf(c).osdConns().conns.Put(3, o)
+	c := &clientRef{options: &control.Options{MaxFrameSize: 4096, OSDProfile: control.OSDProfileReplicatedPG}, core: &client.Core{Ctx: ctx, Auth: &cephx.Client{GlobalID: 7}}}
+	o := &OSDConnection{client: c, ctx: ctx, target: OSDTarget{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)}
+	c.osdConns().conns.Put(3, o)
 	o.backoffState = newOSDBackoffState(4096)
 	return o
 }
@@ -75,7 +76,7 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := o.AckBackoff(context.Background(), event); !errors.Is(err, ErrUnsupportedFeatures) {
+	if err := o.AckBackoff(context.Background(), event); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal("ACK sent without verified writer gate", err)
 	}
 	if b.active[1].acked || b.active[1].acking {

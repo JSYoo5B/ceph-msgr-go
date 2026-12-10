@@ -5,12 +5,12 @@ import (
 	"context"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
@@ -54,7 +54,7 @@ func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
 	peerMGR := &serviceMGR{ack: true, period: 1}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, serviceOptions(t, peerMGR))
+	c, err := control.Dial(ctx, serviceOptions(t, peerMGR))
 	if err != nil {
 		t.Fatal(err)
 	}

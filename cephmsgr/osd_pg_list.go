@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -155,7 +156,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 	if target.Primary != o.target.ID {
 		return result, osd.Reply{}, ErrOSDPGListTarget
 	}
-	if !validShardPlacement(target.Erasure, target.Shard, target.PrimaryFirst) || target.Erasure && !c.options.OSDProfile.replicatedPG() {
+	if !validShardPlacement(target.Erasure, target.Shard, target.PrimaryFirst) || target.Erasure && !replicatedPG(c.options.OSDProfile) {
 		return result, osd.Reply{}, fmt.Errorf("%w: a PG shard needs erasure-coded placement and a replicated-PG profile", osd.ErrRequest)
 	}
 	select {
@@ -172,10 +173,10 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 	if err := operation.Err(); err != nil {
 		return result, osd.Reply{}, o.operationError(err)
 	}
-	m, err := encode(c.options.OSDProfile.requestV9(), c.options.OSDProfile.replicatedPG())
+	m, err := encode(requestV9(c.options.OSDProfile), replicatedPG(c.options.OSDProfile))
 	if err != nil {
 		if errors.Is(err, osd.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", ErrUnsupportedFeatures, err)
+			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
 		}
 		return result, osd.Reply{}, err
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 		// The opt-in profile withholds every other bit the CephFS profile
 		// withholds and declares only CHARMAP in addition.
 		"cephfs-charmap": {mds.CephFSCharmapClientFeatures, func(t *testing.T) (*MDSConnection, *mdsTestPeer, context.Context) {
-			c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *Options) { o.EnableCephFSCharmap = true })
+			c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *control.Options) { o.EnableCephFSCharmap = true })
 			m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 			if err != nil {
 				t.Fatal(err)

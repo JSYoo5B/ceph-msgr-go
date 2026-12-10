@@ -7,19 +7,18 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // A context may inspect the client while checking its own lifetime. Snapshot
 // reads session readiness, so an Err callback under a session lock deadlocks.
 type snapshotAdmissionContext struct {
 	context.Context
-	client  *cephmsgr.Client
+	client  *control.Client
 	fsid    string
 	mgr     bool
 	checks  atomic.Uint32

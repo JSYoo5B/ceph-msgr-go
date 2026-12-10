@@ -57,7 +57,7 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	}
 	for _, code := range []OSDOpcode{OSDGetOmapKeys, OSDGetOmapValues, OSDGetOmapValuesByKeys} {
 		base := osdOmapOp(code)
-		for _, budget := range []uint32{0, 3, c.options.MaxFrameSize, math.MaxUint32} {
+		for _, budget := range []uint32{0, 3, refOf(c).options.MaxFrameSize, math.MaxUint32} {
 			op := base
 			op.Omap.MaxOutputBytes = budget
 			check("missing/oversized complete reply budget", []OSDOperation{op})
@@ -109,7 +109,7 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		}
 		check("by-key invalid "+field, []OSDOperation{op})
 	}
-	large := strings.Repeat("x", int(c.options.MaxFrameSize))
+	large := strings.Repeat("x", int(refOf(c).options.MaxFrameSize))
 	keys = osdOmapOp(OSDGetOmapKeys)
 	keys.Omap.StartAfter = large
 	check("large cursor", []OSDOperation{keys})
@@ -120,7 +120,7 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	bykeys.Omap.Keys = []string{large}
 	check("large explicit key", []OSDOperation{bykeys})
 	values = osdOmapOp(OSDGetOmapValues)
-	values.Omap.MaxOutputBytes = c.options.MaxFrameSize / 2
+	values.Omap.MaxOutputBytes = refOf(c).options.MaxFrameSize / 2
 	check("aggregate vector output budget", []OSDOperation{values, values})
 	for _, code := range []OSDOpcode{OSDRead, OSDStat, OSDGetXattrs, OSDGetOmapHeader, OSDCompareOmap, OSDSetOmapValues, OSDSetOmapHeader, OSDClearOmap, OSDRemoveOmapKeyRange, 0x220f} {
 		op := OSDOperation{Code: code, Omap: OSDOmapInput{Keys: []string{}}}

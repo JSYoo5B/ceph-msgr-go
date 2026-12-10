@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -165,7 +166,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 	}
 	options := integrationOptions(t)
 	options.EnableOSD = true
-	options.OSDProfile = cephmsgr.OSDProfileReplicatedPGRequestV9ReplyV8
+	options.OSDProfile = control.OSDProfileReplicatedPGRequestV9ReplyV8
 	if options.ConnectionMode == messenger.CRCMode {
 		reason = "CRC observation pending validation; transferred object frames are retained on failure"
 		dial := options.DialContext
@@ -185,7 +186,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 			return tap, nil
 		}
 	}
-	subject, err := cephmsgr.Dial(ctx, options)
+	subject, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("request-v9 MON admission", err)
 	}

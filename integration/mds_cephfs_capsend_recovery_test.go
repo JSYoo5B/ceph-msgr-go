@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -70,7 +71,7 @@ func capSendIncomingDrop(log *nativeMDSCephFSCompletionLog, ino, tid, follows ui
 //     incarnation must apply both as new flushes (neither deduplicated), and
 //     both FLUSH_ACKs must correlate. No object request is repeated.
 func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCephFSDataControl,
-	client *cephmsgr.Client, dials *recoveryDials, oldConnection *cephmsgr.MDSConnection,
+	client *control.Client, dials *recoveryDials, oldConnection *cephmsgr.MDSConnection,
 	oldSession *cephmsgr.MDSSession, oldAgent *cephfsCapAgent, realms map[uint64]cephmsgr.MDSSnapRealm,
 	metadata map[string]string, io *cephfsDataIO, uncertain *cephfsHeadFlush, prepareRefused func() *cephfsHeadFlush, facts map[string]any,
 ) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, cephmsgr.MDSTarget, *cephfsHeadFlush) {

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -55,7 +57,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 		}
 		return conn, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,9 +66,9 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
 	}
-	c.core.Mu.Lock()
-	old := c.core.Mgr
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	old := client.Of(c).Mgr
+	client.Of(c).Mu.Unlock()
 	// No application command is needed to keep the idle MGR alive. Actual
 	// Ceph keepalive acknowledgments must sustain it beyond the timeout.
 	select {
@@ -123,9 +125,9 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("fresh MGR session did not recover", err)
 	}
-	c.core.Mu.Lock()
-	fresh := c.core.Mgr
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	fresh := client.Of(c).Mgr
+	client.Of(c).Mu.Unlock()
 	if fresh == old || !errors.Is(old.Err(), messenger.ErrKeepaliveTimeout) {
 		t.Fatal("stalled MGR was reused", old.Err())
 	}
@@ -225,7 +227,7 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 		}
 		return conn, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if relay != nil {
 		defer func() { relay.Close(); relay.wg.Wait() }()
 	}

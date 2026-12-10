@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
@@ -17,11 +19,11 @@ import (
 
 // lostCephFSSession opens a CephFS session, then simulates an MDS restart:
 // the transport dies and the resume attempt is answered with RESET.
-func lostCephFSSession(t *testing.T, maxFrame uint32) (*Client, *MDSSession, <-chan *mdsTestPeer, context.Context) {
+func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *MDSSession, <-chan *mdsTestPeer, context.Context) {
 	t.Helper()
 	c, peers, ctx := cephfsTestClient(t)
 	if maxFrame != 0 {
-		c.options.MaxFrameSize = maxFrame
+		refOf(c).options.MaxFrameSize = maxFrame
 	}
 	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
@@ -122,10 +124,10 @@ func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 		if opened, calls, err := m.ReconnectSession(ctx, lost, invalid, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, messenger.ErrLimitExceeded) || opened != nil || len(calls) != 0 {
 			t.Fatal("invalid fragment limit admitted", limit, err)
 		}
-		c.core.Mu.Lock()
+		client.Of(c).Mu.Lock()
 		admitted := m.cephfs != nil
-		c.core.Mu.Unlock()
-		if admitted || len(c.core.Calls) != 0 {
+		client.Of(c).Mu.Unlock()
+		if admitted || len(client.Of(c).Calls) != 0 {
 			t.Fatal("invalid fragment limit consumed session or request admission")
 		}
 	}
@@ -302,8 +304,8 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 			t.Fatal("resubmitted call", reply, err)
 		}
 	}
-	if len(c.core.Calls) != 0 {
-		t.Fatal("slots leaked", len(c.core.Calls))
+	if len(client.Of(c).Calls) != 0 {
+		t.Fatal("slots leaked", len(client.Of(c).Calls))
 	}
 }
 

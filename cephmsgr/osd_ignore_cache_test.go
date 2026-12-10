@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -19,11 +21,11 @@ import (
 )
 
 func TestOSDCachePoolOptionRequiresOSD(t *testing.T) {
-	if _, err := Dial(context.Background(), Options{EnableOSDCachePools: true}); !errors.Is(err, ErrOSDDisabled) {
+	if _, err := control.Dial(context.Background(), control.Options{EnableOSDCachePools: true}); !errors.Is(err, control.ErrOSDDisabled) {
 		t.Fatal("cache-pool opt-in without OSD admitted", err)
 	}
-	for _, p := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
-		if err := validateOSDProfile(Options{EnableOSD: true, EnableOSDCachePools: true, OSDProfile: p}); err != nil {
+	for _, p := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
+		if err := profileRefusal(control.Options{EnableOSD: true, EnableOSDCachePools: true, OSDProfile: p}); err != nil {
 			t.Fatal("existing profile excluded", p, err)
 		}
 	}
@@ -58,7 +60,7 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 		"truncate-size": func(o *OSDConnection, r *OSDRequest) { r.Operations[0].TruncateSize = 1 },
 		"truncate-seq":  func(o *OSDConnection, r *OSDRequest) { r.Operations[0].TruncateSequence = 1 },
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
 			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
 				o := backoffUnitConnection()
@@ -70,7 +72,7 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{IgnoreCache: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDRead, Length: 2}}}
-				if profile.replicatedPG() {
+				if replicatedPG(profile) {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(o, &r)
@@ -85,7 +87,9 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 	}
 }
 
-func profileNameForCacheTest(p OSDProfile) string { return []string{"v6", "v8", "reply-v8", "v9"}[p] }
+func profileNameForCacheTest(p control.OSDProfile) string {
+	return []string{"v6", "v8", "reply-v8", "v9"}[p]
+}
 
 func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 	o := backoffUnitConnection()
@@ -115,7 +119,7 @@ func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 // Real Dial/OpenOSD/private MON admission against authenticated synthetic peers
 // checks public plumbing, strict reply selection and uncertain mutation policy.
 func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
 			options := mockOptions(t, 20, [16]byte{1})
 			options.EnableOSD, options.EnableOSDCachePools, options.OSDProfile = true, true, profile
@@ -135,7 +139,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 					}
 					cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: services, Payload: func(tag transport.Tag, p []byte) []byte {
 						mask := osd.FeatureCachePool
-						if profile.replicatedPG() {
+						if replicatedPG(profile) {
 							mask |= 1 << 30
 						}
 						return backoffTransportFeatures(tag, p, mask)
@@ -184,13 +188,13 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 					defer server.Close()
 					r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: uint64(osdID), Payload: func(tag transport.Tag, p []byte) []byte {
 						mask := osd.FeatureCachePool
-						if profile.replicatedPG() {
+						if replicatedPG(profile) {
 							mask |= 1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57
 						}
-						if profile.replyV8() {
+						if replyV8(profile) {
 							mask |= 1 << 58
 						}
-						if profile.requestV9() {
+						if requestV9(profile) {
 							mask |= 1 << 49
 						}
 						return backoffTransportFeatures(tag, p, mask)
@@ -218,17 +222,26 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			c, err := Dial(ctx, options)
+			c, err := control.Dial(ctx, options)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer c.Close()
 			// The same opted-in requirement applies to the independent named MON path.
-			fsid, addresses, err := c.namedMonitorAddresses(ctx, "a")
-			if err != nil || len(addresses) == 0 {
-				t.Fatal(err)
+			core := client.Of(c)
+			core.Mu.Lock()
+			fsid := core.FSID
+			var addresses []ceph.Address
+			for _, member := range core.MonMap.Members {
+				if member.Name == "a" {
+					addresses = append(addresses, member.Addresses...)
+				}
 			}
-			private, err := c.openNamedMonitor(ctx, "a", fsid, addresses[0])
+			core.Mu.Unlock()
+			if len(addresses) == 0 {
+				t.Fatal("MonMap names no mon.a")
+			}
+			private, err := core.OpenPrivateMonitor(ctx, "a", fsid, addresses[0], nil)
 			if err != nil {
 				t.Fatal("private MON lost cache-pool capability", err)
 			}
@@ -240,7 +253,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			}
 			peer := <-peers
 			request := OSDRequest{IgnoreCache: true, MapEpoch: 5, Object: OSDObject{Pool: 1, Name: "object"}, Operations: []OSDOperation{{Code: OSDRead, Length: 1}}}
-			if profile.replicatedPG() {
+			if replicatedPG(profile) {
 				request.Placement = &OSDPlacement{PG: OSDPG{Pool: 1}, Primary: 0}
 			}
 			type result struct {
@@ -251,13 +264,13 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			go func() { r, err := o.Request(ctx, request); done <- result{r, err} }()
 			sent := peer.next(t)
 			offset := 8
-			if profile.replicatedPG() {
+			if replicatedPG(profile) {
 				offset = 32
 			}
 			if binary.LittleEndian.Uint32(sent.Front[offset:])&uint32(osd.FlagIgnoreCache) == 0 {
 				t.Fatal("public IgnoreCache flag was not transmitted")
 			}
-			if profile == OSDProfileObjectHash {
+			if profile == control.OSDProfileObjectHash {
 				peer.reply(t, sent)
 			} else {
 				backoffProfileReadReply(t, peer, profile, request, sent)
@@ -293,7 +306,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			peer = <-peers
 			flush := request
 			flush.IgnoreOverlay, flush.Operations = true, []OSDOperation{{Code: OSDCacheFlush}}
-			if profile.replicatedPG() {
+			if replicatedPG(profile) {
 				flush.Placement = &OSDPlacement{PG: OSDPG{Pool: 1}, Primary: 1}
 			}
 			go func() { r, err := o.Request(ctx, flush); done <- result{r, err} }()
@@ -385,7 +398,7 @@ func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 		"xattr":           func(o *OSDConnection, r *OSDRequest) { r.Operations[0].Xattr.Name = "k" },
 		"overlay-on-read": func(o *OSDConnection, r *OSDRequest) { r.Operations[0] = OSDOperation{Code: OSDRead, Length: 1} },
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPG, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for name, edit := range edits {
 			t.Run(profileNameForCacheTest(profile)+"/"+name, func(t *testing.T) {
 				o := backoffUnitConnection()
@@ -396,7 +409,7 @@ func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				o.client.core.Calls = make(chan struct{}, 1)
 				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{IgnoreCache: true, IgnoreOverlay: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDCacheFlush}}}
-				if profile.replicatedPG() {
+				if replicatedPG(profile) {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 				}
 				edit(o, &r)

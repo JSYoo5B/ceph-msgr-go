@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -13,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -66,7 +66,7 @@ func (c *mgrServiceWaitContext) Done() <-chan struct{} {
 // dial after the inverse mutation, canceled identities stay absent natively,
 // and a released identity is reused only by a new explicit call. This is not
 // the zero-daemon bootstrap of TestCephMgrServiceColdBootstrapIntegration.
-func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin *cephmsgr.Client) {
+func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin *control.Client) {
 	t.Helper()
 	receipt := struct {
 		Before            mgrServiceNativeMap `json:"before"`
@@ -93,7 +93,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 			t.Error("preserve unavailable MGR evidence", err)
 		}
 	})
-	setDown := func(call context.Context, client *cephmsgr.Client, value string) error {
+	setDown := func(call context.Context, client *control.Client, value string) error {
 		command, err := newCommand("mgr set", map[string]any{"var": "down", "val": value})
 		if err != nil {
 			return err
@@ -110,7 +110,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 		clearNeeded = false // Never retry an uncertain restoration mutation.
 		stop, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		client, err := cephmsgr.Dial(stop, integrationOptions(t))
+		client, err := control.Dial(stop, integrationOptions(t))
 		if err != nil {
 			t.Error("open MON-only restoration client", err)
 			return
@@ -141,14 +141,14 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 		}
 		return dial(call, network, address)
 	}
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	waitDown := func(c *cephmsgr.Client) {
+	waitDown := func(c *control.Client) {
 		t.Helper()
-		waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+		waitClientState(t, c, ctx, func(s control.State) bool {
 			return s.Manager.MapEpoch >= receipt.Down.Epoch && !s.Manager.Available && s.Manager.GlobalID == 0
 		})
 	}
@@ -161,7 +161,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 		svc *mgrservice.Service
 		err error
 	}
-	start := func(c *cephmsgr.Client, call context.Context, daemon string) <-chan opened {
+	start := func(c *control.Client, call context.Context, daemon string) <-chan opened {
 		t.Helper()
 		entered := &mgrServiceWaitContext{Context: call, entered: make(chan struct{})}
 		result := make(chan opened, 1)
@@ -197,7 +197,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	canceled := start(client, cancelCtx, "cancel")
 	cancel()
 	receipt.KnownCancel = known(canceled, context.Canceled)
-	closing, err := cephmsgr.Dial(ctx, options)
+	closing, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 		t.Fatal("resumed registration identity or dial count differs")
 	}
 	receipt.WaitingGID = entry.GID
-	bound := waitClientState(t, client, ctx, func(s cephmsgr.State) bool {
+	bound := waitClientState(t, client, ctx, func(s control.State) bool {
 		return s.Manager.Available && s.Manager.MapEpoch >= receipt.RestoredMap.Epoch
 	})
 	if bound.Manager.Name != receipt.RestoredMap.Name || bound.Manager.GlobalID != receipt.RestoredMap.GID {

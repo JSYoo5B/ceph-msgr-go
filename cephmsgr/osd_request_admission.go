@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 
@@ -26,7 +27,7 @@ func (o *OSDConnection) validateIgnoreCache(request OSDRequest) error {
 		}
 	}
 	if !o.client.options.EnableOSDCachePools {
-		return fmt.Errorf("%w: IgnoreCache requires EnableOSDCachePools", ErrUnsupportedFeatures)
+		return fmt.Errorf("%w: IgnoreCache requires EnableOSDCachePools", control.ErrUnsupportedFeatures)
 	}
 	if request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure {
 		return fmt.Errorf("%w: IgnoreCache refuses resubmission and erasure-coded placement", osd.ErrRequest)
@@ -41,7 +42,7 @@ func (o *OSDConnection) validateIgnoreCache(request OSDRequest) error {
 	}
 	if err := osd.ValidateIgnoreCache(input, o.features); err != nil {
 		if errors.Is(err, osd.ErrFeatures) {
-			return fmt.Errorf("%w: %w", ErrUnsupportedFeatures, err)
+			return fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
 		}
 		return err
 	}
@@ -55,7 +56,7 @@ func (o *OSDConnection) validateIgnoreCache(request OSDRequest) error {
 func (o *OSDConnection) validateCopyFromCacheFlags(request OSDRequest) error {
 	for _, op := range request.Operations {
 		if (op.CopyFrom.SourceIgnoreOverlay || op.CopyFrom.SourceIgnoreCache) && !o.client.options.EnableOSDCachePools {
-			return fmt.Errorf("%w: the copy source cache flags require EnableOSDCachePools", ErrUnsupportedFeatures)
+			return fmt.Errorf("%w: the copy source cache flags require EnableOSDCachePools", control.ErrUnsupportedFeatures)
 		}
 	}
 	return nil
@@ -153,7 +154,7 @@ func (o *OSDConnection) validateCacheOperation(request OSDRequest) error {
 		return nil
 	}
 	if cache && !o.client.options.EnableOSDCachePools {
-		return fmt.Errorf("%w: cache-tier operations require EnableOSDCachePools", ErrUnsupportedFeatures)
+		return fmt.Errorf("%w: cache-tier operations require EnableOSDCachePools", control.ErrUnsupportedFeatures)
 	}
 	if cache && (request.Resubmit != nil || request.Placement != nil && request.Placement.Erasure) {
 		return fmt.Errorf("%w: cache-tier operations refuse resubmission and erasure-coded placement", osd.ErrRequest)
@@ -173,7 +174,7 @@ func (o *OSDConnection) validateCacheOperation(request OSDRequest) error {
 	}
 	if err := osd.ValidateCacheRequest(input, o.features); err != nil {
 		if errors.Is(err, osd.ErrFeatures) {
-			return fmt.Errorf("%w: %w", ErrUnsupportedFeatures, err)
+			return fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
 		}
 		return err
 	}

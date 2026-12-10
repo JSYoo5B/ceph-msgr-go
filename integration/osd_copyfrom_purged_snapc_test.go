@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -142,7 +143,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		fixture, request, hash = replicatedPGFixture, replicatedPGRequest, true
 	}
 	c, _, base, _ := fixture(t)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	ctx, cancel := context.WithTimeout(context.Background(), 900*time.Second)
 	defer cancel()
 
@@ -161,7 +162,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		Snaps        map[string]uint64              `json:"snaps"`
 		Source       nativeXattrSnapshot            `json:"source"`
 		Managers     []string                       `json:"stopped_managers"`
-		Removal      cephmsgr.PoolOpResult          `json:"snap_removal"`
+		Removal      control.PoolOpResult           `json:"snap_removal"`
 		States       map[string]copyPurgedTrimState `json:"trim_states"`
 		Observations map[string]int                 `json:"observations"`
 		Cells        []cell                         `json:"cells"`
@@ -169,7 +170,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		raw, err := json.Marshal(receipt)
 		if err == nil {
-			err = testcluster.WritePublicEvidence(filepath.Join(control, "osd-copyfrom-purged-snapc-results.json"), raw)
+			err = testcluster.WritePublicEvidence(filepath.Join(controlDir, "osd-copyfrom-purged-snapc-results.json"), raw)
 		}
 		if err != nil {
 			t.Error("purged SnapContext copy evidence", err)
@@ -257,7 +258,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 			if !stopped[name] {
 				continue
 			}
-			if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", name); err != nil {
+			if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", name); err != nil {
 				errs = append(errs, fmt.Errorf("start mgr.%s: %w", name, err))
 				continue
 			}
@@ -275,12 +276,12 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	// The standbys stop first, so none is promoted while the active stops.
 	for i := len(managers) - 1; i >= 0; i-- {
 		stopped[managers[i]] = true
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", managers[i]); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", managers[i]); err != nil {
 			t.Fatalf("stop mgr.%s: %v", managers[i], err)
 		}
 	}
 	receipt.Managers = managers
-	receipt.Removal, err = c.PoolOp(ctx, cephmsgr.PoolOpRequest{Pool: uint32(receipt.Pool), Op: cephmsgr.SelfManagedSnapshotRemove, Snapshot: removed})
+	receipt.Removal, err = c.PoolOp(ctx, control.PoolOpRequest{Pool: uint32(receipt.Pool), Op: control.SelfManagedSnapshotRemove, Snapshot: removed})
 	if err != nil || receipt.Removal.Code != 0 || receipt.Removal.Epoch == 0 {
 		t.Fatal("remove self-managed snap", removed, receipt.Removal, err)
 	}

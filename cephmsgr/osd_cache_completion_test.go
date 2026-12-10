@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -41,7 +42,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 		{"ondisk", OSDReplyOnDisk, 0, true}, {"ack-ondisk", OSDReplyAck | OSDReplyOnDisk, 0, true},
 		{"signed-enoent-no-completion", 0, -2, true}, {"signed-enoent-ack-only", OSDReplyAck, -2, true},
 	}
-	for _, profile := range []OSDProfile{OSDProfileObjectHash, OSDProfileReplicatedPGReplyV8, OSDProfileReplicatedPGRequestV9ReplyV8} {
+	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, op := range operations {
 			for _, tc := range completions {
 				t.Run(profileNameForCacheTest(profile)+"/"+op.name+"/"+tc.name, func(t *testing.T) {
@@ -56,7 +57,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 						request.ModificationTime = OSDTime{Seconds: 1700000900}
 					}
 					offset := 8
-					if profile.replicatedPG() {
+					if replicatedPG(profile) {
 						request.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
 						offset = 32
 					}
@@ -71,7 +72,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 						perOp = tc.code
 					}
 					var response message.Message
-					if profile == OSDProfileObjectHash {
+					if profile == control.OSDProfileObjectHash {
 						response = osdXattrSyntheticReply(t, request.Operations, make([][]byte, 1), []int32{perOp}, tc.code, tc.flags)
 					} else {
 						response = replyV8ProfileMessage(request, make([][]byte, 1), []int32{perOp}, tc.code, tc.flags, false)

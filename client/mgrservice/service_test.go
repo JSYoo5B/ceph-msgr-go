@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -16,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
@@ -83,7 +83,7 @@ func serviceConfigure(period, threshold uint32) message.Message {
 	return message.Message{Type: ceph.MgrConfigureMessage, Version: 4, CompatVersion: 1, Front: front}
 }
 
-func serviceOptions(t *testing.T, peerMGR *serviceMGR) cephmsgr.Options {
+func serviceOptions(t *testing.T, peerMGR *serviceMGR) control.Options {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableMgrService = true
@@ -108,11 +108,11 @@ func serviceOptions(t *testing.T, peerMGR *serviceMGR) cephmsgr.Options {
 	return options
 }
 
-func dialClient(t *testing.T, peerMGR *serviceMGR) (*cephmsgr.Client, context.Context) {
+func dialClient(t *testing.T, peerMGR *serviceMGR) (*control.Client, context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	t.Cleanup(cancel)
-	c, err := cephmsgr.Dial(ctx, serviceOptions(t, peerMGR))
+	c, err := control.Dial(ctx, serviceOptions(t, peerMGR))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 func TestMgrServiceRequiresOptInAndValidIdentity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, mockOptions(t, 20, [16]byte{1}))
+	c, err := control.Dial(ctx, mockOptions(t, 20, [16]byte{1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,13 +393,13 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 			return false
 		}
 	})
-	if err := svc.Err(); !errors.Is(err, cephmsgr.ErrManagerChanged) {
+	if err := svc.Err(); !errors.Is(err, control.ErrManagerChanged) {
 		t.Fatal("failure cause:", err)
 	}
-	if err := svc.Report(ctx2, nil, nil); !errors.Is(err, ErrServiceClosed) || !errors.Is(err, cephmsgr.ErrManagerChanged) {
+	if err := svc.Report(ctx2, nil, nil); !errors.Is(err, ErrServiceClosed) || !errors.Is(err, control.ErrManagerChanged) {
 		t.Fatal("report on a failed handle:", err)
 	}
-	if err := svc.Close(ctx2); !errors.Is(err, cephmsgr.ErrManagerChanged) {
+	if err := svc.Close(ctx2); !errors.Is(err, control.ErrManagerChanged) {
 		t.Fatal("close on a failed handle:", err)
 	}
 	connects := peerMGR.connects
@@ -509,11 +509,11 @@ func TestMgrServiceConcurrentCloseOfAnAcknowledgedCloseSucceedsForEveryCaller(t 
 	}
 }
 
-func mockOptions(t *testing.T, release byte, fsid [16]byte) cephmsgr.Options {
+func mockOptions(t *testing.T, release byte, fsid [16]byte) control.Options {
 	t.Helper()
 	key, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(clienttest.Credential()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cephmsgr.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
+	return control.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
 }

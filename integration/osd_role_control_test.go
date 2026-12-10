@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"io"
 	"maps"
@@ -32,12 +33,12 @@ import (
 
 // osdRoleAdmitted asks the fixture whether this run admits the
 // osd-role-control capability (integration/fixture/osd_role_control.go).
-func osdRoleAdmitted(t *testing.T, ctx context.Context, control string) bool {
+func osdRoleAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "osd-role-admission", "osd-role-admission-completed", "osd-role"); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-admission", "osd-role-admission-completed", "osd-role"); err != nil {
 		t.Fatal("OSD role admission:", err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "osd-role-admission.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "osd-role-admission.json"))
 	var answer struct {
 		Label    string `json:"label"`
 		Admitted bool   `json:"admitted"`
@@ -67,12 +68,12 @@ type osdRoleMONLogCounts struct {
 
 // osdRoleMONLog asks the fixture for the MON log counts of osd.<id>, the
 // FSID refusals counted for sentFSID.
-func osdRoleMONLog(t *testing.T, ctx context.Context, control string, id int, sentFSID string) osdRoleMONLogCounts {
+func osdRoleMONLog(t *testing.T, ctx context.Context, controlDir string, id int, sentFSID string) osdRoleMONLogCounts {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "osd-role-mon-log", "osd-role-mon-log-completed", "osd-role", strconv.Itoa(id), sentFSID, "0"); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-mon-log", "osd-role-mon-log-completed", "osd-role", strconv.Itoa(id), sentFSID, "0"); err != nil {
 		t.Fatal("OSD role MON log:", err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "osd-role-mon-log.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "osd-role-mon-log.json"))
 	var counts osdRoleMONLogCounts
 	if err != nil || json.Unmarshal(data, &counts) != nil || counts.Label != "osd-role" || !counts.Admitted {
 		t.Fatal("OSD role MON log receipt:", err, string(data))
@@ -82,11 +83,11 @@ func osdRoleMONLog(t *testing.T, ctx context.Context, control string, id int, se
 
 // osdRoleMONLogUntil polls the MON log counts every two seconds until ok
 // holds or the bound passes, calling again (if set) every ten seconds.
-func osdRoleMONLogUntil(t *testing.T, ctx context.Context, control string, id int, sentFSID string, bound time.Duration, what string, ok func(osdRoleMONLogCounts) bool, again func()) osdRoleMONLogCounts {
+func osdRoleMONLogUntil(t *testing.T, ctx context.Context, controlDir string, id int, sentFSID string, bound time.Duration, what string, ok func(osdRoleMONLogCounts) bool, again func()) osdRoleMONLogCounts {
 	t.Helper()
 	deadline, next := time.Now().Add(bound), time.Now().Add(10*time.Second)
 	for {
-		counts := osdRoleMONLog(t, ctx, control, id, sentFSID)
+		counts := osdRoleMONLog(t, ctx, controlDir, id, sentFSID)
 		if ok(counts) {
 			return counts
 		}
@@ -114,12 +115,12 @@ type osdRoleOSDLogCounts struct {
 
 // osdRoleOSDLog asks the fixture how often the stock osd.0 logged dropping a
 // ping from osd.<id> that carried sentFSID.
-func osdRoleOSDLog(t *testing.T, ctx context.Context, control string, id int, sentFSID string) osdRoleOSDLogCounts {
+func osdRoleOSDLog(t *testing.T, ctx context.Context, controlDir string, id int, sentFSID string) osdRoleOSDLogCounts {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "osd-role-osd-log", "osd-role-osd-log-completed", "osd-role", "0", strconv.Itoa(id), sentFSID); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-osd-log", "osd-role-osd-log-completed", "osd-role", "0", strconv.Itoa(id), sentFSID); err != nil {
 		t.Fatal("OSD role OSD log:", err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "osd-role-osd-log.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "osd-role-osd-log.json"))
 	var counts osdRoleOSDLogCounts
 	if err != nil || json.Unmarshal(data, &counts) != nil || counts.Label != "osd-role" || !counts.Admitted {
 		t.Fatal("OSD role OSD log receipt:", err, string(data))
@@ -135,7 +136,7 @@ type osdRoleConfigEntry struct {
 
 // osdRoleConfig sets name for who in the central configuration database,
 // which must not hold it yet, and returns its removal (idempotent).
-func osdRoleConfig(t *testing.T, ctx context.Context, admin *cephmsgr.Client, who, name, value string) func() {
+func osdRoleConfig(t *testing.T, ctx context.Context, admin *control.Client, who, name, value string) func() {
 	t.Helper()
 	var dump []osdRoleConfigEntry
 	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "config dump", "format": "json"}), &dump); err != nil {
@@ -158,7 +159,7 @@ func osdRoleConfig(t *testing.T, ctx context.Context, admin *cephmsgr.Client, wh
 }
 
 // mgrAdminCommand sends a MGR command and fails on any error.
-func mgrAdminCommand(t *testing.T, ctx context.Context, admin *cephmsgr.Client, command map[string]any) []byte {
+func mgrAdminCommand(t *testing.T, ctx context.Context, admin *control.Client, command map[string]any) []byte {
 	t.Helper()
 	encoded, err := json.Marshal(command)
 	if err != nil {
@@ -203,7 +204,7 @@ type nativeOSDRoleDump struct {
 	XInfo  []nativeOSDXInfo     `json:"osd_xinfo"`
 }
 
-func osdRoleDump(t *testing.T, ctx context.Context, admin *cephmsgr.Client) nativeOSDRoleDump {
+func osdRoleDump(t *testing.T, ctx context.Context, admin *control.Client) nativeOSDRoleDump {
 	t.Helper()
 	var dump nativeOSDRoleDump
 	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "osd dump", "format": "json"}), &dump); err != nil {
@@ -241,7 +242,7 @@ func utimeSeconds(text string) int64 {
 
 // osdRoleUntil polls the native OSD map once per second until ok holds or
 // the bound passes.
-func osdRoleUntil(t *testing.T, ctx context.Context, admin *cephmsgr.Client, bound time.Duration, what string, ok func(nativeOSDRoleDump) bool) nativeOSDRoleDump {
+func osdRoleUntil(t *testing.T, ctx context.Context, admin *control.Client, bound time.Duration, what string, ok func(nativeOSDRoleDump) bool) nativeOSDRoleDump {
 	t.Helper()
 	deadline := time.Now().Add(bound)
 	for {
@@ -850,18 +851,18 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated boots, fails and purges extra OSD identities heartbeated by osd.0 and sets and removes MON and osd.0 options
 func TestCephOSDRoleControlIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	if !osdRoleAdmitted(t, ctx, control) {
+	if !osdRoleAdmitted(t, ctx, controlDir) {
 		t.Skip("creating and booting an extra OSD identity requires this test alone with fixture capability osd-role-control")
 	}
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -999,7 +1000,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	// shows one more line of the counted kind, then requires the OSD down.
 	refused := func(what string, d *cephmsgr.OSDDaemon, boot cephmsgr.OSDBoot, count func(osdRoleMONLogCounts) int) {
 		t.Helper()
-		was := count(osdRoleMONLog(t, ctx, control, id, wrongFSID))
+		was := count(osdRoleMONLog(t, ctx, controlDir, id, wrongFSID))
 		send := func() {
 			m, err := d.Monitor(ctx)
 			if err == nil {
@@ -1010,7 +1011,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			}
 		}
 		send()
-		got := osdRoleMONLogUntil(t, ctx, control, id, wrongFSID, time.Minute, what+" refusal", func(c osdRoleMONLogCounts) bool { return count(c) > was }, send)
+		got := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, what+" refusal", func(c osdRoleMONLogCounts) bool { return count(c) > was }, send)
 		if e, ok := osdRoleDump(t, ctx, admin).osd(id); !ok || e.Up != 0 {
 			t.Fatalf("%s: %s is up after a refused boot", what, entity)
 		}
@@ -1256,7 +1257,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	owned("osd.0", "debug_heartbeat_testing_span", "5")
 	reader := base
 	reader.EnableOSD = true
-	readerClient, err := cephmsgr.Dial(ctx, reader)
+	readerClient, err := control.Dial(ctx, reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1330,7 +1331,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			// it dropped this one. osd.0 applies the debug level
 			// asynchronously, so the wrong ping is sent again until the
 			// line appears; none of them is ever answered.
-			was := osdRoleOSDLog(t, ctx, control, id, wrongFSID).BadFSID
+			was := osdRoleOSDLog(t, ctx, controlDir, id, wrongFSID).BadFSID
 			quiet := owned("osd.0", "debug_osd", "20")
 			bad := ping
 			bad.FSID = parseUUID(t, wrongFSID)
@@ -1342,7 +1343,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 				defer quiet()
 				deadline := time.Now().Add(time.Minute)
 				for {
-					got := osdRoleOSDLog(t, ctx, control, id, wrongFSID).BadFSID
+					got := osdRoleOSDLog(t, ctx, controlDir, id, wrongFSID).BadFSID
 					if got > was {
 						t.Logf("osd.0 logged dropping the ping with FSID %s from %s (%d -> %d)", wrongFSID, entity, was, got)
 						return
@@ -1452,19 +1453,19 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 
 	// A Go failure report about osd.0 and its cancellation.
-	counts := osdRoleMONLog(t, ctx, control, id, wrongFSID)
+	counts := osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
 	stockNow, _ = osdRoleDump(t, ctx, admin).osd(0)
 	failure := cephmsgr.OSDFailure{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: 0, TargetAddrs: nativeOSDAddresses(t, stockNow.Public.Addrvec),
 		Epoch: log.epoch(), Flags: cephmsgr.OSDFailureFailed, FailedFor: 1}
 	if err := mon().SendFailure(ctx, failure); err != nil {
 		t.Fatal("failure", err)
 	}
-	reported := osdRoleMONLogUntil(t, ctx, control, id, wrongFSID, time.Minute, "osd.0 reported failed by "+entity, func(c osdRoleMONLogCounts) bool { return c.Reported > counts.Reported }, nil)
+	reported := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, "osd.0 reported failed by "+entity, func(c osdRoleMONLogCounts) bool { return c.Reported > counts.Reported }, nil)
 	failure.Flags, failure.FailedFor, failure.Epoch = cephmsgr.OSDFailureAlive, 0, log.epoch()
 	if err := mon().SendFailure(ctx, failure); err != nil {
 		t.Fatal("failure cancellation", err)
 	}
-	canceled := osdRoleMONLogUntil(t, ctx, control, id, wrongFSID, time.Minute, "osd.0 failure report canceled by "+entity, func(c osdRoleMONLogCounts) bool { return c.Canceled > counts.Canceled }, nil)
+	canceled := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, "osd.0 failure report canceled by "+entity, func(c osdRoleMONLogCounts) bool { return c.Canceled > counts.Canceled }, nil)
 	if e, _ := osdRoleDump(t, ctx, admin).osd(0); e.Up != 1 || e.UpFrom != stockNow.UpFrom {
 		t.Fatalf("osd.0 after a canceled report from one reporter: %+v", e)
 	}
@@ -1488,7 +1489,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 
 	// osd.0 reports the Go OSD failed when its replies are withheld.
 	restoreReporters := owned("mon", "mon_osd_min_down_reporters", "1")
-	counts = osdRoleMONLog(t, ctx, control, id, wrongFSID)
+	counts = osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
 	endedBefore := map[cephmsgr.OSDHeartbeatChannel]int{}
 	for channel, h := range servers {
 		_, _, endedBefore[channel] = h.snapshot()
@@ -1500,7 +1501,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		return e.Up == 0 && e.DownAt > self.UpFrom
 	})
 	failedEntry, _ := failedDump.osd(id)
-	failedLog := osdRoleMONLogUntil(t, ctx, control, id, wrongFSID, time.Minute, entity+" reported failed by osd.0 and failed", func(c osdRoleMONLogCounts) bool {
+	failedLog := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, entity+" reported failed by osd.0 and failed", func(c osdRoleMONLogCounts) bool {
 		return c.ReportedByPeer > counts.ReportedByPeer && c.Failed > counts.Failed
 	}, nil)
 	restoreReporters()
@@ -1594,12 +1595,12 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	t.Logf("osd.0 answered a ping at epoch %d with PING_REPLY and YOU_DIED (epoch %d)", down.DownAt-1, got[1].MapEpoch)
 
 	// Mark me dead.
-	counts = osdRoleMONLog(t, ctx, control, id, wrongFSID)
+	counts = osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
 	if err := mon().SendMarkMeDead(ctx, cephmsgr.OSDMarkMeDead{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: int32(id), Epoch: down.DownAt}); err != nil {
 		t.Fatal("mark me dead", err)
 	}
 	deadDump := osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" dead_epoch", func(d nativeOSDRoleDump) bool { x, _ := d.xinfo(id); return x.DeadEpoch == down.DownAt })
-	dead := osdRoleMONLogUntil(t, ctx, control, id, wrongFSID, time.Minute, entity+" marked itself dead", func(c osdRoleMONLogCounts) bool { return c.MarkedDead > counts.MarkedDead }, nil)
+	dead := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, entity+" marked itself dead", func(c osdRoleMONLogCounts) bool { return c.MarkedDead > counts.MarkedDead }, nil)
 	t.Logf("MOSDMarkMeDead: native dead_epoch %d at epoch %d; MON log count %d -> %d", down.DownAt, deadDump.Epoch, counts.MarkedDead, dead.MarkedDead)
 
 	// Heartbeat without membership: an OSD ID not in the OSDMap.

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"math"
 	"os"
@@ -755,7 +756,7 @@ type cephfsDataObjectIO struct {
 // the legacy single-OSD fixture).
 type cephfsDataIO struct {
 	ctx       context.Context
-	client    *cephmsgr.Client
+	client    *control.Client
 	pool      int64
 	poolName  string
 	addresses map[int32]string
@@ -1239,14 +1240,14 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	dials := newRecoveryDials(true, fresh.MDS.Endpoint)
 	// fault wraps the client's connections for the two-writer recipe only.
 	fault := newCephFSWritebackFault()
-	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) {
+	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) {
 		o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true
 		if recipe == cephfsDataWritebackOutcomes {
 			fault.wrap(o)
 		}
 	})
 	gid := client.Snapshot().GlobalID
-	control := &mdsCephFSDataControl{dir: dir, oracle: oracle, fresh: fresh, incarn: *incarnation.MDS.Incarnation, goGID: gid}
+	nativeControl := &mdsCephFSDataControl{dir: dir, oracle: oracle, fresh: fresh, incarn: *incarnation.MDS.Incarnation, goGID: gid}
 	osdIO := &cephfsDataIO{ctx: ctx, client: client, pool: oracle.DataPool, poolName: oracle.DataPoolName}
 
 	var (
@@ -1291,7 +1292,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			Dials        [2]uint32                          `json:"mds_osd_dials"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, target, gid, client.Snapshot().AddressNonce, requests, files, objects, snapshot, facts, findings, control.receipts,
+		}{mdsFreshSource, oracle, target, gid, client.Snapshot().AddressNonce, requests, files, objects, snapshot, facts, findings, nativeControl.receipts,
 			[2]uint32{dials.MDS.Load(), dials.OSD.Load()}, caseTimes, time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS data evidence exceeds bound")
@@ -1324,7 +1325,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 	}
 	req := func(t *testing.T, action, arg string) nativeMDSCephFSDataReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, arg)
+		r, err := nativeControl.request(ctx, action, arg)
 		if err != nil {
 			t.Fatal("native control", action, arg, err)
 		}
@@ -2389,7 +2390,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		recoveryFacts := map[string]any{"context": context, "sizes": sizes}
 		facts["cap_send_recovery"] = recoveryFacts
 		var refused *cephfsHeadFlush
-		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
+		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
 		osdIO.mu.Lock()
 		var written []cephfsDataObjectIO
 		for _, op := range osdIO.log {
@@ -2582,7 +2583,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		var dropLog *nativeMDSCephFSDataOSDDropLog
 		deadline = time.Now().Add(15 * time.Second)
 		for {
-			r, err := control.request(ctx, "osd-log", gidArg, nonceArg)
+			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
 			if err != nil {
 				t.Fatal("OSD drop log", err)
 			}
@@ -2756,7 +2757,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		var dropLog *nativeMDSCephFSDataOSDDropLog
 		deadline := time.Now().Add(15 * time.Second)
 		for {
-			r, err := control.request(ctx, "osd-log", gidArg, nonceArg)
+			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
 			if err != nil {
 				t.Fatal("OSD drop log", err)
 			}
@@ -2789,7 +2790,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		restartFacts := map[string]any{}
 		wb["restart"] = restartFacts
 		preRestart := agent
-		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
+		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
 		after := req(t, "stat", f.Name).Native.Stat
 		if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != sizes[0] || after.MTime != int64(timeA.Seconds) {
 			t.Fatal("the accepted flush did not survive the restart", after)
@@ -2823,7 +2824,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			lostSeen <- time.Now()
 		}(session)
 		evictedAt := time.Now()
-		evicted, err := control.request(ctx, "evict", gidArg)
+		evicted, err := nativeControl.request(ctx, "evict", gidArg)
 		if err != nil {
 			t.Fatal("evict the Go session", err)
 		}
@@ -2890,13 +2891,13 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if err := connection.Close(); err != nil {
 			t.Fatal(err)
 		}
-		dials = newRecoveryDials(true, control.fresh.MDS.Endpoint)
-		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
+		dials = newRecoveryDials(true, nativeControl.fresh.MDS.Endpoint)
+		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
 		replacement := client.Snapshot()
 		if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
 			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
 		}
-		gid, control.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
+		gid, nativeControl.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
 		wb["fenced_client"] = map[string]any{"global_id": identityBefore.GlobalID, "cephfs_nonce": identityBefore.AddressNonce}
 		wb["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
 		connection, err = cephmsgr.OpenMDS(ctx, client, target)
@@ -3019,7 +3020,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		var dropLog *nativeMDSCephFSDataOSDDropLog
 		deadline := time.Now().Add(15 * time.Second)
 		for {
-			r, err := control.request(ctx, "osd-log", gidArg, nonceArg)
+			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
 			if err != nil {
 				t.Fatal("OSD drop log", err)
 			}
@@ -3074,7 +3075,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		restartFacts := map[string]any{}
 		mx["restart"] = restartFacts
 		preRestart := agent
-		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
+		connection, session, agent, target = restartAcrossInterruptedWriteback(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, restartFacts)
 		after := req(t, "stat", f.Name).Native.Stat
 		if after == nil || !after.Exists || after.Ino != f.Ino || after.Size != committed || after.MTime != int64(timeC.Seconds) {
 			t.Fatal("the accepted prefix flush did not survive the restart", after)
@@ -3214,8 +3215,8 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// 2. Writer 2, a second client instance of the owned identity, opens
 		// the same file for writing; the MDS issues Fw to both writers.
 		fault2 := newCephFSWritebackFault()
-		dials2 := newRecoveryDials(true, control.fresh.MDS.Endpoint)
-		client2 := recoveryClient(top, ctx, identity, keyFile, dials2, func(o *cephmsgr.Options) {
+		dials2 := newRecoveryDials(true, nativeControl.fresh.MDS.Endpoint)
+		client2 := recoveryClient(top, ctx, identity, keyFile, dials2, func(o *control.Options) {
 			o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true
 			fault2.wrap(o)
 		})
@@ -3223,7 +3224,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if identity2.GlobalID == identity1.GlobalID || identity2.AddressNonce == 0 || identity2.AddressNonce == identity1.AddressNonce {
 			t.Fatal("writer 2 shares writer 1's client identity", identity2.GlobalID, identity2.AddressNonce)
 		}
-		control.writers = map[uint64]bool{identity2.GlobalID: true}
+		nativeControl.writers = map[uint64]bool{identity2.GlobalID: true}
 		ox["writers"] = map[string]any{"writer1": map[string]any{"global_id": identity1.GlobalID, "cephfs_nonce": identity1.AddressNonce},
 			"writer2": map[string]any{"global_id": identity2.GlobalID, "cephfs_nonce": identity2.AddressNonce}}
 		connection2, err := cephmsgr.OpenMDS(ctx, client2, target)
@@ -3507,7 +3508,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			lostSeen <- time.Now()
 		}(session)
 		evictedAt := time.Now()
-		evicted, err := control.request(ctx, "evict", gidArg)
+		evicted, err := nativeControl.request(ctx, "evict", gidArg)
 		if err != nil {
 			t.Fatal("evict writer 1", err)
 		}
@@ -3562,13 +3563,13 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if err := connection.Close(); err != nil {
 			t.Fatal(err)
 		}
-		dials = newRecoveryDials(true, control.fresh.MDS.Endpoint)
-		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
+		dials = newRecoveryDials(true, nativeControl.fresh.MDS.Endpoint)
+		client = recoveryClient(top, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, true })
 		replacement := client.Snapshot()
 		if replacement.GlobalID == identityBefore.GlobalID || replacement.AddressNonce == 0 || replacement.AddressNonce == identityBefore.AddressNonce {
 			t.Fatal("replacement client reuses the fenced identity", replacement.GlobalID, replacement.AddressNonce)
 		}
-		gid, control.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
+		gid, nativeControl.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
 		ev["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
 		connection, err = cephmsgr.OpenMDS(ctx, client, target)
 		if err != nil {
@@ -3680,7 +3681,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		var dropLog *nativeMDSCephFSDataOSDDropLog
 		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-			r, err := control.request(ctx, "osd-log", gidArg, nonceArg)
+			r, err := nativeControl.request(ctx, "osd-log", gidArg, nonceArg)
 			if err != nil {
 				t.Fatal("OSD drop log", err)
 			}
@@ -3733,7 +3734,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		px["cap_send_recovery"] = recoveryFacts
 		preRestart := agent
 		var refused *cephfsHeadFlush
-		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
+		connection, session, agent, target, refused = recoverUncertainCapSends(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, uncertain, prepareRefused, recoveryFacts)
 		var acks [2]*cephfsFlushAck
 		for deadline := time.Now().Add(15 * time.Second); acks[0] == nil || acks[1] == nil; time.Sleep(10 * time.Millisecond) {
 			for _, ack := range agent.snapshot().FlushAcks {
@@ -3995,7 +3996,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		recoveryFacts := map[string]any{"writeback": written}
 		facts["capsnap_recovery"] = recoveryFacts
-		connection, session, agent, target = reconnectPreparedCapSnaps(t, ctx, control, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, ids[0], recoveryFacts)
+		connection, session, agent, target = reconnectPreparedCapSnaps(t, ctx, nativeControl, client, dials, connection, session, agent, realms, metadata, osdIO, f.Ino, ids[0], recoveryFacts)
 		_, nativeSession := observe(t)
 		if err := checkNativeCephFSSession(nativeSession, identity, metadata); err != nil || nativeSession.Caps == 0 ||
 			!strings.HasSuffix(nativeSession.Address, ":0/"+strconv.FormatUint(uint64(client.Snapshot().AddressNonce), 10)) {

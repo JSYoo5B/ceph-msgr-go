@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -28,7 +29,7 @@ type clientIdent struct {
 // 192.0.2.2:6804 as osd.1) and MDS (192.0.2.1:6805) peers report every
 // ClientIdent on idents. Synthetic peers only: this checks what the client
 // presents, not what a native daemon does with it.
-func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents chan<- clientIdent) *Client {
+func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents chan<- clientIdent) *control.Client {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableMDS, options.EnableCephFS, options.EnableOSD = true, cephfs, true
@@ -71,7 +72,7 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 		}
 		return clientPipe, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

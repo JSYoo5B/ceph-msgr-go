@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"os"
 	"path/filepath"
@@ -567,7 +568,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		oracle.BaselineConfig["mds_client_delegate_inos_pct"] != "50" || oracle.BaselineConfig["mds_allow_async_dirops"] != "true" {
 		t.Fatal("owned CephFS completion oracle, plan, target or identity differ")
 	}
-	control := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
+	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
 	target := func(m nativeMDSCephFSDaemon) cephmsgr.MDSTarget {
 		return cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", m.Endpoint, m.Nonce)}
 	}
@@ -618,7 +619,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			Native       []nativeMDSCephFSCompletionReceipt `json:"native"`
 			CaseMillis   map[string]int64                   `json:"case_ms"`
 			ElapsedMilli int64                              `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, current, requests, leaseEv, lostEv, denyEv, windowEv, roEv, snapEv, snapshots, facts, findings, control.receipts, caseTimes,
+		}{mdsFreshSource, oracle, current, requests, leaseEv, lostEv, denyEv, windowEv, roEv, snapEv, snapshots, facts, findings, nativeControl.receipts, caseTimes,
 			time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS completion evidence exceeds bound")
@@ -640,14 +641,14 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				ok = false
 			}
 		}
-		if control.pending {
+		if nativeControl.pending {
 			consistent = false
 		}
 		return ok
 	}
 	req := func(t *testing.T, action string, args ...string) nativeMDSCephFSCompletionReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, args...)
+		r, err := nativeControl.request(ctx, action, args...)
 		if err != nil {
 			t.Fatal("native control", action, err)
 		}
@@ -660,20 +661,20 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	}
 	var epoch uint32
 	// client dials one Go client of the owned identity through counted relays.
-	client := func(t *testing.T, role string, osd bool, endpoints ...string) (*cephmsgr.Client, *recoveryDials) {
+	client := func(t *testing.T, role string, osd bool, endpoints ...string) (*control.Client, *recoveryDials) {
 		t.Helper()
 		dials := newRecoveryDials(osd, endpoints...)
-		c := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, osd })
+		c := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, osd })
 		snap := c.Snapshot()
 		if snap.GlobalID == 0 || snap.AddressNonce == 0 {
 			t.Fatal("CephFS client lacks a GlobalID or shared nonce", role, snap)
 		}
-		control.goGIDs[snap.GlobalID] = true
+		nativeControl.goGIDs[snap.GlobalID] = true
 		return c, dials
 	}
-	open := func(t *testing.T, c *cephmsgr.Client, role string) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, string) {
+	open := func(t *testing.T, c *control.Client, role string) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, string) {
 		t.Helper()
-		conn, err := cephmsgr.OpenMDS(ctx, c, target(control.mds))
+		conn, err := cephmsgr.OpenMDS(ctx, c, target(nativeControl.mds))
 		if err != nil {
 			t.Fatal("open explicit MDS target", role, err)
 		}
@@ -756,7 +757,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				*timeline = append(*timeline, recoveryStatusSample{AfterFireMillis: time.Since(fired).Milliseconds(), FSMapEpoch: s.FSMapEpoch, Rank0: s.Rank0, Failed: s.Failed,
 					ArmedPresent: s.ArmedPresent, ArmedBlocklist: s.ArmedBlocklist})
 			}
-			if s.Rank0 != nil && s.Rank0.GID != control.mds.GID && s.Rank0.Name == control.mds.Name && s.Rank0.Nonce != 0 && done(s.Rank0) {
+			if s.Rank0 != nil && s.Rank0.GID != nativeControl.mds.GID && s.Rank0.Name == nativeControl.mds.Name && s.Rank0.Nonce != 0 && done(s.Rank0) {
 				return s.Rank0
 			}
 			if time.Now().After(deadline) {
@@ -853,7 +854,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		// A second client creates lease/leased: as the directory's only
 		// client with caps it keeps Fsx, so the main client's lookup gets a
 		// dentry lease (Locker::issue_client_lease) instead of Fs.
-		holder, _ := client(t, "holder", false, control.mds.Endpoint)
+		holder, _ := client(t, "holder", false, nativeControl.mds.Endpoint)
 		leaseEv.HolderGlobalID = holder.Snapshot().GlobalID
 		_, sessionH, agentH, _ := open(t, holder, "holder")
 		_, _, hdir := submit(t, sessionH, agentH, "holder mkdir lease", mkdir(dirIno, "lease"), true)
@@ -933,7 +934,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	// its whole reconnect window for it.
 	delegSession := func(t *testing.T, role string) (*cephmsgr.MDSSession, *cephfsCapAgent, uint64) {
 		t.Helper()
-		c, _ := client(t, role, false, control.mds.Endpoint)
+		c, _ := client(t, role, false, nativeControl.mds.Endpoint)
 		gid := c.Snapshot().GlobalID
 		if !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(c), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("CephFS profile does not declare DELEG_INO")
@@ -969,7 +970,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			}
 		}
 		inos[name] = extra.Ino
-		st, err := control.stat(ctx, name)
+		st, err := nativeControl.stat(ctx, name)
 		if err != nil || !st.Exists || st.Ino != extra.Ino || st.Mode != 0o100644 {
 			t.Fatalf("native statx of %s differs from the created inode %d: %+v %v", name, extra.Ino, st, err)
 		}
@@ -1296,7 +1297,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	if consistent {
 		leaf("reconnect_denied", func(t *testing.T) {
 			e := &denyEv
-			clientB, dialsB := client(t, "deny", false, control.mds.Endpoint)
+			clientB, dialsB := client(t, "deny", false, nativeControl.mds.Endpoint)
 			gidB, nonceB := clientB.Snapshot().GlobalID, clientB.Snapshot().AddressNonce
 			connB, sessionB, agentB, address := open(t, clientB, "deny")
 			e.SessionAddress = address
@@ -1358,7 +1359,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err := conn2.Close(); err != nil {
 				t.Fatal(err)
 			}
-			conn3, err := cephmsgr.OpenMDS(ctx, clientB, target(control.mds))
+			conn3, err := cephmsgr.OpenMDS(ctx, clientB, target(nativeControl.mds))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1378,7 +1379,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			}
 			conn3.Close()
 			// A new Client (new address nonce) opens normally.
-			clientB2, _ := client(t, "deny-new", false, control.mds.Endpoint)
+			clientB2, _ := client(t, "deny-new", false, nativeControl.mds.Endpoint)
 			e.NewClientGlobalID = clientB2.Snapshot().GlobalID
 			_, sessionB2, agentB2, _ := open(t, clientB2, "deny-new")
 			ev := describeMDSSession("deny-new", identity, sessionB2)
@@ -1404,7 +1405,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			}
 			e.FencedIno, inos["fenced"] = st.Ino, st.Ino
 			e.Object = fmt.Sprintf("%x.%08x", st.Ino, 0)
-			clientC, dialsC := client(t, "window", true, control.mds.Endpoint)
+			clientC, dialsC := client(t, "window", true, nativeControl.mds.Endpoint)
 			gidC, nonceC := clientC.Snapshot().GlobalID, clientC.Snapshot().AddressNonce
 			connC, sessionC, agentC, address := open(t, clientC, "window")
 			e.SessionAddress = address
@@ -1456,7 +1457,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				t.Fatalf("the late session was not evicted and blocklisted at the window's end: %+v %+v %v", n, e.Blocklisted, e.MDSLogLines)
 			}
 			req(t, "mds-log-mark")
-			dialsC.allowMDS(control.mds.Endpoint)
+			dialsC.allowMDS(nativeControl.mds.Endpoint)
 			if err := connC.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -1464,7 +1465,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			conn2, err := cephmsgr.OpenMDS(ctx, clientC, target(control.mds))
+			conn2, err := cephmsgr.OpenMDS(ctx, clientC, target(nativeControl.mds))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1486,8 +1487,8 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if r := e.ReadAfter; r.Error == "" || r.DataBytes != 0 || r.OSDErrCode != -108 {
 				t.Errorf("the fenced address instance's OSD read did not fail with -108: %+v", r)
 			}
-			reader := recoveryClient(t, ctx, identity, keyFile, newRecoveryDials(true), func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
-			control.goGIDs[reader.Snapshot().GlobalID] = true
+			reader := recoveryClient(t, ctx, identity, keyFile, newRecoveryDials(true), func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
+			nativeControl.goGIDs[reader.Snapshot().GlobalID] = true
 			readerOSD, err := cephmsgr.OpenOSD(ctx, reader, cephmsgr.OSDTarget{ID: e.PlacementAfter.Primary, Address: e.OSDAddress})
 			if err != nil {
 				t.Fatal(err)
@@ -1504,7 +1505,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		})
 	}
 
-	clientE, dialsE := client(t, "readonly", false, control.mds.Endpoint)
+	clientE, dialsE := client(t, "readonly", false, nativeControl.mds.Endpoint)
 	gidE, nonceE := clientE.Snapshot().GlobalID, clientE.Snapshot().AddressNonce
 	var connE *cephmsgr.MDSConnection
 	var sessionE *cephmsgr.MDSSession
@@ -1528,7 +1529,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if on.Central == nil || on.Central.State != "applied" || on.Central.Name != "mds_client_delegate_inos_pct" || on.Central.Value != "0" {
 				t.Fatal("delegation percentage override was not applied", on.Central)
 			}
-			delegZeroArmed, delegZeroArmedGID = true, control.mds.GID
+			delegZeroArmed, delegZeroArmedGID = true, nativeControl.mds.GID
 		})
 	}
 	if consistent {
@@ -1725,9 +1726,9 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			ev := map[string]any{}
 			facts["delegation_percentage_zero"] = ev
 			cfg := req(t, "config-read").Config
-			ev["incarnation_gid"], ev["incarnation_config"] = control.mds.GID, cfg
-			if control.mds.GID == delegZeroArmedGID || cfg["mds_client_delegate_inos_pct"] != "0" || cfg["mds_allow_async_dirops"] != "true" {
-				t.Fatal("the restarted MDS does not run with delegation percentage zero", control.mds.GID, cfg)
+			ev["incarnation_gid"], ev["incarnation_config"] = nativeControl.mds.GID, cfg
+			if nativeControl.mds.GID == delegZeroArmedGID || cfg["mds_client_delegate_inos_pct"] != "0" || cfg["mds_allow_async_dirops"] != "true" {
+				t.Fatal("the restarted MDS does not run with delegation percentage zero", nativeControl.mds.GID, cfg)
 			}
 			sessionZ, agentZ, gidZ := delegSession(t, "deleg-zero")
 			for _, name := range []string{"deleg-prime", "deleg-zero"} {
@@ -1798,7 +1799,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			}
 		}
 		remove(1, plan.Directory, true)
-		st, err := control.stat(ctx, "dir")
+		st, err := nativeControl.stat(ctx, "dir")
 		if err != nil {
 			t.Fatal(err)
 		}

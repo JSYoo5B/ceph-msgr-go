@@ -82,7 +82,7 @@ type MDSReconnectState struct {
 // to a new incarnation of the same MDS rank during that MDS's reconnect phase
 // (pinned Server::handle_client_reconnect). m must be a new connection, opened
 // by the caller to the new daemon address with the same filesystem label and
-// rank, by the same Client identity; close the previous connection first (its
+// rank, by the same control.Client identity; close the previous connection first (its
 // failed handle keeps the filesystem/rank cache slot). The caller learns the
 // new address and the reconnect state from its MDSMap watch; a reconnect sent
 // to an MDS that already left its reconnect phase is denied. The state is sent as MClientReconnect v5

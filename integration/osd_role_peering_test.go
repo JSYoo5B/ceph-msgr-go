@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
@@ -27,12 +28,12 @@ import (
 
 // osdRolePeeringAdmitted asks the fixture whether this run admits the
 // osd-role-peering capability (integration/fixture/osd_role_peering.go).
-func osdRolePeeringAdmitted(t *testing.T, ctx context.Context, control string) bool {
+func osdRolePeeringAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "osd-role-peering-admission", "osd-role-peering-admission-completed", "osd-role-peering"); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-peering-admission", "osd-role-peering-admission-completed", "osd-role-peering"); err != nil {
 		t.Fatal("OSD role peering admission:", err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "osd-role-peering-admission.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "osd-role-peering-admission.json"))
 	var answer struct {
 		Label    string `json:"label"`
 		Admitted bool   `json:"admitted"`
@@ -273,18 +274,18 @@ func (r *peeringReplica) peer(p *cephmsgr.OSDClusterPeer) {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated boots and purges an extra OSD identity, adds it to the default CRUSH root and upmaps a size-2 pool to it
 func TestCephOSDRolePeeringIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if !osdRolePeeringAdmitted(t, ctx, control) {
+	if !osdRolePeeringAdmitted(t, ctx, controlDir) {
 		t.Skip("a pool replicated to an extra Go OSD identity requires this test alone with fixture capability osd-role-peering")
 	}
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}

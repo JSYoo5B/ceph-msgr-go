@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"slices"
 	"strings"
@@ -191,7 +192,7 @@ func erasureAlignedAppend(t *testing.T, width erasureWidth) {
 // own MON session and returns its stripe_width, after requiring an
 // erasure-coded pool of the width's size and profile that has neither
 // ec_overwrites nor ec_optimizations.
-func erasureStripeWithoutOverwrites(t *testing.T, ctx context.Context, c *cephmsgr.Client, created poolReceipt, width erasureWidth) uint64 {
+func erasureStripeWithoutOverwrites(t *testing.T, ctx context.Context, c *control.Client, created poolReceipt, width erasureWidth) uint64 {
 	t.Helper()
 	dump, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {

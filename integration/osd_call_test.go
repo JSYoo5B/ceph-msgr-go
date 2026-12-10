@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -69,7 +70,7 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 			connection.Close()
 		}
 	}()
-	route := func(c *cephmsgr.Client, name string, want int32) (osdFixtureOracle, *cephmsgr.OSDConnection) {
+	route := func(c *control.Client, name string, want int32) (osdFixtureOracle, *cephmsgr.OSDConnection) {
 		routing := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""})
 		selected := routing.Placement
 		if routing.Actual.Code != want || selected.Name != name || selected.Pool != base.Pool || selected.ID < 0 || selected.Address == "" {
@@ -260,7 +261,7 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("parse fixture readonly key", err)
 		}
-		reader, err := cephmsgr.Dial(ctx, options)
+		reader, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("authenticate explicit readonly identity", err)
 		}

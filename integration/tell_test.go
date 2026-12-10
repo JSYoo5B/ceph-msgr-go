@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 type tellVersion struct {
@@ -24,8 +23,8 @@ type tellVersion struct {
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable version tells and reads; the read-only client gets a -13 refusal
 func TestCephTellIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") == "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") == "1" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
 	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS"} {
@@ -38,7 +37,7 @@ func TestCephTellIntegration(t *testing.T) {
 	}
 	oracles := make(map[string]tellVersion)
 	for _, role := range []string{"mon", "mgr"} {
-		data, err := os.ReadFile(filepath.Join(control, "tell-oracle-"+role+".json"))
+		data, err := os.ReadFile(filepath.Join(controlDir, "tell-oracle-"+role+".json"))
 		var version tellVersion
 		if err != nil || json.Unmarshal(data, &version) != nil || !strings.HasPrefix(version.Version, "20.2.") || version.Release != "tentacle" || version.ReleaseType == "" {
 			t.Fatal("independent native tell version oracle failed", role, err)
@@ -108,7 +107,7 @@ func TestCephTellIntegration(t *testing.T) {
 		}
 	}
 	readonlyOptions := integrationOptions(t)
-	key, err := os.ReadFile(filepath.Join(control, "readonly.key"))
+	key, err := os.ReadFile(filepath.Join(controlDir, "readonly.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +116,7 @@ func TestCephTellIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	readonlyOptions.Identity = "client.readonly"
-	readonly, err := cephmsgr.Dial(ctx, readonlyOptions)
+	readonly, err := control.Dial(ctx, readonlyOptions)
 	if err != nil {
 		t.Fatal("authenticate read-only tell client", err)
 	}

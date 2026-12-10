@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,8 +45,8 @@ const serviceLifecycleLogLead = 30 * time.Second
 
 // serviceLifecycleCell is the lifecycle cell's one client, watch and cursor.
 type serviceLifecycleCell struct {
-	client  *Client
-	watch   *ServiceMapStream
+	client  *control.Client
+	watch   *control.ServiceMapStream
 	control string
 	cursor  serviceLifecycleCursor
 	// since is the start of the native log window: the cell's start, then
@@ -56,9 +58,9 @@ type serviceLifecycleCell struct {
 
 // read is the cell's read of its own watch. A failed read is reported with
 // the Go state, the native state and the later samples.
-func (cell *serviceLifecycleCell) read(t *testing.T, ctx context.Context, label, token string, accept func(ServiceMap) bool) ServiceMap {
+func (cell *serviceLifecycleCell) read(t *testing.T, ctx context.Context, label, token string, accept func(control.ServiceMap) bool) control.ServiceMap {
 	t.Helper()
-	m, samples, err := cell.cursor.read(func() (ServiceMap, error) { return cell.watch.Next(ctx) }, accept)
+	m, samples, err := cell.cursor.read(func() (control.ServiceMap, error) { return cell.watch.Next(ctx) }, accept)
 	if err != nil {
 		t.Fatalf("ServiceMap lifecycle watch: %v; %s", err, cell.report(t, label, token, *samples, accept))
 	}
@@ -67,7 +69,7 @@ func (cell *serviceLifecycleCell) read(t *testing.T, ctx context.Context, label,
 
 // report takes the Go state, then the native state, then the holders' states,
 // then the samples, and returns them as the failure message's text.
-func (cell *serviceLifecycleCell) report(t *testing.T, label, token string, s serviceLifecycleSamples, accept func(ServiceMap) bool) string {
+func (cell *serviceLifecycleCell) report(t *testing.T, label, token string, s serviceLifecycleSamples, accept func(control.ServiceMap) bool) string {
 	t.Helper()
 	return cell.collect(t, label, token, s, accept).String()
 }
@@ -110,7 +112,7 @@ func (r serviceLifecycleReport) String() string {
 // collect takes the observations report formats, in the same order. The
 // failure-report control (integration_service_map_failure_report_test.go)
 // checks them on a live failing read.
-func (cell *serviceLifecycleCell) collect(t *testing.T, label, token string, s serviceLifecycleSamples, accept func(ServiceMap) bool) serviceLifecycleReport {
+func (cell *serviceLifecycleCell) collect(t *testing.T, label, token string, s serviceLifecycleSamples, accept func(control.ServiceMap) bool) serviceLifecycleReport {
 	t.Helper()
 	r := serviceLifecycleReport{Go: cell.goState()}
 	r.Native, r.NativeUnread = cell.nativeReceipt(t, label)
@@ -167,14 +169,15 @@ type serviceLifecycleGoState struct {
 
 func (cell *serviceLifecycleCell) goState() serviceLifecycleGoState {
 	c, w := cell.client, cell.watch
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
+	view := client.WatchOf(w)
 	s := serviceLifecycleGoState{
 		At:     time.Now(),
-		Source: serviceLifecyclePeer(w.watch.source), Observed: serviceLifecyclePeer(w.watch.observed),
-		ClientMON: serviceLifecyclePeer(c.core.Mon), Ready: c.core.MonReady, SlotHeld: c.monWatches().serviceMap == w,
-		Terminal: w.watch.terminal, AuthErr: c.core.AuthErr,
+		Source: serviceLifecyclePeer(view.Source), Observed: serviceLifecyclePeer(view.Observed),
+		ClientMON: serviceLifecyclePeer(client.Of(c).Mon), Ready: client.Of(c).MonReady, SlotHeld: view.SlotHeld,
+		Terminal: view.Terminal, AuthErr: client.Of(c).AuthErr,
 	}
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	snapshot := c.Snapshot()
 	s.GlobalID, s.MgrEpoch, s.MgrActive = snapshot.GlobalID, snapshot.Manager.MapEpoch, snapshot.Manager.Name
 	return s

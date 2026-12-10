@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
@@ -353,7 +354,7 @@ type cephfsRevokeWriteback struct {
 // because the consumer carries no dirty metadata into the restart: the
 // writeback-fence recipe flushed only before the interruption, the
 // mixed-extent recipe only its completed prefix after it.
-func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, control *mdsCephFSDataControl, client *cephmsgr.Client, dials *recoveryDials,
+func restartAcrossInterruptedWriteback(t *testing.T, ctx context.Context, control *mdsCephFSDataControl, client *control.Client, dials *recoveryDials,
 	oldConnection *cephmsgr.MDSConnection, oldSession *cephmsgr.MDSSession, oldAgent *cephfsCapAgent, realms map[uint64]cephmsgr.MDSSnapRealm,
 	metadata map[string]string, io *cephfsDataIO, ino uint64, facts map[string]any,
 ) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, cephmsgr.MDSTarget) {

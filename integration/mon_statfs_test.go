@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // Client.Statfs sends the MStatfs that librados cluster_stat and libcephfs
@@ -38,7 +37,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 	for _, name := range []string{"statfs-a", "statfs-b", "statfs-c"} {
 		poolSeed(t, ctx, 1, name, "", []byte("statfs payload "+name), nil)
 	}
-	agree := func() (cephmsgr.StatfsResult, poolReceipt) {
+	agree := func() (control.StatfsResult, poolReceipt) {
 		deadline := time.Now().Add(120 * time.Second)
 		for {
 			goStat, err := c.Statfs(ctx, nil)
@@ -120,7 +119,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 		if isReplicatedPGFixtureProfile() {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		restricted, err := cephmsgr.Dial(ctx, options)
+		restricted, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

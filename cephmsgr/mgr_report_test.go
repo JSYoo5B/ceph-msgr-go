@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -355,12 +356,12 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		}
 		return out
 	}
-	optionWith := func(o ManagerModuleOption) []ManagerModule {
-		return []ManagerModule{{Name: "m", Options: map[string]ManagerModuleOption{"o": o}}}
+	optionWith := func(o control.ManagerModuleOption) []control.ManagerModule {
+		return []control.ManagerModule{{Name: "m", Options: map[string]control.ManagerModuleOption{"o": o}}}
 	}
-	options64k := make(map[string]ManagerModuleOption, many)
+	options64k := make(map[string]control.ManagerModuleOption, many)
 	for i := range many {
-		options64k[strconv.Itoa(i)] = ManagerModuleOption{}
+		options64k[strconv.Itoa(i)] = control.ManagerModuleOption{}
 	}
 	const small, setScratch = 64 << 10, 2 << 20
 	type row struct {
@@ -378,15 +379,15 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		{"beacon Metadata", beacon(MgrBeacon{Metadata: pairs(many)}), small},
 		{"beacon Metadata value", beacon(MgrBeacon{Metadata: map[string]string{"k": big}}), small},
 		{"beacon Services", beacon(MgrBeacon{Services: pairs(many)}), small},
-		{"beacon Modules", beacon(MgrBeacon{Modules: make([]ManagerModule, many)}), small},
-		{"beacon Modules[].Name", beacon(MgrBeacon{Modules: []ManagerModule{{Name: big}}}), small},
-		{"beacon Modules[].Options", beacon(MgrBeacon{Modules: []ManagerModule{{Name: "m", Options: options64k}}}), small},
-		{"beacon option Description", beacon(MgrBeacon{Modules: optionWith(ManagerModuleOption{Description: big})}), small},
-		{"beacon option EnumAllowed (distinct)", beacon(MgrBeacon{Modules: optionWith(ManagerModuleOption{EnumAllowed: strs(many, true)})}), setScratch},
-		{"beacon option Tags (distinct)", beacon(MgrBeacon{Modules: optionWith(ManagerModuleOption{Tags: strs(many, true)})}), setScratch},
-		{"beacon option Tags (1,048,576 distinct)", beacon(MgrBeacon{Modules: optionWith(ManagerModuleOption{Tags: strs(1<<20, true)})}), setScratch},
-		{"beacon option SeeAlso (distinct)", beacon(MgrBeacon{Modules: optionWith(ManagerModuleOption{SeeAlso: strs(many, true)})}), setScratch},
-		{"beacon option Tags entry", beacon(MgrBeacon{Modules: optionWith(ManagerModuleOption{Tags: []string{big}})}), small},
+		{"beacon Modules", beacon(MgrBeacon{Modules: make([]control.ManagerModule, many)}), small},
+		{"beacon Modules[].Name", beacon(MgrBeacon{Modules: []control.ManagerModule{{Name: big}}}), small},
+		{"beacon Modules[].Options", beacon(MgrBeacon{Modules: []control.ManagerModule{{Name: "m", Options: options64k}}}), small},
+		{"beacon option Description", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Description: big})}), small},
+		{"beacon option EnumAllowed (distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{EnumAllowed: strs(many, true)})}), setScratch},
+		{"beacon option Tags (distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(many, true)})}), setScratch},
+		{"beacon option Tags (1,048,576 distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(1<<20, true)})}), setScratch},
+		{"beacon option SeeAlso (distinct)", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{SeeAlso: strs(many, true)})}), setScratch},
+		{"beacon option Tags entry", beacon(MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: []string{big}})}), small},
 		{"beacon Clients", beacon(MgrBeacon{Clients: make([]MgrBeaconClient, many)}), small},
 		{"beacon Clients[].Name", beacon(MgrBeacon{Clients: []MgrBeaconClient{{Name: big}}}), small},
 		{"beacon Clients[].Addresses", beacon(MgrBeacon{Clients: []MgrBeaconClient{{Name: "c", Addresses: addresses(ipv4)}}}), small},
@@ -419,7 +420,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 
 	// Repeats of one tag fit after deduplication and are sent as that tag.
-	repeated := MgrBeacon{Modules: optionWith(ManagerModuleOption{Tags: strs(many, false)})}
+	repeated := MgrBeacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(many, false)})}
 	bytes := allocatedPerCall(func() {
 		if err := d.SendBeacon(ctx, repeated); err != nil {
 			t.Error("repeated tag beacon", err)
@@ -429,7 +430,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		t.Errorf("65,536 repeats of one tag allocated %d bytes per call", bytes)
 	}
 	t.Logf("65,536 repeats of one tag: sent with %d bytes per call", bytes)
-	single, err := maps.EncodeMgrBeacon(maps.MgrBeacon{Modules: []maps.ModuleInfo{wireModule(optionWith(ManagerModuleOption{Tags: []string{"t"}})[0])}}, 1<<20)
+	single, err := maps.EncodeMgrBeacon(maps.MgrBeacon{Modules: []maps.ModuleInfo{wireModule(optionWith(control.ManagerModuleOption{Tags: []string{"t"}})[0])}}, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,11 +456,11 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 // included.
 func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
 	address := ManagerAddress{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
-	option := ManagerModuleOption{Name: "o", DefaultValue: "d", EnumAllowed: []string{"a", "a", "bb"}, Tags: []string{"t", "t"}, SeeAlso: []string{"s"}}
+	option := control.ManagerModuleOption{Name: "o", DefaultValue: "d", EnumAllowed: []string{"a", "a", "bb"}, Tags: []string{"t", "t"}, SeeAlso: []string{"s"}}
 	for name, b := range map[string]MgrBeacon{
 		"empty":     {},
 		"populated": {Available: true, Addresses: []ManagerAddress{address, address, {Type: 2}, {Type: 2, Endpoint: netip.MustParseAddrPort("[fd00::1]:6800")}}, Metadata: map[string]string{"a": "b"}, Services: map[string]string{"x": "y"}, Features: 9},
-		"modules": {Modules: []ManagerModule{{Name: "m", ErrorString: "e", Options: map[string]ManagerModuleOption{"o": option, "p": {}}}, {Name: "m"}},
+		"modules": {Modules: []control.ManagerModule{{Name: "m", ErrorString: "e", Options: map[string]control.ManagerModuleOption{"o": option, "p": {}}}, {Name: "m"}},
 			Commands: []MgrCommandDescriptor{{Command: "c", Help: "h", Module: "m", Permissions: "r", Flags: 1}},
 			Clients:  []MgrBeaconClient{{Name: "c", Addresses: []ManagerAddress{address}}, {Name: "b"}}},
 	} {

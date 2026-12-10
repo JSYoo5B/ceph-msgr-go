@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -80,7 +81,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader,
 	if err := d.Done(); err != nil {
 		return nil, nil, err
 	}
-	key, encoded := mockCredential()
+	key, encoded := clienttest.CredentialKey()
 	secret := make([]byte, 40)
 	for i := range secret {
 		secret[i] = byte(i)
@@ -606,12 +607,12 @@ func mdsMockMonitorConfig(conn net.Conn, cfg clienttest.Peer) error {
 	}
 }
 
-func mdsTestOpen(t *testing.T) (*Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
+func mdsTestOpen(t *testing.T) (*control.Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	return mdsTestOpenMode(t, messenger.SecureMode)
 }
 
-func mdsTestOpenMode(t *testing.T, mode messenger.ConnectionMode) (*Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
+func mdsTestOpenMode(t *testing.T, mode messenger.ConnectionMode) (*control.Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	c, peers, ctx, dials := mdsTestClient(t, mode)
 	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
@@ -636,7 +637,7 @@ func mdsTestOpenMode(t *testing.T, mode messenger.ConnectionMode) (*Client, *MDS
 	return nil, nil, nil, nil, nil
 }
 
-func mdsTestClient(t *testing.T, mode messenger.ConnectionMode) (*Client, <-chan *mdsTestPeer, context.Context, *atomic.Uint32) {
+func mdsTestClient(t *testing.T, mode messenger.ConnectionMode) (*control.Client, <-chan *mdsTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
@@ -660,7 +661,7 @@ func mdsTestClient(t *testing.T, mode messenger.ConnectionMode) (*Client, <-chan
 		}
 		return client, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("public Dial with MDS service selection failed", err)
 	}

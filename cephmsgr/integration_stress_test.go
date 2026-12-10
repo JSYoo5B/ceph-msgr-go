@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"io"
 	"net"
 	"os"
@@ -40,7 +42,7 @@ func TestCephStressIntegration(t *testing.T) {
 		t.Fatal("stress duration must be at least 45s")
 	}
 	baseline := runtime.NumGoroutine()
-	c, err := Dial(context.Background(), integrationOptions(t))
+	c, err := control.Dial(context.Background(), integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +81,7 @@ func TestCephStressIntegration(t *testing.T) {
 				if err != nil {
 					// Check every cause before honoring workload shutdown. A
 					// coincident deadline must not hide a protocol/auth failure.
-					if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
+					if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, control.ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
 						t.Errorf("unexpected %s error under load: %v", prefix, err)
 						cancel()
 						return
@@ -91,7 +93,7 @@ func TestCephStressIntegration(t *testing.T) {
 					var connection *net.OpError
 					cause := ""
 					switch {
-					case errors.Is(err, ErrManagerChanged):
+					case errors.Is(err, control.ErrManagerChanged):
 						cause = "MGR-changed"
 					case errors.Is(err, messenger.ErrRetired):
 						cause = "MON-retired"
@@ -132,16 +134,16 @@ func TestCephStressIntegration(t *testing.T) {
 			}
 		}(i)
 	}
-	previous := c.core.SnapshotAuth()
+	previous := client.Of(c).SnapshotAuth()
 	renewals := 0
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	started := time.Now()
 	sampledMaxSessions, sampledMaxWorkers := 0, 0
 	sampleResources := func() (int, int) {
-		c.core.Mu.Lock()
-		active := len(c.core.Sessions)
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		active := len(client.Of(c).Sessions)
+		client.Of(c).Mu.Unlock()
 		workers := runtime.NumGoroutine()
 		if active > sampledMaxSessions {
 			sampledMaxSessions = active
@@ -155,7 +157,7 @@ func TestCephStressIntegration(t *testing.T) {
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:
-			current := c.core.SnapshotAuth()
+			current := client.Of(c).SnapshotAuth()
 			for service, old := range previous.Tickets {
 				if current.Tickets[service].Expires.After(old.Expires) {
 					renewals++
@@ -163,9 +165,9 @@ func TestCephStressIntegration(t *testing.T) {
 					break
 				}
 			}
-			c.core.Mu.Lock()
-			mgrName := c.core.MgrMap.Name
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Lock()
+			mgrName := client.Of(c).MgrMap.Name
+			client.Of(c).Mu.Unlock()
 			active, _ := sampleResources()
 			if active > 4 {
 				t.Errorf("sessions accumulate across recovery: %d", active)

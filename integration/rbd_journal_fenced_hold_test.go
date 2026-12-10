@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"strings"
@@ -223,7 +224,7 @@ type rbdJournalFenceControl struct {
 
 // rbdJournalFenceControlClient dials the new client of a fence's control.
 // It opens no OSD connection until the fence is in place.
-func rbdJournalFenceControlClient(t *testing.T, s rbdJournalHeldSteps) *cephmsgr.Client {
+func rbdJournalFenceControlClient(t *testing.T, s rbdJournalHeldSteps) *control.Client {
 	t.Helper()
 	c, err := s.fresh()
 	if err != nil {
@@ -237,7 +238,7 @@ func rbdJournalFenceControlClient(t *testing.T, s rbdJournalHeldSteps) *cephmsgr
 // from the new client c on its own connection to the route's primary, each
 // bounded like the fence's probe. Its requests are not the subject's and
 // are not kept with them.
-func rbdJournalFenceControlOf(t *testing.T, s rbdJournalHeldSteps, c *cephmsgr.Client, routes ...rbdRoute) *rbdJournalFenceControl {
+func rbdJournalFenceControlOf(t *testing.T, s rbdJournalHeldSteps, c *control.Client, routes ...rbdRoute) *rbdJournalFenceControl {
 	t.Helper()
 	snapshot := c.Snapshot()
 	control := &rbdJournalFenceControl{GlobalID: snapshot.GlobalID, AddressNonce: snapshot.AddressNonce}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ import (
 //fixture:isolated adds an OSD blocklist entry before its cleanup is registered; blocklist is not in the start-state check
 func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
-	var c *cephmsgr.Client
+	var c *control.Client
 	var base osdFixtureOracle
 	if modern {
 		c, _, base, _ = replicatedPGFixture(t)
@@ -69,7 +70,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 	if modern {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
-	watcher, err := cephmsgr.Dial(ctx, options)
+	watcher, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

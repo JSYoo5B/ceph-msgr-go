@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"os"
 	"path/filepath"
@@ -279,10 +280,10 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		quotaSet, quotaGone bool
 		recallOn, recallOff bool
 	)
-	clientA, dialsA := mdsCommandClient(t, ctx, identity, keyFile, fresh.MDS.Endpoint, true, func(o *cephmsgr.Options) { o.EnableCephFS = true })
-	clientB, dialsB := mdsCommandClient(t, ctx, identity, keyFile, fresh.MDS.Endpoint, true, func(o *cephmsgr.Options) { o.EnableCephFS = true })
+	clientA, dialsA := mdsCommandClient(t, ctx, identity, keyFile, fresh.MDS.Endpoint, true, func(o *control.Options) { o.EnableCephFS = true })
+	clientB, dialsB := mdsCommandClient(t, ctx, identity, keyFile, fresh.MDS.Endpoint, true, func(o *control.Options) { o.EnableCephFS = true })
 	gidA, gidB = clientA.Snapshot().GlobalID, clientB.Snapshot().GlobalID
-	control := &mdsCephFSPushControl{dir: dir, token: oracle.Token, fresh: fresh, incarn: current.MDS.Incarnation, goGIDs: map[uint64]bool{gidA: true, gidB: true}, receipts: &receipts}
+	nativeControl := &mdsCephFSPushControl{dir: dir, token: oracle.Token, fresh: fresh, incarn: current.MDS.Incarnation, goGIDs: map[uint64]bool{gidA: true, gidB: true}, receipts: &receipts}
 	t.Cleanup(func() {
 		snapshot := func(a *cephfsCapAgent) *cephfsAgentSnapshot {
 			if a == nil {
@@ -328,7 +329,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			if !applied || done {
 				return
 			}
-			if _, err := control.request(context.Background(), action, ""); err != nil {
+			if _, err := nativeControl.request(context.Background(), action, ""); err != nil {
 				t.Error("restore owned push state after a failed leaf", action, err)
 			}
 		}
@@ -357,7 +358,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 	var epoch uint32
 	observe := func(t *testing.T, gid uint64) (nativeMDSCephFSReceipt, *nativeMDSSession) {
 		t.Helper()
-		r, err := control.request(ctx, "observe", strconv.FormatUint(gid, 10))
+		r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(gid, 10))
 		if err != nil {
 			t.Fatal("native observation", err)
 		}
@@ -366,7 +367,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 	}
 	native := func(t *testing.T, action, arg string) nativeMDSCephFSReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, arg)
+		r, err := nativeControl.request(ctx, action, arg)
 		if err != nil {
 			t.Fatal("native push action", action, err)
 		}
@@ -469,7 +470,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 
 	if !leaf("open_push_sessions", func(t *testing.T) {
 		for _, side := range []struct {
-			client  *cephmsgr.Client
+			client  *control.Client
 			role    string
 			session **cephmsgr.MDSSession
 			agent   **cephfsCapAgent
@@ -971,7 +972,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("capability agent did not observe the session end", side.role)
 			}
-			r, err := control.request(ctx, "observe", strconv.FormatUint(side.gid, 10))
+			r, err := nativeControl.request(ctx, "observe", strconv.FormatUint(side.gid, 10))
 			if err != nil {
 				t.Fatal(err)
 			}

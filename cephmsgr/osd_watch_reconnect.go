@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
 
@@ -121,7 +122,7 @@ func (o *OSDConnection) preflightWatchReconnect(request OSDRequest, cookie uint6
 	var err error
 	if p := request.Placement; p != nil {
 		pg := osd.PG{Pool: p.PG.Pool, Seed: p.PG.Seed}
-		if o.client.options.OSDProfile.requestV9() {
+		if requestV9(o.client.options.OSDProfile) {
 			_, err = osd.EncodeRequestV9(osd.V9Request{Request: input, PG: pg, Shard: p.wireShard()}, o.features, o.client.options.MaxFrameSize)
 		} else {
 			_, err = osd.EncodeRequestV8(osd.V8Request{Request: input, PG: pg, Shard: p.wireShard()}, o.features, o.client.options.MaxFrameSize)
@@ -130,13 +131,13 @@ func (o *OSDConnection) preflightWatchReconnect(request OSDRequest, cookie uint6
 		_, err = osd.EncodeRequest(input, o.features, o.client.options.MaxFrameSize)
 	}
 	if errors.Is(err, osd.ErrFeatures) {
-		return fmt.Errorf("%w: %w", ErrUnsupportedFeatures, err)
+		return fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
 	}
 	return err
 }
 
 // ReconnectWatch explicitly attaches a confirmed registration to a newer OSD
-// connection of the same Client and authenticated GlobalID. request supplies
+// connection of the same control.Client and authenticated GlobalID. request supplies
 // updated caller-owned routing/placement and no Operations; its object and
 // client incarnation must match the original watch. The cookie is preserved,
 // while registration generation increments. Nothing discovers or retries a

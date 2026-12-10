@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
@@ -100,7 +101,7 @@ func watchReconnectNotify(ctx context.Context, action, name string, inputs ...te
 //fixture:shareable the watch is unwatched, the native notifier finished and the owned object removed in checked cleanup
 func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 	modern := isReplicatedPGFixtureProfile()
-	var c *cephmsgr.Client
+	var c *control.Client
 	var base osdFixtureOracle
 	if modern {
 		c, _, base, _ = replicatedPGFixture(t)

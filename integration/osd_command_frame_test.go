@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -38,14 +39,14 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 		t.Fatal("reference config help", len(full.Data), err)
 	}
 	size := uint32(len(full.Data))
-	dial := func(limit uint32) *cephmsgr.Client {
+	dial := func(limit uint32) *control.Client {
 		options := integrationOptions(t)
 		options.EnableOSD = true
 		if isReplicatedPGFixtureProfile() {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
 		options.MaxFrameSize = limit
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("dial with MaxFrameSize", limit, err)
 		}

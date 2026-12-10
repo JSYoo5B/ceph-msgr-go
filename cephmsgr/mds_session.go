@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"slices"
 	"sync"
@@ -88,7 +89,9 @@ func MDSCephFSCharmapClientFeatures() []byte { return slices.Clone(mds.CephFSCha
 
 // MDSClientFeatures is the exact bitset this client declares in REQUEST_OPEN.
 // It is fixed by the selected profile and cannot be widened by the caller.
-func MDSClientFeatures(owner *Client) []byte { return slices.Clone(refOf(owner).mdsClientFeatures()) }
+func MDSClientFeatures(owner *control.Client) []byte {
+	return slices.Clone(refOf(owner).mdsClientFeatures())
+}
 
 func (c *clientRef) mdsClientFeatures() []byte {
 	switch {
@@ -172,7 +175,7 @@ type MDSSessionRenewal struct {
 }
 
 // MDSSessionStatus is a copy of local session state. Generation counts
-// OpenSession and ReconnectSession calls of this Client. PushSequence counts
+// OpenSession and ReconnectSession calls of this control.Client. PushSequence counts
 // the capability, lease, snapshot and quota messages the MDS sequences
 // against REQUEST_CLOSE (EnableCephFS only; zero otherwise).
 type MDSSessionStatus struct {
@@ -190,7 +193,7 @@ type MDSSessionStatus struct {
 // MDSSession is one CephFS client session on an MDSConnection: open, renew,
 // close and session events, plus (with EnableCephFS) metadata requests, MDS
 // pushes, explicit capability/lease answers and reconnect. The library keeps
-// no inode, capability or cache state of its own. Client.Close performs no
+// no inode, capability or cache state of its own. control.Client.Close performs no
 // graceful CephFS close: an unresolved remote session is evicted by the MDS
 // after session_autoclose and, with the default
 // mds_session_blocklist_on_timeout, its address is blocklisted

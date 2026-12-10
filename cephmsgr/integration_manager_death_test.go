@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
 	"testing"
 	"time"
@@ -21,10 +22,10 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
 	}
-	c.core.Mu.Lock()
-	old, name, id := c.core.Mgr, c.core.MgrMap.Name, c.core.MgrMap.GlobalID
-	c.core.Mu.Unlock()
-	ticket := c.core.SnapshotAuth().Tickets[ceph.EntityTypeAuth]
+	client.Of(c).Mu.Lock()
+	old, name, id := client.Of(c).Mgr, client.Of(c).MgrMap.Name, client.Of(c).MgrMap.GlobalID
+	client.Of(c).Mu.Unlock()
+	ticket := client.Of(c).SnapshotAuth().Tickets[ceph.EntityTypeAuth]
 	started := time.Now()
 	if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", name); err != nil {
 		t.Fatal("stop active MGR process", err)
@@ -81,10 +82,10 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	// Keep Ceph's default beacon grace. Promotion must be a daemon/monitor
 	// decision, observed through the authenticated MgrMap subscription.
 	for {
-		c.core.Mu.Lock()
-		changed := c.core.MgrMap.Available && c.core.MgrMap.GlobalID != id && c.core.MgrMap.Name != name
-		signal := c.core.Changed
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		changed := client.Of(c).MgrMap.Available && client.Of(c).MgrMap.GlobalID != id && client.Of(c).MgrMap.Name != name
+		signal := client.Of(c).Changed
+		client.Of(c).Mu.Unlock()
 		if changed {
 			break
 		}
@@ -98,12 +99,12 @@ func TestCephNaturalManagerFailoverIntegration(t *testing.T) {
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("command on automatically promoted MGR", err)
 	}
-	if !c.core.SnapshotAuth().Tickets[ceph.EntityTypeAuth].Expires.After(ticket.Expires) {
+	if !client.Of(c).SnapshotAuth().Tickets[ceph.EntityTypeAuth].Expires.After(ticket.Expires) {
 		t.Fatal("client did not renew authentication while waiting for daemon takeover")
 	}
-	c.core.Mu.Lock()
-	fresh, active := c.core.Mgr, c.core.MgrMap.Name
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	fresh, active := client.Of(c).Mgr, client.Of(c).MgrMap.Name
+	client.Of(c).Mu.Unlock()
 	if fresh == old {
 		t.Fatal("terminated MGR session was reused")
 	}

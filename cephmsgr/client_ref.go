@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -12,25 +13,25 @@ import (
 )
 
 // clientRef is what the OSD, MDS and MON map code of this package keeps of a
-// Client: the client, its core and its resolved options, which that code
+// control.Client: the client, its core and its resolved options, which that code
 // reads and never changes. refOf returns the one clientRef of a client.
 type clientRef struct {
-	owner   *Client
+	owner   *control.Client
 	core    *client.Core
-	options *Options
+	options *control.Options
 }
 
 var clientRefKind = client.NewKind[clientRef]("OSD, MDS and MON map reference")
 
-func refOf(owner *Client) *clientRef {
+func refOf(owner *control.Client) *clientRef {
 	core := client.Of(owner)
 	return clientRefKind.Of(core, func() (*clientRef, client.Hooks) {
-		return &clientRef{owner: owner, core: core, options: client.OptionsOf[Client, Options](owner)}, client.Hooks{}
+		return &clientRef{owner: owner, core: core, options: client.OptionsOf[control.Client, control.Options](owner)}, client.Hooks{}
 	})
 }
 
 // The state below is kept beside the client core as client kinds, never as
-// fields of Client; see kinds.go.
+// fields of control.Client.
 
 // osdMapWatchState holds the MON OSDMap watch of a client.
 type osdMapWatchState struct {

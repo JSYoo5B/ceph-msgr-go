@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -52,13 +53,13 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dial := func() *cephmsgr.Client {
+	dial := func() *control.Client {
 		options := integrationOptions(t)
 		options.Key, options.Identity, options.EnableOSD = key, entity, true
 		if isReplicatedPGFixtureProfile() {
 			options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 		}
-		client, err := cephmsgr.Dial(ctx, options)
+		client, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

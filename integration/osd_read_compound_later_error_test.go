@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 	"time"
 
@@ -151,7 +152,7 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 	if isReplicatedPGFixtureProfile() {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
-	fresh, err := cephmsgr.Dial(ctx, options)
+	fresh, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

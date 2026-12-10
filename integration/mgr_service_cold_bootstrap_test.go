@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -104,7 +104,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	receipt := struct {
 		Initial, Active                                                          mgrServiceNativeMap
 		Before, After                                                            coldBootstrapDialCounts
@@ -115,7 +115,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		data, err := json.MarshalIndent(receipt, "", "  ")
 		if err == nil {
-			err = testcluster.WritePublicEvidence(filepath.Join(control, "mgr-service-cold-bootstrap.json"), append(data, '\n'))
+			err = testcluster.WritePublicEvidence(filepath.Join(controlDir, "mgr-service-cold-bootstrap.json"), append(data, '\n'))
 		}
 		if err != nil {
 			t.Error("preserve cold-bootstrap receipt", err)
@@ -134,12 +134,12 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 		dials.record(address)
 		return dial(call, network, address)
 	}
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	initial := waitClientState(t, client, ctx, func(s cephmsgr.State) bool {
+	initial := waitClientState(t, client, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Manager.MapEpoch >= initialNative.Epoch && !s.Manager.Available
 	})
 	receipt.GlobalID = initial.GlobalID
@@ -151,7 +151,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 		svc *mgrservice.Service
 		err error
 	}
-	start := func(c *cephmsgr.Client, call context.Context, daemon string) <-chan opened {
+	start := func(c *control.Client, call context.Context, daemon string) <-chan opened {
 		t.Helper()
 		entered := &mgrServiceWaitContext{Context: call, entered: make(chan struct{})}
 		result := make(chan opened, 1)
@@ -183,7 +183,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	canceled := start(client, cancelCtx, "cancel")
 	stopCancel()
 	receipt.KnownCancel = known(canceled, context.Canceled)
-	closing, err := cephmsgr.Dial(ctx, options)
+	closing, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	}
 	// This marker is submitted once. The fixture adds its owned MGRs once;
 	// unknown activation is never retried by this test.
-	if err := testcluster.WritePublicEvidence(filepath.Join(control, "start-mgrs"), nil); err != nil {
+	if err := testcluster.WritePublicEvidence(filepath.Join(controlDir, "start-mgrs"), nil); err != nil {
 		t.Fatal(err)
 	}
 	var svc *mgrservice.Service
@@ -254,7 +254,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 			}
 		}
 	}()
-	active := waitClientState(t, client, ctx, func(s cephmsgr.State) bool { return s.Manager.Available && len(s.Manager.Endpoints) > 0 })
+	active := waitClientState(t, client, ctx, func(s control.State) bool { return s.Manager.Available && len(s.Manager.Endpoints) > 0 })
 	nativeActive := nativePool(t, ctx, "mgrstate", map[string]any{}).ManagerMap
 	if nativeActive == nil || !nativeActive.Available || nativeActive.Name != active.Manager.Name || nativeActive.GID != active.Manager.GlobalID {
 		t.Fatal("active MGR differs from native identity", nativeActive)

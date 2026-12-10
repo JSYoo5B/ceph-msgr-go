@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"os"
 	"path/filepath"
@@ -251,12 +252,12 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		current.Source != mdsFreshSource || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
 		t.Fatal("inode-request oracle, caps or closed plan differs")
 	}
-	control := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
+	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
 	target := cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
 	dials := newRecoveryDials(false, current.MDS.Endpoint)
-	client := recoveryClient(t, ctx, identity, key, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS = true, true })
+	client := recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 	snap := client.Snapshot()
-	control.goGIDs[snap.GlobalID] = true
+	nativeControl.goGIDs[snap.GlobalID] = true
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-inode", "root": "/"}
 	var session *cephmsgr.MDSSession
 	var agent *cephfsCapAgent
@@ -271,7 +272,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		if agent != nil {
 			facts["agent"] = agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "plan": plan, "facts": facts, "replies": replies, "native": control.receipts})
+		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "plan": plan, "facts": facts, "replies": replies, "native": nativeControl.receipts})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("inode-request evidence exceeds bound")
 		}
@@ -284,7 +285,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	})
 	observe := func(t *testing.T) *nativeMDSSession {
 		t.Helper()
-		r, err := control.request(ctx, "observe", fmt.Sprint(snap.GlobalID))
+		r, err := nativeControl.request(ctx, "observe", fmt.Sprint(snap.GlobalID))
 		if err != nil {
 			t.Fatal("inode-request observe", err)
 		}
@@ -293,7 +294,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	}
 	read := func(t *testing.T) *nativeMDSCephFSInodeOutput {
 		t.Helper()
-		r, err := control.request(ctx, "inode-read")
+		r, err := nativeControl.request(ctx, "inode-read")
 		if err != nil {
 			t.Fatal("inode-request native read", err)
 		}
@@ -667,7 +668,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 				t.Fatal("remove", step.name, first.Result)
 			}
 		}
-		native, err := control.stat(ctx, "dir")
+		native, err := nativeControl.stat(ctx, "dir")
 		if err != nil || native.Exists || native.Errno != 2 {
 			t.Fatal("native owned directory remained", native, err)
 		}

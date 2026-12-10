@@ -6,14 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // These are observation intervals, not simultaneous cluster snapshots. MgrMap
@@ -107,7 +106,7 @@ func (p *pruneTimeline) sampleManagers(ctx context.Context, bound, cadence time.
 	}()
 	return func() { cancel(); <-done }
 }
-func readPruneManager(ctx context.Context, c *cephmsgr.Client, o *pruneObservation) error {
+func readPruneManager(ctx context.Context, c *control.Client, o *pruneObservation) error {
 	raw, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"mgr dump","format":"json"}`)})
 	if err != nil {
 		return err
@@ -291,7 +290,7 @@ func (p *pruneTimeline) samplePGMaps(ctx context.Context, cadence time.Duration,
 	return func() { cancel(); <-done }
 }
 
-func readPrunePGMap(ctx context.Context, c *cephmsgr.Client) (ceph.Result, error) {
+func readPrunePGMap(ctx context.Context, c *control.Client) (ceph.Result, error) {
 	return c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg dump","dumpcontents":["all"],"format":"json"}`)})
 }
 

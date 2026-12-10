@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -253,12 +254,12 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		current.Source != mdsFreshSource || current.Token != oracle.Token || current.Adopted != 0 || current.MDS.GID != fresh.MDS.GID || current.MDS.Nonce != fresh.MDS.Nonce {
 		t.Fatal("consumer-request oracle, native caps or closed plan differs")
 	}
-	control := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
+	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
 	target := cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", current.MDS.Endpoint, current.MDS.Nonce)}
 	dials := newRecoveryDials(false, current.MDS.Endpoint)
-	client := recoveryClient(t, ctx, identity, key, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS = true, true })
+	client := recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 	snap := client.Snapshot()
-	control.goGIDs[snap.GlobalID] = true
+	nativeControl.goGIDs[snap.GlobalID] = true
 	declared := cephmsgr.MDSClientFeatures(client)
 	if !bytes.Equal(declared, cephmsgr.MDSCephFSClientFeatures()) || cephmsgr.MDSFeatureBitsetHas(declared, 17) || cephmsgr.MDSFeatureBitsetHas(declared, 23) {
 		t.Fatal("the default CephFS client declares op_getvxattr or blockdiff", declared)
@@ -275,7 +276,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		if agent != nil {
 			facts["agent"] = agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "plan": plan, "facts": facts, "replies": replies, "native": control.receipts})
+		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "plan": plan, "facts": facts, "replies": replies, "native": nativeControl.receipts})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("consumer-request evidence exceeds bound")
 		}
@@ -288,7 +289,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	})
 	req := func(t *testing.T, action string, args ...string) nativeMDSCephFSCompletionReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, args...)
+		r, err := nativeControl.request(ctx, action, args...)
 		if err != nil {
 			t.Fatal("consumer-request control", action, err)
 		}
@@ -537,7 +538,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 				t.Fatal("rmdir", step.name, first.Result)
 			}
 		}
-		native, err := control.stat(ctx, "dir")
+		native, err := nativeControl.stat(ctx, "dir")
 		if err != nil || native.Exists || native.Errno != 2 {
 			t.Fatal("native owned directory remained", native, err)
 		}

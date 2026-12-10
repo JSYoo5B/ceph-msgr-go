@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -279,15 +280,15 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 //scenario:covers Messenger/CephX
 //fixture:isolated holds MON-peer and mon-mgrc sessions on the stock daemons and creates a scoped MGR credential
 func TestCephMonRoleIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Skip("requires the disposable fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +461,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 			s.peer.Close()
 		}
 	}()
-	monServiceExchanges(t, ctx, control, admin, listener, map[string]string{
+	monServiceExchanges(t, ctx, controlDir, admin, listener, map[string]string{
 		"address": fmt.Sprintf("v2:%s/%d", advertised.Endpoint, advertised.Nonce), "id": peerID, "key": peerEncoded, "fsid": monMap.FSID,
 	}, fsid, &monPeers)
 

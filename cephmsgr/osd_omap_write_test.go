@@ -51,7 +51,7 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	remove := OSDOperation{Code: OSDRemoveOmapKeys, Omap: OSDOmapInput{Keys: []string{"a"}}}
 	clear := OSDOperation{Code: OSDClearOmap}
 	zeroBudget, frameBudget := header, header
-	zeroBudget.Omap.MaxOutputBytes, frameBudget.Omap.MaxOutputBytes = 0, c.options.MaxFrameSize+1
+	zeroBudget.Omap.MaxOutputBytes, frameBudget.Omap.MaxOutputBytes = 0, refOf(c).options.MaxFrameSize+1
 	check("header zero budget", osd.ErrRequest, zeroBudget)
 	check("header frame budget", messenger.ErrLimitExceeded, frameBudget)
 	for _, edit := range []func(*OSDOperation){
@@ -88,8 +88,8 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	check("clear header variant", osd.ErrRequest, OSDOperation{Code: OSDClearOmap, Omap: OSDOmapInput{Header: []byte{}}})
 	check("non-OMAP entries variant", osd.ErrRequest, OSDOperation{Code: OSDStat, Omap: OSDOmapInput{Entries: []OSDOmapEntry{}}})
 	check("non-OMAP header variant", osd.ErrRequest, OSDOperation{Code: OSDStat, Omap: OSDOmapInput{Header: []byte{}}})
-	check("large header", messenger.ErrLimitExceeded, OSDOperation{Code: OSDSetOmapHeader, Omap: OSDOmapInput{Header: make([]byte, c.options.MaxFrameSize)}})
-	check("large value", messenger.ErrLimitExceeded, OSDOperation{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: []OSDOmapEntry{{Key: "k", Value: make([]byte, c.options.MaxFrameSize)}}}})
+	check("large header", messenger.ErrLimitExceeded, OSDOperation{Code: OSDSetOmapHeader, Omap: OSDOmapInput{Header: make([]byte, refOf(c).options.MaxFrameSize)}})
+	check("large value", messenger.ErrLimitExceeded, OSDOperation{Code: OSDSetOmapValues, Omap: OSDOmapInput{Entries: []OSDOmapEntry{{Key: "k", Value: make([]byte, refOf(c).options.MaxFrameSize)}}}})
 	failOK := clear
 	failOK.Flags = OSDFailOK
 	for _, ops := range [][]OSDOperation{{set, header}, {setHeader, header}, {failOK, osdOmapOp(OSDGetOmapKeys)}, {remove, {Code: OSDStat}, osdOmapOp(OSDGetOmapValuesByKeys)}} {

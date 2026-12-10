@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"os"
@@ -191,7 +192,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		topo.Ranks[0].Name != fresh.MDS.Name || topo.Ranks[0].GID != fresh.MDS.GID || topo.Ranks[0].Endpoint != fresh.MDS.Endpoint || topo.Ranks[0].Nonce != fresh.MDS.Nonce {
 		t.Fatal("owned standby-replay CephFS oracle, plan, identity or topology differ")
 	}
-	control := &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: topo, shape: shape}
+	nativeControl := &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: topo, shape: shape}
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-replay", "root": "/"}
 	options := cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
 	dirPath := "/" + plan.Directory
@@ -249,7 +250,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			OSDDials      uint32                         `json:"osd_dials"`
 			CaseMillis    map[string]int64               `json:"case_ms"`
 			ElapsedMillis int64                          `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, opens, requests, migrations, chainFacts, inflight, takeover, snapshots(), facts, control.receipts, dials.attempts(), dials.OSD.Load(), caseTimes,
+		}{mdsFreshSource, oracle, opens, requests, migrations, chainFacts, inflight, takeover, snapshots(), facts, nativeControl.receipts, dials.attempts(), dials.OSD.Load(), caseTimes,
 			time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 16<<20 {
 			err = errors.New("MDS CephFS standby-replay evidence exceeds bound")
@@ -276,7 +277,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 	var epoch uint32
 	native := func(t *testing.T, action string, args ...string) nativeMDSCephFSRanksReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, args...)
+		r, err := nativeControl.request(ctx, action, args...)
 		if err != nil {
 			t.Fatal("native", action, args, err)
 		}
@@ -287,11 +288,11 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 	}
 	observe := func(t *testing.T) nativeMDSCephFSRanksReceipt {
 		t.Helper()
-		return native(t, "observe", strconv.FormatUint(control.goGID, 10))
+		return native(t, "observe", strconv.FormatUint(nativeControl.goGID, 10))
 	}
 	ops := func(t *testing.T, rank int32) []nativeMDSCephFSHistoricOp {
 		t.Helper()
-		return native(t, "ops", strconv.Itoa(int(rank)), strconv.FormatUint(control.goGID, 10)).HistoricOps
+		return native(t, "ops", strconv.Itoa(int(rank)), strconv.FormatUint(nativeControl.goGID, 10)).HistoricOps
 	}
 	listing := func(t *testing.T, target string, want map[string]uint64) []nativeMDSCephFSEntry {
 		t.Helper()
@@ -309,7 +310,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		out := make([]int64, len(ranks))
 		for _, rank := range ranks {
 			if v := r.view(rank); v != nil {
-				if n := v.session(control.goGID); n != nil {
+				if n := v.session(nativeControl.goGID); n != nil {
 					out[rank] = n.Caps
 				}
 			}
@@ -326,7 +327,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		return out
 	}
 	findOp := func(list []nativeMDSCephFSHistoricOp, tid uint64) *nativeMDSCephFSHistoricOp {
-		prefix := fmt.Sprintf("client_request(client.%d:%d ", control.goGID, tid)
+		prefix := fmt.Sprintf("client_request(client.%d:%d ", nativeControl.goGID, tid)
 		for i := range list {
 			if strings.HasPrefix(list[i].Description, prefix) {
 				return &list[i]
@@ -550,11 +551,11 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		return e
 	}
 
-	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) {
+	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) {
 		o.EnableMDS, o.EnableCephFS, o.EnableOSD, o.MaxMDSConnections = true, true, false, 3
 	})
 	snapshot := client.Snapshot()
-	control.goGID = snapshot.GlobalID
+	nativeControl.goGID = snapshot.GlobalID
 	gid, cephfsNonce := snapshot.GlobalID, snapshot.AddressNonce
 	if gid == 0 || cephfsNonce == 0 {
 		t.Fatal("CephFS client lacks a GlobalID or shared nonce", snapshot)
@@ -616,7 +617,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 	}
 
 	if !leaf("enable_standby_replay", func(t *testing.T) {
-		before := control.topology
+		before := nativeControl.topology
 		r := native(t, "replay-enable")
 		e := r.ReplayEnable
 		follower := r.Topology.spare()
@@ -693,12 +694,12 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		historicLists := map[string]any{}
 		chainFacts["historic_lists"] = historicLists
 		for _, rank := range ranks {
-			observation := native(t, "ops", strconv.Itoa(int(rank)), strconv.FormatUint(control.goGID, 10))
+			observation := native(t, "ops", strconv.Itoa(int(rank)), strconv.FormatUint(nativeControl.goGID, 10))
 			recordChainedForwardList(historicLists, rank, chained, observation)
 			list := observation.HistoricOps
 			for _, e := range chained {
 				op := findOp(list, e.Transaction) // Exact owned GlobalID/TID prefix.
-				if err := recordChainedForwardOp(perRank, rank, control.goGID, plan.Directory, e, op); err != nil {
+				if err := recordChainedForwardOp(perRank, rank, nativeControl.goGID, plan.Directory, e, op); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -727,7 +728,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		pinned := make(chan pinResult, 1)
 		inflight.PinStarted = time.Now()
 		go func() {
-			r, err := control.request(ctx, "pin", "inflight", "1")
+			r, err := nativeControl.request(ctx, "pin", "inflight", "1")
 			pinned <- pinResult{r, err}
 		}()
 		select {
@@ -883,20 +884,20 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		sampleInFlight := func(t *testing.T) mdsUnsafeWindowSample {
 			t.Helper()
 			sent := time.Now()
-			r := native(t, "ops-in-flight", "0", strconv.FormatUint(control.goGID, 10))
+			r := native(t, "ops-in-flight", "0", strconv.FormatUint(nativeControl.goGID, 10))
 			return mdsUnsafeWindowSample{MDSGID: r.OpsDaemon.GID, SentAt: sent, ReturnedAt: time.Now(), Ops: r.InFlightOps}
 		}
 		wantHeld := map[uint64]string{}
 		for _, p := range held {
 			wantHeld[p.e.Transaction] = mdsRequestUnsafe
 		}
-		window, err := awaitMDSUnsafeWindow(t, sampleInFlight, control.goGID, wantHeld)
+		window, err := awaitMDSUnsafeWindow(t, sampleInFlight, nativeControl.goGID, wantHeld)
 		takeover.UnsafeWindow = &window
 		if err != nil {
 			t.Fatal(err)
 		}
-		if window.Second.MDSGID != control.topology.Ranks[0].GID {
-			t.Fatalf("the unsafe window was sampled on MDS %d, not rank 0's %d", window.Second.MDSGID, control.topology.Ranks[0].GID)
+		if window.Second.MDSGID != nativeControl.topology.Ranks[0].GID {
+			t.Fatalf("the unsafe window was sampled on MDS %d, not rank 0's %d", window.Second.MDSGID, nativeControl.topology.Ranks[0].GID)
 		}
 		takeover.UnsafeAfterFlushMillis = time.Since(flushed).Milliseconds()
 		probe, stop := context.WithCancel(ctx)
@@ -928,7 +929,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		}()
 		takeover.FireStarted = time.Now()
 		afterFire := func(at time.Time) int64 { return at.Sub(takeover.FireStarted).Milliseconds() }
-		if _, err := control.request(ctx, "takeover-fire"); err != nil {
+		if _, err := nativeControl.request(ctx, "takeover-fire"); err != nil {
 			t.Fatal("native MDS fail", err)
 		}
 		takeover.FireAcked = time.Now()
@@ -961,7 +962,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		lostAgents = append(lostAgents, previous)
 		takeover.StateFirstSeenMillis = map[string]int64{}
 		sample := func(t *testing.T) (*nativeMDSCephFSRanksDaemon, nativeMDSCephFSRanksStatus) {
-			r, err := control.request(ctx, "takeover-status")
+			r, err := nativeControl.request(ctx, "takeover-status")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1072,7 +1073,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			}
 			time.Sleep(250 * time.Millisecond)
 		}
-		adopted, err := control.request(ctx, "takeover-adopt")
+		adopted, err := nativeControl.request(ctx, "takeover-adopt")
 		if err != nil {
 			t.Fatal(err)
 		}

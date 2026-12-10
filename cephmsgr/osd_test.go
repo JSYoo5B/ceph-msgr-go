@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -129,7 +130,7 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	}
 }
 
-func osdTestClient(t *testing.T) (*Client, <-chan *osdTestPeer, *atomic.Uint32) {
+func osdTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.Uint32) {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableOSD, options.MaxOSDConnections = true, 1
@@ -152,7 +153,7 @@ func osdTestClient(t *testing.T) (*Client, <-chan *osdTestPeer, *atomic.Uint32) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,11 +249,11 @@ func TestOSDCancelSentRequestAndConsumeLateReply(t *testing.T) {
 
 func TestOSDDisabledAndInvalidTargetsDoNotDial(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	c.options.EnableOSD = false
-	if _, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"}); !errors.Is(err, ErrOSDDisabled) {
+	refOf(c).options.EnableOSD = false
+	if _, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"}); !errors.Is(err, control.ErrOSDDisabled) {
 		t.Fatal(err)
 	}
-	c.options.EnableOSD = true
+	refOf(c).options.EnableOSD = true
 	for _, target := range []OSDTarget{{ID: -1, Address: "192.0.2.1:6804"}, {Address: "v1:192.0.2.1:6804"}, {Address: "osd.example:6804"}} {
 		if _, err := OpenOSD(context.Background(), c, target); err == nil {
 			t.Fatal("invalid OSD target", target)
@@ -261,4 +262,13 @@ func TestOSDDisabledAndInvalidTargetsDoNotDial(t *testing.T) {
 	if dials.Load() != 0 || len(peers) != 0 {
 		t.Fatal("preflight contacted OSD")
 	}
+}
+
+// mockOptions selects the synthetic MON and MGR peers of clienttest.Dialer,
+// as the tests of package control and mgrservice do with their own copies of
+// this options literal.
+func mockOptions(t *testing.T, release byte, fsid [16]byte) control.Options {
+	t.Helper()
+	key, _ := clienttest.CredentialKey()
+	return control.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
 }

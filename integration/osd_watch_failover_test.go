@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"strconv"
 	"testing"
@@ -26,7 +27,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		t.Skip("primary failover needs three BlueStore replicas")
 	}
 	modern := isReplicatedPGFixtureProfile()
-	var c *cephmsgr.Client
+	var c *control.Client
 	var base osdFixtureOracle
 	if modern {
 		c, _, base, _ = replicatedPGFixture(t)
@@ -142,7 +143,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	if modern {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
-	notifier, err := cephmsgr.Dial(ctx, options)
+	notifier, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

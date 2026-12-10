@@ -5,18 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Keep the Go map-wait assertion separate from this native control barrier.
 // No MON mutation is retried and no unreachable member enters mon_host.
-func waitNativeMonitorElection(t *testing.T, ctx context.Context, c *cephmsgr.Client, control, label string, state cephmsgr.MonitorState, quorumMembers []cephmsgr.MonitorMember) {
+func waitNativeMonitorElection(t *testing.T, ctx context.Context, c *control.Client, control, label string, state control.MonitorState, quorumMembers []control.MonitorMember) {
 	t.Helper()
 	summary, err := settleNativeMonitorElection(ctx, c, control, label, state, quorumMembers)
 	if err != nil {
@@ -30,7 +30,7 @@ func waitNativeMonitorElection(t *testing.T, ctx context.Context, c *cephmsgr.Cl
 // at least 2 s apart, before fresh clients; ceph-testcontainers-go v0.3.0
 // "Daemon controls") and checks the receipt. It returns an error instead of
 // failing so that a cleanup can use it.
-func settleNativeMonitorElection(ctx context.Context, c *cephmsgr.Client, control, label string, state cephmsgr.MonitorState, quorumMembers []cephmsgr.MonitorMember) (string, error) {
+func settleNativeMonitorElection(ctx context.Context, c *control.Client, control, label string, state control.MonitorState, quorumMembers []control.MonitorMember) (string, error) {
 	receipt, err := nativeMonitorElection(ctx, c, control, label, state, quorumMembers)
 	if err != nil {
 		return "", err
@@ -40,7 +40,7 @@ func settleNativeMonitorElection(ctx context.Context, c *cephmsgr.Client, contro
 
 // nativeMonitorElection is settleNativeMonitorElection's receipt, for a
 // test that compares the election epoch and leader across phases.
-func nativeMonitorElection(ctx context.Context, c *cephmsgr.Client, control, label string, state cephmsgr.MonitorState, quorumMembers []cephmsgr.MonitorMember) (testcluster.MonitorElectionReceipt, error) {
+func nativeMonitorElection(ctx context.Context, c *control.Client, control, label string, state control.MonitorState, quorumMembers []control.MonitorMember) (testcluster.MonitorElectionReceipt, error) {
 	expected := testcluster.MonitorElectionExpectation{FSID: c.Snapshot().FSID.String(), Epoch: state.MapEpoch, Label: label}
 	for _, member := range state.Members {
 		expected.Members = append(expected.Members, testcluster.MonitorElectionMember{Name: member.Name, Rank: member.Rank})

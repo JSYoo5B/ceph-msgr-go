@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -16,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -277,7 +277,7 @@ func (c *splitCutConn) Write(p []byte) (int, error) {
 // splitCutClient dials one client of the completion identity whose MDS dials
 // go through the cut and are recorded in dials, as recoveryClient's are. It
 // admits no OSD dial.
-func splitCutClient(t *testing.T, ctx context.Context, identity, keyPath string, dials *recoveryDials, cut *splitCut) *cephmsgr.Client {
+func splitCutClient(t *testing.T, ctx context.Context, identity, keyPath string, dials *recoveryDials, cut *splitCut) *control.Client {
 	t.Helper()
 	encoded, err := os.ReadFile(keyPath)
 	if err != nil {
@@ -323,7 +323,7 @@ func splitCutClient(t *testing.T, ctx context.Context, identity, keyPath string,
 		}
 		return cut.wrap(address, conn), nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate split client", err)
 	}

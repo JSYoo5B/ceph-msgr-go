@@ -66,7 +66,7 @@ func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		{name: "PG command shard suffix", pg: &pg, json: `{"prefix":"query","pgid":"2.1fs0"}`, want: ErrOSDCommandTarget},
 		{name: "PG command numeric pgid", pg: &pg, json: `{"prefix":"query","pgid":2}`, want: ErrOSDCommandTarget},
 		{name: "PG command other primary", pg: &OSDCommandPG{Pool: 2, Seed: 0x1f, Primary: 4}, json: `{"prefix":"query","pgid":"2.1f"}`, want: ErrOSDCommandTarget},
-		{name: "oversized input", json: `{"prefix":"version"}`, in: make([]byte, c.options.MaxFrameSize), want: messenger.ErrLimitExceeded},
+		{name: "oversized input", json: `{"prefix":"version"}`, in: make([]byte, refOf(c).options.MaxFrameSize), want: messenger.ErrLimitExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

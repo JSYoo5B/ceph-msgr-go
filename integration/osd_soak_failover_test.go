@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math/rand"
 	"os"
@@ -159,7 +160,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 			if isReplicatedPGFixtureProfile() {
 				options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 			}
-			c, err := cephmsgr.Dial(ctx, options)
+			c, err := control.Dial(ctx, options)
 			if err != nil {
 				fail("dial: %v", err)
 				return

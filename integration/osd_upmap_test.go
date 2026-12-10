@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net/netip"
@@ -77,12 +78,12 @@ type upmapAuthEvidence struct {
 	ObservedAt   time.Time                 `json:"observed_at"`
 	GlobalID     uint64                    `json:"global_id"`
 	MonitorReady bool                      `json:"monitor_ready"`
-	AuthTicket   cephmsgr.TicketState      `json:"auth_ticket"`
-	OSDTicket    cephmsgr.TicketState      `json:"osd_ticket"`
+	AuthTicket   control.TicketState       `json:"auth_ticket"`
+	OSDTicket    control.TicketState       `json:"osd_ticket"`
 	Rejection    *ceph.AuthenticationError `json:"rejection,omitempty"`
 }
 
-func upmapAuthObservation(c *cephmsgr.Client) *upmapAuthEvidence {
+func upmapAuthObservation(c *control.Client) *upmapAuthEvidence {
 	s := c.Snapshot()
 	return &upmapAuthEvidence{time.Now().UTC(), s.GlobalID, s.Monitor.Ready, s.AuthTicket, s.OSDTicket, s.AuthRejection}
 }

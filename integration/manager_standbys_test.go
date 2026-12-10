@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"net"
 	"os"
@@ -12,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -31,8 +31,8 @@ type managerModuleOptionOracle struct {
 	SeeAlso         []string `json:"see_also"`
 }
 
-func (o managerModuleOptionOracle) value() cephmsgr.ManagerModuleOption {
-	return cephmsgr.ManagerModuleOption{
+func (o managerModuleOptionOracle) value() control.ManagerModuleOption {
+	return control.ManagerModuleOption{
 		Name: o.Name, Type: o.Type, Level: o.Level, Flags: o.Flags,
 		DefaultValue: o.DefaultValue, Min: o.Min, Max: o.Max,
 		EnumAllowed: append([]string(nil), o.EnumAllowed...),
@@ -41,13 +41,13 @@ func (o managerModuleOptionOracle) value() cephmsgr.ManagerModuleOption {
 	}
 }
 
-func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *cephmsgr.Client, control, label string) cephmsgr.State {
+func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *control.Client, controlDir, label string) control.State {
 	t.Helper()
 	for {
-		if err := testcluster.ControlDaemon(ctx, control, "verify", "manager-map", label); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "verify", "manager-map", label); err != nil {
 			t.Fatal("fresh native MGR map", err)
 		}
-		data, err := os.ReadFile(filepath.Join(control, "manager-oracle.json"))
+		data, err := os.ReadFile(filepath.Join(controlDir, "manager-oracle.json"))
 		var oracle struct {
 			Epoch     uint32 `json:"epoch"`
 			Available bool   `json:"available"`
@@ -71,26 +71,26 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *cephmsgr.Client
 		if err != nil || json.Unmarshal(data, &oracle) != nil || oracle.Epoch == 0 {
 			t.Fatal("native manager metadata", err)
 		}
-		state := waitClientState(t, c, ctx, func(state cephmsgr.State) bool { return state.Manager.MapEpoch >= oracle.Epoch })
+		state := waitClientState(t, c, ctx, func(state control.State) bool { return state.Manager.MapEpoch >= oracle.Epoch })
 		if state.Manager.MapEpoch != oracle.Epoch {
 			// A newer subscribed map can overtake the independent read. Repeat
 			// only that read until both views describe the same committed epoch.
 			continue
 		}
-		var expected []cephmsgr.StandbyManager
+		var expected []control.StandbyManager
 		for _, standby := range oracle.Standbys {
-			expected = append(expected, cephmsgr.StandbyManager{Name: standby.Name, GlobalID: standby.ID})
+			expected = append(expected, control.StandbyManager{Name: standby.Name, GlobalID: standby.ID})
 		}
-		var available []cephmsgr.ManagerModule
+		var available []control.ManagerModule
 		for _, module := range oracle.AvailableModules {
-			var options map[string]cephmsgr.ManagerModuleOption
+			var options map[string]control.ManagerModuleOption
 			if len(module.Options) > 0 {
-				options = make(map[string]cephmsgr.ManagerModuleOption, len(module.Options))
+				options = make(map[string]control.ManagerModuleOption, len(module.Options))
 			}
 			for key, option := range module.Options {
 				options[key] = option.value()
 			}
-			available = append(available, cephmsgr.ManagerModule{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString, Options: options})
+			available = append(available, control.ManagerModule{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString, Options: options})
 		}
 		enabled := append([]string(nil), oracle.Modules...)
 		if state.Manager.Available != oracle.Available || state.Manager.Name != oracle.Name || state.Manager.GlobalID != oracle.ID || !reflect.DeepEqual(state.Manager.Standbys, expected) || !reflect.DeepEqual(state.Manager.EnabledModules, enabled) || !reflect.DeepEqual(state.Manager.AvailableModules, available) || !maps.Equal(state.Manager.Services, oracle.Services) || !reflect.DeepEqual(state.Manager.AlwaysOnModules, oracle.AlwaysOnModules) || !reflect.DeepEqual(state.Manager.ForceDisabledModules, append([]string(nil), oracle.ForceDisabledModules...)) {
@@ -112,10 +112,10 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *cephmsgr.Client
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail to promote the standby; not restored
 func TestCephManagerStandbysIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	prepareNativeManagerFailover(t, ctx, control)
+	prepareNativeManagerFailover(t, ctx, controlDir)
 	options := integrationOptions(t)
 	dial := options.DialContext
 	var managerDials atomic.Uint32
@@ -126,12 +126,12 @@ func TestCephManagerStandbysIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, address)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	initial := nativeManagerSnapshot(t, ctx, c, control, "initial")
+	initial := nativeManagerSnapshot(t, ctx, c, controlDir, "initial")
 	if initial.Manager.Ready || len(initial.Manager.Standbys) != 1 || managerDials.Load() != 0 {
 		t.Fatal("standby metadata required MGR connection or fixture has no standby", initial.Manager)
 	}
@@ -151,10 +151,10 @@ func TestCephManagerStandbysIntegration(t *testing.T) {
 	// Native ceph-mgr may respawn and obtain a new auth GID during takeover.
 	// Match its daemon name here; verify the new GID against the same-epoch
 	// native map below instead of requiring the prior standby GID to survive.
-	waitClientState(t, c, ctx, func(state cephmsgr.State) bool {
+	waitClientState(t, c, ctx, func(state control.State) bool {
 		return state.Manager.Available && state.Manager.Name == promoted.Name && state.Manager.GlobalID != 0 && len(state.Manager.Standbys) > 0
 	})
-	replacement := nativeManagerSnapshot(t, ctx, c, control, "replacement")
+	replacement := nativeManagerSnapshot(t, ctx, c, controlDir, "replacement")
 	if replacement.Manager.Standbys[0].Name != initial.Manager.Name || replacement.Manager.Ready || managerDials.Load() != 0 {
 		t.Fatal("standby-to-active transition or lazy MGR state", replacement.Manager, managerDials.Load())
 	}

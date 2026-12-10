@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"io"
 	"net"
 	"net/netip"
@@ -133,7 +134,7 @@ func (f *cephfsWritebackFault) endpoint(endpoint string) *cephfsFaultFlags {
 }
 
 // wrap installs the fault in front of the client's dialer.
-func (f *cephfsWritebackFault) wrap(o *cephmsgr.Options) {
+func (f *cephfsWritebackFault) wrap(o *control.Options) {
 	dial := o.DialContext
 	o.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		conn, err := dial(ctx, network, address)
@@ -248,7 +249,7 @@ func TestCephFSWritebackOutcomesPlanAndWriterBound(t *testing.T) {
 func TestCephFSWritebackFaultArmsOneEndpoint(t *testing.T) {
 	f := newCephFSWritebackFault()
 	peers := map[string]net.Conn{}
-	o := cephmsgr.Options{DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
+	o := control.Options{DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
 		local, remote := net.Pipe()
 		peers[address] = remote
 		return local, nil

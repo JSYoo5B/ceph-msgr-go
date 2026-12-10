@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"strings"
 	"testing"
 	"time"
@@ -80,21 +81,21 @@ func (s serviceLifecycleSamples) String() string {
 // independent of the watch under test, until a map satisfies accept or bound
 // ends. It returns the last map read and whether it satisfied accept; err is
 // a failed dial, subscription or read, or the bound with no map at all.
-func serviceLifecycleMonMap(t *testing.T, ctx context.Context, bound time.Duration, accept func(ServiceMap) bool) (ServiceMap, bool, error) {
+func serviceLifecycleMonMap(t *testing.T, ctx context.Context, bound time.Duration, accept func(control.ServiceMap) bool) (control.ServiceMap, bool, error) {
 	t.Helper()
 	read, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
-	c, err := Dial(read, integrationOptions(t))
+	c, err := control.Dial(read, integrationOptions(t))
 	if err != nil {
-		return ServiceMap{}, false, fmt.Errorf("fresh dial: %w", err)
+		return control.ServiceMap{}, false, fmt.Errorf("fresh dial: %w", err)
 	}
 	defer c.Close()
-	watch, err := c.WatchServiceMap(read, ServiceMapOptions{})
+	watch, err := c.WatchServiceMap(read, control.ServiceMapOptions{})
 	if err != nil {
-		return ServiceMap{}, false, fmt.Errorf("fresh subscription: %w", err)
+		return control.ServiceMap{}, false, fmt.Errorf("fresh subscription: %w", err)
 	}
 	defer watch.Close()
-	var last ServiceMap
+	var last control.ServiceMap
 	for {
 		m, err := watch.Next(read)
 		if err != nil {
@@ -113,15 +114,15 @@ func serviceLifecycleMonMap(t *testing.T, ctx context.Context, bound time.Durati
 // serviceLifecycleObserve takes the later samples: a fresh MON read bounded by
 // bound and the MGR's received epoch through the holder token, on a context
 // of its own so that it also runs after the cell's context ended.
-func serviceLifecycleObserve(t *testing.T, control, token string, s serviceLifecycleSamples, bound time.Duration, accept func(ServiceMap) bool) serviceLifecycleSamples {
+func serviceLifecycleObserve(t *testing.T, controlDir, token string, s serviceLifecycleSamples, bound time.Duration, accept func(control.ServiceMap) bool) serviceLifecycleSamples {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), bound+30*time.Second)
 	defer cancel()
-	var m ServiceMap
+	var m control.ServiceMap
 	s.MONStart = time.Now()
 	m, s.MONHolds, s.MONErr = serviceLifecycleMonMap(t, ctx, bound, accept)
 	s.MONEnd, s.MON = time.Now(), m.Epoch
-	r, err := observeNativeServiceHolder(ctx, control, token, "observe")
+	r, err := observeNativeServiceHolder(ctx, controlDir, token, "observe")
 	s.MGRAt = time.Now()
 	switch {
 	case err != nil:
@@ -141,11 +142,11 @@ type serviceLifecycleCursor struct{ last uint32 }
 // read returns the first map next delivers that satisfies accept. A failed
 // read returns the samples with the cursor's epoch and the end time, for the
 // caller's later samples.
-func (c *serviceLifecycleCursor) read(next func() (ServiceMap, error), accept func(ServiceMap) bool) (ServiceMap, *serviceLifecycleSamples, error) {
+func (c *serviceLifecycleCursor) read(next func() (control.ServiceMap, error), accept func(control.ServiceMap) bool) (control.ServiceMap, *serviceLifecycleSamples, error) {
 	for {
 		m, err := next()
 		if err != nil {
-			return ServiceMap{}, &serviceLifecycleSamples{Watch: c.last, Ended: time.Now()}, err
+			return control.ServiceMap{}, &serviceLifecycleSamples{Watch: c.last, Ended: time.Now()}, err
 		}
 		c.last = m.Epoch
 		if accept(m) {
@@ -209,22 +210,22 @@ func TestServiceLifecycleCursorAcrossPhases(t *testing.T) {
 		{"unaccepted map before the failure", []uint32{7, 8}, []uint32{7}, 8},
 	} {
 		maps := c.maps
-		next := func() (ServiceMap, error) {
+		next := func() (control.ServiceMap, error) {
 			if len(maps) == 0 {
-				return ServiceMap{}, failed
+				return control.ServiceMap{}, failed
 			}
-			m := ServiceMap{Epoch: maps[0]}
+			m := control.ServiceMap{Epoch: maps[0]}
 			maps = maps[1:]
 			return m, nil
 		}
 		var cursor serviceLifecycleCursor
 		for _, epoch := range c.accepted {
-			m, stall, err := cursor.read(next, func(m ServiceMap) bool { return m.Epoch >= epoch })
+			m, stall, err := cursor.read(next, func(m control.ServiceMap) bool { return m.Epoch >= epoch })
 			if err != nil || stall != nil || m.Epoch != epoch {
 				t.Fatalf("%s: phase up to %d: %+v %+v %v", c.name, epoch, m, stall, err)
 			}
 		}
-		_, stall, err := cursor.read(next, func(m ServiceMap) bool { return m.Epoch >= 100 })
+		_, stall, err := cursor.read(next, func(m control.ServiceMap) bool { return m.Epoch >= 100 })
 		if !errors.Is(err, failed) || stall == nil || stall.Watch != c.watch || stall.Ended.IsZero() {
 			t.Errorf("%s: failed phase %+v err %v; want the cursor at %d", c.name, stall, err, c.watch)
 		}

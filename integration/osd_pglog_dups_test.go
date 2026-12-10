@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"os"
 	"slices"
@@ -281,7 +282,7 @@ var dupHistoryBounds = map[string]int{"osd_min_pg_log_entries": 4, "osd_max_pg_l
 type dupHistoryRun struct {
 	t       *testing.T
 	ctx     context.Context
-	c       *cephmsgr.Client
+	c       *control.Client
 	request func(osdFixtureOracle, ...cephmsgr.OSDOperation) cephmsgr.OSDRequest
 	gid     uint64
 	slot    int

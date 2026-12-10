@@ -2,7 +2,7 @@ package cephmsgr
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"net/netip"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
@@ -47,17 +47,6 @@ type MDSMapUpdate struct {
 	RawFront, RawMap []byte
 }
 
-// MDSMapTime is the wire ceph_timespec pair, without host-time conversion.
-type MDSMapTime struct{ Seconds, Nanoseconds uint32 }
-
-// MDSMapAddress preserves entity_addr_t type, nonce, endpoint and IPv6
-// flow/scope metadata, including an unspecified address.
-type MDSMapAddress struct {
-	Type, Nonce       uint32
-	Endpoint          netip.AddrPort
-	FlowInfo, ScopeID uint32
-}
-
 // MDSMapNamedFeature preserves an encoded feature ID and its wire name.
 type MDSMapNamedFeature struct {
 	ID   uint64
@@ -84,8 +73,8 @@ type MDSMapDaemon struct {
 	Name                     string
 	Rank, Incarnation, State int32
 	StateSequence            uint64
-	Addresses                []MDSMapAddress
-	LaggySince               MDSMapTime
+	Addresses                []control.MDSMapAddress
+	LaggySince               control.MDSMapTime
 	StandbyForRank           int32
 	StandbyForName           string
 	ExportTargets            []int32
@@ -121,7 +110,7 @@ type MDSMapMetadata struct {
 	CASPool                                        int64
 	Compat                                         MDSMapCompatSet
 	MetadataPool                                   int64
-	Created, Modified                              MDSMapTime
+	Created, Modified                              control.MDSMapTime
 	TableServer                                    int32
 	In                                             []int32
 	Incarnations                                   []MDSMapRankIncarnation
@@ -167,7 +156,7 @@ func publicMDSMap(m mds.MDSMapMessage, filesystemID int32, generation uint64) MD
 			SessionTimeout: w.SessionTimeout, SessionAutoclose: w.SessionAutoclose,
 			MaxFileSize: w.MaxFileSize, MaxMDS: w.MaxMDS,
 			DataPools: w.DataPools, CASPool: w.CASPool, Compat: publicMDSCompat(w.Compat),
-			MetadataPool: w.MetadataPool, Created: MDSMapTime(w.Created), Modified: MDSMapTime(w.Modified),
+			MetadataPool: w.MetadataPool, Created: control.MDSMapTime(w.Created), Modified: control.MDSMapTime(w.Modified),
 			TableServer: w.TableServer, In: w.In, Failed: w.Failed, Stopped: w.Stopped,
 			LastFailureOSDEpoch: w.LastFailureOSDEpoch, EverAllowedFeatures: w.EverAllowedFeatures,
 			ExplicitlyAllowedFeatures: w.ExplicitlyAllowedFeatures, InlineDataEnabled: w.InlineDataEnabled,
@@ -183,15 +172,15 @@ func publicMDSMap(m mds.MDSMapMessage, filesystemID int32, generation uint64) MD
 		for i, d := range w.Daemons {
 			p := MDSMapDaemon{
 				GID: d.GID, Name: d.Name, Rank: d.Rank, Incarnation: d.Incarnation,
-				State: d.State, StateSequence: d.StateSequence, LaggySince: MDSMapTime(d.LaggySince),
+				State: d.State, StateSequence: d.StateSequence, LaggySince: control.MDSMapTime(d.LaggySince),
 				StandbyForRank: d.StandbyForRank, StandbyForName: d.StandbyForName, ExportTargets: d.ExportTargets,
 				MDSFeatures: d.MDSFeatures, JoinFSCID: d.JoinFSCID, StandbyReplay: d.StandbyReplay,
 				Flags: d.Flags, Compat: publicMDSCompat(d.Compat),
 			}
 			if d.Addresses != nil {
-				p.Addresses = make([]MDSMapAddress, len(d.Addresses))
+				p.Addresses = make([]control.MDSMapAddress, len(d.Addresses))
 				for j, a := range d.Addresses {
-					p.Addresses[j] = MDSMapAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID}
+					p.Addresses[j] = control.MDSMapAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID}
 				}
 			}
 			result.Map.Daemons[i] = p

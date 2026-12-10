@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -21,14 +23,14 @@ import (
 
 // mgrTell submits through the API under test: MgrTellTo for an exact name, or
 // MgrTell, which takes its target from the client's MgrMap, for an empty one.
-func mgrTell(ctx context.Context, c *Client, name string, command ceph.Command) (ceph.Result, error) {
+func mgrTell(ctx context.Context, c *control.Client, name string, command ceph.Command) (ceph.Result, error) {
 	if name == "" {
 		return c.MgrTell(ctx, command)
 	}
 	return c.MgrTellTo(ctx, name, command)
 }
 
-func goMgrTellValue(t *testing.T, ctx context.Context, c *Client, name string) int64 {
+func goMgrTellValue(t *testing.T, ctx context.Context, c *control.Client, name string) int64 {
 	t.Helper()
 	result, err := mgrTell(ctx, c, name, monTellGetCommand())
 	value, ok := parseMonTellEffective(result.Data)
@@ -40,12 +42,12 @@ func goMgrTellValue(t *testing.T, ctx context.Context, c *Client, name string) i
 
 // waitGoManager waits, on MgrMap changes only, until the client's
 // authenticated MgrMap shows exactly the wanted available active daemon.
-func waitGoManager(t *testing.T, ctx context.Context, c *Client, want nativeMgrTellDaemon) {
+func waitGoManager(t *testing.T, ctx context.Context, c *control.Client, want nativeMgrTellDaemon) {
 	t.Helper()
 	for {
-		c.core.Mu.Lock()
-		m, changed := c.core.MgrMap, c.core.Changed
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		m, changed := client.Of(c).MgrMap, client.Of(c).Changed
+		client.Of(c).Mu.Unlock()
 		if m.Available && m.Name == want.name && m.GlobalID == want.gid {
 			return
 		}
@@ -113,18 +115,18 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	options := integrationOptions(t)
 	observer, ctx := fixtureClient(t, 3*time.Minute)
 	decoded := options.ConnectionMode == messenger.CRCMode
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	// Both owned managers must be registered, one active and one standby, so
 	// the bystander daemon and the standby-name refusal are part of every run.
-	if err := testcluster.ControlDaemon(ctx, control, "prepare", "mgr-failover", "ready"); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "prepare", "mgr-failover", "ready"); err != nil {
 		t.Fatal("native active and standby MGR preparation", err)
 	}
 	if _, err := observer.MgrTell(ctx, ceph.Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}); err != nil {
 		t.Fatal("read the current active MGR", err)
 	}
-	observer.core.Mu.Lock()
-	target := observer.core.MgrMap.Name
-	observer.core.Mu.Unlock()
+	client.Of(observer).Mu.Lock()
+	target := client.Of(observer).MgrMap.Name
+	client.Of(observer).Mu.Unlock()
 	if !mgrTellTargets[target] {
 		t.Fatal("the active MGR is not an owned fixture daemon", target)
 	}
@@ -137,7 +139,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	// daemon's own admin socket before any mutation, bracketed by fresh native
 	// MgrMap reads. The effective value alone cannot show whether an override
 	// exists.
-	initial, err := observeNativeMgrTell(ctx, control, token, "initial", target)
+	initial, err := observeNativeMgrTell(ctx, controlDir, token, "initial", target)
 	if err != nil {
 		t.Fatal("native baseline observation", err)
 	}
@@ -160,7 +162,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		receipt, err := observeNativeMgrTell(cleanup, control, token, "restore", target)
+		receipt, err := observeNativeMgrTell(cleanup, controlDir, token, "restore", target)
 		if err != nil {
 			t.Error("native restoration did not return; its outcome remains uncertain and is not retried", err)
 			return
@@ -176,7 +178,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		t.Logf("native restoration submitted once (baseline override present=%t): %s", initial.Baseline.Present, nativeMgrTellSummary(receipt))
 		// A separate fresh read, after the restoration returned, must show both
 		// the original effective value and the original provenance.
-		restored, err := observeNativeMgrTell(cleanup, control, token, "restored", target)
+		restored, err := observeNativeMgrTell(cleanup, controlDir, token, "restored", target)
 		if err != nil {
 			t.Error("fresh native restored observation", err)
 			return
@@ -188,7 +190,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		t.Log("restored baseline:", nativeMgrTellSummary(restored))
 	}()
 	// The other owned manager is a bystander: its own option must not move.
-	bystander, err := observeNativeMgrTell(ctx, control, token, "bystander-initial", standby)
+	bystander, err := observeNativeMgrTell(ctx, controlDir, token, "bystander-initial", standby)
 	if err != nil {
 		t.Fatal("native bystander observation", err)
 	}
@@ -235,19 +237,19 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		}
 		return &commandWriteProbe{Conn: &monOutcomeConn{Conn: gated, record: probe, connection: id, peer: peer}, writes: &writes}, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	waitGoManager(t, ctx, c, daemon)
-	c.core.Mu.Lock()
-	fsid := c.core.FSID
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	fsid := client.Of(c).FSID
+	client.Of(c).Mu.Unlock()
 	role := "mgr." + target
-	identity := mgrTellOutcomeIdentity{API: api, FramesDecoded: decoded, ClientGlobalID: c.core.SnapshotAuth().GlobalID, Manager: target, ManagerGID: daemon.gid,
+	identity := mgrTellOutcomeIdentity{API: api, FramesDecoded: decoded, ClientGlobalID: client.Of(c).SnapshotAuth().GlobalID, Manager: target, ManagerGID: daemon.gid,
 		Baseline: original, OverridePresent: baseline.override != nil}
-	writeIdentity := func() { writeMgrTellOutcomeIdentity(t, control, current, identity) }
+	writeIdentity := func() { writeMgrTellOutcomeIdentity(t, controlDir, current, identity) }
 	commandA := monTellSetCommand(a, 40<<10)
 	frontA := command.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front
 	readFront := command.TellCommand(fsid, []string{string(monTellGetCommand().JSON)}, nil).Front
@@ -258,7 +260,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	if !current {
 		// Wrong-target control: the mutation addressed to the standby's exact
 		// name is refused locally and writes nothing.
-		if result, err := c.MgrTellTo(ctx, standby, commandA); !errors.Is(err, ErrManagerNotActive) || result.Code != 0 || len(result.Data) != 0 {
+		if result, err := c.MgrTellTo(ctx, standby, commandA); !errors.Is(err, control.ErrManagerNotActive) || result.Code != 0 || len(result.Data) != 0 {
 			t.Fatal("a mutation named for the standby was not refused locally", result, err)
 		}
 		if matching, err := probe.matching(frontA, nil); err != nil || len(matching) != 0 || writes.Load() != 0 {
@@ -347,9 +349,9 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	if decoded {
 		// A is established on the receiving daemon's own admin socket while its
 		// reply is still withheld.
-		applied = requireNativeMgrTell(t, ctx, control, token, "applied", receiving, nativeMonTellState{a, &a})
+		applied = requireNativeMgrTell(t, ctx, controlDir, token, "applied", receiving, nativeMonTellState{a, &a})
 	} else {
-		applied = awaitNativeMgrTell(t, ctx, control, token, "applied", receiving, nativeMonTellState{a, &a}, baseline, finished)
+		applied = awaitNativeMgrTell(t, ctx, controlDir, token, "applied", receiving, nativeMonTellState{a, &a}, baseline, finished)
 	}
 	if count := awaitPaddedWrites(t, ctx, &writes, 1); count != 1 {
 		t.Fatal("initial Tell mutation was not written exactly once", count)
@@ -366,7 +368,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	t.Log(nativeMgrTellSummary(applied))
 	// One native overwrite establishes distinct B. A replay of A would
 	// overwrite it.
-	overwritten := requireNativeMgrTell(t, ctx, control, token, "overwrite", receiving, nativeMonTellState{b, &b})
+	overwritten := requireNativeMgrTell(t, ctx, controlDir, token, "overwrite", receiving, nativeMonTellState{b, &b})
 	if !overwritten.Mutation.applied("overwrite") {
 		t.Fatal("the native overwrite was refused, did not return successfully or reached another daemon incarnation", nativeMgrTellSummary(overwritten))
 	}
@@ -393,7 +395,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		if !errors.As(err, &unknown) {
 			t.Fatal("applied Tell mutation lost its unknown outcome when its connection ended", err)
 		}
-		if errors.Is(err, ErrManagerChanged) {
+		if errors.Is(err, control.ErrManagerChanged) {
 			t.Fatal("connection loss with an unchanged manager was reported as a target change", err)
 		}
 		if originalResult.Code != 0 || originalResult.Message != "" || len(originalResult.Data) != 0 {
@@ -413,11 +415,11 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	if got := goMgrTellValue(t, ctx, observer, target); got != b {
 		t.Fatal("an independent Go session did not read B", got, b)
 	}
-	recovered := requireNativeMgrTell(t, ctx, control, token, "recovered", receiving, nativeMonTellState{b, &b})
+	recovered := requireNativeMgrTell(t, ctx, controlDir, token, "recovered", receiving, nativeMonTellState{b, &b})
 	t.Log(nativeMgrTellSummary(recovered))
-	c.core.Mu.Lock()
-	after := nativeMgrTellDaemon{c.core.MgrMap.Name, c.core.MgrMap.GlobalID}
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	after := nativeMgrTellDaemon{client.Of(c).MgrMap.Name, client.Of(c).MgrMap.GlobalID}
+	client.Of(c).Mu.Unlock()
 	if after != daemon {
 		t.Fatal("the Go MgrMap's active manager changed during the cell", after, daemon)
 	}
@@ -461,10 +463,10 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		identity.LaterDials = later
 		t.Logf("fresh secure Tell read: peer=%s later dials=%v; padded local writes=1; the read's connection and transaction are not identified", receiver, later)
 	}
-	identity.RecoveryGlobalID, identity.PaddedWrites = c.core.SnapshotAuth().GlobalID, writes.Load()
+	identity.RecoveryGlobalID, identity.PaddedWrites = client.Of(c).SnapshotAuth().GlobalID, writes.Load()
 	writeIdentity()
 	// The bystander manager's own option did not move.
-	final, err := observeNativeMgrTell(ctx, control, token, "bystander-final", standby)
+	final, err := observeNativeMgrTell(ctx, controlDir, token, "bystander-final", standby)
 	if err != nil {
 		t.Fatal("native bystander observation", err)
 	}

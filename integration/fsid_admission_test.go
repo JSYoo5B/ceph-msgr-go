@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // fsidMismatch is the refusal Client.Dial reports for an authenticated
@@ -115,7 +114,7 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	started := time.Now()
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if c != nil {
 		c.Close()
 		t.Fatal("a MON of another cluster was admitted")
@@ -127,7 +126,7 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 	}
 
 	options.ExpectedFSID = fsid
-	c, err = cephmsgr.Dial(ctx, options)
+	c, err = control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("the fixture FSID was refused", err)
 	}

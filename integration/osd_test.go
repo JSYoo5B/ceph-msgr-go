@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ type osdFixtureOracle struct {
 	Nanoseconds uint32  `json:"mtime_nanoseconds"`
 }
 
-func osdFixture(t *testing.T) (*cephmsgr.Client, context.Context, osdFixtureOracle, []byte) {
+func osdFixture(t *testing.T) (*control.Client, context.Context, osdFixtureOracle, []byte) {
 	t.Helper()
 	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("requires the opt-in disposable OSD fixture")
@@ -80,7 +81,7 @@ func osdFixture(t *testing.T) (*cephmsgr.Client, context.Context, osdFixtureOrac
 	}).Placement
 	oracle = adoptMutationPlacement(t, oracle, fresh)
 	publishReplicaOSDRouting(t, directory, oracle)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +221,7 @@ func TestCephOSDRenewalIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := c.Snapshot().OSDTicket
-	waitClientState(t, c, ctx, func(s cephmsgr.State) bool { return s.OSDTicket.Expires.After(before.Expires) && s.Monitor.Ready })
+	waitClientState(t, c, ctx, func(s control.State) bool { return s.OSDTicket.Expires.After(before.Expires) && s.Monitor.Ready })
 	if err := o.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +262,7 @@ func TestCephOSDUnsupportedFeaturesIntegration(t *testing.T) {
 	target := cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address}
 	for {
 		o, err := cephmsgr.OpenOSD(ctx, c, target)
-		if errors.Is(err, cephmsgr.ErrUnsupportedFeatures) {
+		if errors.Is(err, control.ErrUnsupportedFeatures) {
 			t.Log("native OSD rejected unsupported CRUSH requirements before object request")
 			return
 		}

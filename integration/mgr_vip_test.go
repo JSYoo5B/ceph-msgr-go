@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -12,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -87,12 +87,12 @@ func (l vipClientLine) stamp() (time.Time, error) {
 	return time.Parse("2006-01-02T15:04:05.999999-0700", l.Time)
 }
 
-func mgrVIP(t *testing.T, ctx context.Context, control, action, label string, args ...string) vipReceipt {
+func mgrVIP(t *testing.T, ctx context.Context, controlDir, action, label string, args ...string) vipReceipt {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "mgr-vip", "mgr-vip-completed", append([]string{action, label}, args...)...); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "mgr-vip", "mgr-vip-completed", append([]string{action, label}, args...)...); err != nil {
 		t.Fatal("MGR VIP", action, label, err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "mgr-vip.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "mgr-vip.json"))
 	var r vipReceipt
 	if err != nil || json.Unmarshal(data, &r) != nil || r.Label != label || r.Action != action {
 		t.Fatal("MGR VIP receipt", action, label, err)
@@ -243,17 +243,17 @@ func vipTrigger(lines []vipClientLine, since time.Time, endpoint string) (string
 //scenario:covers Daemon-to-daemon
 //fixture:isolated moves a VIP between the stock MGR namespaces, overrides their public_addr and restarts the MGRs
 func TestCephMgrVIPIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	if _, admitted := mgrDaemonDump(t, ctx, control, "vip-admission"); !admitted {
+	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "vip-admission"); !admitted {
 		t.Skip("moving the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
-	plan := mgrVIP(t, ctx, control, "plan", "plan")
+	plan := mgrVIP(t, ctx, controlDir, "plan", "plan")
 	if !plan.Admitted {
 		t.Skip("moving a VIP requires this test alone with fixture capability mgr-vip")
 	}
@@ -264,7 +264,7 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	t.Logf("VIP %s in fixture subnet %s, not allocated to any endpoint", vip, plan.Subnet)
 
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 		t.Helper()
 		bounded, stop := context.WithTimeout(ctx, limit)
 		defer stop()
-		return waitMgrDump(t, bounded, control, label, ok)
+		return waitMgrDump(t, bounded, controlDir, label, ok)
 	}
 	registered := func(d nativeMgrDump, name string) uint64 {
 		if d.ActiveName == name {
@@ -326,13 +326,13 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()
-		td := mgrVIP(t, cleanup, control, "teardown", "fallback-teardown")
+		td := mgrVIP(t, cleanup, controlDir, "teardown", "fallback-teardown")
 		if len(td.Problems) != 0 {
 			t.Error("VIP fallback teardown:", td.Problems)
 		}
 		for name, down := range stopped {
 			if down {
-				if err := testcluster.ControlDaemon(cleanup, control, "start", "mgr", name); err != nil {
+				if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", name); err != nil {
 					t.Error("restart stock MGR", name, err)
 				}
 			}
@@ -344,14 +344,14 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	fresh := func(label, name string, between func()) uint64 {
 		t.Helper()
 		old := registered(within(label+"-registered", 2*time.Minute, func(d nativeMgrDump) bool { return d.Available && d.ActiveName != name && registered(d, name) != 0 }), name)
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", name); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", name); err != nil {
 			t.Fatal("stop MGR", name, err)
 		}
 		stopped[name] = true
 		adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
 		within(label+"-gone", 2*time.Minute, func(d nativeMgrDump) bool { return registered(d, name) == 0 })
 		between()
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", name); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", name); err != nil {
 			t.Fatal("start MGR", name, err)
 		}
 		stopped[name] = false
@@ -362,7 +362,7 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	}
 	withPublicAddr := func(label, name string) func() {
 		return func() {
-			r := mgrVIP(t, ctx, control, "config", label, name, "set")
+			r := mgrVIP(t, ctx, controlDir, "config", label, name, "set")
 			if !slices.ContainsFunc(r.Config, func(e struct {
 				Section string `json:"section"`
 				Value   string `json:"value"`
@@ -378,11 +378,11 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	// name's ceph-mgr process does not listen on it yet.
 	own := func(label, name string) {
 		t.Helper()
-		r := mgrVIP(t, ctx, control, "assign", label, name)
+		r := mgrVIP(t, ctx, controlDir, "assign", label, name)
 		if r.holder() != name {
 			t.Fatalf("%s: VIP not held by mgr.%s alone: %+v", label, name, r.Namespaces)
 		}
-		o := mgrVIP(t, ctx, control, "observe", label+"-observe")
+		o := mgrVIP(t, ctx, controlDir, "observe", label+"-observe")
 		p, ok := o.process("mgr." + name)
 		if !ok || slices.Contains(p.Listening, vip) || o.holder() != name {
 			t.Fatalf("%s: mgr.%s must hold the VIP alone with no listener on it before promotion: %+v %+v", label, name, p, o.Namespaces)
@@ -402,7 +402,7 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 		deadline := time.Now().Add(3 * time.Minute)
 		var join vipSocketJoin
 		for attempt := 1; ; attempt++ {
-			o := mgrVIP(t, ctx, control, "observe", fmt.Sprintf("%s-sockets-%d", label, attempt))
+			o := mgrVIP(t, ctx, controlDir, "observe", fmt.Sprintf("%s-sockets-%d", label, attempt))
 			var err error
 			if join, err = joinVIPSockets(o, name, vip); err == nil {
 				break
@@ -414,8 +414,8 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 		}
 		var pair pairSession
 		for attempt := 1; ; attempt++ {
-			osdLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-osd-%d", label, attempt), "osd", "0", endpoint)
-			mgrLog := mgrHandshakeLog(t, ctx, control, fmt.Sprintf("%s-mgr-%d", label, attempt), "mgr", name, osdEndpoint)
+			osdLog := mgrHandshakeLog(t, ctx, controlDir, fmt.Sprintf("%s-osd-%d", label, attempt), "osd", "0", endpoint)
+			mgrLog := mgrHandshakeLog(t, ctx, controlDir, fmt.Sprintf("%s-mgr-%d", label, attempt), "mgr", name, osdEndpoint)
 			var err error
 			if pair, err = healthyPair(osdLog, mgrLog, since, active.ActiveGID); err == nil {
 				break
@@ -454,11 +454,11 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	replacement := first
 	replacementGID := fresh("transfer-restart", replacement, withPublicAddr("transfer-config", replacement))
 	held := within("transfer-before", 2*time.Minute, func(d nativeMgrDump) bool { return d.Available && d.ActiveGID == control1.ActiveGID })
-	if r := mgrVIP(t, ctx, control, "remove", "transfer-remove", target); r.holder() != "" || slices.ContainsFunc(r.Namespaces, func(ns vipNamespace) bool { return ns.HoldsVIP }) {
+	if r := mgrVIP(t, ctx, controlDir, "remove", "transfer-remove", target); r.holder() != "" || slices.ContainsFunc(r.Namespaces, func(ns vipNamespace) bool { return ns.HoldsVIP }) {
 		t.Fatalf("transfer: the VIP is still held after its removal from mgr.%s: %+v", target, r.Namespaces)
 	}
 	own("transfer-assign", replacement)
-	o := mgrVIP(t, ctx, control, "observe", "transfer-old-listener")
+	o := mgrVIP(t, ctx, controlDir, "observe", "transfer-old-listener")
 	if p, ok := o.process("mgr." + target); ok {
 		t.Logf("transfer: after the move, mgr.%s ceph-mgr pid %d listens on %v and holds %v", target, p.PID, p.Listening, p.Established)
 	}
@@ -472,11 +472,11 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 		t.Fatalf("transfer: the replacement published the control's nonce %d", transfer.ActiveAddrs.Addrvec[0].Nonce)
 	}
 	proof("transfer", replacement, transfer, since)
-	history := mgrVIP(t, ctx, control, "history", "transfer-history", fmt.Sprint(held.Epoch), fmt.Sprint(transfer.Epoch))
+	history := mgrVIP(t, ctx, controlDir, "history", "transfer-history", fmt.Sprint(held.Epoch), fmt.Sprint(transfer.Epoch))
 	for _, m := range history.History {
 		t.Logf("transfer: MgrMap epoch %d available %t active %s GID %d addrs %+v standbys %+v", m.Epoch, m.Available, m.ActiveName, m.ActiveGID, m.ActiveAddrs, m.Standbys)
 	}
-	clientLog := mgrVIP(t, ctx, control, "mgrc", "transfer-mgrc")
+	clientLog := mgrVIP(t, ctx, controlDir, "mgrc", "transfer-mgrc")
 	endpoint := v2Endpoint(t, transfer.ActiveAddrs.Addrvec)
 	for _, l := range clientLog.MgrClient {
 		if at, err := l.stamp(); err == nil && !at.Before(since) && l.Process == clientLog.MgrClient[len(clientLog.MgrClient)-1].Process {
@@ -487,7 +487,7 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	t.Logf("transfer: osd.0 started its session with %s at %s; trigger: %s", endpoint, session.Time, trigger)
 
 	// 3. Terminal checks, then the MGRs return to their default address.
-	td := mgrVIP(t, ctx, control, "teardown", "terminal")
+	td := mgrVIP(t, ctx, controlDir, "teardown", "terminal")
 	terminal = true
 	t.Logf("terminal: MGR public_addr entries %+v; namespaces %+v; helpers %+v", td.Config, td.Namespaces, td.Helpers)
 	if len(td.Config) != 0 {

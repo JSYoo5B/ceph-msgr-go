@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
@@ -80,7 +81,7 @@ func nativeOSDCommand(t *testing.T, ctx context.Context, input osdCommandNativeI
 }
 
 // osdDumpAddresses interprets native JSON only in this consumer test.
-func osdDumpAddresses(t *testing.T, ctx context.Context, c *cephmsgr.Client) map[int32]string {
+func osdDumpAddresses(t *testing.T, ctx context.Context, c *control.Client) map[int32]string {
 	t.Helper()
 	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {
@@ -216,7 +217,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("parse fixture readonly key", err)
 		}
-		reader, err := cephmsgr.Dial(ctx, options)
+		reader, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal("authenticate explicit readonly identity", err)
 		}
@@ -242,7 +243,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		options := integrationOptions(t)
 		options.EnableOSD = true
 		options.DialContext = hold.dialer(options.DialContext)
-		probe, err := cephmsgr.Dial(ctx, options)
+		probe, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -415,7 +416,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					options := integrationOptions(t)
 					options.EnableOSD = true
 					options.DialContext = hold.dialer(options.DialContext)
-					subject, err := cephmsgr.Dial(ctx, options)
+					subject, err := control.Dial(ctx, options)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -531,7 +532,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		options := integrationOptions(t)
 		options.EnableOSD = true
 		options.DialContext = observed.dialer(options.DialContext)
-		subject, err := cephmsgr.Dial(ctx, options)
+		subject, err := control.Dial(ctx, options)
 		if err != nil {
 			t.Fatal(err)
 		}

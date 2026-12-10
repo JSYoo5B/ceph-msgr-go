@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,12 +78,12 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	if held != nil && held.MinFragments != 0 {
 		minFragments = held.MinFragments
 	}
-	control := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
+	nativeControl := &mdsCephFSCompletionControl{dir: dir, token: oracle.Token, fresh: fresh, mds: current.MDS, goGIDs: map[uint64]bool{}}
 	target := func(d nativeMDSCephFSDaemon) cephmsgr.MDSTarget {
 		return cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", d.Endpoint, d.Nonce)}
 	}
 	dials := newRecoveryDials(false, current.MDS.Endpoint)
-	var client *cephmsgr.Client
+	var client *control.Client
 	var cut *splitCut
 	if held != nil && held.Cut != nil {
 		// The connection-loss cell dials MDS endpoints through its own cut,
@@ -90,10 +91,10 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		cut = newSplitCut(held.Cut, os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") == "crc")
 		client = splitCutClient(t, ctx, identity, key, dials, cut)
 	} else {
-		client = recoveryClient(t, ctx, identity, key, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS = true, true })
+		client = recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 	}
 	snap := client.Snapshot()
-	control.goGIDs[snap.GlobalID] = true
+	nativeControl.goGIDs[snap.GlobalID] = true
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-split", "root": "/"}
 	options := cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
 	var connection *cephmsgr.MDSConnection
@@ -119,7 +120,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		if agent != nil {
 			facts["agent"] = agent.snapshot()
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "facts": facts, "requests": requests, "submitted": submitted, "native": control.receipts, "native_reconnect_lines": nativeLines, "case_ms": caseTimes})
+		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "facts": facts, "requests": requests, "submitted": submitted, "native": nativeControl.receipts, "native_reconnect_lines": nativeLines, "case_ms": caseTimes})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("split reconnect evidence exceeds bound")
 		}
@@ -132,7 +133,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	})
 	req := func(t *testing.T, action string, args ...string) nativeMDSCephFSCompletionReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, args...)
+		r, err := nativeControl.request(ctx, action, args...)
 		if err != nil {
 			t.Fatal("split reconnect control", action, err)
 		}
@@ -267,7 +268,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		facts["held_flock"] = held
 		if !leaf("hold_flock_on_split_member", func(t *testing.T) {
 			// The create handles of the lock files are still open read-write.
-			held.Directory, held.MDSBefore = oracle.Plan.Directory, control.mds
+			held.Directory, held.MDSBefore = oracle.Plan.Directory, nativeControl.mds
 			for _, l := range held.Locks {
 				l.File = oracle.Plan.SplitFiles[l.Member]
 				l.Ino, l.Lock = inodes[l.File], l.filelock(snap.GlobalID)
@@ -276,7 +277,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 				submitWith(t, "split flock acquire "+l.Name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock, Path: cephmsgr.MDSFilePath{Ino: l.Ino}, Args: l.args(l.kind())},
 					func(tid uint64) { held.acceptFlock(l, false, tid) }, func(r cephmsgr.MDSReply, err error) { l.settleFlock(false, r, err) })
 			}
-			errnos, err := splitFlockProbeAll(ctx, control, held, false)
+			errnos, err := splitFlockProbeAll(ctx, nativeControl, held, false)
 			if err != nil {
 				t.Fatal("native nonblocking probes do not see every Go lock on its split file: errnos ", errnos, ": ", err)
 			}
@@ -455,7 +456,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		return
 	}
 	if held != nil && !leaf("held_flock_restored_then_released", func(t *testing.T) {
-		held.MDSAfter = control.mds
+		held.MDSAfter = nativeControl.mds
 		if held.MDSAfter.GID == held.MDSBefore.GID || held.MDSAfter.Nonce == held.MDSBefore.Nonce || held.MDSAfter.Rank != 0 || held.MDSBefore.Rank != 0 {
 			t.Fatal("held-lock split recovery did not cross to a new rank-0 MDS incarnation", held.MDSBefore, held.MDSAfter)
 		}
@@ -474,7 +475,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 		}
 		// Every lock file is probed before any check fails, so a lock that
 		// was not restored is reported beside the state of the others.
-		errnos, err := splitFlockProbeAll(ctx, control, held, true)
+		errnos, err := splitFlockProbeAll(ctx, nativeControl, held, true)
 		if err != nil {
 			t.Fatal("native nonblocking probes do not see every restored lock on its split file: errnos ", errnos, ": ", err)
 		}
@@ -489,7 +490,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			submitWith(t, "split flock unlock "+l.Name+" after restart", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpSetFileLock, Path: cephmsgr.MDSFilePath{Ino: l.Ino}, Args: l.args(cephFlockUnlock)},
 				func(tid uint64) { held.acceptFlock(l, true, tid) }, func(r cephmsgr.MDSReply, err error) { l.settleFlock(true, r, err) })
 			l.released = true
-			errnos, err := splitFlockProbeAll(ctx, control, held, true)
+			errnos, err := splitFlockProbeAll(ctx, nativeControl, held, true)
 			if err != nil {
 				t.Fatal("native probes after the explicit unlock of the ", l.Name, " lock differ: errnos ", errnos, ": ", err)
 			}
@@ -537,7 +538,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			submit(t, "split unlink "+name, cephmsgr.MDSRequest{Op: cephmsgr.MDSOpUnlink, Path: cephmsgr.MDSFilePath{Ino: dirIno, Path: name}})
 		}
 		submit(t, "split rmdir", cephmsgr.MDSRequest{Op: cephmsgr.MDSOpRmdir, Path: cephmsgr.MDSFilePath{Ino: 1, Path: oracle.Plan.Directory}})
-		native, err := control.stat(ctx, "dir")
+		native, err := nativeControl.stat(ctx, "dir")
 		if err != nil || native.Exists || native.Errno != 2 {
 			t.Fatal("native split directory remained", native, err)
 		}

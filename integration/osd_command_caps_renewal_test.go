@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	if isReplicatedPGFixtureProfile() {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 		t.Fatal("the held session changed before any renewal", code)
 	}
 	// The client renews at three quarters of the ticket's validity.
-	var renewed cephmsgr.TicketState
+	var renewed control.TicketState
 	for deadline := issued.Expires.Add(10 * time.Second); ; {
 		if renewed = client.Snapshot().OSDTicket; renewed.Expires.After(issued.Expires) {
 			break

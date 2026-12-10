@@ -5,6 +5,8 @@ import (
 	"errors"
 	"flag"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -72,9 +74,9 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 	if _, err := observer.MgrTell(ctx, sentTellVersionCommand(0)); err != nil {
 		t.Fatal("read the current active MGR", err)
 	}
-	observer.core.Mu.Lock()
-	manager := observer.core.MgrMap.Name
-	observer.core.Mu.Unlock()
+	client.Of(observer).Mu.Lock()
+	manager := client.Of(observer).MgrMap.Name
+	client.Of(observer).Mu.Unlock()
 	if !mgrTellTargets[manager] {
 		t.Fatal("the active MGR is not an owned fixture daemon", manager)
 	}
@@ -87,30 +89,30 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 		// is a string its answered output contains.
 		command func(padding int) ceph.Command
 		marker  string
-		call    func(context.Context, *Client, ceph.Command) (ceph.Result, error)
+		call    func(context.Context, *control.Client, ceph.Command) (ceph.Result, error)
 	}{
 		{"MonCommand", func(role string) bool { return strings.HasPrefix(role, "mon.") }, sentMonVersionCommand, "version",
-			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
+			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MonCommand(ctx, command)
 			}},
 		{"MgrCommand", func(role string) bool { return role == "mgr."+manager }, sentMgrStatCommand, "num_pg",
-			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
+			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MgrCommand(ctx, command)
 			}},
 		{"MonTell", func(role string) bool { return strings.HasPrefix(role, "mon.") }, sentTellVersionCommand, "version",
-			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
+			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MonTell(ctx, command)
 			}},
 		{"MonTellTo", func(role string) bool { return role == "mon."+monitor }, sentTellVersionCommand, "version",
-			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
+			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MonTellTo(ctx, monitor, command)
 			}},
 		{"MgrTell", func(role string) bool { return role == "mgr."+manager }, sentTellVersionCommand, "version",
-			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
+			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MgrTell(ctx, command)
 			}},
 		{"MgrTellTo", func(role string) bool { return role == "mgr."+manager }, sentTellVersionCommand, "version",
-			func(ctx context.Context, c *Client, command ceph.Command) (ceph.Result, error) {
+			func(ctx context.Context, c *control.Client, command ceph.Command) (ceph.Result, error) {
 				return c.MgrTellTo(ctx, manager, command)
 			}},
 	}
@@ -132,7 +134,7 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 					_, peer, _ := testcluster.SplitPeer(endpoint)
 					return ledger.wrap(gate.wrap(conn, connectionID.Add(1), peer)), nil
 				}
-				c, err := Dial(ctx, subject)
+				c, err := control.Dial(ctx, subject)
 				if err != nil {
 					t.Fatal(err)
 				}

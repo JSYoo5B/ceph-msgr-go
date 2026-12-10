@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -40,7 +42,7 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 	var initial runtime.MemStats
 	runtime.ReadMemStats(&initial)
 	for cycle := 0; cycle < 12; cycle++ {
-		c, err := Dial(ctx, integrationOptions(t))
+		c, err := control.Dial(ctx, integrationOptions(t))
 		if err != nil {
 			t.Fatalf("bootstrap during shutdown cycle %d: %v", cycle+1, err)
 		}
@@ -57,13 +59,13 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 					call, prefix = c.MgrCommand, "pg stat"
 				}
 				encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "format": "json"})
-				for c.core.Ctx.Err() == nil && ctx.Err() == nil {
+				for client.Of(c).Ctx.Err() == nil && ctx.Err() == nil {
 					callCtx, stop := context.WithTimeout(ctx, 2*time.Second)
 					result, err := call(callCtx, ceph.Command{JSON: encoded})
 					stop()
 					if err != nil {
 						var network *net.OpError
-						closing := c.core.Ctx.Err() != nil
+						closing := client.Of(c).Ctx.Err() != nil
 						if !errors.Is(err, messenger.ErrClosed) && !(closing && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, net.ErrClosed) || errors.As(err, &network))) {
 							t.Errorf("shutdown request: %v", err)
 						}

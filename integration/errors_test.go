@@ -7,14 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 //scenario:covers Messenger/CephX
@@ -36,7 +35,7 @@ func TestCephRejectedKeyIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if c != nil {
 		c.Close()
 		t.Fatal("incorrect credential authenticated")
@@ -53,7 +52,7 @@ func TestCephRejectedKeyIntegration(t *testing.T) {
 func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,12 +74,12 @@ func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {
 //scenario:covers Messenger/CephX
 //fixture:shareable reads, plus config set and pg scrub refused with -13; changes nothing
 func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Skip("mutation rejection checks require the disposable fixture")
 	}
 	options := integrationOptions(t)
-	encoded, err := os.ReadFile(filepath.Join(control, "readonly.key"))
+	encoded, err := os.ReadFile(filepath.Join(controlDir, "readonly.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +90,7 @@ func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
 	options.Identity = "client.readonly"
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +123,7 @@ func TestCephBinaryBulkInputIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}

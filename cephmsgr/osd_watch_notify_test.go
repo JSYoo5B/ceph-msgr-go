@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -58,12 +59,12 @@ func TestOSDWatchDispatchExplicitAckAndLifecycle(t *testing.T) {
 		done <- opened{w, r, e}
 	}()
 	req := peer.next(t)
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	var stream *OSDWatchStream
 	for _, s := range o.watchState.streams {
 		stream = s
 	}
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	op := OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: stream.cookie, Action: OSDWatchRegister, Generation: 7, TimeoutSeconds: 37}}
 	// An event carrying the outstanding request TID cannot complete WATCH.
 	event := watchSyntheticEvent(OSDWatchNotification, stream.cookie, 99, []byte{0, 255, 1}, nil)
@@ -157,12 +158,12 @@ func TestOSDNotifyCompletionBeforeReplyPreservesPartialData(t *testing.T) {
 		done <- opened{n, e}
 	}()
 	req := peer.next(t)
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	var cookie uint64
 	for k := range o.watchState.streams {
 		cookie = k
 	}
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	d := wire.Encoder{}
 	d.U32(1)
 	d.U64(51)
@@ -263,26 +264,26 @@ func TestOSDWatchRechecksIdentityBeforePublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	if !o.acceptsWatchLocked(o.session) {
 		t.Fatal("authenticated event was ineligible")
 	}
-	c.core.Mu.Unlock()
-	decoded, err := osd.DecodeWatchEvent(watchSyntheticEvent(OSDWatchNotification, w.cookie, 99, []byte{0, 255}, nil), c.options.MaxFrameSize)
+	client.Of(c).Mu.Unlock()
+	decoded, err := osd.DecodeWatchEvent(watchSyntheticEvent(OSDWatchNotification, w.cookie, 99, []byte{0, 255}, nil), refOf(c).options.MaxFrameSize)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Admission can change while bounded decoding/copying occurs without the
 	// client lock. Publication must repeat the authenticated-source check.
-	c.core.Mu.Lock()
-	c.core.Auth.GlobalID++
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	client.Of(c).Auth.GlobalID++
+	client.Of(c).Mu.Unlock()
 	if err := o.publishWatchEvent(o.session, decoded); err != nil {
 		t.Fatal(err)
 	}
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	queued := len(w.queue)
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	if queued != 0 {
 		t.Fatal("old authenticated identity published an event")
 	}
@@ -375,10 +376,10 @@ func TestOSDNotifyCompletionIDMismatchFailsWithoutReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	w.notifyID = 99
 	w.notifyIDKnown = true
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	done := make(chan error, 1)
 	go func() {
 		r := watchTestRoute()
@@ -432,11 +433,11 @@ func TestOSDNotifyEarlyCompletionMismatchedReplyIsNeverDelivered(t *testing.T) {
 		done <- response{n, err}
 	}()
 	req := peer.next(t)
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	var cookie uint64
 	for cookie = range o.watchState.streams {
 	}
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	data := wire.Encoder{}
 	data.U32(0)
 	data.U32(0)
@@ -524,7 +525,7 @@ func TestOSDWatchQueuesAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limit := uint64(c.options.MaxFrameSize)
+	limit := uint64(refOf(c).options.MaxFrameSize)
 	event := func(id uint64) message.Message {
 		base := watchSyntheticEvent(OSDWatchNotification, w.cookie, id, nil, nil).FrameSize()
 		m := watchSyntheticEvent(OSDWatchNotification, w.cookie, id, make([]byte, limit-base), nil)

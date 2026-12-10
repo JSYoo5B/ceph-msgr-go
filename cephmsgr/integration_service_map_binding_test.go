@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,14 +51,14 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapBindingSelector {
 		t.Skip("MON binding control requires its exclusive selector " + serviceMapBindingSelector)
 	}
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Skip("MON binding control requires the disposable fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	// The Go client only reads the owned topology for the restore barrier.
-	c, err := Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
 		defer stop()
-		r, err := observeNativeServiceHolder(cleanup, control, holder, "cleanup")
+		r, err := observeNativeServiceHolder(cleanup, controlDir, holder, "cleanup")
 		if err != nil {
 			t.Error("native holder cleanup", err)
 			return
@@ -84,7 +85,7 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 			t.Error("native holder survived cleanup")
 		}
 	})
-	start, err := observeNativeServiceHolder(ctx, control, holder, "start")
+	start, err := observeNativeServiceHolder(ctx, controlDir, holder, "start")
 	if err != nil {
 		t.Fatal("start native holder", err)
 	}
@@ -92,7 +93,7 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitServiceHolder(t, ctx, control, holder, "registered", func(r nativeServiceHolderReceipt) bool {
+	waitServiceHolder(t, ctx, controlDir, holder, "registered", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, ready) && r.Holder != nil && r.Holder.Alive
 	})
 
@@ -103,19 +104,19 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 		}
 		restore, stop := context.WithTimeout(context.Background(), 180*time.Second)
 		defer stop()
-		if err := testcluster.ControlDaemon(restore, control, "start", "mon", name); err != nil {
+		if err := testcluster.ControlDaemon(restore, controlDir, "start", "mon", name); err != nil {
 			t.Error("restore stopped MON", err)
 			return
 		}
-		if err := serviceLifecycleQuorum(restore, control, initial); err != nil {
+		if err := serviceLifecycleQuorum(restore, controlDir, initial); err != nil {
 			t.Error("restore full native quorum", err)
 		}
 	}()
 	token := serviceLifecycleToken(t)
-	if err := testcluster.RequestControl(ctx, control, "service-map-mon-binding", "service-map-mon-binding-completed", token, name); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "service-map-mon-binding", "service-map-mon-binding-completed", token, name); err != nil {
 		t.Fatal("MON binding control", err)
 	}
-	r, err := readServiceMapBindingReceipt(control, token, name)
+	r, err := readServiceMapBindingReceipt(controlDir, token, name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,14 +126,14 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 	}
 
 	stopped = false
-	if err := testcluster.ControlDaemon(ctx, control, "start", "mon", name); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", name); err != nil {
 		stopped = true
 		t.Fatal("restart MON", err)
 	}
-	if err := serviceLifecycleQuorum(ctx, control, initial); err != nil {
+	if err := serviceLifecycleQuorum(ctx, controlDir, initial); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := observeNativeServiceHolder(ctx, control, holder, "release"); err != nil || r.State != "released" {
+	if r, err := observeNativeServiceHolder(ctx, controlDir, holder, "release"); err != nil || r.State != "released" {
 		t.Fatal("native holder release", err)
 	}
 }
@@ -211,9 +212,9 @@ func (r serviceMapBindingReceipt) String() string {
 	return s
 }
 
-func readServiceMapBindingReceipt(control, token, mon string) (serviceMapBindingReceipt, error) {
+func readServiceMapBindingReceipt(controlDir, token, mon string) (serviceMapBindingReceipt, error) {
 	var r serviceMapBindingReceipt
-	data, err := os.ReadFile(filepath.Join(control, "service-map-mon-binding.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "service-map-mon-binding.json"))
 	if err == nil && len(data) > 1<<20 {
 		err = fmt.Errorf("receipt of %d bytes", len(data))
 	}

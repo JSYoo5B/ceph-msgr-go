@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,13 +99,13 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		topo.Ranks[0].GID != fresh.MDS.GID || len(topo.Standbys) != 1 {
 		t.Fatal("owned two-rank CephFS oracle, plan, identity or topology differ")
 	}
-	control := &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: topo, shape: nativeMDSCephFSRanksShape{Ranks: 2}}
+	nativeControl := &mdsCephFSRanksControl{dir: dir, oracle: oracle, topology: topo, shape: nativeMDSCephFSRanksShape{Ranks: 2}}
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-heldflock", "root": "/"}
 	options := cephmsgr.MDSSessionOptions{Metadata: metadata, RenewInterval: 2 * time.Second, MaxEvents: 1024}
 	dials := newRecoveryDials(false, topo.Ranks[0].Endpoint, topo.Standbys[0].Endpoint)
-	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS = true, true })
+	client := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 	gid := client.Snapshot().GlobalID
-	control.goGID = gid
+	nativeControl.goGID = gid
 	target := plan.Migrate + "/" + plan.MigrateFiles[0]
 	e := &ranksHeldFlockEvidence{GlobalID: gid, Directory: plan.Directory, File: target}
 	caseTimes := map[string]int64{}
@@ -124,7 +125,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 			s := agent.snapshot()
 			snapshot = &s
 		}
-		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "held_flock": e, "agent": snapshot, "native": control.receipts,
+		data, err := json.Marshal(map[string]any{"source_commit": mdsFreshSource, "held_flock": e, "agent": snapshot, "native": nativeControl.receipts,
 			"mds_dials": dials.attempts(), "osd_dials": dials.OSD.Load(), "case_ms": caseTimes, "elapsed_ms": time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("held-lock standby takeover evidence exceeds bound")
@@ -145,7 +146,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 	})
 	native := func(t *testing.T, action string, args ...string) nativeMDSCephFSRanksReceipt {
 		t.Helper()
-		r, err := control.request(ctx, action, args...)
+		r, err := nativeControl.request(ctx, action, args...)
 		if err != nil {
 			t.Fatal("native", action, args, err)
 		}
@@ -283,7 +284,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		armed := native(t, "takeover-arm").Takeover
 		e.Armed, e.Standby = &armed.Armed, &armed.Standby
 		lost := session
-		if _, err := control.request(ctx, "takeover-fire"); err != nil {
+		if _, err := nativeControl.request(ctx, "takeover-fire"); err != nil {
 			t.Fatal("native MDS fail", err)
 		}
 		fired := time.Now()
@@ -304,7 +305,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		}
 		deadline := time.Now().Add(60 * time.Second)
 		for e.NewRank0 == nil {
-			r, err := control.request(ctx, "takeover-status")
+			r, err := nativeControl.request(ctx, "takeover-status")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -363,7 +364,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		}
 		deadline = time.Now().Add(60 * time.Second)
 		for {
-			r, err := control.request(ctx, "takeover-status")
+			r, err := nativeControl.request(ctx, "takeover-status")
 			if err != nil {
 				t.Fatal(err)
 			}

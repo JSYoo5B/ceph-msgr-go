@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"os"
@@ -446,7 +447,7 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 // erasureOSDUpFrom reads, through the Go client's own MON session, the
 // up_from epoch of every OSD that is up and in: a daemon that restarted or
 // left shows a different epoch or is missing.
-func erasureOSDUpFrom(t *testing.T, ctx context.Context, c *cephmsgr.Client) map[int32]uint32 {
+func erasureOSDUpFrom(t *testing.T, ctx context.Context, c *control.Client) map[int32]uint32 {
 	t.Helper()
 	dump, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd dump","format":"json"}`)})
 	if err != nil {

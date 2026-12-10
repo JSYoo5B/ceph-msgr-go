@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
@@ -203,18 +204,18 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 //scenario:covers Daemon-to-daemon
 //fixture:isolated stops both stock MGRs, makes a test MGR active and changes osd.0 messenger options; restarts the MGRs
 func TestCephMgrAcceptorIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
-	if _, admitted := mgrDaemonDump(t, ctx, control, "acceptor-admission"); !admitted {
+	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "acceptor-admission"); !admitted {
 		t.Skip("stopping the stock MGRs requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +337,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 		}
 	}()
 	standby := nextMgrEvent(t, ctx, daemon, "standby", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleStandby })
-	stock := waitMgrDump(t, ctx, control, "acceptor-standby", func(d nativeMgrDump) bool {
+	stock := waitMgrDump(t, ctx, controlDir, "acceptor-standby", func(d nativeMgrDump) bool {
 		return d.Epoch >= standby.Map.Epoch && d.standby(gid, name)
 	})
 	stockNames := []string{stock.ActiveName}
@@ -353,13 +354,13 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer stop()
 		for _, n := range stockNames {
-			if err := testcluster.ControlDaemon(cleanup, control, "start", "mgr", n); err != nil {
+			if err := testcluster.ControlDaemon(cleanup, controlDir, "start", "mgr", n); err != nil {
 				t.Error("restart stock MGR", n, err)
 			}
 		}
 	}()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", n); err != nil {
 			t.Fatal("stop stock MGR", n, err)
 		}
 	}
@@ -368,7 +369,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	}
 	nextMgrEvent(t, ctx, daemon, "selection", func(e cephmsgr.MgrMapEvent) bool { return e.Role == cephmsgr.MgrRoleActive })
 	beacons.set(cephmsgr.MgrBeacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "acceptor"}})
-	published := waitMgrDump(t, ctx, control, "acceptor-available", func(d nativeMgrDump) bool {
+	published := waitMgrDump(t, ctx, controlDir, "acceptor-available", func(d nativeMgrDump) bool {
 		return d.ActiveGID == gid && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
 	})
 	t.Logf("native mgr dump epoch %d: %s/%d active at %v", published.Epoch, name, gid, published.ActiveAddrs.Addrvec)
@@ -520,7 +521,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 
 	// The OSD's own log, read by the fixture, for every published session:
 	// connections to the exact advertised endpoint and nonce.
-	osdLog := mgrHandshakeLog(t, ctx, control, "acceptor-sessions", "osd", "0", fmt.Sprintf("%s/%d", advertised[0].Endpoint, advertised[0].Nonce))
+	osdLog := mgrHandshakeLog(t, ctx, controlDir, "acceptor-sessions", "osd", "0", fmt.Sprintf("%s/%d", advertised[0].Endpoint, advertised[0].Nonce))
 	idents := osdLog.kinds("client_ident_sent", "server_ident_received")
 	for _, s := range sessions {
 		// The CLIENT_IDENT line is the OSD's write attempt; its delivery is
@@ -556,13 +557,13 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	}
 	daemon.Close()
 	for _, n := range stockNames {
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", n); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)
 		}
 	}
 	restored = true
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr fail", "who": name})
-	back := waitMgrDump(t, ctx, control, "acceptor-restored", func(d nativeMgrDump) bool {
+	back := waitMgrDump(t, ctx, controlDir, "acceptor-restored", func(d nativeMgrDump) bool {
 		return d.Available && d.ActiveGID != gid && slices.Contains(stockNames, d.ActiveName)
 	})
 	t.Logf("restored: stock %s/%d active at native epoch %d", back.ActiveName, back.ActiveGID, back.Epoch)

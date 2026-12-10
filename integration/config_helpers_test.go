@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -53,7 +53,7 @@ func configFixtureSubset(config map[string]string) map[string]string {
 	return selected
 }
 
-func waitEffectiveConfig(t *testing.T, ctx context.Context, stream *cephmsgr.ConfigStream, want map[string]string) map[string]string {
+func waitEffectiveConfig(t *testing.T, ctx context.Context, stream *control.ConfigStream, want map[string]string) map[string]string {
 	t.Helper()
 	for {
 		config, err := stream.Next(ctx)
@@ -66,7 +66,7 @@ func waitEffectiveConfig(t *testing.T, ctx context.Context, stream *cephmsgr.Con
 	}
 }
 
-func drainConfigUpdates(t *testing.T, ctx context.Context, stream *cephmsgr.ConfigStream) {
+func drainConfigUpdates(t *testing.T, ctx context.Context, stream *control.ConfigStream) {
 	t.Helper()
 	quiet, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()
@@ -124,7 +124,7 @@ type configFixtureSetting struct {
 	present         bool
 }
 
-func captureConfigFixtureSettings(t *testing.T, ctx context.Context, admin *cephmsgr.Client) []configFixtureSetting {
+func captureConfigFixtureSettings(t *testing.T, ctx context.Context, admin *control.Client) []configFixtureSetting {
 	t.Helper()
 	result, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"config dump","format":"json"}`)})
 	var entries []struct{ Section, Name, Value, Mask string }
@@ -149,7 +149,7 @@ func restoreConfigFixtureSettings(t *testing.T, saved []configFixtureSetting) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	admin, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Error("authenticate fresh controlled-config cleanup", err)
 		return
@@ -168,7 +168,7 @@ func restoreConfigFixtureSettings(t *testing.T, saved []configFixtureSetting) {
 	}
 }
 
-func configMutationOnce(t *testing.T, ctx context.Context, admin *cephmsgr.Client, command map[string]any) {
+func configMutationOnce(t *testing.T, ctx context.Context, admin *control.Client, command map[string]any) {
 	t.Helper()
 	encoded, err := json.Marshal(command)
 	if err != nil {

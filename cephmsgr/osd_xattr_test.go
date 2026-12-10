@@ -106,7 +106,7 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			}
 		}
 		if code == OSDGetXattr || code == OSDGetXattrs {
-			for _, budget := range []uint32{0, c.options.MaxFrameSize, ^uint32(0)} {
+			for _, budget := range []uint32{0, refOf(c).options.MaxFrameSize, ^uint32(0)} {
 				op := base
 				op.Xattr.MaxOutputBytes = budget
 				check("missing or oversized output budget", []OSDOperation{op})
@@ -129,7 +129,7 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	read := OSDOperation{Code: OSDRead, Length: 1, Xattr: OSDXattrInput{Name: "attr"}}
 	check("xattr union on extent opcode", []OSDOperation{read})
 	get := osdXattrOp(OSDGetXattr)
-	get.Xattr.MaxOutputBytes = c.options.MaxFrameSize / 2
+	get.Xattr.MaxOutputBytes = refOf(c).options.MaxFrameSize / 2
 	check("aggregate reply budget", []OSDOperation{get, get})
 	for _, mutation := range []OSDOpcode{OSDSetXattr, OSDRemoveXattr} {
 		for _, read := range []OSDOpcode{OSDGetXattr, OSDGetXattrs, OSDCompareXattr} {

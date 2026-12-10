@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -968,7 +969,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	// supplies placement and, in undecoded mode, the size reads of the
 	// barrier. It is not evidence of the journal's state: the native actions
 	// are.
-	observer, err := cephmsgr.Dial(ctx, options)
+	observer, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate the observer Go client", err)
 	}
@@ -994,7 +995,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		osdDials.Add(1)
 		return gate.Wrap(conn), nil
 	}
-	subject, err := cephmsgr.Dial(ctx, subjectOptions)
+	subject, err := control.Dial(ctx, subjectOptions)
 	if err != nil {
 		t.Fatal("authenticate the subject Go client", err)
 	}
@@ -1459,7 +1460,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		steps := rbdJournalHeldSteps{rbdJournalForcedBreakSteps: rbdJournalForcedBreakSteps{ctx: ctx, record: &record, entry: entry, header: header, plan: plan,
 			token: token, gid: gid, w: w, conn: first, appendInput: append(rbdLE64(1<<order), rbdJournalBL(entryBytes)...), splay: uint64(splay), locked: lockedNative,
 			route: route, request: request, keep: keep, now: now, send: send, native: native, judge: judge, done: done, released: func() { unlocked = true }},
-			mode: variant, dir: dir, observer: observer, fresh: func() (*cephmsgr.Client, error) { return cephmsgr.Dial(ctx, options) }, dials: &osdDials, dialOf: func(o *cephmsgr.OSDConnection) int { return dialOf[o] }, closeAll: closeAll, connect: connect,
+			mode: variant, dir: dir, observer: observer, fresh: func() (*control.Client, error) { return control.Dial(ctx, options) }, dials: &osdDials, dialOf: func(o *cephmsgr.OSDConnection) int { return dialOf[o] }, closeAll: closeAll, connect: connect,
 			outcome: writeOutcome, unlocked: func() { unlocked = true }, address: func(osd int32) string { return addresses[osd] },
 			readdress: func(t *testing.T) {
 				for osd, address := range osdDumpAddresses(t, ctx, observer) {
@@ -1489,7 +1490,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 			return
 		}
 		runRBDJournalForcedBreakPending(t, rbdJournalForcedPendingSteps{rbdJournalForcedBreakSteps: steps, dir: dir, closeAll: closeAll, connect: connect,
-			dials: func() int { return int(osdDials.Load()) }, after: after, timings: record.Timings, fresh: func() (*cephmsgr.Client, error) { return cephmsgr.Dial(ctx, options) }})
+			dials: func() int { return int(osdDials.Load()) }, after: after, timings: record.Timings, fresh: func() (*control.Client, error) { return control.Dial(ctx, options) }})
 		return
 	}
 	if inflight {

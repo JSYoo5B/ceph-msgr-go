@@ -4,16 +4,16 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
-func managerSetupCall(ctx context.Context, c *cephmsgr.Client, kind string) error {
+func managerSetupCall(ctx context.Context, c *control.Client, kind string) error {
 	if kind == "service" {
 		svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "waiting", DisableBeacon: true})
 		if err != nil {

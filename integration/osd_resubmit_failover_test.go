@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -92,7 +93,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 			}
 		}}, nil
 	}
-	lc, err := cephmsgr.Dial(ctx, options)
+	lc, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

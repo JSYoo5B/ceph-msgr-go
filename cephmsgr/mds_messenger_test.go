@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -573,7 +574,7 @@ func TestMDSPeerRefusesMalformedMessages(t *testing.T) {
 		t.Fatalf("first message %+v", in)
 	}
 	_, err = server.Next(bounded(t))
-	if !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, ErrMDSPeerVersion) {
+	if !errors.Is(err, ErrMDSPeerExpired) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, ErrMDSPeerVersion) {
 		t.Fatal("refused message", err)
 	}
 	var unknown *messenger.OutcomeUnknownError
@@ -669,7 +670,7 @@ func TestMDSPeerQueueIsBounded(t *testing.T) {
 // mdsMessengerClient is the repository's Go client (client.test, global ID
 // 42) whose MDS service ticket mds.a verifies; MDS endpoints are dialed on
 // the loopback.
-func mdsMessengerClient(t *testing.T, cephfs bool) *Client {
+func mdsMessengerClient(t *testing.T, cephfs bool) *control.Client {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableMDS, options.EnableCephFS, options.MaxMDSConnections, options.MaxInFlight = true, cephfs, 2, 4
@@ -683,7 +684,7 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *Client {
 		var dialer net.Dialer
 		return dialer.DialContext(ctx, network, endpoint)
 	}
-	c, err := Dial(bounded(t), options)
+	c, err := control.Dial(bounded(t), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -877,7 +878,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	if err := check(v5, 1); err != nil {
 		t.Fatal("v5 reconnect", err)
 	}
-	if err := check(v3, 1); !errors.Is(err, ErrMDSServerVersion) || !errors.Is(err, ErrMalformedMessage) {
+	if err := check(v3, 1); !errors.Is(err, ErrMDSServerVersion) || !errors.Is(err, control.ErrMalformedMessage) {
 		t.Fatal("v3 reconnect after MULTI_RECONNECT", err)
 	}
 	if err := check(v3, 2); err != nil {

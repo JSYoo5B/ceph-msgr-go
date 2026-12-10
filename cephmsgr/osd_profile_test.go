@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -10,7 +11,7 @@ import (
 
 func TestOSDProfilePlacementAdmission(t *testing.T) {
 	o := backoffUnitConnection()
-	o.client.options.OSDProfile = OSDProfileObjectHash
+	o.client.options.OSDProfile = control.OSDProfileObjectHash
 	request := OSDRequest{MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object", Hash: 0x89abcdef}, Operations: []OSDOperation{{Code: OSDStat}}}
 	if err := o.validatePlacement(request); err != nil {
 		t.Fatal(err)
@@ -19,7 +20,7 @@ func TestOSDProfilePlacementAdmission(t *testing.T) {
 	if _, err := o.Request(context.Background(), request); !errors.Is(err, osd.ErrRequest) {
 		t.Fatal("object-hash profile accepted actual PG", err)
 	}
-	o.client.options.OSDProfile = OSDProfileReplicatedPG
+	o.client.options.OSDProfile = control.OSDProfileReplicatedPG
 	if err := o.validatePlacement(request); err != nil {
 		t.Fatal("actual PG should differ from raw hash", err)
 	}
@@ -47,10 +48,22 @@ func TestOSDProfilePlacementAdmission(t *testing.T) {
 }
 
 func TestOSDProfileConnectionAdmission(t *testing.T) {
-	if _, err := Dial(context.Background(), Options{EnableOSD: true, OSDProfile: 255}); !errors.Is(err, ErrUnsupportedFeatures) {
+	if _, err := control.Dial(context.Background(), control.Options{EnableOSD: true, OSDProfile: 255}); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal("unknown profile admitted", err)
 	}
-	if _, err := Dial(context.Background(), Options{OSDProfile: OSDProfileReplicatedPG}); !errors.Is(err, ErrOSDDisabled) {
+	if _, err := control.Dial(context.Background(), control.Options{OSDProfile: control.OSDProfileReplicatedPG}); !errors.Is(err, control.ErrOSDDisabled) {
 		t.Fatal("replicated profile without OSD enabled", err)
 	}
+}
+
+// profileRefusal returns the error Dial reports for the OSD profile options,
+// or nil when they are admitted. The options name no monitor, so admitted
+// options stop at that check before any network activity.
+func profileRefusal(options control.Options) error {
+	options.Monitors = nil
+	_, err := control.Dial(context.Background(), options)
+	if err != nil && err.Error() == "ceph: at least one monitor is required" {
+		return nil
+	}
+	return err
 }

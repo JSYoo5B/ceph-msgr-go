@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"slices"
 	"testing"
@@ -24,10 +25,10 @@ func lifetimeHolds(d *MgrDaemon, id uint64) (bool, []uint64) {
 // names, bracketed by a second native dump. A changed active MGR is
 // inconclusive and fails the test; otherwise the handshake's error is
 // returned after the bracket's epoch.
-func lifetimeStock(t *testing.T, ctx context.Context, control string, admin *Client, before wipeMgrDump, label string, authorizer *cephx.Authorizer) (uint32, error) {
+func lifetimeStock(t *testing.T, ctx context.Context, controlDir string, admin *control.Client, before wipeMgrDump, label string, authorizer *cephx.Authorizer) (uint32, error) {
 	t.Helper()
 	err := stockPresent(ctx, admin, before, stockMgrAddress(t, before), authorizer)
-	after, _ := wipeDump(t, ctx, control, label+"-bracket")
+	after, _ := wipeDump(t, ctx, controlDir, label+"-bracket")
 	if after.ActiveGID != before.ActiveGID || after.ActiveName != before.ActiveName || !slices.Equal(after.ActiveAddrs.Addrvec, before.ActiveAddrs.Addrvec) {
 		t.Fatalf("%s: inconclusive, the active MGR changed during the presentation: %+v -> %+v", label, before, after)
 	}
@@ -83,17 +84,17 @@ func lifetimeStock(t *testing.T, ctx context.Context, control string, admin *Cli
 //scenario:covers Daemon-to-daemon
 //fixture:isolated needs the stock active MGR unchanged for several service ticket lifetimes; creates and removes a scoped MGR principal
 func TestCephMgrTicketLifetimeIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	if _, admitted := wipeDump(t, ctx, control, "lifetime-admission"); !admitted {
+	if _, admitted := wipeDump(t, ctx, controlDir, "lifetime-admission"); !admitted {
 		t.Skip("reading the native MgrMap requires this test alone with fixture capability mgr-daemon-control")
 	}
 	base := integrationOptions(t)
-	admin, err := Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func TestCephMgrTicketLifetimeIntegration(t *testing.T) {
 	ttl := principalRunningTTL(t, ctx, admin)
 	target, _, stop := startPrincipalListener(t, ctx, admin, base, ttl, fmt.Sprintf("golt%d", time.Now().UnixNano()%1_000_000))
 	defer stop()
-	stock := wipeDumpUntil(t, ctx, control, "lifetime-stock", func(d wipeMgrDump) bool { return d.Available && d.ActiveGID != 0 && len(d.ActiveAddrs.Addrvec) > 0 })
+	stock := wipeDumpUntil(t, ctx, controlDir, "lifetime-stock", func(d wipeMgrDump) bool { return d.Available && d.ActiveGID != 0 && len(d.ActiveAddrs.Addrvec) > 0 })
 	t.Logf("go acceptor %s (GID %d); stock mgr.%s/%d active at native epoch %d; service ticket TTL %v",
 		target.name, target.daemon.Identity().GlobalID, stock.ActiveName, stock.ActiveGID, stock.Epoch, ttl)
 
@@ -164,7 +165,7 @@ func TestCephMgrTicketLifetimeIntegration(t *testing.T) {
 	stockAdmit := func(phase string, ticket principalTicket) {
 		t.Helper()
 		step++
-		epoch, err := lifetimeStock(t, ctx, control, admin, stock, fmt.Sprintf("lifetime-%d", step), next(ticket))
+		epoch, err := lifetimeStock(t, ctx, controlDir, admin, stock, fmt.Sprintf("lifetime-%d", step), next(ticket))
 		if err != nil {
 			_, ids := lifetimeHolds(target.daemon, ticket.ticket.SecretID)
 			t.Fatalf("%s: mgr.%s/%d (native epochs %d..%d) refused secret ID %d with the Go set %v: %v", phase, stock.ActiveName, stock.ActiveGID, stock.Epoch, epoch, ticket.ticket.SecretID, ids, err)
@@ -225,7 +226,7 @@ func TestCephMgrTicketLifetimeIntegration(t *testing.T) {
 	}
 	for attempt := 1; ; attempt++ {
 		step++
-		epoch, err := lifetimeStock(t, ctx, control, admin, stock, fmt.Sprintf("lifetime-%d", step), next(retained))
+		epoch, err := lifetimeStock(t, ctx, controlDir, admin, stock, fmt.Sprintf("lifetime-%d", step), next(retained))
 		if err != nil {
 			if !errors.As(err, &rejection) {
 				t.Fatalf("evicted: mgr.%s ended the handshake of secret ID %d without an authentication refusal: %v", stock.ActiveName, id, err)

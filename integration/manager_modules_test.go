@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"reflect"
 	"slices"
@@ -9,14 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated disables and enables iostat, then runs mgr fail; the active MGR is not restored
 func TestCephManagerModulesIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	options := integrationOptions(t)
@@ -29,12 +29,12 @@ func TestCephManagerModulesIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, address)
 	}
-	client, err := cephmsgr.Dial(ctx, options)
+	client, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { client.Close() })
-	initial := nativeManagerSnapshot(t, ctx, client, control, "initial")
+	initial := nativeManagerSnapshot(t, ctx, client, controlDir, "initial")
 	if !slices.Contains(initial.Manager.EnabledModules, "iostat") || len(initial.Manager.AvailableModules) == 0 || len(initial.Manager.Standbys) == 0 {
 		t.Fatal("module fixture metadata missing", initial.Manager)
 	}
@@ -46,7 +46,7 @@ func TestCephManagerModulesIntegration(t *testing.T) {
 		t.Fatal("fixture has no reported module dependency failure")
 	}
 	initial.Manager.EnabledModules[0] = "caller-owned"
-	initial.Manager.AvailableModules[0] = cephmsgr.ManagerModule{Name: "caller-owned"}
+	initial.Manager.AvailableModules[0] = control.ManagerModule{Name: "caller-owned"}
 	state := client.Snapshot()
 	if state.Manager.EnabledModules[0] == "caller-owned" || state.Manager.AvailableModules[0].Name == "caller-owned" {
 		t.Fatal("module snapshot aliases client state")
@@ -68,7 +68,7 @@ func TestCephManagerModulesIntegration(t *testing.T) {
 		}
 		cleanup, stop := context.WithTimeout(context.Background(), 20*time.Second)
 		defer stop()
-		admin, err := cephmsgr.Dial(cleanup, integrationOptions(t))
+		admin, err := control.Dial(cleanup, integrationOptions(t))
 		if err != nil {
 			t.Error("restore fixture iostat", err)
 			return
@@ -83,21 +83,21 @@ func TestCephManagerModulesIntegration(t *testing.T) {
 	// an enable/disable command whose result is uncertain.
 	command("mgr module disable", map[string]any{"module": "iostat"})
 	restore = true
-	disabled := waitClientState(t, client, ctx, func(state cephmsgr.State) bool {
+	disabled := waitClientState(t, client, ctx, func(state control.State) bool {
 		return state.Manager.MapEpoch > initial.Manager.MapEpoch && !slices.Contains(state.Manager.EnabledModules, "iostat")
 	})
-	nativeManagerSnapshot(t, ctx, client, control, "disabled")
+	nativeManagerSnapshot(t, ctx, client, controlDir, "disabled")
 	restore = false
 	command("mgr module enable", map[string]any{"module": "iostat"})
-	waitClientState(t, client, ctx, func(state cephmsgr.State) bool {
+	waitClientState(t, client, ctx, func(state control.State) bool {
 		return state.Manager.MapEpoch > disabled.Manager.MapEpoch && slices.Contains(state.Manager.EnabledModules, "iostat")
 	})
-	restored := nativeManagerSnapshot(t, ctx, client, control, "restored")
+	restored := nativeManagerSnapshot(t, ctx, client, controlDir, "restored")
 	command("mgr fail", map[string]any{"who": restored.Manager.Name})
-	waitClientState(t, client, ctx, func(state cephmsgr.State) bool {
+	waitClientState(t, client, ctx, func(state control.State) bool {
 		return state.Manager.Available && state.Manager.Name != restored.Manager.Name && len(state.Manager.AvailableModules) != 0
 	})
-	replacement := nativeManagerSnapshot(t, ctx, client, control, "replacement")
+	replacement := nativeManagerSnapshot(t, ctx, client, controlDir, "replacement")
 	if !slices.Contains(replacement.Manager.EnabledModules, "iostat") || replacement.Manager.Ready || managerDials.Load() != 0 {
 		t.Fatal("module discovery opened MGR or lost explicit activation", replacement.Manager, managerDials.Load())
 	}

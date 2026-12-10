@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net/netip"
 	"os"
@@ -14,14 +15,12 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 func ordinaryLogFixture(t *testing.T) string {
 	t.Helper()
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") == "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") == "1" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
 	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS"} {
@@ -32,11 +31,11 @@ func ordinaryLogFixture(t *testing.T) string {
 	if os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION") != "" {
 		t.Skip("requires secure MON and MGR listeners")
 	}
-	requireUsableFixture(t, control)
-	return control
+	requireUsableFixture(t, controlDir)
+	return controlDir
 }
 
-func publishLogOnce(t *testing.T, ctx context.Context, c *cephmsgr.Client, text string) {
+func publishLogOnce(t *testing.T, ctx context.Context, c *control.Client, text string) {
 	t.Helper()
 	command, err := json.Marshal(map[string]any{"prefix": "log", "logtext": []string{text}})
 	if err != nil {
@@ -49,7 +48,7 @@ func publishLogOnce(t *testing.T, ctx context.Context, c *cephmsgr.Client, text 
 	}
 }
 
-func waitLogEntry(t *testing.T, ctx context.Context, stream *cephmsgr.LogStream, text string) (cephmsgr.LogBatch, cephmsgr.LogEntry) {
+func waitLogEntry(t *testing.T, ctx context.Context, stream *control.LogStream, text string) (control.LogBatch, control.LogEntry) {
 	t.Helper()
 	for {
 		batch, err := stream.Next(ctx)
@@ -67,8 +66,8 @@ func waitLogEntry(t *testing.T, ctx context.Context, stream *cephmsgr.LogStream,
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated appends cluster log entries and reads log history from version 1; the start-state check omits the log
 func TestCephLogWatchIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
-	data, err := os.ReadFile(filepath.Join(control, "log-oracle.json"))
+	controlDir := ordinaryLogFixture(t)
+	data, err := os.ReadFile(filepath.Join(controlDir, "log-oracle.json"))
 	var oracle struct {
 		Sentinel string `json:"sentinel"`
 		Entry    struct {
@@ -88,12 +87,12 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	c, ctx := fixtureClient(t, time.Minute)
 	watchContext, cancelWatch := context.WithCancel(ctx)
 	defer cancelWatch()
-	stream, err := c.WatchLogs(watchContext, cephmsgr.LogOptions{StartVersion: 1})
+	stream, err := c.WatchLogs(watchContext, control.LogOptions{StartVersion: 1})
 	if err != nil {
 		t.Fatal("register log watch", err)
 	}
 	t.Cleanup(func() { stream.Close() })
-	if _, err := c.WatchLogs(ctx, cephmsgr.LogOptions{}); !errors.Is(err, cephmsgr.ErrLogWatchActive) {
+	if _, err := c.WatchLogs(ctx, control.LogOptions{}); !errors.Is(err, control.ErrLogWatchActive) {
 		t.Fatal("second watch was admitted", err)
 	}
 	batch, entry := waitLogEntry(t, ctx, stream, oracle.Sentinel)
@@ -153,21 +152,21 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if err := stream.Close(); err != nil {
 		t.Fatal(err)
 	}
-	overflow, err := c.WatchLogs(ctx, cephmsgr.LogOptions{StartVersion: live.Version + 1, MaxBufferedBytes: 1024})
+	overflow, err := c.WatchLogs(ctx, control.LogOptions{StartVersion: live.Version + 1, MaxBufferedBytes: 1024})
 	if err != nil {
 		t.Fatal("reuse canceled watch slot", err)
 	}
 	t.Cleanup(func() { overflow.Close() })
 	// One entry plus its retained metadata exceeds the explicit 1KiB budget.
 	publishLogOnce(t, ctx, c, fmt.Sprintf("ceph-msgr-go-log-overflow-%d", time.Now().UnixNano()))
-	if _, err := overflow.Next(ctx); !errors.Is(err, cephmsgr.ErrLogOverflow) {
+	if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrLogOverflow) {
 		t.Fatal("actual log buffer overflow was not explicit", err)
 	}
 	if err := fixtureRecoveryRead(ctx, c, false); err != nil {
 		t.Fatal("MON session after log overflow", err)
 	}
 	readonlyOptions := integrationOptions(t)
-	key, err := os.ReadFile(filepath.Join(control, "readonly.key"))
+	key, err := os.ReadFile(filepath.Join(controlDir, "readonly.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,14 +175,14 @@ func TestCephLogWatchIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	readonlyOptions.Identity = "client.readonly"
-	readonly, err := cephmsgr.Dial(ctx, readonlyOptions)
+	readonly, err := control.Dial(ctx, readonlyOptions)
 	if err != nil {
 		t.Fatal("authenticate read-only log viewer", err)
 	}
 	t.Cleanup(func() { readonly.Close() })
 	// Watch registration is local and asynchronous. Start from a known earlier
 	// cursor so a late SUBSCRIBE cannot skip this once-only producer entry.
-	viewer, err := readonly.WatchLogs(ctx, cephmsgr.LogOptions{StartVersion: live.Version + 1})
+	viewer, err := readonly.WatchLogs(ctx, control.LogOptions{StartVersion: live.Version + 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +199,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.WatchLogs(ctx, cephmsgr.LogOptions{}); !errors.Is(err, messenger.ErrClosed) {
+	if _, err := c.WatchLogs(ctx, control.LogOptions{}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("watch after client Close", err)
 	}
 	t.Log("native log fields, source address, raw timestamp, service cursor, local wait/watch cancellation, buffer overflow and ordinary commands passed")

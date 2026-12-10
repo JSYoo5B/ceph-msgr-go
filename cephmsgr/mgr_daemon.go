@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -156,7 +157,7 @@ type MgrBeaconClient struct {
 type MgrBeacon struct {
 	Available bool
 	Addresses []ManagerAddress // Advertised server addresses, in this order.
-	Modules   []ManagerModule
+	Modules   []control.ManagerModule
 	Commands  []MgrCommandDescriptor
 	Metadata  map[string]string
 	Services  map[string]string
@@ -181,7 +182,7 @@ const (
 type MgrMapStandby struct {
 	Name     string
 	GlobalID uint64
-	Modules  []ManagerModule
+	Modules  []control.ManagerModule
 	Features uint64
 }
 
@@ -196,7 +197,7 @@ type ManagerMap struct {
 	Standbys             []MgrMapStandby
 	EnabledModules       []string
 	Services             map[string]string
-	AvailableModules     []ManagerModule
+	AvailableModules     []control.ManagerModule
 	ActiveChange         [2]uint32 // utime_t seconds and nanoseconds
 	AlwaysOnModules      map[uint32][]string
 	ActiveFeatures       uint64
@@ -358,7 +359,7 @@ type MgrDaemon struct {
 	staleMaps  uint64
 	nullMaps   uint64
 	events     []MgrMapEvent
-	digest     *ClusterDigest
+	digest     *control.ClusterDigest
 	advertised []ManagerAddress
 
 	listeners map[daemonListener]struct{}
@@ -1068,7 +1069,7 @@ func (h *mgrDaemonSession) handle(m message.Message) error {
 		}
 		d.mu.Lock()
 		if d.ownsLocked(h.session) {
-			d.digest = &ClusterDigest{MonStatus: digest.MonStatus, Health: digest.Health}
+			d.digest = &control.ClusterDigest{MonStatus: digest.MonStatus, Health: digest.Health}
 			d.signal()
 		}
 		d.mu.Unlock()
@@ -1302,18 +1303,18 @@ func (d *MgrDaemon) NextMgrMap(ctx context.Context) (MgrMapEvent, error) {
 // daemon; a newer digest replaces an unread one. ctx bounds only this wait;
 // a canceled wait consumes nothing. As in NextMgrMap, cancellation is
 // decided under daemon.mu immediately before the digest is taken.
-func (d *MgrDaemon) NextDigest(ctx context.Context) (ClusterDigest, error) {
+func (d *MgrDaemon) NextDigest(ctx context.Context) (control.ClusterDigest, error) {
 	if !d.options.SubscribeDigest {
-		return ClusterDigest{}, errors.New("ceph: MGR daemon has no digest subscription")
+		return control.ClusterDigest{}, errors.New("ceph: MGR daemon has no digest subscription")
 	}
 	for {
 		if err := ctx.Err(); err != nil {
-			return ClusterDigest{}, err
+			return control.ClusterDigest{}, err
 		}
 		d.mu.Lock()
 		if err := ctx.Err(); err != nil {
 			d.mu.Unlock()
-			return ClusterDigest{}, err
+			return control.ClusterDigest{}, err
 		}
 		if d.digest != nil {
 			digest := *d.digest
@@ -1324,12 +1325,12 @@ func (d *MgrDaemon) NextDigest(ctx context.Context) (ClusterDigest, error) {
 		err, changed := d.terminalLocked(), d.changed
 		d.mu.Unlock()
 		if err != nil {
-			return ClusterDigest{}, err
+			return control.ClusterDigest{}, err
 		}
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return ClusterDigest{}, ctx.Err()
+			return control.ClusterDigest{}, ctx.Err()
 		}
 	}
 }
@@ -1546,7 +1547,7 @@ func managerAddresses(addresses []ceph.Address) []ManagerAddress {
 // wireModule converts one beacon module. Its option sets are shared, not
 // copied: the beacon encoder only reads them and deduplicates into its own
 // bounded index, so repeats are never copied.
-func wireModule(module ManagerModule) maps.ModuleInfo {
+func wireModule(module control.ManagerModule) maps.ModuleInfo {
 	info := maps.ModuleInfo{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
 	if len(module.Options) != 0 {
 		info.Options = make(map[string]maps.ModuleOption, len(module.Options))
@@ -1557,14 +1558,14 @@ func wireModule(module ManagerModule) maps.ModuleInfo {
 	return info
 }
 
-func managerModules(modules []maps.ModuleInfo) []ManagerModule {
-	var out []ManagerModule
+func managerModules(modules []maps.ModuleInfo) []control.ManagerModule {
+	var out []control.ManagerModule
 	for _, module := range modules {
-		reported := ManagerModule{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
+		reported := control.ManagerModule{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
 		if len(module.Options) != 0 {
-			reported.Options = make(map[string]ManagerModuleOption, len(module.Options))
+			reported.Options = make(map[string]control.ManagerModuleOption, len(module.Options))
 			for key, o := range module.Options {
-				reported.Options[key] = ManagerModuleOption{Name: o.Name, Type: o.Type, Level: o.Level, Flags: o.Flags, DefaultValue: o.DefaultValue, Min: o.Min, Max: o.Max, EnumAllowed: slices.Clone(o.EnumAllowed), Description: o.Description, LongDescription: o.LongDescription, Tags: slices.Clone(o.Tags), SeeAlso: slices.Clone(o.SeeAlso)}
+				reported.Options[key] = control.ManagerModuleOption{Name: o.Name, Type: o.Type, Level: o.Level, Flags: o.Flags, DefaultValue: o.DefaultValue, Min: o.Min, Max: o.Max, EnumAllowed: slices.Clone(o.EnumAllowed), Description: o.Description, LongDescription: o.LongDescription, Tags: slices.Clone(o.Tags), SeeAlso: slices.Clone(o.SeeAlso)}
 			}
 		}
 		out = append(out, reported)

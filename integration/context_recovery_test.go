@@ -7,19 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type recoverySnapshotChecks struct {
-	client                 *cephmsgr.Client
+	client                 *control.Client
 	fsid                   string
 	globalID, managerID    uint64
 	callbacks, calls       [2]atomic.Uint64
@@ -75,7 +75,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, endpoint)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	var closing atomic.Bool
 	var closedCalls [2]atomic.Uint32
 	t.Cleanup(func() { closing.Store(true); stop(); holdMonitor.Store(false); c.Close(); workers.Wait() })
-	initial := waitClientState(t, c, ctx, func(s cephmsgr.State) bool { return s.Manager.Available })
+	initial := waitClientState(t, c, ctx, func(s control.State) bool { return s.Manager.Available })
 	if initial.Manager.Ready || initial.GlobalID == 0 {
 		t.Fatal("context recovery must begin before cold MGR setup")
 	}
@@ -147,7 +147,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 				} else if errors.Is(err, messenger.ErrClosed) && closing.Load() && testcluster.IsRecoveryError(err, messenger.ErrClosed) {
 					closedCalls[role].Add(1)
 					return
-				} else if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, cephmsgr.ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
+				} else if !testcluster.IsRecoveryError(err, context.Canceled, context.DeadlineExceeded, control.ErrManagerChanged, messenger.ErrKeepaliveTimeout, messenger.ErrRetired) {
 					// Uncertainty alone never accepts an authentication, command,
 					// protocol or crypto failure, including mixed joined causes.
 					t.Errorf("unexpected reentrant-context recovery error: role=%d error=%v", role, err)
@@ -162,11 +162,11 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 			}
 		}(i % 2)
 	}
-	waitClientState(t, c, work, func(s cephmsgr.State) bool { return s.Monitor.Ready && s.Manager.Ready })
+	waitClientState(t, c, work, func(s control.State) bool { return s.Monitor.Ready && s.Manager.Ready })
 	if !checks.unready[1].Load() {
 		t.Fatal("custom contexts bypassed cold MGR setup")
 	}
-	renewed := waitClientState(t, c, work, func(s cephmsgr.State) bool {
+	renewed := waitClientState(t, c, work, func(s control.State) bool {
 		return s.Monitor.Ready && s.Manager.Ready && s.AuthTicket.Expires.After(initial.AuthTicket.Expires) && s.MgrTicket.Expires.After(initial.MgrTicket.Expires)
 	})
 	_, role, err := testcluster.SplitPeer(renewed.Monitor.Endpoint)
@@ -179,7 +179,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	if err := seedFault.interrupt(); err != nil {
 		t.Fatal("inject context recovery client MON TCP connection loss", err)
 	}
-	waitClientState(t, c, work, func(s cephmsgr.State) bool { return !s.Monitor.Ready })
+	waitClientState(t, c, work, func(s control.State) bool { return !s.Monitor.Ready })
 	for role, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
 		operation, cancel := context.WithTimeout(work, 30*time.Millisecond)
 		callback := &recoverySnapshotContext{Context: operation, checks: checks, role: role}
@@ -191,7 +191,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 		}
 	}
 	holdMonitor.Store(false)
-	recovered := waitClientState(t, c, work, func(s cephmsgr.State) bool {
+	recovered := waitClientState(t, c, work, func(s control.State) bool {
 		_, peerRole, err := testcluster.SplitPeer(s.Monitor.Endpoint)
 		return s.Monitor.Ready && s.Manager.Ready && err == nil && (peerRole == "mon.b" || peerRole == "mon.c")
 	})
@@ -202,7 +202,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	if _, err := observer.MonCommand(work, ceph.Command{JSON: encoded}); err != nil {
 		t.Fatal("fail context recovery MGR", err)
 	}
-	replacement := waitClientState(t, c, work, func(s cephmsgr.State) bool {
+	replacement := waitClientState(t, c, work, func(s control.State) bool {
 		return s.Monitor.Ready && s.Manager.Ready && s.Manager.Available && s.Manager.GlobalID != recovered.Manager.GlobalID
 	})
 	if replacement.Manager.MapEpoch <= recovered.Manager.MapEpoch {

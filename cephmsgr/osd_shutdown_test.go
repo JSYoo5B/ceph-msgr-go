@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -23,7 +25,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
-	held := &detachedHandshakeCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+	held := &clienttest.DetachedCleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -35,7 +37,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 		go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
 		return client, nil
 	}
-	var c *Client
+	var c *control.Client
 	t.Cleanup(func() {
 		finish()
 		peer.Close()
@@ -45,7 +47,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 		}
 	})
 	var err error
-	c, err = Dial(ctx, options)
+	c, err = control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +77,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	}
 	first, second := make(chan error, 1), make(chan error, 1)
 	go func() { first <- c.Close() }()
-	awaitCleanup(t, ctx, held.closing)
+	clienttest.AwaitCleanup(t, ctx, held.Closing)
 	go func() { second <- c.Close() }()
 	returned := make(map[<-chan error]bool)
 	for _, done := range []<-chan error{first, second} {
@@ -106,7 +108,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 			t.Fatal("Client.Close did not finish after OSD cleanup", ctx.Err())
 		}
 	}
-	awaitCleanup(t, ctx, held.cleaned)
+	clienttest.AwaitCleanup(t, ctx, held.Cleaned)
 	select {
 	case result := <-opened:
 		var unknown *messenger.OutcomeUnknownError
@@ -116,9 +118,9 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Client.Close did not release OSD setup", ctx.Err())
 	}
-	c.core.Mu.Lock()
+	client.Of(c).Mu.Lock()
 	remaining := refOf(c).osdConns().conns.Len()
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Unlock()
 	if remaining != 0 {
 		t.Fatal("failed OSD setup retained a connection slot", remaining)
 	}

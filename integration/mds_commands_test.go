@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -145,7 +146,7 @@ func (d *mdsCommandDials) latest(t *testing.T) *testcluster.StreamRelay {
 // mdsCommandClient dials an MDS-only client whose MDS connections pass through
 // counted, closable stream relays. configure may adjust options (for example
 // EnableCephFS) before Dial; the dial wrapper and limits are fixed here.
-func mdsCommandClient(t *testing.T, ctx context.Context, identity, keyPath, endpoint string, enabled bool, configure ...func(*cephmsgr.Options)) (*cephmsgr.Client, *mdsCommandDials) {
+func mdsCommandClient(t *testing.T, ctx context.Context, identity, keyPath, endpoint string, enabled bool, configure ...func(*control.Options)) (*control.Client, *mdsCommandDials) {
 	t.Helper()
 	options := integrationOptions(t)
 	encoded, err := os.ReadFile(keyPath)
@@ -191,7 +192,7 @@ func mdsCommandClient(t *testing.T, ctx context.Context, identity, keyPath, endp
 		dials.mu.Unlock()
 		return relay, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("authenticate MDS-only command client", err)
 	}
@@ -212,7 +213,7 @@ type mdsCommandCase struct {
 	Command                             ceph.Command              `json:"command"`
 	Result                              cephmsgr.MDSCommandResult `json:"result"`
 	Error                               string                    `json:"error,omitempty"`
-	Before, After                       *cephmsgr.TicketState     `json:",omitempty"`
+	Before, After                       *control.TicketState      `json:",omitempty"`
 	WriteChunksBefore, WriteChunksAfter uint64                    `json:",omitempty"`
 }
 
@@ -462,7 +463,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		otherRank.Rank++
 		otherNonce := target
 		otherNonce.Address = otherIncarnation(t, target.Address)
-		probes := map[string]*cephmsgr.Client{}
+		probes := map[string]*control.Client{}
 		for _, tc := range []struct {
 			name    string
 			target  cephmsgr.MDSTarget
@@ -533,7 +534,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		}
 		wait, stop := context.WithDeadline(ctx, deadline)
 		defer stop()
-		renewed := waitClientState(t, full, wait, func(s cephmsgr.State) bool {
+		renewed := waitClientState(t, full, wait, func(s control.State) bool {
 			return s.GlobalID == fullID && s.MDSTicket.Expires.After(previous.MDSTicket.Expires)
 		})
 		if !time.Now().Before(previous.MDSTicket.Expires) || renewed.AuthRejection != nil {
@@ -690,12 +691,12 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	// the client's session had already recorded the end of its connection.
 	// One session is put on each side on purpose; neither is awaited by time.
 	t.Run("stopped_daemon_is_known_unsent_after_the_session_ended_and_unknown_before", func(t *testing.T) {
-		open := func(configure func(*cephmsgr.Options)) (*commandHold, *cephmsgr.MDSConnection) {
+		open := func(configure func(*control.Options)) (*commandHold, *cephmsgr.MDSConnection) {
 			t.Helper()
 			hold := newCommandHold(4096, daemonEndpoint(target.Address))
 			// No relay endpoint: the hold is the only wrapper of the MDS
 			// connection.
-			client, _ := mdsCommandClient(t, ctx, scope.Identity, os.Getenv("CEPH_MSGR_MDS_COMMANDS_KEY_FILE"), "", true, func(options *cephmsgr.Options) {
+			client, _ := mdsCommandClient(t, ctx, scope.Identity, os.Getenv("CEPH_MSGR_MDS_COMMANDS_KEY_FILE"), "", true, func(options *control.Options) {
 				options.DialContext = hold.dialer(options.DialContext)
 				configure(options)
 			})
@@ -719,8 +720,8 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		// connection, the test's deadline reports it. unaware: everything
 		// the client would receive is parked from before the stop, the end
 		// of the peer included.
-		endedHold, ended := open(func(*cephmsgr.Options) {})
-		unawareHold, unaware := open(func(*cephmsgr.Options) {})
+		endedHold, ended := open(func(*control.Options) {})
+		unawareHold, unaware := open(func(*control.Options) {})
 		unawareHold.holdNow()
 		if err := testcluster.ControlDaemon(ctx, dir, "stop", "mds", fresh.MDS.Name); err != nil {
 			t.Fatal("stop the owned MDS", err)

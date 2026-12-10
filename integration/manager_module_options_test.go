@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"reflect"
 	"strings"
@@ -10,14 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail; the prometheus port config rm runs only on the success path
 func TestCephManagerModuleOptionsIntegration(t *testing.T) {
-	control := ordinaryLogFixture(t)
+	controlDir := ordinaryLogFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	options := integrationOptions(t)
@@ -30,12 +30,12 @@ func TestCephManagerModuleOptionsIntegration(t *testing.T) {
 		}
 		return dial(ctx, network, address)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	schema := func(state cephmsgr.State) map[string]cephmsgr.ManagerModuleOption {
+	schema := func(state control.State) map[string]control.ManagerModuleOption {
 		for _, module := range state.Manager.AvailableModules {
 			if module.Name == "prometheus" {
 				return module.Options
@@ -43,7 +43,7 @@ func TestCephManagerModuleOptionsIntegration(t *testing.T) {
 		}
 		return nil
 	}
-	initial := nativeManagerSnapshot(t, ctx, c, control, "initial")
+	initial := nativeManagerSnapshot(t, ctx, c, controlDir, "initial")
 	opts := schema(initial)
 	role, present := opts["server_port"]
 	if !present || role.Name != "server_port" || role.DefaultValue != "9283" || len(opts) == 0 {
@@ -53,7 +53,7 @@ func TestCephManagerModuleOptionsIntegration(t *testing.T) {
 	for i := range owned.Manager.AvailableModules {
 		module := &owned.Manager.AvailableModules[i]
 		if module.Name == "prometheus" {
-			module.Options["server_port"] = cephmsgr.ManagerModuleOption{Name: "caller-owned"}
+			module.Options["server_port"] = control.ManagerModuleOption{Name: "caller-owned"}
 			delete(module.Options, "standby_behaviour")
 		}
 	}
@@ -79,15 +79,15 @@ func TestCephManagerModuleOptionsIntegration(t *testing.T) {
 	if strings.TrimSpace(string(value.Data)) != "9393" {
 		t.Fatal("fixture effective option value", string(value.Data))
 	}
-	configured := nativeManagerSnapshot(t, ctx, c, control, "restored")
+	configured := nativeManagerSnapshot(t, ctx, c, controlDir, "restored")
 	if !reflect.DeepEqual(schema(configured), opts) {
 		t.Fatal("effective configuration replaced reported default", schema(configured))
 	}
 	command("mgr fail", map[string]any{"who": configured.Manager.Name})
-	waitClientState(t, c, ctx, func(state cephmsgr.State) bool {
+	waitClientState(t, c, ctx, func(state control.State) bool {
 		return state.Manager.Available && state.Manager.Name != configured.Manager.Name && len(schema(state)) != 0
 	})
-	replacement := nativeManagerSnapshot(t, ctx, c, control, "replacement")
+	replacement := nativeManagerSnapshot(t, ctx, c, controlDir, "replacement")
 	if !reflect.DeepEqual(schema(replacement), opts) || replacement.Manager.Ready || managerDials.Load() != 0 {
 		t.Fatal("replacement descriptors lost or discovery opened MGR", replacement.Manager, managerDials.Load())
 	}

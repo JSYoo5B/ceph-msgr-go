@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"path/filepath"
 	"slices"
@@ -531,7 +532,7 @@ func TestCephRBDMirrorPathRecoveryIntegration(t *testing.T) {
 // user-namespace sync point snapshot with their OpFinishEvents
 // (tools/rbd_mirror/image_sync/SyncPointCreateRequest.cc and
 // SyncPointPruneRequest.cc).
-func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, r rbdMirrorReceipt, summary map[string]any) {
+func rbdMirrorJournalGroupClaims(t *testing.T, ctx context.Context, c *control.Client, o *cephmsgr.OSDConnection, r rbdMirrorReceipt, summary map[string]any) {
 	t.Helper()
 	g := r.JournalGroupSnapshot
 	if g.Image != "jpath" || g.Group != "msgr-mirror-jgroup" || g.Snapshot != "msgr-mirror-jgsnap" || g.SourceImageID == "" || !slices.Contains(g.Features, "journaling") ||
@@ -689,7 +690,7 @@ func decodeRBDMirrorJournalEvent(data []byte) (rbdMirrorJournalEvent, error) {
 
 // rbdMirrorGoObject reads one object of the mirrored pool whole through the
 // Go session to the source OSD, its stat's size and its bytes agreeing.
-func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, name string) []byte {
+func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *control.Client, o *cephmsgr.OSDConnection, name string) []byte {
 	t.Helper()
 	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", name)
 	if err != nil {
@@ -709,7 +710,7 @@ func rbdMirrorGoObject(t *testing.T, ctx context.Context, c *cephmsgr.Client, o 
 // the Go session to the source OSD, the first set's four objects and any
 // later one up to the first that does not exist, and decodes their entries
 // in tag and entry order.
-func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, poolID int64, imageID string) []rbdJournalEntry {
+func rbdMirrorGoJournal(t *testing.T, ctx context.Context, c *control.Client, o *cephmsgr.OSDConnection, poolID int64, imageID string) []rbdJournalEntry {
 	t.Helper()
 	var entries []rbdJournalEntry
 	for n := uint64(0); n < 8; n++ {
@@ -843,7 +844,7 @@ func decodeRBDMirrorGoSnapshot(data []byte) (rbdMirrorGoSnapshot, error) {
 
 // rbdMirrorGoSnapshots reads the source image's snapshot context and each
 // snapshot's record through the Go session to the source OSD.
-func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *cephmsgr.Client, o *cephmsgr.OSDConnection, imageID string) []rbdMirrorGoSnapshot {
+func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *control.Client, o *cephmsgr.OSDConnection, imageID string) []rbdMirrorGoSnapshot {
 	t.Helper()
 	header := "rbd_header." + imageID
 	p, err := recoveryObjectPlacement(ctx, c, "msgr-mirror", header)

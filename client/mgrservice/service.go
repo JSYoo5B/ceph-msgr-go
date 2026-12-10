@@ -1,7 +1,7 @@
 // Package mgrservice registers a CLIENT as a service daemon with the active
 // MGR (MMgrOpen, MMgrUpdate, MMgrReport and MMgrClose) on a connection of
 // its own, beside the client's ordinary MON and MGR sessions. Registration
-// is opt-in through cephmsgr.Options.EnableMgrService.
+// is opt-in through control.Options.EnableMgrService.
 package mgrservice
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -27,7 +28,7 @@ import (
 const MaxServices = 16
 
 var (
-	// ErrDisabled means cephmsgr.Options.EnableMgrService was not set.
+	// ErrDisabled means control.Options.EnableMgrService was not set.
 	ErrDisabled = errors.New("ceph: MGR service registration requires Options.EnableMgrService")
 	// ErrExists means this client already holds a registration for the
 	// same service and daemon name, or MaxServices are open. Nothing was sent.
@@ -119,7 +120,7 @@ type Service struct {
 // ending it after a handle is returned does not affect the handle. After the
 // open is queued, cancellation or failure returns ErrOutcomeUnknown,
 // and the MGR may have registered the daemon.
-func Open(ctx context.Context, owner *cephmsgr.Client, options Options) (*Service, error) {
+func Open(ctx context.Context, owner *control.Client, options Options) (*Service, error) {
 	c := client.Of(owner)
 	if !c.Config.EnableMgrService {
 		return nil, ErrDisabled
@@ -270,8 +271,8 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			}
 			c.Mu.Unlock()
 			if stale {
-				svc.s.Fail(cephmsgr.ErrManagerChanged)
-				return cephmsgr.ErrManagerChanged
+				svc.s.Fail(control.ErrManagerChanged)
+				return control.ErrManagerChanged
 			}
 			return nil
 		}
@@ -290,7 +291,7 @@ func beforeWrite(c *client.Core, b client.ManagerBinding) error {
 	case c.AuthErr != nil:
 		return c.AuthErr
 	case !b.Matches(c.MgrMap, c.Auth.GlobalID):
-		return cephmsgr.ErrManagerChanged
+		return control.ErrManagerChanged
 	}
 	return nil
 }
@@ -305,7 +306,7 @@ func (s *Service) watchBinding() {
 		ok := s.c.Closed || s.binding.Matches(s.c.MgrMap, s.c.Auth.GlobalID)
 		s.c.Mu.Unlock()
 		if !ok {
-			s.fail(cephmsgr.ErrManagerChanged)
+			s.fail(control.ErrManagerChanged)
 			return
 		}
 		select {

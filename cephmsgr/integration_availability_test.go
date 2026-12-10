@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -21,9 +24,9 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	}
 	c, ctx := fixtureClient(t, time.Minute)
 	for {
-		c.core.Mu.Lock()
-		epoch, available, changed := c.core.MgrMap.Epoch, c.core.MgrMap.Available, c.core.Changed
-		c.core.Mu.Unlock()
+		client.Of(c).Mu.Lock()
+		epoch, available, changed := client.Of(c).MgrMap.Epoch, client.Of(c).MgrMap.Available, client.Of(c).Changed
+		client.Of(c).Mu.Unlock()
 		if epoch != 0 {
 			if available {
 				t.Fatal("fixture unexpectedly started with an available MGR")
@@ -67,12 +70,12 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) || result.Code != 0 || len(result.Data) != 0 {
 		t.Fatal("MGR Tell discovery wait did not preserve known non-execution", err)
 	}
-	if result, err = c.MgrTellTo(ctx, "a", tell); !errors.Is(err, ErrManagerNotFound) || errors.As(err, &unknown) || result.Code != 0 || len(result.Data) != 0 {
+	if result, err = c.MgrTellTo(ctx, "a", tell); !errors.Is(err, control.ErrManagerNotFound) || errors.As(err, &unknown) || result.Code != 0 || len(result.Data) != 0 {
 		t.Fatal("an exact-name MGR Tell without any manager in the map was not a known-unsent refusal", err)
 	}
 
 	// Close must release callers blocked on discovery and on the MGR gate.
-	closing, err := Dial(ctx, integrationOptions(t))
+	closing, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +89,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 		}
 		go func() { _, err := call(ctx, waiting); closedCalls <- err }()
 	}
-	for len(closing.core.Calls) != cap(closedCalls) {
+	for len(client.Of(closing).Calls) != cap(closedCalls) {
 		select {
 		case err := <-closedCalls:
 			t.Fatal("discovery caller returned before Close", err)
@@ -170,7 +173,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("MGR startup did not release waiting preparation", ctx.Err())
 	}
-	state = waitClientState(t, c, ctx, func(s State) bool { return s.Monitor.Ready && s.Manager.Ready })
+	state = clienttest.AwaitState(t, ctx, c.Snapshot, func(s control.State) bool { return s.Monitor.Ready && s.Manager.Ready })
 	if !state.Manager.Available || !state.Manager.Ready || !state.Monitor.Ready {
 		t.Fatal("delayed MGR startup did not update public state", state)
 	}

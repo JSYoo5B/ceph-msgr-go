@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"regexp"
 	"slices"
@@ -57,7 +58,7 @@ func judgeMissingCRUSHMSR(err error) error {
 		return errors.New("the session was admitted")
 	}
 	want := fmt.Sprintf("peer requires 0x%016x", crushMSRFeature)
-	if !errors.Is(err, cephmsgr.ErrUnsupportedFeatures) || !strings.Contains(err.Error(), want) {
+	if !errors.Is(err, control.ErrUnsupportedFeatures) || !strings.Contains(err.Error(), want) {
 		return fmt.Errorf("not the feature refusal %q: %w", want, err)
 	}
 	return nil
@@ -152,16 +153,16 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 		}
 		return r
 	}
-	dial := func() (*cephmsgr.Client, error) {
+	dial := func() (*control.Client, error) {
 		options := integrationOptions(t)
 		options.EnableOSD, options.OSDProfile = true, replicatedPGFixtureOSDProfile(t)
 		attempt, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
-		return cephmsgr.Dial(attempt, options)
+		return control.Dial(attempt, options)
 	}
 	// stat sends one STAT of the fixture's object through a new OSD
 	// connection of the client and closes it.
-	stat := func(client *cephmsgr.Client) error {
+	stat := func(client *control.Client) error {
 		attempt, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
 		o, err := cephmsgr.OpenOSD(attempt, client, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address})
@@ -291,7 +292,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 const msrOwnedRule = "ceph-msgr-owned-msr-rule"
 
 // monRuleNames lists the CRUSH rules through the Go client's MON session.
-func monRuleNames(t *testing.T, ctx context.Context, c *cephmsgr.Client) []string {
+func monRuleNames(t *testing.T, ctx context.Context, c *control.Client) []string {
 	t.Helper()
 	got, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd crush rule ls","format":"json"}`)})
 	var names []string
@@ -320,17 +321,17 @@ func judgeBaselineGuard(r *msrRuleRefusal) error {
 // the attempt loop refuses an admission after a refusal and an unbounded
 // admission, and the guard judgement needs a client missing CRUSH_MSR.
 func TestErasureMSRAdmissionJudgement(t *testing.T) {
-	refusal := fmt.Errorf("dial mon: %w: peer requires 0x%016x", cephmsgr.ErrUnsupportedFeatures, crushMSRFeature)
+	refusal := fmt.Errorf("dial mon: %w: peer requires 0x%016x", control.ErrUnsupportedFeatures, crushMSRFeature)
 	if err := judgeMissingCRUSHMSR(refusal); err != nil {
 		t.Fatal("the CRUSH_MSR refusal was not accepted", err)
 	}
 	for name, err := range map[string]error{
 		"admitted":      nil,
-		"another bit":   fmt.Errorf("%w: peer requires 0x%016x", cephmsgr.ErrUnsupportedFeatures, uint64(1)<<50),
-		"two bits":      fmt.Errorf("%w: peer requires 0x%016x", cephmsgr.ErrUnsupportedFeatures, crushMSRFeature|1<<50),
+		"another bit":   fmt.Errorf("%w: peer requires 0x%016x", control.ErrUnsupportedFeatures, uint64(1)<<50),
+		"two bits":      fmt.Errorf("%w: peer requires 0x%016x", control.ErrUnsupportedFeatures, crushMSRFeature|1<<50),
 		"other error":   errors.New("peer requires 0x0000004000000000"),
 		"timeout":       context.DeadlineExceeded,
-		"no mask named": cephmsgr.ErrUnsupportedFeatures,
+		"no mask named": control.ErrUnsupportedFeatures,
 	} {
 		if judgeMissingCRUSHMSR(err) == nil {
 			t.Fatal("accepted as the CRUSH_MSR refusal:", name)

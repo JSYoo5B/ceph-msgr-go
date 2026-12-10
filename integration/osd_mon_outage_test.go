@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"slices"
 	"strings"
@@ -36,8 +37,8 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 		fixture, request = replicatedPGFixture, replicatedPGRequest
 	}
 	admin, _, base, _ := fixture(t)
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	requireUsableFixture(t, control)
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	prepared := false
@@ -94,7 +95,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	if isReplicatedPGFixtureProfile() {
 		options.OSDProfile = replicatedPGFixtureOSDProfile(t)
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	defer o.Close()
 	monState := admin.Snapshot().Monitor
 	before := c.Snapshot().Monitor.Endpoint
-	baseline, err := nativeMonitorElection(ctx, admin, control, "baseline", monState, monState.Members)
+	baseline, err := nativeMonitorElection(ctx, admin, controlDir, "baseline", monState, monState.Members)
 	if err != nil || baseline.Second.Leader != status.Leader {
 		t.Fatal("native baseline quorum and the leader the test stops", status.Leader, baseline.Second.Leader, err)
 	}
@@ -146,37 +147,37 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 		}
 		restore, stop := context.WithTimeout(context.Background(), 180*time.Second)
 		defer stop()
-		if err := testcluster.ControlDaemon(restore, control, "start", "mon", status.Leader); err != nil {
-			markFixtureUnusable(t, control, "stopped leader MON did not restart")
+		if err := testcluster.ControlDaemon(restore, controlDir, "start", "mon", status.Leader); err != nil {
+			markFixtureUnusable(t, controlDir, "stopped leader MON did not restart")
 			return
 		}
-		if _, err := settleNativeMonitorElection(restore, admin, control, "restarted", monState, monState.Members); err != nil {
-			markFixtureUnusable(t, control, "election did not settle after the leader restart")
+		if _, err := settleNativeMonitorElection(restore, admin, controlDir, "restarted", monState, monState.Members); err != nil {
+			markFixtureUnusable(t, controlDir, "election did not settle after the leader restart")
 		}
 	}()
-	if err := testcluster.ControlDaemon(ctx, control, "stop", "mon", status.Leader); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", status.Leader); err != nil {
 		t.Fatal("stop leader", err)
 	}
 	atStop := writes.Load()
 	// The MON session recovers to another member while writes continue.
-	recovered := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Monitor.Endpoint != before
 	})
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}); err != nil {
 		t.Fatal("MON command after recovery", err)
 	}
-	remaining := slices.DeleteFunc(slices.Clone(monState.Members), func(m cephmsgr.MonitorMember) bool { return m.Name == status.Leader })
-	degraded, err := nativeMonitorElection(ctx, admin, control, "degraded", monState, remaining)
+	remaining := slices.DeleteFunc(slices.Clone(monState.Members), func(m control.MonitorMember) bool { return m.Name == status.Leader })
+	degraded, err := nativeMonitorElection(ctx, admin, controlDir, "degraded", monState, remaining)
 	if err != nil {
 		t.Fatal("native quorum while the leader is stopped", err)
 	}
 	time.Sleep(3 * time.Second)
 	duringOutage := writes.Load() - atStop
-	if err := testcluster.ControlDaemon(ctx, control, "start", "mon", status.Leader); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", status.Leader); err != nil {
 		t.Fatal("restart leader", err)
 	}
 	stopped = false
-	restored, err := nativeMonitorElection(ctx, admin, control, "restarted", monState, monState.Members)
+	restored, err := nativeMonitorElection(ctx, admin, controlDir, "restarted", monState, monState.Members)
 	if err == nil {
 		err = monitorPhases(baseline, degraded, restored, status.Leader)
 	}

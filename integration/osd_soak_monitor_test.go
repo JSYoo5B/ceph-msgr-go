@@ -6,14 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 )
 
 // The soak monitor watches a workload's measured interval. It keeps two
@@ -82,7 +81,7 @@ type soakTicket struct {
 
 // observe records one Snapshot of the ticket read at now, the actual time
 // of the read, never a scheduled one.
-func (k *soakTicket) observe(state cephmsgr.TicketState, now, start time.Time) {
+func (k *soakTicket) observe(state control.TicketState, now, start time.Time) {
 	k.Samples++
 	if !k.observed.IsZero() {
 		k.MaxObsGapNS = max(k.MaxObsGapNS, now.Sub(k.observed).Nanoseconds())
@@ -121,7 +120,7 @@ func (k *soakTicket) observe(state cephmsgr.TicketState, now, start time.Time) {
 
 // soakSnapshotter is a worker's client as the monitor reads it.
 type soakSnapshotter interface {
-	Snapshot() cephmsgr.State
+	Snapshot() control.State
 }
 
 // soakRenewal is one worker's AUTH and OSD ticket record.
@@ -163,7 +162,7 @@ type soakMonitor struct {
 	t        *testing.T
 	receipts *soakReceipts
 	stopWork func()
-	sampler  *cephmsgr.Client
+	sampler  *control.Client
 	done     chan struct{}
 	wg       sync.WaitGroup
 	once     sync.Once
@@ -189,7 +188,7 @@ type soakMonitor struct {
 // newSoakMonitor dials the sampler's own client before the workload starts.
 func newSoakMonitor(t *testing.T, ctx context.Context, receipts *soakReceipts, workers int) *soakMonitor {
 	t.Helper()
-	sampler, err := cephmsgr.Dial(ctx, integrationOptions(t))
+	sampler, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal("soak monitor dial", err)
 	}
@@ -322,7 +321,7 @@ func (m *soakMonitor) sample(ctx context.Context) {
 }
 
 // nativeOSDUsage reads the MGR's `osd df`.
-func nativeOSDUsage(ctx context.Context, c *cephmsgr.Client) ([]soakOSDUsage, string) {
+func nativeOSDUsage(ctx context.Context, c *control.Client) ([]soakOSDUsage, string) {
 	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"osd df","format":"json"}`)})
 	if err != nil {
 		return nil, err.Error()
@@ -415,11 +414,11 @@ func soakMonitorProblems(renewals []soakRenewal, samples []soakSample, duration 
 
 func TestSoakTicketRenewalTracking(t *testing.T) {
 	start := time.Unix(1000, 0)
-	ticket := func(expires time.Time) cephmsgr.TicketState {
-		return cephmsgr.TicketState{Expires: expires, RenewAfter: expires.Add(-3 * time.Second)}
+	ticket := func(expires time.Time) control.TicketState {
+		return control.TicketState{Expires: expires, RenewAfter: expires.Add(-3 * time.Second)}
 	}
 	var k soakTicket
-	k.observe(cephmsgr.TicketState{}, start, start)
+	k.observe(control.TicketState{}, start, start)
 	if k.Samples != 1 || k.Empty != 0 {
 		t.Fatal("a ticket not yet issued counted as lost", k)
 	}
@@ -435,7 +434,7 @@ func TestSoakTicketRenewalTracking(t *testing.T) {
 	}
 	k.observe(ticket(issued), start.Add(11*time.Second), start)
 	k.observe(ticket(issued), start.Add(13*time.Second), start)
-	k.observe(cephmsgr.TicketState{}, start.Add(14*time.Second), start)
+	k.observe(control.TicketState{}, start.Add(14*time.Second), start)
 	if k.Regressions != 1 || k.Expired != 1 || k.Empty != 1 || k.MinMarginNS != -int64(time.Second) {
 		t.Fatal("regression, expiry and loss", k)
 	}
@@ -470,18 +469,18 @@ func TestSoakTicketRenewalTracking(t *testing.T) {
 // fakeTickets is a worker client whose ticket the test sets.
 type fakeTickets struct {
 	mu    sync.Mutex
-	state cephmsgr.TicketState
+	state control.TicketState
 	reads atomic.Int64
 }
 
-func (f *fakeTickets) Snapshot() cephmsgr.State {
+func (f *fakeTickets) Snapshot() control.State {
 	f.reads.Add(1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return cephmsgr.State{AuthTicket: f.state, OSDTicket: f.state}
+	return control.State{AuthTicket: f.state, OSDTicket: f.state}
 }
 
-func (f *fakeTickets) set(state cephmsgr.TicketState) {
+func (f *fakeTickets) set(state control.TicketState) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.state = state
@@ -497,8 +496,8 @@ func TestSoakMonitorObservesTicketsWhenRead(t *testing.T) {
 	m.start, m.clock = start, func() time.Time { return now }
 	client := &fakeTickets{}
 	m.attach(0, client)
-	ticket := func(received time.Time) cephmsgr.TicketState {
-		return cephmsgr.TicketState{Expires: received.Add(12 * time.Second), RenewAfter: received.Add(9 * time.Second)}
+	ticket := func(received time.Time) control.TicketState {
+		return control.TicketState{Expires: received.Add(12 * time.Second), RenewAfter: received.Add(9 * time.Second)}
 	}
 	client.set(ticket(start.Add(28 * time.Second)))
 	now = start.Add(31 * time.Second)
@@ -540,7 +539,7 @@ func TestSoakMonitorReadsTicketsDuringABlockedResourceRead(t *testing.T) {
 		return []soakOSDUsage{{ID: 0, KB: 1, Utilization: 1}}, ""
 	}
 	client := &fakeTickets{}
-	client.set(cephmsgr.TicketState{Expires: time.Now().Add(time.Hour), RenewAfter: time.Now().Add(45 * time.Minute)})
+	client.set(control.TicketState{Expires: time.Now().Add(time.Hour), RenewAfter: time.Now().Add(45 * time.Minute)})
 	m.attach(0, client)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

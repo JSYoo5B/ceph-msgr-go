@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	options.EnableOSD = true
 	options.DialContext = tap.dialer(options.DialContext)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

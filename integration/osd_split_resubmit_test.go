@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"os"
 	"sync/atomic"
@@ -95,7 +96,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 			}
 		}}, nil
 	}
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}

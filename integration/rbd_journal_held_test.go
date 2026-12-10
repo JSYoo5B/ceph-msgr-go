@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -479,10 +480,10 @@ type rbdJournalHeldSteps struct {
 	rbdJournalForcedBreakSteps
 	mode     string
 	dir      string
-	observer *cephmsgr.Client
+	observer *control.Client
 	// fresh dials a new Go client of the subject's identity, outside the
 	// gate: the positive control of a fence.
-	fresh    func() (*cephmsgr.Client, error)
+	fresh    func() (*control.Client, error)
 	dials    *atomic.Int32
 	dialOf   func(*cephmsgr.OSDConnection) int
 	closeAll func() error

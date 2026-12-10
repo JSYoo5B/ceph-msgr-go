@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -86,7 +87,7 @@ func (c *fakeMgrMonConn) push(m message.Message) error {
 
 func newFakeMgrMon(t *testing.T) *fakeMgrMon {
 	return &fakeMgrMon{t: t, fsid: [16]byte{1}, gids: []uint64{4242}, ready: make(chan *fakeMgrMonConn, 16), rings: func(n int) []cephx.RotatingKey {
-		key, _ := mockCredential()
+		key, _ := clienttest.CredentialKey()
 		base := time.Now().Add(time.Hour)
 		var keys []cephx.RotatingKey
 		for i := range 3 {
@@ -97,7 +98,7 @@ func newFakeMgrMon(t *testing.T) *fakeMgrMon {
 }
 
 func (f *fakeMgrMon) options() MgrDaemonOptions {
-	key, _ := mockCredential()
+	key, _ := clienttest.CredentialKey()
 	return MgrDaemonOptions{Monitors: []string{"192.0.2.1:3300"}, Identity: "mgr.x", Key: key, ConnectTimeout: time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second, DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		client, peer := net.Pipe()
 		go f.serve(peer)
@@ -110,7 +111,7 @@ func encodeRotatingReply(t *testing.T, principal cephx.Key, keys []cephx.Rotatin
 	plain := wire.Encoder{}
 	plain.U8(1)
 	plain.U32(uint32(len(keys)))
-	_, encoded := mockCredential()
+	_, encoded := clienttest.CredentialKey()
 	var max uint64
 	for _, key := range keys {
 		plain.U64(key.ID)
@@ -201,7 +202,7 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 		return
 	}
 	f.ready <- c
-	key, encoded := mockCredential()
+	key, encoded := clienttest.CredentialKey()
 	for {
 		frame, err := r.Read()
 		if err != nil {
@@ -962,7 +963,7 @@ func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
 func TestMgrDaemonCanceledWaitConsumesNothing(t *testing.T) {
 	d := &MgrDaemon{changed: make(chan struct{}), options: MgrDaemonOptions{SubscribeDigest: true}}
 	d.events = []MgrMapEvent{{Null: true}}
-	d.digest = &ClusterDigest{MonStatus: []byte("{}")}
+	d.digest = &control.ClusterDigest{MonStatus: []byte("{}")}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := d.NextMgrMap(canceled); !errors.Is(err, context.Canceled) {
@@ -1040,7 +1041,7 @@ func TestMgrDaemonCanceledContendedWaitConsumesNothing(t *testing.T) {
 		_, err := d.NextDigest(ctx)
 		return err
 	}, func() {
-		d.digest = &ClusterDigest{MonStatus: []byte("{}")}
+		d.digest = &control.ClusterDigest{MonStatus: []byte("{}")}
 		d.signal()
 	})
 	if !errors.Is(err, context.Canceled) || d.digest == nil {

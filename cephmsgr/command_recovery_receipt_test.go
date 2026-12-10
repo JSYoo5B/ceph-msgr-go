@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -95,7 +96,7 @@ func TestMetLocallyEndedConnectionAdmitsOnlyThatCause(t *testing.T) {
 		err    error
 	}{
 		"answered":                      {ceph.Result{}, nil},
-		"known-unsent target selection": {ceph.Result{}, ErrManagerTargetChanged},
+		"known-unsent target selection": {ceph.Result{}, control.ErrManagerTargetChanged},
 		"unrelated error":               {ceph.Result{}, errors.New("no active manager")},
 		"peer closed":                   {ceph.Result{}, io.EOF},
 		"unknown outcome, peer closed":  {ceph.Result{}, &messenger.OutcomeUnknownError{Cause: io.ErrUnexpectedEOF}},

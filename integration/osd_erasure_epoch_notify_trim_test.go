@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"slices"
 	"strconv"
 	"testing"
@@ -224,7 +225,7 @@ func erasureSnapTrimFailoverScenario(t *testing.T, width erasureWidth) {
 	both := map[uint64][]byte{s1: first, s2: second, cephmsgr.OSDHeadSnapshot: third}
 	checkECClones(t, "before the removal", r.readSnaps("before the removal", object, fresh, both, written.UserVersion).list, map[uint64]int{s1: len(first), s2: len(second)}, s2)
 
-	removed, err := r.c.PoolOp(r.ctx, cephmsgr.PoolOpRequest{Pool: uint32(r.facts.pool), Op: cephmsgr.SelfManagedSnapshotRemove, Snapshot: s1})
+	removed, err := r.c.PoolOp(r.ctx, control.PoolOpRequest{Pool: uint32(r.facts.pool), Op: control.SelfManagedSnapshotRemove, Snapshot: s1})
 	if err != nil || removed.Code != 0 {
 		t.Fatal("remove the first snapshot", err, removed.Code)
 	}

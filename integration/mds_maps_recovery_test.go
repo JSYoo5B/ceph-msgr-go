@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"os"
 	"strconv"
@@ -56,7 +57,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	// replicated-PG admission; this test never opens an OSD connection.
 	options.EnableOSD = true
 	options.OSDProfile = replicatedPGFixtureOSDProfile(t)
-	admin, err := cephmsgr.Dial(ctx, options)
+	admin, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 		return dial(call, network, endpoint)
 	}
 	fault := installSeedPathFault(&options)
-	c, err := cephmsgr.Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +125,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	// stay registered across it; the next publication proves the delivery.
 	previous := c.Snapshot()
 	renewal, stopRenewal := context.WithDeadline(ctx, previous.AuthTicket.Expires)
-	renewed := waitClientState(t, c, renewal, func(s cephmsgr.State) bool {
+	renewed := waitClientState(t, c, renewal, func(s control.State) bool {
 		return s.Monitor.Ready && s.AuthTicket.Expires.After(previous.AuthTicket.Expires)
 	})
 	stopRenewal()
@@ -140,7 +141,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	if err := fault.interrupt(); err != nil {
 		t.Fatal(err)
 	}
-	recovered := waitClientState(t, c, ctx, func(s cephmsgr.State) bool {
+	recovered := waitClientState(t, c, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Monitor.Endpoint != renewed.Monitor.Endpoint
 	})
 	afterFS, afterMDS := mdsRecoveryPublish(t, ctx, admin, dir, native.FSName, 3*tebibyte, &fsCursor, fs, &mdsCursor, mds)
@@ -232,7 +233,7 @@ func (c *mdsRecoveryCursor) mdsMap(t *testing.T, ctx context.Context, s *cephmsg
 // mdsRecoveryPublish sends one `fs set max_file_size` (never retried), reads
 // the resulting native maps independently and returns the watches' maps at
 // those epochs, compared with them.
-func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *cephmsgr.Client, dir, name string, size uint64, fsCursor *mdsRecoveryCursor, fs *cephmsgr.FSMapUserStream, mdsCursor *mdsRecoveryCursor, mds *cephmsgr.MDSMapStream) (cephmsgr.FSMapUserUpdate, cephmsgr.MDSMapUpdate) {
+func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *control.Client, dir, name string, size uint64, fsCursor *mdsRecoveryCursor, fs *cephmsgr.FSMapUserStream, mdsCursor *mdsRecoveryCursor, mds *cephmsgr.MDSMapStream) (cephmsgr.FSMapUserUpdate, cephmsgr.MDSMapUpdate) {
 	t.Helper()
 	command, err := newCommand("fs set", map[string]any{"fs_name": name, "var": "max_file_size", "val": strconv.FormatUint(size, 10)})
 	if err != nil {

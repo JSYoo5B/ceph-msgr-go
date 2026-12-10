@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -77,7 +78,7 @@ var testOSDPublic = []OSDAddress{{Type: 2, Nonce: 1234, Endpoint: netip.MustPars
 
 func dialTestOSDDaemon(t *testing.T, f *fakeMgrMon, id string) *OSDDaemon {
 	t.Helper()
-	key, _ := mockCredential()
+	key, _ := clienttest.CredentialKey()
 	options := OSDDaemonOptions{Monitors: []string{fakeMonEndpoint}, Identity: "osd." + id, Key: key, PublicAddresses: testOSDPublic,
 		ConnectTimeout: 2 * time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -104,7 +105,7 @@ func bounded(t *testing.T) context.Context {
 }
 
 func TestDialOSDDaemonRefusesInvalidIdentities(t *testing.T) {
-	key, _ := mockCredential()
+	key, _ := clienttest.CredentialKey()
 	for name, options := range map[string]OSDDaemonOptions{
 		"not an OSD":       {Identity: "mgr.x", PublicAddresses: testOSDPublic},
 		"leading zero":     {Identity: "osd.07", PublicAddresses: testOSDPublic},

@@ -7,6 +7,8 @@ import (
 	"flag"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,8 +80,8 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapFailureReportSelector {
 		t.Skip("failure-report control requires its exclusive selector " + serviceMapFailureReportSelector)
 	}
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" {
 		t.Skip("failure-report control requires the disposable fixture")
 	}
 	encodedKey, err := os.ReadFile(os.Getenv("CEPH_MSGR_KEY_FILE"))
@@ -88,18 +90,18 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
-	c, err := Dial(ctx, integrationOptions(t))
+	c, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	initial := c.Snapshot()
-	watch, err := c.WatchServiceMap(ctx, ServiceMapOptions{})
+	watch, err := c.WatchServiceMap(ctx, control.ServiceMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer watch.Close()
-	cell := &serviceLifecycleCell{client: c, watch: watch, control: control, since: time.Now()}
+	cell := &serviceLifecycleCell{client: c, watch: watch, control: controlDir, since: time.Now()}
 
 	tokenA := serviceLifecycleToken(t)
 	tokenB := serviceLifecycleToken(t)
@@ -107,7 +109,7 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 		t.Cleanup(func() {
 			cleanup, stop := context.WithTimeout(context.Background(), 90*time.Second)
 			defer stop()
-			r, err := observeNativeServiceHolder(cleanup, control, token, "cleanup")
+			r, err := observeNativeServiceHolder(cleanup, controlDir, token, "cleanup")
 			if err != nil {
 				t.Error("native holder cleanup", err)
 				return
@@ -118,16 +120,16 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 			t.Logf("holder cleanup state=%s killed=%t restored=%v", r.State, r.Killed, r.Restored != nil && *r.Restored)
 		})
 	}
-	_, readyA := startServiceLifecycleHolder(t, ctx, control, tokenA, cell)
-	nativeA := waitServiceHolder(t, ctx, control, tokenA, "registered A", func(r nativeServiceHolderReceipt) bool {
+	_, readyA := startServiceLifecycleHolder(t, ctx, controlDir, tokenA, cell)
+	nativeA := waitServiceHolder(t, ctx, controlDir, tokenA, "registered A", func(r nativeServiceHolderReceipt) bool {
 		return serviceHolderPresent(r, readyA) && r.Holder != nil && r.Holder.Alive
 	})
-	first := cell.read(t, ctx, "failed-registration", tokenA, func(m ServiceMap) bool {
+	first := cell.read(t, ctx, "failed-registration", tokenA, func(m control.ServiceMap) bool {
 		return serviceLifecyclePresent(m, nativeA, readyA)
 	})
-	c.core.Mu.Lock()
-	old := watch.watch.source
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	old := client.WatchOf(watch).Source
+	client.Of(c).Mu.Unlock()
 	if old == nil || old.Err() != nil {
 		t.Fatal("watch has no live registered MON source")
 	}
@@ -150,20 +152,20 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 		restore, stop := context.WithTimeout(context.Background(), 6*time.Minute)
 		defer stop()
 		if stopped {
-			if err := testcluster.ControlDaemon(restore, control, "start", "mon", name); err != nil {
+			if err := testcluster.ControlDaemon(restore, controlDir, "start", "mon", name); err != nil {
 				t.Error("restore stopped watch MON", err)
-			} else if err := serviceLifecycleQuorum(restore, control, initial); err != nil {
+			} else if err := serviceLifecycleQuorum(restore, controlDir, initial); err != nil {
 				t.Error("restore full native quorum", err)
 			}
 		}
 		if frozen {
-			if err := serviceFailureReportRestartManagers(restore, c, control, managers); err != nil {
+			if err := serviceFailureReportRestartManagers(restore, c, controlDir, managers); err != nil {
 				t.Error("restore the MGRs", err)
 			}
 			token := serviceLifecycleToken(t)
-			if err := testcluster.RequestControl(restore, control, "service-map-report-freeze", "service-map-report-freeze-completed", token, "off"); err != nil {
+			if err := testcluster.RequestControl(restore, controlDir, "service-map-report-freeze", "service-map-report-freeze-completed", token, "off"); err != nil {
 				t.Error("unset the report freeze", err)
-			} else if r, err := readServiceMapReportFreeze(control, token); err != nil {
+			} else if r, err := readServiceMapReportFreeze(controlDir, token); err != nil {
 				t.Error(err)
 			} else {
 				t.Logf("report freeze off: %s", r)
@@ -176,7 +178,7 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	cell.since = time.Now().Add(-serviceLifecycleLogLead)
 	stopped = true
 	stopStarted := time.Now()
-	if err := testcluster.ControlDaemon(ctx, control, "stop", "mon", name); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mon", name); err != nil {
 		t.Fatal("stop watch's MON", err)
 	}
 	stopEnded := time.Now()
@@ -188,24 +190,24 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	if err := waitServiceLifecycleSource(ctx, watch, old); err != nil {
 		t.Fatal(err)
 	}
-	c.core.Mu.Lock()
-	current := watch.watch.source
-	c.core.Mu.Unlock()
+	client.Of(c).Mu.Lock()
+	current := client.WatchOf(watch).Source
+	client.Of(c).Mu.Unlock()
 	_, currentRole, err := testcluster.SplitPeer(current.RemoteAddr().String())
 	if err != nil || currentRole == role {
 		t.Fatal("watch did not move to another owned MON", currentRole, err)
 	}
-	heldA, err := observeNativeServiceHolder(ctx, control, tokenA, "observe")
+	heldA, err := observeNativeServiceHolder(ctx, controlDir, tokenA, "observe")
 	if err != nil || !serviceHolderPresent(heldA, readyA) || heldA.Holder == nil || !heldA.Holder.Alive {
 		t.Fatal("A was not held across connected-MON recovery", err)
 	}
 
 	frozen = true
 	freezeToken := serviceLifecycleToken(t)
-	if err := testcluster.RequestControl(ctx, control, "service-map-report-freeze", "service-map-report-freeze-completed", freezeToken, "on"); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "service-map-report-freeze", "service-map-report-freeze-completed", freezeToken, "on"); err != nil {
 		t.Fatal("freeze the MGR reports", err)
 	}
-	freeze, err = readServiceMapReportFreeze(control, freezeToken)
+	freeze, err = readServiceMapReportFreeze(controlDir, freezeToken)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,19 +224,19 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	frozenAt := time.Now()
-	startB, readyB := startServiceLifecycleHolder(t, ctx, control, tokenB, cell)
+	startB, readyB := startServiceLifecycleHolder(t, ctx, controlDir, tokenB, cell)
 	// B's registration itself, not only its start receipt: the active MGR
 	// holds B in its pending ServiceMap before the read begins.
-	pendingB, err := serviceFailureReportPending(ctx, t, control, startB.Daemon, time.Minute)
+	pendingB, err := serviceFailureReportPending(ctx, t, controlDir, startB.Daemon, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("B registered at the active MGR: %s", pendingB)
-	want := func(m ServiceMap) bool {
+	want := func(m control.ServiceMap) bool {
 		return m.Epoch > first.Epoch && serviceLifecyclePresent(m, heldA, readyA) && serviceLifecycleListed(m, startB.Service, startB.Daemon, readyB.GID)
 	}
 	read, stopRead := context.WithTimeout(ctx, 45*time.Second)
-	m, samples, err := cell.cursor.read(func() (ServiceMap, error) { return watch.Next(read) }, want)
+	m, samples, err := cell.cursor.read(func() (control.ServiceMap, error) { return watch.Next(read) }, want)
 	stopRead()
 	if err == nil {
 		t.Fatalf("the watch read e%d holding A and B while the MGRs' MON messages were dropped; the control did not fail", m.Epoch)
@@ -256,11 +258,11 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	}
 	// B was still registered at the active MGR when the report was taken:
 	// the read failed on an unpublished registration, not a lost one.
-	if pendingB, err = serviceFailureReportPending(ctx, t, control, startB.Daemon, 0); err != nil {
+	if pendingB, err = serviceFailureReportPending(ctx, t, controlDir, startB.Daemon, 0); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("B still registered at the active MGR after the report: %s", pendingB)
-	receipt, err := os.ReadFile(filepath.Join(control, "service-map-lifecycle-state.json"))
+	receipt, err := os.ReadFile(filepath.Join(controlDir, "service-map-lifecycle-state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +273,7 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 
 // serviceLifecycleListed reports a map entry of daemon with gid, from the Go
 // map alone.
-func serviceLifecycleListed(m ServiceMap, service, daemon string, gid uint64) bool {
+func serviceLifecycleListed(m control.ServiceMap, service, daemon string, gid uint64) bool {
 	d, found := m.Services[service].Daemons[daemon]
 	return found && d.GID == gid && d.StartEpoch > 0 && d.StartEpoch <= m.Epoch
 }
@@ -396,9 +398,9 @@ func (r serviceMapReportFreeze) unset(on serviceMapReportFreeze, stopped string)
 	return nil
 }
 
-func readServiceMapReportFreeze(control, token string) (serviceMapReportFreeze, error) {
+func readServiceMapReportFreeze(controlDir, token string) (serviceMapReportFreeze, error) {
 	var r serviceMapReportFreeze
-	data, err := os.ReadFile(filepath.Join(control, "service-map-report-freeze.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "service-map-report-freeze.json"))
 	if err == nil && len(data) > 64<<10 {
 		err = fmt.Errorf("receipt of %d bytes", len(data))
 	}
@@ -413,16 +415,16 @@ func readServiceMapReportFreeze(control, token string) (serviceMapReportFreeze, 
 
 // serviceFailureReportPending reads the active MGR's pending ServiceMap
 // until it names daemon, for at most within; once when within is 0.
-func serviceFailureReportPending(ctx context.Context, t *testing.T, control, daemon string, within time.Duration) (serviceMapReportFreezePending, error) {
+func serviceFailureReportPending(ctx context.Context, t *testing.T, controlDir, daemon string, within time.Duration) (serviceMapReportFreezePending, error) {
 	t.Helper()
 	deadline := time.Now().Add(within)
 	for {
 		token := serviceLifecycleToken(t)
 		var p serviceMapReportFreezePending
-		err := testcluster.RequestControl(ctx, control, "service-map-report-freeze", "service-map-report-freeze-completed", token, "pending")
+		err := testcluster.RequestControl(ctx, controlDir, "service-map-report-freeze", "service-map-report-freeze-completed", token, "pending")
 		if err == nil {
 			var r serviceMapReportFreeze
-			if r, err = readServiceMapReportFreeze(control, token); err == nil {
+			if r, err = readServiceMapReportFreeze(controlDir, token); err == nil {
 				err = r.pendingHolds(daemon)
 				if r.Pending != nil {
 					p = *r.Pending
@@ -442,16 +444,16 @@ func serviceFailureReportPending(ctx context.Context, t *testing.T, control, dae
 
 // serviceFailureReportRestartManagers stops and starts every MGR, then
 // waits for a MgrMap with an available active MGR and all of them in it.
-func serviceFailureReportRestartManagers(ctx context.Context, c *Client, control string, managers []string) error {
+func serviceFailureReportRestartManagers(ctx context.Context, c *control.Client, controlDir string, managers []string) error {
 	if len(managers) == 0 {
 		return errors.New("no MGR to restart")
 	}
 	var errs []error
 	for _, name := range managers {
-		if err := testcluster.ControlDaemon(ctx, control, "stop", "mgr", name); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "stop", "mgr", name); err != nil {
 			errs = append(errs, fmt.Errorf("stop mgr.%s: %w", name, err))
 		}
-		if err := testcluster.ControlDaemon(ctx, control, "start", "mgr", name); err != nil {
+		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", name); err != nil {
 			errs = append(errs, fmt.Errorf("start mgr.%s: %w", name, err))
 		}
 	}
@@ -491,7 +493,7 @@ func serviceFailureReportRestartManagers(ctx context.Context, c *Client, control
 // report.
 type serviceFailureReportWant struct {
 	Stopped, Watch   string
-	Members          []MonitorMember
+	Members          []control.MonitorMember
 	GlobalID         uint64
 	Cursor           uint32
 	HolderA, HolderB string
@@ -747,7 +749,7 @@ func TestServiceFailureReportVerdict(t *testing.T) {
 	interval := func(from, to float64) serviceLifecycleInterval {
 		return serviceLifecycleInterval{Started: sec(from), Ended: sec(to)}
 	}
-	w := serviceFailureReportWant{Stopped: "a", Watch: "b", Members: []MonitorMember{{Name: "a"}, {Name: "b"}, {Name: "c"}}, GlobalID: 4410,
+	w := serviceFailureReportWant{Stopped: "a", Watch: "b", Members: []control.MonitorMember{{Name: "a"}, {Name: "b"}, {Name: "c"}}, GlobalID: 4410,
 		Cursor: 7, HolderA: "holder-a", HolderB: "holder-b", Managers: []string{"x", "y"},
 		StopStarted: sec(30), StopEnded: sec(31), Frozen: sec(50), Failed: sec(100),
 		ReadyA: nativeServiceHolderReady{PID: 101, GID: 4501, LifetimeSeconds: 900}}

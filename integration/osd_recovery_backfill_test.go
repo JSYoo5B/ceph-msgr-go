@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"os"
 	"slices"
@@ -208,7 +209,7 @@ type recoveryPhaseReceipt struct {
 type recoveryRun struct {
 	t       *testing.T
 	ctx     context.Context
-	c       *cephmsgr.Client
+	c       *control.Client
 	request func(osdFixtureOracle, ...cephmsgr.OSDOperation) cephmsgr.OSDRequest
 	erasure bool
 	width   int

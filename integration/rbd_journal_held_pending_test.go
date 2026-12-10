@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -562,7 +563,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		// OSD completes no handshake.
 		h.Multi.Connections = append(h.Multi.Connections, s.dialOf(s.connect(t, s.route(t, p.Calls[2].Entry.ObjectName))))
 	}
-	var control *cephmsgr.Client
+	var control *control.Client
 	if spread || multiFenced {
 		// The fence's positive control is a new client, authenticated
 		// before the pause so that the lease is not spent on it.

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"net/netip"
 	"os"
@@ -29,12 +30,12 @@ import (
 // osdRoleClientAdmitted asks the fixture whether this run admits the
 // osd-role-client-traffic capability
 // (integration/fixture/osd_role_client_traffic.go).
-func osdRoleClientAdmitted(t *testing.T, ctx context.Context, control string) bool {
+func osdRoleClientAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
-	if err := testcluster.RequestControl(ctx, control, "osd-role-client-admission", "osd-role-client-admission-completed", "osd-role-client"); err != nil {
+	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-client-admission", "osd-role-client-admission-completed", "osd-role-client"); err != nil {
 		t.Fatal("OSD role client admission:", err)
 	}
-	data, err := os.ReadFile(filepath.Join(control, "osd-role-client-admission.json"))
+	data, err := os.ReadFile(filepath.Join(controlDir, "osd-role-client-admission.json"))
 	var answer struct {
 		Label    string `json:"label"`
 		Admitted bool   `json:"admitted"`
@@ -663,18 +664,18 @@ type osdClientResult struct {
 //scenario:covers Daemon-to-daemon
 //fixture:isolated boots and purges an extra OSD identity and creates and removes its CRUSH root, rule and pools
 func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
-	control := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if control == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
+	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD fixture")
 	}
-	requireUsableFixture(t, control)
+	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if !osdRoleClientAdmitted(t, ctx, control) {
+	if !osdRoleClientAdmitted(t, ctx, controlDir) {
 		t.Skip("placing pools on an extra Go OSD identity requires this test alone with fixture capability osd-role-client-traffic")
 	}
 	base := integrationOptions(t)
-	admin, err := cephmsgr.Dial(ctx, base)
+	admin, err := control.Dial(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}

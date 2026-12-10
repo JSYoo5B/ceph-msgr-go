@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net/netip"
 	"path/filepath"
 	"reflect"
@@ -542,7 +543,7 @@ type rbdJournalForcedPendingSteps struct {
 	timings  map[string]string
 	// fresh dials a new Go client of the subject's identity, outside the
 	// gate.
-	fresh func() (*cephmsgr.Client, error)
+	fresh func() (*control.Client, error)
 }
 
 // runRBDJournalForcedBreakPending is the pending variant after the

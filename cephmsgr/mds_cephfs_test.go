@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -27,7 +29,7 @@ var allMDSCephFSFeatures = []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0}
 // resetResume answers every SESSION_RECONNECT with a full SESSION_RESET.
 func resetResume(transport.Frame) (transport.Tag, []byte) { return transport.SessionReset, []byte{1} }
 
-func cephfsTestClient(t *testing.T) (*Client, <-chan *mdsTestPeer, context.Context) {
+func cephfsTestClient(t *testing.T) (*control.Client, <-chan *mdsTestPeer, context.Context) {
 	t.Helper()
 	return cephfsTestClientWith(t, func(peer *mdsTestPeer, dial int) {
 		if dial > 1 {
@@ -38,13 +40,13 @@ func cephfsTestClient(t *testing.T) (*Client, <-chan *mdsTestPeer, context.Conte
 
 // cephfsTestClientWith lets a test configure each dialed MDS peer (dial
 // counts from 1); later dials are Messenger resume attempts.
-func cephfsTestClientWith(t *testing.T, configure func(*mdsTestPeer, int)) (*Client, <-chan *mdsTestPeer, context.Context) {
+func cephfsTestClientWith(t *testing.T, configure func(*mdsTestPeer, int)) (*control.Client, <-chan *mdsTestPeer, context.Context) {
 	t.Helper()
 	return cephfsTestClientOptions(t, configure, nil)
 }
 
 // cephfsTestClientOptions also lets a test change the client options.
-func cephfsTestClientOptions(t *testing.T, configure func(*mdsTestPeer, int), change func(*Options)) (*Client, <-chan *mdsTestPeer, context.Context) {
+func cephfsTestClientOptions(t *testing.T, configure func(*mdsTestPeer, int), change func(*control.Options)) (*control.Client, <-chan *mdsTestPeer, context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
@@ -69,7 +71,7 @@ func cephfsTestClientOptions(t *testing.T, configure func(*mdsTestPeer, int), ch
 		}
 		return client, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +79,7 @@ func cephfsTestClientOptions(t *testing.T, configure func(*mdsTestPeer, int), ch
 	return c, peers, ctx
 }
 
-func cephfsOpen(t *testing.T) (*Client, *MDSConnection, *MDSSession, *mdsTestPeer, context.Context) {
+func cephfsOpen(t *testing.T) (*control.Client, *MDSConnection, *MDSSession, *mdsTestPeer, context.Context) {
 	t.Helper()
 	c, peers, ctx := cephfsTestClient(t)
 	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
@@ -196,8 +198,8 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	if _, err := other.Wait(ctx); !errors.As(err, &unknown) {
 		t.Fatal("pending outcome after loss", err)
 	}
-	if len(c.core.Calls) != 0 {
-		t.Fatal("request slots leaked", len(c.core.Calls))
+	if len(client.Of(c).Calls) != 0 {
+		t.Fatal("request slots leaked", len(client.Of(c).Calls))
 	}
 }
 
@@ -337,7 +339,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		}
 		return client, nil
 	}
-	c, err := Dial(ctx, options)
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +348,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		t.Fatal("MDS without CephFS Messenger features admitted", err)
 	}
 	options.EnableMDS = false
-	if _, err := Dial(ctx, options); err == nil {
+	if _, err := control.Dial(ctx, options); err == nil {
 		t.Fatal("EnableCephFS without EnableMDS admitted")
 	}
 

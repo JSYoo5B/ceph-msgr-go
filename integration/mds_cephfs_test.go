@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"os"
 	"path/filepath"
@@ -414,7 +415,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 	pushes := map[string]uint64{}
 	caseTimes := map[string]int64{}
 	started := time.Now()
-	client, dials := mdsCommandClient(t, ctx, identity, keyFile, fresh.MDS.Endpoint, true, func(o *cephmsgr.Options) { o.EnableCephFS = true })
+	client, dials := mdsCommandClient(t, ctx, identity, keyFile, fresh.MDS.Endpoint, true, func(o *control.Options) { o.EnableCephFS = true })
 	gid := client.Snapshot().GlobalID
 	control := &mdsCephFSControl{dir: dir, oracle: oracle, fresh: fresh, incarn: *incarnation.MDS.Incarnation, goGID: gid, receipts: &receipts}
 	t.Cleanup(func() {
