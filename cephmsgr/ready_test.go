@@ -183,7 +183,7 @@ func TestReadinessPreservesAuthenticationRejection(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	dial := options.DialContext
 	var rejecting atomic.Bool
-	rejection := &AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if rejecting.Load() {
 			return nil, rejection

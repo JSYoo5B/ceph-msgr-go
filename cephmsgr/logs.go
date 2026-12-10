@@ -235,7 +235,7 @@ func (s *LogStream) Next(ctx context.Context) (LogBatch, error) {
 }
 
 func fatalLogSessionError(err error) bool {
-	var rejection *AuthenticationError
+	var rejection *ceph.AuthenticationError
 	return errors.As(err, &rejection) || errors.Is(err, message.ErrFrame) || errors.Is(err, transport.ErrCRC) || errors.Is(err, transport.ErrAuthentication) || errors.Is(err, transport.ErrNonce) || errors.Is(err, wire.ErrVersion) || errors.Is(err, wire.ErrLimit) || errors.Is(err, cephx.ErrIntegrity)
 }
 

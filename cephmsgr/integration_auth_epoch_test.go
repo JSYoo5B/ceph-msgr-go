@@ -587,7 +587,7 @@ func (r *epochTrace) hooks(owner string) *client.AuthTraceHooks {
 				defer r.mu.Unlock()
 				a.HandshakeCompleted = err == nil
 				a.Outcome = "transport_or_protocol_failure_acceptance_unknown"
-				var refusal *cephx.AuthenticationError
+				var refusal *ceph.AuthenticationError
 				switch {
 				case err == nil:
 					a.Outcome = "authenticated_handshake_complete"
@@ -1143,7 +1143,7 @@ func TestEpochTraceKeepsExplicitRefusalSeparateFromCompletedWrite(t *testing.T) 
 		t.Fatal(err)
 	}
 	auth.(*epochTracedAuth).AuthWriteObserved(transport.AuthRequest, 128, true)
-	finish(&cephx.AuthenticationError{Method: 2, Code: -13})
+	finish(&ceph.AuthenticationError{Method: 2, Code: -13})
 	attempt := r.snapshot("cold", 1)[0]
 	if !attempt.Writes[0].Complete || attempt.AuthDoneVerified || attempt.HandshakeCompleted || attempt.Outcome != "explicit_authentication_refusal" || attempt.RefusalMethod != 2 || attempt.RefusalCode != -13 {
 		t.Fatal("server refusal was hidden or confused with successful local write")

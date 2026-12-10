@@ -186,7 +186,7 @@ func (c *refreshCell) goVerdict(phase string, target principalListener, secretID
 		return true
 	}
 	var authorizerErr *cephx.AuthorizerError
-	var rejection *AuthenticationError
+	var rejection *ceph.AuthenticationError
 	if refusal == nil {
 		c.t.Fatalf("%s: %s admitted secret ID %d, which its set %v lacks: %+v", phase, target.name, secretID, ids, admitted)
 	} else if !refusal.Refused || refusal.Stage != "authentication" || !errors.As(refusal.Err, &authorizerErr) || authorizerErr.Reason != cephx.RefusedUnknownSecret ||
@@ -202,7 +202,7 @@ func (c *refreshCell) goVerdict(phase string, target principalListener, secretID
 func (c *refreshCell) goGeneral(phase string, target principalListener, authorizer *cephx.Authorizer) {
 	c.t.Helper()
 	var authorizerErr *cephx.AuthorizerError
-	var rejection *AuthenticationError
+	var rejection *ceph.AuthenticationError
 	admitted, refusal, clientErr := principalPresent(c.t, c.ctx, c.admin, target, phase+" "+target.name, authorizer)
 	if refusal == nil {
 		c.t.Fatalf("%s: %s admitted the all-ones secret ID: %+v", phase, target.name, admitted)
@@ -234,7 +234,7 @@ func (c *refreshCell) stockGeneral(phase string, authorizer *cephx.Authorizer) {
 	c.step++
 	baseline := lastRefusalLine(stockAuthRefusals(c.t, c.ctx, c.control, fmt.Sprintf("refresh-%d-auth-0", c.step), c.stock.ActiveName))
 	epoch, err := lifetimeStock(c.t, c.ctx, c.control, c.admin, c.stock, fmt.Sprintf("refresh-%d", c.step), authorizer)
-	var rejection *AuthenticationError
+	var rejection *ceph.AuthenticationError
 	if err == nil {
 		c.t.Fatalf("%s: mgr.%s authenticated the all-ones secret ID", phase, c.stock.ActiveName)
 	} else if !errors.As(err, &rejection) {

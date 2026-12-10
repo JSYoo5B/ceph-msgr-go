@@ -45,7 +45,7 @@ func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx
 		if err == nil {
 			return false, nil
 		}
-		var rejection *AuthenticationError
+		var rejection *ceph.AuthenticationError
 		if !errors.As(err, &rejection) {
 			if retryableSetup(err) {
 				return false, nil
@@ -99,7 +99,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	}
 	result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)})
 	if err != nil {
-		var rejection *AuthenticationError
+		var rejection *ceph.AuthenticationError
 		if !errors.As(err, &rejection) || rejection.Code != -13 {
 			t.Fatal("expired ticket did not recover or preserve an explicit rejection", err)
 		}
@@ -209,7 +209,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	blocked.Store(false)
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
 		_, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
-		var rejection *AuthenticationError
+		var rejection *ceph.AuthenticationError
 		var unknown *OutcomeUnknownError
 		if !errors.As(err, &rejection) || rejection.Code != -13 || errors.As(err, &unknown) {
 			t.Fatal("discarded proof did not block command admission with the server rejection", err)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,7 +66,7 @@ func freezeAuthFirstFailure(t *testing.T, label string, state cephmsgr.State, cy
 		rejection.Target = "mgr." + state.Manager.Name
 	}
 	rejection.TargetGID, rejection.ClientID, rejection.Error = state.Manager.GlobalID, state.GlobalID, fmt.Sprint(err)
-	var auth *cephmsgr.AuthenticationError
+	var auth *ceph.AuthenticationError
 	if errors.As(err, &auth) {
 		rejection.Result = int(auth.Code)
 	}

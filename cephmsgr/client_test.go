@@ -63,7 +63,7 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	// Each refusal must name its own admission check: a release refusal is
 	// maps.ErrRelease, a cluster refusal the FSID mismatch, neither an
 	// authentication rejection, and no client is returned.
-	var rejected *AuthenticationError
+	var rejected *ceph.AuthenticationError
 	c, err := Dial(ctx, mockOptions(t, 19, fsid))
 	if c != nil || !errors.Is(err, maps.ErrRelease) || errors.As(err, &rejected) || strings.Contains(fmt.Sprint(err), "FSID") {
 		if c != nil {

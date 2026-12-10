@@ -445,7 +445,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	}
 	_, err = wrongEndpoint.DialMon(ctx, []cephmsgr.ManagerAddress{monA})
 	wrongEndpoint.Close()
-	var refusal *cephx.AuthenticationError
+	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) {
 		t.Fatalf("mon.a with another mon. secret: %v", err)
 	}

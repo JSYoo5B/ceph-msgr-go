@@ -71,7 +71,7 @@ func (e *mgrDaemonTerminal) Unwrap() error { return e.err }
 // oldest request retire only that session; the next one starts with no
 // outstanding requests.
 func mgrDaemonFatal(err error) bool {
-	var rejection *AuthenticationError
+	var rejection *ceph.AuthenticationError
 	var terminal *mgrDaemonTerminal
 	return errors.As(err, &rejection) || errors.As(err, &terminal) || errors.Is(err, ErrMgrDaemonIdentityChanged) ||
 		errors.Is(err, maps.ErrRelease) || errors.Is(err, ErrMgrMapOverflow)
@@ -394,7 +394,7 @@ type MgrDaemon struct {
 // MON leaves unanswered for KeepaliveTimeout counts as MON loss. These causes
 // end the daemon instead, whether they arrive while a session is admitted or
 // while it is established, and State reports them: an explicit MON
-// rejection (AuthenticationError), a different global ID
+// rejection (ceph.AuthenticationError), a different global ID
 // (ErrMgrDaemonIdentityChanged), a MonMap whose minimum release is earlier
 // than Tentacle or whose FSID differs from the expected or first
 // authenticated one, a MonMap or MgrMap that does not decode, and
@@ -1135,7 +1135,7 @@ func (h *mgrDaemonSession) authReply(m message.Message) error {
 		// An explicit refusal of a renewal or rotating request: the
 		// principal's key or caps changed. The daemon cannot keep serving;
 		// sessionClosed ends it with this cause.
-		return &AuthenticationError{Method: 2, Code: reply.Result}
+		return &ceph.AuthenticationError{Method: 2, Code: reply.Result}
 	}
 	if reply.GlobalID != 0 && reply.GlobalID != gid {
 		return ErrMgrDaemonIdentityChanged

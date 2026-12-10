@@ -676,7 +676,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				case "lifetime-cancel":
 					watchCancel()
 				case "auth-rejection":
-					c.core.RejectAuthentication(&AuthenticationError{Code: -13})
+					c.core.RejectAuthentication(&ceph.AuthenticationError{Code: -13})
 				default:
 					message := mdsMapsTestMessage(t, isMDS, 6)
 					if late == "malformed" {

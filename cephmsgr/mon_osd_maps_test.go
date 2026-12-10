@@ -858,7 +858,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				// fatal cause before this cancellation reaches stop.
 				watchCancel()
 			} else if late == "auth-rejection" {
-				rejection := &AuthenticationError{Code: -13}
+				rejection := &ceph.AuthenticationError{Code: -13}
 				c.core.RejectAuthentication(rejection)
 				c.core.Mu.Lock()
 				refused := c.core.AuthErr == rejection && !c.core.MonReady

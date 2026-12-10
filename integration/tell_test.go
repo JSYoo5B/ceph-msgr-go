@@ -61,7 +61,7 @@ func TestCephTellIntegration(t *testing.T) {
 		checkVersion(target.role, result, err)
 		result, err = target.call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_tell__","format":"json"}`)})
 		var server *ceph.CommandError
-		var auth *cephmsgr.AuthenticationError
+		var auth *ceph.AuthenticationError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -22 || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
 			t.Fatal("unknown daemon-local command lost server result", target.role, result.Code, err)
@@ -124,7 +124,7 @@ func TestCephTellIntegration(t *testing.T) {
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){readonly.MonTell, readonly.MgrTell} {
 		result, err := call(ctx, versionCommand)
 		var server *ceph.CommandError
-		var auth *cephmsgr.AuthenticationError
+		var auth *ceph.AuthenticationError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -13 || server.Code != result.Code || server.Message != result.Message || result.Message == "" {
 			t.Fatal("tell capability denial lost authenticated command result", result.Code, err)

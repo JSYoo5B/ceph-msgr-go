@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"os"
 	"syscall"
@@ -24,7 +25,7 @@ const fsidMismatch = "ceph: monitor FSID mismatch"
 func countFSIDMismatches(err error) (mismatches, others int) {
 	var walk func(error)
 	walk = func(err error) {
-		var rejected *cephmsgr.AuthenticationError
+		var rejected *ceph.AuthenticationError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if errors.As(err, &rejected) || errors.As(err, &unknown) {
 			others++
@@ -67,7 +68,7 @@ func TestFSIDMismatchCounter(t *testing.T) {
 		"a refusal beside a timeout":             errors.Join(refusal(), refusal(), context.DeadlineExceeded),
 		"a missing seed":                         errors.Join(refusal(), refusal()),
 		"a repeated refusal":                     errors.Join(refusal(), refusal(), refusal(), refusal()),
-		"an authentication rejection":            errors.Join(refusal(), refusal(), &cephmsgr.AuthenticationError{Method: 2, Code: -13}),
+		"an authentication rejection":            errors.Join(refusal(), refusal(), &ceph.AuthenticationError{Method: 2, Code: -13}),
 		"a different message":                    errors.Join(refusal(), refusal(), errors.New(fsidMismatch+": extra")),
 		"no error":                               nil,
 	} {

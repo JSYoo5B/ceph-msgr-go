@@ -20,9 +20,9 @@ type State struct {
 	Manager       ManagerState
 	AuthTicket    TicketState
 	MgrTicket     TicketState
-	MDSTicket     TicketState          // Zero unless EnableMDS obtained a service ticket.
-	OSDTicket     TicketState          // Zero unless EnableOSD obtained a service ticket.
-	AuthRejection *AuthenticationError // A copy of an explicit MON rejection.
+	MDSTicket     TicketState               // Zero unless EnableMDS obtained a service ticket.
+	OSDTicket     TicketState               // Zero unless EnableOSD obtained a service ticket.
+	AuthRejection *ceph.AuthenticationError // A copy of an explicit MON rejection.
 	// AddressNonce is the client's address nonce: every OSD and MDS
 	// connection the client opens presents it, from Dial until Close, across
 	// OSD handle reopens and MDS Messenger resume. It is never zero for a
@@ -215,7 +215,7 @@ func (c *Client) Snapshot() State {
 	c.core.Mu.Unlock()
 	// errors.As and RemoteAddr may invoke caller-supplied implementations.
 	// Do not invoke custom code under the client lock.
-	var rejection *AuthenticationError
+	var rejection *ceph.AuthenticationError
 	if errors.As(authError, &rejection) {
 		copyRejection := *rejection
 		state.AuthRejection = &copyRejection

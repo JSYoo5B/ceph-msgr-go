@@ -31,7 +31,7 @@ func TestRejectedAuthReplyPreservesCodeWithoutPublishingState(t *testing.T) {
 	code := int32(-13)
 	e.U32(uint32(code))
 	_, _, err := c.Finish(99, e.Data, true)
-	var rejected *AuthenticationError
+	var rejected *ceph.AuthenticationError
 	if !errors.As(err, &rejected) || rejected.Code != code || rejected.Method != 2 || c.GlobalID != 42 || len(c.Tickets) != 0 {
 		t.Fatal("rejection lost code or changed identity", err)
 	}

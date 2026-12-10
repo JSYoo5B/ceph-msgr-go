@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"slices"
 	"testing"
@@ -213,7 +214,7 @@ func TestCephMgrTicketLifetimeIntegration(t *testing.T) {
 	t.Logf("evicted: the Go set dropped secret ID %d %v after the ticket's expiry: %v (generation %d)",
 		id, evicted.Sub(expires).Round(time.Millisecond), wipeIDs(keys), keys.Generation)
 	var authorizerErr *cephx.AuthorizerError
-	var rejection *AuthenticationError
+	var rejection *ceph.AuthenticationError
 	if admitted, refusal, clientErr := goPresent("evicted", retained, false); refusal == nil {
 		t.Fatalf("evicted: %s admitted secret ID %d after its eviction: %+v", target.name, id, admitted)
 	} else if !refusal.Refused || refusal.Stage != "authentication" || !errors.As(refusal.Err, &authorizerErr) || authorizerErr.Reason != cephx.RefusedUnknownSecret ||

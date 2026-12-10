@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 )
 
@@ -24,7 +25,7 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 			var cause error = &streamCloseCause{client: f.client, cause: ErrMalformedMessage}
 			failed := make(chan struct{})
 			if mode == "auth rejection" {
-				cause = &AuthenticationError{Method: 2, Code: -13}
+				cause = &ceph.AuthenticationError{Method: 2, Code: -13}
 				go func() { f.client.core.RejectAuthentication(cause); close(failed) }()
 			} else {
 				go func() { f.source.Fail(cause); close(failed) }()

@@ -13,13 +13,13 @@ import (
 
 type snapshotAuthenticationError struct {
 	onAs func()
-	err  *AuthenticationError
+	err  *ceph.AuthenticationError
 }
 
 func (e snapshotAuthenticationError) Error() string { return e.err.Error() }
 func (e snapshotAuthenticationError) As(target any) bool {
 	e.onAs()
-	if pointer, ok := target.(**AuthenticationError); ok {
+	if pointer, ok := target.(**ceph.AuthenticationError); ok {
 		*pointer = e.err
 		return true
 	}
@@ -88,7 +88,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 		t.Fatal("snapshot mutation affected the client or MGR readiness", state)
 	}
 	blocked.Store(true)
-	c.core.RejectAuthentication(errors.Join(errors.New("renewal"), &AuthenticationError{Method: 2, Code: -13}))
+	c.core.RejectAuthentication(errors.Join(errors.New("renewal"), &ceph.AuthenticationError{Method: 2, Code: -13}))
 	state = c.Snapshot()
 	if state.AuthRejection == nil || state.AuthRejection.Code != -13 || state.Monitor.Ready || state.Manager.Ready || state.Closed {
 		t.Fatal("rejected authentication was reported as ready", state)
@@ -181,7 +181,7 @@ func TestSnapshotAuthenticationCallbacksRunOutsideClientLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Close() // Stop other lock owners before testing the custom callback.
-	c.core.AuthErr = snapshotAuthenticationError{err: &AuthenticationError{Method: 2, Code: -13}, onAs: func() {
+	c.core.AuthErr = snapshotAuthenticationError{err: &ceph.AuthenticationError{Method: 2, Code: -13}, onAs: func() {
 		if !c.core.Mu.TryLock() {
 			t.Error("Snapshot invoked a custom authentication error under its client lock")
 			return

@@ -59,7 +59,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -123,11 +122,6 @@ var ErrKeepaliveTimeout = messenger.ErrKeepaliveTimeout
 // or admitted but not yet taken by the writer, gets the session's cause
 // without this wrapper.
 type OutcomeUnknownError = messenger.OutcomeUnknownError
-
-// AuthenticationError is an explicit server rejection of authentication or
-// renewal. It preserves the method and server result code for errors.As.
-// It may also be the cause of an OutcomeUnknownError for a started command.
-type AuthenticationError = cephx.AuthenticationError
 
 // ConnectionMode selects the authenticated Messenger transport for every MON,
 // MGR, OSD and MDS connection, including renewal, recovery and named MON tell sessions.

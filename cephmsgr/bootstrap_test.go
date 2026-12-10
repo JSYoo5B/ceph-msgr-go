@@ -13,8 +13,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
 func TestBootstrapRecoversTemporaryAuthenticationEOF(t *testing.T) {
@@ -266,7 +264,7 @@ func TestBootstrapDoesNotRetryExplicitAuthenticationRejection(t *testing.T) {
 		t.Run(transient.Error(), func(t *testing.T) {
 			options := mockOptions(t, 20, [16]byte{1})
 			var attempts atomic.Int32
-			rejection := &cephx.AuthenticationError{Method: 2, Code: -13}
+			rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
 			options.DialContext = func(context.Context, string, string) (net.Conn, error) {
 				attempts.Add(1)
 				// One transient leaf must not make a joined explicit rejection retryable.

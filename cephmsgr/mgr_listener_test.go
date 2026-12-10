@@ -207,7 +207,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 			}
 			done = true
 		case transport.AuthBadMethod:
-			return fail(&cephx.AuthenticationError{Method: d.U32(), Code: int32(d.U32())})
+			return fail(&ceph.AuthenticationError{Method: d.U32(), Code: int32(d.U32())})
 		default:
 			return fail(fmt.Errorf("tag %d", f.Tag))
 		}

@@ -311,7 +311,7 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 	client, server := tcpPair(t)
 	done := f.accept(server)
 	_, _, err := f.osdPeer(client, CRCMode, osdIdent{id: 3})
-	var rejection *cephx.AuthenticationError
+	var rejection *ceph.AuthenticationError
 	if !errors.As(err, &rejection) || rejection.Code != -95 || rejection.Method != 2 {
 		t.Fatal("mode refusal seen by the peer", err)
 	}

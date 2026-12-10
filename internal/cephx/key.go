@@ -14,7 +14,7 @@
 // separate principal-session-key request). A MON ticket reply is parsed
 // completely before GlobalID and tickets are replaced, so an invalid later
 // entry publishes nothing, and an explicit server result is kept in
-// AuthenticationError. Secure mode requires a connection secret of at least
+// ceph.AuthenticationError. Secure mode requires a connection secret of at least
 // 40 bytes from the MON and a v2 AuthorizeReply with such a secret from a
 // service; CRC accepts an absent secret or a v1 reply, but a nonempty short
 // secret fails in both modes and CRC never skips verification of extra

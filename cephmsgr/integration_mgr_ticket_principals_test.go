@@ -350,7 +350,7 @@ func goCell(t *testing.T, ctx context.Context, admin *Client, base Options, ttl 
 		}
 		for _, target := range order {
 			var authorizer *cephx.AuthorizerError
-			var rejection *AuthenticationError
+			var rejection *ceph.AuthenticationError
 			if admitted, refusal, clientErr := principalPresent(t, ctx, admin, target, label+" corrupted "+target.name, retained.corrupted(t)); refusal == nil {
 				t.Fatalf("%s: %s admitted the corrupted ticket: %+v", label, target.name, admitted)
 			} else if !refusal.Refused || refusal.Stage != "authentication" || !errors.As(refusal.Err, &authorizer) || authorizer.Reason != cephx.RefusedTicket ||
@@ -548,7 +548,7 @@ func stockCell(t *testing.T, ctx context.Context, control string, admin *Client,
 			}
 			t.Logf("%s %s: mgr.%s/%d at %v/%d (native epochs %d..%d) authenticated the retained ticket (secret ID %d, client global ID %d, %v of validity left)",
 				label, phase, d.ActiveName, d.ActiveGID, address.Endpoint, address.Nonce, d.Epoch, after.Epoch, id, retained.auth.GlobalID, retained.ticket.Expires.Sub(at).Round(time.Millisecond))
-			var rejection *AuthenticationError
+			var rejection *ceph.AuthenticationError
 			if err := stockPresent(ctx, admin, d, address, retained.corrupted(t)); err == nil {
 				t.Fatalf("%s %s: mgr.%s authenticated the corrupted ticket", label, phase, d.ActiveName)
 			} else if !errors.As(err, &rejection) {

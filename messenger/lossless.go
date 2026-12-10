@@ -739,7 +739,7 @@ func (l *Link) attemptFailed(attempt uint64, err error, final bool) (owned, clos
 
 // terminalLinkError reports a failure that retrying cannot change.
 func terminalLinkError(err error) bool {
-	var refusal *cephx.AuthenticationError
+	var refusal *ceph.AuthenticationError
 	return errors.As(err, &refusal) || errors.Is(err, transport.ErrFeatures) || errors.Is(err, ErrClosed)
 }
 

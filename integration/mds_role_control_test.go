@@ -491,7 +491,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if d, err := cephmsgr.DialMDSDaemon(ctx, wrongOptions); err == nil {
 		d.Close()
 		t.Fatal("wrong MDS key admitted")
-	} else if rejection := (*cephmsgr.AuthenticationError)(nil); !errors.As(err, &rejection) {
+	} else if rejection := (*ceph.AuthenticationError)(nil); !errors.As(err, &rejection) {
 		t.Fatal("wrong MDS key was not an explicit MON refusal", err)
 	} else {
 		t.Logf("wrong key for mds.%s: MON refused method %d with code %d", name, rejection.Method, rejection.Code)

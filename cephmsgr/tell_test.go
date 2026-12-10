@@ -107,7 +107,7 @@ func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
 				{normal, normalType, []byte(`{"prefix":"status"}`), 0}} {
 				result, err := operation.call(ctx, ceph.Command{JSON: operation.json, Input: input})
 				var commandError *ceph.CommandError
-				var auth *AuthenticationError
+				var auth *ceph.AuthenticationError
 				var unknown *OutcomeUnknownError
 				if result.Code != operation.code || result.Message != "status text" || !bytes.Equal(result.Data, input) || errors.As(err, &auth) || errors.As(err, &unknown) {
 					t.Fatal("tell/normal call lost its raw server result", result, err)
@@ -299,7 +299,7 @@ func TestTellRejectsZeroFSIDBeforeDialOrWireAdmission(t *testing.T) {
 		result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		var unknown *OutcomeUnknownError
 		var server *ceph.CommandError
-		var auth *AuthenticationError
+		var auth *ceph.AuthenticationError
 		if err == nil || !strings.Contains(err.Error(), "authenticated cluster FSID") || errors.As(err, &unknown) || errors.As(err, &server) || errors.As(err, &auth) || len(result.Data) != 0 || f.calls.Load() != 0 || f.monDial.Load() != 1 || f.mgrDial.Load() != 0 {
 			t.Fatal("zero-FSID tell was sent or confused with a remote outcome", result, err, f.calls.Load(), f.monDial.Load(), f.mgrDial.Load())
 		}

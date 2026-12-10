@@ -213,7 +213,7 @@ func authPayloadError(err error) error {
 	// Authenticators can also fail while generating local proofs. Mark only
 	// peer encoding failures whose EOF could otherwise resemble network loss;
 	// explicit rejection and local/cryptographic errors retain their classes.
-	var rejection *cephx.AuthenticationError
+	var rejection *ceph.AuthenticationError
 	if !errors.As(err, &rejection) && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, wire.ErrVersion)) {
 		return fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
@@ -741,7 +741,7 @@ func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authentica
 			if err := d.Done(); err != nil {
 				return cephx.Key{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
-			return cephx.Key{}, nil, &cephx.AuthenticationError{Method: method, Code: code}
+			return cephx.Key{}, nil, &ceph.AuthenticationError{Method: method, Code: code}
 		case transport.AuthDone:
 			globalID := d.U64()
 			selectedMode := d.U32()

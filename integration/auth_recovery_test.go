@@ -27,7 +27,7 @@ func matchesAuthenticationRejection(err error, method uint32, code int32) bool {
 	var collect func(error)
 	collect = func(err error) {
 		switch cause := err.(type) {
-		case *cephmsgr.AuthenticationError:
+		case *ceph.AuthenticationError:
 			if cause != nil && cause.Method == method && cause.Code == code {
 				allowed = append(allowed, cause)
 			}
@@ -50,7 +50,7 @@ func (authOracleNetError) Timeout() bool   { return true }
 func (authOracleNetError) Temporary() bool { return true }
 
 func TestAuthenticationRejectionOracle(t *testing.T) {
-	rejection := func() error { return &cephmsgr.AuthenticationError{Method: 2, Code: -13} }
+	rejection := func() error { return &ceph.AuthenticationError{Method: 2, Code: -13} }
 	resetErr := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
 	for _, test := range []struct {
 		name string
@@ -68,8 +68,8 @@ func TestAuthenticationRejectionOracle(t *testing.T) {
 		{"no auth rejection", io.EOF, false},
 		{"transport only", errors.Join(io.EOF, resetErr, context.DeadlineExceeded), false},
 		{"missing cause", &cephmsgr.OutcomeUnknownError{}, false},
-		{"different code", errors.Join(rejection(), &cephmsgr.AuthenticationError{Method: 2, Code: -1}), false},
-		{"different method", errors.Join(rejection(), &cephmsgr.AuthenticationError{Method: 1, Code: -13}), false},
+		{"different code", errors.Join(rejection(), &ceph.AuthenticationError{Method: 2, Code: -1}), false},
+		{"different method", errors.Join(rejection(), &ceph.AuthenticationError{Method: 1, Code: -13}), false},
 		{"joined protocol failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), cephmsgr.ErrMalformedMessage)}, false},
 		{"joined crypto failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), transport.ErrAuthentication)}, false},
 		{"joined unknown failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), errors.New("unrecognized failure"))}, false},
@@ -126,7 +126,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	}
 	// Independently observe the current daemon's explicit rejection. It is
 	// distinct from ticket expiration or a locally canceled discovery wait.
-	var server *cephmsgr.AuthenticationError
+	var server *ceph.AuthenticationError
 	for {
 		fresh, rejected := cephmsgr.Dial(ctx, options)
 		if fresh != nil {

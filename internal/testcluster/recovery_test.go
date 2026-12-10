@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -12,7 +13,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -38,7 +38,7 @@ func (e recoveryServerError) Error() string { return fmt.Sprintf("server error %
 
 func TestIsRecoveryErrorRequiresEveryCauseToBeAllowed(t *testing.T) {
 	op := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
-	auth := &cephx.AuthenticationError{Method: 2, Code: -13}
+	auth := &ceph.AuthenticationError{Method: 2, Code: -13}
 	changed := errors.New("active manager changed")
 	badJoin := errors.Join(io.EOF, message.ErrFrame)
 	unknown := func(cause error) error { return &messenger.OutcomeUnknownError{Cause: cause} }

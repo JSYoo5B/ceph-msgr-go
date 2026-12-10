@@ -2,12 +2,13 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 )
 
 func TestPublishedAuthenticationRejectionPreservesRegisteredStreams(t *testing.T) {
 	f := newStreamCloseFixture(t)
-	cause := &AuthenticationError{Method: 2, Code: -13}
+	cause := &ceph.AuthenticationError{Method: 2, Code: -13}
 	rejected := make(chan struct{})
 	go func() { f.client.core.RejectAuthentication(cause); close(rejected) }()
 	awaitCleanup(t, f.ctx, f.held.Closing)
@@ -90,7 +91,7 @@ func TestPublishedAuthenticationRejectionPreservesEarlierStreamTerminals(t *test
 			awaitCleanup(t, f.ctx, f.logs.done)
 			// The terminal watch slots have already been released. A later
 			// auth rejection must not replace either watch's earlier cause.
-			cause := &AuthenticationError{Method: 2, Code: -13}
+			cause := &ceph.AuthenticationError{Method: 2, Code: -13}
 			rejected := make(chan struct{})
 			go func() { f.client.core.RejectAuthentication(cause); close(rejected) }()
 			if mode != "client close" {

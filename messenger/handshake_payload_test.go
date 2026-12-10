@@ -117,7 +117,7 @@ func (a failedProofAuth) Done(uint64, []byte, bool) (cephx.Key, []byte, error) {
 
 func TestAuthenticatorNonEncodingFailuresRetainTheirClasses(t *testing.T) {
 	for _, cause := range []error{
-		&cephx.AuthenticationError{Method: 2, Code: -13},
+		&ceph.AuthenticationError{Method: 2, Code: -13},
 		cephx.ErrIntegrity,
 		errors.New("local proof generation failed"),
 	} {
@@ -133,8 +133,8 @@ func TestAuthenticatorNonEncodingFailuresRetainTheirClasses(t *testing.T) {
 				if !errors.Is(err, cause) || errors.Is(err, message.ErrFrame) {
 					t.Errorf("non-encoding authenticator failure was relabeled as malformed data: %v", err)
 				}
-				var rejection *cephx.AuthenticationError
-				if _, explicit := cause.(*cephx.AuthenticationError); explicit && (!errors.As(err, &rejection) || rejection.Method != 2 || rejection.Code != -13) {
+				var rejection *ceph.AuthenticationError
+				if _, explicit := cause.(*ceph.AuthenticationError); explicit && (!errors.As(err, &rejection) || rejection.Method != 2 || rejection.Code != -13) {
 					t.Errorf("explicit rejection class or server code lost: %v", err)
 				}
 				<-peerDone

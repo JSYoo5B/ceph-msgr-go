@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"sync"
@@ -151,7 +152,7 @@ func TestClientClosePreservesRegisteredStreamSourceCause(t *testing.T) {
 	}{
 		{"malformed frame", ErrMalformedMessage},
 		{"logical frame limit", wire.ErrLimit},
-		{"authentication", &AuthenticationError{Method: 2, Code: -13}},
+		{"authentication", &ceph.AuthenticationError{Method: 2, Code: -13}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newStreamCloseFixture(t)
@@ -233,7 +234,7 @@ func TestStreamClosePreservesRecordedSourceCauseAndJoinsWorker(t *testing.T) {
 	}{
 		{"malformed frame", ErrMalformedMessage, true},
 		{"logical frame limit", wire.ErrLimit, true},
-		{"authentication", &AuthenticationError{Method: 2, Code: -13}, true},
+		{"authentication", &ceph.AuthenticationError{Method: 2, Code: -13}, true},
 		{"ordinary transport", io.EOF, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

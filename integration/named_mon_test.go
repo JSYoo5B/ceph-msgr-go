@@ -153,7 +153,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	checkPrimary()
 	result, err := c.MonTellTo(probe, "b", ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_named_tell__","format":"json"}`)})
 	var server *ceph.CommandError
-	var authentication *cephmsgr.AuthenticationError
+	var authentication *ceph.AuthenticationError
 	if !errors.As(err, &server) || errors.As(err, &unknown) || errors.As(err, &authentication) || result.Code != -22 || result.Message == "" || server.Code != result.Code || server.Message != result.Message {
 		t.Fatal("named daemon rejection lost raw server result", result.Code, err)
 	}

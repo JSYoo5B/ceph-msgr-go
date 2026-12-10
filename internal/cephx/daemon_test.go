@@ -164,7 +164,7 @@ func TestRotatingReplyDecodesAtomicallyAndLooksUpExactIDs(t *testing.T) {
 	if _, err := DecodeRotatingReply(rotatingReply(t, principal, 0, 5, 6, 7), other); err == nil {
 		t.Fatal("decrypted with another principal")
 	}
-	var refused *AuthenticationError
+	var refused *ceph.AuthenticationError
 	if _, err := DecodeRotatingReply(rotatingReply(t, principal, -13, 5), principal); !errors.As(err, &refused) || refused.Code != -13 {
 		t.Fatal("CephX refusal", err)
 	}

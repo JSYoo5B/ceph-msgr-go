@@ -66,7 +66,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	for {
 		_, err := old.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 		if err != nil {
-			var rejection *cephmsgr.AuthenticationError
+			var rejection *ceph.AuthenticationError
 			var unknown *cephmsgr.OutcomeUnknownError
 			if !errors.As(err, &rejection) || rejection.Method != 2 || rejection.Code != -13 {
 				t.Fatal("replaced key lost its explicit renewal rejection", err)
@@ -82,7 +82,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 		}
 	}
 	_, err = old.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
-	var rejection *cephmsgr.AuthenticationError
+	var rejection *ceph.AuthenticationError
 	var unknown *cephmsgr.OutcomeUnknownError
 	if !errors.As(err, &rejection) || rejection.Code != -13 || errors.As(err, &unknown) {
 		t.Fatal("old key admitted a new MGR command", err)

@@ -412,7 +412,7 @@ func TestAuthenticationRejectionPreservesCodeAndValidatesFrame(t *testing.T) {
 			done <- handshakePeer(peer, fixtureAuthData(), handshakePeerConfig{badSignature: malformed, serverFlags: 1})
 		}()
 		_, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
-		var rejected *cephx.AuthenticationError
+		var rejected *ceph.AuthenticationError
 		if err == nil || errors.As(err, &rejected) == malformed {
 			t.Fatal("rejection or malformed frame misclassified", err)
 		}

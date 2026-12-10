@@ -213,7 +213,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	for _, command := range []string{`{"prefix":"status","format":"json"}`, `{"prefix":"config get","who":"client.configwatch","format":"json"}`} {
 		result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(command)})
 		var server *ceph.CommandError
-		var auth *cephmsgr.AuthenticationError
+		var auth *ceph.AuthenticationError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || result.Code != -13 || !restricted.Snapshot().Monitor.Ready || restricted.Snapshot().AuthRejection != nil || restricted.Snapshot().Manager.Ready {
 			t.Fatal("restricted account was not independently denied a general MON read command", result.Code, err)

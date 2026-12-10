@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"strconv"
@@ -33,17 +32,6 @@ const (
 )
 
 var ErrTicket = errors.New("cephx: missing, expired or malformed ticket")
-
-// AuthenticationError preserves an explicit server rejection. Code is the
-// wire result, not a host OS errno. Local cryptographic failures are separate.
-type AuthenticationError struct {
-	Method uint32
-	Code   int32
-}
-
-func (e *AuthenticationError) Error() string {
-	return fmt.Sprintf("ceph: authentication method %d rejected with code %d", e.Method, e.Code)
-}
 
 type Ticket struct {
 	Key                 Key
@@ -400,7 +388,7 @@ func (c *Client) Finish(globalID uint64, p []byte, requireConnectionSecret bool)
 		return Key{}, nil, wire.ErrVersion
 	}
 	if status != 0 {
-		return Key{}, nil, &AuthenticationError{Method: 2, Code: status}
+		return Key{}, nil, &ceph.AuthenticationError{Method: 2, Code: status}
 	}
 	now := time.Now()
 	tickets, err := parseReplies(d, c.Key, c.Tickets, now)

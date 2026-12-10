@@ -322,7 +322,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		status, _ := hex.DecodeString(native.StatusUTF8Hex)
 		var server *ceph.CommandError
 		var unknown *cephmsgr.OutcomeUnknownError
-		var rejection *cephmsgr.AuthenticationError
+		var rejection *ceph.AuthenticationError
 		if result.Code != native.Code || !bytes.Equal(result.Data, data) || !bytes.Equal([]byte(result.Message), status) || result.Submission.Transaction == 0 || result.Submission.GlobalID != gid || result.Submission.ConnectionGeneration == 0 || result.Submission.Target != target || errors.As(callErr, &unknown) || errors.As(callErr, &rejection) || native.Code >= 0 && callErr != nil || native.Code < 0 && (!errors.As(callErr, &server) || server.Code != native.Code || server.Message != result.Message) {
 			t.Fatalf("MDS raw result/identity differs from native: code=%d bytes=%d tid=%d error=%v", result.Code, len(result.Data), result.Submission.Transaction, callErr)
 		}

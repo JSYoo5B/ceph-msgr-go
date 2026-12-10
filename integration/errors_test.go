@@ -40,7 +40,7 @@ func TestCephRejectedKeyIntegration(t *testing.T) {
 		c.Close()
 		t.Fatal("incorrect credential authenticated")
 	}
-	var rejected *cephmsgr.AuthenticationError
+	var rejected *ceph.AuthenticationError
 	var unknown *cephmsgr.OutcomeUnknownError
 	if !errors.As(err, &rejected) || rejected.Method != 2 || rejected.Code >= 0 || errors.As(err, &unknown) {
 		t.Fatal("authentication rejection lost server code", err)

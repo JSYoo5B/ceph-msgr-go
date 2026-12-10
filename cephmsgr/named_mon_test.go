@@ -48,7 +48,7 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 	for _, command := range []ceph.Command{{JSON: json, Input: input}, {JSON: []byte(`{"prefix":"deny"}`), Input: input}} {
 		result, err := f.c.MonTellTo(ctx, "b", command)
 		var server *ceph.CommandError
-		var rejection *AuthenticationError
+		var rejection *ceph.AuthenticationError
 		var unknown *OutcomeUnknownError
 		denied := bytes.Contains(command.JSON, []byte("deny"))
 		if result.Message != "named status" || !bytes.Equal(result.Data, input) || errors.As(err, &rejection) || errors.As(err, &unknown) || denied && (!errors.As(err, &server) || result.Code != -13) || !denied && (err != nil || result.Code != 0) {

@@ -170,7 +170,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		defer readonly.Close()
 		result, err = readonly.MgrTellTo(ctx, name, version)
 		record("readonly-command-denial", name, result, err, readonly.Snapshot())
-		var auth *cephmsgr.AuthenticationError
+		var auth *ceph.AuthenticationError
 		var unknown *cephmsgr.OutcomeUnknownError
 		if result.Code != -13 || !errors.As(err, &server) || errors.As(err, &auth) || errors.As(err, &unknown) || server.Message != result.Message {
 			t.Fatal(result, err)

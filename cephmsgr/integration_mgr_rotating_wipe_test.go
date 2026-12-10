@@ -528,7 +528,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	// refusal, a challenge mismatch, a timeout) is not this observation,
 	// and the client must see the explicit -EACCES the listener wrote.
 	var authorizer *cephx.AuthorizerError
-	var rejection *AuthenticationError
+	var rejection *ceph.AuthenticationError
 	if id, refusal, clientErr := present("post-wipe retained ticket", afterUse); refusal == nil {
 		t.Fatalf("pre-wipe MGR ticket (secret ID %d) admitted after the wipe: %+v", retainedTicket.SecretID, id)
 	} else if !refusal.Refused || refusal.Stage != "authentication" || !errors.As(refusal.Err, &authorizer) ||

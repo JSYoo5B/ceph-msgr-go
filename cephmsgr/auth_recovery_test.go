@@ -18,7 +18,7 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	dial := options.DialContext
 	var rejecting atomic.Bool
-	rejection := &AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if rejecting.Load() && strings.HasSuffix(endpoint, ":3300") {
 			return nil, rejection
@@ -70,7 +70,7 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	var attempts, mutations atomic.Int32
 	started := make(chan struct{})
-	rejection := &AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		if attempts.Add(1) > 1 {
 			return nil, rejection
@@ -127,7 +127,7 @@ func TestManagerHandshakeCannotPublishAfterAuthenticationRejection(t *testing.T)
 	started, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	var rejecting atomic.Bool
-	rejection := &AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if strings.HasSuffix(endpoint, ":6800") {
 			close(started)

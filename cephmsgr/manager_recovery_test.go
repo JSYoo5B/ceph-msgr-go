@@ -30,7 +30,7 @@ func TestManagerSetupFailureUsesRenewedTicketWithoutChangingManager(t *testing.T
 			close(started)
 			select {
 			case <-release:
-				return nil, &AuthenticationError{Method: 2, Code: -13}
+				return nil, &ceph.AuthenticationError{Method: 2, Code: -13}
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
@@ -189,7 +189,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 						peer.Close()
 						return client, nil
 					case "old authorizer":
-						return nil, &AuthenticationError{Method: 2, Code: -13}
+						return nil, &ceph.AuthenticationError{Method: 2, Code: -13}
 					default:
 						return nil, io.EOF
 					}
@@ -243,7 +243,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 func TestManagerCurrentSetupFailureIsNotRetried(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	dial := options.DialContext
-	rejection := &AuthenticationError{Method: 2, Code: -13}
+	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
 	var attempts atomic.Int32
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if strings.HasSuffix(endpoint, ":6800") {

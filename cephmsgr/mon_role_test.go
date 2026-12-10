@@ -193,7 +193,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	conn, _ := net.Dial("tcp", f.addr.Endpoint.String())
 	target := wireAddresses([]ManagerAddress{f.addr})[0]
 	_, err := messenger.Handshake(context.Background(), conn, target, 1, 0, messenger.MonAuth{Client: wrong}, messenger.SecureMode, 1<<20, 5*time.Second)
-	var refusal *cephx.AuthenticationError
+	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Code != cephx.CodeEACCES {
 		t.Fatalf("wrong key: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	// A monitor holding another mon. secret is refused by AUTH_BAD_METHOD.
 	c := newMonRoleFixture(t, 2, monTestKey(t, cephx.AES256K, 0x42), keys, admitMonPeer)
 	_, err = c.endpoint.DialMon(ctx, []ManagerAddress{b.addr})
-	var refusal *cephx.AuthenticationError
+	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Code != cephx.CodeEACCES {
 		t.Fatalf("wrong mon. secret: %v", err)
 	}

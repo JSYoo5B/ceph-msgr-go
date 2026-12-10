@@ -6,7 +6,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -28,7 +27,7 @@ func (c *Core) supervise() {
 		if needed && !now.Before(nextAttempt) {
 			err := c.ConnectMonitor(c.Ctx)
 			if err != nil {
-				var rejection *cephx.AuthenticationError
+				var rejection *ceph.AuthenticationError
 				if errors.As(err, &rejection) {
 					c.RejectAuthentication(err)
 				}

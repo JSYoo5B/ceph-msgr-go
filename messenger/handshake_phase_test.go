@@ -106,7 +106,7 @@ func TestHandshakeAuthenticatedChannelPhaseFailuresPublishNothing(t *testing.T) 
 				ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
 				1, 0, auth, test.requested, 4096, time.Second)
 			requireUnpublishedFailure(t, conn, transport, err, test.stage, test.cause, test.text)
-			var rejected *cephx.AuthenticationError
+			var rejected *ceph.AuthenticationError
 			if test.cfg.mode == 0 && !errors.As(err, &rejected) {
 				t.Fatal("AUTH_BAD_METHOD lost its rejection", err)
 			}

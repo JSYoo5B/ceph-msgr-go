@@ -229,7 +229,7 @@ func TestHandshakePreservesRefusalBeforeCleanupContextEnds(t *testing.T) {
 				finish()
 				select {
 				case err := <-finished:
-					var rejection *cephx.AuthenticationError
+					var rejection *ceph.AuthenticationError
 					switch {
 					case test.authRejection:
 						if !errors.As(err, &rejection) || rejection.Method != 2 || rejection.Code != -13 {
@@ -376,7 +376,7 @@ func TestSetupRetryAndCleanupTransportPolicies(t *testing.T) {
 		{name: "network wrapper", err: &net.OpError{Op: "read", Net: "tcp", Err: io.EOF}, retry: true, transport: true},
 		{name: "joined local IO", err: fmt.Errorf("setup: %w", errors.Join(io.EOF, io.ErrClosedPipe)), transport: true},
 		{name: "joined refusal", err: fmt.Errorf("setup: %w", errors.Join(message.ErrFrame, io.ErrClosedPipe))},
-		{name: "explicit auth rejection", err: &cephx.AuthenticationError{Method: 2, Code: -13}},
+		{name: "explicit auth rejection", err: &ceph.AuthenticationError{Method: 2, Code: -13}},
 		{name: "plain refusal", err: errors.New("ceph messenger: compression unsupported")},
 	} {
 		t.Run(test.name, func(t *testing.T) {

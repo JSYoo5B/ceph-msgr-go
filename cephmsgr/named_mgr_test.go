@@ -86,7 +86,7 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 	}
 	denial, err := c.MgrTellTo(ctx, "a", ceph.Command{JSON: []byte(`{"prefix":"deny"}`), Input: namedMgrVersion.Input})
 	var server *ceph.CommandError
-	var auth *AuthenticationError
+	var auth *ceph.AuthenticationError
 	if denial.Code != -13 || !errors.As(err, &server) || errors.As(err, &auth) || !bytes.Equal(denial.Data, namedMgrVersion.Input) {
 		t.Fatal("signed command denial lost raw result", denial, err)
 	}
@@ -142,7 +142,7 @@ func TestNamedMgrSelectedBindingSurvivesNoChangesAndRejectsEveryIdentityChange(t
 			case "mon-admission":
 				c.core.MonReady = false
 			case "auth-rejection":
-				c.core.AuthErr = &AuthenticationError{Method: 2, Code: -13}
+				c.core.AuthErr = &ceph.AuthenticationError{Method: 2, Code: -13}
 			case "epoch":
 				c.core.MgrMap.Epoch++
 			}

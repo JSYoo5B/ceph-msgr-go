@@ -1706,7 +1706,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	_, err = messenger.HandshakeDaemon(ctx, raw, stockTargets[cephmsgr.OSDHeartbeatFront], 4, 0, emptyAuthorizer{},
 		messenger.DaemonIdentity{EntityType: 4, ID: uint64(id), Addresses: presented, Supported: messenger.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures},
 		mode, 16<<20, 30*time.Second)
-	var refusal *cephx.AuthenticationError
+	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Method != 2 || refusal.Code >= 0 {
 		t.Fatalf("osd.0 answer to a heartbeat connection without an authorizer: %v", err)
 	}
