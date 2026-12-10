@@ -50,7 +50,7 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 			peer := &mdsTestPeer{conn: server, client: &mdsTestClientConn{Conn: clientPipe}, requests: make(chan message.Message, 8), done: make(chan struct{}), errors: make(chan error, 1), cephfs: cephfs}
 			go func() {
 				defer server.Close()
-				r, _, err := mdsMockAuthenticate(server, clienttest.Peer{Role: 2, CephFS: cephfs, ClientAddresses: addresses, ClientGlobalSeq: globalSeq})
+				r, _, err := clienttest.AuthenticateMDS(server, clienttest.Peer{Role: 2, CephFS: cephfs, ClientAddresses: addresses, ClientGlobalSeq: globalSeq})
 				for err == nil {
 					_, err = r.Read()
 				}

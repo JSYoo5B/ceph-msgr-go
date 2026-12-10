@@ -496,7 +496,7 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 						return p
 					}
 				}
-				go func() { defer server.Close(); _, _, _ = mdsMockAuthenticate(server, cfg) }()
+				go func() { defer server.Close(); _, _, _ = clienttest.AuthenticateMDS(server, cfg) }()
 				return client, nil
 			}
 			if m, err := OpenMDS(ctx, c, MDSTarget{7, 0, "192.0.2.1:6805/17"}); err == nil || m != nil || attempts != 1 {

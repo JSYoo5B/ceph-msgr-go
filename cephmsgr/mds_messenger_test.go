@@ -679,7 +679,7 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *control.Client {
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if endpoint == fakeMonEndpoint {
 			client, server := net.Pipe()
-			go mdsMockMonitorConfig(server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
+			go clienttest.MDSMonitor(server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
 			return client, nil
 		}
 		var dialer net.Dialer
@@ -732,7 +732,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 
 	// Session open: the client's REQUEST_OPEN is decoded with the session's
 	// features and answered by OPEN on the generation it arrived in.
-	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
+	pending := clienttest.Go(func() (*MDSSession, error) { return m.OpenSession(ctx, MDSSessionOptions{RenewInterval: time.Hour}) })
 	in := nextClient(t, s)
 	if in.Session == nil || in.Session.Op != mds.SessionRequestOpen || in.Generation != 1 || in.Identity.Entity != "client.test" {
 		t.Fatalf("REQUEST_OPEN %+v", in)
@@ -742,15 +742,15 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	opened := <-pending
-	if opened.err != nil {
-		t.Fatal(opened.err)
+	if opened.Err != nil {
+		t.Fatal(opened.Err)
 	}
 	if renew := nextClient(t, s); renew.Session == nil || renew.Session.Op != mds.SessionRequestRenewCaps {
 		t.Fatalf("first renewal %+v", renew)
 	}
 
 	// A request answered by its TID.
-	call, err := opened.session.Submit(ctx, MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}})
+	call, err := opened.Value.Submit(ctx, MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +768,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	// A broken transport: the session stays in standby and the client
 	// resumes it; its next request is delivered once in generation 1.
 	s.Break()
-	call, err = opened.session.Submit(ctx, MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 2}})
+	call, err = opened.Value.Submit(ctx, MDSRequest{Op: MDSOpGetattr, Path: MDSFilePath{Ino: 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -866,13 +866,13 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	if check(v5, 1) != nil || check(v3, 1) != nil {
 		t.Fatal("a reconnect checked before any OPEN", check(v5, 1), check(v3, 1))
 	}
-	pending := mdsStartSession(m, ctx, MDSSessionOptions{RenewInterval: time.Hour})
+	pending := clienttest.Go(func() (*MDSSession, error) { return m.OpenSession(ctx, MDSSessionOptions{RenewInterval: time.Hour}) })
 	in := nextClient(t, s)
 	if _, err := in.Reply(ctx, MDSClientOutbound{Session: &MDSSessionMessage{Op: mds.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mds.NoOldestClientTID}}); err != nil {
 		t.Fatal(err)
 	}
-	if opened := <-pending; opened.err != nil {
-		t.Fatal(opened.err)
+	if opened := <-pending; opened.Err != nil {
+		t.Fatal(opened.Err)
 	}
 	// MULTI_RECONNECT was advertised: 5 is admitted, 3 refused, and another
 	// generation (a failover's) is not checked.
