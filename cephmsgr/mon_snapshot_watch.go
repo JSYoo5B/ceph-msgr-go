@@ -54,14 +54,14 @@ type monSnapshotLifecycle interface {
 // monSnapshotWatchesLocked returns the active snapshot watches. mu held.
 func (c *Client) monSnapshotWatchesLocked() []monSnapshotLifecycle {
 	watches := make([]monSnapshotLifecycle, 0, 3)
-	if c.configWatch != nil {
-		watches = append(watches, &c.configWatch.watch)
+	if c.monWatches().config != nil {
+		watches = append(watches, &c.monWatches().config.watch)
 	}
-	if c.digestWatch != nil {
-		watches = append(watches, &c.digestWatch.watch)
+	if c.monWatches().digest != nil {
+		watches = append(watches, &c.monWatches().digest.watch)
 	}
-	if c.serviceMapWatch != nil {
-		watches = append(watches, &c.serviceMapWatch.watch)
+	if c.monWatches().serviceMap != nil {
+		watches = append(watches, &c.monWatches().serviceMap.watch)
 	}
 	return watches
 }
@@ -95,13 +95,13 @@ func (c *Client) stopMonSnapshotsForFailedSession(source *session.Session, err e
 		return
 	}
 	var stopped []monSnapshotLifecycle
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	for _, watch := range c.monSnapshotWatchesLocked() {
 		if watch.failSourceLocked(source, err) {
 			stopped = append(stopped, watch)
 		}
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	for _, watch := range stopped {
 		watch.cancelWatch()
 	}
@@ -130,9 +130,9 @@ func (w *monSnapshotWatch[S]) stopLocked(err error) bool {
 }
 
 func (w *monSnapshotWatch[S]) stop(err error) {
-	w.client.mu.Lock()
+	w.client.core.Mu.Lock()
 	w.stopLocked(err)
-	w.client.mu.Unlock()
+	w.client.core.Mu.Unlock()
 	w.cancel()
 }
 
@@ -143,16 +143,16 @@ func (w *monSnapshotWatch[S]) resetSourceLocked() { w.source = nil }
 // failSourceLocked stops the watch registered in the slot on the current MON
 // source with that source's fatal cause. mu held.
 func (w *monSnapshotWatch[S]) failSourceLocked(source *session.Session, err error) bool {
-	return w.ownsSlotLocked() && w.client.mon == source && w.observed == source && w.stopLocked(err)
+	return w.ownsSlotLocked() && w.client.core.Mon == source && w.observed == source && w.stopLocked(err)
 }
 
 // failCurrent is failSourceLocked for the worker and Close: an ordinary client
 // shutdown or explicit authentication rejection already owns the cause.
 func (w *monSnapshotWatch[S]) failCurrent(source *session.Session, err error) bool {
 	c := w.client
-	c.mu.Lock()
-	current := w.terminal == nil && !c.closed && c.authErr == nil && w.failSourceLocked(source, err)
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	current := w.terminal == nil && !c.core.Closed && c.core.AuthErr == nil && w.failSourceLocked(source, err)
+	c.core.Mu.Unlock()
 	if current {
 		w.cancel()
 	}
@@ -163,15 +163,15 @@ func (w *monSnapshotWatch[S]) failCurrent(source *session.Session, err error) bo
 // current registration on the admitted MON. mu held.
 func (w *monSnapshotWatch[S]) acceptsLocked(source *session.Session) bool {
 	c := w.client
-	return w.ownsSlotLocked() && w.terminal == nil && w.source == source && c.mon == source && c.monReady && !c.closed && c.authErr == nil
+	return w.ownsSlotLocked() && w.terminal == nil && w.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 }
 
 // closeWatch preserves an observed source's fatal cause, then records closed
 // only when no earlier cause exists, and joins the registration worker.
 func (w *monSnapshotWatch[S]) closeWatch(closed error) {
-	w.client.mu.Lock()
+	w.client.core.Mu.Lock()
 	source := w.observed
-	w.client.mu.Unlock()
+	w.client.core.Mu.Unlock()
 	if source != nil {
 		err := source.Err()
 		if fatalLogSessionError(err) {
@@ -184,7 +184,7 @@ func (w *monSnapshotWatch[S]) closeWatch(closed error) {
 
 // run registers on each admitted MON session until the watch is terminal.
 func (w *monSnapshotWatch[S]) run() {
-	defer w.client.wg.Done()
+	defer w.client.core.WG.Done()
 	defer close(w.done)
 	for {
 		if err := w.ctx.Err(); err != nil {
@@ -192,14 +192,14 @@ func (w *monSnapshotWatch[S]) run() {
 			return
 		}
 		c := w.client
-		c.mu.Lock()
-		terminal, closed, authErr := w.terminal, c.closed, c.authErr
-		mon, ready, changed := c.mon, c.monReady, c.changed
+		c.core.Mu.Lock()
+		terminal, closed, authErr := w.terminal, c.core.Closed, c.core.AuthErr
+		mon, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
 		previous := w.observed
 		if mon != previous || !ready {
 			w.source = nil
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if terminal != nil {
 			return
 		}
@@ -218,14 +218,14 @@ func (w *monSnapshotWatch[S]) run() {
 			continue
 		}
 		if mon != nil && ready && mon.Err() == nil {
-			c.mu.Lock()
-			register := w.terminal == nil && c.mon == mon && c.monReady && !c.closed && c.authErr == nil && w.source != mon
+			c.core.Mu.Lock()
+			register := w.terminal == nil && c.core.Mon == mon && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && w.source != mon
 			identity := ""
 			if register {
 				w.source, w.observed = mon, mon
-				identity = c.auth.Name
+				identity = c.core.Auth.Name
 			}
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			if register {
 				if err := w.register(w.ctx, mon, identity); err != nil {
 					if watchErr := w.ctx.Err(); watchErr != nil {
@@ -238,7 +238,7 @@ func (w *monSnapshotWatch[S]) run() {
 						}
 						continue
 					}
-					c.wakeMonitor()
+					c.core.WakeMonitor()
 				}
 			}
 		}
@@ -257,10 +257,10 @@ func (w *monSnapshotWatch[S]) run() {
 			select {
 			case <-changed:
 			case <-w.ctx.Done():
-			case <-c.ctx.Done():
+			case <-c.core.Ctx.Done():
 			}
 		case <-w.ctx.Done():
-		case <-c.ctx.Done():
+		case <-c.core.Ctx.Done():
 		}
 	}
 }

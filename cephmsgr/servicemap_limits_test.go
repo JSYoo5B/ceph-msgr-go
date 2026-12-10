@@ -46,9 +46,9 @@ func serviceMapLimitsMessage(epoch uint32, pad int, claimed uint32) msgr.Message
 }
 
 func serviceMapLimitsSession(c *Client) *session.Session {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.mon
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
+	return c.core.Mon
 }
 
 // A decodable map above the watch's byte budget ends only that watch. The

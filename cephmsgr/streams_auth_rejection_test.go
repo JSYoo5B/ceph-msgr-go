@@ -9,15 +9,15 @@ func TestPublishedAuthenticationRejectionPreservesRegisteredStreams(t *testing.T
 	f := newStreamCloseFixture(t)
 	cause := &AuthenticationError{Method: 2, Code: -13}
 	rejected := make(chan struct{})
-	go func() { f.client.rejectAuthentication(cause); close(rejected) }()
+	go func() { f.client.core.RejectAuthentication(cause); close(rejected) }()
 	awaitCleanup(t, f.ctx, f.held.closing)
 	// Source cleanup and both workers are still held. The same publication
 	// boundary must expose the rejection and terminate both registered watches.
-	f.client.mu.Lock()
-	published := f.client.authErr == cause
+	f.client.core.Mu.Lock()
+	published := f.client.core.AuthErr == cause
 	configCause, logCause := f.config.watch.terminal, f.logs.terminal
-	configActive, logActive := f.client.configWatch != nil, f.client.logWatch != nil
-	f.client.mu.Unlock()
+	configActive, logActive := f.client.monWatches().config != nil, f.client.monWatches().log != nil
+	f.client.core.Mu.Unlock()
 	if !published || configCause != cause || logCause != cause || configActive || logActive {
 		t.Error("auth rejection was published without its registered stream causes", published, configCause, logCause, configActive, logActive)
 	}
@@ -32,7 +32,7 @@ func TestPublishedAuthenticationRejectionPreservesRegisteredStreams(t *testing.T
 	awaitCleanup(t, f.ctx, f.logGate.Context.Done())
 	clientClosed := make(chan error, 1)
 	go func() { clientClosed <- f.client.Close() }()
-	awaitCleanup(t, f.ctx, f.client.ctx.Done())
+	awaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
 	f.configGate.unblock()
 	f.logGate.unblock()
 	for range 2 {
@@ -92,7 +92,7 @@ func TestPublishedAuthenticationRejectionPreservesEarlierStreamTerminals(t *test
 			// auth rejection must not replace either watch's earlier cause.
 			cause := &AuthenticationError{Method: 2, Code: -13}
 			rejected := make(chan struct{})
-			go func() { f.client.rejectAuthentication(cause); close(rejected) }()
+			go func() { f.client.core.RejectAuthentication(cause); close(rejected) }()
 			if mode != "client close" {
 				awaitCleanup(t, f.ctx, f.held.closing)
 			}

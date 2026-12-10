@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 )
@@ -63,8 +64,8 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				o.features |= osd.FeatureCachePool
 				// A foreign owner occupies the sole slot; MON and writer are unstarted.
 				// A local capability refusal must never wait for or consume this token.
-				o.client.calls = make(chan struct{}, 1)
-				o.client.calls <- struct{}{}
+				o.client.core.Calls = make(chan struct{}, 1)
+				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{IgnoreCache: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDRead, Length: 2}}}
 				if profile.replicatedPG() {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
@@ -73,8 +74,8 @@ func TestOSDIgnoreCacheRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
 				result, err := o.Request(ctx, r)
-				if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdNext.Load() != 0 || len(o.client.calls) != 1 {
-					t.Fatal("invalid bypass passed local preflight", err, result.Submission.Transaction, o.client.osdNext.Load(), len(o.client.calls))
+				if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+					t.Fatal("invalid bypass passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
 				}
 			})
 		}
@@ -162,7 +163,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 								if message.Type != msgr.GetMonMap().Type {
 									continue
 								}
-								mapReply := msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Priority: 127, Sequence: 1, Front: mockMonMap(20, [16]byte{1})}
+								mapReply := msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Priority: 127, Sequence: 1, Front: clienttest.MonMap(20, [16]byte{1})}
 								if err := w.Write(mapReply.Frame()); err != nil {
 									return
 								}
@@ -389,8 +390,8 @@ func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				o.client.options.EnableOSDCachePools = true
 				o.features |= osd.FeatureCachePool
 				// A foreign owner occupies the sole slot; MON and writer are unstarted.
-				o.client.calls = make(chan struct{}, 1)
-				o.client.calls <- struct{}{}
+				o.client.core.Calls = make(chan struct{}, 1)
+				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{IgnoreCache: true, IgnoreOverlay: true, MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{{Code: OSDCacheFlush}}}
 				if profile.replicatedPG() {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
@@ -399,8 +400,8 @@ func TestOSDCacheOperationRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
 				result, err := o.Request(ctx, r)
-				if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdNext.Load() != 0 || len(o.client.calls) != 1 {
-					t.Fatal("invalid cache operation passed local preflight", err, result.Submission.Transaction, o.client.osdNext.Load(), len(o.client.calls))
+				if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+					t.Fatal("invalid cache operation passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
 				}
 			})
 		}

@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -67,7 +68,7 @@ func (f *renewalTargetFixture) dial(ctx context.Context, _, endpoint string) (ne
 		{Type: 2, Endpoint: netip.MustParseAddrPort(renewalOtherMON)},
 	}
 	cfg := peerConfig{fsid: [16]byte{1}, release: 20, role: 1, authTTL: 2 * time.Second, mgrTTL: 2 * time.Second,
-		monMap: mockMonMapAddresses(20, [16]byte{1}, addresses),
+		monMap: clienttest.MonMapAddresses(20, [16]byte{1}, addresses),
 		authProof: func(previous, secretID uint64, ticket []byte) {
 			f.mu.Lock()
 			f.proofs = append(f.proofs, renewalProof{endpoint: endpoint, previousGlobalID: previous, oldSecretID: secretID, oldTicket: len(ticket) > 0})
@@ -91,8 +92,8 @@ func (f *renewalTargetFixture) reset() ([]string, []renewalProof) {
 // would spend the setup timeout before every renewal.
 func TestRoutineRenewalPrefersAdmittedMonitor(t *testing.T) {
 	fixture := &renewalTargetFixture{}
-	installed := make(chan authIssuerObservation, 16)
-	hooks := &authTraceHooks{installed: func(o authIssuerObservation, _ *cephx.Client) {
+	installed := make(chan client.AuthIssuerObservation, 16)
+	hooks := &client.AuthTraceHooks{Installed: func(o client.AuthIssuerObservation, _ *cephx.Client) {
 		select {
 		case installed <- o:
 		default:
@@ -104,13 +105,13 @@ func TestRoutineRenewalPrefersAdmittedMonitor(t *testing.T) {
 	options.DialContext = fixture.dial
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	c, err := Dial(context.WithValue(ctx, authTraceContextKey{}, hooks), options)
+	c, err := Dial(context.WithValue(ctx, client.AuthTraceContextKey{}, hooks), options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	initial := c.Snapshot()
-	next := func(phase string) authIssuerObservation {
+	next := func(phase string) client.AuthIssuerObservation {
 		t.Helper()
 		select {
 		case o := <-installed:
@@ -120,17 +121,17 @@ func TestRoutineRenewalPrefersAdmittedMonitor(t *testing.T) {
 		}
 		panic("unreachable")
 	}
-	if o := next("initial admission"); o.endpoint != renewalSeedMON {
-		t.Fatal("initial admission used", o.endpoint)
+	if o := next("initial admission"); o.Endpoint != renewalSeedMON {
+		t.Fatal("initial admission used", o.Endpoint)
 	}
 	checkIdentity := func(phase string, proofs []renewalProof, endpoint string) {
 		t.Helper()
 		if got := c.Snapshot(); got.GlobalID != initial.GlobalID || got.GlobalID == 0 {
 			t.Fatal(phase, "changed GlobalID", initial.GlobalID, got.GlobalID)
 		}
-		c.mu.Lock()
-		authErr := c.authErr
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		authErr := c.core.AuthErr
+		c.core.Mu.Unlock()
 		if authErr != nil {
 			t.Fatal(phase, "recorded an authentication rejection", authErr)
 		}
@@ -151,8 +152,8 @@ func TestRoutineRenewalPrefersAdmittedMonitor(t *testing.T) {
 	for _, peer := range peers {
 		peer.Close()
 	}
-	if o := next("recovery"); o.endpoint != renewalOtherMON {
-		t.Fatal("recovery admitted", o.endpoint)
+	if o := next("recovery"); o.Endpoint != renewalOtherMON {
+		t.Fatal("recovery admitted", o.Endpoint)
 	}
 	dials, proofs := fixture.reset()
 	if !slices.Equal(dials, []string{renewalSeedMON, renewalOtherMON}) {
@@ -161,8 +162,8 @@ func TestRoutineRenewalPrefersAdmittedMonitor(t *testing.T) {
 	checkIdentity("recovery", proofs, renewalOtherMON)
 
 	// The next routine renewal starts while the recovered session is healthy.
-	if o := next("renewal"); o.endpoint != renewalOtherMON {
-		t.Fatal("renewal admitted", o.endpoint)
+	if o := next("renewal"); o.Endpoint != renewalOtherMON {
+		t.Fatal("renewal admitted", o.Endpoint)
 	}
 	dials, proofs = fixture.reset()
 	if !slices.Equal(dials, []string{renewalOtherMON}) {
@@ -175,41 +176,12 @@ func TestRoutineRenewalPrefersAdmittedMonitor(t *testing.T) {
 	fixture.mu.Lock()
 	fixture.seedDown, fixture.refuseB = false, true
 	fixture.mu.Unlock()
-	if o := next("fallback renewal"); o.endpoint != renewalSeedMON {
-		t.Fatal("fallback renewal admitted", o.endpoint)
+	if o := next("fallback renewal"); o.Endpoint != renewalSeedMON {
+		t.Fatal("fallback renewal admitted", o.Endpoint)
 	}
 	dials, proofs = fixture.reset()
 	if !slices.Equal(dials, []string{renewalOtherMON, renewalSeedMON}) {
 		t.Fatal("fallback renewal dial order", dials)
 	}
 	checkIdentity("fallback renewal", proofs, renewalSeedMON)
-}
-
-func TestMonitorTargetsPreferHealthyAdmittedTarget(t *testing.T) {
-	seed := "192.0.2.1:3300"
-	learned := []msgr.Address{
-		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
-		{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[2001:db8::3]:3300"), ScopeID: 4},
-	}
-	admitted := monTarget{endpoint: connect.DialAddress(learned[1]), address: learned[1]}
-	endpoints := func(targets []monTarget) []string {
-		var out []string
-		for _, target := range targets {
-			out = append(out, target.endpoint)
-		}
-		return out
-	}
-	targets, failures := monTargets([]string{seed}, learned, admitted, true)
-	if len(failures) != 0 || len(targets) != 3 || targets[0] != admitted || !slices.Equal(endpoints(targets[1:]), []string{seed, "192.0.2.1:3300"}) {
-		t.Fatal("healthy admitted target not first with full identity", targets, failures)
-	}
-	if targets, _ := monTargets([]string{seed}, learned, admitted, false); targets[0].endpoint != seed {
-		t.Fatal("unhealthy admitted session reordered targets", targets)
-	}
-	// A target whose full identity is no longer listed is not invented.
-	other := admitted
-	other.address.Nonce = 8
-	if targets, _ := monTargets([]string{seed}, learned, other, true); len(targets) != 3 || targets[0].endpoint != seed || slices.Contains(targets, other) {
-		t.Fatal("unlisted admitted target was used", targets)
-	}
 }

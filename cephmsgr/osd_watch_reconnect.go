@@ -46,7 +46,7 @@ func (r *osdWatchRegistration) acquire(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-r.client.ctx.Done():
+	case <-r.client.core.Ctx.Done():
 		return ErrClosed
 	case <-r.gate:
 	}
@@ -67,9 +67,9 @@ func (w *OSDWatchStream) performWatchOperation(ctx context.Context, epoch uint32
 	// control gate. Superseded handles must fail locally without waiting for
 	// that unrelated outcome. Check again after acquisition to fence a handoff
 	// that races this first check.
-	r.client.mu.Lock()
+	r.client.core.Mu.Lock()
 	current := r.owner == w
-	r.client.mu.Unlock()
+	r.client.core.Mu.Unlock()
 	if !current {
 		return OSDReply{}, ErrOSDWatchSuperseded
 	}
@@ -77,10 +77,10 @@ func (w *OSDWatchStream) performWatchOperation(ctx context.Context, epoch uint32
 		return OSDReply{}, err
 	}
 	defer r.release()
-	r.client.mu.Lock()
+	r.client.core.Mu.Lock()
 	current = r.owner == w
 	removed := r.removed
-	r.client.mu.Unlock()
+	r.client.core.Mu.Unlock()
 	if !current {
 		return OSDReply{}, ErrOSDWatchSuperseded
 	}
@@ -89,7 +89,7 @@ func (w *OSDWatchStream) performWatchOperation(ctx context.Context, epoch uint32
 	}
 	reply, err := w.performRequest(ctx, epoch, op)
 	if op.Code == OSDWatchOperation && op.Watch.Action == OSDWatchUnwatch {
-		r.client.mu.Lock()
+		r.client.core.Mu.Lock()
 		if err == nil {
 			r.removed = true
 		} else {
@@ -98,7 +98,7 @@ func (w *OSDWatchStream) performWatchOperation(ctx context.Context, epoch uint32
 				r.removalUnknown = true
 			}
 		}
-		r.client.mu.Unlock()
+		r.client.core.Mu.Unlock()
 	}
 	return reply, err
 }
@@ -178,36 +178,36 @@ func (o *OSDConnection) ReconnectWatch(ctx context.Context, previous *OSDWatch, 
 	}
 	defer r.release()
 	c := o.client
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	if r.owner != old {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil, OSDReply{}, ErrOSDWatchSuperseded
 	}
 	if r.removed || r.removalUnknown || r.generation == math.MaxUint32 || o.generation <= r.lastSessionGeneration || o == old.connection {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil, OSDReply{}, ErrOSDWatchReconnect
 	}
-	if c.closed || o.closed || o.session == nil || c.osds[o.target.ID] != o {
-		c.mu.Unlock()
+	if c.core.Closed || o.closed || o.session == nil || c.osdConns().conns.Get(o.target.ID) != o {
+		c.core.Mu.Unlock()
 		return nil, OSDReply{}, ErrClosed
 	}
-	if c.auth.GlobalID != r.globalID || o.globalID != r.globalID {
-		c.mu.Unlock()
+	if c.core.Auth.GlobalID != r.globalID || o.globalID != r.globalID {
+		c.core.Mu.Unlock()
 		return nil, OSDReply{}, ErrOSDWatchReconnect
 	}
 	if err := o.session.Err(); err != nil {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil, OSDReply{}, err
 	}
 	if o.watchState == nil {
 		o.watchState = &osdWatchState{streams: make(map[uint64]*OSDWatchStream)}
 	}
 	if len(o.watchState.streams) >= 64 {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil, OSDReply{}, ErrOSDWatchLimit
 	}
 	if o.watchState.streams[old.cookie] != nil {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil, OSDReply{}, ErrOSDWatchReconnect
 	}
 	r.generation++
@@ -218,7 +218,7 @@ func (o *OSDConnection) ReconnectWatch(ctx context.Context, previous *OSDWatch, 
 	old.finishLocked(ErrOSDWatchSuperseded)
 	r.owner, r.lastSessionGeneration = next, o.generation
 	o.watchState.streams[next.cookie] = next
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	op := OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: next.cookie, Action: OSDWatchReconnect, Generation: r.generation}}
 	reply, err := next.performRequest(ctx, request.MapEpoch, op)
 	if err != nil {

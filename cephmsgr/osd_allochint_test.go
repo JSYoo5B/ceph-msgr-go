@@ -43,9 +43,9 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		{"hint on another opcode", OSDOperation{Code: OSDStat, AllocHint: OSDAllocHint{ExpectedObjectSize: 1}}, osd.ErrRequest},
 		{"exclusive hint", OSDOperation{Code: OSDSetAllocHint, Flags: OSDExclusiveCreate}, ErrUnsupportedOSDOperation},
 	} {
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		reply, err := o.Request(ctx, request(tc.op))
-		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", tc.name, err)
 		}
 	}

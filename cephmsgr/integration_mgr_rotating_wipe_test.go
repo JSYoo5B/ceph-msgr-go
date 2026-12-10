@@ -440,7 +440,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	t.Logf("pre-wipe: osd.0 session %d, ticket secret ID %d", osdBefore.Identity().Generation, osdBefore.Identity().SecretID)
 	var retained *cephx.Client
 	for deadline := time.Now().Add(time.Minute); ; {
-		auth := admin.snapshotAuth()
+		auth := admin.core.SnapshotAuth()
 		if ticket, ok := auth.Tickets[cephx.ServiceMgr]; ok && time.Until(ticket.Expires) >= 9*time.Second {
 			retained = auth
 			break
@@ -590,7 +590,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	// OSD's reconnection.
 	var fresh *cephx.Client
 	for deadline := time.Now().Add(2 * ttl); ; {
-		auth := admin.snapshotAuth()
+		auth := admin.core.SnapshotAuth()
 		if ticket, ok := auth.Tickets[cephx.ServiceMgr]; ok && !ticket.Expires.Before(post.Received.Add(ttl-time.Second)) {
 			fresh = auth
 			break

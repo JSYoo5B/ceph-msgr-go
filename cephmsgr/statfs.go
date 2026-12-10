@@ -39,32 +39,32 @@ func (c *Client) Statfs(ctx context.Context, dataPool *int64) (StatfsResult, err
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	select {
-	case c.calls <- struct{}{}:
-		defer func() { <-c.calls }()
+	case c.core.Calls <- struct{}{}:
+		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
 		return result, ctx.Err()
-	case <-c.ctx.Done():
+	case <-c.core.Ctx.Done():
 		return result, ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
-	c.mu.Lock()
-	fsid := c.fsid
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	fsid := c.core.FSID
+	c.core.Mu.Unlock()
 	message := msgr.Statfs(fsid, dataPool)
 	var s *session.Session
 	var reply msgr.MessageData
 	var err error
 	for {
-		if s, err = c.monitor(ctx); err != nil {
+		if s, err = c.core.Monitor(ctx); err != nil {
 			return result, err
 		}
 		reply, err = s.Call(ctx, message)

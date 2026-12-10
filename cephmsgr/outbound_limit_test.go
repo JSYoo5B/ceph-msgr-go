@@ -57,7 +57,7 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 		first <- err
 	}()
 	f.primary.next(t, f.ctx, msgr.MonCommandMessage)
-	if len(f.c.calls) != 1 {
+	if len(f.c.core.Calls) != 1 {
 		t.Fatal("the received command did not occupy the sole admission slot")
 	}
 	query := []byte(`{"prefix":"status"}`)
@@ -100,7 +100,7 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 						t.Fatal("size refusal evaluated the admission wait context")
 					default:
 					}
-					if len(f.c.calls) != 1 || f.monDials.Load() != 1 || f.mgrDials.Load() != 0 || f.namedDials.Load() != 0 || len(f.primary.requests) != 0 {
+					if len(f.c.core.Calls) != 1 || f.monDials.Load() != 1 || f.mgrDials.Load() != 0 || f.namedDials.Load() != 0 || len(f.primary.requests) != 0 {
 						t.Fatal("rejected command was admitted, transmitted, or opened a daemon connection")
 					}
 				})
@@ -145,7 +145,7 @@ func TestPublicOutboundLimitPreservesCanceledAndClosedPrecedence(t *testing.T) {
 			publicLimitKnown(t, result, err, context.Canceled)
 		})
 	}
-	if len(f.c.calls) != 0 || f.monDials.Load() != 1 || f.mgrDials.Load() != 0 || f.namedDials.Load() != 0 {
+	if len(f.c.core.Calls) != 0 || f.monDials.Load() != 1 || f.mgrDials.Load() != 0 || f.namedDials.Load() != 0 {
 		t.Fatal("cancellation or shutdown admitted an oversized command or dialed a daemon")
 	}
 	for len(f.primary.requests) != 0 {

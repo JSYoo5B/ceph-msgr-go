@@ -20,9 +20,9 @@ func TestOSDInactiveCopyFromNeverAllocatesTIDOrSends(t *testing.T) {
 	peer := <-peers
 	r := osdTestRequest()
 	r.Operations = []OSDOperation{{Code: OSDMapExt, Length: 1, MapExt: OSDMapExtInput{MaxOutputBytes: 32}, CopyFrom: OSDCopyFromInput{SourceName: "unexpected"}}}
-	before := c.osdNext.Load()
+	before := c.osdConns().next.Load()
 	reply, err := o.Request(ctx, r)
-	if !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+	if !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 		t.Fatalf("inactive source input reached submission: reply=%+v error=%v", reply, err)
 	}
 	select {

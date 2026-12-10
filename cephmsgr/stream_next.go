@@ -13,9 +13,9 @@ func nextStreamItem[T any](ctx context.Context, c *Client, watch context.Context
 		if err := ctx.Err(); err != nil {
 			return zero, err
 		}
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		next, available, err, changed := pollLocked()
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if available {
 			return next, nil
 		}
@@ -28,7 +28,7 @@ func nextStreamItem[T any](ctx context.Context, c *Client, watch context.Context
 			return zero, ctx.Err()
 		case <-watch.Done():
 			stop(watch.Err())
-		case <-c.ctx.Done():
+		case <-c.core.Ctx.Done():
 			stop(ErrClosed)
 		}
 	}

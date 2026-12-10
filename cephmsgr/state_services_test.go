@@ -5,6 +5,7 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -13,7 +14,7 @@ import (
 func serviceStateMap(active maps.Mgr, epoch uint32, services map[string]string) msgr.MessageData {
 	base := mockMgrMapWithStandbys(active, epoch, nil)
 	e := wire.Encoder{}
-	e.Raw(base.Front[6 : len(base.Front)-12-mockMgrMapTailBytes]) // Replace the three empty collections.
+	e.Raw(base.Front[6 : len(base.Front)-12-clienttest.MgrMapTailBytes]) // Replace the three empty collections.
 	e.U32(1)
 	e.String("dashboard")
 	names := make([]string, 0, len(services))
@@ -33,14 +34,14 @@ func serviceStateMap(active maps.Mgr, epoch uint32, services map[string]string) 
 	info.String("raw diagnostic")
 	info.U32(0) // module options
 	e.Struct(2, 1, info.Data)
-	mockMgrMapTail(&e)
+	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
 	return msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerServicesOwnershipReplacementAndClose(t *testing.T) {
-	active, err := maps.DecodeMgr(mockMgrMap(1, 99, 6800))
+	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +86,8 @@ func TestSnapshotManagerServicesOwnershipReplacementAndClose(t *testing.T) {
 	if after.Manager.Name != "b" || after.Manager.GlobalID != 100 || !reflect.DeepEqual(after.Manager.Services, replacement) || !reflect.DeepEqual(after.Manager.AvailableModules, modules) || after.Manager.Ready {
 		t.Fatal("active transition lost its matching advertisements", after)
 	}
-	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.calls) != 0 {
-		t.Fatal("service discovery dialed or sent a command", f.monDials.Load(), f.namedDials.Load(), f.mgrDials.Load(), len(f.primary.requests), len(f.c.calls))
+	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.core.Calls) != 0 {
+		t.Fatal("service discovery dialed or sent a command", f.monDials.Load(), f.namedDials.Load(), f.mgrDials.Load(), len(f.primary.requests), len(f.c.core.Calls))
 	}
 	if err := f.c.Close(); err != nil {
 		t.Fatal(err)

@@ -114,11 +114,11 @@ func confirmedTestWatch(t *testing.T, ctx context.Context, o *OSDConnection, p *
 		done <- result{w, err}
 	}()
 	req := p.next(t)
-	o.client.mu.Lock()
+	o.client.core.Mu.Lock()
 	var cookie uint64
 	for cookie = range o.watchState.streams {
 	}
-	o.client.mu.Unlock()
+	o.client.core.Mu.Unlock()
 	op := OSDOperation{Code: OSDWatchOperation, Watch: OSDWatchInput{Cookie: cookie, Action: OSDWatchRegister, Generation: generation, TimeoutSeconds: 37}}
 	if err := osdMapsWrite(p, watchSyntheticReply(t, req, op, nil)); err != nil {
 		t.Fatal(err)
@@ -169,8 +169,8 @@ func startReconnect(ctx context.Context, o *OSDConnection, previous *OSDWatch, r
 }
 func pendingReconnect(t *testing.T, o *OSDConnection, cookie uint64) *OSDWatchStream {
 	t.Helper()
-	o.client.mu.Lock()
-	defer o.client.mu.Unlock()
+	o.client.core.Mu.Lock()
+	defer o.client.core.Mu.Unlock()
 	w := o.watchState.streams[cookie]
 	if w == nil {
 		t.Fatal("reconnect did not preinstall consumer")
@@ -272,14 +272,14 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			route := watchTestRoute()
 			tc.edit(&route)
-			before, cookie := c.osdNext.Load(), watch.Cookie()
+			before, cookie := c.osdConns().next.Load(), watch.Cookie()
 			w, r, e := next.ReconnectWatch(ctx, watch, route)
-			if w != nil || e == nil || r.Submission != (OSDSubmission{}) || c.osdNext.Load() != before || watch.Cookie() != cookie {
+			if w != nil || e == nil || r.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before || watch.Cookie() != cookie {
 				t.Fatal("invalid handoff reached submission or changed identity", e)
 			}
-			c.mu.Lock()
+			c.core.Mu.Lock()
 			unchanged := watch.registration.owner == watch.OSDWatchStream && watch.registration.generation == 0 && watch.registration.lastSessionGeneration == old.generation && watch.terminal == nil && old.watchState.streams[cookie] == watch.OSDWatchStream && (next.watchState == nil || len(next.watchState.streams) == 0)
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			if !unchanged {
 				t.Fatal("invalid input consumed registration authority or a stream slot")
 			}
@@ -310,24 +310,24 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 	if w, _, e := next.ReconnectWatch(ctx, &OSDWatch{OSDWatchStream: &OSDWatchStream{}}, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) {
 		t.Fatal("unconfirmed cookie received reconnect authority", e)
 	}
-	c.mu.Lock()
-	c.auth.GlobalID++
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.Auth.GlobalID++
+	c.core.Mu.Unlock()
 	if w, _, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) {
 		t.Fatal("foreign identity accepted", e)
 	}
-	c.mu.Lock()
-	c.auth.GlobalID--
+	c.core.Mu.Lock()
+	c.core.Auth.GlobalID--
 	watch.registration.generation = math.MaxUint32
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if w, _, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) {
 		t.Fatal("generation wrapped", e)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	if watch.registration.owner != watch.OSDWatchStream || watch.terminal != nil {
 		t.Fatal("admission failure changed old owner")
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	select {
 	case <-np.requests:
 		t.Fatal("rejected handoff transmitted")
@@ -417,9 +417,9 @@ func TestOSDWatchReconnectCanceledGateAndUncertainUnwatch(t *testing.T) {
 	if waited != nil || !errors.Is(waitErr, context.DeadlineExceeded) {
 		t.Fatal("canceled local gate wait changed ownership", waitErr)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	owner := watch.registration.owner
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if owner != watch.OSDWatchStream {
 		t.Fatal("canceled gate fenced old watch")
 	}
@@ -479,8 +479,8 @@ func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
 				}
 				watch = got.watch
 			}
-			before := c.osdNext.Load()
-			if w, r, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) || r.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+			before := c.osdConns().next.Load()
+			if w, r, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) || r.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 				t.Fatal("unconfirmed or removed watch acquired reconnect authority", e)
 			}
 			select {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -46,24 +47,24 @@ func newStreamCloseFixture(t *testing.T) *streamCloseFixture {
 	clientConn, peer := net.Pipe()
 	release := make(chan struct{})
 	held := &managerCleanupConn{Conn: clientConn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
-	c := &Client{ctx: base, cancel: clientCancel, changed: make(chan struct{}), auth: &cephx.Client{Name: "client.unit", Tickets: make(map[uint32]cephx.Ticket)}, monReady: true, sessions: make(map[*session.Session]struct{})}
+	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{Name: "client.unit", Tickets: make(map[uint32]cephx.Ticket)}, MonReady: true, Sessions: make(map[*session.Session]struct{})}}
 	var source *session.Session
 	source = session.New(&session.Transport{Conn: held}, session.Config{}, nil, func(err error) {
 		c.stopLogForFailedSession(source, err)
 		c.stopMonSnapshotsForFailedSession(source, err)
 	})
-	c.mon = source
+	c.core.Mon = source
 	// Reproduce attach's cleanup ownership without a reader/writer: any
 	// protocol worker may Fail a source before custom Conn.Close finishes.
-	c.sessions[source] = struct{}{}
-	c.wg.Add(1)
+	c.core.Sessions[source] = struct{}{}
+	c.core.WG.Add(1)
 	go func() {
 		<-source.Done()
 		source.Wait()
-		c.mu.Lock()
-		delete(c.sessions, source)
-		c.mu.Unlock()
-		c.wg.Done()
+		c.core.Mu.Lock()
+		delete(c.core.Sessions, source)
+		c.core.Mu.Unlock()
+		c.core.WG.Done()
 	}()
 	configBase, configCancel := context.WithCancel(context.Background())
 	logBase, logCancel := context.WithCancel(context.Background())
@@ -74,8 +75,8 @@ func newStreamCloseFixture(t *testing.T) *streamCloseFixture {
 	config := newConfigStream(c, configGate, func() { c.Snapshot(); configCancel() }, 1024)
 	config.watch.source, config.watch.observed, config.pending = source, source, map[string]string{"accepted": "before source failure"}
 	logs := &LogStream{client: c, ctx: logGate, cancel: func() { c.Snapshot(); logCancel() }, done: make(chan struct{}), source: source, observed: source, queue: []queuedLogBatch{{batch: LogBatch{Version: 7}, bytes: 512}}, bufferedBytes: 512, changed: make(chan struct{}), limit: 1024}
-	c.configWatch, c.logWatch = config, logs
-	c.wg.Add(2)
+	c.monWatches().config, c.monWatches().log = config, logs
+	c.core.WG.Add(2)
 	go config.watch.run()
 	go logs.run()
 	awaitCleanup(t, ctx, configGate.entered)
@@ -123,22 +124,22 @@ func (f *streamCloseFixture) replaceSource(t *testing.T, updateObserved bool) {
 	conn, peer := net.Pipe()
 	t.Cleanup(func() { peer.Close() })
 	replacement := session.New(&session.Transport{Conn: conn}, session.Config{}, nil, nil)
-	f.client.mu.Lock()
-	f.client.mon = replacement
+	f.client.core.Mu.Lock()
+	f.client.core.Mon = replacement
 	if updateObserved {
 		f.config.watch.source, f.config.watch.observed = replacement, replacement
 		f.logs.source, f.logs.observed = replacement, replacement
 	}
-	f.client.sessions[replacement] = struct{}{}
-	f.client.wg.Add(1)
-	f.client.mu.Unlock()
+	f.client.core.Sessions[replacement] = struct{}{}
+	f.client.core.WG.Add(1)
+	f.client.core.Mu.Unlock()
 	go func() {
 		<-replacement.Done()
 		replacement.Wait()
-		f.client.mu.Lock()
-		delete(f.client.sessions, replacement)
-		f.client.mu.Unlock()
-		f.client.wg.Done()
+		f.client.core.Mu.Lock()
+		delete(f.client.core.Sessions, replacement)
+		f.client.core.Mu.Unlock()
+		f.client.core.WG.Done()
 	}()
 }
 
@@ -161,7 +162,7 @@ func TestClientClosePreservesRegisteredStreamSourceCause(t *testing.T) {
 			}
 			first, second := make(chan error, 1), make(chan error, 1)
 			go func() { first <- f.client.Close() }()
-			awaitCleanup(t, f.ctx, f.client.ctx.Done())
+			awaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
 			go func() { second <- f.client.Close() }()
 			for _, result := range []<-chan error{first, second} {
 				select {
@@ -203,7 +204,7 @@ func TestClientCloseIgnoresAlreadyReplacedStreamSourceCause(t *testing.T) {
 	awaitCleanup(t, f.ctx, f.held.closing)
 	closed := make(chan error, 1)
 	go func() { closed <- f.client.Close() }()
-	awaitCleanup(t, f.ctx, f.client.ctx.Done())
+	awaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
 	f.configGate.unblock()
 	f.logGate.unblock()
 	awaitCleanup(t, f.ctx, f.config.watch.done)
@@ -256,7 +257,7 @@ func TestStreamClosePreservesRecordedSourceCauseAndJoinsWorker(t *testing.T) {
 			}
 			clientClosed := make(chan error, 1)
 			go func() { clientClosed <- f.client.Close() }()
-			awaitCleanup(t, f.ctx, f.client.ctx.Done())
+			awaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
 			f.configGate.unblock()
 			f.logGate.unblock()
 			for range 4 {

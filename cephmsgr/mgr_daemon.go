@@ -628,24 +628,24 @@ func (d *MgrDaemon) removeListener(l daemonListener) {
 // get_global_seq does.
 func (d *MgrDaemon) nextGlobalSeq() uint64 { return d.globalSeq.Add(1) }
 
-func (d *MgrDaemon) targets() []monTarget {
+func (d *MgrDaemon) targets() []connect.MonTarget {
 	d.mu.Lock()
 	learned := append([]msgr.Address(nil), d.monMap.Addresses...)
 	previous := d.monEndpoint
 	d.mu.Unlock()
-	targets, _ := monTargets(d.options.Monitors, learned, monTarget{}, false)
+	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonTarget{}, false)
 	// Try the MON that admitted the previous session first: its rotating
 	// AUTH keys certainly verify the presented reclaim ticket.
-	slices.SortStableFunc(targets, func(a, b monTarget) int {
+	slices.SortStableFunc(targets, func(a, b connect.MonTarget) int {
 		switch {
-		case a.endpoint == previous && b.endpoint != previous:
+		case a.Endpoint == previous && b.Endpoint != previous:
 			return -1
-		case b.endpoint == previous && a.endpoint != previous:
+		case b.Endpoint == previous && a.Endpoint != previous:
 			return 1
 		}
 		return 0
 	})
-	seen := make(map[monTarget]bool, len(targets))
+	seen := make(map[connect.MonTarget]bool, len(targets))
 	unique := targets[:0]
 	for _, target := range targets {
 		if !seen[target] {
@@ -678,7 +678,7 @@ func (d *MgrDaemon) connect(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
+func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	linked, release := context.WithTimeout(ctx, d.options.ConnectTimeout)
 	stop := context.AfterFunc(d.ctx, release)
 	defer func() { stop(); release() }()
@@ -686,11 +686,11 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	auth := connect.CopyAuth(d.auth)
 	gid, invalidations := d.identity.GlobalID, d.invalidations
 	d.mu.Unlock()
-	conn, err := d.options.DialContext(linked, "tcp", target.endpoint)
+	conn, err := d.options.DialContext(linked, "tcp", target.Endpoint)
 	if err != nil {
 		return err
 	}
-	address := target.address
+	address := target.Address
 	if !address.Endpoint.IsValid() {
 		if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 			endpoint := tcp.AddrPort()
@@ -742,7 +742,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	generation = d.monGeneration
 	handler.session, handler.generation = s, generation
 	old := d.mon
-	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.endpoint, nil
+	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.Endpoint, nil
 	d.monInbound, d.monFeatures = queue, transport.Features
 	d.expireSendsLocked(s, errors.New("ceph: MGR daemon MON session replaced"))
 	d.sessions[s] = struct{}{}

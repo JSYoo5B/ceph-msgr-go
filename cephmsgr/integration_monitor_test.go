@@ -68,15 +68,15 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 		}()
 	}
 	for i := 0; i < 8; i++ {
-		c.mu.Lock()
-		old := c.mon
+		c.core.Mu.Lock()
+		old := c.core.Mon
 		if old == nil {
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			t.Error("no current MON during recovery")
 			break
 		}
 		endpoint := old.RemoteAddr().String()
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		_, role, err := testcluster.SplitPeer(endpoint)
 		name := map[string]string{"mon.a": "a", "mon.b": "b", "mon.c": "c"}[role]
 		if err != nil || name == "" {

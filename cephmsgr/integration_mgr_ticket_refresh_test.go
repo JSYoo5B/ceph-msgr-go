@@ -420,7 +420,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 	var retained principalTicket
 	for deadline := time.Now().Add(4 * time.Minute); ; {
 		keys := lagging.daemon.State().RotatingKeys
-		auth := c.admin.snapshotAuth()
+		auth := c.admin.core.SnapshotAuth()
 		ticket, ok := auth.Tickets[cephx.ServiceMgr]
 		if len(keys.Keys) == 3 && ok && ticket.SecretID == keys.Keys[1].ID && time.Until(ticket.Expires) >= 2*time.Second {
 			if held, _ := lifetimeHolds(fresh.daemon, ticket.SecretID); held {
@@ -502,7 +502,7 @@ func (c *refreshCell) cohort(cohort int, withGeneral bool, freshKey Key) error {
 		if refreshChanged(splitIDs, l) {
 			return fmt.Errorf("%w: lagging refreshed before the admin held a ticket it lacks: lagging %v", errWindowMissed, wipeIDs(l))
 		}
-		auth := c.admin.snapshotAuth()
+		auth := c.admin.core.SnapshotAuth()
 		if ticket, ok := auth.Tickets[cephx.ServiceMgr]; ok && time.Until(ticket.Expires) >= 2*time.Second && !slices.Contains(wipeIDs(l), ticket.SecretID) {
 			if held, _ := lifetimeHolds(fresh.daemon, ticket.SecretID); held {
 				renewed = principalTicket{auth: auth, ticket: ticket}

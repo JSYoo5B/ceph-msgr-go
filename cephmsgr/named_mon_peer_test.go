@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -119,7 +120,7 @@ func (p *namedTestPeer) serve() {
 		if send(p.mapMessage) != nil {
 			return
 		}
-		if send(msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: mockMgrMap(1, 99, 6800)}) != nil {
+		if send(msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)}) != nil {
 			return
 		}
 	}

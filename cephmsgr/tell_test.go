@@ -284,9 +284,9 @@ func TestTellRejectsZeroFSIDBeforeDialOrWireAdmission(t *testing.T) {
 	defer c.Close()
 	// Force the invalid local state while preserving a healthy MON and cold MGR.
 	// This proves the tell route cannot silently become a legacy zero-FSID route.
-	c.mu.Lock()
-	c.fsid = [16]byte{}
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.FSID = [16]byte{}
+	c.core.Mu.Unlock()
 	for _, call := range []func(context.Context, Command) (Result, error){c.MonTell, c.MgrTell} {
 		result, err := call(ctx, Command{JSON: []byte(`{"prefix":"version"}`)})
 		var unknown *OutcomeUnknownError

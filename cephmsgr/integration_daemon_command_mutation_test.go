@@ -203,10 +203,10 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		t.Fatal("open the subject daemon connection", err)
 	}
 	defer func() { handle.close() }()
-	c.mu.Lock()
-	fsid := c.fsid
-	c.mu.Unlock()
-	identity := daemonCommandOutcomeIdentity{API: cell.api, FramesDecoded: decoded, Target: cell.target, ClientGlobalID: c.snapshotAuth().GlobalID,
+	c.core.Mu.Lock()
+	fsid := c.core.FSID
+	c.core.Mu.Unlock()
+	identity := daemonCommandOutcomeIdentity{API: cell.api, FramesDecoded: decoded, Target: cell.target, ClientGlobalID: c.core.SnapshotAuth().GlobalID,
 		Incarnation: daemon.incarnation, Address: daemon.address, Baseline: baseline.value, OverridePresent: baseline.override != nil}
 	commandA := cell.mutation(a)
 	frontA := msgr.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front

@@ -35,15 +35,15 @@ func TestCephDialContextLifetimeIntegration(t *testing.T) {
 	defer cancel()
 	status := Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
 	stat := Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
-	c.mu.Lock()
-	mon := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	mon := c.core.Mon
+	c.core.Mu.Unlock()
 	if result, err := c.MonCommand(ctx, status); err != nil || !json.Valid(result.Data) {
 		t.Fatal("MON status after the Dial context ended", err)
 	}
-	c.mu.Lock()
-	current := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	current := c.core.Mon
+	c.core.Mu.Unlock()
 	if current != mon || mon.Err() != nil {
 		t.Fatal("canceling the Dial context ended or replaced the admitted MON session", mon.Err())
 	}
@@ -54,25 +54,25 @@ func TestCephDialContextLifetimeIntegration(t *testing.T) {
 	if err != nil || !json.Valid(result.Data) {
 		t.Fatal("MGR pg stat", err)
 	}
-	c.mu.Lock()
-	mgr := c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	mgr := c.core.Mgr
+	c.core.Mu.Unlock()
 	if result, err := c.MgrCommand(ctx, stat); err != nil || !json.Valid(result.Data) {
 		t.Fatal("MGR pg stat after the opening call's context ended", err)
 	}
-	c.mu.Lock()
-	reused := c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	reused := c.core.Mgr
+	c.core.Mu.Unlock()
 	if mgr == nil || reused != mgr || mgr.Err() != nil {
 		t.Fatal("canceling the opening call's context ended or replaced the shared MGR session")
 	}
 
 	mon.Fail(errors.New("test: injected local MON connection loss"))
 	for {
-		c.mu.Lock()
-		recovered := c.mon != mon && c.monReady
-		changed := c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		recovered := c.core.Mon != mon && c.core.MonReady
+		changed := c.core.Changed
+		c.core.Mu.Unlock()
 		if recovered {
 			break
 		}

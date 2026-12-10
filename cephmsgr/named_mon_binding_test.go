@@ -19,10 +19,10 @@ func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T)
 				t.Fatal(err)
 			}
 			before := f.c.Snapshot()
-			f.c.mu.Lock()
-			primary, mgr, auth := f.c.mon, f.c.mgr, f.c.auth
-			monMap, mgrMap := f.c.monMap, f.c.mgrMap
-			f.c.mu.Unlock()
+			f.c.core.Mu.Lock()
+			primary, mgr, auth := f.c.core.Mon, f.c.core.Mgr, f.c.core.Auth
+			monMap, mgrMap := f.c.core.MonMap, f.c.core.MgrMap
+			f.c.core.Mu.Unlock()
 			finished := make(chan error, 1)
 			go func() {
 				_, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"hold mutation"}`)})
@@ -69,9 +69,9 @@ func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T)
 			if _, err := f.c.MgrCommand(f.ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 				t.Fatal("private binding change damaged ordinary MGR commands", err)
 			}
-			f.c.mu.Lock()
-			preserved := f.c.mon == primary && f.c.mgr == mgr && f.c.auth == auth && reflect.DeepEqual(monMap, f.c.monMap) && reflect.DeepEqual(mgrMap, f.c.mgrMap)
-			f.c.mu.Unlock()
+			f.c.core.Mu.Lock()
+			preserved := f.c.core.Mon == primary && f.c.core.Mgr == mgr && f.c.core.Auth == auth && reflect.DeepEqual(monMap, f.c.core.MonMap) && reflect.DeepEqual(mgrMap, f.c.core.MgrMap)
+			f.c.core.Mu.Unlock()
 			if !preserved || !reflect.DeepEqual(before, f.c.Snapshot()) || p.tellCount.Load() != 1 || f.namedDials.Load() != 1 || f.monDials.Load() != 1 || f.mgrDials.Load() != 1 {
 				t.Fatal("private binding refusal changed primary state or retried a mutation", err, preserved, before, f.c.Snapshot(), p.tellCount.Load(), f.namedDials.Load(), f.monDials.Load(), f.mgrDials.Load())
 			}

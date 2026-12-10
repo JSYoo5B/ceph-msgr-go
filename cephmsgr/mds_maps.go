@@ -113,7 +113,7 @@ func (c *Client) WatchMDSMaps(ctx context.Context, filesystemID int32, options M
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return nil, ErrClosed
 	}
 	if filesystemID < 0 {
@@ -130,7 +130,7 @@ func (c *Client) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, epoch
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return nil, ErrClosed
 	}
 	if !c.options.EnableMDSMaps {
@@ -144,36 +144,36 @@ func (c *Client) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, epoch
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	s := &monMDSMapWatch{client: c, ctx: watchCtx, cancel: cancel, done: make(chan struct{}), isMDS: isMDS, filesystemID: id, startEpoch: uint64(epoch), limit: uint64(limit), changed: make(chan struct{})}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	var err error
 	switch {
-	case c.closed || c.ctx.Err() != nil:
+	case c.core.Closed || c.core.Ctx.Err() != nil:
 		err = ErrClosed
-	case c.authErr != nil:
-		err = c.authErr
-	case isMDS && c.mdsMapWatch != nil:
+	case c.core.AuthErr != nil:
+		err = c.core.AuthErr
+	case isMDS && c.mdsMaps().mdsMap != nil:
 		err = ErrMDSMapWatchActive
-	case !isMDS && c.fsMapWatch != nil:
+	case !isMDS && c.mdsMaps().fsMap != nil:
 		err = ErrFSMapUserWatchActive
-	case isMDS && c.mdsMapBindings[c.mon].watchID != 0:
+	case isMDS && c.mdsMaps().bindings[c.core.Mon].watchID != 0:
 		err = ErrMDSMapSourceBound
-	case c.nextMDSMapWatchID == math.MaxUint64:
+	case c.mdsMaps().nextWatchID == math.MaxUint64:
 		err = ErrMDSMapEpochExhausted
 	}
 	if err != nil {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, err
 	}
-	c.nextMDSMapWatchID++
-	s.id = c.nextMDSMapWatchID
+	c.mdsMaps().nextWatchID++
+	s.id = c.mdsMaps().nextWatchID
 	if isMDS {
-		c.mdsMapWatch = s
+		c.mdsMaps().mdsMap = s
 	} else {
-		c.fsMapWatch = s
+		c.mdsMaps().fsMap = s
 	}
-	c.wg.Add(1)
-	c.mu.Unlock()
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
 	go s.run()
 	return s, nil
 }
@@ -208,9 +208,9 @@ func (s *MDSMapStream) Close() error { return s.watch.close(ErrMDSMapStreamClose
 func (s *monMDSMapWatch) signalLocked() { close(s.changed); s.changed = make(chan struct{}) }
 func (s *monMDSMapWatch) activeLocked() bool {
 	if s.isMDS {
-		return s.client.mdsMapWatch == s
+		return s.client.mdsMaps().mdsMap == s
 	}
-	return s.client.fsMapWatch == s
+	return s.client.mdsMaps().fsMap == s
 }
 func (s *monMDSMapWatch) stopLocked(err error) bool {
 	if s.terminal != nil {
@@ -220,28 +220,28 @@ func (s *monMDSMapWatch) stopLocked(err error) bool {
 	s.source = nil
 	s.observed = nil
 	if s.isMDS {
-		if s.client.mdsMapWatch == s {
-			s.client.mdsMapWatch = nil
+		if s.client.mdsMaps().mdsMap == s {
+			s.client.mdsMaps().mdsMap = nil
 		}
-	} else if s.client.fsMapWatch == s {
-		s.client.fsMapWatch = nil
+	} else if s.client.mdsMaps().fsMap == s {
+		s.client.mdsMaps().fsMap = nil
 	}
 	s.signalLocked()
 	return true
 }
 func (s *monMDSMapWatch) stop(err error) {
 	c := s.client
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	source := s.observed
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if source != nil {
 		if previous := source.Err(); fatalLogSessionError(previous) {
 			s.failCurrent(source, previous)
 		}
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	s.stopLocked(err)
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	s.cancel()
 }
 func (s *monMDSMapWatch) close(err error) error { s.stop(err); <-s.done; return nil }
@@ -250,7 +250,7 @@ func (s *monMDSMapWatch) next(ctx context.Context) (queuedMONMDSMap, error) {
 		if err := ctx.Err(); err != nil {
 			return queuedMONMDSMap{}, err
 		}
-		s.client.mu.Lock()
+		s.client.core.Mu.Lock()
 		if s.queueHead != nil {
 			q := *s.queueHead
 			s.queueHead = q.next
@@ -260,11 +260,11 @@ func (s *monMDSMapWatch) next(ctx context.Context) (queuedMONMDSMap, error) {
 				s.queueTail = nil
 			}
 			s.bufferedBytes -= q.bytes
-			s.client.mu.Unlock()
+			s.client.core.Mu.Unlock()
 			return q, nil
 		}
 		err, changed := s.terminal, s.changed
-		s.client.mu.Unlock()
+		s.client.core.Mu.Unlock()
 		if err != nil {
 			return queuedMONMDSMap{}, err
 		}
@@ -274,19 +274,19 @@ func (s *monMDSMapWatch) next(ctx context.Context) (queuedMONMDSMap, error) {
 			return queuedMONMDSMap{}, ctx.Err()
 		case <-s.ctx.Done():
 			s.stop(s.ctx.Err())
-		case <-s.client.ctx.Done():
+		case <-s.client.core.Ctx.Done():
 			s.stop(ErrClosed)
 		}
 	}
 }
 func (s *monMDSMapWatch) failCurrent(source *session.Session, err error) bool {
 	c := s.client
-	c.mu.Lock()
-	current := s.terminal == nil && s.activeLocked() && c.mon == source && s.observed == source && !c.closed && c.authErr == nil
+	c.core.Mu.Lock()
+	current := s.terminal == nil && s.activeLocked() && c.core.Mon == source && s.observed == source && !c.core.Closed && c.core.AuthErr == nil
 	if current {
 		s.stopLocked(err)
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if current {
 		s.cancel()
 	}
@@ -296,21 +296,21 @@ func (c *Client) stopMDSMapsForFailedSession(source *session.Session, err error)
 	if !fatalLogSessionError(err) {
 		return
 	}
-	c.mu.Lock()
-	watches := []*monMDSMapWatch{c.fsMapWatch, c.mdsMapWatch}
+	c.core.Mu.Lock()
+	watches := []*monMDSMapWatch{c.mdsMaps().fsMap, c.mdsMaps().mdsMap}
 	var stopped []*monMDSMapWatch
 	for _, s := range watches {
-		if s != nil && c.mon == source && s.observed == source && s.stopLocked(err) {
+		if s != nil && c.core.Mon == source && s.observed == source && s.stopLocked(err) {
 			stopped = append(stopped, s)
 		}
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	for _, s := range stopped {
 		s.cancel()
 	}
 }
 func (c *Client) resetMDSMapSourcesLocked() {
-	for _, s := range []*monMDSMapWatch{c.fsMapWatch, c.mdsMapWatch} {
+	for _, s := range []*monMDSMapWatch{c.mdsMaps().fsMap, c.mdsMaps().mdsMap} {
 		if s != nil {
 			s.source = nil
 		}
@@ -318,7 +318,7 @@ func (c *Client) resetMDSMapSourcesLocked() {
 }
 func (c *Client) stopMDSMapWatchesLocked(err error) []*monMDSMapWatch {
 	var stopped []*monMDSMapWatch
-	for _, s := range []*monMDSMapWatch{c.fsMapWatch, c.mdsMapWatch} {
+	for _, s := range []*monMDSMapWatch{c.mdsMaps().fsMap, c.mdsMaps().mdsMap} {
 		if s != nil && s.stopLocked(err) {
 			stopped = append(stopped, s)
 		}
@@ -326,7 +326,7 @@ func (c *Client) stopMDSMapWatchesLocked(err error) []*monMDSMapWatch {
 	return stopped
 }
 func (s *monMDSMapWatch) run() {
-	defer s.client.wg.Done()
+	defer s.client.core.WG.Done()
 	defer close(s.done)
 	for {
 		if err := s.ctx.Err(); err != nil {
@@ -334,14 +334,14 @@ func (s *monMDSMapWatch) run() {
 			return
 		}
 		c := s.client
-		c.mu.Lock()
-		terminal, closed, authErr := s.terminal, c.closed, c.authErr
-		mon, ready, changed := c.mon, c.monReady, c.changed
+		c.core.Mu.Lock()
+		terminal, closed, authErr := s.terminal, c.core.Closed, c.core.AuthErr
+		mon, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
 		previous := s.observed
 		if mon != previous || !ready {
 			s.source = nil
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if terminal != nil {
 			return
 		}
@@ -360,8 +360,8 @@ func (s *monMDSMapWatch) run() {
 			continue
 		}
 		if mon != nil && ready && mon.Err() == nil {
-			c.mu.Lock()
-			register := s.terminal == nil && s.activeLocked() && c.mon == mon && c.monReady && !c.closed && c.authErr == nil && s.source != mon
+			c.core.Mu.Lock()
+			register := s.terminal == nil && s.activeLocked() && c.core.Mon == mon && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && s.source != mon
 			next := s.startEpoch
 			var localErr error
 			if register {
@@ -369,28 +369,28 @@ func (s *monMDSMapWatch) run() {
 					next = max(s.startEpoch, uint64(s.lastEpoch)+1)
 				}
 				if s.isMDS {
-					binding := c.mdsMapBindings[mon]
+					binding := c.mdsMaps().bindings[mon]
 					if binding.watchID != 0 && (binding.watchID != s.id || binding.filesystemID != s.filesystemID) {
 						localErr = ErrMDSMapSourceBound
 					} else {
-						if c.mdsMapBindings == nil {
-							c.mdsMapBindings = make(map[*session.Session]mdsMapBinding)
+						if c.mdsMaps().bindings == nil {
+							c.mdsMaps().bindings = make(map[*session.Session]mdsMapBinding)
 						}
-						c.mdsMapBindings[mon] = mdsMapBinding{s.id, s.filesystemID}
+						c.mdsMaps().bindings[mon] = mdsMapBinding{s.id, s.filesystemID}
 					}
 				}
-				generation := c.mdsMapSourceGenerations[mon]
-				if generation == 0 && c.mdsMapGeneration == math.MaxUint64 {
+				generation := c.mdsMaps().sourceGenerations[mon]
+				if generation == 0 && c.mdsMaps().generation == math.MaxUint64 {
 					localErr = ErrMDSMapEpochExhausted
 				}
 				if localErr == nil {
 					if generation == 0 {
-						c.mdsMapGeneration++
-						generation = c.mdsMapGeneration
-						if c.mdsMapSourceGenerations == nil {
-							c.mdsMapSourceGenerations = make(map[*session.Session]uint64)
+						c.mdsMaps().generation++
+						generation = c.mdsMaps().generation
+						if c.mdsMaps().sourceGenerations == nil {
+							c.mdsMaps().sourceGenerations = make(map[*session.Session]uint64)
 						}
-						c.mdsMapSourceGenerations[mon] = generation
+						c.mdsMaps().sourceGenerations[mon] = generation
 					}
 					s.generation = generation
 					s.requested = next
@@ -399,7 +399,7 @@ func (s *monMDSMapWatch) run() {
 					s.stopLocked(localErr)
 				}
 			}
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			if localErr != nil {
 				s.cancel()
 				return
@@ -420,7 +420,7 @@ func (s *monMDSMapWatch) run() {
 						}
 						continue
 					}
-					c.wakeMonitor()
+					c.core.WakeMonitor()
 				}
 			}
 		}
@@ -439,26 +439,26 @@ func (s *monMDSMapWatch) run() {
 			select {
 			case <-changed:
 			case <-s.ctx.Done():
-			case <-c.ctx.Done():
+			case <-c.core.Ctx.Done():
 			}
 		case <-s.ctx.Done():
-		case <-c.ctx.Done():
+		case <-c.core.Ctx.Done():
 		}
 	}
 }
 func (s *monMDSMapWatch) acceptsLocked(source *session.Session) bool {
 	c := s.client
-	return s.activeLocked() && s.terminal == nil && s.source == source && c.mon == source && c.monReady && !c.closed && c.authErr == nil
+	return s.activeLocked() && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 }
 func (c *Client) handleMonMDSMap(source *session.Session, m msgr.MessageData) error {
-	c.mu.Lock()
-	s := c.fsMapWatch
+	c.core.Mu.Lock()
+	s := c.mdsMaps().fsMap
 	if m.Type == mds.MDSMapMessageType {
-		s = c.mdsMapWatch
+		s = c.mdsMaps().mdsMap
 	}
 	accept := s != nil && s.acceptsLocked(source)
-	fsid := c.fsid
-	c.mu.Unlock()
+	fsid := c.core.FSID
+	c.core.Mu.Unlock()
 	if !accept {
 		return nil
 	}
@@ -490,17 +490,17 @@ func (c *Client) handleMonMDSMap(source *session.Session, m msgr.MessageData) er
 		c.stopMDSMapsForFailedSession(source, previous)
 		return err
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	if !s.acceptsLocked(source) {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil
 	}
 	if err != nil {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return err
 	}
 	if uint64(epoch) < s.requested || (s.hasEpoch && epoch <= s.lastEpoch) {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil
 	}
 	// Reserve the fixed linked FIFO node (including the large public map
@@ -510,7 +510,7 @@ func (c *Client) handleMonMDSMap(source *session.Session, m msgr.MessageData) er
 	q.bytes = 768 + 8*uint64(len(m.Front))
 	if s.queueCount >= 64 || q.bytes > s.limit-s.bufferedBytes {
 		s.stopLocked(ErrMDSMapWatchOverflow)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		s.cancel()
 		return nil
 	}
@@ -530,7 +530,7 @@ func (c *Client) handleMonMDSMap(source *session.Session, m msgr.MessageData) er
 	if exhausted {
 		s.stopLocked(ErrMDSMapEpochExhausted)
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if exhausted {
 		s.cancel()
 	}

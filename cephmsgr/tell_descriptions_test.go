@@ -79,7 +79,7 @@ func TestNamedMonTellCatalogUsesIndependentAdmission(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, func(p *namedTestPeer) {
 		p.reply = func(m *msgr.MessageData) { m.Data = []byte(adminDescriptionsExample) }
 	})
-	before := f.c.snapshotAuth()
+	before := f.c.core.SnapshotAuth()
 	response, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)})
 	if err != nil || response.Message != "named status" || !bytes.Equal(response.Data, []byte(adminDescriptionsExample)) {
 		t.Fatal("named raw admin catalog failed", response, err)
@@ -90,7 +90,7 @@ func TestNamedMonTellCatalogUsesIndependentAdmission(t *testing.T) {
 	if !bytes.Contains(request.Front, []byte(`{"prefix":"get_command_descriptions","format":"json"}`)) || len(request.Data) != 0 || p.tellCount.Load() != 1 || f.namedDials.Load() != 1 || f.monDials.Load() != 1 || f.mgrDials.Load() != 0 {
 		t.Fatal("named admin lookup used wrong target or route", request)
 	}
-	if !reflect.DeepEqual(before, f.c.snapshotAuth()) {
+	if !reflect.DeepEqual(before, f.c.core.SnapshotAuth()) {
 		t.Fatal("named schema lookup changed primary credentials")
 	}
 	select {

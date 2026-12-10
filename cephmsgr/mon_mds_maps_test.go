@@ -16,6 +16,8 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -92,8 +94,8 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 	admitted := false
 	admit := func() error {
 		for _, message := range []msgr.MessageData{
-			{Type: msgr.MonMapMessage, Version: 1, Front: mockMonMap(20, [16]byte{1})},
-			{Type: msgr.MgrMapMessage, Version: 1, Front: mockMgrMap(1, 99, 6800)},
+			{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
+			{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 		} {
 			if err := send(message); err != nil {
 				return err
@@ -404,9 +406,9 @@ func TestMonMDSMapsRecoveryUsesHighestAcceptedAndNewSource(t *testing.T) {
 	}
 	defer stream.Close()
 	p.subscription(t, ctx, "mdsmap.0", 8)
-	c.mu.Lock()
-	old := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	old := c.core.Mon
+	c.core.Mu.Unlock()
 	p.send(t, ctx, mdsMapsTestMessage(t, false, 3))
 	p.send(t, ctx, mdsMapsTestMessage(t, false, 6))
 	p.send(t, ctx, mdsMapsTestMessage(t, false, 6))
@@ -459,9 +461,9 @@ func TestMonMDSMapsRecoveryUsesHighestAcceptedAndNewSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	// No regressing/duplicate or stale-source frames remain queued.
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	fsCount, mdsCount := fs.watch.queueCount, stream.watch.queueCount
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if fsCount != 0 || mdsCount != 0 {
 		t.Fatal(fsCount, mdsCount)
 	}
@@ -637,23 +639,23 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
 				var once sync.Once
 				finish := func() { once.Do(func() { close(release) }) }
-				c := &Client{ctx: base, cancel: clientCancel, changed: make(chan struct{}), fsid: [16]byte{1}, options: Options{MaxFrameSize: 64 << 10, EnableMDSMaps: true}, sessions: make(map[*session.Session]struct{})}
+				c := &Client{options: Options{MaxFrameSize: 64 << 10, EnableMDSMaps: true}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), FSID: [16]byte{1}, Sessions: make(map[*session.Session]struct{})}}
 				watchBase, watchCancel := context.WithCancel(base)
 				gate := &logTestLoopGate{Context: watchBase, entered: make(chan struct{}), release: make(chan struct{})}
 				gate.armed.Store(true)
 				s := &monMDSMapWatch{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, isMDS: isMDS, filesystemID: 7, id: 1, changed: make(chan struct{})}
 				var source *session.Session
 				source = session.New(&session.Transport{Conn: held}, session.Config{}, nil, func(err error) { c.stopMDSMapsForFailedSession(source, err) })
-				c.mon, c.monReady = source, true
+				c.core.Mon, c.core.MonReady = source, true
 				if isMDS {
-					c.mdsMapWatch = s
+					c.mdsMaps().mdsMap = s
 				} else {
-					c.fsMapWatch = s
+					c.mdsMaps().fsMap = s
 				}
 				s.source, s.observed = source, source
-				c.sessions[source] = struct{}{}
-				c.wg.Add(2)
-				go func() { source.Wait(); c.wg.Done() }()
+				c.core.Sessions[source] = struct{}{}
+				c.core.WG.Add(2)
+				go func() { source.Wait(); c.core.WG.Done() }()
 				go s.run()
 				t.Cleanup(func() { gate.unblock(); finish(); c.Close(); peer.Close(); watchCancel() })
 				awaitCleanup(t, ctx, gate.entered)
@@ -672,15 +674,15 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				case "lifetime-cancel":
 					watchCancel()
 				case "auth-rejection":
-					c.rejectAuthentication(&AuthenticationError{Code: -13})
+					c.core.RejectAuthentication(&AuthenticationError{Code: -13})
 				default:
 					message := mdsMapsTestMessage(t, isMDS, 6)
 					if late == "malformed" {
 						message.Front = message.Front[:len(message.Front)-1]
 					} else {
-						c.mu.Lock()
+						c.core.Mu.Lock()
 						s.limit = s.bufferedBytes
-						c.mu.Unlock()
+						c.core.Mu.Unlock()
 					}
 					err := c.handleMonMDSMap(source, message)
 					if err != nil {
@@ -734,13 +736,13 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 	for _, counter := range []string{"watch", "source"} {
 		t.Run(counter, func(t *testing.T) {
 			c, ctx, _ := monMDSMapsTestFixture(t)
-			c.mu.Lock()
+			c.core.Mu.Lock()
 			if counter == "watch" {
-				c.nextMDSMapWatchID = math.MaxUint64
+				c.mdsMaps().nextWatchID = math.MaxUint64
 			} else {
-				c.mdsMapGeneration = math.MaxUint64
+				c.mdsMaps().generation = math.MaxUint64
 			}
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			stream, err := c.WatchMDSMaps(ctx, 7, MDSMapOptions{})
 			if counter == "watch" {
 				if !errors.Is(err, ErrMDSMapEpochExhausted) {

@@ -55,21 +55,21 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	select {
-	case c.calls <- struct{}{}:
-		defer func() { <-c.calls }()
+	case c.core.Calls <- struct{}{}:
+		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
 		return result, ctx.Err()
-	case <-c.ctx.Done():
+	case <-c.core.Ctx.Done():
 		return result, ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	handle := c.versionHandle.Add(1)
@@ -78,7 +78,7 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 	var reply msgr.MessageData
 	var err error
 	for {
-		if s, err = c.monitor(ctx); err != nil {
+		if s, err = c.core.Monitor(ctx); err != nil {
 			return result, err
 		}
 		reply, err = s.Call(ctx, message)

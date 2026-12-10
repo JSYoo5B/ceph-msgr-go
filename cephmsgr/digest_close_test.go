@@ -14,10 +14,10 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 			gate.armed.Store(true)
 			stream := newDigestStream(f.client, gate, func() { f.client.Snapshot(); cancel() }, 1024)
 			stream.watch.source, stream.watch.observed, stream.pending = f.source, f.source, &ClusterDigest{MonStatus: []byte("accepted"), Health: []byte("before failure")}
-			f.client.mu.Lock()
-			f.client.digestWatch = stream
-			f.client.wg.Add(1)
-			f.client.mu.Unlock()
+			f.client.core.Mu.Lock()
+			f.client.monWatches().digest = stream
+			f.client.core.WG.Add(1)
+			f.client.core.Mu.Unlock()
 			go stream.watch.run()
 			t.Cleanup(func() { gate.unblock(); stream.Close() })
 			awaitCleanup(t, f.ctx, gate.entered)
@@ -25,7 +25,7 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 			failed := make(chan struct{})
 			if mode == "auth rejection" {
 				cause = &AuthenticationError{Method: 2, Code: -13}
-				go func() { f.client.rejectAuthentication(cause); close(failed) }()
+				go func() { f.client.core.RejectAuthentication(cause); close(failed) }()
 			} else {
 				go func() { f.source.Fail(cause); close(failed) }()
 			}
@@ -39,9 +39,9 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 				go func() { closed <- stream.Close() }()
 			}
 			awaitCleanup(t, f.ctx, base.Done())
-			f.client.mu.Lock()
-			terminal, active := stream.watch.terminal, f.client.digestWatch != nil
-			f.client.mu.Unlock()
+			f.client.core.Mu.Lock()
+			terminal, active := stream.watch.terminal, f.client.monWatches().digest != nil
+			f.client.core.Mu.Unlock()
 			if terminal != cause || active {
 				t.Fatal("Close replaced the source/auth cause or retained the watch slot", terminal, active)
 			}

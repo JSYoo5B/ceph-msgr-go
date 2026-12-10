@@ -19,9 +19,9 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	}
 	c, ctx := fixtureClient(t, time.Minute)
 	for {
-		c.mu.Lock()
-		epoch, available, changed := c.mgrMap.Epoch, c.mgrMap.Available, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		epoch, available, changed := c.core.MgrMap.Epoch, c.core.MgrMap.Available, c.core.Changed
+		c.core.Mu.Unlock()
 		if epoch != 0 {
 			if available {
 				t.Fatal("fixture unexpectedly started with an available MGR")
@@ -84,7 +84,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 		}
 		go func() { _, err := call(ctx, waiting); closedCalls <- err }()
 	}
-	for len(closing.calls) != cap(closedCalls) {
+	for len(closing.core.Calls) != cap(closedCalls) {
 		select {
 		case err := <-closedCalls:
 			t.Fatal("discovery caller returned before Close", err)

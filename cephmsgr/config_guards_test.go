@@ -106,9 +106,9 @@ func TestConfigWatchFatalSourceGuardInspectsErrorsOutsideLock(t *testing.T) {
 	p.registration(t, ctx, c.options.Identity)
 	p.send(t, ctx, configTestMessage("before fatal source", "accepted"))
 	logTestBarrier(t, ctx, c)
-	c.mu.Lock()
-	source := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	source := c.core.Mon
+	c.core.Mu.Unlock()
 	cause := &configTestReentrantError{client: c}
 	finished := make(chan struct{})
 	go func() { c.stopMonSnapshotsForFailedSession(source, cause); close(finished) }()

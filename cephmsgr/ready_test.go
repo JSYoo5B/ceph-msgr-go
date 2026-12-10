@@ -193,7 +193,7 @@ func TestReadinessPreservesAuthenticationRejection(t *testing.T) {
 	}
 	defer c.Close()
 	rejecting.Store(true)
-	c.rejectAuthentication(rejection)
+	c.core.RejectAuthentication(rejection)
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
 		var unknown *OutcomeUnknownError
 		if err := wait(ctx); !errors.Is(err, rejection) || errors.As(err, &unknown) {

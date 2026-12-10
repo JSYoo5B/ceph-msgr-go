@@ -98,12 +98,12 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 				malformed <- commandResult{result, err}
 			}()
 			await(malformedReady)
-			c.mu.Lock()
-			s := c.mon
+			c.core.Mu.Lock()
+			s := c.core.Mon
 			if mgr {
-				s = c.mgr
+				s = c.core.Mgr
 			}
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			// Session.Call checks its context at entry and again before the
 			// writer starts the frame. Hold the second check so this registered
 			// request has a known, unstarted outcome when the reply fails.

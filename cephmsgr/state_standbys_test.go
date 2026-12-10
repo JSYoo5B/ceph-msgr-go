@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -31,7 +32,7 @@ func mockMgrMapWithStandbys(active maps.Mgr, epoch uint32, standbys []StandbyMan
 	e.U32(0) // enabled modules
 	e.U32(0) // services
 	e.U32(0) // available modules
-	mockMgrMapTail(&e)
+	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
 	return msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
@@ -71,8 +72,8 @@ func TestSnapshotManagerStandbysFollowAuthenticatedMap(t *testing.T) {
 	if !reflect.DeepEqual(after.Manager.Standbys, want) || after.Manager.Ready || after.Manager.Name != before.Manager.Name || after.Manager.GlobalID != before.Manager.GlobalID || !reflect.DeepEqual(after.Manager.Endpoints, before.Manager.Endpoints) || !reflect.DeepEqual(before.Manager.Standbys, []StandbyManager{{Name: "a", GlobalID: 4114}}) {
 		t.Fatal("standby-only replacement changed active state or an older snapshot", before, after)
 	}
-	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.calls) != 0 {
-		t.Fatal("standby discovery dialed or sent a command", f.monDials.Load(), f.namedDials.Load(), f.mgrDials.Load(), len(f.primary.requests), len(f.c.calls))
+	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.core.Calls) != 0 {
+		t.Fatal("standby discovery dialed or sent a command", f.monDials.Load(), f.namedDials.Load(), f.mgrDials.Load(), len(f.primary.requests), len(f.c.core.Calls))
 	}
 	if err := f.c.Close(); err != nil {
 		t.Fatal(err)

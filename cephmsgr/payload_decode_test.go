@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -169,8 +171,8 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 
 func TestCompleteMalformedMapsRetainProtocolAndDecodeCauses(t *testing.T) {
 	for _, typ := range []uint16{msgr.MonMapMessage, msgr.MgrMapMessage} {
-		c := &Client{changed: make(chan struct{}), mon: new(session.Session)}
-		_, err := c.handleMap(c.mon, msgr.MessageData{Type: typ, Front: []byte{0}})
+		c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(session.Session)}}
+		_, err := c.core.HandleMap(c.core.Mon, msgr.MessageData{Type: typ, Front: []byte{0}})
 		if !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
 			t.Errorf("map %d decoder truncation was classified as transport loss: %v", typ, err)
 		}
@@ -178,8 +180,8 @@ func TestCompleteMalformedMapsRetainProtocolAndDecodeCauses(t *testing.T) {
 }
 
 func TestUnsupportedMonitorReleaseRemainsPolicyFailure(t *testing.T) {
-	c := &Client{changed: make(chan struct{}), mon: new(session.Session)}
-	_, err := c.handleMap(c.mon, msgr.MessageData{Type: msgr.MonMapMessage, Front: mockMonMap(19, [16]byte{1})})
+	c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(session.Session)}}
+	_, err := c.core.HandleMap(c.core.Mon, msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})})
 	if !errors.Is(err, maps.ErrRelease) || errors.Is(err, msgr.ErrFrame) || retryableSetup(err) {
 		t.Fatal("valid older-release map was relabeled as corruption or transient loss", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -72,8 +73,8 @@ func mapWaitTestReceive(t *testing.T, f *namedTestFixture, results <-chan mapWai
 
 func mapWaitTestLocalOnly(t *testing.T, f *namedTestFixture, occupied int) {
 	t.Helper()
-	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.calls) != occupied {
-		t.Fatal("map wait dialed, sent a request or changed command slots", f.monDials.Load(), f.namedDials.Load(), f.mgrDials.Load(), len(f.primary.requests), len(f.c.calls))
+	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.core.Calls) != occupied {
+		t.Fatal("map wait dialed, sent a request or changed command slots", f.monDials.Load(), f.namedDials.Load(), f.mgrDials.Load(), len(f.primary.requests), len(f.c.core.Calls))
 	}
 }
 
@@ -88,10 +89,10 @@ func mapWaitTestManagerMessage(t *testing.T, active maps.Mgr, epoch uint32) msgr
 	plain := mockMgrMapWithStandbys(active, epoch, nil)
 	// The schema helper writes its prefix, one enabled "custom" string, and
 	// an empty services count before the available_modules vector.
-	availableOffset := len(plain.Front) - 12 - mockMgrMapTailBytes + 4 + 4 + len("custom") + 4
+	availableOffset := len(plain.Front) - 12 - clienttest.MgrMapTailBytes + 4 + 4 + len("custom") + 4
 	standby := mockMgrMapWithStandbys(active, epoch, []StandbyManager{{Name: "standby", GlobalID: 101}})
 	body := wire.Encoder{}
-	body.Raw(standby.Front[6 : len(standby.Front)-12-mockMgrMapTailBytes])
+	body.Raw(standby.Front[6 : len(standby.Front)-12-clienttest.MgrMapTailBytes])
 	body.U32(1)
 	body.String("custom")
 	body.U32(1)
@@ -115,15 +116,15 @@ func TestWaitMapInitialAndConcurrentMetadataUpdates(t *testing.T) {
 		t.Fatal("initial MGR map required a ready daemon", mgr, err)
 	}
 	// No command slot is available. Map observation must still progress.
-	f.c.calls <- struct{}{}
-	defer func() { <-f.c.calls }()
+	f.c.core.Calls <- struct{}{}
+	defer func() { <-f.c.core.Calls }()
 	var managerResults []<-chan mapWaitTestResult
 	var monitorResults []<-chan mapWaitTestResult
 	for range 3 {
 		managerResults = append(managerResults, mapWaitTestStart(t, f, f.ctx, true, 1))
 		monitorResults = append(monitorResults, mapWaitTestStart(t, f, f.ctx, false, 1))
 	}
-	active, err := maps.DecodeMgr(mockMgrMap(1, 99, 6800))
+	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +164,7 @@ func TestWaitMapInitialAndConcurrentMetadataUpdates(t *testing.T) {
 }
 
 func mapWaitTestPrimaryAddresses(f *namedTestFixture) []msgr.Address {
-	f.c.mu.Lock()
-	defer f.c.mu.Unlock()
-	return append([]msgr.Address(nil), f.c.monMap.Members[0].Addresses...)
+	f.c.core.Mu.Lock()
+	defer f.c.core.Mu.Unlock()
+	return append([]msgr.Address(nil), f.c.core.MonMap.Members[0].Addresses...)
 }

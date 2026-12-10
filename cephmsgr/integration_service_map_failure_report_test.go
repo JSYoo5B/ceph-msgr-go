@@ -124,9 +124,9 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	first := cell.read(t, ctx, "failed-registration", tokenA, func(m ServiceMap) bool {
 		return serviceLifecyclePresent(m, nativeA, readyA)
 	})
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	old := watch.watch.source
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if old == nil || old.Err() != nil {
 		t.Fatal("watch has no live registered MON source")
 	}
@@ -187,9 +187,9 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	if err := waitServiceLifecycleSource(ctx, watch, old); err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	current := watch.watch.source
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	_, currentRole, err := testcluster.SplitPeer(current.RemoteAddr().String())
 	if err != nil || currentRole == role {
 		t.Fatal("watch did not move to another owned MON", currentRole, err)

@@ -25,24 +25,24 @@ func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 			digestTestRegistration(t, ctx, first)
 			first.send(t, ctx, digestTestMessage("before", "old health"))
 			logTestBarrier(t, ctx, c)
-			c.mu.Lock()
-			previous := c.mon
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			previous := c.core.Mon
+			c.core.Mu.Unlock()
 			if mode == "transport" {
 				first.conn.Close()
 			} else {
 				// Only the supervisor reconnects after bootstrap (see be968a3):
 				// make every ticket due and wake it, instead of racing it with a
 				// direct connectMonitor call that it can retire.
-				c.mu.Lock()
-				due := connect.CopyAuth(c.auth)
+				c.core.Mu.Lock()
+				due := connect.CopyAuth(c.core.Auth)
 				for service, ticket := range due.Tickets {
 					ticket.RenewAfter = time.Now().Add(-time.Second)
 					due.Tickets[service] = ticket
 				}
-				c.auth = due
-				c.mu.Unlock()
-				c.wakeMonitor()
+				c.core.Auth = due
+				c.core.Mu.Unlock()
+				c.core.WakeMonitor()
 			}
 			second := configTestNextPeer(t, ctx, peers)
 			digestTestRegistration(t, ctx, second)
@@ -73,25 +73,25 @@ func TestDigestWatchRestoredMONReregistersAfterMissedCandidate(t *testing.T) {
 	base, cancel := context.WithCancel(ctx)
 	gate := &logTestLoopGate{Context: base, entered: make(chan struct{}), release: make(chan struct{})}
 	stream := newDigestStream(c, gate, cancel, uint64(c.options.MaxFrameSize))
-	c.mu.Lock()
-	c.digestWatch = stream
-	c.wg.Add(1)
-	old := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.monWatches().digest = stream
+	c.core.WG.Add(1)
+	old := c.core.Mon
+	c.core.Mu.Unlock()
 	go stream.watch.run()
 	t.Cleanup(func() { gate.unblock(); stream.Close() })
 	digestTestRegistration(t, ctx, p)
 	gate.armed.Store(true)
-	c.mu.Lock()
-	c.signal()
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.Signal()
+	c.core.Mu.Unlock()
 	awaitCleanup(t, ctx, gate.entered)
-	if err := c.connectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, maps.ErrRelease) {
+	if err := c.core.ConnectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, maps.ErrRelease) {
 		t.Fatal("candidate did not fail release admission", err)
 	}
-	c.mu.Lock()
-	restored := c.mon == old && c.monReady
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	restored := c.core.Mon == old && c.core.MonReady
+	c.core.Mu.Unlock()
 	if !restored || old.Err() != nil {
 		t.Fatal("old admitted MON was not restored", restored, old.Err())
 	}

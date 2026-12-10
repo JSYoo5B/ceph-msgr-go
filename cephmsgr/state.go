@@ -142,39 +142,39 @@ type TicketState struct {
 // for recovery. Returned slices, maps and rejection can be modified independently
 // of the client. Ready is false after Close or an explicit auth rejection.
 func (c *Client) Snapshot() State {
-	c.mu.Lock()
-	state := State{Closed: c.closed, GlobalID: c.auth.GlobalID, AddressNonce: c.instance.Nonce()}
-	if c.fsid != [16]byte{} {
-		state.FSID = fmt.Sprintf("%x-%x-%x-%x-%x", c.fsid[:4], c.fsid[4:6], c.fsid[6:8], c.fsid[8:10], c.fsid[10:])
+	c.core.Mu.Lock()
+	state := State{Closed: c.core.Closed, GlobalID: c.core.Auth.GlobalID, AddressNonce: c.core.Instance.Nonce()}
+	if c.core.FSID != [16]byte{} {
+		state.FSID = fmt.Sprintf("%x-%x-%x-%x-%x", c.core.FSID[:4], c.core.FSID[4:6], c.core.FSID[6:8], c.core.FSID[8:10], c.core.FSID[10:])
 	}
-	state.Monitor.MapEpoch = c.monMap.Epoch
-	state.Monitor.MinimumRelease = c.monMap.MinimumRelease
-	state.Monitor.Compression = compressionName(c.monComp)
-	for _, member := range c.monMap.Members {
+	state.Monitor.MapEpoch = c.core.MonMap.Epoch
+	state.Monitor.MinimumRelease = c.core.MonMap.MinimumRelease
+	state.Monitor.Compression = compressionName(c.core.MonCompression)
+	for _, member := range c.core.MonMap.Members {
 		state.Monitor.Members = append(state.Monitor.Members, MonitorMember{Name: member.Name, Rank: member.Rank})
 	}
-	for _, address := range c.monMap.Addresses {
+	for _, address := range c.core.MonMap.Addresses {
 		state.Monitor.Endpoints = append(state.Monitor.Endpoints, connect.DialAddress(address))
 	}
-	state.Manager.MapEpoch = c.mgrMap.Epoch
-	state.Manager.Available = c.mgrMap.Available
-	state.Manager.Name = c.mgrMap.Name
-	state.Manager.GlobalID = c.mgrMap.GlobalID
-	for _, address := range c.mgrMap.Addresses {
+	state.Manager.MapEpoch = c.core.MgrMap.Epoch
+	state.Manager.Available = c.core.MgrMap.Available
+	state.Manager.Name = c.core.MgrMap.Name
+	state.Manager.GlobalID = c.core.MgrMap.GlobalID
+	for _, address := range c.core.MgrMap.Addresses {
 		state.Manager.Endpoints = append(state.Manager.Endpoints, connect.DialAddress(address))
 	}
-	for _, standby := range c.mgrMap.Standbys {
+	for _, standby := range c.core.MgrMap.Standbys {
 		state.Manager.Standbys = append(state.Manager.Standbys, StandbyManager{Name: standby.Name, GlobalID: standby.GlobalID})
 	}
-	state.Manager.EnabledModules = append([]string(nil), c.mgrMap.EnabledModules...)
-	if len(c.mgrMap.AlwaysOnModules) != 0 {
-		state.Manager.AlwaysOnModules = make(map[uint32][]string, len(c.mgrMap.AlwaysOnModules))
-		for release, modules := range c.mgrMap.AlwaysOnModules {
+	state.Manager.EnabledModules = append([]string(nil), c.core.MgrMap.EnabledModules...)
+	if len(c.core.MgrMap.AlwaysOnModules) != 0 {
+		state.Manager.AlwaysOnModules = make(map[uint32][]string, len(c.core.MgrMap.AlwaysOnModules))
+		for release, modules := range c.core.MgrMap.AlwaysOnModules {
 			state.Manager.AlwaysOnModules[release] = append([]string(nil), modules...)
 		}
 	}
-	state.Manager.ForceDisabledModules = append([]string(nil), c.mgrMap.ForceDisabledModules...)
-	for _, module := range c.mgrMap.AvailableModules {
+	state.Manager.ForceDisabledModules = append([]string(nil), c.core.MgrMap.ForceDisabledModules...)
+	for _, module := range c.core.MgrMap.AvailableModules {
 		reported := ManagerModule{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
 		if len(module.Options) != 0 {
 			reported.Options = make(map[string]ManagerModuleOption, len(module.Options))
@@ -191,29 +191,29 @@ func (c *Client) Snapshot() State {
 		}
 		state.Manager.AvailableModules = append(state.Manager.AvailableModules, reported)
 	}
-	state.Manager.Services = make(map[string]string, len(c.mgrMap.Services))
-	for module, uri := range c.mgrMap.Services {
+	state.Manager.Services = make(map[string]string, len(c.core.MgrMap.Services))
+	for module, uri := range c.core.MgrMap.Services {
 		state.Manager.Services[module] = uri
 	}
-	authError := c.authErr
-	admitted := !c.closed && authError == nil
-	monSession, mgrSession := c.mon, c.mgr
+	authError := c.core.AuthErr
+	admitted := !c.core.Closed && authError == nil
+	monSession, mgrSession := c.core.Mon, c.core.Mgr
 	if monSession != nil {
-		state.Monitor.Ready = admitted && c.monReady && monSession.Err() == nil
+		state.Monitor.Ready = admitted && c.core.MonReady && monSession.Err() == nil
 	}
 	if mgrSession != nil {
 		state.Manager.Ready = state.Monitor.Ready && mgrSession.Err() == nil
 	}
-	auth, mgr := c.auth.Tickets[cephx.ServiceAuth], c.auth.Tickets[cephx.ServiceMgr]
+	auth, mgr := c.core.Auth.Tickets[cephx.ServiceAuth], c.core.Auth.Tickets[cephx.ServiceMgr]
 	state.AuthTicket = TicketState{Expires: auth.Expires, RenewAfter: auth.RenewAfter}
 	state.MgrTicket = TicketState{Expires: mgr.Expires, RenewAfter: mgr.RenewAfter}
-	osd := c.auth.Tickets[cephx.ServiceOSD]
+	osd := c.core.Auth.Tickets[cephx.ServiceOSD]
 	state.OSDTicket = TicketState{Expires: osd.Expires, RenewAfter: osd.RenewAfter}
 	if c.options.EnableMDS {
-		mds := c.auth.Tickets[cephx.ServiceMDS]
+		mds := c.core.Auth.Tickets[cephx.ServiceMDS]
 		state.MDSTicket = TicketState{Expires: mds.Expires, RenewAfter: mds.RenewAfter}
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	// errors.As and RemoteAddr may invoke caller-supplied implementations.
 	// Do not invoke custom code under the client lock.
 	var rejection *AuthenticationError

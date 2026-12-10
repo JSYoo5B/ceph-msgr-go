@@ -210,11 +210,11 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 			if _, err := c.WaitMgrMap(ctx, 0); err != nil {
 				t.Fatal(err)
 			}
-			c.mu.Lock()
-			original := c.mgrMap
-			c.mgrMap.Available = false
-			c.signal()
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			original := c.core.MgrMap
+			c.core.MgrMap.Available = false
+			c.core.Signal()
+			c.core.Mu.Unlock()
 			call, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 			defer cancel()
 			result := make(chan error, 1)
@@ -227,9 +227,9 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 				result <- err
 			}()
 			waitFor(t, ctx, "reserved unavailable wait", func() bool {
-				c.mu.Lock()
-				defer c.mu.Unlock()
-				return c.mgrServices[mgrServiceKey{"svc", "waiting"}] != nil && len(c.mgrGate) == 1
+				c.core.Mu.Lock()
+				defer c.core.Mu.Unlock()
+				return c.mgrServiceConns().services.Get(mgrServiceKey{"svc", "waiting"}) != nil && len(c.core.MgrGate) == 1
 			})
 			want := context.DeadlineExceeded
 			switch ending {
@@ -250,11 +250,11 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 			case <-ctx.Done():
 				t.Fatal("unavailable wait did not return")
 			}
-			c.mu.Lock()
-			held, gate := len(c.mgrServices), len(c.mgrGate)
-			c.mgrMap = original
-			c.signal()
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			held, gate := c.mgrServiceConns().services.Len(), len(c.core.MgrGate)
+			c.core.MgrMap = original
+			c.core.Signal()
+			c.core.Mu.Unlock()
 			mgr.mu.Lock()
 			dials := mgr.connects
 			mgr.mu.Unlock()

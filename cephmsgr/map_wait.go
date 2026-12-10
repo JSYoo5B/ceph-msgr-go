@@ -28,16 +28,16 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 		if err := ctx.Err(); err != nil {
 			return State{}, err
 		}
-		if c.ctx.Err() != nil {
+		if c.core.Ctx.Err() != nil {
 			return State{}, ErrClosed
 		}
-		c.mu.Lock()
-		closed, authErr, changed := c.closed, c.authErr, c.changed
-		epoch := c.monMap.Epoch
+		c.core.Mu.Lock()
+		closed, authErr, changed := c.core.Closed, c.core.AuthErr, c.core.Changed
+		epoch := c.core.MonMap.Epoch
 		if mgr {
-			epoch = c.mgrMap.Epoch
+			epoch = c.core.MgrMap.Epoch
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if err := ctx.Err(); err != nil {
 			return State{}, err
 		}
@@ -51,9 +51,9 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 			state := c.Snapshot()
 			// Snapshot owns the returned collections. Recheck termination after
 			// copying, as admission or Close can change during that operation.
-			c.mu.Lock()
-			closed, authErr = c.closed, c.authErr
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			closed, authErr = c.core.Closed, c.core.AuthErr
+			c.core.Mu.Unlock()
 			if err := ctx.Err(); err != nil {
 				return State{}, err
 			}
@@ -70,7 +70,7 @@ func (c *Client) waitMap(ctx context.Context, afterEpoch uint32, mgr bool) (Stat
 		select {
 		case <-changed:
 		case <-ctx.Done():
-		case <-c.ctx.Done():
+		case <-c.core.Ctx.Done():
 		}
 	}
 }

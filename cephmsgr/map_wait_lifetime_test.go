@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
@@ -18,7 +19,7 @@ func TestWaitMapSameAndStaleEpochsDoNotSatisfyWait(t *testing.T) {
 	mon := mapWaitTestStart(t, f, ctx, false, 1)
 	mgr := mapWaitTestStart(t, f, ctx, true, 1)
 	members := []namedTestMember{{"same", mapWaitTestPrimaryAddresses(f)}}
-	active, err := maps.DecodeMgr(mockMgrMap(1, 99, 6800))
+	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,9 +27,9 @@ func TestWaitMapSameAndStaleEpochsDoNotSatisfyWait(t *testing.T) {
 		f.primary.send(t, f.ctx, memberStateMap(epoch, members))
 		f.primary.send(t, f.ctx, mapWaitTestManagerMessage(t, active, epoch))
 	}
-	f.c.mu.Lock()
-	f.c.signal() // An unrelated local wake also cannot manufacture a newer map.
-	f.c.mu.Unlock()
+	f.c.core.Mu.Lock()
+	f.c.core.Signal() // An unrelated local wake also cannot manufacture a newer map.
+	f.c.core.Mu.Unlock()
 	for _, result := range []<-chan mapWaitTestResult{mon, mgr} {
 		got := mapWaitTestReceive(t, f, result)
 		if !errors.Is(got.err, context.DeadlineExceeded) || !reflect.DeepEqual(got.mon, MonitorState{}) || !reflect.DeepEqual(got.mgr, ManagerState{}) {
@@ -52,7 +53,7 @@ func TestWaitMapCancellationLeavesOtherWaitsAndClientAlive(t *testing.T) {
 		t.Fatal("already canceled operation consumed an existing map", err)
 	}
 	f.primary.send(t, f.ctx, memberStateMap(2, []namedTestMember{{"a", mapWaitTestPrimaryAddresses(f)}}))
-	f.primary.send(t, f.ctx, msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: mockMgrMap(2, 99, 6800)})
+	f.primary.send(t, f.ctx, msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(2, 99, 6800)})
 	if got := mapWaitTestReceive(t, f, mon); got.err != nil || got.mon.MapEpoch != 2 {
 		t.Fatal("one canceled wait terminated another MON wait", got)
 	}

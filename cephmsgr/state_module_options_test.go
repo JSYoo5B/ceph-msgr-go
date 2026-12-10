@@ -5,6 +5,7 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -13,7 +14,7 @@ import (
 func moduleOptionStateMap(active maps.Mgr, epoch uint32, options map[string]ManagerModuleOption) msgr.MessageData {
 	base := mockMgrMapWithStandbys(active, epoch, nil)
 	e := wire.Encoder{}
-	e.Raw(base.Front[6 : len(base.Front)-12-mockMgrMapTailBytes])
+	e.Raw(base.Front[6 : len(base.Front)-12-clienttest.MgrMapTailBytes])
 	e.U32(1)
 	e.String("custom")
 	e.U32(0) // services
@@ -53,14 +54,14 @@ func moduleOptionStateMap(active maps.Mgr, epoch uint32, options map[string]Mana
 		info.Struct(1, 1, body.Data)
 	}
 	e.Struct(2, 1, info.Data)
-	mockMgrMapTail(&e)
+	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
 	return msgr.MessageData{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerModuleOptionsOwnershipReplacementAndClose(t *testing.T) {
-	active, err := maps.DecodeMgr(mockMgrMap(1, 99, 6800))
+	active, err := maps.DecodeMgr(clienttest.MgrMap(1, 99, 6800))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestSnapshotManagerModuleOptionsOwnershipReplacementAndClose(t *testing.T) 
 		t.Fatal("empty schema replacement retained old options", empty)
 	}
 	publish(5, options)
-	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.calls) != 0 {
+	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.core.Calls) != 0 {
 		t.Fatal("option discovery dialed or sent a command")
 	}
 	if err := f.c.Close(); err != nil {

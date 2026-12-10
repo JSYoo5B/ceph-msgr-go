@@ -5,19 +5,15 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
-
-func epochMonMap(epoch, authEpoch uint32) []byte {
-	return mockMonMapAuthEpoch(20, [16]byte{1}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, epoch, authEpoch)
-}
 
 type epochFixture struct {
 	monDials, mgrDials, mutations atomic.Uint32
@@ -29,7 +25,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 	fixture := &epochFixture{started: make(chan struct{})}
 	options := mockOptions(t, 20, [16]byte{1})
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := peerConfig{role: 1, release: 20, fsid: [16]byte{1}, monMap: epochMonMap(1, initialEpoch)}
+		cfg := peerConfig{role: 1, release: 20, fsid: [16]byte{1}, monMap: clienttest.EpochMonMap(1, initialEpoch)}
 		switch {
 		case strings.HasSuffix(endpoint, ":3300"):
 			round := fixture.monDials.Add(1)
@@ -95,7 +91,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 				if round == 3 {
 					// The renewal handshake raced the key refresh: its tickets
 					// must not be published before the barrier handshake.
-					_, err := client.Load().snapshotAuth().Authorizer(cephx.ServiceMgr)
+					_, err := client.Load().core.SnapshotAuth().Authorizer(cephx.ServiceMgr)
 					barrierHeld <- errors.Is(err, cephx.ErrTicket)
 				}
 				if round == 2 {
@@ -107,7 +103,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 					}
 				}
 				if round > 1 {
-					cfg.monMap = epochMonMap(2, 7)
+					cfg.monMap = clienttest.EpochMonMap(2, 7)
 				}
 				return nil
 			})
@@ -120,14 +116,14 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 				}
 				cancelMutation, mutation = pendingAdmissionMutation(t, c, ctx, fixture.started)
 			}
-			before := c.snapshotAuth()
-			c.mu.Lock()
-			mon, mgr := c.mon, c.mgr
-			c.mu.Unlock()
-			if accepted, err := c.handleMap(mon, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: epochMonMap(2, 7)}); accepted == nil || err != nil {
+			before := c.core.SnapshotAuth()
+			c.core.Mu.Lock()
+			mon, mgr := c.core.Mon, c.core.Mgr
+			c.core.Mu.Unlock()
+			if accepted, err := c.core.HandleMap(mon, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 7)}); accepted == nil || err != nil {
 				t.Fatal("valid auth-epoch notification was rejected", accepted, err)
 			}
-			invalidated := c.snapshotAuth()
+			invalidated := c.core.SnapshotAuth()
 			if _, err := invalidated.Authorizer(cephx.ServiceMgr); !errors.Is(err, cephx.ErrTicket) {
 				t.Fatal("new MGR authorizer admitted a wiped service ticket", err)
 			}
@@ -176,9 +172,9 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 				t.Fatal("renewed epoch could not serve a new raw MGR command", result, err)
 			}
 			if established {
-				c.mu.Lock()
-				preserved := c.mgr == mgr
-				c.mu.Unlock()
+				c.core.Mu.Lock()
+				preserved := c.core.Mgr == mgr
+				c.core.Mu.Unlock()
 				if !preserved || mgr.Err() != nil {
 					t.Fatal("successful ticket renewal replaced the healthy MGR")
 				}
@@ -203,9 +199,9 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 			defer close(release)
 			c, ctx, fixture := epochClient(t, initialEpoch, func(ctx context.Context, round uint32, cfg *peerConfig) error {
 				if round == 2 {
-					cfg.monMap = epochMonMap(2, 8)
+					cfg.monMap = clienttest.EpochMonMap(2, 8)
 					if lagging {
-						cfg.monMap = epochMonMap(1, 7)
+						cfg.monMap = clienttest.EpochMonMap(1, 7)
 					}
 				}
 				if round == 3 {
@@ -215,38 +211,38 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 					case <-ctx.Done():
 						return ctx.Err()
 					}
-					cfg.monMap = epochMonMap(2, 8)
+					cfg.monMap = clienttest.EpochMonMap(2, 8)
 				}
 				return nil
 			})
-			initial := c.snapshotAuth()
+			initial := c.core.SnapshotAuth()
 			if _, err := initial.Authorizer(cephx.ServiceMgr); err != nil || fixture.monDials.Load() != 1 {
 				t.Fatal("initial nonzero auth epoch invalidated newly authenticated tickets", err)
 			}
-			c.mu.Lock()
-			firstMonitor := c.mon
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			firstMonitor := c.core.Mon
+			c.core.Mu.Unlock()
 			if lagging {
-				if _, err := c.handleMap(firstMonitor, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: epochMonMap(2, 8)}); err != nil {
+				if _, err := c.core.HandleMap(firstMonitor, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 8)}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			// Trigger one ordinary renewal. Its AUTH exchange completes before
 			// the candidate sends the changed/lagging MonMap over the wire.
-			updated := c.snapshotAuth()
+			updated := c.core.SnapshotAuth()
 			ticket := updated.Tickets[cephx.ServiceAuth]
 			ticket.RenewAfter = time.Now().Add(-time.Second)
 			updated.Tickets[cephx.ServiceAuth] = ticket
-			c.mu.Lock()
-			c.auth = updated
-			c.mu.Unlock()
-			c.wakeMonitor()
+			c.core.Mu.Lock()
+			c.core.Auth = updated
+			c.core.Mu.Unlock()
+			c.core.WakeMonitor()
 			select {
 			case <-refreshing:
 			case <-ctx.Done():
 				t.Fatal("candidate publication resurrected older-epoch tickets", ctx.Err(), fixture.monDials.Load())
 			}
-			if _, err := c.snapshotAuth().Authorizer(cephx.ServiceMgr); !errors.Is(err, cephx.ErrTicket) {
+			if _, err := c.core.SnapshotAuth().Authorizer(cephx.ServiceMgr); !errors.Is(err, cephx.ErrTicket) {
 				t.Fatal("candidate restored invalidated MGR authorizer admission", err)
 			}
 			wait, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
@@ -265,15 +261,15 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 			if c.Snapshot().GlobalID != initial.GlobalID || fixture.monDials.Load() != 3 {
 				t.Fatal("epoch fencing reset identity or caused repeated invalidation")
 			}
-			c.mu.Lock()
-			auth := c.auth
-			c.mu.Unlock()
-			if accepted, err := c.handleMap(firstMonitor, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: epochMonMap(99, 99)}); accepted != nil || err != nil {
+			c.core.Mu.Lock()
+			auth := c.core.Auth
+			c.core.Mu.Unlock()
+			if accepted, err := c.core.HandleMap(firstMonitor, msgr.MessageData{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(99, 99)}); accepted != nil || err != nil {
 				t.Fatal("superseded MON could invalidate current tickets", accepted, err)
 			}
-			c.mu.Lock()
-			preserved := c.auth == auth
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			preserved := c.core.Auth == auth
+			c.core.Mu.Unlock()
 			if !preserved {
 				t.Fatal("superseded MON changed current epoch credentials")
 			}

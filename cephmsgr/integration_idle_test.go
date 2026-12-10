@@ -125,9 +125,9 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	if result, err := c.MgrCommand(ctx, query); err != nil || !json.Valid(result.Data) {
 		t.Fatal("establish the initial MGR session", err)
 	}
-	c.mu.Lock()
-	mon, mgr, auth, managerID := c.mon, c.mgr, c.auth, c.mgrMap.GlobalID
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	mon, mgr, auth, managerID := c.core.Mon, c.core.Mgr, c.core.Auth, c.core.MgrMap.GlobalID
+	c.core.Mu.Unlock()
 	for _, ticket := range auth.Tickets {
 		if time.Until(ticket.RenewAfter) < time.Minute {
 			t.Fatal("fixture ticket would renew during the idle test")
@@ -144,9 +144,9 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 		t.Fatal("authenticate the slow-keepalive trim control", err)
 	}
 	defer control.Close()
-	control.mu.Lock()
-	controlMon, controlAuth := control.mon, control.auth
-	control.mu.Unlock()
+	control.core.Mu.Lock()
+	controlMon, controlAuth := control.core.Mon, control.core.Auth
+	control.core.Mu.Unlock()
 	for _, ticket := range controlAuth.Tickets {
 		if time.Until(ticket.RenewAfter) < time.Minute {
 			t.Fatal("trim control would renew instead of remaining idle")
@@ -188,26 +188,26 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	if controlDone != nil {
 		t.Fatal("MON did not trim the idle slow-keepalive control before its first ping")
 	}
-	c.mu.Lock()
-	unchanged := c.mon == mon && c.mgr == mgr && c.auth == auth && c.monReady
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	unchanged := c.core.Mon == mon && c.core.Mgr == mgr && c.core.Auth == auth && c.core.MonReady
+	c.core.Mu.Unlock()
 	monActivity, mgrActivity := monReads.Load()-initialMonReads, mgrReads.Load()-initialMgrReads
 	if !unchanged || mon.Err() != nil || mgr.Err() != nil || monDials.Load() != 1 || mgrDials.Load() != 1 || monActivity < 3 || mgrActivity < 3 {
 		t.Fatal("idle session reconnected, renewed or stopped receiving", unchanged, mon.Err(), mgr.Err(), monDials.Load(), mgrDials.Load(), monActivity, mgrActivity)
 	}
 	// Change the active MGR from an independent native client. The idle
 	// client's original MON connection must still deliver its MgrMap.
-	c.mu.Lock()
-	name := c.mgrMap.Name
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	name := c.core.MgrMap.Name
+	c.core.Mu.Unlock()
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
 	if _, err := observer.MonCommand(ctx, Command{JSON: encoded}); err != nil {
 		t.Fatal("independent MGR switch", err)
 	}
 	for {
-		c.mu.Lock()
-		changed, signal := c.mgrMap.Available && c.mgrMap.GlobalID != managerID, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		changed, signal := c.core.MgrMap.Available && c.core.MgrMap.GlobalID != managerID, c.core.Changed
+		c.core.Mu.Unlock()
 		if changed {
 			break
 		}
@@ -220,9 +220,9 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	if result, err := c.MgrCommand(ctx, query); err != nil || !json.Valid(result.Data) {
 		t.Fatal("new MGR command after idle map update", err)
 	}
-	c.mu.Lock()
-	unchanged = c.mon == mon && c.auth == auth && c.monReady
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	unchanged = c.core.Mon == mon && c.core.Auth == auth && c.core.MonReady
+	c.core.Mu.Unlock()
 	if !unchanged || monDials.Load() != 1 || mgrDials.Load() != 2 {
 		t.Fatal("map delivery required MON reconnect or renewal", unchanged, monDials.Load(), mgrDials.Load())
 	}

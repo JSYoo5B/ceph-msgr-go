@@ -29,9 +29,9 @@ func TestOSDWatcherLocalRejectionNeverSends(t *testing.T) {
 		input.ModificationTime = OSDTime{}
 		input.Operations = []OSDOperation{{Code: OSDListWatchers, ListWatchers: OSDListWatchersInput{MaxOutputBytes: 512}}}
 		edit(&input)
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		if err == nil || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatal("invalid watcher request submitted", err)
 		}
 		select {
