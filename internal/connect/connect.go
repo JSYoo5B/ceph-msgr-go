@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -136,4 +137,43 @@ func ValidateMapMessageHeader(m msgr.MessageData) error {
 		return fmt.Errorf("%w: map message compatibility version %d: %w", msgr.ErrFrame, m.CompatVersion, wire.ErrVersion)
 	}
 	return nil
+}
+
+// MonTarget is one MON dial candidate: the dial string and the full address
+// SERVER_IDENT must match.
+type MonTarget struct {
+	Endpoint string
+	Address  msgr.Address
+}
+
+// MonTargets returns the seeds, then the learned MonMap addresses. When the
+// current MON session is admitted and healthy and its exact target is still
+// listed, that target moves to the front: routine renewal re-authenticates to
+// the MON that already admitted this GlobalID, instead of first spending the
+// setup timeout on an unreachable earlier seed while the rotating keys behind
+// the reclaim proof age (native Tentacle refuses a reclaim whose rotating AUTH
+// secret expired with -13). The other targets keep their order as fallbacks.
+// Every attempt presents the same GlobalID and current AUTH ticket.
+func MonTargets(seeds []string, learned []msgr.Address, admitted MonTarget, healthy bool) ([]MonTarget, []error) {
+	var failures []error
+	targets := make([]MonTarget, 0, len(seeds)+len(learned))
+	for _, seed := range seeds {
+		endpoint, address, err := SeedAddress(seed)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		targets = append(targets, MonTarget{Endpoint: endpoint, Address: address})
+	}
+	for _, address := range learned {
+		// A dial string cannot retain all authenticated address fields.
+		// SERVER_IDENT compares the full target, including IPv6 scope/flow.
+		targets = append(targets, MonTarget{Endpoint: DialAddress(address), Address: address})
+	}
+	if healthy {
+		if i := slices.Index(targets, admitted); i > 0 {
+			targets = slices.Insert(slices.Delete(targets, i, i+1), 0, admitted)
+		}
+	}
+	return targets, failures
 }
