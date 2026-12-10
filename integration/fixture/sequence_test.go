@@ -173,8 +173,10 @@ func TestSequenceRunsEachTestAloneInOrderWithACheckAfterEach(t *testing.T) {
 	}
 	want := []string{
 		"list api ^TestB$|^TestA$", "run api/TestB", "check", "run api/TestA",
+		"list daemon ^TestB$|^TestA$",
 		"list client ^TestB$|^TestA$",
 		"list api ^TestA$|^TestC$",
+		"list daemon ^TestA$|^TestC$",
 		"list client ^TestA$|^TestC$", "check", "run client/TestC",
 		"check",
 	}

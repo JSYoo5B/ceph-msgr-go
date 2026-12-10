@@ -317,8 +317,9 @@ func ciSuiteTestFiles(root, pkg string) ([]string, error) {
 }
 
 // ciNativeSuite is one package whose native tests catalog rows select, keyed
-// "label/TestName". The product's API (integration) and client (cephmsgr)
-// suites run on the controller's own fixture; the RGW checkpoints of this
+// "label/TestName" (a label may contain "/", a test name never does). The
+// product's API (integration), client (client/control) and daemon
+// (daemon/mgr) suites run on the controller's own fixture; the RGW checkpoints of this
 // module (label fixture) start their own cluster, and only a row with
 // rgw_native=1 routes to them (rgw_native_route.go).
 type ciNativeSuite struct {
@@ -332,10 +333,24 @@ var (
 	ciRGWNativeTest     = rgwNativeCheckpoint
 	ciNativeSuites      = []ciNativeSuite{
 		{"integration", "integration", ciProductNativeTest, false},
-		{"cephmsgr", "cephmsgr", ciProductNativeTest, false},
+		{"client/control", "client/control", ciProductNativeTest, false},
+		{"daemon/mgr", "daemon/mgr", ciProductNativeTest, false},
 		{rgwNativeSuite, "integration/fixture", ciRGWNativeTest, true},
 	}
 )
+
+// ciModulePath is the import path of the root module, whose package
+// directories label its native suites.
+const ciModulePath = "github.com/JSYoo5B/ceph-msgr-go"
+
+// ciSplitKey splits a "label/TestName" key at its last "/".
+func ciSplitKey(key string) (label, name string) {
+	i := strings.LastIndex(key, "/")
+	if i < 0 {
+		return "", key
+	}
+	return key[:i], key[i+1:]
+}
 
 // ciRoutedSuite reports whether label is the suite of rows with rgw_native=1.
 func ciRoutedSuite(label string) bool {
@@ -430,7 +445,7 @@ func ciSelection(sources map[string]string, scenarios []ciScenario) ([]ciTestSel
 		}
 		matches := 0
 		for index := range rows {
-			label, name, _ := strings.Cut(rows[index].Test, "/")
+			label, name := ciSplitKey(rows[index].Test)
 			// A routed row selects only the RGW checkpoints, every other
 			// row only the suites the controller runs on its fixture.
 			if ciRoutedSuite(label) != (p.rgwNative == "1") || !selector.MatchString(name) || part != nil && !part[rows[index].Test] {
@@ -497,7 +512,7 @@ func TestCINativeCompiledInventory(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	// -list compiles and lists the root-module suites; it executes no test body.
-	cmd := exec.CommandContext(ctx, "go", "test", "-mod=readonly", "-json", "-list", "^TestCeph.*Integration$", "./integration", "./cephmsgr")
+	cmd := exec.CommandContext(ctx, "go", "test", "-mod=readonly", "-json", "-list", "^TestCeph.*Integration$", "./integration", "./client/control", "./daemon/mgr")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOWORK=off", "CGO_ENABLED=0")
 	output, err := cmd.Output()
@@ -514,7 +529,7 @@ func TestCINativeCompiledInventory(t *testing.T) {
 		}
 		name := strings.TrimSpace(event.Output)
 		if event.Action == "output" && native.MatchString(name) {
-			compiled = append(compiled, filepath.Base(event.Package)+"/"+name)
+			compiled = append(compiled, strings.TrimPrefix(event.Package, ciModulePath+"/")+"/"+name)
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -573,7 +588,7 @@ func ciDeclaredRoutedTests(t *testing.T) []string {
 	}
 	var declared []string
 	for key := range sources {
-		if label, name, _ := strings.Cut(key, "/"); ciRoutedSuite(label) {
+		if label, name := ciSplitKey(key); ciRoutedSuite(label) {
 			declared = append(declared, name)
 		}
 	}
@@ -592,21 +607,21 @@ func TestCIInventoryRefusesMissingStaleAndDuplicateEntries(t *testing.T) {
 
 func TestCISelectionRefusesUnselectedTestsAndEmptyRows(t *testing.T) {
 	sources := map[string]string{
-		"integration/TestCephAIntegration": "integration/a_test.go",
-		"cephmsgr/TestCephBIntegration":    "cephmsgr/b_test.go",
+		"integration/TestCephAIntegration":    "integration/a_test.go",
+		"client/control/TestCephBIntegration": "client/control/b_test.go",
 	}
 	row := func(id, selector string) ciScenario {
 		return ciScenario{ID: id, Params: map[string]string{"test_run": selector}}
 	}
 	rows, problems := ciSelection(sources, []ciScenario{row("a", "^TestCephAIntegration$"), row("b", "^TestCephBIntegration$")})
-	if len(problems) != 0 || len(rows) != 2 || rows[0].Test != "cephmsgr/TestCephBIntegration" || !slices.Equal(rows[1].Required, []string{"a"}) {
+	if len(problems) != 0 || len(rows) != 2 || rows[0].Test != "client/control/TestCephBIntegration" || !slices.Equal(rows[1].Required, []string{"a"}) {
 		t.Fatalf("complete selection: rows %+v problems %v", rows, problems)
 	}
 	for name, test := range map[string]struct {
 		scenarios []ciScenario
 		want      string
 	}{
-		"native test without a row": {[]ciScenario{row("a", "^TestCephAIntegration$")}, "no catalog selector includes cephmsgr/TestCephBIntegration"},
+		"native test without a row": {[]ciScenario{row("a", "^TestCephAIntegration$")}, "no catalog selector includes client/control/TestCephBIntegration"},
 		"row that selects nothing":  {[]ciScenario{row("a", "^TestCeph[AB]Integration$"), row("gone", "^TestCephGoneIntegration$")}, "gone: effective fixture selector matches no native tests"},
 		"invalid selector":          {[]ciScenario{row("a", "^TestCeph[AB]Integration$"), row("bad", "(")}, "bad: "},
 	} {
@@ -619,8 +634,8 @@ func TestCISelectionRefusesUnselectedTestsAndEmptyRows(t *testing.T) {
 
 func TestCINativeSourcesRefuseDuplicateNames(t *testing.T) {
 	root := t.TempDir()
-	for _, pkg := range []string{"integration", "cephmsgr"} {
-		if err := os.Mkdir(filepath.Join(root, pkg), 0o700); err != nil {
+	for _, pkg := range []string{"integration", "client/control"} {
+		if err := os.MkdirAll(filepath.Join(root, pkg), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -632,9 +647,9 @@ func TestCINativeSourcesRefuseDuplicateNames(t *testing.T) {
 	}
 	native := "func TestCephAIntegration(t *testing.T) {}\n"
 	write("integration/a_test.go", native+"func TestCephAHelper(t *testing.T) {}\nfunc (s suite) TestCephMethodIntegration(t *testing.T) {}\n")
-	write("cephmsgr/a_test.go", native)
+	write("client/control/a_test.go", native)
 	sources, err := ciNativeSources(root)
-	if err != nil || !maps.Equal(sources, map[string]string{"integration/TestCephAIntegration": "integration/a_test.go", "cephmsgr/TestCephAIntegration": "cephmsgr/a_test.go"}) {
+	if err != nil || !maps.Equal(sources, map[string]string{"integration/TestCephAIntegration": "integration/a_test.go", "client/control/TestCephAIntegration": "client/control/a_test.go"}) {
 		t.Fatalf("sources %v, err %v", sources, err)
 	}
 	// A build-ignored file and a raw string that reads like a declaration
@@ -643,9 +658,9 @@ func TestCINativeSourcesRefuseDuplicateNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("integration/doc_test.go", "const doc = `\nfunc TestCephTextIntegration(t *testing.T) {}\n`\n")
-	write("cephmsgr/helper.go", "func TestCephSourceIntegration(t *testing.T) {}\n")
+	write("client/control/helper.go", "func TestCephSourceIntegration(t *testing.T) {}\n")
 	sources, err = ciNativeSources(root)
-	if err != nil || !maps.Equal(sources, map[string]string{"integration/TestCephAIntegration": "integration/a_test.go", "cephmsgr/TestCephAIntegration": "cephmsgr/a_test.go"}) {
+	if err != nil || !maps.Equal(sources, map[string]string{"integration/TestCephAIntegration": "integration/a_test.go", "client/control/TestCephAIntegration": "client/control/a_test.go"}) {
 		t.Fatalf("sources %v, err %v", sources, err)
 	}
 	write("integration/b_test.go", native)

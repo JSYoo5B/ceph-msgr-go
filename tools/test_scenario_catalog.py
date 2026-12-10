@@ -66,7 +66,7 @@ class TreeTests(unittest.TestCase):
         ], "fixed_jobs": [{"id": "unit", "job": "unit"}]})
 
     def test_refuses_refused_declarations(self):
-        self.write("cephmsgr/y_test.go", declaring("//scenario:row osd.b key=aes", test="TestCephYIntegration"))
+        self.write("client/control/y_test.go", declaring("//scenario:row osd.b key=aes", test="TestCephYIntegration"))
         with self.assertRaises(catalog.CatalogError) as raised:
             catalog.load(self.root)
         self.assertIn("duplicate scenario identifier osd.b", str(raised.exception))

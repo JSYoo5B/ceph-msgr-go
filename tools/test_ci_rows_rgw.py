@@ -156,7 +156,7 @@ class RoutedRowRefusalTest(unittest.TestCase):
 
     def test_routed_listing_must_list_the_test_once(self):
         entry = row(test_run="^%s$" % CHECKPOINT)
-        product = {"integration": {CHECKPOINT: 1}, "cephmsgr": {}}
+        product = {"integration": {CHECKPOINT: 1}, "client/control": {}}
         for count, refused in ((1, False), (0, True), (2, True)):
             with self.subTest(count=count):
                 problems = plan.selector_problems([entry], product, {".": {CHECKPOINT: count} if count else {}})
@@ -164,7 +164,7 @@ class RoutedRowRefusalTest(unittest.TestCase):
         # An ordinary row is never resolved against the fixture module.
         ordinary = {"id": "o", "group": "mon-mgr", "params": {"key": "aes", "service": "aes", "family": "4",
                                                               "test_run": "^%s$" % CHECKPOINT}}
-        self.assertEqual(len(plan.selector_problems([ordinary], {"integration": {}, "cephmsgr": {}},
+        self.assertEqual(len(plan.selector_problems([ordinary], {"integration": {}, "client/control": {}},
                                                     {".": {CHECKPOINT: 1}})), 1)
 
 

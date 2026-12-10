@@ -59,7 +59,7 @@ class FailureAnnotationsTest(unittest.TestCase):
                "    integration_pause_test.go:7: internal session failed\n", "--- FAIL: TestPrivate\n"]
         result = annotations(log, 1)
         self.assertEqual(result[1], "::error file=integration/commands_test.go,line=42::public command failed")
-        self.assertEqual(result[3], "::error file=cephmsgr/integration_pause_test.go,line=7::internal session failed")
+        self.assertEqual(result[3], "::error file=client/control/integration_pause_test.go,line=7::internal session failed")
         abrupt = annotations(log[:3] + ["--- PASS: TestPublic\n", "Running Ceph test suite: client\n"], 137)
         self.assertEqual(len(abrupt), 1)
         self.assertIn("Last started Go test: TestPublic", abrupt[0])
@@ -74,7 +74,9 @@ class FailureAnnotationsTest(unittest.TestCase):
                "=== RUN   TestCephOSDXattrsIntegration/GET_GETALL_READ_STAT_and_missing_attr\n",
                "--- PASS: TestCephOSDXattrsIntegration (17.39s)\n",
                "    --- PASS: TestCephOSDXattrsIntegration/GET_GETALL_READ_STAT_and_missing_attr (0.40s)\n",
-               "PASS\n", "Running Ceph test suite: client\n", "PASS\n",
+               "PASS\n", "Running Ceph test suite: daemon\n", "PASS\n",
+               "testing: warning: no tests to run\n",
+               "Running Ceph test suite: client\n", "PASS\n",
                "testing: warning: no tests to run\n",
                "2026/10/14 21:13:15 container cleanup finished\n",
                "open /tmp/ceph-msgr-integration-2438852291/osd-xattr-permission-list.json: permission denied\n",
@@ -87,7 +89,7 @@ class FailureAnnotationsTest(unittest.TestCase):
                 self.assertIn("Last started Go test: TestCephOSDXattrsIntegration/GET_GETALL_READ_STAT_and_missing_attr", result[0])
                 self.assertIn("Last completed passing Go test: TestCephOSDXattrsIntegration/GET_GETALL_READ_STAT_and_missing_attr", result[0])
                 self.assertIn("Failure phase: post-suite fixture metadata", result[0])
-                self.assertIn("api/client PASS markers were observed", result[0])
+                self.assertIn("api/daemon/client PASS markers were observed", result[0])
                 self.assertNotIn("No Go test start", result[0])
                 self.assertNotIn("2438852291", result[0])
 
@@ -171,7 +173,7 @@ class FailureAnnotationsTest(unittest.TestCase):
                "    current_test.go:8: current assertion\n", "current cause\n",
                "--- FAIL: TestCurrent\n"]
         result = annotations(log, 1)
-        self.assertEqual(result[1], "::error file=cephmsgr/current_test.go,line=8::current assertion%0Acurrent cause")
+        self.assertEqual(result[1], "::error file=client/control/current_test.go,line=8::current assertion%0Acurrent cause")
         self.assertNotIn("old cause", "\n".join(result))
 
     def test_crash_jsonl_exposes_only_validated_metadata_and_native_frames(self):

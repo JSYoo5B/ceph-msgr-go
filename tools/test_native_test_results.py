@@ -6,7 +6,7 @@ import unittest
 
 import native_test_results as results
 import scenario_plan as plan
-from test_go_test_list import SHAPES, TWICE, module, tests_file
+from test_go_test_list import SHAPES, empty_package, TWICE, module, tests_file
 from test_rgw_native_gate import stream as rgw_stream
 
 CHECKPOINT = "TestRGWNativeCheckpointIntegration"
@@ -160,9 +160,10 @@ class NativeResultTests(unittest.TestCase):
 
     def test_snapshot_uses_tested_source_and_rejects_missing_or_subtest_selector(self):
         root = module(self, {"new_test.go": tests_file("func TestNew(t *testing.T) {}")})
-        client = root / "cephmsgr"
-        client.mkdir()
-        (client / "client_test.go").write_text(tests_file("func TestNewClient(t *testing.T) {}", package="cephmsgr"),
+        empty_package(root, "daemon/mgr")
+        client = root / "client" / "control"
+        client.mkdir(parents=True)
+        (client / "client_test.go").write_text(tests_file("func TestNewClient(t *testing.T) {}", package="control"),
                                                encoding="utf-8")
         self.assertEqual(results.snapshot(root, "^TestNew$")["expected"], [["api", "TestNew"]])
         self.assertEqual(results.snapshot(root, "^TestNew")["expected"], [["api", "TestNew"], ["client", "TestNewClient"]])
@@ -172,8 +173,9 @@ class NativeResultTests(unittest.TestCase):
 
     def test_snapshot_selects_the_tests_go_lists(self):
         root = module(self, SHAPES)
-        (root / "cephmsgr").mkdir()
-        (root / "cephmsgr" / "doc.go").write_text("package cephmsgr\n", encoding="utf-8")
+        empty_package(root, "daemon/mgr")
+        (root / "client" / "control").mkdir(parents=True)
+        (root / "client" / "control" / "doc.go").write_text("package control\n", encoding="utf-8")
         # Literal expectation: TestMain, the method, the lowercase helper and the
         # build-constrained test are not selectable; the bare Test and the
         # aliased-import test are.
@@ -192,8 +194,9 @@ class NativeResultTests(unittest.TestCase):
         # suite. Without the refusal, a log of the internal test alone has one
         # PASS for api/TestActual and would satisfy the request.
         root = module(self, TWICE)
-        (root / "cephmsgr").mkdir()
-        (root / "cephmsgr" / "client_test.go").write_text(tests_file("func TestActual(t *testing.T) {}", package="cephmsgr"),
+        empty_package(root, "daemon/mgr")
+        (root / "client" / "control").mkdir(parents=True)
+        (root / "client" / "control" / "client_test.go").write_text(tests_file("func TestActual(t *testing.T) {}", package="control"),
                                                           encoding="utf-8")
         for selector in ("^TestActual$", "^Test", "Actual"):
             with self.subTest(selector), self.assertRaisesRegex(ValueError, "TestActual is listed 2 times for integration"):

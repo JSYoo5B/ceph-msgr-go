@@ -12,7 +12,7 @@ from unittest import mock
 
 import native_env
 import scenario_plan as plan
-from test_go_test_list import SHAPES, module, tests_file
+from test_go_test_list import SHAPES, empty_package, module, tests_file
 
 
 def entry(sid, group="mon-mgr", **params):
@@ -300,7 +300,7 @@ class CatalogTests(unittest.TestCase):
     def test_a_row_with_any_selected_test_not_declared_shareable_is_not_grouped(self):
         rows = [entry("a.1", test_run="^TestCephAIntegration$"), entry("a.2", test_run="^TestCephB(One|Two)Integration$")]
         for declared in ({**self.declared, **sharing_tests({"TestCephBTwoIntegration": "isolated"})},
-                         {**self.declared, **sharing_tests({"TestCephBTwoIntegration": None}, label="cephmsgr")},
+                         {**self.declared, **sharing_tests({"TestCephBTwoIntegration": None}, label="client/control")},
                          {key: value for key, value in self.declared.items()
                           if key not in ("integration/TestCephBTwoIntegration", "integration/TestCephBOneIntegration")}):
             with self.subTest(declared=declared):
@@ -463,7 +463,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_selector_that_matches_no_test_is_reported(self):
         scenarios = [entry("a", test_run="^TestNothing$"), entry("b", test_run="^TestReal$"), entry("c")]
-        problems = plan.selector_problems(scenarios, {"integration": {"TestReal": 1}, "cephmsgr": {}})
+        problems = plan.selector_problems(scenarios, {"integration": {"TestReal": 1}, "client/control": {}})
         self.assertEqual(len(problems), 1)
         self.assertIn("a: selector", problems[0])
 
@@ -474,9 +474,10 @@ class CatalogTests(unittest.TestCase):
 
     def test_selectors_resolve_against_the_tests_go_lists(self):
         root = module(self, SHAPES)
-        client = root / "cephmsgr"
-        client.mkdir()
-        (client / "client_test.go").write_text(tests_file("func TestClient(t *testing.T) {}", package="cephmsgr"),
+        empty_package(root, "daemon/mgr")
+        client = root / "client" / "control"
+        client.mkdir(parents=True)
+        (client / "client_test.go").write_text(tests_file("func TestClient(t *testing.T) {}", package="control"),
                                                encoding="utf-8")
         tests = plan.integration_tests(root)
         # Literal expectation: the bare Test, the aliased-import test and the
@@ -496,9 +497,10 @@ class CatalogTests(unittest.TestCase):
                              "external_test.go": tests_file("func TestActual(t *testing.T) {}",
                                                             package="integration_test"),
                              "other_test.go": tests_file("func TestOther(t *testing.T) {}")})
-        (root / "cephmsgr").mkdir()
-        (root / "cephmsgr" / "client_test.go").write_text(
-            tests_file("func TestActual(t *testing.T) {}", package="cephmsgr"), encoding="utf-8")
+        empty_package(root, "daemon/mgr")
+        (root / "client" / "control").mkdir(parents=True)
+        (root / "client" / "control" / "client_test.go").write_text(
+            tests_file("func TestActual(t *testing.T) {}", package="control"), encoding="utf-8")
         listing = plan.suite_tests(root)
         self.assertEqual(dict(listing["integration"]), {"TestActual": 2, "TestOther": 1})
         scenarios = [entry("dup", test_run="^TestActual$"), entry("broad", test_run="^Test"),
@@ -508,7 +510,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("TestActual is listed 2 times for integration", problems[0])
         # The same name once in each suite is two tests the gate tells apart.
         self.assertEqual(plan.selector_problems([entry("client", test_run="^TestActual$")],
-                                                {"integration": {"TestActual": 1}, "cephmsgr": {"TestActual": 1}}), [])
+                                                {"integration": {"TestActual": 1}, "client/control": {"TestActual": 1}}), [])
 
     def test_pr_catalog_may_add_an_input_but_never_a_workflow_variable(self):
         # A newer catalog's new parameter is forwarded by the trusted rule;

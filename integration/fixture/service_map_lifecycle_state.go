@@ -18,7 +18,7 @@ import (
 )
 
 // service-map-lifecycle-state records, for the ServiceMap lifecycle cell
-// (cephmsgr/integration_service_map_lifecycle_test.go), native observations
+// (client/control/integration_service_map_lifecycle_test.go), native observations
 // that do not go through the Go client under test:
 //
 //   - the MgrMap and the quorum with its leader, read through any MON;

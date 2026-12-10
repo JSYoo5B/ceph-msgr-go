@@ -549,12 +549,12 @@ def fixture_values(scenarios, selectors, tests, listing, routed_listing):
     or that Go lists but the reader does not find, is a problem: the reader
     must see exactly the tests that exist."""
     problems = []
-    read = {key.split("/", 1)[1] for key in tests if not key.startswith("fixture/")}
+    read = {key.rsplit("/", 1)[1] for key in tests if not key.startswith("fixture/")}
     listed = {name for names in listing.values() for name in names
-              if sharing_sources.SUITES[0][2].fullmatch(name)}
-    routed_read = {key.split("/", 1)[1] for key in tests if key.startswith("fixture/")}
+              if sharing_sources.PRODUCT_TEST.fullmatch(name)}
+    routed_read = {key.rsplit("/", 1)[1] for key in tests if key.startswith("fixture/")}
     routed = {name for names in (routed_listing or {}).values() for name in names
-              if sharing_sources.SUITES[2][2].fullmatch(name)}
+              if sharing_sources.ROUTED_TEST.fullmatch(name)}
     for name in sorted(read - listed):
         problems.append("native test %s is declared in a file Go does not list (build-excluded?)" % name)
     for name in sorted(listed - read):
@@ -649,19 +649,20 @@ def fixed_job_problems(document, workflow_text):
     return problems
 
 
-SUITE_PACKAGES = ("integration", "cephmsgr")
+SUITE_PACKAGES = ("integration", "daemon/mgr", "client/control")
 
 
 def suite_tests(root=ROOT):
-    """{package: {top-level test: count}} that Go lists for both native suites.
+    """{package: {top-level test: count}} that Go lists for the native suites.
 
-    The native runner applies one selector to the API suite (integration) and
-    the client suite (cephmsgr), as the result gate does."""
+    The native runner applies one selector to the API suite (integration), the
+    daemon suite (daemon/mgr) and the client suite (client/control), as the
+    result gate does."""
     return go_test_list.list_tests(root, ["./" + package for package in SUITE_PACKAGES])
 
 
 def integration_tests(root=ROOT):
-    """Names of the top-level Go tests of both native suites, each once."""
+    """Names of the top-level Go tests of the native suites, each once."""
     return set().union(*suite_tests(root).values())
 
 

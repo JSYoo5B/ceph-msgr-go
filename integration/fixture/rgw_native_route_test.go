@@ -142,11 +142,11 @@ func TestRGWNativeRouteKeepsTheStreamAndPrintsItsOutput(t *testing.T) {
 // selector would match their names.
 func TestRGWNativeRouteSelectsOnlyItsOwnSuite(t *testing.T) {
 	sources := map[string]string{
-		"integration/TestCephAIntegration":                "integration/a_test.go",
-		"fixture/TestRGWNativeCheckpointIntegration":      "integration/fixture/c_test.go",
-		"fixture/TestRGWNativeMultiStripeIntegration":     "integration/fixture/m_test.go",
-		"cephmsgr/TestRGWNativeCheckpointIntegration":     "cephmsgr/x_test.go",
-		"integration/TestRGWNativeMultiStripeIntegration": "integration/y_test.go",
+		"integration/TestCephAIntegration":                  "integration/a_test.go",
+		"fixture/TestRGWNativeCheckpointIntegration":        "integration/fixture/c_test.go",
+		"fixture/TestRGWNativeMultiStripeIntegration":       "integration/fixture/m_test.go",
+		"client/control/TestRGWNativeCheckpointIntegration": "client/control/x_test.go",
+		"integration/TestRGWNativeMultiStripeIntegration":   "integration/y_test.go",
 	}
 	rows := []ciScenario{
 		{ID: "product", Params: map[string]string{"test_run": "Integration$"}},
@@ -162,11 +162,11 @@ func TestRGWNativeRouteSelectsOnlyItsOwnSuite(t *testing.T) {
 		candidates[test.Test] = test.Candidates
 	}
 	want := map[string][]string{
-		"integration/TestCephAIntegration":                {"product"},
-		"fixture/TestRGWNativeCheckpointIntegration":      {"checkpoint"},
-		"fixture/TestRGWNativeMultiStripeIntegration":     {"multistripe"},
-		"cephmsgr/TestRGWNativeCheckpointIntegration":     {"product"},
-		"integration/TestRGWNativeMultiStripeIntegration": {"product"},
+		"integration/TestCephAIntegration":                  {"product"},
+		"fixture/TestRGWNativeCheckpointIntegration":        {"checkpoint"},
+		"fixture/TestRGWNativeMultiStripeIntegration":       {"multistripe"},
+		"client/control/TestRGWNativeCheckpointIntegration": {"product"},
+		"integration/TestRGWNativeMultiStripeIntegration":   {"product"},
 	}
 	for test, rows := range want {
 		if !slices.Equal(candidates[test], rows) {

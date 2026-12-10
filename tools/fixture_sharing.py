@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fixture sharing: the one reader of the `//fixture:` declarations.
 
-Every native test (TestCeph...Integration in integration and cephmsgr, and
+Every native test (TestCeph...Integration in integration, client/control and
+daemon/mgr, and
 the routed RGW checkpoints TestRGWNative...Integration of integration/fixture)
 declares beside its function, as the last line of its doc comment, whether a
 later test may use the fixture it ran on:
@@ -60,13 +61,18 @@ from pathlib import Path
 
 import scenario_catalog
 
+# The native test name patterns of the product suites and of the routed suite.
+PRODUCT_TEST = re.compile(r"TestCeph\w*Integration")
+ROUTED_TEST = re.compile(r"TestRGWNative\w*Integration")
 # (label, directory, native test name pattern, routed): the suites whose
-# native tests declare fixture sharing. The routed suite holds the RGW
-# checkpoints, which only rows with rgw_native=1 select.
+# native tests declare fixture sharing. A test is keyed "<label>/<Test>"; a
+# label may contain "/", the test name never does. The routed suite holds the
+# RGW checkpoints, which only rows with rgw_native=1 select.
 SUITES = (
-    ("integration", "integration", re.compile(r"TestCeph\w*Integration"), False),
-    ("cephmsgr", "cephmsgr", re.compile(r"TestCeph\w*Integration"), False),
-    ("fixture", "integration/fixture", re.compile(r"TestRGWNative\w*Integration"), True),
+    ("integration", "integration", PRODUCT_TEST, False),
+    ("client/control", "client/control", PRODUCT_TEST, False),
+    ("daemon/mgr", "daemon/mgr", PRODUCT_TEST, False),
+    ("fixture", "integration/fixture", ROUTED_TEST, True),
 )
 VALUES = ("shareable", "isolated")
 PREFIX = "//fixture:"
@@ -161,7 +167,7 @@ def selection_value(selector, routed, tests):
     except re.error:
         return None, [], [], []
     selected = sorted(key for key in tests
-                      if (key.split("/", 1)[0] == "fixture") == routed and pattern.search(key.split("/", 1)[1]))
+                      if (key.rsplit("/", 1)[0] == "fixture") == routed and pattern.search(key.rsplit("/", 1)[1]))
     isolating = [key for key in selected if tests[key]["value"] == "isolated"]
     undeclared = [key for key in selected if tests[key]["value"] not in VALUES]
     if not selected or undeclared:

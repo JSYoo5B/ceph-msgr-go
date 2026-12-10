@@ -67,7 +67,7 @@ SCRIPT = "service_map_holder_oracle.py"
 # A holder outlives the bound of every cell that judges its registration: the
 # ServiceMap lifecycle cell keeps holder A registered for up to its 6-minute
 # context and checks this cap against it
-# (cephmsgr/integration_service_map_lifecycle_test.go). Cleanup kills a live
+# (client/control/integration_service_map_lifecycle_test.go). Cleanup kills a live
 # holder, and container termination bounds a leaked one.
 LIFETIME = 420
 READY_WAIT = 40

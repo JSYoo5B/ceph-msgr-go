@@ -15,7 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/cephfs"
 )
 
-// The MDS daemon role's stock observers (part 1, cephmsgr/mds_daemon.go):
+// The MDS daemon role's stock observers (part 1, daemon/mds/daemon.go):
 // the native CLI and libcephfs of the fixture's client container read and
 // act on the owned filesystem of the mgr-peer-mds control, beside which the
 // test runs a Go MDS daemon. Nothing here runs Go code or a fake daemon;

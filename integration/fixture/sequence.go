@@ -29,7 +29,7 @@ import (
 // the same profile; it declares a capability only when every member is one
 // exact test, and a member that is its fixture's default selection or a soak
 // runs alone. The fixture runs every selected top-level test alone
-// (-test.run ^Name$), in row order, then suite order (api, client), then the
+// (-test.run ^Name$), in row order, then suite order (api, daemon, client), then the
 // suite's listing order, each test once, and requires the start-state check
 // (start_state.go) to pass within sequenceStartStateBudget after every test
 // before the next one runs and after the last one. A failed test or a failed
