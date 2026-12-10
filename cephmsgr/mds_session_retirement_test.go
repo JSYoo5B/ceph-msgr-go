@@ -4,18 +4,20 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 )
 
 func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
 	for _, state := range []MDSSessionState{MDSSessionRejected, MDSSessionClosed, MDSSessionLost} {
 		t.Run(stateName(state), func(t *testing.T) {
-			c := &Client{}
+			c := &Client{core: &client.Core{}}
 			m := &MDSConnection{client: c}
 			s := &MDSSession{conn: m, state: MDSSessionOpening, changed: make(chan struct{}), done: make(chan struct{})}
 			m.cephfs = s
 			cause := errors.New("terminal session")
 			unresolved := state == MDSSessionLost
-			c.mu.Lock()
+			c.core.Mu.Lock()
 			started, finished := make(chan struct{}), make(chan struct{})
 			go func() {
 				close(started)
@@ -31,7 +33,7 @@ func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
 				early = true
 			case <-time.After(50 * time.Millisecond):
 			}
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			select {
 			case <-finished:
 			case <-time.After(time.Second):
@@ -40,7 +42,7 @@ func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
 			if early {
 				t.Fatal("terminal state was published before the connection slot/address was retired")
 			}
-			if m.cephfs != nil || c.mdsUnresolved[m.address] != unresolved {
+			if m.cephfs != nil || c.mdsConns().unresolved[m.address] != unresolved {
 				t.Fatal("incorrect retired connection slot or uncertain address")
 			}
 			if got := s.Status(); got.State != state || !errors.Is(got.Err, cause) {

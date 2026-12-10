@@ -20,15 +20,15 @@ func (c *Client) WaitMgrReady(ctx context.Context) error {
 }
 
 func (c *Client) waitReady(ctx context.Context, mgr bool) error {
-	resolve := c.monitor
+	resolve := c.core.Monitor
 	if mgr {
-		resolve = c.manager
+		resolve = c.core.Manager
 	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if c.ctx.Err() != nil {
+		if c.core.Ctx.Err() != nil {
 			return ErrClosed
 		}
 		s, err := resolve(ctx)
@@ -37,15 +37,15 @@ func (c *Client) waitReady(ctx context.Context, mgr bool) error {
 		}
 		// A resolved session can have been replaced or rejected while setup
 		// completed. Recheck admission without replaying any command.
-		c.mu.Lock()
-		closed, authErr := c.closed, c.authErr
-		ready := c.monReady && c.mon != nil && c.mon.Err() == nil
+		c.core.Mu.Lock()
+		closed, authErr := c.core.Closed, c.core.AuthErr
+		ready := c.core.MonReady && c.core.Mon != nil && c.core.Mon.Err() == nil
 		if mgr {
-			ready = ready && c.mgr == s && s.Err() == nil
+			ready = ready && c.core.Mgr == s && s.Err() == nil
 		} else {
-			ready = ready && c.mon == s
+			ready = ready && c.core.Mon == s
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if err := ctx.Err(); err != nil {
 			return err
 		}

@@ -205,9 +205,9 @@ func TestOSDCopyFromRefusedBeforeSubmission(t *testing.T) {
 	} {
 		input := osdValidationRequest()
 		input.Operations = ops
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || before != c.osdNext.Load() {
+		if err == nil || reply.Submission != (OSDSubmission{}) || before != c.osdConns().next.Load() {
 			t.Fatal("invalid copy allocated submission", reply, err)
 		}
 	}
@@ -236,9 +236,9 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 			in.SourceSnapshot = snap
 			input := osdValidationRequest()
 			input.Operations = []OSDOperation{{Code: code, CopyFrom: in}}
-			before := c.osdNext.Load()
+			before := c.osdConns().next.Load()
 			reply, err := o.Request(context.Background(), input)
-			if !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || before != c.osdNext.Load() {
+			if !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || before != c.osdConns().next.Load() {
 				t.Fatal("self source at a snap allocated a submission", code, snap, reply, err)
 			}
 		}
@@ -248,7 +248,7 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 		t.Fatal("self source at a snap was sent", m.Transaction)
 	default:
 	}
-	before := c.osdNext.Load()
+	before := c.osdConns().next.Load()
 	input := osdValidationRequest()
 	input.Operations = []OSDOperation{{Code: OSDCopyFrom2, CopyFrom: self}}
 	ctx, cancel := context.WithCancel(context.Background())

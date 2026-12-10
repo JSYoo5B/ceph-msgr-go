@@ -99,17 +99,17 @@ func TestCephManagerSetupFailoverIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	c.mu.Lock()
-	name, id := c.mgrMap.Name, c.mgrMap.GlobalID
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	name, id := c.core.MgrMap.Name, c.core.MgrMap.GlobalID
+	c.core.Mu.Unlock()
 	encoded, _ := json.Marshal(map[string]string{"prefix": "mgr fail", "who": name})
 	if _, err := observer.MonCommand(ctx, Command{JSON: encoded}); err != nil {
 		t.Fatal("switch MGR while another client's setup is pending", err)
 	}
 	for {
-		c.mu.Lock()
-		changed, signal := c.mgrMap.Available && c.mgrMap.GlobalID != id, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		changed, signal := c.core.MgrMap.Available && c.core.MgrMap.GlobalID != id, c.core.Changed
+		c.core.Mu.Unlock()
 		if changed {
 			break
 		}

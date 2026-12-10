@@ -114,9 +114,9 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Client.Close did not release OSD setup", ctx.Err())
 	}
-	c.mu.Lock()
-	remaining := len(c.osds)
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	remaining := c.osdConns().conns.Len()
+	c.core.Mu.Unlock()
 	if remaining != 0 {
 		t.Fatal("failed OSD setup retained a connection slot", remaining)
 	}

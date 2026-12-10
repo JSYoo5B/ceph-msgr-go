@@ -134,9 +134,9 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 	first := cell.read(t, ctx, "failed-registration", tokenA, func(m ServiceMap) bool {
 		return serviceLifecyclePresent(m, nativeA, readyA)
 	})
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	old := watch.watch.source
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if old == nil || old.Err() != nil {
 		t.Fatal("watch has no live registered MON source")
 	}
@@ -341,10 +341,10 @@ func waitServiceLifecycleMap(t *testing.T, ctx context.Context, watch *ServiceMa
 func waitServiceLifecycleSource(ctx context.Context, watch *ServiceMapStream, old *session.Session) error {
 	c := watch.watch.client
 	for {
-		c.mu.Lock()
-		current := c.serviceMapWatch == watch && watch.watch.source != nil && watch.watch.source != old && c.mon == watch.watch.source && c.monReady && watch.watch.terminal == nil
-		changed := c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		current := c.monWatches().serviceMap == watch && watch.watch.source != nil && watch.watch.source != old && c.core.Mon == watch.watch.source && c.core.MonReady && watch.watch.terminal == nil
+		changed := c.core.Changed
+		c.core.Mu.Unlock()
 		if current {
 			return nil
 		}

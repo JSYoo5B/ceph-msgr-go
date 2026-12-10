@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -325,7 +326,7 @@ func (o *OSDDaemon) clusterAuthenticator() (session.Authenticator, error) {
 }
 
 func (c *OSDCluster) dialAddress(ctx context.Context, a msgr.Address) (net.Conn, error) {
-	return c.daemon.core.options.DialContext(ctx, "tcp", dialAddress(a))
+	return c.daemon.core.options.DialContext(ctx, "tcp", connect.DialAddress(a))
 }
 
 func (c *OSDCluster) signal() { close(c.changed); c.changed = make(chan struct{}) } // mu held

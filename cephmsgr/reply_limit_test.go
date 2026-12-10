@@ -89,12 +89,12 @@ func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) 
 						t.Fatal(err)
 					}
 				}
-				c.mu.Lock()
-				source := c.mon
+				c.core.Mu.Lock()
+				source := c.core.Mon
 				if mgr {
-					source = c.mgr
+					source = c.core.Mgr
 				}
-				c.mu.Unlock()
+				c.core.Mu.Unlock()
 				call := publicLimitCalls(c)[index].call
 				input := []byte{0, 255, 1, 0}
 				result, err := call(ctx, Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})

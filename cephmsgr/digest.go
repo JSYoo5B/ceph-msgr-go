@@ -55,7 +55,7 @@ type DigestStream struct {
 
 func newDigestStream(c *Client, ctx context.Context, cancel context.CancelFunc, limit uint64) *DigestStream {
 	s := &DigestStream{}
-	s.watch = newMonSnapshotWatch(c, ctx, cancel, limit, &c.digestWatch, s, s.registerSource)
+	s.watch = newMonSnapshotWatch(c, ctx, cancel, limit, &c.monWatches().digest, s, s.registerSource)
 	return s
 }
 
@@ -74,7 +74,7 @@ func (c *Client) WatchDigest(ctx context.Context, options DigestOptions) (*Diges
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return nil, ErrClosed
 	}
 	limit := options.MaxBufferedBytes
@@ -86,20 +86,20 @@ func (c *Client) WatchDigest(ctx context.Context, options DigestOptions) (*Diges
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	s := newDigestStream(c, watchCtx, cancel, uint64(limit))
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrClosed
 	}
-	if c.digestWatch != nil {
-		c.mu.Unlock()
+	if c.monWatches().digest != nil {
+		c.core.Mu.Unlock()
 		cancel()
 		return nil, ErrDigestWatchActive
 	}
-	c.digestWatch = s
-	c.wg.Add(1)
-	c.mu.Unlock()
+	c.monWatches().digest = s
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
 	go s.watch.run()
 	return s, nil
 }
@@ -128,34 +128,34 @@ func (s *DigestStream) Next(ctx context.Context) (ClusterDigest, error) {
 }
 
 func (c *Client) handleDigest(source *session.Session, m msgr.MessageData) error {
-	c.mu.Lock()
-	s := c.digestWatch
+	c.core.Mu.Lock()
+	s := c.monWatches().digest
 	accept := s != nil && s.watch.acceptsLocked(source)
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if !accept {
 		return nil
 	}
 	decoded, err := msgr.DecodeDigest(m, c.options.MaxFrameSize)
 	bytes := uint64(512) + uint64(len(decoded.MonStatus)) + uint64(len(decoded.Health))
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	if !s.watch.acceptsLocked(source) {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil
 	}
 	if err != nil {
 		s.watch.stopLocked(err)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		s.watch.cancel()
 		return err
 	}
 	if bytes > s.watch.limit {
 		s.watch.stopLocked(ErrDigestOverflow)
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		s.watch.cancel()
 		return nil
 	}
 	s.pending = &ClusterDigest{MonStatus: decoded.MonStatus, Health: decoded.Health}
 	s.watch.signalLocked()
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	return nil
 }

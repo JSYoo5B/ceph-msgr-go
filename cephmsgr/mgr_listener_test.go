@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -624,7 +625,7 @@ func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 func TestMgrDaemonFatalMonCauseClosesItsListeners(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	mon := f.mon.next(t)
-	if err := mon.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: mockMonMapAuthEpoch(20, [16]byte{2}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+	if err := mon.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitDaemon(t, f.daemon, func(s MgrDaemonState) bool { return s.Err != nil })

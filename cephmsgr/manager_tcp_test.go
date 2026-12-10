@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -80,14 +81,14 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			mgr.U32(0) // enabled modules
 			mgr.U32(0) // services
 			mgr.U32(0) // available modules
-			mockMgrMapTail(&mgr)
+			clienttest.MgrMapTail(&mgr)
 			mgrMap := wire.Encoder{}
 			mgrMap.Struct(14, 6, mgr.Data)
 			for i := range listeners {
 				cfg := peerConfig{fsid: fsid, release: 20, role: 1, addresses: addresses[i : i+1]}
 				if i == 0 {
 					cfg.initialMaps = func(send func(msgr.MessageData) error) error {
-						if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: mockMonMapAddresses(20, fsid, addresses[:1])}); err != nil {
+						if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAddresses(20, fsid, addresses[:1])}); err != nil {
 							return err
 						}
 						return send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: mgrMap.Data})

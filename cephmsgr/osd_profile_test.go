@@ -36,7 +36,7 @@ func TestOSDProfilePlacementAdmission(t *testing.T) {
 			t.Fatal("invalid placement admitted", reply, err)
 		}
 	}
-	if o.client.osdNext.Load() != 0 {
+	if o.client.osdConns().next.Load() != 0 {
 		t.Fatal("invalid placement consumed identity")
 	}
 	copy := cloneOSDPlacement(request.Placement)

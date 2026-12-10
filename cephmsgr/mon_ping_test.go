@@ -283,9 +283,9 @@ func TestMonPingRawReplyAndPrimaryIsolation(t *testing.T) {
 	f := monPingFixtureFor(t, 4, func(p *monPingPeer) {
 		p.reply = func(msgr.MessageData) *msgr.MessageData { m := monPingReplyBytes(raw); return &m }
 	})
-	f.c.mu.Lock()
-	primary, mgr, auth := f.c.mon, f.c.mgr, f.c.auth
-	f.c.mu.Unlock()
+	f.c.core.Mu.Lock()
+	primary, mgr, auth := f.c.core.Mon, f.c.core.Mgr, f.c.core.Auth
+	f.c.core.Mu.Unlock()
 	before := f.c.Snapshot()
 	namedTestPrimaryHealthy(t, f.namedTestFixture)
 	first := f.primary.next(t, f.ctx, msgr.MonCommandMessage)
@@ -311,9 +311,9 @@ func TestMonPingRawReplyAndPrimaryIsolation(t *testing.T) {
 	}
 	namedTestPrimaryHealthy(t, f.namedTestFixture)
 	last := f.primary.next(t, f.ctx, msgr.MonCommandMessage)
-	f.c.mu.Lock()
-	preserved := f.c.mon == primary && f.c.mgr == mgr && f.c.auth == auth
-	f.c.mu.Unlock()
+	f.c.core.Mu.Lock()
+	preserved := f.c.core.Mon == primary && f.c.core.Mgr == mgr && f.c.core.Auth == auth
+	f.c.core.Mu.Unlock()
 	if !preserved || !reflect.DeepEqual(before, f.c.Snapshot()) || last.Transaction != first.Transaction+1 || f.monDials.Load() != 1 || f.namedDials.Load() != 2 {
 		t.Fatal("ping changed primary identity, connection or command TID", before, f.c.Snapshot(), first.Transaction, last.Transaction)
 	}
@@ -460,8 +460,8 @@ func TestMonPingCloseJoinsSetupAndPendingReply(t *testing.T) {
 				t.Fatal("Close lost setup/send classification", result.err)
 			}
 			monPingWaitDone(t, f.ctx, p.done)
-			if len(f.c.calls) != 0 || f.namedDials.Load() != 1 {
-				t.Fatal("Close left a ping slot or retried", len(f.c.calls), f.namedDials.Load())
+			if len(f.c.core.Calls) != 0 || f.namedDials.Load() != 1 {
+				t.Fatal("Close left a ping slot or retried", len(f.c.core.Calls), f.namedDials.Load())
 			}
 		})
 	}

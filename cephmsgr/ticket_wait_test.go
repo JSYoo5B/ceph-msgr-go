@@ -42,14 +42,14 @@ func TestManagerWaitsForDelayedTicketRenewal(t *testing.T) {
 	}
 	defer c.Close()
 	defer close(release)
-	updated := c.snapshotAuth()
+	updated := c.core.SnapshotAuth()
 	ticket := updated.Tickets[cephx.ServiceMgr]
 	ticket.Expires, ticket.RenewAfter = time.Now().Add(-time.Second), time.Now().Add(-time.Second)
 	updated.Tickets[cephx.ServiceMgr] = ticket
-	c.mu.Lock()
-	c.auth = updated
-	c.mu.Unlock()
-	c.wakeMonitor()
+	c.core.Mu.Lock()
+	c.core.Auth = updated
+	c.core.Mu.Unlock()
+	c.core.WakeMonitor()
 	select {
 	case <-renewing:
 	case <-ctx.Done():

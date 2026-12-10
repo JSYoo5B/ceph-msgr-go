@@ -56,16 +56,16 @@ func TestCRCModeHoldsAcrossReconnectAndRenewal(t *testing.T) {
 	}
 	monBefore, mgrBefore := count(1), count(16)
 
-	c.mu.Lock()
-	oldAuth, mon, mgr := c.auth, c.mon, c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	oldAuth, mon, mgr := c.core.Auth, c.core.Mon, c.core.Mgr
+	c.core.Mu.Unlock()
 	mon.Fail(io.EOF)
 	mgr.Fail(io.EOF)
-	c.wakeMonitor()
+	c.core.WakeMonitor()
 	for {
-		c.mu.Lock()
-		renewed, changed := c.monReady && c.auth != oldAuth, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		renewed, changed := c.core.MonReady && c.core.Auth != oldAuth, c.core.Changed
+		c.core.Mu.Unlock()
 		if renewed {
 			break
 		}

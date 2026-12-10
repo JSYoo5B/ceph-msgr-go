@@ -27,11 +27,11 @@ func TestManagerSetupGateWaitPreservesOwnershipAndKnownOutcome(t *testing.T) {
 				c, ctx := dialService(t, mgr)
 				// Keep another setup's admission occupied without starting a
 				// handshake. The waiting call must neither dial nor release it.
-				c.mgrGate <- struct{}{}
+				c.core.MgrGate <- struct{}{}
 				held := true
 				defer func() {
 					if held {
-						<-c.mgrGate
+						<-c.core.MgrGate
 					}
 				}()
 				call, cancel := context.WithCancel(ctx)
@@ -40,11 +40,11 @@ func TestManagerSetupGateWaitPreservesOwnershipAndKnownOutcome(t *testing.T) {
 				go func() { result <- managerSetupCall(call, c, kind) }()
 				waitFor(t, ctx, "MGR call admission", func() bool {
 					if kind == "command" {
-						return len(c.calls) == 1
+						return len(c.core.Calls) == 1
 					}
-					c.mu.Lock()
-					defer c.mu.Unlock()
-					return len(c.mgrServices) == 1
+					c.core.Mu.Lock()
+					defer c.core.Mu.Unlock()
+					return c.mgrServiceConns().services.Len() == 1
 				})
 				want := context.Canceled
 				if ending == "client-close" {
@@ -67,19 +67,19 @@ func TestManagerSetupGateWaitPreservesOwnershipAndKnownOutcome(t *testing.T) {
 				mgr.mu.Lock()
 				dials := mgr.connects
 				mgr.mu.Unlock()
-				c.mu.Lock()
-				reserved := len(c.mgrServices)
-				c.mu.Unlock()
-				if len(c.mgrGate) != 1 || len(c.calls) != 0 || reserved != 0 || dials != 0 {
-					t.Fatal("gate owner or call capacity changed", len(c.mgrGate), len(c.calls), reserved, dials)
+				c.core.Mu.Lock()
+				reserved := c.mgrServiceConns().services.Len()
+				c.core.Mu.Unlock()
+				if len(c.core.MgrGate) != 1 || len(c.core.Calls) != 0 || reserved != 0 || dials != 0 {
+					t.Fatal("gate owner or call capacity changed", len(c.core.MgrGate), len(c.core.Calls), reserved, dials)
 				}
 				if ending == "cancel" {
-					<-c.mgrGate
+					<-c.core.MgrGate
 					held = false
 					if err := managerSetupCall(ctx, c, kind); err != nil {
 						t.Fatal("explicit next call could not reuse setup capacity", err)
 					}
-					if len(c.mgrGate) != 0 {
+					if len(c.core.MgrGate) != 0 {
 						t.Fatal("completed setup retained the gate")
 					}
 				}
@@ -103,7 +103,7 @@ func TestManagerSetupAfterCloseIsKnownUnsent(t *testing.T) {
 			if !errors.Is(err, ErrClosed) || errors.As(err, &unknown) || errors.Is(err, ErrMgrServiceOutcomeUnknown) {
 				t.Fatal("closed client admitted MGR setup", err)
 			}
-			if len(c.mgrGate) != 0 {
+			if len(c.core.MgrGate) != 0 {
 				t.Fatal("refused setup retained the gate")
 			}
 			mgr.mu.Lock()

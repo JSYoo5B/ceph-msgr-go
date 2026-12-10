@@ -34,11 +34,21 @@
 // action. Only loss of the pending call, when the session ends before its
 // reply, resolves it with an OutcomeUnknownError. Methods with other outcome
 // rules, such as MDSSession.SendCaps and OpenMgrService, document them.
+//
+// This package is the one home of the public vocabulary: Key,
+// ConnectionMode, Command, Result, CommandError, OutcomeUnknownError,
+// ErrClosed, ErrLimitExceeded and the other exported errors. Other packages
+// of this module, including the client core in internal/client, never
+// redeclare, alias or forward these names. Where a name denotes an internal
+// value (ErrClosed is the session package's closed error, ErrLimitExceeded
+// the wire limit error), internal code returns that value, and this package
+// passes the sentinels only it defines, such as ErrManagerChanged, to the
+// core. errors.Is and errors.As therefore match a public name whichever
+// package produced the error.
 package cephmsgr
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +57,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -142,14 +154,7 @@ const (
 )
 
 func (mode ConnectionMode) sessionMode() session.ConnectionMode {
-	switch mode {
-	case SecureMode:
-		return session.SecureMode
-	case CRCMode:
-		return session.CRCMode
-	default:
-		return 0
-	}
+	return connect.SessionMode(uint8(mode))
 }
 
 type Options struct {
@@ -313,22 +318,6 @@ func (e *CommandError) Error() string {
 	return fmt.Sprintf("ceph: command code %d: %s", e.Code, e.Message)
 }
 
-func parseFSID(s string) ([16]byte, error) {
-	var id [16]byte
-	if len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
-		return id, errors.New("ceph: invalid FSID")
-	}
-	p, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
-	if err != nil || len(p) != 16 {
-		return id, errors.New("ceph: invalid FSID")
-	}
-	copy(id[:], p)
-	if id == [16]byte{} {
-		return id, errors.New("ceph: zero FSID")
-	}
-	return id, nil
-}
-
 type commandOperation uint8
 
 const (
@@ -384,18 +373,18 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	if uint64(len(command.JSON))+uint64(len(command.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", ErrLimitExceeded)
 	}
 	select {
-	case c.calls <- struct{}{}:
-		defer func() { <-c.calls }()
+	case c.core.Calls <- struct{}{}:
+		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
 		return result, ctx.Err()
-	case <-c.ctx.Done():
+	case <-c.core.Ctx.Done():
 		return result, ErrClosed
 	}
 	// A ready slot can race cancellation or Close. Check both lifetimes
@@ -403,7 +392,7 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	var object struct {
@@ -416,9 +405,9 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 	input := append([]byte(nil), command.Input...)
 	var s *session.Session
 	var err error
-	c.mu.Lock()
-	fsid := c.fsid
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	fsid := c.core.FSID
+	c.core.Mu.Unlock()
 	var request msgr.MessageData
 	if tell {
 		// A zero FSID makes MGR interpret MCommand as a legacy module command.
@@ -431,7 +420,7 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 		request = msgr.CommandMessage(mgr, fsid, []string{jsonCommand}, input)
 	}
 	var reply msgr.MessageData
-	var binding *managerBinding
+	var binding *client.ManagerBinding
 	if managerName != "" {
 		binding, err = c.namedManagerBinding(ctx, managerName)
 		if err != nil {
@@ -440,9 +429,9 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 	}
 	for {
 		if mgr {
-			s, err = c.managerForBinding(ctx, binding)
+			s, err = c.core.ManagerFor(ctx, binding)
 		} else {
-			s, err = c.monitor(ctx)
+			s, err = c.core.Monitor(ctx)
 		}
 		if err != nil {
 			return result, err

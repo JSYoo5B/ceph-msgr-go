@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -194,7 +195,7 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 	f.conns = append(f.conns, c)
 	f.idents = append(f.idents, ident)
 	f.mu.Unlock()
-	if c.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: mockMonMapAuthEpoch(release, fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 1, authEpoch)}) != nil {
+	if c.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 1, authEpoch)}) != nil {
 		return
 	}
 	f.ready <- c
@@ -371,7 +372,7 @@ func testMgrMap(epoch uint32, active uint64, available bool, addresses []msgr.Ad
 	e.U32(0)
 	e.U32(0)
 	e.U32(0)
-	mockMgrMapTail(&e)
+	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
 	return msgr.MessageData{Type: msgr.MgrMapMessage, Front: out.Data}
@@ -538,7 +539,7 @@ func TestMgrDaemonRenewsTicketsInSessionAndRefreshesOnInvalidation(t *testing.T)
 	}
 	// A service-key wipe raises the MonMap auth epoch: the held set is
 	// discarded and fetched again on the same session.
-	if err := c.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: mockMonMapAuthEpoch(20, f.fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 1)}); err != nil {
+	if err := c.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, f.fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 1)}); err != nil {
 		t.Fatal(err)
 	}
 	second, err := d.WaitRotatingKeys(ctx, first.Generation)
@@ -789,7 +790,7 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 					t.Fatal(err)
 				}
 			default:
-				if err := c.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: mockMonMapAuthEpoch(release, fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+				if err := c.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -869,7 +870,7 @@ func TestMgrDaemonSettlesFatalCauseBeforeCloseCallback(t *testing.T) {
 	if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := first.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: mockMonMapAuthEpoch(20, [16]byte{2}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+	if err := first.push(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	select {

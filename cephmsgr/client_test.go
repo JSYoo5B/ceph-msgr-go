@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -109,78 +110,6 @@ func mockServiceTickets(key cephx.Key, encoded []byte, services uint32, validity
 		extra = append(extra, ticket[5:]...)
 	}
 	return extra, nil
-}
-
-func mockMonMap(release uint8, fsid [16]byte) []byte {
-	return mockMonMapAddresses(release, fsid, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}})
-}
-func mockMonMapAddresses(release uint8, fsid [16]byte, addresses []msgr.Address) []byte {
-	return mockMonMapAuthEpoch(release, fsid, addresses, 1, 0)
-}
-func mockMonMapAuthEpoch(release uint8, fsid [16]byte, addresses []msgr.Address, epoch, authEpoch uint32) []byte {
-	e := wire.Encoder{}
-	e.Raw(fsid[:])
-	e.U32(epoch)
-	e.Raw(make([]byte, 16))
-	features := wire.Encoder{}
-	features.U64(0)
-	e.Struct(1, 1, features.Data)
-	e.Struct(1, 1, features.Data)
-	info := wire.Encoder{}
-	info.String("a")
-	msgr.EncodeAddresses(&info, addresses)
-	e.U32(1)
-	e.String("a")
-	e.Struct(6, 1, info.Data)
-	e.U32(1)
-	e.String("a")
-	e.U8(release)
-	e.U32(0) // removed ranks
-	e.U8(0)  // election strategy
-	e.U32(0) // disallowed leaders
-	e.U8(0)  // stretch mode
-	e.String("")
-	e.U32(0) // stretch marked-down monitors
-	e.U32(authEpoch)
-	e.U32(2) // service cipher: aes256k
-	e.U32(1)
-	e.U32(2) // allowed cipher: aes256k
-	e.U32(2) // preferred cipher: aes256k
-	out := wire.Encoder{}
-	out.Struct(10, 6, e.Data)
-	front := wire.Encoder{}
-	front.Bytes(out.Data)
-	return front.Data
-}
-func mockMgrMap(epoch uint32, id uint64, port uint16) []byte {
-	e := wire.Encoder{}
-	e.U32(epoch)
-	msgr.EncodeAddresses(&e, []msgr.Address{{Type: 2, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), port)}})
-	e.U64(id)
-	e.U8(1)
-	e.String("a")
-	e.U32(0) // no standby managers
-	e.U32(0) // enabled modules
-	e.U32(0) // services
-	e.U32(0) // available modules
-	mockMgrMapTail(&e)
-	out := wire.Encoder{}
-	out.Struct(14, 6, e.Data)
-	return out.Data
-}
-
-// mockMgrMapTailBytes is the v7–v14 tail after available_modules.
-const mockMgrMapTailBytes = 44
-
-func mockMgrMapTail(e *wire.Encoder) {
-	e.U64(0) // v7 active_change timestamp
-	e.U32(0) // v8 always_on_modules
-	e.U64(0) // v9 active_mgr_features
-	e.U32(0) // v10 last_failure_osd_epoch
-	e.U32(0) // v11 client address vectors
-	e.U32(0) // v12 client names
-	e.U64(0) // v13 flags
-	e.U32(0) // v14 force_disabled_modules
 }
 
 type peerConfig struct {
@@ -568,12 +497,12 @@ func mockDaemon(conn net.Conn, cfg peerConfig) error {
 		} else {
 			monMap := cfg.monMap
 			if monMap == nil {
-				monMap = mockMonMap(cfg.release, cfg.fsid)
+				monMap = clienttest.MonMap(cfg.release, cfg.fsid)
 			}
 			if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: monMap}); err != nil {
 				return err
 			}
-			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: mockMgrMap(1, 99, 6800)}); err != nil {
+			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
 				return err
 			}
 		}
@@ -661,7 +590,7 @@ func mockDaemon(conn net.Conn, cfg peerConfig) error {
 			return nil
 		}
 		if strings.Contains(string(m.Front), "switch") {
-			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: mockMgrMap(2, 100, 6801)}); err != nil {
+			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(2, 100, 6801)}); err != nil {
 				return err
 			}
 		}
@@ -796,9 +725,9 @@ func TestManagerMapChangeSelectsNewDaemon(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
-	id := c.mgrMap.GlobalID
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	id := c.core.MgrMap.GlobalID
+	c.core.Mu.Unlock()
 	if id != 100 {
 		t.Fatal("stale manager")
 	}

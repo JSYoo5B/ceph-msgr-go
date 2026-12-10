@@ -40,11 +40,11 @@ func TestOSDCallInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		if mtime {
 			input.ModificationTime = OSDTime{Seconds: 1}
 		}
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		reply, err := o.Request(ctx, input)
-		if !errors.Is(err, want) || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		if !errors.Is(err, want) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", name, err)
 		}
 		select {

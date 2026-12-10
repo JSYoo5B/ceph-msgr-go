@@ -85,10 +85,10 @@ func TestRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	c.mu.Lock()
-	old := c.mon
-	c.mu.Unlock()
-	c.retireMonitor(old)
+	c.core.Mu.Lock()
+	old := c.core.Mon
+	c.core.Mu.Unlock()
+	c.core.RetireMonitor(old)
 	select {
 	case err := <-done:
 		var unknown *OutcomeUnknownError
@@ -160,21 +160,21 @@ func TestTicketRenewalDrainsPreviousMonitorRequests(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	snapshot := c.snapshotAuth()
+	snapshot := c.core.SnapshotAuth()
 	for id, ticket := range snapshot.Tickets {
 		ticket.RenewAfter = time.Now().Add(-time.Second)
 		snapshot.Tickets[id] = ticket
 	}
-	c.mu.Lock()
-	old := c.mon
-	c.auth = snapshot
-	c.mu.Unlock()
-	c.wakeMonitor()
+	c.core.Mu.Lock()
+	old := c.core.Mon
+	c.core.Auth = snapshot
+	c.core.Mu.Unlock()
+	c.core.WakeMonitor()
 	for {
-		c.mu.Lock()
-		ready := c.mon != old && c.monReady
-		changed := c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		ready := c.core.Mon != old && c.core.MonReady
+		changed := c.core.Changed
+		c.core.Mu.Unlock()
 		if ready {
 			break
 		}

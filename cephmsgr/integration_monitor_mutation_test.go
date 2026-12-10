@@ -95,11 +95,11 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	}
 	defer c.Close()
 	probe.enabled.Store(options.ConnectionMode == CRCMode)
-	originalGlobalID := c.snapshotAuth().GlobalID
-	c.mu.Lock()
-	old := c.mon
+	originalGlobalID := c.core.SnapshotAuth().GlobalID
+	c.core.Mu.Lock()
+	old := c.core.Mon
 	endpoint := old.RemoteAddr().String()
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	_, role, _ := testcluster.SplitPeer(endpoint)
 	name := map[string]string{"mon.a": "a", "mon.b": "b", "mon.c": "c"}[role]
 	mu.Lock()
@@ -112,9 +112,9 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	input := bytes.Repeat(append([]byte("applied MON mutation; "), 0, 0xff), 2048)
 	mutation := command("config-key set")
 	mutation.Input = input
-	c.mu.Lock()
-	fsid := c.fsid
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	fsid := c.core.FSID
+	c.core.Mu.Unlock()
 	mutationFront := msgr.CommandMessage(false, fsid, []string{string(mutation.JSON)}, input).Front
 	var originalResult Result
 	finished := make(chan error, 1)
@@ -177,9 +177,9 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	if err != nil || !bytes.Equal(result.Data, overwrite.Input) || writes.Load() != 1 {
 		t.Fatal("fresh MON replayed the applied mutation", err, writes.Load())
 	}
-	c.mu.Lock()
-	current := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	current := c.core.Mon
+	c.core.Mu.Unlock()
 	if current == old || current.RemoteAddr().String() == endpoint {
 		t.Fatal("recovery did not authenticate a different MON")
 	}
@@ -195,9 +195,9 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		if observed.Connection == submitted.Connection || observed.Peer == submitted.Peer {
 			t.Fatal("recovery read did not use another authenticated MON connection")
 		}
-		identity.Recovery, identity.RecoveryGlobalID = &observed, c.snapshotAuth().GlobalID
+		identity.Recovery, identity.RecoveryGlobalID = &observed, c.core.SnapshotAuth().GlobalID
 		writeMonOutcomeIdentity(t, control, identity)
-		t.Logf("recovery CRC MON read: peer=%s connection=%d global_id=%d tid=%d sequence=%d; original local mutation writes=1", observed.Peer, observed.Connection, c.snapshotAuth().GlobalID, observed.Transaction, observed.Sequence)
+		t.Logf("recovery CRC MON read: peer=%s connection=%d global_id=%d tid=%d sequence=%d; original local mutation writes=1", observed.Peer, observed.Connection, c.core.SnapshotAuth().GlobalID, observed.Transaction, observed.Sequence)
 	} else {
 		t.Log("secure mode: native state and padded local write count checked; CRC transaction receipt is unavailable")
 	}

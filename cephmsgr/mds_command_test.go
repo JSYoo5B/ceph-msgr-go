@@ -101,13 +101,13 @@ func TestMDSCommandCopiesQueuedJSONAndBinaryInput(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("first MDS command did not block the single writer", ctx.Err())
 	}
-	before := c.mdsNext.Load()
+	before := c.mdsConns().next.Load()
 	jsonInput, binaryInput := []byte(`{"prefix":"queued","n":7}`), []byte{0, 255, 0, 7}
 	wantJSON, wantBinary := bytes.Clone(jsonInput), bytes.Clone(binaryInput)
 	second := mdsCommandAsync(m, ctx, Command{JSON: jsonInput, Input: binaryInput})
 	// Transaction allocation occurs after the public command has snapshotted
 	// its inputs and before its frame can pass the deliberately blocked writer.
-	for c.mdsNext.Load() == before {
+	for c.mdsConns().next.Load() == before {
 		select {
 		case <-time.After(time.Millisecond):
 		case <-ctx.Done():

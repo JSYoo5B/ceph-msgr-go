@@ -125,9 +125,9 @@ func TestMonSnapshotWatchesShareTerminalTransition(t *testing.T) {
 			}
 			p.send(t, ctx, test.message(1))
 			logTestBarrier(t, ctx, c)
-			c.mu.Lock()
-			current := c.mon
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			current := c.core.Mon
+			c.core.Mu.Unlock()
 			fatal := fmt.Errorf("unit fatal source: %w", msgr.ErrFrame)
 			c.stopMonSnapshotsForFailedSession(new(session.Session), fatal)
 			if err := first.close(); err != nil {

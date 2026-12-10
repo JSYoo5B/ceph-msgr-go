@@ -10,6 +10,8 @@ import (
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -42,24 +44,24 @@ func (c *Client) MonTellTo(ctx context.Context, name string, command Command) (R
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	if uint64(len(command.JSON))+uint64(len(command.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", ErrLimitExceeded)
 	}
 	select {
-	case c.calls <- struct{}{}:
-		defer func() { <-c.calls }()
+	case c.core.Calls <- struct{}{}:
+		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
 		return result, ctx.Err()
-	case <-c.ctx.Done():
+	case <-c.core.Ctx.Done():
 		return result, ErrClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	var object struct {
@@ -74,16 +76,16 @@ func (c *Client) MonTellTo(ctx context.Context, name string, command Command) (R
 	// Own setup before opening a socket, including a DialContext or handshake
 	// still in progress when Close starts. Keep context methods and callbacks
 	// outside c.mu; custom contexts and connections can invoke caller code.
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		return result, ErrClosed
 	}
-	c.wg.Add(1)
-	c.mu.Unlock()
-	defer c.wg.Done()
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
+	defer c.core.WG.Done()
 	operation, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(c.ctx, cancel)
+	stop := context.AfterFunc(c.core.Ctx, cancel)
 	defer func() { stop(); cancel() }()
 
 	fsid, addresses, err := c.namedMonitorAddresses(operation, name)
@@ -138,7 +140,7 @@ func (c *Client) namedMonitorError(err error) error {
 	// Client cancellation can win the race with the session's ErrClosed result.
 	// Preserve every original cause and any transmission uncertainty while
 	// identifying shutdown to callers; do not turn a prior refusal into cancel.
-	if c.ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrClosed) {
+	if c.core.Ctx.Err() == nil || !errors.Is(err, context.Canceled) || errors.Is(err, ErrClosed) {
 		return err
 	}
 	var unknown *OutcomeUnknownError
@@ -150,33 +152,33 @@ func (c *Client) namedMonitorError(err error) error {
 
 func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]byte, []msgr.Address, error) {
 	for {
-		primary, err := c.monitor(ctx)
+		primary, err := c.core.Monitor(ctx)
 		if err != nil {
 			return [16]byte{}, nil, err
 		}
-		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
+		c.core.Mu.Lock()
+		if c.core.Closed {
+			c.core.Mu.Unlock()
 			return [16]byte{}, nil, ErrClosed
 		}
-		if c.authErr != nil {
-			err = c.authErr
-			c.mu.Unlock()
+		if c.core.AuthErr != nil {
+			err = c.core.AuthErr
+			c.core.Mu.Unlock()
 			return [16]byte{}, nil, err
 		}
-		if c.mon != primary || !c.monReady || primary.Err() != nil {
-			c.mu.Unlock()
+		if c.core.Mon != primary || !c.core.MonReady || primary.Err() != nil {
+			c.core.Mu.Unlock()
 			continue
 		}
-		fsid := c.fsid
-		for _, member := range c.monMap.Members {
+		fsid := c.core.FSID
+		for _, member := range c.core.MonMap.Members {
 			if member.Name == name {
 				addresses := append([]msgr.Address(nil), member.Addresses...)
-				c.mu.Unlock()
+				c.core.Mu.Unlock()
 				return fsid, addresses, nil
 			}
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return [16]byte{}, nil, fmt.Errorf("%w: %q", ErrMonitorNotFound, name)
 	}
 }
@@ -194,23 +196,23 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 	if err != nil {
 		return nil, err
 	}
-	setup, release := c.linkedContext(ctx)
+	setup, release := c.core.LinkedContext(ctx)
 	defer release()
-	transport, err := c.open(setup, dialAddress(address), address, 1, 0, session.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
+	transport, err := c.core.Open(setup, connect.DialAddress(address), address, 1, 0, session.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
 	if err != nil {
 		return nil, err
 	}
 	ready := make(chan struct{})
 	var admitted sync.Once
 	var verified bool // Accessed only by the session reader.
-	s := session.New(transport, c.sessionConfig(), func(m msgr.MessageData) error {
+	s := session.New(transport, c.core.SessionConfig(), func(m msgr.MessageData) error {
 		if m.Type != msgr.MonMapMessage {
 			if verified && handle != nil {
 				return handle(m)
 			}
 			return nil // No map/log subscriptions or shared-state publication.
 		}
-		if err := validateMapMessageHeader(m); err != nil {
+		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
 		mon, err := maps.DecodeMon(m.Front)
@@ -238,14 +240,14 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 			s.Wait()
 		}
 	}()
-	c.mu.Lock()
-	attached := c.attach(s)
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	attached := c.core.Attach(s)
+	c.core.Mu.Unlock()
 	if !attached {
 		return nil, ErrClosed
 	}
 	if err = s.Send(setup, msgr.GetMonMap()); err == nil {
-		err = waitMonitorAdmission(setup, s, ready)
+		err = client.WaitMonitorAdmission(setup, s, ready)
 	}
 	if err != nil {
 		return nil, err

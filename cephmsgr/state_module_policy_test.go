@@ -62,9 +62,9 @@ func TestSnapshotManagerModulePolicyOwnershipReplacementAndClose(t *testing.T) {
 	if initial.Manager.AlwaysOnModules != nil || initial.Manager.ForceDisabledModules != nil {
 		t.Fatal("absent policy is not nil", initial.Manager)
 	}
-	f.c.mu.Lock()
-	active := f.c.mgrMap
-	f.c.mu.Unlock()
+	f.c.core.Mu.Lock()
+	active := f.c.core.MgrMap
+	f.c.core.Mu.Unlock()
 	want := map[uint32][]string{20: {"balancer", "dashboard"}, 99: {"future-a", "future-b"}, 100: nil}
 	disabled := []string{"balancer", "raw module"}
 	replacement := map[uint32][]string{21: {"newer"}, 99: nil}
@@ -139,7 +139,7 @@ func TestSnapshotManagerModulePolicyOwnershipReplacementAndClose(t *testing.T) {
 	if got := f.c.Snapshot(); !matches(got.Manager, want, disabled) || !matches(before.Manager, want, disabled) {
 		t.Fatal("closed or concurrent snapshots share policy storage", got.Manager, before.Manager)
 	}
-	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.calls) != 0 {
+	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.core.Calls) != 0 {
 		t.Fatal("policy discovery dialed, sent a command or used a command slot")
 	}
 }
@@ -148,9 +148,9 @@ func TestSnapshotManagerModulePolicyEmptyReplacement(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
 	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
 	waitClientState(t, f.c, f.ctx, func(s State) bool { return s.Manager.MapEpoch == 1 })
-	f.c.mu.Lock()
-	active := f.c.mgrMap
-	f.c.mu.Unlock()
+	f.c.core.Mu.Lock()
+	active := f.c.core.MgrMap
+	f.c.core.Mu.Unlock()
 	f.primary.send(t, f.ctx, modulePolicyStateMap(active, 2, map[uint32][]string{20: {"balancer"}}, []string{"custom"}))
 	before := waitClientState(t, f.c, f.ctx, func(s State) bool { return s.Manager.MapEpoch == 2 })
 	f.primary.send(t, f.ctx, modulePolicyStateMap(active, 3, nil, nil))
@@ -158,7 +158,7 @@ func TestSnapshotManagerModulePolicyEmptyReplacement(t *testing.T) {
 	if empty.Manager.AlwaysOnModules != nil || empty.Manager.ForceDisabledModules != nil || !reflect.DeepEqual(empty.Manager.EnabledModules, []string{"balancer", "custom"}) || !reflect.DeepEqual(before.Manager.AlwaysOnModules, map[uint32][]string{20: {"balancer"}}) || !reflect.DeepEqual(before.Manager.ForceDisabledModules, []string{"custom"}) || empty.Manager.Ready || !empty.Monitor.Ready {
 		t.Fatal("empty full replacement retained policy or changed explicit modules", empty, before)
 	}
-	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.calls) != 0 {
+	if f.monDials.Load() != 1 || f.namedDials.Load() != 0 || f.mgrDials.Load() != 0 || len(f.primary.requests) != 0 || len(f.c.core.Calls) != 0 {
 		t.Fatal("empty policy discovery dialed, sent a command or used a command slot")
 	}
 }

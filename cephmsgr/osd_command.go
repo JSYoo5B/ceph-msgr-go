@@ -68,15 +68,15 @@ func (o *OSDConnection) command(ctx context.Context, command Command, pg *OSDCom
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil || o.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil || o.ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	if uint64(len(command.JSON))+uint64(len(command.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: OSD command exceeds frame limit: %w", ErrLimitExceeded)
 	}
 	select {
-	case c.calls <- struct{}{}:
-		defer func() { <-c.calls }()
+	case c.core.Calls <- struct{}{}:
+		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-o.ctx.Done():
@@ -103,12 +103,12 @@ func (o *OSDConnection) command(ctx context.Context, command Command, pg *OSDCom
 			return result, ErrOSDCommandTarget
 		}
 	}
-	if _, err := c.monitor(operation); err != nil {
+	if _, err := c.core.Monitor(operation); err != nil {
 		return result, o.operationError(err)
 	}
-	c.mu.Lock()
-	s, closed, globalID, fsid := o.session, c.closed || o.closed, c.auth.GlobalID, c.fsid
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	s, closed, globalID, fsid := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID, c.core.FSID
+	c.core.Mu.Unlock()
 	if closed {
 		return result, ErrClosed
 	}

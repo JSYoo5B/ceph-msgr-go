@@ -51,38 +51,38 @@ func validateSessionOptions(options *MDSSessionOptions) error {
 // (REQUEST_OPEN, or the MClientReconnect sequence) and waits for OPEN.
 func (m *MDSConnection) beginSession(ctx context.Context, options MDSSessionOptions, messages []msgr.MessageData, reconnectFrom uint64, prepare func(*MDSSession) error) (*MDSSession, error) {
 	c := m.client
-	c.mu.Lock()
-	if c.closed || m.closed || m.ctx.Err() != nil {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed || m.closed || m.ctx.Err() != nil {
+		c.core.Mu.Unlock()
 		return nil, ErrClosed
 	}
 	s := m.session
 	if err := s.Err(); err != nil {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil, err
 	}
-	if c.auth.GlobalID != m.globalID {
-		c.mu.Unlock()
+	if c.core.Auth.GlobalID != m.globalID {
+		c.core.Mu.Unlock()
 		return nil, ErrMDSIdentityChanged
 	}
 	if m.cephfs != nil {
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		return nil, ErrMDSSessionExists
 	}
-	if c.mdsUnresolved[m.address] {
-		c.mu.Unlock()
+	if c.mdsConns().unresolved[m.address] {
+		c.core.Mu.Unlock()
 		return nil, ErrMDSSessionActive
 	}
-	if c.mdsSessionGeneration == ^uint64(0) {
-		c.mu.Unlock()
+	if c.mdsConns().sessionGeneration == ^uint64(0) {
+		c.core.Mu.Unlock()
 		return nil, errors.New("ceph: MDS session generations exhausted")
 	}
-	c.mdsSessionGeneration++
-	session := &MDSSession{conn: m, generation: c.mdsSessionGeneration, renewInterval: options.RenewInterval, maxEvents: options.MaxEvents,
+	c.mdsConns().sessionGeneration++
+	session := &MDSSession{conn: m, generation: c.mdsConns().sessionGeneration, renewInterval: options.RenewInterval, maxEvents: options.MaxEvents,
 		renewNow: make(chan struct{}, 1), closeNow: make(chan struct{}, 1), done: make(chan struct{}), stopped: make(chan struct{}), state: MDSSessionOpening,
 		changed: make(chan struct{}), renewSent: make(map[uint64]time.Time), reconnectFrom: reconnectFrom, uuid: options.Metadata["uuid"]}
 	m.cephfs = session
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if prepare != nil {
 		// Resubmitted requests precede the opening messages, as natively.
 		if err := prepare(session); err != nil {
@@ -254,8 +254,8 @@ func (s *MDSSession) finish(state MDSSessionState, err error, unresolved bool) {
 	c := m.client
 	// Match the client-before-session lock order used for admission. Retire
 	// the slot and record uncertainty before publishing any terminal signal.
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
 	s.mu.Lock()
 	if s.state.terminal() {
 		s.mu.Unlock()
@@ -265,10 +265,10 @@ func (s *MDSSession) finish(state MDSSessionState, err error, unresolved bool) {
 		m.cephfs = nil
 	}
 	if unresolved {
-		if c.mdsUnresolved == nil {
-			c.mdsUnresolved = make(map[msgr.Address]bool)
+		if c.mdsConns().unresolved == nil {
+			c.mdsConns().unresolved = make(map[msgr.Address]bool)
 		}
-		c.mdsUnresolved[m.address] = true
+		c.mdsConns().unresolved[m.address] = true
 	}
 	s.err = err
 	s.setStateLocked(state)
@@ -291,9 +291,9 @@ func (s *MDSSession) lost(cause error) {
 // ends; called from the Session close callback.
 func (m *MDSConnection) mdsTransportEnded(cause error) {
 	c := m.client
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	s := m.cephfs
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if s != nil {
 		s.lost(cause)
 	}

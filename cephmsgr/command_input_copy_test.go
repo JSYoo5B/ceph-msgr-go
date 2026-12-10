@@ -52,11 +52,11 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 			}
 			defer c.Close()
 			// Occupy the only slot so the call waits for admission.
-			c.calls <- struct{}{}
+			c.core.Calls <- struct{}{}
 			held := true
 			defer func() {
 				if held {
-					<-c.calls
+					<-c.core.Calls
 				}
 			}()
 			jsonCommand := []byte(`{"prefix":"before"}`)
@@ -80,7 +80,7 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 			// copied yet, so changing the caller's bytes here is synchronized.
 			copy(jsonCommand, `{"prefix":"after!"}`)
 			copy(input, "after!")
-			<-c.calls
+			<-c.core.Calls
 			held = false
 			var got outcome
 			select {

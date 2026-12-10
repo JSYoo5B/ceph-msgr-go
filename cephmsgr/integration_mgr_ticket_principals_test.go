@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -37,7 +38,7 @@ type principalTicket struct {
 func retainPrincipalTicket(t *testing.T, ctx context.Context, admin *Client, label string, seen []uint64, validity, within time.Duration) principalTicket {
 	t.Helper()
 	for deadline := time.Now().Add(within); ; {
-		auth := admin.snapshotAuth()
+		auth := admin.core.SnapshotAuth()
 		if ticket, ok := auth.Tickets[cephx.ServiceMgr]; ok && !slices.Contains(seen, ticket.SecretID) && time.Until(ticket.Expires) >= validity {
 			return principalTicket{auth: auth, ticket: ticket}
 		}
@@ -67,7 +68,7 @@ func (p principalTicket) authorizer(t *testing.T) *cephx.Authorizer {
 // blob itself is never modified.
 func (p principalTicket) corrupted(t *testing.T) *cephx.Authorizer {
 	t.Helper()
-	auth := copyAuth(p.auth)
+	auth := connect.CopyAuth(p.auth)
 	ticket := auth.Tickets[cephx.ServiceMgr]
 	ticket.Blob = bytes.Clone(ticket.Blob)
 	// The first cipher block: with AES-CBC it holds the encrypted magic,
@@ -178,7 +179,7 @@ func stockMgrAddress(t *testing.T, d wipeMgrDump) msgr.Address {
 func stockPresent(ctx context.Context, admin *Client, d wipeMgrDump, address msgr.Address, authorizer *cephx.Authorizer) error {
 	open, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
-	transport, err := admin.open(open, dialAddress(address), address, 16, d.ActiveGID, session.ServiceAuth{Authorizer: authorizer})
+	transport, err := admin.core.Open(open, connect.DialAddress(address), address, 16, d.ActiveGID, session.ServiceAuth{Authorizer: authorizer})
 	if err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 )
 
 type nextStreamFixture struct {
@@ -61,7 +62,7 @@ func TestStreamNextCanceledWaitPreservesEmptyItemAndFirstCause(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			watch, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			c := &Client{ctx: context.Background()}
+			c := &Client{core: &client.Core{Ctx: context.Background()}}
 			s := makeStream(c, watch, cancel)
 			s.accept()
 			cause := errors.New("first stream cause")
@@ -91,7 +92,7 @@ func TestStreamNextConcurrentWaitersTransferEmptyItemOnce(t *testing.T) {
 			defer cancel()
 			watch, stopWatch := context.WithCancel(context.Background())
 			defer stopWatch()
-			c := &Client{ctx: context.Background()}
+			c := &Client{core: &client.Core{Ctx: context.Background()}}
 			s := makeStream(c, watch, stopWatch)
 			const waiters = 16
 			results := make(chan error, waiters)
@@ -101,9 +102,9 @@ func TestStreamNextConcurrentWaitersTransferEmptyItemOnce(t *testing.T) {
 				go func() { ready.Done(); results <- s.next(ctx) }()
 			}
 			ready.Wait()
-			c.mu.Lock()
+			c.core.Mu.Lock()
 			s.accept()
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			cause := errors.New("accepted before terminal")
 			s.stop(cause)
 			accepted := 0
@@ -132,11 +133,11 @@ func TestStreamNextLifetimeStopRunsOutsideClientLock(t *testing.T) {
 			t.Run(name+map[bool]string{false: "/watch", true: "/client"}[clientStop], func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
-				client, cancelClient := context.WithCancel(context.Background())
+				clientCtx, cancelClient := context.WithCancel(context.Background())
 				defer cancelClient()
 				watch, cancelWatch := context.WithCancel(context.Background())
 				defer cancelWatch()
-				c := &Client{ctx: client, auth: &cephx.Client{}}
+				c := &Client{core: &client.Core{Ctx: clientCtx, Auth: &cephx.Client{}}}
 				// Reentrant cancellation must not deadlock on c.mu.
 				s := makeStream(c, watch, func() { c.Snapshot(); cancelWatch() })
 				want := error(context.Canceled)

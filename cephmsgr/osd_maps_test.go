@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -314,17 +315,18 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 			held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
 			var releaseOnce sync.Once
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
-			c := &Client{ctx: base, cancel: clientCancel, changed: make(chan struct{}), auth: &cephx.Client{GlobalID: 42}, fsid: [16]byte{1}, options: Options{MaxFrameSize: wire.DefaultLimit, MaxBufferedOSDMapBytes: 1024}, sessions: make(map[*session.Session]struct{}), osds: make(map[int32]*OSDConnection)}
+			c := &Client{options: Options{MaxFrameSize: wire.DefaultLimit, MaxBufferedOSDMapBytes: 1024}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, FSID: [16]byte{1}, Sessions: make(map[*session.Session]struct{})}}
 			osdBase, osdCancel := context.WithCancel(base)
 			o := &OSDConnection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 			close(o.setupDone)
 			source := session.New(&session.Transport{Conn: held}, session.Config{}, nil, o.stopMaps)
 			o.session = source
-			c.osds[0], c.sessions[source] = o, struct{}{}
+			c.osdConns().conns.Put(0, o)
+			c.core.Sessions[source] = struct{}{}
 			// Register real cleanup ownership without protocol workers: failure
 			// publishes Err and Done before Conn.Close or onClose completes.
-			c.wg.Add(1)
-			go func() { source.Wait(); c.wg.Done() }()
+			c.core.WG.Add(1)
+			go func() { source.Wait(); c.core.WG.Done() }()
 			t.Cleanup(func() { finish(); c.Close(); peer.Close(); osdCancel() })
 			if err := o.handleMap(source, osdMapsMessage(1, [16]byte{1}, nil, []OSDMapBlob{{Epoch: 7, Data: []byte{1}}})); err != nil {
 				t.Fatal(err)
@@ -405,15 +407,16 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
-	c := &Client{ctx: base, cancel: clientCancel, changed: make(chan struct{}), auth: &cephx.Client{GlobalID: 42}, sessions: make(map[*session.Session]struct{}), osds: make(map[int32]*OSDConnection)}
+	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, Sessions: make(map[*session.Session]struct{})}}
 	osdBase, osdCancel := context.WithCancel(base)
 	o := &OSDConnection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 	close(o.setupDone)
 	source := session.New(&session.Transport{Conn: held}, session.Config{}, nil, o.stopMaps)
 	o.session = source
-	c.osds[0], c.sessions[source] = o, struct{}{}
-	c.wg.Add(1)
-	go func() { source.Wait(); c.wg.Done() }()
+	c.osdConns().conns.Put(0, o)
+	c.core.Sessions[source] = struct{}{}
+	c.core.WG.Add(1)
+	go func() { source.Wait(); c.core.WG.Done() }()
 	t.Cleanup(func() { finish(); c.Close(); peer.Close(); osdCancel() })
 
 	// Close cancels this context before failing its active session. Cancellation

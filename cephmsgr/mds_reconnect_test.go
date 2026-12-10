@@ -120,10 +120,10 @@ func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 		if opened, calls, err := m.ReconnectSession(ctx, lost, invalid, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, ErrLimitExceeded) || opened != nil || len(calls) != 0 {
 			t.Fatal("invalid fragment limit admitted", limit, err)
 		}
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		admitted := m.cephfs != nil
-		c.mu.Unlock()
-		if admitted || len(c.calls) != 0 {
+		c.core.Mu.Unlock()
+		if admitted || len(c.core.Calls) != 0 {
 			t.Fatal("invalid fragment limit consumed session or request admission")
 		}
 	}
@@ -300,8 +300,8 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 			t.Fatal("resubmitted call", reply, err)
 		}
 	}
-	if len(c.calls) != 0 {
-		t.Fatal("slots leaked", len(c.calls))
+	if len(c.core.Calls) != 0 {
+		t.Fatal("slots leaked", len(c.core.Calls))
 	}
 }
 

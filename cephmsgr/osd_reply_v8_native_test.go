@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -23,7 +24,7 @@ func nativeReplyV8Connection(profile OSDProfile) *OSDConnection {
 	if profile == OSDProfileReplicatedPGReplyV8 {
 		features |= 1 << 58
 	}
-	return &OSDConnection{client: &Client{options: Options{OSDProfile: profile, MaxFrameSize: wire.DefaultLimit}}, features: features}
+	return &OSDConnection{client: &Client{options: Options{OSDProfile: profile, MaxFrameSize: wire.DefaultLimit}, core: &client.Core{}}, features: features}
 }
 
 func nativeReplyV8Message(t *testing.T, name string) msgr.MessageData {

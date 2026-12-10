@@ -166,17 +166,17 @@ func (o *OSDConnection) backoffsLocked() *osdBackoffState {
 }
 
 func (o *OSDConnection) stopBackoffs(err error) {
-	o.client.mu.Lock()
+	o.client.core.Mu.Lock()
 	b := o.backoffsLocked()
-	o.client.mu.Unlock()
+	o.client.core.Mu.Unlock()
 	b.stop(err)
 }
 
 func (o *OSDConnection) handleBackoff(source *session.Session, m msgr.MessageData) error {
 	c := o.client
-	c.mu.Lock()
-	accept := !c.closed && !o.closed && c.osds[o.target.ID] == o && o.session == source && c.auth.GlobalID == o.globalID
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	accept := !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && o.session == source && c.core.Auth.GlobalID == o.globalID
+	c.core.Mu.Unlock()
 	if !accept {
 		return nil
 	}
@@ -192,9 +192,9 @@ func (o *OSDConnection) handleBackoff(source *session.Session, m msgr.MessageDat
 // into the live connection's queue or install an active restriction afterward.
 func (o *OSDConnection) publishBackoff(source *session.Session, decoded osd.Backoff) error {
 	c := o.client
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed || o.closed || c.osds[o.target.ID] != o || o.session != source || c.auth.GlobalID != o.globalID {
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
+	if c.core.Closed || o.closed || c.osdConns().conns.Get(o.target.ID) != o || o.session != source || c.core.Auth.GlobalID != o.globalID {
 		return nil
 	}
 	return o.backoffsLocked().accept(o, decoded, o.generation, o.globalID)
@@ -220,9 +220,9 @@ func (o *OSDConnection) NextBackoff(ctx context.Context) (OSDBackoffEvent, error
 			return OSDBackoffEvent{}, err
 		}
 		c := o.client
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		b, s := o.backoffsLocked(), o.session
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		b.mu.Lock()
 		if len(b.queue) > 0 {
 			next := b.queue[0]
@@ -300,10 +300,10 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 		return ErrOSDBackoffIdentity
 	}
 	c := o.client
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	s, b := o.session, o.backoffsLocked()
-	valid := !c.closed && !o.closed && c.osds[o.target.ID] == o && s != nil && o.generation == receipt.generation && o.globalID == receipt.globalID && c.auth.GlobalID == o.globalID
-	c.mu.Unlock()
+	valid := !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && s != nil && o.generation == receipt.generation && o.globalID == receipt.globalID && c.core.Auth.GlobalID == o.globalID
+	c.core.Mu.Unlock()
 	if !valid {
 		return ErrOSDBackoffIdentity
 	}
@@ -357,9 +357,9 @@ func (o *OSDConnection) beforeWriteBackoff(message msgr.MessageData) error {
 			return fmt.Errorf("%w: invalid queued backoff ACK", msgr.ErrFrame)
 		}
 	}
-	o.client.mu.Lock()
+	o.client.core.Mu.Lock()
 	b := o.backoffState
-	o.client.mu.Unlock()
+	o.client.core.Mu.Unlock()
 	if b == nil {
 		return nil
 	}

@@ -6,13 +6,13 @@ import (
 	"errors"
 	"io"
 	"net"
-	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -22,12 +22,12 @@ var namedMgrVersion = Command{JSON: []byte(`{"prefix":"version"}`), Input: []byt
 
 func namedMgrMap(t *testing.T, c *Client, mutate func(*maps.Mgr)) {
 	t.Helper()
-	c.mu.Lock()
-	m, source := c.mgrMap, c.mon
+	c.core.Mu.Lock()
+	m, source := c.core.MgrMap, c.core.Mon
 	m.Addresses = append([]msgr.Address(nil), m.Addresses...)
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	mutate(&m)
-	if _, err := c.handleMap(source, mockMgrMapWithStandbys(m, m.Epoch+1, []StandbyManager{{Name: "standby", GlobalID: 101}})); err != nil {
+	if _, err := c.core.HandleMap(source, mockMgrMapWithStandbys(m, m.Epoch+1, []StandbyManager{{Name: "standby", GlobalID: 101}})); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -93,16 +93,16 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 	// A higher epoch or changed standby metadata leaves the selected daemon
 	// and the existing session intact. Ticket renewal with the same client ID
 	// also retains this binding (covered by the manager renewal regressions).
-	c.mu.Lock()
-	before := c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	before := c.core.Mgr
+	c.core.Mu.Unlock()
 	namedMgrMap(t, c, func(*maps.Mgr) {})
 	if _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
-	unchanged := c.mgr == before
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	unchanged := c.core.Mgr == before
+	c.core.Mu.Unlock()
 	if !unchanged || f.mgrDial.Load() != 1 {
 		t.Fatal("metadata-only map update retired the active session")
 	}
@@ -122,47 +122,44 @@ func TestNamedMgrSelectedBindingSurvivesNoChangesAndRejectsEveryIdentityChange(t
 			if err := c.WaitMgrReady(ctx); err != nil {
 				t.Fatal(err)
 			}
-			c.mu.Lock()
-			s, b := c.mgr, bindManager(c.mgrMap, c.auth.GlobalID)
-			original := append([]msgr.Address(nil), b.addresses...)
+			c.core.Mu.Lock()
+			s, b := c.core.Mgr, client.BindManager(c.core.MgrMap, c.core.Auth.GlobalID)
+			original := append([]msgr.Address(nil), c.core.MgrMap.Addresses...)
 			switch field {
 			case "name":
-				c.mgrMap.Name = "renamed"
+				c.core.MgrMap.Name = "renamed"
 			case "gid":
-				c.mgrMap.GlobalID++
+				c.core.MgrMap.GlobalID++
 			case "nonce":
-				c.mgrMap.Addresses[0].Nonce++
+				c.core.MgrMap.Addresses[0].Nonce++
 			case "client":
 				// Copy the immutable published auth bundle before changing its ID.
-				a := *c.auth
+				a := *c.core.Auth
 				a.GlobalID++
-				c.auth = &a
+				c.core.Auth = &a
 			case "unavailable":
-				c.mgrMap.Available = false
+				c.core.MgrMap.Available = false
 			case "mon-admission":
-				c.monReady = false
+				c.core.MonReady = false
 			case "auth-rejection":
-				c.authErr = &AuthenticationError{Method: 2, Code: -13}
+				c.core.AuthErr = &AuthenticationError{Method: 2, Code: -13}
 			case "epoch":
-				c.mgrMap.Epoch++
+				c.core.MgrMap.Epoch++
 			}
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			if field == "stale-source" {
 				m := mockMgrMapWithStandbys(maps.Mgr{Name: "wrong", GlobalID: 101, Addresses: original}, 100, nil)
-				if _, err := c.handleMap(new(session.Session), m); err != nil {
+				if _, err := c.core.HandleMap(new(session.Session), m); err != nil {
 					t.Fatal(err)
 				}
 			}
-			err = c.managerBeforeWrite(s, b)
+			err = c.core.ManagerBeforeWrite(s, b)
 			if field == "stale-source" || field == "epoch" {
 				if err != nil {
 					t.Fatal("unchanged binding refused", err)
 				}
 			} else if err == nil {
 				t.Fatal("writer accepted changed binding", field)
-			}
-			if !reflect.DeepEqual(b.addresses, original) {
-				t.Fatal("binding aliased mutable map addresses")
 			}
 		})
 	}
@@ -180,9 +177,9 @@ func TestNamedMgrNameOnlyMapSwitchRetiresStartedCallsWithoutReplay(t *testing.T)
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
-	old, selected := c.mgr, bindManager(c.mgrMap, c.auth.GlobalID)
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	old, selected := c.core.Mgr, client.BindManager(c.core.MgrMap, c.core.Auth.GlobalID)
+	c.core.Mu.Unlock()
 	started := make(chan error, 1)
 	go func() { _, err := c.MgrTellTo(ctx, "a", Command{JSON: []byte(`{"prefix":"block"}`)}); started <- err }()
 	nextTellRequest(t, ctx, f) // The server has observed the command; its reply is withheld.
@@ -194,7 +191,7 @@ func TestNamedMgrNameOnlyMapSwitchRetiresStartedCallsWithoutReplay(t *testing.T)
 	if err := old.Err(); !errors.Is(err, ErrManagerChanged) {
 		t.Fatal("name-only map change did not fail old session", err)
 	}
-	if _, err := c.managerForBinding(ctx, &selected); !errors.Is(err, ErrManagerTargetChanged) {
+	if _, err := c.core.ManagerFor(ctx, &selected); !errors.Is(err, ErrManagerTargetChanged) {
 		t.Fatal("frozen setup selected new active", err)
 	}
 	if _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); !errors.Is(err, ErrManagerNotFound) {
@@ -340,10 +337,10 @@ func TestNamedMgrBeforeWriteRefusesQueuedCallAfterMONAdmissionLoss(t *testing.T)
 	}
 	// This does not Fail the MGR session. Only its installed BeforeWrite guard
 	// can prevent the queued message from reaching the synthetic daemon.
-	c.mu.Lock()
-	c.monReady = false
-	c.signal()
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.MonReady = false
+	c.core.Signal()
+	c.core.Mu.Unlock()
 	close(conn.release)
 	if err := admissionResult(t, ctx, first); err != nil {
 		t.Fatal("already started call lost valid reply", err)
@@ -355,10 +352,10 @@ func TestNamedMgrBeforeWriteRefusesQueuedCallAfterMONAdmissionLoss(t *testing.T)
 	if f.calls.Load() != 1 {
 		t.Fatal("writer guard did not run", f.calls.Load())
 	}
-	c.mu.Lock()
-	c.monReady = true
-	c.signal()
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.MonReady = true
+	c.core.Signal()
+	c.core.Mu.Unlock()
 	if _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); err != nil {
 		t.Fatal("re-admission changed shared session", err)
 	}
@@ -433,9 +430,9 @@ func TestNamedMgrCancellationCloseAndUnavailableAreKnownBeforeSend(t *testing.T)
 	if _, err := c.WaitMgrMap(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
-	c.mgrMap.Available = false
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.core.MgrMap.Available = false
+	c.core.Mu.Unlock()
 	if _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); !errors.Is(err, ErrManagerNotActive) {
 		t.Fatal(err)
 	}

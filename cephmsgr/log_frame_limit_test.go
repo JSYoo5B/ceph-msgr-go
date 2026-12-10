@@ -24,14 +24,14 @@ func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
 			entry := logTestRawEntry("accepted before the frame limit")
 			p.send(t, ctx, logTestMessage([16]byte{1}, 7, entry))
 			logTestBarrier(t, ctx, c)
-			c.mu.Lock()
-			source := c.mon
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			source := c.core.Mon
+			c.core.Mu.Unlock()
 			if gate != nil {
 				gate.armed.Store(true)
-				c.mu.Lock()
-				c.signal()
-				c.mu.Unlock()
+				c.core.Mu.Lock()
+				c.core.Signal()
+				c.core.Mu.Unlock()
 				awaitCleanup(t, ctx, gate.entered)
 			}
 			finished := make(chan error, 1)
@@ -51,7 +51,7 @@ func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
 			}
 			var replacement *logTestPeer
 			if mode == "old source after replacement" {
-				if err := c.connectMonitor(ctx); err != nil {
+				if err := c.core.ConnectMonitor(ctx); err != nil {
 					t.Fatal("healthy MON replacement failed", err)
 				}
 				replacement = logTestNextPeer(t, ctx, peers)
@@ -80,9 +80,9 @@ func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
 				replacement = logTestNextPeer(t, ctx, peers)
 			}
 			if replacement != nil {
-				c.mu.Lock()
-				replaced := c.mon != source && c.monReady
-				c.mu.Unlock()
+				c.core.Mu.Lock()
+				replaced := c.core.Mon != source && c.core.MonReady
+				c.core.Mu.Unlock()
 				if !replaced {
 					t.Fatal("the replacement did not precede the worker")
 				}
@@ -124,9 +124,9 @@ func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
 			replacement.send(t, ctx, logTestMessage([16]byte{1}, 8, continued))
 			logTestBarrier(t, ctx, c)
 			logTestBatch(t, ctx, stream, 8, continued)
-			c.mu.Lock()
-			active := c.logWatch == stream && stream.terminal == nil
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			active := c.monWatches().log == stream && stream.terminal == nil
+			c.core.Mu.Unlock()
 			if !active {
 				t.Fatal("stale refusal released or terminated the replacement watch")
 			}
@@ -156,10 +156,10 @@ func logFrameLimitWatch(t *testing.T, c *Client, ctx context.Context, gated bool
 	gate := &logTestLoopGate{Context: base, entered: make(chan struct{}), release: make(chan struct{})}
 	// Match WatchLogs ownership while controlling only the worker's scheduling.
 	stream := &LogStream{client: c, ctx: gate, cancel: cancel, done: make(chan struct{}), level: "info", limit: uint64(c.options.MaxFrameSize), changed: make(chan struct{})}
-	c.mu.Lock()
-	c.logWatch = stream
-	c.wg.Add(1)
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.monWatches().log = stream
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
 	go stream.run()
 	t.Cleanup(func() { gate.unblock(); stream.Close() })
 	return stream, gate

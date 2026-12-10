@@ -123,9 +123,9 @@ func (o *OSDConnection) newWatchStream(request OSDRequest, options OSDWatchOptio
 	}
 	w := &OSDWatchStream{connection: o, cookie: cookie, request: request, options: options, notifier: notifier, changed: make(chan struct{})}
 	c := o.client
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed || o.closed || o.session == nil {
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
+	if c.core.Closed || o.closed || o.session == nil {
 		return nil, ErrClosed
 	}
 	if err := o.session.Err(); err != nil {
@@ -215,7 +215,7 @@ func (o *OSDConnection) NotifyObject(ctx context.Context, request OSDRequest, pa
 	}
 	id := binary.LittleEndian.Uint64(reply.Operations[0].Data)
 	c := o.client
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	w.notifyID = id
 	w.notifyIDKnown = true
 	mismatch := w.completionSeen && w.completionID != id
@@ -229,7 +229,7 @@ func (o *OSDConnection) NotifyObject(ctx context.Context, request OSDRequest, pa
 	} else if w.completionSeen {
 		w.finishLocked(ErrOSDNotifyComplete)
 	}
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if mismatch {
 		o.session.Fail(err)
 	}
@@ -287,9 +287,9 @@ func (w *OSDWatchStream) finishLocked(err error) {
 	w.changed = make(chan struct{})
 }
 func (w *OSDWatchStream) finish(err error) {
-	w.connection.client.mu.Lock()
+	w.connection.client.core.Mu.Lock()
 	w.finishLocked(err)
-	w.connection.client.mu.Unlock()
+	w.connection.client.core.Mu.Unlock()
 }
 
 // Close ends local delivery for this cookie. Accepted events still drain;
@@ -307,17 +307,17 @@ func (w *OSDWatchStream) Next(ctx context.Context) (OSDWatchEvent, error) {
 			return OSDWatchEvent{}, err
 		}
 		c := w.connection.client
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		if len(w.queue) > 0 {
 			q := w.queue[0]
 			w.queue[0] = queuedOSDWatchEvent{}
 			w.queue = w.queue[1:]
 			w.bytes -= q.bytes
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			return q.event, nil
 		}
 		terminal, changed, s := w.terminal, w.changed, w.connection.session
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if terminal != nil {
 			return OSDWatchEvent{}, terminal
 		}
@@ -337,8 +337,8 @@ func (w *OSDWatchStream) Next(ctx context.Context) (OSDWatchEvent, error) {
 }
 
 func (o *OSDConnection) stopWatch(err error) {
-	o.client.mu.Lock()
-	defer o.client.mu.Unlock()
+	o.client.core.Mu.Lock()
+	defer o.client.core.Mu.Unlock()
 	if o.watchState != nil {
 		for _, w := range o.watchState.streams {
 			w.finishLocked(err)
@@ -348,15 +348,15 @@ func (o *OSDConnection) stopWatch(err error) {
 
 func (o *OSDConnection) acceptsWatchLocked(source *session.Session) bool {
 	c := o.client
-	return !c.closed && !o.closed && o.session == source && c.osds[o.target.ID] == o && c.auth.GlobalID == o.globalID
+	return !c.core.Closed && !o.closed && o.session == source && c.osdConns().conns.Get(o.target.ID) == o && c.core.Auth.GlobalID == o.globalID
 }
 
 func (o *OSDConnection) handleWatch(source *session.Session, m msgr.MessageData) error {
 	c := o.client
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	active := o.acceptsWatchLocked(source)
 	enabled := o.watchState != nil
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if !active {
 		return nil
 	}
@@ -380,8 +380,8 @@ func (o *OSDConnection) publishWatchEvent(source *session.Session, e osd.WatchEv
 		event.Missed = append(event.Missed, OSDNotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie})
 	}
 	size := uint64(len(e.RawFront)) + uint64(len(e.RawData)) + 256 + uint64(len(e.Replies))*48 + uint64(len(e.Missed))*16
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
 	if !o.acceptsWatchLocked(source) {
 		return nil
 	}

@@ -43,9 +43,9 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		t.Helper()
 		input := osdValidationRequest()
 		input.Operations = ops
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		if err == nil || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatalf("%s: invalid input reached submission: %+v %v", name, reply, err)
 		}
 		select {

@@ -41,9 +41,9 @@ func goMgrTellValue(t *testing.T, ctx context.Context, c *Client, name string) i
 func waitGoManager(t *testing.T, ctx context.Context, c *Client, want nativeMgrTellDaemon) {
 	t.Helper()
 	for {
-		c.mu.Lock()
-		m, changed := c.mgrMap, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		m, changed := c.core.MgrMap, c.core.Changed
+		c.core.Mu.Unlock()
 		if m.Available && m.Name == want.name && m.GlobalID == want.gid {
 			return
 		}
@@ -120,9 +120,9 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	if _, err := observer.MgrTell(ctx, Command{JSON: []byte(`{"prefix":"version","format":"json"}`)}); err != nil {
 		t.Fatal("read the current active MGR", err)
 	}
-	observer.mu.Lock()
-	target := observer.mgrMap.Name
-	observer.mu.Unlock()
+	observer.core.Mu.Lock()
+	target := observer.core.MgrMap.Name
+	observer.core.Mu.Unlock()
 	if !mgrTellTargets[target] {
 		t.Fatal("the active MGR is not an owned fixture daemon", target)
 	}
@@ -239,11 +239,11 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	}
 	defer c.Close()
 	waitGoManager(t, ctx, c, daemon)
-	c.mu.Lock()
-	fsid := c.fsid
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	fsid := c.core.FSID
+	c.core.Mu.Unlock()
 	role := "mgr." + target
-	identity := mgrTellOutcomeIdentity{API: api, FramesDecoded: decoded, ClientGlobalID: c.snapshotAuth().GlobalID, Manager: target, ManagerGID: daemon.gid,
+	identity := mgrTellOutcomeIdentity{API: api, FramesDecoded: decoded, ClientGlobalID: c.core.SnapshotAuth().GlobalID, Manager: target, ManagerGID: daemon.gid,
 		Baseline: original, OverridePresent: baseline.override != nil}
 	writeIdentity := func() { writeMgrTellOutcomeIdentity(t, control, current, identity) }
 	commandA := monTellSetCommand(a, 40<<10)
@@ -413,9 +413,9 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	}
 	recovered := requireNativeMgrTell(t, ctx, control, token, "recovered", receiving, nativeMonTellState{b, &b})
 	t.Log(nativeMgrTellSummary(recovered))
-	c.mu.Lock()
-	after := nativeMgrTellDaemon{c.mgrMap.Name, c.mgrMap.GlobalID}
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	after := nativeMgrTellDaemon{c.core.MgrMap.Name, c.core.MgrMap.GlobalID}
+	c.core.Mu.Unlock()
 	if after != daemon {
 		t.Fatal("the Go MgrMap's active manager changed during the cell", after, daemon)
 	}
@@ -459,7 +459,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		identity.LaterDials = later
 		t.Logf("fresh secure Tell read: peer=%s later dials=%v; padded local writes=1; the read's connection and transaction are not identified", receiver, later)
 	}
-	identity.RecoveryGlobalID, identity.PaddedWrites = c.snapshotAuth().GlobalID, writes.Load()
+	identity.RecoveryGlobalID, identity.PaddedWrites = c.core.SnapshotAuth().GlobalID, writes.Load()
 	writeIdentity()
 	// The bystander manager's own option did not move.
 	final, err := observeNativeMgrTell(ctx, control, token, "bystander-final", standby)

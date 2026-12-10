@@ -109,14 +109,14 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 			initialID := client.Snapshot().GlobalID
 			// Move only the fixture ticket's renewal time. The real coordinator
 			// performs a fresh encrypted CephX exchange and watch registration.
-			auth := client.snapshotAuth()
+			auth := client.core.SnapshotAuth()
 			ticket := auth.Tickets[cephx.ServiceAuth]
 			ticket.RenewAfter = time.Now().Add(-time.Second)
 			auth.Tickets[cephx.ServiceAuth] = ticket
-			client.mu.Lock()
-			client.auth = auth
-			client.mu.Unlock()
-			client.wakeMonitor()
+			client.core.Mu.Lock()
+			client.core.Auth = auth
+			client.core.Mu.Unlock()
+			client.core.WakeMonitor()
 			peer = hostnameTestNextPeer(t, ctx, peers)
 			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest")
 			if client.Snapshot().GlobalID != initialID {

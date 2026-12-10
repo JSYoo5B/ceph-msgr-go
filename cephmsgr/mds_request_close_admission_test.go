@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -44,7 +45,7 @@ func mdsAdmissionSession(t *testing.T) (*Client, *MDSSession) {
 	local, remote := net.Pipe()
 	transport := session.New(&session.Transport{Conn: local}, session.Config{}, nil, nil)
 	t.Cleanup(func() { transport.Fail(session.ErrClosed); remote.Close(); transport.Wait() })
-	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, calls: make(chan struct{}, 1)}
+	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
 	m := &MDSConnection{client: c, session: transport}
 	s := &MDSSession{conn: m, state: MDSSessionOpen, changed: make(chan struct{}), done: make(chan struct{}),
 		open: MDSSessionOpenInfo{SupportedFeatures: MDSCephFSClientFeatures()}}
@@ -54,7 +55,7 @@ func mdsAdmissionSession(t *testing.T) (*Client, *MDSSession) {
 
 func TestMDSSubmitSlotWaitCannotEnterClosingSession(t *testing.T) {
 	c, s := mdsAdmissionSession(t)
-	c.calls <- struct{}{} // A holds the only shared slot.
+	c.core.Calls <- struct{}{} // A holds the only shared slot.
 	base, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	ctx := mdsAdmissionObserve(base)
@@ -74,7 +75,7 @@ func TestMDSSubmitSlotWaitCannotEnterClosingSession(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || s.Status().State != MDSSessionClosing {
 		t.Fatal("Close did not establish the closing boundary", err, s.Status())
 	}
-	<-c.calls // A completes after CLOSE admission.
+	<-c.core.Calls // A completes after CLOSE admission.
 	select {
 	case got := <-resultCh:
 		if got.call != nil || got.err == nil {
@@ -87,8 +88,8 @@ func TestMDSSubmitSlotWaitCannotEnterClosingSession(t *testing.T) {
 		}
 		tracked := len(s.requests)
 		s.mu.Unlock()
-		if tracked != 0 || len(c.calls) != 0 {
-			t.Error("closing refusal leaked tracking or slots", tracked, len(c.calls))
+		if tracked != 0 || len(c.core.Calls) != 0 {
+			t.Error("closing refusal leaked tracking or slots", tracked, len(c.core.Calls))
 		}
 	case <-base.Done():
 		t.Fatal("slot waiter failed to resolve", base.Err())
@@ -131,8 +132,8 @@ func TestMDSCloseCannotOvertakeTrackedRequestAdmission(t *testing.T) {
 	s.mu.Lock()
 	tracked, selected, state := len(s.requests), s.closeSent, s.state
 	s.mu.Unlock()
-	if tracked != 0 || len(c.calls) != 0 || selected || state != MDSSessionOpen {
-		t.Fatal("canceled admission left a slot, close selection or session transition", tracked, len(c.calls), selected, state)
+	if tracked != 0 || len(c.core.Calls) != 0 || selected || state != MDSSessionOpen {
+		t.Fatal("canceled admission left a slot, close selection or session transition", tracked, len(c.core.Calls), selected, state)
 	}
 }
 
@@ -179,7 +180,7 @@ func TestMDSCloseFailedQueueAdmissionAllowsNewRequest(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("new Submit remained stuck")
 	}
-	if len(c.calls) != 0 {
+	if len(c.core.Calls) != 0 {
 		t.Fatal("new Submit leaked its slot")
 	}
 }
@@ -207,7 +208,7 @@ func TestMDSCloseGateWaitDoesNotBlockSessionLoss(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Close gate wait did not wake on session loss")
 	}
-	if len(c.calls) != 0 {
+	if len(c.core.Calls) != 0 {
 		t.Error("terminal resolver did not release the tracked slot")
 	}
 	cancelSubmit()
@@ -223,8 +224,8 @@ func TestMDSCloseGateWaitDoesNotBlockSessionLoss(t *testing.T) {
 	cause, remaining := tracked.err, len(s.requests)
 	s.mu.Unlock()
 	var unknown *OutcomeUnknownError
-	if !errors.As(cause, &unknown) || !errors.Is(cause, loss) || remaining != 0 || len(c.calls) != 0 {
-		t.Fatal("admission cleanup changed the first unknown cause or slot ownership", cause, remaining, len(c.calls))
+	if !errors.As(cause, &unknown) || !errors.Is(cause, loss) || remaining != 0 || len(c.core.Calls) != 0 {
+		t.Fatal("admission cleanup changed the first unknown cause or slot ownership", cause, remaining, len(c.core.Calls))
 	}
 }
 
@@ -234,7 +235,7 @@ func TestMDSAdmissionConfirmedClosePreservesOtherOwners(t *testing.T) {
 			c, s := mdsAdmissionSession(t)
 			s.requestAdmission = make(chan struct{}, 1)
 			s.requestAdmission <- struct{}{} // A different admission owner.
-			c.calls <- struct{}{}            // A different shared-slot owner.
+			c.core.Calls <- struct{}{}       // A different shared-slot owner.
 			base, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			ctx := mdsAdmissionObserve(base)
@@ -260,8 +261,8 @@ func TestMDSAdmissionConfirmedClosePreservesOtherOwners(t *testing.T) {
 			case <-base.Done():
 				t.Fatal("confirmed CLOSE did not wake admission", base.Err())
 			}
-			if len(c.calls) != 1 || len(s.requestAdmission) != 1 || len(s.requests) != 0 {
-				t.Fatal("terminal refusal changed another owner's gate/slot or tracking", len(c.calls), len(s.requestAdmission), len(s.requests))
+			if len(c.core.Calls) != 1 || len(s.requestAdmission) != 1 || len(s.requests) != 0 {
+				t.Fatal("terminal refusal changed another owner's gate/slot or tracking", len(c.core.Calls), len(s.requestAdmission), len(s.requests))
 			}
 		})
 	}

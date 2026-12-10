@@ -34,9 +34,9 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
 	}
-	c.mu.Lock()
-	old, name, id := c.mgr, c.mgrMap.Name, c.mgrMap.GlobalID
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	old, name, id := c.core.Mgr, c.core.MgrMap.Name, c.core.MgrMap.GlobalID
+	c.core.Mu.Unlock()
 	// A fixture-owned lease that ends with the test's context; its end is
 	// deferred before the pause is published, so the fixture refuses a
 	// pause it claims after that end.
@@ -67,9 +67,9 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 		t.Fatal("fail paused MGR through native MON command", err)
 	}
 	for {
-		c.mu.Lock()
-		changed, signal := c.mgrMap.Available && c.mgrMap.GlobalID != id, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		changed, signal := c.core.MgrMap.Available && c.core.MgrMap.GlobalID != id, c.core.Changed
+		c.core.Mu.Unlock()
 		if changed {
 			break
 		}
@@ -124,9 +124,9 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
 		t.Fatal("establish MGR before MON pause", err)
 	}
-	c.mu.Lock()
-	old, oldManager := c.mon, c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	old, oldManager := c.core.Mon, c.core.Mgr
+	c.core.Mu.Unlock()
 	_, role, err := testcluster.SplitPeer(old.RemoteAddr().String())
 	name := map[string]string{"mon.a": "a", "mon.b": "b", "mon.c": "c"}[role]
 	if err != nil || name == "" {
@@ -174,9 +174,9 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	if err := fixtureRecoveryRead(ctx, c, false); err != nil {
 		t.Fatal("MON command after open socket silence", err)
 	}
-	c.mu.Lock()
-	current := c.mon
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	current := c.core.Mon
+	c.core.Mu.Unlock()
 	if current == old || current.RemoteAddr().String() == old.RemoteAddr().String() {
 		t.Fatal("paused MON connection was reused")
 	}

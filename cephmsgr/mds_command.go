@@ -43,15 +43,15 @@ func (m *MDSConnection) Command(ctx context.Context, command Command) (MDSComman
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if c.ctx.Err() != nil || m.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil || m.ctx.Err() != nil {
 		return result, ErrClosed
 	}
 	if uint64(len(command.JSON))+uint64(len(command.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: MDS command exceeds frame limit: %w", ErrLimitExceeded)
 	}
 	select {
-	case c.calls <- struct{}{}:
-		defer func() { <-c.calls }()
+	case c.core.Calls <- struct{}{}:
+		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
 		return result, ctx.Err()
 	case <-m.ctx.Done():
@@ -63,9 +63,9 @@ func (m *MDSConnection) Command(ctx context.Context, command Command) (MDSComman
 	if err := operation.Err(); err != nil {
 		return result, m.operationError(err)
 	}
-	c.mu.Lock()
+	c.core.Mu.Lock()
 	s := m.session
-	c.mu.Unlock()
+	c.core.Mu.Unlock()
 	if err := s.Err(); err != nil {
 		return result, err
 	}
@@ -75,12 +75,12 @@ func (m *MDSConnection) Command(ctx context.Context, command Command) (MDSComman
 	if err := json.Unmarshal(command.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
 		return result, errors.New("ceph: command JSON requires a string prefix")
 	}
-	if _, err := c.monitor(operation); err != nil {
+	if _, err := c.core.Monitor(operation); err != nil {
 		return result, m.operationError(err)
 	}
-	c.mu.Lock()
-	closed, globalID, fsid := c.closed || m.closed, c.auth.GlobalID, c.fsid
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	closed, globalID, fsid := c.core.Closed || m.closed, c.core.Auth.GlobalID, c.core.FSID
+	c.core.Mu.Unlock()
 	if closed {
 		return result, ErrClosed
 	}

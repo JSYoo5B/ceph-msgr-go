@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -131,7 +132,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	_, address, err := seedAddress(target.Address)
+	_, address, err := connect.SeedAddress(target.Address)
 	if err != nil || target.ID < 0 || !address.Endpoint.IsValid() {
 		return nil, errors.New("ceph: OSD target requires a nonnegative ID and numeric v2 address")
 	}
@@ -148,7 +149,7 @@ func (m *MDSDaemon) OpenOSD(ctx context.Context, target OSDTarget) (*MDSObjectSe
 	linked, release := context.WithTimeout(ctx, d.options.ConnectTimeout)
 	stop := context.AfterFunc(d.ctx, release)
 	defer func() { stop(); release() }()
-	conn, err := d.options.DialContext(linked, "tcp", dialAddress(address))
+	conn, err := d.options.DialContext(linked, "tcp", connect.DialAddress(address))
 	if err != nil {
 		return nil, err
 	}

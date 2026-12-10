@@ -69,7 +69,7 @@ func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			before := c.osdNext.Load()
+			before := c.osdConns().next.Load()
 			var result OSDCommandResult
 			var err error
 			if tc.pg != nil {
@@ -77,7 +77,7 @@ func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			} else {
 				result, err = o.Command(ctx, Command{JSON: []byte(tc.json), Input: tc.in})
 			}
-			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || result.Submission != (OSDCommandSubmission{}) || c.osdNext.Load() != before {
+			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || result.Submission != (OSDCommandSubmission{}) || c.osdConns().next.Load() != before {
 				t.Fatalf("invalid OSD command reached submission: %+v %v", result, err)
 			}
 			select {

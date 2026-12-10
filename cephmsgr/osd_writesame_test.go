@@ -187,9 +187,9 @@ func TestOSDWriteSameRefusedBeforeSubmission(t *testing.T) {
 	for _, ops := range [][]OSDOperation{{{Code: OSDWriteSame}}, {{Code: OSDWriteSame, Length: 3, Data: []byte{1, 2}}}, {{Code: OSDWriteSame, Length: 6, Data: []byte{1}}, {Code: OSDRead, Length: 6}}, {{Code: OSDWriteSame, Length: ^uint64(0), Data: []byte{1}}}} {
 		input := osdValidationRequest()
 		input.Operations = ops
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || before != c.osdNext.Load() {
+		if err == nil || reply.Submission != (OSDSubmission{}) || before != c.osdConns().next.Load() {
 			t.Fatal("invalid writesame allocated submission", reply, err)
 		}
 	}

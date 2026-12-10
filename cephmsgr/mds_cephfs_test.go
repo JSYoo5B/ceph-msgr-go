@@ -193,8 +193,8 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	if _, err := other.Wait(ctx); !errors.As(err, &unknown) {
 		t.Fatal("pending outcome after loss", err)
 	}
-	if len(c.calls) != 0 {
-		t.Fatal("request slots leaked", len(c.calls))
+	if len(c.core.Calls) != 0 {
+		t.Fatal("request slots leaked", len(c.core.Calls))
 	}
 }
 

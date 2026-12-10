@@ -75,8 +75,8 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				o := backoffUnitConnection()
 				o.client.options.OSDProfile = profile
 				// A foreign owner occupies the sole slot; MON and writer are unstarted.
-				o.client.calls = make(chan struct{}, 1)
-				o.client.calls <- struct{}{}
+				o.client.core.Calls = make(chan struct{}, 1)
+				o.client.core.Calls <- struct{}{}
 				r := OSDRequest{MapEpoch: 17, Object: OSDObject{Pool: 7, Name: "object"}, Operations: []OSDOperation{setChunkTestOperation()}}
 				if profile.replicatedPG() {
 					r.Placement = &OSDPlacement{PG: OSDPG{Pool: 7, Seed: 3}, Primary: o.target.ID}
@@ -85,8 +85,8 @@ func TestOSDSetChunkRefusesBeforeSlotMonitorAndIdentity(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
 				result, err := o.Request(ctx, r)
-				if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdNext.Load() != 0 || len(o.client.calls) != 1 {
-					t.Fatal("invalid SET_CHUNK passed local preflight", err, result.Submission.Transaction, o.client.osdNext.Load(), len(o.client.calls))
+				if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+					t.Fatal("invalid SET_CHUNK passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
 				}
 			})
 		}

@@ -89,15 +89,15 @@ func TestOSDChecksumCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := backoffUnitConnection()
-			o.client.calls = make(chan struct{}, 1)
-			o.client.calls <- struct{}{}
+			o.client.core.Calls = make(chan struct{}, 1)
+			o.client.core.Calls <- struct{}{}
 			r := checksumCompoundInput()
 			edit(&r)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			got, err := o.Request(ctx, r)
 			var unknown *OutcomeUnknownError
-			if err == nil || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdNext.Load() != 0 || len(o.client.calls) != 1 {
+			if err == nil || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("invalid compound consumed shared admission/identity", got, err)
 			}
 		})
@@ -176,7 +176,7 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 				fresh.Operations = []OSDOperation{r.Operations[0], {Code: OSDRead, Length: 4}}
 				fresh.Operations[0].Offset = 0
 				after, err := call(fresh, [][]byte{checksumCompoundPayload(33, 44), {0, 255, 128, 1}}, []int32{0, 0}, 0)
-				if err != nil || after.Transaction == got.Transaction || !reflect.DeepEqual(after.Operations[0].Checksum.Values, []uint64{33, 44}) || c.osdNext.Load() != 2 {
+				if err != nil || after.Transaction == got.Transaction || !reflect.DeepEqual(after.Operations[0].Checksum.Values, []uint64{33, 44}) || c.osdConns().next.Load() != 2 {
 					t.Fatal("valid error poisoned session or silently replayed", after, err)
 				}
 				select {

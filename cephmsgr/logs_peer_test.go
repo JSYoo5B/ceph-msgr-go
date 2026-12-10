@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -160,8 +161,8 @@ func (p *logTestPeer) serve(early bool) {
 		}
 	}
 	for _, m := range []msgr.MessageData{
-		{Type: msgr.MonMapMessage, Version: 1, Front: mockMonMap(p.release, [16]byte{1})},
-		{Type: msgr.MgrMapMessage, Version: 1, Front: mockMgrMap(1, 99, 6800)},
+		{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(p.release, [16]byte{1})},
+		{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 	} {
 		if send(m) != nil {
 			return

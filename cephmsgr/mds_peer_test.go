@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -560,10 +561,10 @@ func mdsMockMonitorConfig(conn net.Conn, cfg peerConfig) error {
 		m.Sequence, m.Priority, m.Version, m.CompatVersion = seq, 127, 1, 1
 		return w.Write(m.Frame())
 	}
-	if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: mockMonMap(20, [16]byte{1})}); err != nil {
+	if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
 		return err
 	}
-	if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: mockMgrMap(1, 99, 6800)}); err != nil {
+	if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
 		return err
 	}
 	for {

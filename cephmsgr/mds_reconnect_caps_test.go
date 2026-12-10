@@ -109,10 +109,10 @@ func TestCephFSReconnectPrevalidatesEveryCapFlush(t *testing.T) {
 			if errors.As(err, &unknown) {
 				t.Fatal("local validation reported an uncertain remote operation", err)
 			}
-			c.mu.Lock()
+			c.core.Mu.Lock()
 			exists := m.cephfs != nil
-			c.mu.Unlock()
-			if exists || len(c.calls) != 0 {
+			c.core.Mu.Unlock()
+			if exists || len(c.core.Calls) != 0 {
 				t.Fatal("prevalidation created a session or acquired request slots")
 			}
 			select {

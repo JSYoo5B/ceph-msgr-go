@@ -39,9 +39,9 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		{"range fields on another opcode", []OSDOperation{{Code: OSDRemoveOmapKeys, Omap: OSDOmapInput{RangeBegin: "a"}}}, osd.ErrRequest},
 		{"OMAP read after staged range removal", []OSDOperation{rmrange(0, "a", "b"), {Code: OSDGetOmapHeader, Omap: OSDOmapInput{MaxOutputBytes: 8}}}, ErrUnsupportedOSDOperation},
 	} {
-		before := c.osdNext.Load()
+		before := c.osdConns().next.Load()
 		reply, err := o.Request(ctx, request(tc.ops...))
-		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || c.osdNext.Load() != before {
+		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", tc.name, err)
 		}
 		select {

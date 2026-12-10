@@ -55,17 +55,17 @@ func (o *OSDConnection) NextMap(ctx context.Context) (OSDMapBatch, error) {
 			return OSDMapBatch{}, err
 		}
 		c := o.client
-		c.mu.Lock()
+		c.core.Mu.Lock()
 		if len(o.mapQueue) != 0 {
 			next := o.mapQueue[0]
 			o.mapQueue[0] = queuedOSDMap{}
 			o.mapQueue = o.mapQueue[1:]
 			o.mapBytes -= next.bytes
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			return next.batch, nil
 		}
 		terminal, changed, s := o.mapTerminal, o.mapChanged, o.session
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 		if terminal != nil {
 			return OSDMapBatch{}, terminal
 		}
@@ -112,21 +112,21 @@ func (o *OSDConnection) stopMapsLocked(err error) {
 }
 
 func (o *OSDConnection) stopMaps(err error) {
-	o.client.mu.Lock()
+	o.client.core.Mu.Lock()
 	o.stopMapsLocked(err)
-	o.client.mu.Unlock()
+	o.client.core.Mu.Unlock()
 }
 
 func (o *OSDConnection) acceptsMapLocked(source *session.Session) bool {
 	c := o.client
-	return !c.closed && !o.closed && c.osds[o.target.ID] == o && o.session == source && o.mapTerminal == nil && c.auth.GlobalID == o.globalID
+	return !c.core.Closed && !o.closed && c.osdConns().conns.Get(o.target.ID) == o && o.session == source && o.mapTerminal == nil && c.core.Auth.GlobalID == o.globalID
 }
 
 func (o *OSDConnection) handleMap(source *session.Session, m msgr.MessageData) error {
 	c := o.client
-	c.mu.Lock()
-	accept, fsid := o.acceptsMapLocked(source), c.fsid
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	accept, fsid := o.acceptsMapLocked(source), c.core.FSID
+	c.core.Mu.Unlock()
 	if !accept {
 		return nil
 	}
@@ -141,8 +141,8 @@ func (o *OSDConnection) handleMap(source *session.Session, m msgr.MessageData) e
 	// RawFront owns all blob bytes; per-blob slices are views into that buffer.
 	// Count envelope and slice metadata conservatively without double counting.
 	size := osdMapBatchBytes(batch)
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
 	if !o.acceptsMapLocked(source) {
 		return nil
 	}

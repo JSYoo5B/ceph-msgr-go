@@ -148,7 +148,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 	if err := ctx.Err(); err != nil {
 		return result, osd.Reply{}, err
 	}
-	if c.ctx.Err() != nil || o.ctx.Err() != nil {
+	if c.core.Ctx.Err() != nil || o.ctx.Err() != nil {
 		return result, osd.Reply{}, ErrClosed
 	}
 	if target.Primary != o.target.ID {
@@ -158,8 +158,8 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 		return result, osd.Reply{}, fmt.Errorf("%w: a PG shard needs erasure-coded placement and a replicated-PG profile", osd.ErrRequest)
 	}
 	select {
-	case c.calls <- struct{}{}:
-		defer func() { <-c.calls }()
+	case c.core.Calls <- struct{}{}:
+		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
 		return result, osd.Reply{}, ctx.Err()
 	case <-o.ctx.Done():
@@ -178,12 +178,12 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 		}
 		return result, osd.Reply{}, err
 	}
-	if _, err := c.monitor(operation); err != nil {
+	if _, err := c.core.Monitor(operation); err != nil {
 		return result, osd.Reply{}, o.operationError(err)
 	}
-	c.mu.Lock()
-	s, closed, globalID := o.session, c.closed || o.closed, c.auth.GlobalID
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	s, closed, globalID := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID
+	c.core.Mu.Unlock()
 	if closed {
 		return result, osd.Reply{}, ErrClosed
 	}

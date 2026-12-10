@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -58,7 +59,7 @@ func mdsCheckSubmission(t *testing.T, m *MDSConnection, sent msgr.MessageData, r
 
 func TestMDSTargetCacheLimitsAndExplicitNewHandle(t *testing.T) {
 	c, peers, ctx, dials := mdsTestClient(t, SecureMode)
-	if c.auth.Services() != cephx.ServiceAuth|cephx.ServiceMgr|cephx.ServiceMDS || c.options.EnableOSD || c.options.EnableMDSMaps || c.Snapshot().MDSTicket.Expires.IsZero() {
+	if c.core.Auth.Services() != cephx.ServiceAuth|cephx.ServiceMgr|cephx.ServiceMDS || c.options.EnableOSD || c.options.EnableMDSMaps || c.Snapshot().MDSTicket.Expires.IsZero() {
 		t.Fatal("MDS opt-in copied unrelated services or lost ticket metadata")
 	}
 	target := MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}
@@ -135,7 +136,7 @@ func TestMDSCommandLocalBoundsSlotsCancellationAndClose(t *testing.T) {
 	c.options.MaxFrameSize = 1024
 	for _, command := range []Command{{JSON: []byte(`null`)}, {JSON: []byte(`[]`)}, {JSON: []byte(`{"prefix":7}`)}, {JSON: []byte(`{"prefix":" "}`)}, {JSON: []byte(`{"prefix":"x"}`), Input: make([]byte, 1024)}} {
 		result, err := m.Command(ctx, command)
-		if err == nil || result.Submission != (MDSCommandSubmission{}) || c.mdsNext.Load() != 0 {
+		if err == nil || result.Submission != (MDSCommandSubmission{}) || c.mdsConns().next.Load() != 0 {
 			t.Fatal("invalid command reached admission", result, err)
 		}
 	}
@@ -144,14 +145,14 @@ func TestMDSCommandLocalBoundsSlotsCancellationAndClose(t *testing.T) {
 	if r, e := m.Command(canceled, Command{}); !errors.Is(e, context.Canceled) || r.Submission != (MDSCommandSubmission{}) {
 		t.Fatal(r, e)
 	}
-	c.calls = make(chan struct{}, 1)
+	c.core.Calls = make(chan struct{}, 1)
 	first := mdsStartCommand(m, ctx)
 	sent := peer.next(t)
 	waiting, stop := context.WithCancel(ctx)
 	second := mdsStartCommand(m, waiting)
 	stop()
 	unsent := mdsAwaitOutcome(t, ctx, second)
-	if !errors.Is(unsent.err, context.Canceled) || unsent.result.Submission != (MDSCommandSubmission{}) || c.mdsNext.Load() != sent.Transaction {
+	if !errors.Is(unsent.err, context.Canceled) || unsent.result.Submission != (MDSCommandSubmission{}) || c.mdsConns().next.Load() != sent.Transaction {
 		t.Fatal("slot waiter consumed identity", unsent)
 	}
 	if err := m.Close(); err != nil {
@@ -194,7 +195,7 @@ func TestMDSCommandCancellationConsumesOnlyLocalWait(t *testing.T) {
 	sent2 := peer.next(t)
 	peer.reply(t, sent2, 0, "new", []byte{2})
 	fresh := mdsAwaitOutcome(t, ctx, next)
-	if fresh.err != nil || fresh.result.Message != "new" || sent2.Transaction <= sent.Transaction || dials.Load() != 1 || c.mdsNext.Load() != sent2.Transaction {
+	if fresh.err != nil || fresh.result.Message != "new" || sent2.Transaction <= sent.Transaction || dials.Load() != 1 || c.mdsConns().next.Load() != sent2.Transaction {
 		t.Fatal(fresh, dials.Load())
 	}
 }
@@ -268,7 +269,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 			}
 			// Swap the MON dialer while the supervisor is idle, before any
 			// renewal is due, so no reconnect reads it concurrently.
-			c.options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			c.core.Config.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
@@ -286,22 +287,22 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 			}
 			// Force a local renewal due marker, then exercise the actual MON candidate
 			// authentication/install path without sleeping or opening another MDS.
-			c.mu.Lock()
-			expired := copyAuth(c.auth)
+			c.core.Mu.Lock()
+			expired := connect.CopyAuth(c.core.Auth)
 			ticket := expired.Tickets[cephx.ServiceMDS]
 			ticket.RenewAfter = time.Now().Add(-time.Second)
 			expired.Tickets[cephx.ServiceMDS] = ticket
-			c.auth = expired
-			c.mu.Unlock()
-			if needed, _, _ := c.renewalState(time.Now()); !needed {
+			c.core.Auth = expired
+			c.core.Mu.Unlock()
+			if needed, _, _ := c.core.RenewalState(time.Now()); !needed {
 				t.Fatal("MDS ticket omitted from renewal scheduling")
 			}
 			// Only the supervisor reconnects after bootstrap (see be968a3): a
 			// direct connectMonitor call races its renewal of the due ticket and
 			// can retire this candidate. Fail the MON session to drive renewal.
-			c.mu.Lock()
-			first := c.mon
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			first := c.core.Mon
+			c.core.Mu.Unlock()
 			first.Fail(errors.New("test: force supervised MON renewal"))
 			for {
 				now := c.Snapshot()
@@ -352,21 +353,21 @@ func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
 		}
 	}
 	c, peers, ctx, dials := mdsTestClient(t, SecureMode)
-	c.mu.Lock()
-	c.mdsGeneration = math.MaxUint64
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.mdsConns().conns.Generation = math.MaxUint64
+	c.core.Mu.Unlock()
 	if _, err := c.OpenMDS(ctx, MDSTarget{7, 0, "192.0.2.1:6805/17"}); err == nil || dials.Load() != 0 {
 		t.Fatal("generation exhausted but dialed", err)
 	}
-	c.mu.Lock()
-	c.mdsGeneration = 0
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.mdsConns().conns.Generation = 0
+	c.core.Mu.Unlock()
 	m, err := c.OpenMDS(ctx, MDSTarget{7, 0, "192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer := mdsNextPeer(t, ctx, peers)
-	c.mdsNext.Store(math.MaxUint64)
+	c.mdsConns().next.Store(math.MaxUint64)
 	result, err := m.Command(ctx, Command{JSON: []byte(`{"prefix":"version"}`)})
 	var unknown *OutcomeUnknownError
 	if err == nil || errors.As(err, &unknown) || result.Submission.Transaction != 0 {
@@ -391,7 +392,7 @@ func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 		t.Run(map[bool]string{false: "cancel-setup", true: "client-close"}[closing], func(t *testing.T) {
 			c, _, ctx, _ := mdsTestClient(t, SecureMode)
 			started := make(chan struct{})
-			c.options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			c.core.Config.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				close(started)
 				<-ctx.Done()
 				return nil, ctx.Err()
@@ -431,9 +432,9 @@ func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("setup not joined", ctx.Err())
 			}
-			c.mu.Lock()
-			count := len(c.mdss)
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			count := c.mdsConns().conns.Len()
+			c.core.Mu.Unlock()
 			if count != 0 {
 				t.Fatal("failed setup retained slot", count)
 			}
@@ -460,7 +461,7 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			c, _, ctx, _ := mdsTestClient(t, SecureMode)
 			var attempts int
-			c.options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			c.core.Config.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
@@ -495,9 +496,9 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 			if m, err := c.OpenMDS(ctx, MDSTarget{7, 0, "192.0.2.1:6805/17"}); err == nil || m != nil || attempts != 1 {
 				t.Fatal("fresh MDS mismatch admitted or retried", m, err, attempts)
 			}
-			c.mu.Lock()
-			count := len(c.mdss)
-			c.mu.Unlock()
+			c.core.Mu.Lock()
+			count := c.mdsConns().conns.Len()
+			c.core.Mu.Unlock()
 			if count != 0 {
 				t.Fatal("refused fresh MDS retained slot", count)
 			}

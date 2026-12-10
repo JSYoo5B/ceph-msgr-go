@@ -21,16 +21,16 @@ func dialedMgrService(t *testing.T, mgr *serviceMGR, daemon string) (*Client, *M
 	if err := c.dialMgrService(ctx, svc); err != nil {
 		t.Fatal(err)
 	}
-	if len(c.mgrGate) != 0 {
+	if len(c.core.MgrGate) != 0 {
 		t.Fatal("a returned dial kept its setup admission")
 	}
 	return c, svc
 }
 
 func reservedMgrServices(c *Client) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.mgrServices)
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
+	return c.mgrServiceConns().services.Len()
 }
 
 func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
@@ -70,7 +70,7 @@ func TestMgrServiceWorkersAdmittedBeforeCloseEndWithIt(t *testing.T) {
 	}
 	// Close returned, so the client's worker group is empty: a second wait
 	// must not block on a worker that was admitted above.
-	c.wg.Wait()
+	c.core.WG.Wait()
 	select {
 	case <-svc.Done():
 	default:

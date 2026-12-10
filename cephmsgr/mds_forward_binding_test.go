@@ -112,28 +112,28 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 	source, p0 := openForwardBindingSession(t, c, peers, ctx, 7, 0, "17")
 	wrong, pw := openForwardBindingSession(t, c, peers, ctx, 8, 1, "0")
 	call, initialFrame, original := forwardBindingCall(t, source, p0, ctx, nil)
-	nextTID, slots := c.mdsNext.Load(), len(c.calls)
+	nextTID, slots := c.mdsConns().next.Load(), len(c.core.Calls)
 	// These are caller routing labels, not authenticated FSCIDs. A forward
 	// within one filesystem must not silently switch that local binding.
 	// Reserve every free slot for unrelated work: rejection must happen
 	// before even waiting for slot admission, without consuming those tokens.
-	reserved := cap(c.calls) - slots
+	reserved := cap(c.core.Calls) - slots
 	for range reserved {
-		c.calls <- struct{}{}
+		c.core.Calls <- struct{}{}
 	}
 	probe, cancel := context.WithTimeout(ctx, time.Second)
 	resent, err := wrong.ResubmitForwarded(probe, call)
 	cancel()
-	remaining := len(c.calls)
+	remaining := len(c.core.Calls)
 	for range reserved {
 		select {
-		case <-c.calls:
+		case <-c.core.Calls:
 		default:
 			t.Fatal("local label refusal consumed an unrelated slot reservation")
 		}
 	}
 	var unknown *OutcomeUnknownError
-	if resent != nil || !errors.Is(err, ErrMDSTargetChanged) || errors.As(err, &unknown) || remaining != cap(c.calls) {
+	if resent != nil || !errors.Is(err, ErrMDSTargetChanged) || errors.As(err, &unknown) || remaining != cap(c.core.Calls) {
 		t.Fatal("wrong filesystem label was not refused as known-unsent", resent, err)
 	}
 	source.mu.Lock()
@@ -142,8 +142,8 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 	wrong.mu.Lock()
 	tracked := len(wrong.requests)
 	wrong.mu.Unlock()
-	if selected || tracked != 0 || len(c.calls) != slots || c.mdsNext.Load() != nextTID {
-		t.Fatal("local label refusal selected the call, registered work or consumed slot/TID state", selected, tracked, len(c.calls), c.mdsNext.Load())
+	if selected || tracked != 0 || len(c.core.Calls) != slots || c.mdsConns().next.Load() != nextTID {
+		t.Fatal("local label refusal selected the call, registered work or consumed slot/TID state", selected, tracked, len(c.core.Calls), c.mdsConns().next.Load())
 	}
 	// A later ordered control is a wire barrier: an escaped request would
 	// arrive before it, rather than merely being absent from a queue snapshot.
@@ -177,11 +177,11 @@ func TestCephFSForwardRejectsAnotherFilesystemLabelBeforeSelection(t *testing.T)
 	got, err := mds.DecodeClientRequest(frame, 0)
 	want := original
 	want.Retry, want.Forward = 0, 1
-	if err != nil || frame.Transaction != initialFrame.Transaction || resent.Transaction() != call.Transaction() || c.mdsNext.Load() != nextTID || !reflect.DeepEqual(got, want) {
+	if err != nil || frame.Transaction != initialFrame.Transaction || resent.Transaction() != call.Transaction() || c.mdsConns().next.Load() != nextTID || !reflect.DeepEqual(got, want) {
 		t.Fatal("correct-label resubmission changed the original logical request", got, err)
 	}
 	pr.send(t, cephfsReply(original.Op, call.Transaction(), 0, true, nil))
-	if _, err := resent.WaitSafe(ctx); err != nil || len(c.calls) != slots {
-		t.Fatal("correct-label completion lost its result or request slot", err, len(c.calls))
+	if _, err := resent.WaitSafe(ctx); err != nil || len(c.core.Calls) != slots {
+		t.Fatal("correct-label completion lost its result or request slot", err, len(c.core.Calls))
 	}
 }

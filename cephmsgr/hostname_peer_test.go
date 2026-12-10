@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -40,8 +41,8 @@ func (p *hostnameTestPeer) serve() {
 	}
 	p.writer = writer
 	for _, message := range []msgr.MessageData{
-		{Type: msgr.MonMapMessage, Version: 1, Front: mockMonMap(20, [16]byte{1})},
-		{Type: msgr.MgrMapMessage, Version: 1, Front: mockMgrMap(1, 99, 6800)},
+		{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
+		{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 	} {
 		if p.send(message) != nil {
 			return

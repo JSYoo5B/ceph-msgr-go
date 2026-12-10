@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -93,7 +95,7 @@ type MgrService struct {
 	c       *Client
 	options MgrServiceOptions
 	key     mgrServiceKey
-	binding managerBinding
+	binding client.ManagerBinding
 	s       *session.Session
 
 	mu         sync.Mutex
@@ -171,18 +173,16 @@ func cloneStrings(m map[string]string) map[string]string {
 }
 
 func (c *Client) reserveMgrService(svc *MgrService) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
+	if c.core.Closed {
 		return ErrClosed
 	}
-	if c.mgrServices == nil {
-		c.mgrServices = make(map[mgrServiceKey]*MgrService)
-	}
-	if _, exists := c.mgrServices[svc.key]; exists || len(c.mgrServices) >= MaxMgrServices {
+	services := &c.mgrServiceConns().services
+	if services.Get(svc.key) != nil || services.Len() >= MaxMgrServices {
 		return ErrMgrServiceExists
 	}
-	c.mgrServices[svc.key] = svc
+	services.Put(svc.key, svc)
 	return nil
 }
 
@@ -194,31 +194,29 @@ func (c *Client) reserveMgrService(svc *MgrService) error {
 // worker starts. In the second case nothing was queued for the MGR, so the
 // open fails as a known local ErrClosed and the reserved identity is released.
 func (c *Client) startMgrServiceWorkers(svc *MgrService) error {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	c.core.Mu.Lock()
+	if c.core.Closed {
+		c.core.Mu.Unlock()
 		svc.fail(ErrClosed)
 		return ErrClosed
 	}
-	c.wg.Add(2)
-	c.mu.Unlock()
+	c.core.WG.Add(2)
+	c.core.Mu.Unlock()
 	go svc.watchBinding()
 	go svc.beaconLoop()
 	return nil
 }
 
 func (c *Client) releaseMgrService(svc *MgrService) {
-	c.mu.Lock()
-	if c.mgrServices[svc.key] == svc {
-		delete(c.mgrServices, svc.key)
-	}
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	c.mgrServiceConns().services.Release(svc.key, svc)
+	c.core.Mu.Unlock()
 }
 
 // dialMgrService opens a connection to the current active MGR for svc, bound
 // to that MGR's name, GID, addresses and the client's authenticated identity.
 func (c *Client) dialMgrService(ctx context.Context, svc *MgrService) error {
-	release, err := c.beginManagerSetup(ctx)
+	release, err := c.core.BeginManagerSetup(ctx)
 	if err != nil {
 		return err
 	}
@@ -227,31 +225,31 @@ func (c *Client) dialMgrService(ctx context.Context, svc *MgrService) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := c.monitor(ctx); err != nil {
+		if _, err := c.core.Monitor(ctx); err != nil {
 			return err
 		}
-		c.mu.Lock()
-		mapSnapshot, auth, changed := c.mgrMap, c.auth, c.changed
-		c.mu.Unlock()
+		c.core.Mu.Lock()
+		mapSnapshot, auth, changed := c.core.MgrMap, c.core.Auth, c.core.Changed
+		c.core.Mu.Unlock()
 		if !mapSnapshot.Available {
 			select {
 			case <-changed:
 				continue
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-c.ctx.Done():
+			case <-c.core.Ctx.Done():
 				return ErrClosed
 			}
 		}
 		authorizer, err := auth.Authorizer(cephx.ServiceMgr)
 		if errors.Is(err, cephx.ErrTicket) {
-			c.wakeMonitor()
+			c.core.WakeMonitor()
 			select {
 			case <-changed:
 				continue
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-c.ctx.Done():
+			case <-c.core.Ctx.Done():
 				return ErrClosed
 			}
 		}
@@ -260,8 +258,8 @@ func (c *Client) dialMgrService(ctx context.Context, svc *MgrService) error {
 		}
 		var failures []error
 		for _, address := range mapSnapshot.Addresses {
-			linked, release := c.linkedContext(ctx)
-			transport, err := c.open(linked, dialAddress(address), address, 16, mapSnapshot.GlobalID, session.ServiceAuth{Authorizer: authorizer})
+			linked, release := c.core.LinkedContext(ctx)
+			transport, err := c.core.Open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, session.ServiceAuth{Authorizer: authorizer})
 			release()
 			if err != nil {
 				if err := ctx.Err(); err != nil {
@@ -270,16 +268,16 @@ func (c *Client) dialMgrService(ctx context.Context, svc *MgrService) error {
 				failures = append(failures, err)
 				continue
 			}
-			svc.binding = bindManager(mapSnapshot, auth.GlobalID)
-			config := c.sessionConfig()
+			svc.binding = client.BindManager(mapSnapshot, auth.GlobalID)
+			config := c.core.SessionConfig()
 			config.BeforeWrite = func(msgr.MessageData) error { return c.mgrServiceBeforeWrite(svc.binding) }
 			svc.s = session.New(transport, config, svc.onMessage, func(err error) { svc.fail(err) })
-			c.mu.Lock()
-			stale := c.closed || c.authErr != nil || c.auth.GlobalID != auth.GlobalID || !svc.binding.matches(c.mgrMap, auth.GlobalID)
+			c.core.Mu.Lock()
+			stale := c.core.Closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID || !svc.binding.Matches(c.core.MgrMap, auth.GlobalID)
 			if !stale {
-				stale = !c.attach(svc.s)
+				stale = !c.core.Attach(svc.s)
 			}
-			c.mu.Unlock()
+			c.core.Mu.Unlock()
 			if stale {
 				svc.s.Fail(ErrManagerChanged)
 				return ErrManagerChanged
@@ -292,15 +290,15 @@ func (c *Client) dialMgrService(ctx context.Context, svc *MgrService) error {
 	}
 }
 
-func (c *Client) mgrServiceBeforeWrite(b managerBinding) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+func (c *Client) mgrServiceBeforeWrite(b client.ManagerBinding) error {
+	c.core.Mu.Lock()
+	defer c.core.Mu.Unlock()
 	switch {
-	case c.closed:
+	case c.core.Closed:
 		return ErrClosed
-	case c.authErr != nil:
-		return c.authErr
-	case !b.matches(c.mgrMap, c.auth.GlobalID):
+	case c.core.AuthErr != nil:
+		return c.core.AuthErr
+	case !b.Matches(c.core.MgrMap, c.core.Auth.GlobalID):
 		return ErrManagerChanged
 	}
 	return nil
@@ -309,12 +307,12 @@ func (c *Client) mgrServiceBeforeWrite(b managerBinding) error {
 // watchBinding fails the handle as soon as the active MGR identity or the
 // client's authenticated identity differs from the bound one.
 func (s *MgrService) watchBinding() {
-	defer s.c.wg.Done()
+	defer s.c.core.WG.Done()
 	for {
-		s.c.mu.Lock()
-		changed := s.c.changed
-		ok := s.c.closed || s.binding.matches(s.c.mgrMap, s.c.auth.GlobalID)
-		s.c.mu.Unlock()
+		s.c.core.Mu.Lock()
+		changed := s.c.core.Changed
+		ok := s.c.core.Closed || s.binding.Matches(s.c.core.MgrMap, s.c.core.Auth.GlobalID)
+		s.c.core.Mu.Unlock()
 		if !ok {
 			s.fail(ErrManagerChanged)
 			return
@@ -323,7 +321,7 @@ func (s *MgrService) watchBinding() {
 		case <-changed:
 		case <-s.done:
 			return
-		case <-s.c.ctx.Done():
+		case <-s.c.core.Ctx.Done():
 			return
 		}
 	}
@@ -373,7 +371,7 @@ func (s *MgrService) onMessage(m msgr.MessageData) error {
 // Configure is not a transport barrier. A disabled beacon is never enabled by
 // reconfiguration.
 func (s *MgrService) beaconLoop() {
-	defer s.c.wg.Done()
+	defer s.c.core.WG.Done()
 	if s.options.DisableBeacon {
 		return
 	}
@@ -398,7 +396,7 @@ func (s *MgrService) beaconLoop() {
 			stop()
 			report, err := msgr.MgrReport(s.options.Service, s.options.Daemon, nil, nil)
 			if err == nil {
-				err = s.queue(s.c.ctx, report)
+				err = s.queue(s.c.core.Ctx, report)
 			}
 			if err != nil {
 				s.fail(err)
@@ -410,7 +408,7 @@ func (s *MgrService) beaconLoop() {
 			}
 		case <-s.done:
 			return
-		case <-s.c.ctx.Done():
+		case <-s.c.core.Ctx.Done():
 			return
 		}
 	}

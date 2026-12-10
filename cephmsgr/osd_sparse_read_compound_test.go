@@ -84,15 +84,15 @@ func TestOSDSparseReadCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := backoffUnitConnection()
-			o.client.calls = make(chan struct{}, 1)
-			o.client.calls <- struct{}{}
+			o.client.core.Calls = make(chan struct{}, 1)
+			o.client.core.Calls <- struct{}{}
 			r := sparseReadCompoundInput()
 			edit(&r)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			got, err := o.Request(ctx, r)
 			var unknown *OutcomeUnknownError
-			if err == nil || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdNext.Load() != 0 || len(o.client.calls) != 1 {
+			if err == nil || errors.As(err, &unknown) || got.Submission != (OSDSubmission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("invalid compound consumed shared admission/identity", got, err)
 			}
 		})
@@ -218,7 +218,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 					t.Fatal("automatic replay", extra.Transaction)
 				default:
 				}
-				if c.osdNext.Load() != 1 {
+				if c.osdConns().next.Load() != 1 {
 					t.Fatal("unexpected transaction allocation")
 				}
 			})

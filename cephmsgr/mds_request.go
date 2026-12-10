@@ -295,7 +295,7 @@ func (s *MDSSession) Submit(ctx context.Context, request MDSRequest) (*MDSReques
 	}
 	transaction, err := s.conn.client.nextMDSTransaction()
 	if err != nil {
-		<-s.conn.client.calls
+		<-s.conn.client.core.Calls
 		return nil, err
 	}
 	return s.submit(ctx, request, features, transaction)
@@ -312,7 +312,7 @@ func requestFeatures(features []byte) error {
 
 func (s *MDSSession) acquireSlot(ctx context.Context) error {
 	select {
-	case s.conn.client.calls <- struct{}{}:
+	case s.conn.client.core.Calls <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -326,7 +326,7 @@ func (s *MDSSession) acquireSlot(ctx context.Context) error {
 func (s *MDSSession) submit(ctx context.Context, request MDSRequest, features []byte, transaction uint64) (*MDSRequestCall, error) {
 	m := s.conn
 	c := m.client
-	release := func() { <-c.calls }
+	release := func() { <-c.core.Calls }
 	if uint32(len(request.Releases)) > mds.MaxRequestReleases || uint32(len(request.GIDs)) > mds.MaxRequestGIDs {
 		release()
 		return nil, fmt.Errorf("ceph: MDS request releases or GIDs: %w", ErrLimitExceeded)
@@ -483,7 +483,7 @@ func (s *MDSSession) resolveLocked(call *MDSRequestCall, err error) {
 	}
 	call.resolved, call.err = true, err
 	delete(s.requests, call.transaction)
-	<-s.conn.client.calls
+	<-s.conn.client.core.Calls
 }
 
 // failRequestsLocked resolves every pending call when the session ends:

@@ -87,7 +87,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 		t.Fatal("snapshot mutation affected the client or MGR readiness", state)
 	}
 	blocked.Store(true)
-	c.rejectAuthentication(errors.Join(errors.New("renewal"), &AuthenticationError{Method: 2, Code: -13}))
+	c.core.RejectAuthentication(errors.Join(errors.New("renewal"), &AuthenticationError{Method: 2, Code: -13}))
 	state = c.Snapshot()
 	if state.AuthRejection == nil || state.AuthRejection.Code != -13 || state.Monitor.Ready || state.Manager.Ready || state.Closed {
 		t.Fatal("rejected authentication was reported as ready", state)
@@ -161,9 +161,9 @@ func TestSnapshotManagerReadinessRequiresMonitorAdmission(t *testing.T) {
 	if _, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	c.mu.Lock()
-	mon, mgr := c.mon, c.mgr
-	c.mu.Unlock()
+	c.core.Mu.Lock()
+	mon, mgr := c.core.Mon, c.core.Mgr
+	c.core.Mu.Unlock()
 	reconnecting.Store(true)
 	mon.Fail(net.ErrClosed)
 	state := c.Snapshot()
@@ -180,12 +180,12 @@ func TestSnapshotAuthenticationCallbacksRunOutsideClientLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Close() // Stop other lock owners before testing the custom callback.
-	c.authErr = snapshotAuthenticationError{err: &AuthenticationError{Method: 2, Code: -13}, onAs: func() {
-		if !c.mu.TryLock() {
+	c.core.AuthErr = snapshotAuthenticationError{err: &AuthenticationError{Method: 2, Code: -13}, onAs: func() {
+		if !c.core.Mu.TryLock() {
 			t.Error("Snapshot invoked a custom authentication error under its client lock")
 			return
 		}
-		c.mu.Unlock()
+		c.core.Mu.Unlock()
 	}}
 	state := c.Snapshot()
 	if state.AuthRejection == nil || state.AuthRejection.Method != 2 || state.AuthRejection.Code != -13 {
