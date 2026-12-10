@@ -98,6 +98,9 @@ class EligibilityTests(unittest.TestCase):
                      ("go.mod", "go.mod"), ("rgw/assets/x.json", "rgw/assets/x.json")):
             with self.subTest(pair=pair):
                 self.assertTrue(self.decide(pair))
+        for name in ("cephmsgr/osd.go", "client/control/client.go", "client/mgrservice/service.go"):
+            with self.subTest(name=name):
+                self.assertEqual(review.classify([(name, name)], [])[1], "library implementation or API changed")
 
     def test_both_sides_of_a_move_count(self):
         # A library file moved into a test helper still changes the library,

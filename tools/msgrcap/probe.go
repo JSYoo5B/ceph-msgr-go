@@ -17,7 +17,7 @@ import (
 
 // probe drives one disposable MON through bounded phases while recording the
 // client-side identities needed to correlate a packet capture. It uses only
-// the public cephmsgr API and read-only MON commands (mon dump).
+// the public API of package control and read-only MON commands (mon dump).
 
 type probeOptions struct {
 	Monitor       string

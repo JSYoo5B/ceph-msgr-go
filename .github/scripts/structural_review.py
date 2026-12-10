@@ -104,7 +104,7 @@ def classify_path(name, nested):
     if (name.endswith("_test.go") or "testdata" in p.parts or under(name, TEST_ONLY_DIRS)
             or under(name, nested)):
         return "test"
-    if p.parts and p.parts[0] in ("cephmsgr", "internal"):
+    if p.parts and p.parts[0] in ("cephmsgr", "client", "internal"):
         # A library package directory: Go source and anything it may embed.
         return "library"
     return "unknown"

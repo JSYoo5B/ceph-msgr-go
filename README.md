@@ -73,27 +73,34 @@ without compatibility wrappers for superseded APIs.
 ## Installation
 
 ```sh
-go get github.com/JSYoo5B/ceph-msgr-go/cephmsgr
+go get github.com/JSYoo5B/ceph-msgr-go/client/control
 ```
 
-The import path is `github.com/JSYoo5B/ceph-msgr-go/cephmsgr`; the package name
-is `cephmsgr`. There are no published module version tags, so Go resolves a
+The control API (`Dial`, `Client`, `Options`, MON and MGR commands and
+subscriptions) is package `control` at
+`github.com/JSYoo5B/ceph-msgr-go/client/control`. Targeted OSD and MDS
+connections and the daemon roles are package `cephmsgr` at
+`github.com/JSYoo5B/ceph-msgr-go/cephmsgr`, and MGR service registration is
+package `mgrservice` at `github.com/JSYoo5B/ceph-msgr-go/client/mgrservice`;
+they open their connections on a `control.Client`. The Ceph vocabulary
+(`Key`, `Command`, `Result`) is package `ceph`. There are no published module
+version tags, so Go resolves a
 pseudo-version of the default branch; record the commit you verified. The
 module needs Go 1.25 or later and builds with `CGO_ENABLED=0`.
 
 ## Quick start
 
 The first connection needs MON addresses, an exact CephX identity and its
-key. `Dial` authenticates to a MON and returns a client that can already run
-MON and MGR commands.
+key. `control.Dial` authenticates to a MON and returns a client that can
+already run MON and MGR commands.
 
 ```go
-key, err := cephmsgr.ParseKey(encodedKey)
+key, err := ceph.ParseKey(encodedKey)
 if err != nil {
     return err
 }
 bootstrap, stop := context.WithTimeout(context.Background(), 10*time.Second)
-client, err := cephmsgr.Dial(bootstrap, cephmsgr.Options{
+client, err := control.Dial(bootstrap, control.Options{
     Monitors: []string{"v2:192.0.2.10:3300/0", "v2:192.0.2.11:3300/0"},
     Identity: "client.management",
     Key: key,
@@ -106,7 +113,7 @@ if err != nil {
 defer client.Close()
 ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 defer cancel()
-result, err := client.MonCommand(ctx, cephmsgr.Command{
+result, err := client.MonCommand(ctx, ceph.Command{
     JSON: []byte(`{"prefix":"status","format":"json"}`),
 })
 if err != nil {
@@ -119,7 +126,7 @@ fmt.Printf("%s\n", result.Data)
 The caller supplies the exact identity. A successful client's lifetime is
 independent of the bootstrap context passed to `Dial`.
 
-`Options.ConnectionMode` defaults to `messenger.SecureMode`. Select `messenger.CRCMode` explicitly
+`control.Options.ConnectionMode` defaults to `messenger.SecureMode`. Select `messenger.CRCMode` explicitly
 for CRC framing after authentication. Both modes use CephX and verify the
 authentication transcript. CRC does not encrypt subsequent traffic; CRC32C
 detects corruption. Connections offer only the selected mode, without fallback.
@@ -127,26 +134,27 @@ detects corruption. Connections offer only the selected mode, without fallback.
 ## Representative operations
 
 Every operation below is a communication primitive with raw input and output.
-The Opt-in column names the `Options` fields each row needs. A row marked
-`none` works on any client returned by `Dial`; the OSD, MDS, MDS map and MGR
+The Opt-in column names the `control.Options` fields each row needs. A row
+marked `none` works on any client returned by `control.Dial`; the OSD, MDS, MDS map and MGR
 service rows are refused unless their option was set at `Dial`.
 
 | Task | Entry point | Opt-in |
 | --- | --- | --- |
 | Run a MON or MGR command | `MonCommand`, `MgrCommand`, `MonTell`, `MgrTell`, `MonTellTo`, `MgrTellTo` | none |
 | Follow cluster state | `Snapshot`, `WaitMonMap`, `WaitMgrMap`, `WatchLogs`, `WatchConfig`, `WatchDigest` | none |
-| Receive raw OSDMaps from MON | `RequestOSDMaps`, `WatchOSDMaps` | none |
-| Send an object request to one OSD | `OpenOSD`, then `OSDConnection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools` |
-| Send a raw OSD or PG command | `OpenOSD`, then `OSDConnection.Command` or `OSDConnection.PGCommand` | `EnableOSD` |
-| Receive MDS maps | `WatchFSMapUser`, `WatchMDSMaps` | `EnableMDSMaps` |
-| Send a raw MDS command | `OpenMDS`, then `MDSConnection.Command` | `EnableMDS` |
+| Receive raw OSDMaps from MON | `cephmsgr.RequestOSDMaps`, `cephmsgr.WatchOSDMaps` | none |
+| Send an object request to one OSD | `cephmsgr.OpenOSD`, then `OSDConnection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools` |
+| Send a raw OSD or PG command | `cephmsgr.OpenOSD`, then `OSDConnection.Command` or `OSDConnection.PGCommand` | `EnableOSD` |
+| Receive MDS maps | `cephmsgr.WatchFSMapUser`, `cephmsgr.WatchMDSMaps` | `EnableMDSMaps` |
+| Send a raw MDS command | `cephmsgr.OpenMDS`, then `MDSConnection.Command` | `EnableMDS` |
 | Open a CephFS session and send metadata requests | `MDSConnection.OpenSession`, `MDSSession.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
 | Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`) | `EnableMgrService` |
 | Act as a MGR daemon toward MON | `DialMgrDaemon`, then `SendBeacon`, `NextMgrMap`, `WaitRotatingKeys`, `Monitor` and `MgrMonitorSession.SendReport` | its own `MgrDaemonOptions` |
 | Accept OSD and client sessions as that MGR | `MgrDaemon.Listen`, then `MgrListener.Accept`, `MgrPeer.Next`, `MgrPeer.Configure`, `MgrPeerCommand.Reply`, `MgrPeerClose.Acknowledge` | its own `MgrListenerOptions` with an `Authorize` hook |
 
 The Go documentation of each name states its exact inputs, bounds, outcomes
-and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
+and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`
+and `go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
 
 ## Limitations
 
