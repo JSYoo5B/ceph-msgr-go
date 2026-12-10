@@ -1,4 +1,4 @@
-package session
+package transport
 
 import (
 	"go/ast"
@@ -15,8 +15,8 @@ import (
 // receives it.
 var frameTagDoc = regexp.MustCompile(`^(\w+) \((banner exchange|authentication|post-auth|identification|resume|established)\) is (sent|received)\b`)
 
-// TestEveryFrameTagIsClassified requires every Tag constant the Messenger
-// package declares to carry its own doc comment naming the tag, its phase and
+// TestEveryFrameTagIsClassified requires every Tag constant this package
+// declares to carry its own doc comment naming the tag, its phase and
 // its direction, so a new tag cannot be added without stating what the
 // client does with it.
 func TestEveryFrameTagIsClassified(t *testing.T) {
@@ -35,7 +35,7 @@ type frameTagDecl struct{ name, doc string }
 // of a newly added tag.
 func sourceFrameTags(t *testing.T) map[uint64]frameTagDecl {
 	t.Helper()
-	paths, err := filepath.Glob("../transport/*.go")
+	paths, err := filepath.Glob("*.go")
 	if err != nil || len(paths) == 0 {
 		t.Fatal("frame source inventory unavailable", err)
 	}

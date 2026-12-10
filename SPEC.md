@@ -94,8 +94,14 @@ Track implementation and verification separately:
   profiles, or accepted against every requirement of the specified stage.
 
 Each frame tag, message type, OSD opcode, advertised feature bit and CephFS
-client feature bit is classified beside its Go declaration, and a Go test
-fails when one is unclassified. An item's unit evidence is its tests. Its
+client feature bit is classified, and a Go test fails when one is
+unclassified. Frame tags (`internal/transport`) and message types (`ceph`)
+are classified on their declarations. The numbers of OSD opcodes, feature
+bits and CephFS client feature bits are Ceph's and are declared in `ceph`;
+what this library does with each pinned item is library policy, classified
+in a table of the package that implements it (`internal/proto/osd`,
+`internal/session`, `internal/proto/mds`), and the test binds that table to
+the `ceph` declarations. An item's unit evidence is its tests. Its
 native evidence is the CI result of the catalog rows (the `//scenario:row`
 declarations beside the native tests) whose tests exercise it; an item that
 no row exercises has no native evidence. Run results live in PR bodies,
