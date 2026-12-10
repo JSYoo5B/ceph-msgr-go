@@ -57,10 +57,10 @@ func (p *namedTestPeer) serve() {
 	}
 	p.conn.SetDeadline(time.Now().Add(4 * time.Second))
 	trace := &namedTestTraceConn{Conn: p.conn, active: true}
-	cfg := peerConfig{role: 1, clientID: p.globalID}
+	cfg := clienttest.Peer{Role: 1, ClientID: p.globalID}
 	if !p.initial {
-		cfg.id = 1
-		cfg.payload = func(tag msgr.Tag, payload []byte) []byte {
+		cfg.ID = 1
+		cfg.Payload = func(tag msgr.Tag, payload []byte) []byte {
 			if tag != msgr.ServerIdent {
 				return payload
 			}
@@ -73,7 +73,7 @@ func (p *namedTestPeer) serve() {
 			return out
 		}
 	}
-	r, w, err := mockAuthenticate(trace, cfg)
+	r, w, err := clienttest.Authenticate(trace, cfg)
 	trace.active = false
 	if err != nil {
 		p.errors <- err
@@ -265,7 +265,7 @@ func namedTestFixtureFor(t *testing.T, address msgr.Address, change func(*Option
 		if endpoint == "192.0.2.1:6800" {
 			f.mgrDials.Add(1)
 			client, peer := net.Pipe()
-			go mockDaemon(peer, peerConfig{role: 16, id: 99, fsid: [16]byte{1}, clientID: 42})
+			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, FSID: [16]byte{1}, ClientID: 42})
 			return client, nil
 		}
 		initial := endpoint == "192.0.2.1:3300"

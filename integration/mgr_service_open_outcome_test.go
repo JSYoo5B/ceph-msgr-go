@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -86,11 +87,11 @@ type mgrServiceOpenOutcomeReceipt struct {
 }
 
 // testMgrServiceOpenOutcomes covers the two open outcomes the rest of the
-// parent does not. First, a successful OpenMgrService whose context is
+// parent does not. First, a successful mgrservice.Open whose context is
 // canceled on return keeps its handle: a later report is observed natively and
 // the close is acknowledged. Second, an open whose padded MMgrOpen was
 // written in full while every byte received afterwards was withheld returns
-// ErrMgrServiceOutcomeUnknown with the caller's deadline, and the native
+// mgrservice.ErrOutcomeUnknown with the caller's deadline, and the native
 // service dump nonetheless lists the daemon with the padded metadata: an
 // unknown outcome includes a registered daemon. The library neither dials the
 // MGR again nor writes the open again; with no beacon the daemon expires on
@@ -110,7 +111,7 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *cephmsgr.C
 		}
 	}()
 	const service = "ceph-msgr-open"
-	cleanup := func(s *cephmsgr.MgrService) {
+	cleanup := func(s *mgrservice.Service) {
 		stop, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
 		s.Close(stop)
@@ -118,10 +119,10 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *cephmsgr.C
 
 	if !t.Run("context_canceled_after_open", func(t *testing.T) {
 		daemon := "canceled-context"
-		options := cephmsgr.MgrServiceOptions{Service: service, Daemon: daemon,
+		options := mgrservice.Options{Service: service, Daemon: daemon,
 			Metadata: map[string]string{"phase": "canceled-context"}, Status: map[string]string{"state": "open"}}
 		openCtx, cancelOpen := context.WithCancel(ctx)
-		svc, err := c.OpenMgrService(openCtx, options)
+		svc, err := mgrservice.Open(openCtx, c, options)
 		cancelOpen()
 		if err != nil {
 			t.Fatal("open", err)
@@ -182,7 +183,7 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *cephmsgr.C
 		metadata := map[string]string{"phase": phase["phase"], "padding": strings.Repeat("p", 16<<10)}
 		open, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
-		svc, err := client.OpenMgrService(open, cephmsgr.MgrServiceOptions{Service: service, Daemon: daemon, Metadata: metadata, DisableBeacon: true})
+		svc, err := mgrservice.Open(open, client, mgrservice.Options{Service: service, Daemon: daemon, Metadata: metadata, DisableBeacon: true})
 		if svc != nil {
 			cleanup(svc)
 			t.Fatal("an open with withheld replies returned a handle", err)
@@ -198,7 +199,7 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *cephmsgr.C
 		default:
 		}
 		r.PaddedWritesIssued, r.PaddedWritesComplete = gate.issued.Load(), gate.complete.Load()
-		r.UnknownOutcome, r.DeadlineCause = errors.Is(err, cephmsgr.ErrMgrServiceOutcomeUnknown), errors.Is(err, context.DeadlineExceeded)
+		r.UnknownOutcome, r.DeadlineCause = errors.Is(err, mgrservice.ErrOutcomeUnknown), errors.Is(err, context.DeadlineExceeded)
 		if !r.UnknownOutcome || !r.DeadlineCause || r.PaddedWritesIssued != 1 || r.PaddedWritesComplete != 1 || !r.ReplyWithheld {
 			t.Fatal("open with a written MMgrOpen and withheld replies did not end as an unknown outcome", err, r)
 		}
@@ -226,7 +227,7 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *cephmsgr.C
 		}
 		// Re-registration is an explicit new call; the failed open released
 		// the identity, and the gate stays bound to the first connection.
-		reopened, err := client.OpenMgrService(ctx, cephmsgr.MgrServiceOptions{Service: service, Daemon: daemon,
+		reopened, err := mgrservice.Open(ctx, client, mgrservice.Options{Service: service, Daemon: daemon,
 			Metadata: map[string]string{"phase": "explicit"}, DisableBeacon: true})
 		if err != nil {
 			t.Fatal("explicit re-registration after an unknown outcome", err)

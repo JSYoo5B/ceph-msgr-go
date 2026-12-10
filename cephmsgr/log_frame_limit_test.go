@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -72,7 +73,7 @@ func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
 			}
 			if gate != nil && replacement == nil {
 				if held != nil {
-					awaitCleanup(t, ctx, held.closing)
+					awaitCleanup(t, ctx, held.Closing)
 				}
 				if err := c.WaitMonReady(ctx); err != nil {
 					t.Fatal("ordinary MON recovery failed", err)
@@ -107,7 +108,7 @@ func TestLogWatchFrameLimitPreservesCurrentAndStaleSourceCauses(t *testing.T) {
 				if err := admissionResult(t, ctx, closed); err != nil {
 					t.Fatal(err)
 				}
-				awaitCleanup(t, ctx, held.cleaned)
+				awaitCleanup(t, ctx, held.Cleaned)
 				awaitCleanup(t, ctx, stream.done)
 			}
 			logTestBatch(t, ctx, stream, 7, entry)
@@ -168,18 +169,18 @@ func logFrameLimitWatch(t *testing.T, c *Client, ctx context.Context, gated bool
 // Arm the cleanup gate only after bootstrap succeeds, so fixture admission
 // failure cannot strand Dial behind the gate the test has not received yet.
 type logFrameLimitCloseConn struct {
-	*managerCleanupConn
+	*clienttest.CleanupConn
 	armed atomic.Bool
 }
 
 func (c *logFrameLimitCloseConn) Close() error {
 	if c.armed.Load() {
-		return c.managerCleanupConn.Close()
+		return c.CleanupConn.Close()
 	}
 	return c.Conn.Close()
 }
 
-func logFrameLimitFixture(t *testing.T, mode string) (*Client, context.Context, <-chan *logTestPeer, *managerCleanupConn, func()) {
+func logFrameLimitFixture(t *testing.T, mode string) (*Client, context.Context, <-chan *logTestPeer, *clienttest.CleanupConn, func()) {
 	t.Helper()
 	if mode != "replacement before cleanup" {
 		c, ctx, peers := logTestFixture(t, func(index int, p *logTestPeer) {
@@ -196,7 +197,7 @@ func logFrameLimitFixture(t *testing.T, mode string) (*Client, context.Context, 
 	peers := make(chan *logTestPeer, 16)
 	var mu sync.Mutex
 	var all []*logTestPeer
-	var held *managerCleanupConn
+	var held *clienttest.CleanupConn
 	var protected *logFrameLimitCloseConn
 	release := make(chan struct{})
 	var once sync.Once
@@ -214,8 +215,8 @@ func logFrameLimitFixture(t *testing.T, mode string) (*Client, context.Context, 
 		initial := len(all) == 0
 		all = append(all, p)
 		if initial {
-			held = &managerCleanupConn{Conn: client, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
-			protected = &logFrameLimitCloseConn{managerCleanupConn: held}
+			held = &clienttest.CleanupConn{Conn: client, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
+			protected = &logFrameLimitCloseConn{CleanupConn: held}
 		}
 		mu.Unlock()
 		peers <- p

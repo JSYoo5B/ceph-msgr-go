@@ -36,23 +36,23 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(msgr.MessageData) 
 		}
 	})
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := peerConfig{role: 1, release: 20, fsid: [16]byte{1}}
+		cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}}
 		if strings.HasSuffix(endpoint, ":6800") {
-			cfg.role, cfg.id = 16, 99
-			cfg.command = func(m msgr.MessageData) {
+			cfg.Role, cfg.ID = 16, 99
+			cfg.Command = func(m msgr.MessageData) {
 				if strings.Contains(string(m.Front), "block mutation") && mutations.Add(1) == 1 {
 					close(started)
 				}
 			}
 		} else if strings.HasSuffix(endpoint, ":6809") {
-			cfg.role, cfg.id = 16, 108
+			cfg.Role, cfg.ID = 16, 108
 		} else if strings.HasSuffix(endpoint, ":3300") {
 			if ctx.Value(monitorAdmissionOwnerContextKey{}) != started {
 				autonomous.Add(1)
 				return nil, errors.New("MON admission fixture requires its explicit owner context")
 			}
 			if monitors.Add(1) > 1 {
-				cfg.initialMaps = func(send func(msgr.MessageData) error) error {
+				cfg.InitialMaps = func(send func(msgr.MessageData) error) error {
 					return candidate(func(m msgr.MessageData) error {
 						mapWrites.Add(1)
 						err := send(m)
@@ -69,7 +69,7 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(msgr.MessageData) 
 			return nil, errors.New("unverified MGR map selected an unexpected endpoint")
 		}
 		client, peer := net.Pipe()
-		go mockDaemon(peer, cfg)
+		go clienttest.Daemon(peer, cfg)
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -122,7 +122,7 @@ func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
 			return dial(ctx, network, endpoint)
 		}
 		client, peer := net.Pipe()
-		go mockDaemon(peer, peerConfig{role: 1, release: 20, fsid: [16]byte{1}, initialMaps: func(send func(msgr.MessageData) error) error {
+		go clienttest.Daemon(peer, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, InitialMaps: func(send func(msgr.MessageData) error) error {
 			if err := send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
 				return err
 			}

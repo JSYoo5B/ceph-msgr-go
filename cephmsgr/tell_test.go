@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -45,7 +46,7 @@ func newTellFixture(t *testing.T, fsid [16]byte, reply func(*msgr.MessageData)) 
 			f.monDial.Add(1)
 		}
 		client, peer := net.Pipe()
-		go mockDaemon(peer, peerConfig{fsid: fsid, release: 20, role: role, id: id, reply: reply, command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: reply, Command: func(m msgr.MessageData) {
 			f.calls.Add(1)
 			select {
 			case f.events <- tellRequest{role: role, data: m}:

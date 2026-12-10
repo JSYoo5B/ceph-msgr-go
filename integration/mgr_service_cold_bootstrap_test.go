@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -141,18 +142,18 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	})
 	receipt.GlobalID = initial.GlobalID
 	const service = "ceph-msgr-cold"
-	identity := func(daemon string) cephmsgr.MgrServiceOptions {
-		return cephmsgr.MgrServiceOptions{Service: service, Daemon: daemon, Metadata: map[string]string{"phase": daemon}}
+	identity := func(daemon string) mgrservice.Options {
+		return mgrservice.Options{Service: service, Daemon: daemon, Metadata: map[string]string{"phase": daemon}}
 	}
 	type opened struct {
-		svc *cephmsgr.MgrService
+		svc *mgrservice.Service
 		err error
 	}
 	start := func(c *cephmsgr.Client, call context.Context, daemon string) <-chan opened {
 		t.Helper()
 		entered := &mgrServiceWaitContext{Context: call, entered: make(chan struct{})}
 		result := make(chan opened, 1)
-		go func() { s, e := c.OpenMgrService(entered, identity(daemon)); result <- opened{s, e} }()
+		go func() { s, e := mgrservice.Open(entered, c, identity(daemon)); result <- opened{s, e} }()
 		select {
 		case <-entered.entered:
 		case <-ctx.Done():
@@ -164,7 +165,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 		t.Helper()
 		select {
 		case got := <-result:
-			if got.svc != nil || !errors.Is(got.err, want) || errors.Is(got.err, cephmsgr.ErrMgrServiceOutcomeUnknown) {
+			if got.svc != nil || !errors.Is(got.err, want) || errors.Is(got.err, mgrservice.ErrOutcomeUnknown) {
 				t.Fatal("unsent setup lost its known result", got.err)
 			}
 			return true
@@ -230,7 +231,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	if err := testcluster.WritePublicEvidence(filepath.Join(control, "start-mgrs"), nil); err != nil {
 		t.Fatal(err)
 	}
-	var svc *cephmsgr.MgrService
+	var svc *mgrservice.Service
 	select {
 	case got := <-waiting:
 		if got.err != nil || got.svc == nil {

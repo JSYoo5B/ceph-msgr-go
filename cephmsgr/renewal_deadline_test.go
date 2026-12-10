@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
@@ -23,7 +24,7 @@ type renewalAttempt struct {
 
 // Tickets travel through the ordinary encrypted AUTH_DONE exchange. No caller
 // command or readiness wait wakes the coordinator while a renewal is due.
-func renewalDeadlineOptions(t *testing.T, configure func(int32, *peerConfig), failure func(int32) error) (Options, *atomic.Int32, <-chan renewalAttempt) {
+func renewalDeadlineOptions(t *testing.T, configure func(int32, *clienttest.Peer), failure func(int32) error) (Options, *atomic.Int32, <-chan renewalAttempt) {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	var count atomic.Int32
@@ -43,7 +44,7 @@ func renewalDeadlineOptions(t *testing.T, configure func(int32, *peerConfig), fa
 				return nil, err
 			}
 		}
-		cfg := peerConfig{fsid: [16]byte{1}, release: 20, role: 1}
+		cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1}
 		if configure != nil {
 			configure(n, &cfg)
 		}
@@ -51,7 +52,7 @@ func renewalDeadlineOptions(t *testing.T, configure func(int32, *peerConfig), fa
 		peers.Add(1)
 		go func() {
 			defer peers.Done()
-			mockDaemon(peer, cfg)
+			clienttest.Daemon(peer, cfg)
 		}()
 		return client, nil
 	}
@@ -76,16 +77,16 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 			started, release := make(chan struct{}), make(chan struct{})
 			var releaseOnce sync.Once
 			unblock := func() { releaseOnce.Do(func() { close(release) }) }
-			options, _, attempts := renewalDeadlineOptions(t, func(n int32, cfg *peerConfig) {
+			options, _, attempts := renewalDeadlineOptions(t, func(n int32, cfg *clienttest.Peer) {
 				if n != 1 {
 					return
 				}
 				if service.id == cephx.ServiceAuth {
-					cfg.authTTL = 500 * time.Millisecond
+					cfg.AuthTTL = 500 * time.Millisecond
 				} else {
-					cfg.mgrTTL = 500 * time.Millisecond
+					cfg.MgrTTL = 500 * time.Millisecond
 				}
-				cfg.command = func(m msgr.MessageData) {
+				cfg.Command = func(m msgr.MessageData) {
 					if strings.Contains(string(m.Front), "hold mutation") {
 						close(started)
 						<-release
@@ -220,8 +221,8 @@ func TestTicketRenewalDeadlineWakeAndClose(t *testing.T) {
 }
 
 func TestTicketRenewalDeadlineBackoff(t *testing.T) {
-	options, _, attempts := renewalDeadlineOptions(t, func(n int32, cfg *peerConfig) {
-		cfg.authTTL = 200 * time.Millisecond
+	options, _, attempts := renewalDeadlineOptions(t, func(n int32, cfg *clienttest.Peer) {
+		cfg.AuthTTL = 200 * time.Millisecond
 	}, func(n int32) error {
 		if n > 1 {
 			return io.EOF
@@ -273,9 +274,9 @@ func TestAlreadyDueTicketRenewalDoesNotSpin(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var expiredSetups atomic.Int32
-	options, _, attempts := renewalDeadlineOptions(t, func(_ int32, cfg *peerConfig) {
-		cfg.authTTL, cfg.mgrTTL = time.Nanosecond, time.Nanosecond
-		cfg.ident = func(msgr.Address) {
+	options, _, attempts := renewalDeadlineOptions(t, func(_ int32, cfg *clienttest.Peer) {
+		cfg.AuthTTL, cfg.MgrTTL = time.Nanosecond, time.Nanosecond
+		cfg.Ident = func(msgr.Address) {
 			// CLIENT_IDENT follows Finish, so this clock sample is no earlier
 			// than either ticket's receipt time. Wait for the clock itself to
 			// pass sample+TTL before sending SERVER_IDENT: a 1ns wire TTL alone

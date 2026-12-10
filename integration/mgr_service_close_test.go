@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -38,7 +39,7 @@ type mgrServiceCloseReceipt struct {
 // service connection after native visibility, with automatic reports off.
 // Withheld receive bytes: the native observer sees the daemon removed while
 // Close is pending, yet the canceled Close still returns
-// ErrMgrServiceCloseUnconfirmed; native removal never becomes caller success.
+// mgrservice.ErrCloseUnconfirmed; native removal never becomes caller success.
 // Discarded writes: local writes succeed but nothing reaches the MGR, so the
 // daemon stays listed after local teardown until native beacon grace removes
 // it. Each case allows one MGR dial. The faults neither decode the suppressed
@@ -86,7 +87,7 @@ func testMgrServiceUnconfirmedClose(t *testing.T, ctx context.Context) {
 			}
 			defer c.Close()
 			service, daemon := "ceph-msgr-close", fault
-			svc, err := c.OpenMgrService(ctx, cephmsgr.MgrServiceOptions{Service: service, Daemon: daemon,
+			svc, err := mgrservice.Open(ctx, c, mgrservice.Options{Service: service, Daemon: daemon,
 				Metadata: map[string]string{"fault": fault}, Status: map[string]string{"state": "open"}, DisableBeacon: true})
 			if err != nil {
 				t.Fatal("open fault service", err)
@@ -145,7 +146,7 @@ func testMgrServiceUnconfirmedClose(t *testing.T, ctx context.Context) {
 			case <-ctx.Done():
 				t.Fatal("canceled Close did not finish", ctx.Err())
 			}
-			r.Unconfirmed, r.Canceled = errors.Is(closeErr, cephmsgr.ErrMgrServiceCloseUnconfirmed), errors.Is(closeErr, context.Canceled)
+			r.Unconfirmed, r.Canceled = errors.Is(closeErr, mgrservice.ErrCloseUnconfirmed), errors.Is(closeErr, context.Canceled)
 			select {
 			case <-svc.Done():
 				r.Terminal = true

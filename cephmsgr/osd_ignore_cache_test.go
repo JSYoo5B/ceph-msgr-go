@@ -121,7 +121,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 				client, server := net.Pipe()
 				if endpoint == "192.0.2.1:6800" {
-					go mockDaemon(server, peerConfig{role: 16, id: 99})
+					go clienttest.Daemon(server, clienttest.Peer{Role: 16, ID: 99})
 					return client, nil
 				}
 				if endpoint != "192.0.2.1:6804" {
@@ -130,7 +130,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 					if primary {
 						services |= cephx.ServiceOSD
 					}
-					cfg := peerConfig{role: 1, release: 20, fsid: [16]byte{1}, services: services, payload: func(tag msgr.Tag, p []byte) []byte {
+					cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: services, Payload: func(tag msgr.Tag, p []byte) []byte {
 						mask := osd.FeatureCachePool
 						if profile.replicatedPG() {
 							mask |= 1 << 30
@@ -138,13 +138,13 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 						return backoffTransportFeatures(tag, p, mask)
 					}}
 					if primary {
-						go mockDaemon(server, cfg)
+						go clienttest.Daemon(server, cfg)
 					} else {
 						// A private MON explicitly requests its map. The general
 						// command mock would misclassify MGetMap as a command.
 						go func() {
 							defer server.Close()
-							r, w, err := mockAuthenticate(server, cfg)
+							r, w, err := clienttest.Authenticate(server, cfg)
 							if err != nil {
 								return
 							}
@@ -179,7 +179,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 				go func() {
 					defer close(peer.done)
 					defer server.Close()
-					r, w, err := mockAuthenticate(server, peerConfig{role: 4, id: uint64(osdID), payload: func(tag msgr.Tag, p []byte) []byte {
+					r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: uint64(osdID), Payload: func(tag msgr.Tag, p []byte) []byte {
 						mask := osd.FeatureCachePool
 						if profile.replicatedPG() {
 							mask |= 1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57

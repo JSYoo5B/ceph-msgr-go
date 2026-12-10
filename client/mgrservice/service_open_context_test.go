@@ -1,14 +1,15 @@
-package cephmsgr
+package mgrservice
 
 import (
 	"context"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
-// OpenMgrService's context governs setup and the wait for the configure push
+// Open's context governs setup and the wait for the configure push
 // only. Once the open has returned, ending that context must neither fail the
 // handle nor stop its beacon loop, reports, metadata updates or the
 // acknowledged close.
@@ -16,14 +17,14 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 	for _, ending := range []string{"cancel", "deadline"} {
 		t.Run(ending, func(t *testing.T) {
 			mgr := &serviceMGR{ack: true, period: 1}
-			c, ctx := dialService(t, mgr)
+			c, ctx := dialClient(t, mgr)
 			open, cancel := context.WithCancel(ctx)
 			if ending == "deadline" {
 				cancel()
 				open, cancel = context.WithTimeout(ctx, time.Second)
 			}
 			defer cancel()
-			svc, err := c.OpenMgrService(open, MgrServiceOptions{Service: "svc", Daemon: "d1"})
+			svc, err := Open(open, c, Options{Service: "svc", Daemon: "d1"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -34,7 +35,7 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			// The beacon loop keeps running at the configured period after
 			// the open context ended.
 			after := len(mgr.messages(msgr.MgrReportMessage))
-			waitFor(t, ctx, "two beacons after the open context ended", func() bool {
+			clienttest.WaitFor(t, ctx, "two beacons after the open context ended", func() bool {
 				return len(mgr.messages(msgr.MgrReportMessage)) >= after+2
 			})
 			select {
@@ -51,7 +52,7 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			if err := svc.Report(ctx, map[string]string{"state": "up"}, nil); err != nil {
 				t.Fatal("report after the open context ended", err)
 			}
-			waitFor(t, ctx, "the update to reach the MGR", func() bool { return len(mgr.messages(msgr.MgrUpdateMessage)) == 1 })
+			clienttest.WaitFor(t, ctx, "the update to reach the MGR", func() bool { return len(mgr.messages(msgr.MgrUpdateMessage)) == 1 })
 			if err := svc.Close(ctx); err != nil {
 				t.Fatal("close after the open context ended", err)
 			}

@@ -85,30 +85,30 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			mgrMap := wire.Encoder{}
 			mgrMap.Struct(14, 6, mgr.Data)
 			for i := range listeners {
-				cfg := peerConfig{fsid: fsid, release: 20, role: 1, addresses: addresses[i : i+1]}
+				cfg := clienttest.Peer{FSID: fsid, Release: 20, Role: 1, Addresses: addresses[i : i+1]}
 				if i == 0 {
-					cfg.initialMaps = func(send func(msgr.MessageData) error) error {
+					cfg.InitialMaps = func(send func(msgr.MessageData) error) error {
 						if err := send(msgr.MessageData{Type: msgr.MonMapMessage, Front: clienttest.MonMapAddresses(20, fsid, addresses[:1])}); err != nil {
 							return err
 						}
 						return send(msgr.MessageData{Type: msgr.MgrMapMessage, Front: mgrMap.Data})
 					}
 				} else {
-					cfg.role, cfg.id = 16, 99
+					cfg.Role, cfg.ID = 16, 99
 				}
-				cfg.command = func(msgr.MessageData) {
+				cfg.Command = func(msgr.MessageData) {
 					commands <- i
 					<-release
 				}
 				started[i] = true
-				go func(index int, cfg peerConfig) {
+				go func(index int, cfg clienttest.Peer) {
 					conn, err := listeners[index].Accept()
 					if err != nil {
 						peerDone[index] <- err
 						return
 					}
 					accepted[index] <- conn
-					peerDone[index] <- mockDaemon(conn, cfg)
+					peerDone[index] <- clienttest.Daemon(conn, cfg)
 				}(i, cfg)
 			}
 			ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)

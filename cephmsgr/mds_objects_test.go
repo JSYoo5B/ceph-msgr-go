@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -35,12 +36,12 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	var ident fakeClientIdent
-	cfg := peerConfig{role: entityOSDPeer, clientID: 50, id: osdID, serverFeatures: session.MDSOSDFeatures,
-		helloEntity:     func(e uint8) { o.mu.Lock(); o.hello = append(o.hello, e); o.mu.Unlock() },
-		clientAddresses: func(a []msgr.Address) { ident.addresses = a },
-		clientGlobalSeq: func(g uint64) { o.mu.Lock(); o.seqs = append(o.seqs, g); o.mu.Unlock() },
-		clientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
-	r, w, err := mockAuthenticate(conn, cfg)
+	cfg := clienttest.Peer{Role: entityOSDPeer, ClientID: 50, ID: osdID, ServerFeatures: session.MDSOSDFeatures,
+		HelloEntity:     func(e uint8) { o.mu.Lock(); o.hello = append(o.hello, e); o.mu.Unlock() },
+		ClientAddresses: func(a []msgr.Address) { ident.addresses = a },
+		ClientGlobalSeq: func(g uint64) { o.mu.Lock(); o.seqs = append(o.seqs, g); o.mu.Unlock() },
+		ClientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
+	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
 		return
 	}

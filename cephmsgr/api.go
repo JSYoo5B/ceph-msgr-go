@@ -33,7 +33,7 @@
 // (MDSSession.ResubmitForwarded after a forward) is always an explicit caller
 // action. Only loss of the pending call, when the session ends before its
 // reply, resolves it with an OutcomeUnknownError. Methods with other outcome
-// rules, such as MDSSession.SendCaps and OpenMgrService, document them.
+// rules, such as MDSSession.SendCaps and mgrservice.Open, document them.
 //
 // This package is the one home of the public vocabulary: Key,
 // ConnectionMode, Command, Result, CommandError, OutcomeUnknownError,
@@ -226,10 +226,10 @@ type Options struct {
 	// incarnation keeps the declaration from its session map: reconnect sends
 	// no feature bits.
 	EnableCephFSCharmap bool
-	// EnableMgrService permits OpenMgrService: an explicit service-daemon
+	// EnableMgrService permits mgrservice.Open: an explicit service-daemon
 	// registration on a dedicated MGR connection (MMgrOpen/Update/Report/Close).
 	// It adds no Messenger feature bit and changes no MON/MGR command behavior;
-	// see MgrService for the lifecycle and its limits.
+	// see mgrservice.Service for the lifecycle and its limits.
 	EnableMgrService bool
 	// MaxMDSConnections bounds cached MDS handles and concurrent setups.
 	// Defaults to 16; valid values are 1 through 1024. Close releases a slot.

@@ -41,6 +41,9 @@ type Config struct {
 	// for a replaced active MGR and a changed named MGR binding. The core
 	// returns these values so errors.Is matches the owner's names.
 	ManagerChanged, ManagerTargetChanged error
+	// EnableMgrService is the owner's opt-in to MGR service registration,
+	// which package mgrservice checks before it opens a registration.
+	EnableMgrService bool
 }
 
 // Core is the client core. Its exported mutable fields are guarded by Mu

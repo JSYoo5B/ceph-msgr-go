@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -19,7 +20,7 @@ func TestCommandLimitWaitsWithoutSendingAndReleasesOnCancellation(t *testing.T) 
 	var sent atomic.Int32
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		client, peer := net.Pipe()
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: 1, command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m msgr.MessageData) {
 			sent.Add(1)
 			if strings.Contains(string(m.Front), "block") {
 				close(blocked)

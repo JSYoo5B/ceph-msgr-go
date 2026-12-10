@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
-func cleanupClient(t *testing.T, mgr, malformed bool) (*Client, context.Context, *managerCleanupConn, func(), *atomic.Uint32) {
+func cleanupClient(t *testing.T, mgr, malformed bool) (*Client, context.Context, *clienttest.CleanupConn, func(), *atomic.Uint32) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	t.Cleanup(cancel)
@@ -24,7 +25,7 @@ func cleanupClient(t *testing.T, mgr, malformed bool) (*Client, context.Context,
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
 	var wrapped atomic.Bool
-	connections := make(chan *managerCleanupConn, 1)
+	connections := make(chan *clienttest.CleanupConn, 1)
 	commands := new(atomic.Uint32)
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 		if err := ctx.Err(); err != nil {
@@ -36,16 +37,16 @@ func cleanupClient(t *testing.T, mgr, malformed bool) (*Client, context.Context,
 		if targetMgr {
 			role, id = 16, 99
 		}
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: role, id: id,
-			command: func(msgr.MessageData) { commands.Add(1) },
-			reply: func(m *msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id,
+			Command: func(msgr.MessageData) { commands.Add(1) },
+			Reply: func(m *msgr.MessageData) {
 				if malformed {
 					m.Front = m.Front[:len(m.Front)-1]
 				}
 			},
 		})
 		if targetMgr == mgr && wrapped.CompareAndSwap(false, true) {
-			held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+			held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			connections <- held
 			return held, nil
 		}
@@ -94,7 +95,7 @@ func TestConcurrentCloseWaitsForEstablishedConnectionCleanup(t *testing.T) {
 			c, ctx, held, finish, _ := cleanupClient(t, mgr, false)
 			first, second := make(chan error, 1), make(chan error, 1)
 			go func() { first <- c.Close() }()
-			awaitCleanup(t, ctx, held.closing)
+			awaitCleanup(t, ctx, held.Closing)
 			go func() { second <- c.Close() }()
 			secondReturned := false
 			select {
@@ -117,7 +118,7 @@ func TestConcurrentCloseWaitsForEstablishedConnectionCleanup(t *testing.T) {
 					t.Fatal("Close did not finish after cleanup", ctx.Err())
 				}
 			}
-			awaitCleanup(t, ctx, held.cleaned)
+			awaitCleanup(t, ctx, held.Cleaned)
 		})
 	}
 }
@@ -146,7 +147,7 @@ func TestCloseWaitsForMalformedReplyConnectionCleanup(t *testing.T) {
 			}()
 			// The application caller owns Fail here, after decoding a complete
 			// malformed response. Workers can exit while its Close is blocked.
-			awaitCleanup(t, ctx, held.closing)
+			awaitCleanup(t, ctx, held.Closing)
 			closed := make(chan error, 1)
 			go func() { closed <- c.Close() }()
 			closeReturned := false
@@ -167,7 +168,7 @@ func TestCloseWaitsForMalformedReplyConnectionCleanup(t *testing.T) {
 					t.Fatal("Close did not finish after response cleanup", ctx.Err())
 				}
 			}
-			awaitCleanup(t, ctx, held.cleaned)
+			awaitCleanup(t, ctx, held.Cleaned)
 			select {
 			case result := <-called:
 				var unknown *OutcomeUnknownError

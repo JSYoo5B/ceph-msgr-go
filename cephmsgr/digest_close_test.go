@@ -29,7 +29,7 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 			} else {
 				go func() { f.source.Fail(cause); close(failed) }()
 			}
-			awaitCleanup(t, f.ctx, f.held.closing)
+			awaitCleanup(t, f.ctx, f.held.Closing)
 			// Session.Err is terminal but its Conn.Close/onClose and this watch
 			// worker are held. Public Close must preserve the registered cause.
 			closed := make(chan error, 1)

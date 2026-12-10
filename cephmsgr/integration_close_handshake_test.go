@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -29,7 +30,7 @@ func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 	blocked, release := make(chan struct{}), make(chan struct{})
 	var blockOnce, releaseOnce sync.Once
 	finishCleanup := func() { releaseOnce.Do(func() { close(release) }) }
-	connections := make(chan *managerCleanupConn, 1)
+	connections := make(chan *clienttest.CleanupConn, 1)
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		conn, err := dial(ctx, network, endpoint)
 		if err != nil {
@@ -38,7 +39,7 @@ func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 		_, role, _ := testcluster.SplitPeer(endpoint)
 		if role == "mgr.a" || role == "mgr.b" {
 			stalled := &testcluster.LostReplyConn{Conn: conn, Armed: &armed, Closed: make(chan struct{}), SignalBlocked: func() { blockOnce.Do(func() { close(blocked) }) }}
-			held := &managerCleanupConn{Conn: stalled, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+			held := &clienttest.CleanupConn{Conn: stalled, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			connections <- held
 			return held, nil
 		}
@@ -56,7 +57,7 @@ func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 	}
 	called := make(chan error, 1)
 	go func() { _, err := c.MgrCommand(ctx, query); called <- err }()
-	var held *managerCleanupConn
+	var held *clienttest.CleanupConn
 	select {
 	case held = <-connections:
 	case err := <-called:
@@ -74,7 +75,7 @@ func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { closed <- c.Close() }()
 	select {
-	case <-held.closing:
+	case <-held.Closing:
 	case <-ctx.Done():
 		t.Fatal("Close did not cancel the actual MGR handshake socket", ctx.Err())
 	}
@@ -93,7 +94,7 @@ func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 		t.Fatal("Close did not finish after releasing connection cleanup", ctx.Err())
 	}
 	select {
-	case <-held.cleaned:
+	case <-held.Cleaned:
 	default:
 		t.Fatal("actual handshake connection cleanup outlived Close")
 	}

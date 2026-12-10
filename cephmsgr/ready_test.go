@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -26,7 +27,7 @@ func TestReadinessOpensManagerWithoutCommandsOrCommandSlots(t *testing.T) {
 			role, id = 16, 99
 			managers.Add(1)
 		}
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: role, id: id, command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m msgr.MessageData) {
 			commands.Add(1)
 			if strings.Contains(string(m.Front), "block") {
 				close(blocked)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -45,7 +46,7 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 			peer := &mdsTestPeer{conn: server, client: &mdsTestClientConn{Conn: clientPipe}, requests: make(chan msgr.MessageData, 8), done: make(chan struct{}), errors: make(chan error, 1), cephfs: cephfs}
 			go func() {
 				defer server.Close()
-				r, _, err := mdsMockAuthenticate(server, peerConfig{role: 2, cephfs: cephfs, clientAddresses: addresses, clientGlobalSeq: globalSeq})
+				r, _, err := mdsMockAuthenticate(server, clienttest.Peer{Role: 2, CephFS: cephfs, ClientAddresses: addresses, ClientGlobalSeq: globalSeq})
 				for err == nil {
 					_, err = r.Read()
 				}
@@ -58,7 +59,7 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 			}
 			go func() {
 				defer server.Close()
-				r, _, err := mockAuthenticate(server, peerConfig{role: 4, id: id, clientAddresses: addresses, clientGlobalSeq: globalSeq})
+				r, _, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, ClientAddresses: addresses, ClientGlobalSeq: globalSeq})
 				for err == nil {
 					_, err = r.Read()
 				}

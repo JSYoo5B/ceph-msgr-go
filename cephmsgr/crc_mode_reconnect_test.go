@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
 // Every connection a CRC-mode client opens offers CRC alone: the initial MON
@@ -35,7 +37,7 @@ func TestCRCModeHoldsAcrossReconnectAndRenewal(t *testing.T) {
 		dials[role]++
 		mu.Unlock()
 		client, peer := net.Pipe()
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: role, id: id, mode: 1})
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Mode: 1})
 		return client, nil
 	}
 	count := func(role uint8) int { mu.Lock(); defer mu.Unlock(); return dials[role] }

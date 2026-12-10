@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
 
 // countingDoneContext counts the calls of Done, the wait points of a call.
@@ -92,7 +94,7 @@ func TestCloseDuringMonitorRecoveryReleasesWaiterAndJoinsSetup(t *testing.T) {
 				_, err := c.MonCommand(waiter, Command{JSON: []byte(`{"prefix":"mutation"}`)})
 				result <- err
 			}()
-			waitFor(t, ctx, "the command waiting for MON recovery", func() bool {
+			clienttest.WaitFor(t, ctx, "the command waiting for MON recovery", func() bool {
 				return waiter.waits.Load() >= 2 && len(c.core.Calls) == 1
 			})
 			closed := make(chan error, 1)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -312,7 +313,7 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 			base, clientCancel := context.WithCancel(context.Background())
 			conn, peer := net.Pipe()
 			release := make(chan struct{})
-			held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+			held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			var releaseOnce sync.Once
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
 			c := &Client{options: Options{MaxFrameSize: wire.DefaultLimit, MaxBufferedOSDMapBytes: 1024}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, FSID: [16]byte{1}, Sessions: make(map[*session.Session]struct{})}}
@@ -333,7 +334,7 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 			}
 			cause := &net.OpError{Op: "write", Net: "tcp", Err: io.ErrUnexpectedEOF}
 			go source.Fail(cause)
-			awaitCleanup(t, ctx, held.closing)
+			awaitCleanup(t, ctx, held.Closing)
 			if source.Err() != cause {
 				t.Fatal("network failure was not published before cleanup blocked", source.Err())
 			}
@@ -404,7 +405,7 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	base, clientCancel := context.WithCancel(context.Background())
 	conn, peer := net.Pipe()
 	release := make(chan struct{})
-	held := &managerCleanupConn{Conn: conn, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+	held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 	var releaseOnce sync.Once
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
 	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, Sessions: make(map[*session.Session]struct{})}}
@@ -446,12 +447,12 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 
 	cause := &net.OpError{Op: "read", Net: "tcp", Err: io.ErrUnexpectedEOF}
 	go source.Fail(cause)
-	awaitCleanup(t, ctx, held.closing)
+	awaitCleanup(t, ctx, held.Closing)
 	if err := osdMapsAwaitResult(t, ctx, result); err != cause {
 		t.Fatal("NextMap lost the session's network cause after connection cancellation", err, cause)
 	}
 	select {
-	case <-held.cleaned:
+	case <-held.Cleaned:
 		t.Fatal("connection cleanup completed before its release")
 	default:
 	}

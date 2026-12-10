@@ -67,14 +67,14 @@ func (f *renewalTargetFixture) dial(ctx context.Context, _, endpoint string) (ne
 		{Type: 2, Endpoint: netip.MustParseAddrPort(renewalSeedMON)},
 		{Type: 2, Endpoint: netip.MustParseAddrPort(renewalOtherMON)},
 	}
-	cfg := peerConfig{fsid: [16]byte{1}, release: 20, role: 1, authTTL: 2 * time.Second, mgrTTL: 2 * time.Second,
-		monMap: clienttest.MonMapAddresses(20, [16]byte{1}, addresses),
-		authProof: func(previous, secretID uint64, ticket []byte) {
+	cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, AuthTTL: 2 * time.Second, MgrTTL: 2 * time.Second,
+		MonMap: clienttest.MonMapAddresses(20, [16]byte{1}, addresses),
+		AuthProof: func(previous, secretID uint64, ticket []byte) {
 			f.mu.Lock()
 			f.proofs = append(f.proofs, renewalProof{endpoint: endpoint, previousGlobalID: previous, oldSecretID: secretID, oldTicket: len(ticket) > 0})
 			f.mu.Unlock()
 		}}
-	go func() { mockDaemon(peer, cfg) }()
+	go func() { clienttest.Daemon(peer, cfg) }()
 	return client, nil
 }
 

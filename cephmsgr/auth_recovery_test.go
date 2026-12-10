@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -75,7 +76,7 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 			return nil, rejection
 		}
 		client, peer := net.Pipe()
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: 1, command: func(m msgr.MessageData) {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m msgr.MessageData) {
 			if strings.Contains(string(m.Front), "block mutation") {
 				mutations.Add(1)
 				close(started)
@@ -192,9 +193,9 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 	defer close(release)
 	var monitors, managers, oldCommands, newCommands atomic.Int32
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := peerConfig{fsid: [16]byte{1}, release: 20, role: 1, clientID: 42}
+		cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, ClientID: 42}
 		if strings.HasSuffix(endpoint, ":6800") {
-			cfg.role, cfg.id = 16, 99
+			cfg.Role, cfg.ID = 16, 99
 			if managers.Add(1) == 1 {
 				close(started)
 				select {
@@ -202,16 +203,16 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 				case <-ctx.Done():
 					return nil, ctx.Err()
 				}
-				cfg.command = func(msgr.MessageData) { oldCommands.Add(1) }
+				cfg.Command = func(msgr.MessageData) { oldCommands.Add(1) }
 			} else {
-				cfg.clientID = 43
-				cfg.command = func(msgr.MessageData) { newCommands.Add(1) }
+				cfg.ClientID = 43
+				cfg.Command = func(msgr.MessageData) { newCommands.Add(1) }
 			}
 		} else if monitors.Add(1) > 1 {
-			cfg.clientID = 43
+			cfg.ClientID = 43
 		}
 		client, peer := net.Pipe()
-		go mockDaemon(peer, cfg)
+		go clienttest.Daemon(peer, cfg)
 		return client, ctx.Err()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

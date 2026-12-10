@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -43,7 +44,7 @@ func waitMgrServiceNativeMap(t *testing.T, ctx context.Context, down bool) mgrSe
 	}
 }
 
-// Done signals that OpenMgrService has entered its context-aware setup. It
+// Done signals that mgrservice.Open has entered its context-aware setup. It
 // leaves cancellation semantics unchanged and avoids guessing goroutine start.
 type mgrServiceWaitContext struct {
 	context.Context
@@ -152,11 +153,11 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	}
 	waitDown(client)
 	const service = "ceph-msgr-wait"
-	identity := func(daemon string) cephmsgr.MgrServiceOptions {
-		return cephmsgr.MgrServiceOptions{Service: service, Daemon: daemon, Metadata: map[string]string{"phase": daemon}}
+	identity := func(daemon string) mgrservice.Options {
+		return mgrservice.Options{Service: service, Daemon: daemon, Metadata: map[string]string{"phase": daemon}}
 	}
 	type opened struct {
-		svc *cephmsgr.MgrService
+		svc *mgrservice.Service
 		err error
 	}
 	start := func(c *cephmsgr.Client, call context.Context, daemon string) <-chan opened {
@@ -164,7 +165,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 		entered := &mgrServiceWaitContext{Context: call, entered: make(chan struct{})}
 		result := make(chan opened, 1)
 		go func() {
-			svc, err := c.OpenMgrService(entered, identity(daemon))
+			svc, err := mgrservice.Open(entered, c, identity(daemon))
 			result <- opened{svc, err}
 		}()
 		select {
@@ -178,7 +179,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 		t.Helper()
 		select {
 		case got := <-result:
-			if got.svc != nil || !errors.Is(got.err, want) || errors.Is(got.err, cephmsgr.ErrMgrServiceOutcomeUnknown) {
+			if got.svc != nil || !errors.Is(got.err, want) || errors.Is(got.err, mgrservice.ErrOutcomeUnknown) {
 				t.Fatal("unavailable setup was not a known local failure", got.err)
 			}
 			return true
@@ -224,7 +225,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	}
 	receipt.RestoredMap = waitMgrServiceNativeMap(t, ctx, false)
 	receipt.Restored = true
-	var svc *cephmsgr.MgrService
+	var svc *mgrservice.Service
 	select {
 	case got := <-waiting:
 		if got.err != nil || got.svc == nil {
@@ -234,7 +235,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	case <-ctx.Done():
 		t.Fatal("pending registration did not finish after activation")
 	}
-	cleanupService := func(s *cephmsgr.MgrService) {
+	cleanupService := func(s *mgrservice.Service) {
 		stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		s.Close(stop)
@@ -267,7 +268,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	if err := svc.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	reused, err := client.OpenMgrService(ctx, identity("deadline"))
+	reused, err := mgrservice.Open(ctx, client, identity("deadline"))
 	if err != nil {
 		t.Fatal("explicit call did not reuse canceled reservation", err)
 	}

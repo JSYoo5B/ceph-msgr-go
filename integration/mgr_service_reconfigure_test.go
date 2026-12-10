@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -69,7 +70,7 @@ func mgrServiceNativeConfiguration(t *testing.T, ctx context.Context, action str
 	return result
 }
 
-func waitMgrServiceConfigure(t *testing.T, ctx context.Context, svc *cephmsgr.MgrService, period int, threshold uint32) {
+func waitMgrServiceConfigure(t *testing.T, ctx context.Context, svc *mgrservice.Service, period int, threshold uint32) {
 	t.Helper()
 	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -99,7 +100,7 @@ func waitMgrServiceConfigure(t *testing.T, ctx context.Context, svc *cephmsgr.Mg
 // retried; restoration preserves an originally absent override with
 // "config unset". Option semantics: src/common/ceph_context.cc,
 // src/common/config.cc and src/common/options/mgr.yaml.in at the same tag.
-func testMgrServiceConfiguration(t *testing.T, ctx context.Context, c *cephmsgr.Client, svc *cephmsgr.MgrService, service, daemon string, metadata, status, task map[string]string) {
+func testMgrServiceConfiguration(t *testing.T, ctx context.Context, c *cephmsgr.Client, svc *mgrservice.Service, service, daemon string, metadata, status, task map[string]string) {
 	t.Helper()
 	receipt := struct {
 		Manager    string                           `json:"manager"`
@@ -203,7 +204,7 @@ func testMgrServiceConfiguration(t *testing.T, ctx context.Context, c *cephmsgr.
 			// now sends the changed values in its initial configure push. The
 			// original handle is retained and never re-registered implicitly.
 			probeName := daemon + "-" + spec.action
-			probe, err := c.OpenMgrService(ctx, cephmsgr.MgrServiceOptions{Service: service, Daemon: probeName,
+			probe, err := mgrservice.Open(ctx, c, mgrservice.Options{Service: service, Daemon: probeName,
 				Metadata: map[string]string{"probe": spec.action}, Status: map[string]string{"state": "configure-probe"}, DisableBeacon: true})
 			if err != nil {
 				t.Fatal("open distinct configuration probe", err)

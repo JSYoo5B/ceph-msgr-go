@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -352,10 +353,10 @@ func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
-	connections := make(chan *managerCleanupConn, 1)
+	connections := make(chan *clienttest.CleanupConn, 1)
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, func(p *namedTestPeer) {
 		p.stallAuth = true
-		held := &managerCleanupConn{Conn: p.client, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
+		held := &clienttest.CleanupConn{Conn: p.client, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 		p.client = held
 		connections <- held
 	})
@@ -365,7 +366,7 @@ func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 		_, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"mutation"}`)})
 		finished <- err
 	}()
-	var held *managerCleanupConn
+	var held *clienttest.CleanupConn
 	select {
 	case held = <-connections:
 	case <-f.ctx.Done():
@@ -374,7 +375,7 @@ func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { closed <- f.c.Close() }()
 	select {
-	case <-held.closing:
+	case <-held.Closing:
 	case <-f.ctx.Done():
 		t.Fatal("Close did not interrupt named handshake", f.ctx.Err())
 	}
@@ -388,7 +389,7 @@ func TestNamedMonitorCloseJoinsIndependentHandshakeCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case <-held.cleaned:
+	case <-held.Cleaned:
 	default:
 		t.Fatal("private handshake connection cleanup outlived Close")
 	}

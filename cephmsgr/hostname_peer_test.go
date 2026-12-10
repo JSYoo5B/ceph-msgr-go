@@ -35,7 +35,7 @@ func (p *hostnameTestPeer) send(message msgr.MessageData) error {
 func (p *hostnameTestPeer) serve() {
 	defer close(p.done)
 	defer p.conn.Close()
-	reader, writer, err := mockAuthenticate(p.conn, peerConfig{role: 1, release: 20, fsid: [16]byte{1}})
+	reader, writer, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
 	if err != nil {
 		return
 	}

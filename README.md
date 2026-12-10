@@ -141,7 +141,7 @@ service rows are refused unless their option was set at `Dial`.
 | Receive MDS maps | `WatchFSMapUser`, `WatchMDSMaps` | `EnableMDSMaps` |
 | Send a raw MDS command | `OpenMDS`, then `MDSConnection.Command` | `EnableMDS` |
 | Open a CephFS session and send metadata requests | `MDSConnection.OpenSession`, `MDSSession.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
-| Register a service daemon with the active MGR | `OpenMgrService` | `EnableMgrService` |
+| Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`) | `EnableMgrService` |
 | Act as a MGR daemon toward MON | `DialMgrDaemon`, then `SendBeacon`, `NextMgrMap`, `WaitRotatingKeys`, `Monitor` and `MgrMonitorSession.SendReport` | its own `MgrDaemonOptions` |
 | Accept OSD and client sessions as that MGR | `MgrDaemon.Listen`, then `MgrListener.Accept`, `MgrPeer.Next`, `MgrPeer.Configure`, `MgrPeerCommand.Reply`, `MgrPeerClose.Acknowledge` | its own `MgrListenerOptions` with an `Authorize` hook |
 
@@ -170,7 +170,7 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
     the call with an `OutcomeUnknownError`. Sending a request again
     (`MDSSession.ResubmitForwarded`) is always an explicit caller action.
   - Methods with other outcome rules, such as `MDSSession.SendCaps` and
-    `OpenMgrService`, document them.
+    `mgrservice.Open`, document them.
   - Canceling a local wait never establishes remote rollback.
 - Admission requires an authenticated MonMap with `min_mon_release >= 20`
   (Tentacle, 20.2). A cluster that retains an older minimum, including one
@@ -230,7 +230,7 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
   librbd's lock break makes, fences every connection of that client. A
   fenced client gets `OSDBlocklisted` (-108) and never re-samples its nonce;
   only a new `Client` has a new address.
-- **MGR service registration.** `OpenMgrService` registers caller-supplied
+- **MGR service registration.** `mgrservice.Open` registers caller-supplied
   service metadata and status with the active MGR on a dedicated CLIENT
   connection; the handle fails on connection loss or an active-MGR change and
   never re-registers by itself.

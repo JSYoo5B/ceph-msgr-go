@@ -20,12 +20,12 @@ type epochFixture struct {
 	started                       chan struct{}
 }
 
-func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Context, uint32, *peerConfig) error) (*Client, context.Context, *epochFixture) {
+func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Context, uint32, *clienttest.Peer) error) (*Client, context.Context, *epochFixture) {
 	t.Helper()
 	fixture := &epochFixture{started: make(chan struct{})}
 	options := mockOptions(t, 20, [16]byte{1})
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := peerConfig{role: 1, release: 20, fsid: [16]byte{1}, monMap: clienttest.EpochMonMap(1, initialEpoch)}
+		cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, MonMap: clienttest.EpochMonMap(1, initialEpoch)}
 		switch {
 		case strings.HasSuffix(endpoint, ":3300"):
 			round := fixture.monDials.Add(1)
@@ -36,8 +36,8 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 			}
 		case strings.HasSuffix(endpoint, ":6800"):
 			fixture.mgrDials.Add(1)
-			cfg.role, cfg.id = 16, 99
-			cfg.command = func(m msgr.MessageData) {
+			cfg.Role, cfg.ID = 16, 99
+			cfg.Command = func(m msgr.MessageData) {
 				if strings.Contains(string(m.Front), "block mutation") && fixture.mutations.Add(1) == 1 {
 					close(fixture.started)
 				}
@@ -46,7 +46,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 			return nil, errors.New("unexpected auth-epoch fixture endpoint")
 		}
 		client, peer := net.Pipe()
-		go mockDaemon(peer, cfg)
+		go clienttest.Daemon(peer, cfg)
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -87,7 +87,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 			defer close(release)
 			var client atomic.Pointer[Client]
 			barrierHeld := make(chan bool, 1)
-			c, ctx, fixture := epochClient(t, 0, func(ctx context.Context, round uint32, cfg *peerConfig) error {
+			c, ctx, fixture := epochClient(t, 0, func(ctx context.Context, round uint32, cfg *clienttest.Peer) error {
 				if round == 3 {
 					// The renewal handshake raced the key refresh: its tickets
 					// must not be published before the barrier handshake.
@@ -103,7 +103,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 					}
 				}
 				if round > 1 {
-					cfg.monMap = clienttest.EpochMonMap(2, 7)
+					cfg.MonMap = clienttest.EpochMonMap(2, 7)
 				}
 				return nil
 			})
@@ -197,11 +197,11 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			refreshing, release := make(chan struct{}), make(chan struct{})
 			defer close(release)
-			c, ctx, fixture := epochClient(t, initialEpoch, func(ctx context.Context, round uint32, cfg *peerConfig) error {
+			c, ctx, fixture := epochClient(t, initialEpoch, func(ctx context.Context, round uint32, cfg *clienttest.Peer) error {
 				if round == 2 {
-					cfg.monMap = clienttest.EpochMonMap(2, 8)
+					cfg.MonMap = clienttest.EpochMonMap(2, 8)
 					if lagging {
-						cfg.monMap = clienttest.EpochMonMap(1, 7)
+						cfg.MonMap = clienttest.EpochMonMap(1, 7)
 					}
 				}
 				if round == 3 {
@@ -211,7 +211,7 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 					case <-ctx.Done():
 						return ctx.Err()
 					}
-					cfg.monMap = clienttest.EpochMonMap(2, 8)
+					cfg.MonMap = clienttest.EpochMonMap(2, 8)
 				}
 				return nil
 			})

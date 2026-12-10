@@ -112,7 +112,7 @@ constitute complete RADOS, RBD or CephFS clients.
 | --- | --- | --- |
 | Messenger/CephX | `internal/msgr/`, `internal/cephx/`, `internal/session/`; native role/key/mode profiles | A wire feature does not prove a release family or every security/platform combination; declared masks are pinned by `TestFeatureMasksByRole` in `internal/session/`, nested auth exchanges in the `internal/cephx` package doc |
 | MON/MGR commands | `cephmsgr/api.go`, `cephmsgr/named_mon.go`, `cephmsgr/named_mgr.go` | No typed management layer, standby command routing or automatic mutation replay |
-| MGR service registration | Opt-in lifecycle (`MgrService` in `cephmsgr/mgr_service.go`), native codec vectors (`TestMgrServiceNativeVectors`) and selected live open/report/close profiles | Selected recovery, unconfirmed close, an unknown open outcome the MGR applied, a handle that outlives its ended open context, applied metadata, native field comparison, initial unavailable-MGR setup and CLIENT configuration boundaries (`TestCephMgrServiceRegistrationIntegration`) on CRC/aes IPv4 host and secure/aes256k IPv6 container profiles with one OSD; zero-initial-MGR bootstrap (`TestCephMgrServiceColdBootstrapIntegration`) on one secure/aes256k IPv4 container profile without OSDs; other profiles remain unverified and the service worker admission handoff against `Client.Close` is synthetic only; repeated Configure broadcasts and empty metadata updates stay outside the contract as the pinned MGR defines them; no implicit re-registration |
+| MGR service registration | Opt-in lifecycle (`Service` in `client/mgrservice/service.go`), native codec vectors (`TestMgrServiceNativeVectors`) and selected live open/report/close profiles | Selected recovery, unconfirmed close, an unknown open outcome the MGR applied, a handle that outlives its ended open context, applied metadata, native field comparison, initial unavailable-MGR setup and CLIENT configuration boundaries (`TestCephMgrServiceRegistrationIntegration`) on CRC/aes IPv4 host and secure/aes256k IPv6 container profiles with one OSD; zero-initial-MGR bootstrap (`TestCephMgrServiceColdBootstrapIntegration`) on one secure/aes256k IPv4 container profile without OSDs; other profiles remain unverified and the service worker admission handoff against `Client.Close` is synthetic only; repeated Configure broadcasts and empty metadata updates stay outside the contract as the pinned MGR defines them; no implicit re-registration |
 | MGR daemon MON channel | Opt-in `MgrDaemon` (`cephmsgr/mgr_daemon.go`) and its caller-supplied MON reports through session-bound handles (`MgrMonitorSession` in `cephmsgr/mgr_report.go`); native codec vectors (`TestMgrBeaconMatchesNativeEncoder`, `TestMgrMapDecodesNativeEncodings`, `TestMgrDigestAndAuthMessagesMatchNativeEncodings`, `TestMonMgrReportMatchesNativeEncoding`, `TestPGMapDigestDecodesNativeEncodings`) and live profiles (`TestCephMgrDaemonControlIntegration`, `TestCephMgrDaemonReportIntegration`, `TestCephMgrDaemonRotatingWipeIntegration`) | One secure/aes256k IPv4 container profile; auth-epoch invalidation of rotating secrets is live for one service-key wipe, and stale rotating replies racing an invalidation are synthetic only; report progress events and ServiceMaps, digest fields beyond the MON statfs projection and an uncertain report write are native-vector or synthetic only |
 | MGR acceptor | Opt-in `MgrDaemon.Listen` (`cephmsgr/mgr_listener.go`) over `internal/session` `Accept` and `internal/cephx` `ServiceVerifier`; native verifier and frame vectors (`TestServiceVerifierMatchesTheNativeVerifier`, `TestServiceVerifierRefusesWhatTheNativeVerifierRefuses`, `TestAcceptFramesMatchNativeAssembly`) and stock OSD sessions (`TestCephMgrAcceptorIntegration`); a stock OSD decoding the acceptor's SESSION_RESET after a test-forced stateful identification, in CRC (`TestCephMgrPeerResetIntegration`) and secure frames (`TestCephMgrSecureResetSpecimenIntegration`); acceptance by residence of the ticket's secret ID in the acceptor's own rotating set while two acceptors' sets differ, and refusal of the all-ones secret ID beside the stock MGR (`TestCephMgrTicketRefreshSplitIntegration`) | OSD and CLIENT peers only; secure/aes256k and CRC/aes IPv4 container profiles, and secure/aes256k IPv6 for CLIENT tickets and the secure reset specimen, CRC/aes IPv6 for the CRC specimen; a stock OSD never resumes a session with this lossy acceptor (`TestCephMgrAcceptorIntegration`, IPv4). The stock reference, which is not evidence for this acceptor: a stock OSD and a stock MON's MGR client never resume a session with a stock MGR (`TestCephMgrPeerResetIntegration`, CRC/aes IPv4 and IPv6, secure/aes256k IPv4), nor does a stock MDS's (`TestCephMgrMDSPeerResetIntegration`, CRC/aes and secure/aes256k IPv4); wrong service or secret ID, replay, tampering, refused features and partial writes are synthetic, the authorizer cases also against native refusals; MON/MDS peers of this acceptor and a VIP on the Go acceptor unverified (a stock MGR bound to a VIP, and stock OSD reports following it to a replacement stock MGR, are live in `TestCephMgrVIPIntegration`, secure/aes256k IPv4 container) |
 | MDS daemon MON/MGR control | Opt-in `MDSDaemon` (`cephmsgr/mds_daemon.go`): an `mds.<name>` CephX principal presenting entity type MDS and its messenger name, caller-supplied beacons, load targets, remove-snaps and MON commands through session-bound handles, and ordered bounded delivery of MDSMaps with the daemon's own entry (GID, rank, state, incarnation), beacon replies and command replies; its MGR session (`cephmsgr/mds_manager.go`), with `ceph tell` served by the MDS messenger (next row but one); native codec vectors (`TestMDSRoleControlMatchesNativeEncoder`) and a live profile against the stock MON, MGR and libcephfs (`TestCephMDSRoleControlIntegration`) | One secure/aes256k IPv4 container profile with one owned filesystem: boot to standby, beacon replies by seq, rank 0 assigned after the stock active fails and its up:replay state, the null map after the Go GID fails, MGR metadata and session, tell through libcephfs (`session ls` from client.admin arrives on the MDS messenger's lossless CLIENT session, generation 1, and the consumer's reply returns to libcephfs), ticket renewal and MON connection loss; a wrong key, a key without mds caps and a foreign FSID refused or ignored; rank states past up:replay and a second rank are observed by the next row but one; standby-replay and MDS-role feature claims other than the stock MDS's own are unverified |
@@ -208,6 +208,77 @@ operational retries, reconciliation and service workflows.
 Test-only consumers may construct commands, interpret native output and configure
 disposable clusters to test communication. They must not become exported product
 APIs or runtime dependencies.
+
+## Package structure
+
+The product module is organized into the packages below, at the module root;
+there is no `cephmsgr` directory in the target layout, and no package is named
+`common`, `util` or `base`.
+
+```
+ceph/                 Ceph vocabulary and Ceph-defined constants
+wire/                 Ceph encoding primitives (Encoder, Decoder)
+message/              message envelope
+messenger/            msgr2 engine
+client/control/       Dial, Client, MON/MGR control
+client/mgrservice/    MGR service registration (imports control)
+client/osd/           CLIENT -> OSD (imports control)
+client/mds/           CLIENT -> MDS (imports control)
+daemon/<core>/        daemon-role core
+daemon/mon/ daemon/mgr/ daemon/osd/ daemon/mds/
+internal/transport/   banner, frame, secure, compression
+internal/session/     session state machine
+internal/cephx/       CephX, an authentication plugin of messenger
+internal/policy/      Ceph role feature masks, admission bits, session policies
+internal/client/      client core
+internal/proto/maps/ internal/proto/mon/ internal/proto/mgr/ internal/proto/osd/ internal/proto/mds/
+```
+
+Code moves into this layout package by package. Code that has not moved yet
+stays at the paths the evidence table above names; until it moves, `cephmsgr`
+holds the public vocabulary, the control API and the daemon roles, and the
+packages already split from it import `cephmsgr` for those names.
+
+Entry points are split into `client` and `daemon`. `client/control` (MON and
+MGR sessions, CephX, maps) is the base that the other `client` packages import;
+the relation is an import, not a parent directory. Targeted OSD and MDS
+commands live with their connection. Daemon roles stand side by side on one
+role-neutral core; no role is another role's core.
+
+### Public and internal
+
+What changes with Ceph releases or enforces a guarantee is internal: typed
+message codecs, the communication layer (transport, session, CephX) and the
+Ceph role policies (advertised feature masks, admission bits, session
+policies). Keeping them internal lets a Ceph upgrade change them without an
+API break and keeps callers from bypassing a guarantee, such as advertising an
+unimplemented feature bit.
+
+What is stable or is an extension point is public: the Ceph vocabulary and
+Ceph-defined constants (`ceph`), the encoding primitives (`wire`), the message
+envelope (`message`), the msgr2 engine (`messenger`) and the entry points
+(`client/*`, `daemon/*`). Entry points copy typed codec values into public
+types and keep the raw fields beside them, so a consumer can read what the
+typed view does not decode.
+
+### Messenger scope
+
+`messenger` is public and supported for Ceph communication only. Its shape is
+protocol-neutral: authentication is a plugin (CephX is one), Ceph role
+policies and feature masks are parameters, and handlers are selected by
+message type. It has no independent oracle of its own, so publishing it
+exposes the internal structure rather than a separately verified protocol
+engine. Its evidence is its unit tests and the Ceph native rows that run
+through it; use outside Ceph is unverified and is not a support claim.
+
+### Dependency direction
+
+Dependencies point one way: `daemon/*` -> `client/*` -> `messenger` ->
+`ceph`, `message`, `wire`. The message codecs in `internal/proto/*` are per
+daemon protocol and use only `wire`, `message` and `ceph`; they never import
+the communication layer (`internal/transport`, `internal/session`,
+`internal/cephx`) or `internal/client`. `ceph`, `wire` and `message` import no
+`internal` package.
 
 ## Communication requirements
 

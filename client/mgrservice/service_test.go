@@ -1,8 +1,9 @@
-package cephmsgr
+package mgrservice
 
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"net"
@@ -11,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -76,7 +80,7 @@ func serviceConfigure(period, threshold uint32) msgr.MessageData {
 	return msgr.MessageData{Type: msgr.MgrConfigureMessage, Version: 4, CompatVersion: 1, Front: front}
 }
 
-func serviceOptions(t *testing.T, mgr *serviceMGR) Options {
+func serviceOptions(t *testing.T, mgr *serviceMGR) cephmsgr.Options {
 	t.Helper()
 	options := mockOptions(t, 20, [16]byte{1})
 	options.EnableMgrService = true
@@ -95,17 +99,17 @@ func serviceOptions(t *testing.T, mgr *serviceMGR) Options {
 		mgr.connects++
 		mgr.mu.Unlock()
 		client, peer := net.Pipe()
-		go mockDaemon(peer, peerConfig{fsid: [16]byte{1}, release: 20, role: 16, id: id, service: mgr.handle})
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 16, ID: id, Service: mgr.handle})
 		return client, nil
 	}
 	return options
 }
 
-func dialService(t *testing.T, mgr *serviceMGR) (*Client, context.Context) {
+func dialClient(t *testing.T, mgr *serviceMGR) (*cephmsgr.Client, context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	t.Cleanup(cancel)
-	c, err := Dial(ctx, serviceOptions(t, mgr))
+	c, err := cephmsgr.Dial(ctx, serviceOptions(t, mgr))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,21 +117,10 @@ func dialService(t *testing.T, mgr *serviceMGR) (*Client, context.Context) {
 	return c, ctx
 }
 
-func waitFor(t *testing.T, ctx context.Context, what string, ok func() bool) {
-	t.Helper()
-	for !ok() {
-		select {
-		case <-ctx.Done():
-			t.Fatal("timed out waiting for", what)
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
-}
-
 func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 	mgr := &serviceMGR{ack: true}
-	c, ctx := dialService(t, mgr)
-	svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1", DisableBeacon: true,
+	c, ctx := dialClient(t, mgr)
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true,
 		Metadata: map[string]string{"zone": "a"}, Status: map[string]string{"state": "up"}})
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +141,7 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 	}
 	wantUpdate, _ := msgr.MgrUpdate("svc", "d1", map[string]string{"zone": "b"})
 	wantReport, _ := msgr.MgrReport("svc", "d1", map[string]string{"state": "busy"}, map[string]string{"task": "x"})
-	waitFor(t, ctx, "update and report", func() bool {
+	clienttest.WaitFor(t, ctx, "update and report", func() bool {
 		return len(mgr.messages(msgr.MgrUpdateMessage)) == 1 && len(mgr.messages(msgr.MgrReportMessage)) == 1
 	})
 	if !bytes.Equal(mgr.messages(msgr.MgrUpdateMessage)[0].Front, wantUpdate.Front) || !bytes.Equal(mgr.messages(msgr.MgrReportMessage)[0].Front, wantReport.Front) {
@@ -165,14 +158,14 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 	default:
 		t.Fatal("Done is open after Close")
 	}
-	if err := svc.Report(ctx, nil, nil); !errors.Is(err, ErrMgrServiceClosed) {
+	if err := svc.Report(ctx, nil, nil); !errors.Is(err, ErrServiceClosed) {
 		t.Fatal("report after close:", err)
 	}
 	if err := svc.Close(ctx); err != nil {
 		t.Fatal("Close is not idempotent:", err)
 	}
 	// The identity is free again for an explicit new registration.
-	again, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1", DisableBeacon: true})
+	again, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal("re-registration after close:", err)
 	}
@@ -182,18 +175,18 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 func TestMgrServiceRequiresOptInAndValidIdentity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, mockOptions(t, 20, [16]byte{1}))
+	c, err := cephmsgr.Dial(ctx, mockOptions(t, 20, [16]byte{1}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d"}); !errors.Is(err, ErrMgrServiceDisabled) {
+	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d"}); !errors.Is(err, ErrDisabled) {
 		t.Fatal("opt-in not required:", err)
 	}
 	mgr := &serviceMGR{}
-	enabled, ctx2 := dialService(t, mgr)
-	for _, bad := range []MgrServiceOptions{{Daemon: "d"}, {Service: "s"}, {Service: "s\x00", Daemon: "d"}} {
-		if _, err := enabled.OpenMgrService(ctx2, bad); !errors.Is(err, msgr.ErrServiceRegistration) {
+	enabled, ctx2 := dialClient(t, mgr)
+	for _, bad := range []Options{{Daemon: "d"}, {Service: "s"}, {Service: "s\x00", Daemon: "d"}} {
+		if _, err := Open(ctx2, enabled, bad); !errors.Is(err, msgr.ErrServiceRegistration) {
 			t.Fatalf("%+v: %v", bad, err)
 		}
 	}
@@ -206,30 +199,30 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 	for _, ending := range []string{"deadline", "cancel", "client-close"} {
 		t.Run(ending, func(t *testing.T) {
 			mgr := &serviceMGR{ack: true}
-			c, ctx := dialService(t, mgr)
+			c, ctx := dialClient(t, mgr)
 			if _, err := c.WaitMgrMap(ctx, 0); err != nil {
 				t.Fatal(err)
 			}
-			c.core.Mu.Lock()
-			original := c.core.MgrMap
-			c.core.MgrMap.Available = false
-			c.core.Signal()
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Lock()
+			original := client.Of(c).MgrMap
+			client.Of(c).MgrMap.Available = false
+			client.Of(c).Signal()
+			client.Of(c).Mu.Unlock()
 			call, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 			defer cancel()
 			result := make(chan error, 1)
 			go func() {
-				svc, err := c.OpenMgrService(call, MgrServiceOptions{Service: "svc", Daemon: "waiting"})
+				svc, err := Open(call, c, Options{Service: "svc", Daemon: "waiting"})
 				if svc != nil {
 					result <- errors.New("unavailable wait returned a handle")
 					return
 				}
 				result <- err
 			}()
-			waitFor(t, ctx, "reserved unavailable wait", func() bool {
-				c.core.Mu.Lock()
-				defer c.core.Mu.Unlock()
-				return c.mgrServiceConns().services.Get(mgrServiceKey{"svc", "waiting"}) != nil && len(c.core.MgrGate) == 1
+			clienttest.WaitFor(t, ctx, "reserved unavailable wait", func() bool {
+				client.Of(c).Mu.Lock()
+				defer client.Of(c).Mu.Unlock()
+				return registry(client.Of(c)).services.Get(serviceKey{"svc", "waiting"}) != nil && len(client.Of(c).MgrGate) == 1
 			})
 			want := context.DeadlineExceeded
 			switch ending {
@@ -237,24 +230,24 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 				want = context.Canceled
 				cancel()
 			case "client-close":
-				want = ErrClosed
+				want = cephmsgr.ErrClosed
 				if err := c.Close(); err != nil {
 					t.Fatal(err)
 				}
 			}
 			select {
 			case err := <-result:
-				if !errors.Is(err, want) || errors.Is(err, ErrMgrServiceOutcomeUnknown) {
+				if !errors.Is(err, want) || errors.Is(err, ErrOutcomeUnknown) {
 					t.Fatal("unavailable wait classification", err)
 				}
 			case <-ctx.Done():
 				t.Fatal("unavailable wait did not return")
 			}
-			c.core.Mu.Lock()
-			held, gate := c.mgrServiceConns().services.Len(), len(c.core.MgrGate)
-			c.core.MgrMap = original
-			c.core.Signal()
-			c.core.Mu.Unlock()
+			client.Of(c).Mu.Lock()
+			held, gate := registry(client.Of(c)).services.Len(), len(client.Of(c).MgrGate)
+			client.Of(c).MgrMap = original
+			client.Of(c).Signal()
+			client.Of(c).Mu.Unlock()
 			mgr.mu.Lock()
 			dials := mgr.connects
 			mgr.mu.Unlock()
@@ -262,7 +255,7 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 				t.Fatal("wait retained capacity or sent an open", held, gate, dials)
 			}
 			if ending != "client-close" {
-				svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "waiting"})
+				svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "waiting"})
 				if err != nil {
 					t.Fatal("explicit registration could not reuse reservation", err)
 				}
@@ -276,27 +269,27 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 
 func TestMgrServiceDuplicateAndBoundAreRefusedBeforeSending(t *testing.T) {
 	mgr := &serviceMGR{ack: true}
-	c, ctx := dialService(t, mgr)
-	first, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1", DisableBeacon: true})
+	c, ctx := dialClient(t, mgr)
+	first, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	opens := len(mgr.messages(msgr.MgrOpenMessage))
-	if _, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrMgrServiceExists) {
+	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrExists) {
 		t.Fatal("duplicate:", err)
 	}
 	if len(mgr.messages(msgr.MgrOpenMessage)) != opens {
 		t.Fatal("a duplicate registration sent an open")
 	}
-	var open []*MgrService
-	for i := 1; i < MaxMgrServices; i++ {
-		s, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "n" + string(rune('a'+i)), DisableBeacon: true})
+	var open []*Service
+	for i := 1; i < MaxServices; i++ {
+		s, err := Open(ctx, c, Options{Service: "svc", Daemon: "n" + string(rune('a'+i)), DisableBeacon: true})
 		if err != nil {
 			t.Fatal(i, err)
 		}
 		open = append(open, s)
 	}
-	if _, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "over", DisableBeacon: true}); !errors.Is(err, ErrMgrServiceExists) {
+	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "over", DisableBeacon: true}); !errors.Is(err, ErrExists) {
 		t.Fatal("bound:", err)
 	}
 	first.Close(ctx)
@@ -307,8 +300,8 @@ func TestMgrServiceDuplicateAndBoundAreRefusedBeforeSending(t *testing.T) {
 
 func TestMgrServiceBeaconFollowsTheConfiguredPeriod(t *testing.T) {
 	mgr := &serviceMGR{ack: true, period: 1}
-	c, ctx := dialService(t, mgr)
-	svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1"})
+	c, ctx := dialClient(t, mgr)
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +309,7 @@ func TestMgrServiceBeaconFollowsTheConfiguredPeriod(t *testing.T) {
 	if svc.Configure().StatsPeriod != time.Second {
 		t.Fatal("period not recorded", svc.Configure())
 	}
-	waitFor(t, ctx, "a beacon", func() bool { return len(mgr.messages(msgr.MgrReportMessage)) >= 1 })
+	clienttest.WaitFor(t, ctx, "a beacon", func() bool { return len(mgr.messages(msgr.MgrReportMessage)) >= 1 })
 	want, _ := msgr.MgrReport("svc", "d1", nil, nil)
 	if got := mgr.messages(msgr.MgrReportMessage)[0]; !bytes.Equal(got.Front, want.Front) {
 		t.Fatal("beacon is not the empty report")
@@ -325,8 +318,8 @@ func TestMgrServiceBeaconFollowsTheConfiguredPeriod(t *testing.T) {
 
 func TestMgrServiceZeroPeriodAndDisabledBeaconSendNoReports(t *testing.T) {
 	mgr := &serviceMGR{ack: true, period: 0}
-	c, ctx := dialService(t, mgr)
-	svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1"})
+	c, ctx := dialClient(t, mgr)
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,10 +332,10 @@ func TestMgrServiceZeroPeriodAndDisabledBeaconSendNoReports(t *testing.T) {
 
 func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
 	silent := &serviceMGR{silent: true}
-	c, ctx := dialService(t, silent)
+	c, ctx := dialClient(t, silent)
 	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
-	if _, err := c.OpenMgrService(short, MgrServiceOptions{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrMgrServiceOutcomeUnknown) || !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := Open(short, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("silent MGR:", err)
 	}
 	if len(silent.messages(msgr.MgrOpenMessage)) != 1 {
@@ -355,14 +348,14 @@ func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
 	}
 
 	noAck := &serviceMGR{ack: false}
-	c2, ctx2 := dialService(t, noAck)
-	svc, err := c2.OpenMgrService(ctx2, MgrServiceOptions{Service: "svc", Daemon: "d1", DisableBeacon: true})
+	c2, ctx2 := dialClient(t, noAck)
+	svc, err := Open(ctx2, c2, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	closeCtx, cancelClose := context.WithTimeout(ctx2, 200*time.Millisecond)
 	defer cancelClose()
-	if err := svc.Close(closeCtx); !errors.Is(err, ErrMgrServiceCloseUnconfirmed) {
+	if err := svc.Close(closeCtx); !errors.Is(err, ErrCloseUnconfirmed) {
 		t.Fatal("unacknowledged close:", err)
 	}
 	select {
@@ -374,22 +367,22 @@ func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
 
 func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 	dropping := &serviceMGR{closeConn: true}
-	c, ctx := dialService(t, dropping)
-	if _, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrMgrServiceOutcomeUnknown) {
+	c, ctx := dialClient(t, dropping)
+	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatal("dropped connection:", err)
 	}
 
 	mgr := &serviceMGR{ack: true}
-	c2, ctx2 := dialService(t, mgr)
-	svc, err := c2.OpenMgrService(ctx2, MgrServiceOptions{Service: "svc", Daemon: "d1", DisableBeacon: true})
+	c2, ctx2 := dialClient(t, mgr)
+	svc, err := Open(ctx2, c2, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The MON publishes a new active MGR: the handle is bound to the old one.
-	if _, err := c2.MonCommand(ctx2, Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
+	if _, err := c2.MonCommand(ctx2, cephmsgr.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, ctx2, "the handle to fail", func() bool {
+	clienttest.WaitFor(t, ctx2, "the handle to fail", func() bool {
 		select {
 		case <-svc.Done():
 			return true
@@ -397,13 +390,13 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 			return false
 		}
 	})
-	if err := svc.Err(); !errors.Is(err, ErrManagerChanged) {
+	if err := svc.Err(); !errors.Is(err, cephmsgr.ErrManagerChanged) {
 		t.Fatal("failure cause:", err)
 	}
-	if err := svc.Report(ctx2, nil, nil); !errors.Is(err, ErrMgrServiceClosed) || !errors.Is(err, ErrManagerChanged) {
+	if err := svc.Report(ctx2, nil, nil); !errors.Is(err, ErrServiceClosed) || !errors.Is(err, cephmsgr.ErrManagerChanged) {
 		t.Fatal("report on a failed handle:", err)
 	}
-	if err := svc.Close(ctx2); !errors.Is(err, ErrManagerChanged) {
+	if err := svc.Close(ctx2); !errors.Is(err, cephmsgr.ErrManagerChanged) {
 		t.Fatal("close on a failed handle:", err)
 	}
 	connects := mgr.connects
@@ -415,13 +408,13 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 
 func TestMgrServiceDoesNotChangeOrdinaryManagerCommands(t *testing.T) {
 	mgr := &serviceMGR{ack: true}
-	c, ctx := dialService(t, mgr)
-	svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1", DisableBeacon: true})
+	c, ctx := dialClient(t, mgr)
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer svc.Close(ctx)
-	got, err := c.MgrCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)})
+	got, err := c.MgrCommand(ctx, cephmsgr.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || string(got.Data) != `{"ok":true}` {
 		t.Fatal("ordinary MGR command beside a service session:", got, err)
 	}
@@ -432,8 +425,8 @@ func TestMgrServiceDoesNotChangeOrdinaryManagerCommands(t *testing.T) {
 
 func TestMgrServiceCloseOfTheClientEndsHandles(t *testing.T) {
 	mgr := &serviceMGR{ack: true}
-	c, ctx := dialService(t, mgr)
-	svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1", DisableBeacon: true})
+	c, ctx := dialClient(t, mgr)
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,15 +436,15 @@ func TestMgrServiceCloseOfTheClientEndsHandles(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("handle survived Client.Close")
 	}
-	if _, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d2"}); err == nil {
+	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d2"}); err == nil {
 		t.Fatal("registration on a closed client")
 	}
 }
 
 func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing.T) {
 	mgr := &serviceMGR{ack: false}
-	c, ctx := dialService(t, mgr)
-	svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1", DisableBeacon: true})
+	c, ctx := dialClient(t, mgr)
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +452,7 @@ func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing
 	defer cancelFirst()
 	first := make(chan error, 1)
 	go func() { first <- svc.Close(firstCtx) }()
-	waitFor(t, ctx, "the first Close to send MMgrClose", func() bool { return len(mgr.messages(msgr.MgrCloseMessage)) == 1 })
+	clienttest.WaitFor(t, ctx, "the first Close to send MMgrClose", func() bool { return len(mgr.messages(msgr.MgrCloseMessage)) == 1 })
 
 	// A second caller with a short deadline must return on its own deadline,
 	// as unconfirmed, while the first caller is still waiting.
@@ -470,7 +463,7 @@ func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing
 	if elapsed := time.Since(began); elapsed > 300*time.Millisecond {
 		t.Fatalf("second Close ignored its deadline for %v", elapsed)
 	}
-	if !errors.Is(err, ErrMgrServiceCloseUnconfirmed) || !errors.Is(err, context.DeadlineExceeded) {
+	if !errors.Is(err, ErrCloseUnconfirmed) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("second Close:", err)
 	}
 	select {
@@ -481,10 +474,10 @@ func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing
 
 	// The first call's terminal result is unconfirmed, and later and
 	// concurrent callers receive that same result rather than success.
-	if err := <-first; !errors.Is(err, ErrMgrServiceCloseUnconfirmed) {
+	if err := <-first; !errors.Is(err, ErrCloseUnconfirmed) {
 		t.Fatal("first Close:", err)
 	}
-	if err := svc.Close(ctx); !errors.Is(err, ErrMgrServiceCloseUnconfirmed) {
+	if err := svc.Close(ctx); !errors.Is(err, ErrCloseUnconfirmed) {
 		t.Fatal("a later Close turned an unconfirmed close into success:", err)
 	}
 	if n := len(mgr.messages(msgr.MgrCloseMessage)); n != 1 {
@@ -494,8 +487,8 @@ func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing
 
 func TestMgrServiceConcurrentCloseOfAnAcknowledgedCloseSucceedsForEveryCaller(t *testing.T) {
 	mgr := &serviceMGR{ack: true}
-	c, ctx := dialService(t, mgr)
-	svc, err := c.OpenMgrService(ctx, MgrServiceOptions{Service: "svc", Daemon: "d1", DisableBeacon: true})
+	c, ctx := dialClient(t, mgr)
+	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,4 +504,13 @@ func TestMgrServiceConcurrentCloseOfAnAcknowledgedCloseSucceedsForEveryCaller(t 
 	if n := len(mgr.messages(msgr.MgrCloseMessage)); n != 1 {
 		t.Fatalf("%d MMgrClose messages were sent", n)
 	}
+}
+
+func mockOptions(t *testing.T, release byte, fsid [16]byte) cephmsgr.Options {
+	t.Helper()
+	key, err := cephmsgr.ParseKey(base64.StdEncoding.EncodeToString(clienttest.Credential()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cephmsgr.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
 }
