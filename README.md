@@ -20,10 +20,10 @@ configuration, platform or higher-level storage operation.
 entity type CLIENT). It opens outbound msgr2.1 connections to MON, MGR, OSD
 and MDS daemons that already exist. The one daemon-role protocol so far
 (stage 3 of [SPEC.md](SPEC.md) "Protocol stages") is opt-in and separate:
-`DialMgrDaemon` authenticates a `mgr.<id>` principal to MON as the MGR entity
+`mgr.Dial` authenticates a `mgr.<id>` principal to MON as the MGR entity
 and carries that daemon's MON control channel (beacons, MgrMap role, ticket
 renewal, rotating MGR secrets, and the consumer's MGR reports to MON);
-`MgrDaemon.Listen` then accepts stock OSD
+`mgr.Daemon.Listen` then accepts stock OSD
 and client sessions as that MGR on a listener the consumer bound, verifying
 each peer's CephX MGR service authorizer, decoding the MGR daemon messages
 it sends (open, update, reports, PG statistics, close, commands) and
@@ -31,14 +31,14 @@ sending only what the consumer asks for (configure, the close
 acknowledgement, command replies). No other role accepts connections, and
 none of the other daemon-to-daemon messages (quorum, heartbeat, peering,
 replication, recovery, metadata migration) is sent. The
-consumer that uses `DialMgrDaemon` supplies the daemon's decisions, beacon
+consumer that uses `mgr.Dial` supplies the daemon's decisions, beacon
 content, peer admission, configuration and command results.
 
 | Peer | What the Go client does | What it never does |
 | --- | --- | --- |
-| MON | Authenticates, runs raw commands and Tell, receives maps and subscriptions; with `DialMgrDaemon`, acts as a MGR daemon's MON channel | Join quorum or serve maps |
+| MON | Authenticates, runs raw commands and Tell, receives maps and subscriptions; with `mgr.Dial`, acts as a MGR daemon's MON channel | Join quorum or serve maps |
 | MGR | Runs raw commands and Tell on the active MGR; optionally registers a service daemon as a CLIENT | Run modules, accept client sessions, aggregate reports |
-| OSD and clients (as a MGR) | With `MgrDaemon.Listen`, accepts authenticated MGR sessions, decodes their reports, PG statistics and commands, and sends the consumer's configure, close acknowledgements and command replies | Aggregate statistics, execute commands or decide configuration |
+| OSD and clients (as a MGR) | With `mgr.Daemon.Listen`, accepts authenticated MGR sessions, decodes their reports, PG statistics and commands, and sends the consumer's configure, close acknowledgements and command replies | Aggregate statistics, execute commands or decide configuration |
 | OSD | Sends object requests and raw commands to a target the caller names | Peer, replicate, recover, store objects or choose placement |
 | MDS | Runs raw commands and the opt-in CephFS session, metadata and capability messages | Hold a rank, journal or migrate metadata |
 
@@ -82,8 +82,10 @@ subscriptions) is package `control` at
 and the MON OSD map watch are package `osd` at
 `github.com/JSYoo5B/ceph-msgr-go/client/osd`, targeted MDS connections,
 CephFS sessions and the MON MDS map watches are package `mds` at
-`github.com/JSYoo5B/ceph-msgr-go/client/mds`, the daemon roles are package
-`cephmsgr` at `github.com/JSYoo5B/ceph-msgr-go/cephmsgr`, and MGR service
+`github.com/JSYoo5B/ceph-msgr-go/client/mds`, the daemon roles are packages
+`mon`, `mgr`, `osd` and `mds` under `github.com/JSYoo5B/ceph-msgr-go/daemon/`
+on their shared core, package `presence` at
+`github.com/JSYoo5B/ceph-msgr-go/daemon/presence`, and MGR service
 registration is
 package `mgrservice` at `github.com/JSYoo5B/ceph-msgr-go/client/mgrservice`;
 they open their connections on a `control.Client`. The Ceph vocabulary
@@ -153,14 +155,15 @@ service rows are refused unless their option was set at `Dial`.
 | Send a raw MDS command | `mds.Open`, then `Connection.Command` | `EnableMDS` |
 | Open a CephFS session and send metadata requests | `mds.Connection.OpenSession`, `mds.Session.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
 | Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`) | `EnableMgrService` |
-| Act as a MGR daemon toward MON | `DialMgrDaemon`, then `SendBeacon`, `NextMgrMap`, `WaitRotatingKeys`, `Monitor` and `MgrMonitorSession.SendReport` | its own `MgrDaemonOptions` |
-| Accept OSD and client sessions as that MGR | `MgrDaemon.Listen`, then `Listener.Accept`, `Peer.Next`, `Peer.Configure`, `PeerCommand.Reply`, `PeerClose.Acknowledge` | its own `ListenerOptions` with an `Authorize` hook |
+| Act as a MGR daemon toward MON | `mgr.Dial`, then `SendBeacon`, `NextMgrMap`, `WaitRotatingKeys`, `Monitor` and `mgr.MonitorSession.SendReport` | its own `mgr.Options` |
+| Accept OSD and client sessions as that MGR | `mgr.Daemon.Listen`, then `presence.Listener.Accept`, `presence.Peer.Next`, `presence.Peer.Configure`, `presence.PeerCommand.Reply`, `presence.PeerClose.Acknowledge` | its own `presence.ListenerOptions` with an `Authorize` hook |
 
 The Go documentation of each name states its exact inputs, bounds, outcomes
 and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`,
 `go doc github.com/JSYoo5B/ceph-msgr-go/client/osd`,
-`go doc github.com/JSYoo5B/ceph-msgr-go/client/mds` and
-`go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
+`go doc github.com/JSYoo5B/ceph-msgr-go/client/mds`,
+`go doc github.com/JSYoo5B/ceph-msgr-go/daemon/presence` and likewise
+`daemon/mon`, `daemon/mgr`, `daemon/osd` and `daemon/mds`).
 
 ## Limitations
 
@@ -248,8 +251,8 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`,
   service metadata and status with the active MGR on a dedicated CLIENT
   connection; the handle fails on connection loss or an active-MGR change and
   never re-registers by itself.
-- **MGR daemon role.** `DialMgrDaemon` covers the MON control channel and
-  `MgrDaemon.Listen` the OSD and client side. MON decides which daemon is
+- **MGR daemon role.** `mgr.Dial` covers the MON control channel and
+  `mgr.Daemon.Listen` the OSD and client side. MON decides which daemon is
   active; the consumer decides availability, the advertised addresses, which
   authenticated peer it admits (no `Authorize` hook admits none) and what an
   active daemon does, and sends every beacon itself. A peer's messages are
@@ -297,7 +300,8 @@ CGO_ENABLED=0 python3 tools/product_dependencies.py
 `tools/product_dependencies.py` rejects any product dependency beyond the
 compression module, native sources, module replacements and subprocess
 dependencies. Native tests against disposable Ceph clusters live in
-`integration/` and `cephmsgr/` and run on an authorized Linux runner; how
+`integration/`, `client/control/` and `daemon/mgr/` and run on an authorized
+Linux runner; how
 rows are declared and requested is in
 [.github/scenarios/README.md](.github/scenarios/README.md), and the
 repository rules for contributors and agents are in [AGENTS.md](AGENTS.md).
