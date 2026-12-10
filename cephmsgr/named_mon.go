@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -196,7 +197,7 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 	}
 	setup, release := c.linkedContext(ctx)
 	defer release()
-	transport, err := c.open(setup, dialAddress(address), address, 1, 0, session.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
+	transport, err := c.open(setup, connect.DialAddress(address), address, 1, 0, session.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +211,7 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 			}
 			return nil // No map/log subscriptions or shared-state publication.
 		}
-		if err := validateMapMessageHeader(m); err != nil {
+		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
 		mon, err := maps.DecodeMon(m.Front)

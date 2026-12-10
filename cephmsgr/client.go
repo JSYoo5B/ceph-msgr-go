@@ -8,13 +8,13 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -129,7 +129,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	}
 	options.Monitors = append([]string(nil), options.Monitors...)
 	for _, seed := range options.Monitors {
-		if _, _, err := seedAddress(seed); err != nil {
+		if _, _, err := connect.SeedAddress(seed); err != nil {
 			return nil, err
 		}
 	}
@@ -216,7 +216,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	}
 	c.authTrace = authTraceFromContext(ctx)
 	if options.ExpectedFSID != "" {
-		c.fsid, err = parseFSID(options.ExpectedFSID)
+		c.fsid, err = connect.ParseFSID(options.ExpectedFSID)
 		if err != nil {
 			cancel()
 			return nil, err
@@ -231,44 +231,6 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	return c, nil
 }
 
-func seedAddress(seed string) (string, msgr.Address, error) {
-	var a msgr.Address
-	a.Type = 2
-	if strings.HasPrefix(seed, "v1:") {
-		return "", a, errors.New("ceph: msgr1 monitor address unsupported")
-	}
-	seed = strings.TrimPrefix(seed, "v2:")
-	if i := strings.LastIndex(seed, "/"); i >= 0 {
-		n, err := strconv.ParseUint(seed[i+1:], 10, 32)
-		if err != nil {
-			return "", a, errors.New("ceph: invalid address nonce")
-		}
-		a.Nonce = uint32(n)
-		seed = seed[:i]
-	}
-	host, port, err := net.SplitHostPort(seed)
-	if err != nil || host == "" {
-		return "", a, fmt.Errorf("ceph: monitor must be host:port: %q", seed)
-	}
-	n, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || n == 0 {
-		return "", a, errors.New("ceph: invalid monitor port")
-	}
-	if ip, err := netip.ParseAddr(host); err == nil {
-		if ip.Zone() != "" {
-			return "", a, errors.New("ceph: IPv6 monitor seed zones are unsupported")
-		}
-		a.Endpoint = netip.AddrPortFrom(ip, uint16(n))
-	}
-	return seed, a, nil
-}
-func dialAddress(a msgr.Address) string {
-	ip := a.Endpoint.Addr()
-	if a.ScopeID != 0 && ip.Is6() {
-		ip = ip.WithZone(strconv.FormatUint(uint64(a.ScopeID), 10))
-	}
-	return netip.AddrPortFrom(ip, a.Endpoint.Port()).String()
-}
 func (c *Client) signal() { close(c.changed); c.changed = make(chan struct{}) } // mu held
 func (c *Client) wakeMonitor() {
 	select {
@@ -279,25 +241,7 @@ func (c *Client) wakeMonitor() {
 func (c *Client) snapshotAuth() *cephx.Client {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return copyAuth(c.auth)
-}
-func copyAuth(auth *cephx.Client) *cephx.Client {
-	copyAuth := *auth
-	copyAuth.Tickets = make(map[uint32]cephx.Ticket, len(auth.Tickets))
-	for id, t := range auth.Tickets {
-		copyAuth.Tickets[id] = t
-	}
-	return &copyAuth
-}
-func invalidateAuthTickets(auth *cephx.Client) *cephx.Client {
-	invalidated := copyAuth(auth)
-	for id, ticket := range invalidated.Tickets {
-		// Tentacle keeps AUTH rotating keys during a service-key wipe. Retain
-		// the old proof and session key for secure global-ID reclamation.
-		ticket.Expires, ticket.RenewAfter = time.Time{}, time.Time{}
-		invalidated.Tickets[id] = ticket
-	}
-	return invalidated
+	return connect.CopyAuth(c.auth)
 }
 func (c *Client) linkedContext(ctx context.Context) (context.Context, func()) {
 	linked, cancel := context.WithTimeout(ctx, c.options.ConnectTimeout)
@@ -309,13 +253,13 @@ func (c *Client) open(ctx context.Context, endpoint string, address msgr.Address
 }
 
 func (c *Client) openFreshMDS(ctx context.Context, address msgr.Address, rank int32, auth session.Authenticator) (*session.Transport, error) {
-	return c.openHandshake(ctx, dialAddress(address), address, 2, uint64(rank), auth, &rank)
+	return c.openHandshake(ctx, connect.DialAddress(address), address, 2, uint64(rank), auth, &rank)
 }
 
 // resumeCephFS dials the same MDS address and resumes a stateful CephFS
 // Messenger session with SESSION_RECONNECT.
 func (c *Client) resumeCephFS(ctx context.Context, address msgr.Address, rank int32, auth session.Authenticator, state session.ResumeState) (*session.Transport, error) {
-	conn, err := c.options.DialContext(ctx, "tcp", dialAddress(address))
+	conn, err := c.options.DialContext(ctx, "tcp", connect.DialAddress(address))
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +351,7 @@ func monTargets(seeds []string, learned []msgr.Address, admitted monTarget, heal
 	var failures []error
 	targets := make([]monTarget, 0, len(seeds)+len(learned))
 	for _, seed := range seeds {
-		endpoint, address, err := seedAddress(seed)
+		endpoint, address, err := connect.SeedAddress(seed)
 		if err != nil {
 			failures = append(failures, err)
 			continue
@@ -417,7 +361,7 @@ func monTargets(seeds []string, learned []msgr.Address, admitted monTarget, heal
 	for _, address := range learned {
 		// A dial string cannot retain all authenticated address fields.
 		// SERVER_IDENT compares the full target, including IPv6 scope/flow.
-		targets = append(targets, monTarget{endpoint: dialAddress(address), address: address})
+		targets = append(targets, monTarget{endpoint: connect.DialAddress(address), address: address})
 	}
 	if healthy {
 		if i := slices.Index(targets, admitted); i > 0 {
@@ -446,7 +390,7 @@ func (c *Client) connectMonitor(ctx context.Context) error {
 		seen[candidateTarget] = true
 		linked, release := c.linkedContext(ctx)
 		c.mu.Lock()
-		attempt := monAttempt{target: candidateTarget, auth: copyAuth(c.auth), authEpoch: c.monMap.AuthEpoch, knownEpoch: c.monMap.Epoch != 0, refreshedBefore: c.authRefreshed[candidateTarget.endpoint], barrierRetried: barrierRetried[candidateTarget]}
+		attempt := monAttempt{target: candidateTarget, auth: connect.CopyAuth(c.auth), authEpoch: c.monMap.AuthEpoch, knownEpoch: c.monMap.Epoch != 0, refreshedBefore: c.authRefreshed[candidateTarget.endpoint], barrierRetried: barrierRetried[candidateTarget]}
 		c.mu.Unlock()
 		transport, err := c.open(linked, candidateTarget.endpoint, candidateTarget.address, 1, 0, session.MonAuth{Client: attempt.auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
 		if err != nil {
@@ -569,7 +513,7 @@ func (c *Client) publishMonitorAdmission(s *session.Session, attempt monAttempt,
 	if (attempt.knownEpoch && c.monMap.AuthEpoch > attempt.authEpoch) || admitted.AuthEpoch < c.monMap.AuthEpoch {
 		// Authentication may precede a key wipe learned from MonMap.
 		// Never overwrite its invalidation with an older candidate.
-		published.auth = invalidateAuthTickets(published.auth)
+		published.auth = connect.InvalidateAuthTickets(published.auth)
 	}
 	if c.auth.GlobalID != published.auth.GlobalID {
 		published.oldManager, c.mgr = c.mgr, nil
@@ -685,15 +629,6 @@ func waitMonitorAdmission(ctx context.Context, s *session.Session, ready <-chan 
 	}
 }
 
-func validateMapMessageHeader(m msgr.MessageData) error {
-	// MMonMap and MMgrMap support message header version 1. Their nested map
-	// envelopes have independent versions; a newer compatible header is valid.
-	if (m.Type == msgr.MonMapMessage || m.Type == msgr.MgrMapMessage) && m.CompatVersion > 1 {
-		return fmt.Errorf("%w: map message compatibility version %d: %w", msgr.ErrFrame, m.CompatVersion, wire.ErrVersion)
-	}
-	return nil
-}
-
 // handleMap applies a MonMap or MgrMap from the current MON session. For an
 // accepted MonMap it returns the validated map, including one older than the
 // published map, which is still accepted as this session's identity proof.
@@ -704,7 +639,7 @@ func (c *Client) handleMap(source *session.Session, m msgr.MessageData) (*maps.M
 	if !current {
 		return nil, nil
 	}
-	if err := validateMapMessageHeader(m); err != nil {
+	if err := connect.ValidateMapMessageHeader(m); err != nil {
 		return nil, err
 	}
 	switch m.Type {
@@ -730,7 +665,7 @@ func (c *Client) handleMap(source *session.Session, m msgr.MessageData) (*maps.M
 				if c.monMap.Epoch != 0 {
 					c.authBarrier = max(c.authBarrier, mon.AuthEpoch)
 				}
-				c.auth = invalidateAuthTickets(c.auth)
+				c.auth = connect.InvalidateAuthTickets(c.auth)
 				c.wakeMonitor()
 			}
 			c.monMap = mon
@@ -863,7 +798,7 @@ retryManager:
 				}
 				attemptAuth, finishAttempt = c.authTrace.manager(cycle, auth, mapSnapshot, address, attemptAuth)
 			}
-			transport, err := c.open(linked, dialAddress(address), address, 16, mapSnapshot.GlobalID, attemptAuth)
+			transport, err := c.open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, attemptAuth)
 			if finishAttempt != nil {
 				finishAttempt(err)
 			}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -425,7 +426,7 @@ func (m *MDSDaemon) peerAuthenticator() (session.Authenticator, error) {
 }
 
 func (n *MDSMessenger) dialAddress(ctx context.Context, a msgr.Address) (net.Conn, error) {
-	return n.daemon.core.options.DialContext(ctx, "tcp", dialAddress(a))
+	return n.daemon.core.options.DialContext(ctx, "tcp", connect.DialAddress(a))
 }
 
 func (n *MDSMessenger) signal() { close(n.changed); n.changed = make(chan struct{}) } // mu held

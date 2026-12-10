@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -184,7 +185,7 @@ func TestTicketRenewalDeadlineWakeAndClose(t *testing.T) {
 	<-attempts
 	c.mu.Lock()
 	old := c.mon
-	c.auth = invalidateAuthTickets(c.auth)
+	c.auth = connect.InvalidateAuthTickets(c.auth)
 	c.mu.Unlock()
 	c.wakeMonitor()
 	select {

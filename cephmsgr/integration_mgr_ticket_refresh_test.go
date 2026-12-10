@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
 )
@@ -78,7 +79,7 @@ func forgedTicket(t *testing.T, retained principalTicket, entity string, sealing
 	if err != nil {
 		t.Fatal("seal forged ticket", err)
 	}
-	auth := copyAuth(retained.auth)
+	auth := connect.CopyAuth(retained.auth)
 	ticket := cephx.Ticket{Key: session, SecretID: secretID, Blob: blob, Expires: expires, RenewAfter: expires}
 	auth.Tickets[cephx.ServiceMgr] = ticket
 	return principalTicket{auth: auth, ticket: ticket}

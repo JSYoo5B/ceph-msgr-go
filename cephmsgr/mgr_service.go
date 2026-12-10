@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -261,7 +262,7 @@ func (c *Client) dialMgrService(ctx context.Context, svc *MgrService) error {
 		var failures []error
 		for _, address := range mapSnapshot.Addresses {
 			linked, release := c.linkedContext(ctx)
-			transport, err := c.open(linked, dialAddress(address), address, 16, mapSnapshot.GlobalID, session.ServiceAuth{Authorizer: authorizer})
+			transport, err := c.open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, session.ServiceAuth{Authorizer: authorizer})
 			release()
 			if err != nil {
 				if err := ctx.Err(); err != nil {

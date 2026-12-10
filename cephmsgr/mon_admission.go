@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"fmt"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
@@ -83,7 +84,7 @@ func (a *monAdmission) bufferManagerMap(m msgr.MessageData) error {
 	if !current {
 		return nil
 	}
-	if err := validateMapMessageHeader(m); err != nil {
+	if err := connect.ValidateMapMessageHeader(m); err != nil {
 		a.bufferedMgr = nil
 		return err
 	}

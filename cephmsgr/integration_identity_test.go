@@ -14,12 +14,13 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
 func fixtureRejectsOldProof(ctx context.Context, options Options, initial *cephx.Client) (bool, error) {
 	for _, seed := range options.Monitors {
-		endpoint, address, err := seedAddress(seed)
+		endpoint, address, err := connect.SeedAddress(seed)
 		if err != nil {
 			return false, err
 		}

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -89,7 +90,7 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	// Bind both subjects to the MON whose effective configuration was checked.
 	var seed string
 	for _, candidate := range options.Monitors {
-		endpoint, _, err := seedAddress(candidate)
+		endpoint, _, err := connect.SeedAddress(candidate)
 		_, role, _ := testcluster.SplitPeer(endpoint)
 		if err == nil && role == "mon.a" {
 			seed = candidate

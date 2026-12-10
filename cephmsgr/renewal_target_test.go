@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -190,7 +191,7 @@ func TestMonitorTargetsPreferHealthyAdmittedTarget(t *testing.T) {
 		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
 		{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[2001:db8::3]:3300"), ScopeID: 4},
 	}
-	admitted := monTarget{endpoint: dialAddress(learned[1]), address: learned[1]}
+	admitted := monTarget{endpoint: connect.DialAddress(learned[1]), address: learned[1]}
 	endpoints := func(targets []monTarget) []string {
 		var out []string
 		for _, target := range targets {

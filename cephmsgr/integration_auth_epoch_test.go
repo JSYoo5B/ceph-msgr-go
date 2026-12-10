@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -574,7 +575,7 @@ func (r *epochTrace) hooks(client string) *authTraceHooks {
 			r.mu.Lock()
 			a := &epochMgrAttempt{receipt: ticket.ReceiptIdentity(), Client: client, Cycle: cycle, Attempt: uint64(len(r.attempts) + 1),
 				ClientID: auth.GlobalID, SecretID: ticket.SecretID, SelectedBlob: r.label("ticket-blob", ticket.Blob),
-				MgrName: target.Name, MgrID: target.GlobalID, MgrEpoch: target.Epoch, Endpoint: dialAddress(address), Outcome: "started"}
+				MgrName: target.Name, MgrID: target.GlobalID, MgrEpoch: target.Epoch, Endpoint: connect.DialAddress(address), Outcome: "started"}
 			r.attempts = append(r.attempts, a)
 			r.mu.Unlock()
 			wrapped := &epochTracedAuth{Authenticator: underlying, trace: r, attempt: a}
@@ -707,7 +708,7 @@ func epochParsedAuth(t *testing.T, previous *cephx.Client, manager bool) *cephx.
 			t.Fatal(err)
 		}
 	} else {
-		c = copyAuth(previous)
+		c = connect.CopyAuth(previous)
 	}
 	authTicket, err := mockTicket(key.value, encoded, cephx.ServiceAuth, time.Hour)
 	if err != nil {
@@ -753,7 +754,7 @@ func TestEpochTraceRetainsExactIssuerForRetainedTicket(t *testing.T) {
 	if !ok || retained != original {
 		t.Fatal("retained ticket issuer/install sequence was overwritten")
 	}
-	for _, snapshot := range []*cephx.Client{copyAuth(second), invalidateAuthTickets(second)} {
+	for _, snapshot := range []*cephx.Client{connect.CopyAuth(second), connect.InvalidateAuthTickets(second)} {
 		if snapshot.Tickets[cephx.ServiceMgr].ReceiptIdentity() != first.Tickets[cephx.ServiceMgr].ReceiptIdentity() {
 			t.Fatal("copy or invalidation changed parse receipt")
 		}
@@ -844,7 +845,7 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	tampered := copyAuth(replacement)
+	tampered := connect.CopyAuth(replacement)
 	ticket := tampered.Tickets[cephx.ServiceMgr]
 	ticket.Blob = []byte("different-private-ticket")
 	tampered.Tickets[cephx.ServiceMgr] = ticket

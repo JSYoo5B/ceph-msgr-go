@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -153,14 +154,14 @@ func (c *Client) Snapshot() State {
 		state.Monitor.Members = append(state.Monitor.Members, MonitorMember{Name: member.Name, Rank: member.Rank})
 	}
 	for _, address := range c.monMap.Addresses {
-		state.Monitor.Endpoints = append(state.Monitor.Endpoints, dialAddress(address))
+		state.Monitor.Endpoints = append(state.Monitor.Endpoints, connect.DialAddress(address))
 	}
 	state.Manager.MapEpoch = c.mgrMap.Epoch
 	state.Manager.Available = c.mgrMap.Available
 	state.Manager.Name = c.mgrMap.Name
 	state.Manager.GlobalID = c.mgrMap.GlobalID
 	for _, address := range c.mgrMap.Addresses {
-		state.Manager.Endpoints = append(state.Manager.Endpoints, dialAddress(address))
+		state.Manager.Endpoints = append(state.Manager.Endpoints, connect.DialAddress(address))
 	}
 	for _, standby := range c.mgrMap.Standbys {
 		state.Manager.Standbys = append(state.Manager.Standbys, StandbyManager{Name: standby.Name, GlobalID: standby.GlobalID})

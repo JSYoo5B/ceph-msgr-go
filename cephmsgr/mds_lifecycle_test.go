@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -287,7 +288,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 			// Force a local renewal due marker, then exercise the actual MON candidate
 			// authentication/install path without sleeping or opening another MDS.
 			c.mu.Lock()
-			expired := copyAuth(c.auth)
+			expired := connect.CopyAuth(c.auth)
 			ticket := expired.Tickets[cephx.ServiceMDS]
 			ticket.RenewAfter = time.Now().Add(-time.Second)
 			expired.Tickets[cephx.ServiceMDS] = ticket

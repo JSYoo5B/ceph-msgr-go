@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
@@ -34,7 +35,7 @@ func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 				// make every ticket due and wake it, instead of racing it with a
 				// direct connectMonitor call that it can retire.
 				c.mu.Lock()
-				due := copyAuth(c.auth)
+				due := connect.CopyAuth(c.auth)
 				for service, ticket := range due.Tickets {
 					ticket.RenewAfter = time.Now().Add(-time.Second)
 					due.Tickets[service] = ticket

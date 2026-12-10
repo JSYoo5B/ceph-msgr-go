@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
@@ -54,7 +55,7 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 					if seedDials.Add(1) > 1 {
 						return nil, errors.New("bootstrap monitor unavailable")
 					}
-				} else if endpoint == dialAddress(address) {
+				} else if endpoint == connect.DialAddress(address) {
 					learnedDials.Add(1)
 					cfg.addresses = []msgr.Address{address}
 					cfg.ident = func(target msgr.Address) {

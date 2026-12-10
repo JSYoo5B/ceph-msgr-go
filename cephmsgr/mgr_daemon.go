@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
@@ -422,7 +423,7 @@ func checkDaemonOptions(options *MgrDaemonOptions) error {
 	}
 	options.Monitors = append([]string(nil), options.Monitors...)
 	for _, seed := range options.Monitors {
-		if _, _, err := seedAddress(seed); err != nil {
+		if _, _, err := connect.SeedAddress(seed); err != nil {
 			return err
 		}
 	}
@@ -475,7 +476,7 @@ func startDaemon(ctx context.Context, options MgrDaemonOptions, auth *cephx.Clie
 	d.hooks, _ = ctx.Value(mgrDaemonHooksKey{}).(*mgrDaemonHooks)
 	d.identity = MgrDaemonIdentity{Entity: auth.Name, Name: auth.ID()}
 	if options.ExpectedFSID != "" {
-		if d.fsid, err = parseFSID(options.ExpectedFSID); err != nil {
+		if d.fsid, err = connect.ParseFSID(options.ExpectedFSID); err != nil {
 			cancel()
 			return nil, err
 		}
@@ -682,7 +683,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	stop := context.AfterFunc(d.ctx, release)
 	defer func() { stop(); release() }()
 	d.mu.Lock()
-	auth := copyAuth(d.auth)
+	auth := connect.CopyAuth(d.auth)
 	gid, invalidations := d.identity.GlobalID, d.invalidations
 	d.mu.Unlock()
 	conn, err := d.options.DialContext(linked, "tcp", target.endpoint)
@@ -804,7 +805,7 @@ func (d *MgrDaemon) attempt(ctx context.Context, target monTarget) error {
 	if d.invalidations != invalidations {
 		// An auth epoch increased while this session authenticated; its
 		// handshake tickets may predate the wipe. Renew them in session.
-		auth = invalidateAuthTickets(auth)
+		auth = connect.InvalidateAuthTickets(auth)
 	}
 	d.auth = auth
 	d.monReady = true
@@ -999,7 +1000,7 @@ func (h *mgrDaemonSession) handle(m msgr.MessageData) error {
 	}
 	switch m.Type {
 	case msgr.MonMapMessage:
-		if err := validateMapMessageHeader(m); err != nil {
+		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
 		mon, err := maps.DecodeMon(m.Front)
@@ -1026,7 +1027,7 @@ func (h *mgrDaemonSession) handle(m msgr.MessageData) error {
 				// point can no longer publish (mgrAuthRequest.authEpoch).
 				d.ring = cephx.RotatingSecrets{}
 				d.invalidations++
-				d.auth = invalidateAuthTickets(d.auth)
+				d.auth = connect.InvalidateAuthTickets(d.auth)
 				d.wakeWorker()
 			}
 			d.monMap = mon
@@ -1037,7 +1038,7 @@ func (h *mgrDaemonSession) handle(m msgr.MessageData) error {
 		}
 		d.signal()
 	case msgr.MgrMapMessage:
-		if err := validateMapMessageHeader(m); err != nil {
+		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
 		mgr, err := maps.DecodeMgr(m.Front)
@@ -1124,7 +1125,7 @@ func (h *mgrDaemonSession) authReply(m msgr.MessageData) error {
 	}
 	request := d.pending[0]
 	d.pending = d.pending[1:]
-	auth := copyAuth(d.auth)
+	auth := connect.CopyAuth(d.auth)
 	gid := d.identity.GlobalID
 	d.mu.Unlock()
 	if reply.Result != 0 {

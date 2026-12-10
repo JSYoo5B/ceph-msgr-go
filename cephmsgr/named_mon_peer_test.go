@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
@@ -271,7 +272,7 @@ func namedTestFixtureFor(t *testing.T, address msgr.Address, change func(*Option
 			f.monDials.Add(1)
 		} else {
 			f.namedDials.Add(1)
-			if endpoint != dialAddress(address) {
+			if endpoint != connect.DialAddress(address) {
 				return nil, errors.New("named MON attempted an unrelated daemon")
 			}
 		}

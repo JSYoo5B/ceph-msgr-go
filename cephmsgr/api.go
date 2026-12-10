@@ -38,7 +38,6 @@ package cephmsgr
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +46,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/wire"
@@ -142,14 +142,7 @@ const (
 )
 
 func (mode ConnectionMode) sessionMode() session.ConnectionMode {
-	switch mode {
-	case SecureMode:
-		return session.SecureMode
-	case CRCMode:
-		return session.CRCMode
-	default:
-		return 0
-	}
+	return connect.SessionMode(uint8(mode))
 }
 
 type Options struct {
@@ -311,22 +304,6 @@ type CommandError struct {
 
 func (e *CommandError) Error() string {
 	return fmt.Sprintf("ceph: command code %d: %s", e.Code, e.Message)
-}
-
-func parseFSID(s string) ([16]byte, error) {
-	var id [16]byte
-	if len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
-		return id, errors.New("ceph: invalid FSID")
-	}
-	p, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
-	if err != nil || len(p) != 16 {
-		return id, errors.New("ceph: invalid FSID")
-	}
-	copy(id[:], p)
-	if id == [16]byte{} {
-		return id, errors.New("ceph: zero FSID")
-	}
-	return id, nil
 }
 
 type commandOperation uint8
