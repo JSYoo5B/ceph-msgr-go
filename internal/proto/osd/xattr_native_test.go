@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
@@ -71,7 +72,7 @@ func TestXattrRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	native := xattrNativeMessage(t, "xattr-native-request-v6-all")
-	if native.Type != RequestMessage || native.CompatVersion != 3 || len(native.Front) != 592 || len(native.Data) != 80 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
+	if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != 592 || len(native.Data) != 80 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatal("Go xattr request header/front/data differ from fresh native encoding")
 	}
 	// Caller-local budgets have no wire field: changing them cannot change
@@ -106,7 +107,7 @@ func TestDecodeFreshNativeEncoderXattrReplies(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)
-			if m.Type != ReplyMessage || m.CompatVersion != 2 {
+			if m.Type != ceph.OSDOpReplyMessage || m.CompatVersion != 2 {
 				t.Fatal("native xattr reply header changed")
 			}
 			r, err := DecodeReply(m, wire.DefaultLimit)

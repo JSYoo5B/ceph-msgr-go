@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -147,7 +146,7 @@ func (p *hostnameTestPeer) registrations(t *testing.T, ctx context.Context, host
 		case message := <-p.requests:
 			decoder := wire.NewDecoder(message.Front)
 			kind := "maps"
-			if message.Type == mon.GetConfigMessage {
+			if message.Type == ceph.GetConfigMessage {
 				kind = "getconfig"
 				if decoder.U32() != 8 || decoder.String() != strings.TrimPrefix(identity, "client.") || decoder.String() != hostname || decoder.String() != "" || decoder.Done() != nil {
 					t.Fatal("MGetConfig changed the authenticated name, caller hostname or empty class")

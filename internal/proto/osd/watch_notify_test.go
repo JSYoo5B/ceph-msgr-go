@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -19,7 +20,7 @@ func watchEventInput(opcode uint8, payload, data []byte) message.Message {
 	e.Bytes(payload)
 	e.U32(0)
 	e.U64(42)
-	return message.Message{Type: WatchNotifyMessage, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
+	return message.Message{Type: ceph.WatchNotifyMessage, Version: 3, CompatVersion: 1, Front: e.Data, Data: data}
 }
 
 func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {

@@ -536,7 +536,7 @@ func Daemon(conn net.Conn, cfg Peer) error {
 				continue
 			}
 		}
-		if m.Type == mon.MonGetVersionMessage && cfg.Role == 1 {
+		if m.Type == ceph.MonGetVersionMessage && cfg.Role == 1 {
 			d := wire.NewDecoder(m.Front)
 			handle, what := d.U64(), d.String()
 			if what == "fsmap" {
@@ -550,12 +550,12 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			}
 			e.U64(42)
 			e.U64(3)
-			if err := send(message.Message{Type: mon.MonGetVersionReplyMessage, Version: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
+			if err := send(message.Message{Type: ceph.MonGetVersionReplyMessage, Version: 2, Transaction: m.Transaction, Front: e.Data}); err != nil {
 				return err
 			}
 			continue
 		}
-		if m.Type == mon.StatfsMessage && cfg.Role == 1 {
+		if m.Type == ceph.StatfsMessage && cfg.Role == 1 {
 			if len(m.Front) == 43 && m.Front[34] == 1 && m.Front[42] == 0x7f {
 				continue // the pool id 0x7f... stands for a request the MON ignores
 			}
@@ -566,12 +566,12 @@ func Daemon(conn net.Conn, cfg Peer) error {
 			e.U64(300)
 			e.U64(700)
 			e.U64(12)
-			if err := send(message.Message{Type: mon.StatfsReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data}); err != nil {
+			if err := send(message.Message{Type: ceph.StatfsReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data}); err != nil {
 				return err
 			}
 			continue
 		}
-		if m.Type == mon.PoolOpMessage && cfg.Role == 1 {
+		if m.Type == ceph.PoolOpMessage && cfg.Role == 1 {
 			if cfg.Command != nil {
 				cfg.Command(m)
 			}
@@ -694,5 +694,5 @@ func PoolOpReply(fsid [16]byte, request message.Message) message.Message {
 	} else {
 		e.U8(0)
 	}
-	return message.Message{Type: mon.PoolOpReplyMessage, Version: 1, Transaction: request.Transaction, Front: e.Data}
+	return message.Message{Type: ceph.PoolOpReplyMessage, Version: 1, Transaction: request.Transaction, Front: e.Data}
 }

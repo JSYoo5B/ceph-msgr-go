@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -130,7 +131,7 @@ func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, e
 	identity.U32(0) // server restores client_inc for this default reqid.
 	e.Struct(2, 2, identity.Data)
 	data := appendOperationData(make([]byte, 0, int(dataBytes)), r.Operations)
-	return message.Message{Data: data, Type: RequestMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
+	return message.Message{Data: data, Type: ceph.OSDOpMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
 }
 
 func encodePG(e *wire.Encoder, pg PG) {

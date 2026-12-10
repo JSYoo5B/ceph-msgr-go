@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -344,7 +345,7 @@ func TestEncodeClientRequestMatchesFreshNative(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-request-native-" + tc.name
-			native := nativeRequestMessage(t, name, ClientRequestMessage, 6)
+			native := nativeRequestMessage(t, name, ceph.ClientRequestMessage, 6)
 			got, err := EncodeClientRequest(tc.req, allMDSFeatures)
 			if err != nil {
 				t.Fatal(err)
@@ -367,7 +368,7 @@ func TestEncodeClientRequestMatchesFreshNative(t *testing.T) {
 				t.Fatalf("round trip\n got %+v\nwant %+v", decoded, tc.req)
 			}
 			receipt := proof.Fixtures[name].Request
-			if receipt == nil || receipt.Type != ClientRequestMessage || receipt.Version != 6 || receipt.TID != nativeRequestTID {
+			if receipt == nil || receipt.Type != ceph.ClientRequestMessage || receipt.Version != 6 || receipt.TID != nativeRequestTID {
 				t.Fatal("native request receipt missing", receipt)
 			}
 			// The CEPHFS_FEATURES_ALL image the native source carried; the Go
@@ -385,13 +386,13 @@ func TestEncodeClientRequestMatchesFreshNative(t *testing.T) {
 func TestDecodeFreshNativeRequestForward(t *testing.T) {
 	proof := readNativeRequestProof(t)
 	name := "mds-request-native-forward"
-	m := nativeRequestMessage(t, name, ClientRequestForwardMessage, 1)
+	m := nativeRequestMessage(t, name, ceph.ClientRequestForwardMessage, 1)
 	got, err := DecodeRequestForward(m, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := proof.Fixtures[name].Forward
-	if r == nil || r.Type != ClientRequestForwardMessage || r.Version != 1 || r.TID != m.Transaction ||
+	if r == nil || r.Type != ceph.ClientRequestForwardMessage || r.Version != 1 || r.TID != m.Transaction ||
 		got != (RequestForward{DestinationMDS: r.Dest, Forward: r.Forward, MustResend: r.MustResend}) ||
 		got != (RequestForward{DestinationMDS: 1, Forward: 3, MustResend: true}) {
 		t.Fatalf("forward %+v, native receipt %+v", got, r)
@@ -525,13 +526,13 @@ func TestDecodeFreshNativeClientReplies(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-request-native-" + tc.name
-			m := nativeRequestMessage(t, name, ClientReplyMessage, 1)
+			m := nativeRequestMessage(t, name, ceph.ClientReplyMessage, 1)
 			reply, err := DecodeClientReply(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)
 			}
 			r := proof.Fixtures[name].Reply
-			if r == nil || r.Type != ClientReplyMessage || r.Version != 1 || r.TID != m.Transaction {
+			if r == nil || r.Type != ceph.ClientReplyMessage || r.Version != 1 || r.TID != m.Transaction {
 				t.Fatal("native reply receipt missing", r)
 			}
 			wantHead := ReplyHead{Op: r.Op, Result: r.Result, MDSMapEpoch: r.MDSMapEpoch, Safe: r.Safe == 1, IsDentry: r.IsDentry == 1, IsTarget: r.IsTarget == 1}
@@ -618,7 +619,7 @@ func TestDecodeFreshNativeClientReplies(t *testing.T) {
 // The distinctive lookup target exercises every InodeStat field with a
 // nonzero value, so a misplaced Go field cannot pass on zero defaults.
 func TestNativeReplyTargetFieldsAreDistinctive(t *testing.T) {
-	m := nativeRequestMessage(t, "mds-request-native-reply-lookup", ClientReplyMessage, 1)
+	m := nativeRequestMessage(t, "mds-request-native-reply-lookup", ceph.ClientReplyMessage, 1)
 	reply, err := DecodeClientReply(m, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)

@@ -411,15 +411,15 @@ func TestPeerMessagesRefuseContentThePinnedEncoderCannotWrite(t *testing.T) {
 		typ   uint16
 		front []byte
 	}{
-		"unsorted subtrees": {ResolveMessage, peerRaw(func(e *wire.Encoder) {
+		"unsorted subtrees": {ceph.MDSResolveMessage, peerRaw(func(e *wire.Encoder) {
 			encodeSubtrees(e, []SubtreeBounds{{Root: a}, {Root: b}})
 			e.U32(0)
 			e.U32(0)
 			e.U32(0)
 		})},
-		"rejoin op 4": {CacheRejoinMessage, peerRaw(func(e *wire.Encoder) { e.U32(4); e.Raw(make([]byte, 4*20)) })},
-		"bool 2":      {ExportDirFinishMessage, peerRaw(func(e *wire.Encoder) { encodeDirFrag(e, a); e.U8(2) })},
-		"unsorted dir_rep_by": {DirUpdateMessage, peerRaw(func(e *wire.Encoder) {
+		"rejoin op 4": {ceph.MDSCacheRejoinMessage, peerRaw(func(e *wire.Encoder) { e.U32(4); e.Raw(make([]byte, 4*20)) })},
+		"bool 2":      {ceph.MDSExportDirFinishMessage, peerRaw(func(e *wire.Encoder) { encodeDirFrag(e, a); e.U8(2) })},
+		"unsorted dir_rep_by": {ceph.MDSDirUpdateMessage, peerRaw(func(e *wire.Encoder) {
 			e.U32(1)
 			encodeDirFrag(e, a)
 			e.U32(0)
@@ -427,7 +427,7 @@ func TestPeerMessagesRefuseContentThePinnedEncoderCannotWrite(t *testing.T) {
 			encodeRankSet(e, []int32{2, 0})
 			encodeFilePath(e, FilePath{})
 		})},
-		"unsorted weak inodes": {CacheRejoinMessage, peerRaw(func(e *wire.Encoder) {
+		"unsorted weak inodes": {ceph.MDSCacheRejoinMessage, peerRaw(func(e *wire.Encoder) {
 			e.U32(1)
 			for i := range 20 {
 				if i == 15 {
@@ -461,7 +461,7 @@ func TestPeerMessageCountsAreBoundedBeforeAllocation(t *testing.T) {
 		e.U32(0)
 		e.U32(0xffffffff)
 	})
-	_, _, err := DecodePeerMessage(message.Message{Type: DirUpdateMessage, Version: 1, CompatVersion: 1, Front: huge}, 0)
+	_, _, err := DecodePeerMessage(message.Message{Type: ceph.MDSDirUpdateMessage, Version: 1, CompatVersion: 1, Front: huge}, 0)
 	if !errors.Is(err, wire.ErrLimit) {
 		t.Fatal(err)
 	}
@@ -471,18 +471,18 @@ func TestPeerMessageCountsAreBoundedBeforeAllocation(t *testing.T) {
 		e.U32(MaxPeerEntries + 1)
 		e.Raw(make([]byte, 24*(MaxPeerEntries+1)))
 	})
-	_, _, err = DecodePeerMessage(message.Message{Type: CacheExpireMessage, Version: 1, CompatVersion: 1, Front: front}, 64<<20)
+	_, _, err = DecodePeerMessage(message.Message{Type: ceph.MDSCacheExpireMessage, Version: 1, CompatVersion: 1, Front: front}, 64<<20)
 	if !errors.Is(err, wire.ErrLimit) {
 		t.Fatal(err)
 	}
-	_, _, err = DecodePeerMessage(message.Message{Type: ExportCapsAckMessage, Version: 1, CompatVersion: 1, Front: []byte{1, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 1}}, 0)
+	_, _, err = DecodePeerMessage(message.Message{Type: ceph.MDSExportCapsAckMessage, Version: 1, CompatVersion: 1, Front: []byte{1, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 1}}, 0)
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal(err)
 	}
 }
 
 func TestDecodePeerMessageLeavesOtherTypesRaw(t *testing.T) {
-	for _, typ := range []uint16{0x205, 0x20a, 0x300, 0x454, 0x455, MDSMapMessageType, 0x500} {
+	for _, typ := range []uint16{0x205, 0x20a, 0x300, 0x454, 0x455, ceph.MDSMapMessage, 0x500} {
 		p, known, err := DecodePeerMessage(message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: []byte{1}}, 0)
 		if known || err != nil || !reflect.DeepEqual(p, PeerMessage{}) {
 			t.Fatal(typ, known, err)
@@ -539,7 +539,7 @@ func TestPeerDirFragsOrderAsFragT(t *testing.T) {
 		e.U32(0)
 		e.U32(0)
 	})
-	if _, _, err := DecodePeerMessage(message.Message{Type: ResolveMessage, Version: 1, CompatVersion: 1, Front: front}, 0); !errors.Is(err, ErrPeerMessageContent) {
+	if _, _, err := DecodePeerMessage(message.Message{Type: ceph.MDSResolveMessage, Version: 1, CompatVersion: 1, Front: front}, 0); !errors.Is(err, ErrPeerMessageContent) {
 		t.Fatal("encoded-word order decoded", err)
 	}
 	weak := peerRaw(func(e *wire.Encoder) { e.U32(2); encodeDirFrag(e, left); encodeDirFrag(e, right) })
@@ -583,13 +583,13 @@ func TestPeerDecodersRefuseNestedVersionsAsContent(t *testing.T) {
 		typ   uint16
 		front []byte
 	}{
-		"filepath version 2": {FindInoReplyMessage, peerRaw(func(e *wire.Encoder) { e.U64(1); e.U8(2); e.U64(1); e.String("a") })},
-		"backpointer 3/2": {OpenInoMessage, peerRaw(func(e *wire.Encoder) {
+		"filepath version 2": {ceph.MDSFindInoReplyMessage, peerRaw(func(e *wire.Encoder) { e.U64(1); e.U8(2); e.U64(1); e.String("a") })},
+		"backpointer 3/2": {ceph.MDSOpenInoMessage, peerRaw(func(e *wire.Encoder) {
 			e.U64(1)
 			e.U32(1)
 			peerStruct(e, 3, 2, func(e *wire.Encoder) { e.U64(1); e.String("a"); e.U64(1) })
 		})},
-		"client metadata 3/2": {ExportCapsMessage, peerRaw(func(e *wire.Encoder) {
+		"client metadata 3/2": {ceph.MDSExportCapsMessage, peerRaw(func(e *wire.Encoder) {
 			e.U64(1)
 			e.U32(0)
 			e.U32(0)
@@ -597,7 +597,7 @@ func TestPeerDecodersRefuseNestedVersionsAsContent(t *testing.T) {
 			e.U64(1)
 			peerStruct(e, 3, 2, func(*wire.Encoder) {})
 		})},
-		"string snap 3/2": {CacheRejoinMessage, peerRaw(func(e *wire.Encoder) {
+		"string snap 3/2": {ceph.MDSCacheRejoinMessage, peerRaw(func(e *wire.Encoder) {
 			e.U32(1)
 			for i := range 20 {
 				if i == 13 {

@@ -48,7 +48,7 @@ func reclaimReplyMessage(result int32, epoch uint32, addrs []ceph.Address) messa
 	e.U32(uint32(result))
 	e.U32(epoch)
 	ceph.EncodeAddresses(&e, addrs)
-	return message.Message{Type: ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: ceph.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
 func TestDecodeReclaimReply(t *testing.T) {
@@ -64,7 +64,7 @@ func TestDecodeReclaimReply(t *testing.T) {
 	bad := reclaimReplyMessage(0, 1, nil)
 	bad.Front = append(bad.Front, 0)
 	wrongType := reclaimReplyMessage(0, 1, nil)
-	wrongType.Type = ClientSessionMessage
+	wrongType.Type = ceph.ClientSessionMessage
 	wrongVersion := reclaimReplyMessage(0, 1, nil)
 	wrongVersion.Version = 2
 	middle := reclaimReplyMessage(0, 1, nil)

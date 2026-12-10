@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
@@ -61,23 +62,23 @@ const (
 
 // Message types of the part-2 messages.
 const (
-	OSDPGNotify2Message               = osd.OSDPGNotify2Message
-	OSDPGQuery2Message                = osd.OSDPGQuery2Message
-	OSDPGInfo2Message                 = osd.OSDPGInfo2Message
-	OSDPGLogMessage                   = osd.OSDPGLogMessage
-	OSDPGTrimMessage                  = osd.OSDPGTrimMessage
-	OSDPGLeaseMessage                 = osd.OSDPGLeaseMessage
-	OSDPGLeaseAckMessage              = osd.OSDPGLeaseAckMessage
-	OSDPGRemoveMessage                = osd.OSDPGRemoveMessage
-	OSDRepOpMessage                   = osd.OSDRepOpMessage
-	OSDRepOpReplyMessage              = osd.OSDRepOpReplyMessage
-	OSDPGPCTMessage                   = osd.OSDPGPCTMessage
-	OSDPGUpdateLogMissingMessage      = osd.OSDPGUpdateLogMissingMessage
-	OSDPGUpdateLogMissingReplyMessage = osd.OSDPGUpdateLogMissingReplyMessage
-	OSDECSubOpWriteMessage            = osd.OSDECSubOpWriteMessage
-	OSDECSubOpWriteReplyMessage       = osd.OSDECSubOpWriteReplyMessage
-	OSDECSubOpReadMessage             = osd.OSDECSubOpReadMessage
-	OSDECSubOpReadReplyMessage        = osd.OSDECSubOpReadReplyMessage
+	OSDPGNotify2Message               = ceph.OSDPGNotify2Message
+	OSDPGQuery2Message                = ceph.OSDPGQuery2Message
+	OSDPGInfo2Message                 = ceph.OSDPGInfo2Message
+	OSDPGLogMessage                   = ceph.OSDPGLogMessage
+	OSDPGTrimMessage                  = ceph.OSDPGTrimMessage
+	OSDPGLeaseMessage                 = ceph.OSDPGLeaseMessage
+	OSDPGLeaseAckMessage              = ceph.OSDPGLeaseAckMessage
+	OSDPGRemoveMessage                = ceph.OSDPGRemoveMessage
+	OSDRepOpMessage                   = ceph.OSDRepOpMessage
+	OSDRepOpReplyMessage              = ceph.OSDRepOpReplyMessage
+	OSDPGPCTMessage                   = ceph.OSDPGPCTMessage
+	OSDPGUpdateLogMissingMessage      = ceph.OSDPGUpdateLogMissingMessage
+	OSDPGUpdateLogMissingReplyMessage = ceph.OSDPGUpdateLogMissingReplyMessage
+	OSDECSubOpWriteMessage            = ceph.OSDECSubOpWriteMessage
+	OSDECSubOpWriteReplyMessage       = ceph.OSDECSubOpWriteReplyMessage
+	OSDECSubOpReadMessage             = ceph.OSDECSubOpReadMessage
+	OSDECSubOpReadReplyMessage        = ceph.OSDECSubOpReadReplyMessage
 )
 
 var (
@@ -100,39 +101,39 @@ var (
 func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
 	return func(m message.Message) (v any, err error) {
 		switch m.Type {
-		case osd.OSDPGNotify2Message:
+		case ceph.OSDPGNotify2Message:
 			v, err = decoded(osd.DecodeOSDPGNotify2(m, limit))
-		case osd.OSDPGQuery2Message:
+		case ceph.OSDPGQuery2Message:
 			v, err = decoded(osd.DecodeOSDPGQuery2(m, limit))
-		case osd.OSDPGInfo2Message:
+		case ceph.OSDPGInfo2Message:
 			v, err = decoded(osd.DecodeOSDPGInfo2(m, limit))
-		case osd.OSDPGLogMessage:
+		case ceph.OSDPGLogMessage:
 			v, err = decoded(osd.DecodeOSDPGLog(m, limit))
-		case osd.OSDPGTrimMessage:
+		case ceph.OSDPGTrimMessage:
 			v, err = decoded(osd.DecodeOSDPGTrim(m, limit))
-		case osd.OSDPGLeaseMessage:
+		case ceph.OSDPGLeaseMessage:
 			v, err = decoded(osd.DecodeOSDPGLease(m, limit))
-		case osd.OSDPGLeaseAckMessage:
+		case ceph.OSDPGLeaseAckMessage:
 			v, err = decoded(osd.DecodeOSDPGLeaseAck(m, limit))
-		case osd.OSDPGRemoveMessage:
+		case ceph.OSDPGRemoveMessage:
 			v, err = decoded(osd.DecodeOSDPGRemove(m, limit))
-		case osd.OSDRepOpMessage:
+		case ceph.OSDRepOpMessage:
 			v, err = decoded(osd.DecodeOSDRepOp(m, limit))
-		case osd.OSDRepOpReplyMessage:
+		case ceph.OSDRepOpReplyMessage:
 			v, err = decoded(osd.DecodeOSDRepOpReply(m, limit))
-		case osd.OSDPGPCTMessage:
+		case ceph.OSDPGPCTMessage:
 			v, err = decoded(osd.DecodeOSDPGPCT(m, limit))
-		case osd.OSDPGUpdateLogMissingMessage:
+		case ceph.OSDPGUpdateLogMissingMessage:
 			v, err = decoded(osd.DecodeOSDPGUpdateLogMissing(m, limit))
-		case osd.OSDPGUpdateLogMissingReplyMessage:
+		case ceph.OSDPGUpdateLogMissingReplyMessage:
 			v, err = decoded(osd.DecodeOSDPGUpdateLogMissingReply(m, limit))
-		case osd.OSDECSubOpWriteMessage:
+		case ceph.OSDECSubOpWriteMessage:
 			v, err = decoded(osd.DecodeOSDECSubOpWrite(m, limit))
-		case osd.OSDECSubOpWriteReplyMessage:
+		case ceph.OSDECSubOpWriteReplyMessage:
 			v, err = decoded(osd.DecodeOSDECSubOpWriteReply(m, limit))
-		case osd.OSDECSubOpReadMessage:
+		case ceph.OSDECSubOpReadMessage:
 			v, err = decoded(osd.DecodeOSDECSubOpRead(m, limit))
-		case osd.OSDECSubOpReadReplyMessage:
+		case ceph.OSDECSubOpReadReplyMessage:
 			v, err = decoded(osd.DecodeOSDECSubOpReadReply(m, limit))
 		default:
 			return nil, nil

@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -163,17 +163,17 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	if id.Entity != "client.admin" || id.GlobalID != 1 || id.GlobalIDStatus == "" || id.Lossless || id.Caps.Text != "allow *" || id.Generation == 0 {
 		t.Fatalf("identity %+v", id)
 	}
-	m := message.Message{Sequence: 1, Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}}
+	m := message.Message{Sequence: 1, Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}}
 	if err := tr.Writer.Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	in, err := p.Next(ctx)
-	if err != nil || in.Type != mon.PingMessage || in.Generation != id.Generation || in.Front[0] != 7 {
+	if err != nil || in.Type != ceph.PingMessage || in.Generation != id.Generation || in.Front[0] != 7 {
 		t.Fatalf("inbound %+v %v", in, err)
 	}
-	if _, err := p.Send(ctx, id.Generation+1, MonOutboundMessage{Type: mon.PingMessage}); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrStaleGeneration) {
+	if _, err := p.Send(ctx, id.Generation+1, MonOutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrStaleGeneration) {
 		t.Fatalf("stale send %v", err)
 	}
 	// An in-session request the handshake did not answer: rotating keys
@@ -233,7 +233,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	}
 	send := func(p *MonPeer, n byte) {
 		t.Helper()
-		s, err := p.Send(ctx, p.Identity().Generation, MonOutboundMessage{Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}})
+		s, err := p.Send(ctx, p.Identity().Generation, MonOutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}})
 		if err != nil {
 			t.Fatal(err)
 		}

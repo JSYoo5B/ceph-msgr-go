@@ -1,6 +1,7 @@
 package mon
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -12,11 +13,6 @@ import (
 // (POOL_OP_*) and mon/OSDMonitor.cc enforce_pool_op_caps/preprocess_pool_op/
 // prepare_pool_op (LGPL-2.1; no code copied).
 const (
-	// PoolOpReplyMessage is received; header compat above 1 is refused.
-	PoolOpReplyMessage uint16 = 48
-	// PoolOpMessage is sent with header 4/2.
-	PoolOpMessage uint16 = 49
-
 	PoolOpCreateSnap          uint32 = 0x11
 	PoolOpDeleteSnap          uint32 = 0x12
 	PoolOpCreateUnmanagedSnap uint32 = 0x21
@@ -38,7 +34,7 @@ func PoolOp(fsid [16]byte, pool uint32, op uint32, snapid uint64, name string) m
 	e.String(name)
 	e.U8(0)  // pad for the v3->v4 encoding change
 	e.U16(0) // crush_rule, meaningful only for pool creation
-	return message.Message{Type: PoolOpMessage, Version: 4, CompatVersion: 2, Front: e.Data, Priority: 127}
+	return message.Message{Type: ceph.PoolOpMessage, Version: 4, CompatVersion: 2, Front: e.Data, Priority: 127}
 }
 
 // PoolOpReplyResult is a decoded MPoolOpReply.
@@ -51,7 +47,7 @@ type PoolOpReplyResult struct {
 // DecodePoolOpReply decodes one reply and refuses trailing bytes.
 func DecodePoolOpReply(m message.Message, limit uint32) (PoolOpReplyResult, error) {
 	var r PoolOpReplyResult
-	if m.Type != PoolOpReplyMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
+	if m.Type != ceph.PoolOpReplyMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return r, message.ErrFrame
 	}
 	if m.CompatVersion > 1 {

@@ -162,12 +162,12 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if err := s.SendReport(ctx, MgrDaemonReport{DaemonName: "a", Packed: packed(8)}); err != nil {
 		t.Fatal("report against the sent declarations", err)
 	}
-	opens := receivedOf(t, &peerMGR.mu, &peerMGR.received, mgr.MgrOpenMessage, 1)
+	opens := receivedOf(t, &peerMGR.mu, &peerMGR.received, ceph.MgrOpenMessage, 1)
 	open, err := mgr.DecodeMgrDaemonOpen(opens[0], 1<<20)
 	if err != nil || open.DaemonName != "a" || open.ServiceName != "" || open.ServiceDaemon || string(open.Config) != "cfg" || string(open.ConfigDefaults) != "defaults" {
 		t.Fatalf("MMgrOpen %+v %v", open, err)
 	}
-	reports := receivedOf(t, &peerMGR.mu, &peerMGR.received, mgr.MgrReportMessage, 3)
+	reports := receivedOf(t, &peerMGR.mu, &peerMGR.received, ceph.MgrReportMessage, 3)
 	var schema mgr.MgrCounterSchema
 	for i, m := range reports {
 		r, err := mgr.DecodeMgrDaemonReport(m, 1<<20)
@@ -302,7 +302,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	openFront := wire.Encoder{}
 	openFront.String("x")
-	peerMGR.send(t, 2, mgr.MgrOpenMessage, openFront.Data)
+	peerMGR.send(t, 2, ceph.MgrOpenMessage, openFront.Data)
 	in, err := peer.Next(ctx)
 	if err != nil || in.Command == nil || in.Command.Family != ceph.TellCommandMessage || in.Command.Transaction != 12 || !reflect.DeepEqual(in.Command.Command, []string{`{"prefix":"session ls"}`}) || string(in.Command.Input) != "in" {
 		t.Fatalf("MCommand %+v %v", in, err)
@@ -310,7 +310,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if err := in.Command.Reply(ctx, -13, "denied", []byte("out")); err != nil {
 		t.Fatal(err)
 	}
-	if raw, err := peer.Next(ctx); err != nil || raw.Type != mgr.MgrOpenMessage || raw.Open != nil {
+	if raw, err := peer.Next(ctx); err != nil || raw.Type != ceph.MgrOpenMessage || raw.Open != nil {
 		t.Fatalf("MMgrOpen on the command path %+v %v", raw, err)
 	}
 	peerMGR.conn.SetDeadline(time.Now().Add(5 * time.Second))

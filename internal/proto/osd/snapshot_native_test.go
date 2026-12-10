@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -63,7 +64,7 @@ func TestSnapshotRequestsMatchFreshNativeEncoder(t *testing.T) {
 			}
 			m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 			native := xattrNativeMessage(t, tc.name)
-			if native.Type != RequestMessage || native.CompatVersion != 3 || len(native.Front) != tc.front || string(native.Data) != tc.data ||
+			if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != tc.front || string(native.Data) != tc.data ||
 				!bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 				t.Fatalf("Go snapshot request differs from fresh native encoding\nGo     front %x\nnative front %x", m.Front, native.Front)
 			}

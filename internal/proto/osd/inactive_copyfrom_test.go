@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -111,7 +112,7 @@ func TestActiveCopyFromAndRedirectStillEncode(t *testing.T) {
 					if len(ops) == 2 {
 						want = append(want, []byte("keyvalue")...)
 					}
-					if err != nil || m.Type != RequestMessage || !bytes.Equal(m.Data, want) {
+					if err != nil || m.Type != ceph.OSDOpMessage || !bytes.Equal(m.Data, want) {
 						t.Fatalf("active source union changed: data=%x want=%x error=%v", m.Data, want, err)
 					}
 				})

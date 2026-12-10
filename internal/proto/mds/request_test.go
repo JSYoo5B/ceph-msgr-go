@@ -2,6 +2,7 @@ package mds
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -22,7 +23,7 @@ func TestClientRequestRoundTripAndHeadLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Type != ClientRequestMessage || m.Version != 6 || m.CompatVersion != 1 || m.Priority != 127 {
+	if m.Type != ceph.ClientRequestMessage || m.Version != 6 || m.CompatVersion != 1 || m.Priority != 127 {
 		t.Fatal("request envelope", m)
 	}
 	head := wire.NewDecoder(m.Front)
@@ -185,18 +186,18 @@ func TestDecodeReplyEnvelopeForwardAndSnapTrace(t *testing.T) {
 	e.Bytes([]byte{1})
 	e.Bytes(nil)
 	e.Bytes([]byte{2, 3})
-	r, err := DecodeClientReply(message.Message{Type: ClientReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}, 0)
+	r, err := DecodeClientReply(message.Message{Type: ceph.ClientReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}, 0)
 	if err != nil || r.Result != -2 || !r.Safe || r.IsDentry || !r.IsTarget || r.MDSMapEpoch != 5 || len(r.Trace) != 1 || r.Extra != nil || len(r.Snap) != 2 {
 		t.Fatal("reply", r, err)
 	}
-	if _, err := DecodeClientReply(message.Message{Type: ClientReplyMessage, Version: 2, CompatVersion: 1, Front: e.Data}, 0); !errors.Is(err, wire.ErrVersion) {
+	if _, err := DecodeClientReply(message.Message{Type: ceph.ClientReplyMessage, Version: 2, CompatVersion: 1, Front: e.Data}, 0); !errors.Is(err, wire.ErrVersion) {
 		t.Fatal("reply version", err)
 	}
 	f := wire.Encoder{}
 	f.U32(1)
 	f.U32(3)
 	f.U8(1)
-	fwd, err := DecodeRequestForward(message.Message{Type: ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Front: f.Data}, 0)
+	fwd, err := DecodeRequestForward(message.Message{Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Front: f.Data}, 0)
 	if err != nil || fwd != (RequestForward{DestinationMDS: 1, Forward: 3, MustResend: true}) {
 		t.Fatal("forward", fwd, err)
 	}

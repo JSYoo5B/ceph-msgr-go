@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -225,7 +224,7 @@ func (f *fakeMgrMon) serve(conn net.Conn) {
 			f.mu.Lock()
 			f.beacons = append(f.beacons, beacon)
 			f.mu.Unlock()
-		case mgr.MonMgrReportMessage:
+		case ceph.MonMgrReportMessage:
 			f.mu.Lock()
 			f.reports = append(f.reports, m)
 			f.mu.Unlock()

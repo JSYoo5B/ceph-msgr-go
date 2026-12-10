@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -143,7 +144,7 @@ func TestOSDBackoffAdmissionMalformedOutgoingRequestFailsClosed(t *testing.T) {
 	if err := b.accept(o, backoffUnitControl(t, 1, osd.BackoffBlock), 11, 7); err != nil {
 		t.Fatal(err)
 	}
-	if err := o.beforeWriteBackoff(message.Message{Type: osd.RequestMessage, Version: 8, CompatVersion: 3}); !errors.Is(err, message.ErrFrame) || errors.Is(err, ErrOSDBackoff) {
+	if err := o.beforeWriteBackoff(message.Message{Type: ceph.OSDOpMessage, Version: 8, CompatVersion: 3}); !errors.Is(err, message.ErrFrame) || errors.Is(err, ErrOSDBackoff) {
 		t.Fatal("unidentifiable queued request was admitted or called an object match", err)
 	}
 }

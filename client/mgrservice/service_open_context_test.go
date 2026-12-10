@@ -2,7 +2,7 @@ package mgrservice
 
 import (
 	"context"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -34,9 +34,9 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			<-open.Done()
 			// The beacon loop keeps running at the configured period after
 			// the open context ended.
-			after := len(peerMGR.messages(mgr.MgrReportMessage))
+			after := len(peerMGR.messages(ceph.MgrReportMessage))
 			clienttest.WaitFor(t, ctx, "two beacons after the open context ended", func() bool {
-				return len(peerMGR.messages(mgr.MgrReportMessage)) >= after+2
+				return len(peerMGR.messages(ceph.MgrReportMessage)) >= after+2
 			})
 			select {
 			case <-svc.Done():
@@ -52,11 +52,11 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			if err := svc.Report(ctx, map[string]string{"state": "up"}, nil); err != nil {
 				t.Fatal("report after the open context ended", err)
 			}
-			clienttest.WaitFor(t, ctx, "the update to reach the MGR", func() bool { return len(peerMGR.messages(mgr.MgrUpdateMessage)) == 1 })
+			clienttest.WaitFor(t, ctx, "the update to reach the MGR", func() bool { return len(peerMGR.messages(ceph.MgrUpdateMessage)) == 1 })
 			if err := svc.Close(ctx); err != nil {
 				t.Fatal("close after the open context ended", err)
 			}
-			if n, connects := len(peerMGR.messages(mgr.MgrOpenMessage)), peerMGR.connects; n != 1 || connects != 1 {
+			if n, connects := len(peerMGR.messages(ceph.MgrOpenMessage)), peerMGR.connects; n != 1 || connects != 1 {
 				t.Fatalf("%d opens over %d MGR connections", n, connects)
 			}
 		})

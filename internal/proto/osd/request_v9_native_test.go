@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -55,7 +56,7 @@ func TestRequestV9MatchesFreshNativeCanonicalEncoder(t *testing.T) {
 				t.Fatal(err)
 			}
 			got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-			if native.Type != RequestMessage || native.Version != 9 || native.CompatVersion != 3 || native.Priority != 127 || native.Sequence != 1 || native.Transaction != 77 || native.AckSequence != 3 || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Data, data) || !bytes.Equal(got.Segments()[0], header) {
+			if native.Type != ceph.OSDOpMessage || native.Version != 9 || native.CompatVersion != 3 || native.Priority != 127 || native.Sequence != 1 || native.Transaction != 77 || native.AckSequence != 3 || !bytes.Equal(got.Front, front) || !bytes.Equal(got.Data, data) || !bytes.Equal(got.Segments()[0], header) {
 				t.Fatal("v9 header/front/data differ from canonical fresh native Message::encode", kind)
 			}
 			if len(front) < 98 || !bytes.Equal(front[63:87], make([]byte, 24)) || !bytes.Equal(front[87:94], []byte{1, 1, 1, 0, 0, 0, 0}) {

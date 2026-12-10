@@ -8,9 +8,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// LogMessage is received; header compat above 1 is refused.
-const LogMessage uint16 = 52
-
 // LogBatch is a MON log-service update. Version is the service cursor, distinct
 // from the source-specific Sequence carried by each entry.
 type LogBatch struct {
@@ -45,7 +42,7 @@ func DecodeLog(m message.Message, limit uint32) (batch LogBatch, err error) {
 			err = fmt.Errorf("%w: invalid MON log: %w", message.ErrFrame, err)
 		}
 	}()
-	if m.Type != LogMessage {
+	if m.Type != ceph.LogMessage {
 		return batch, message.ErrFrame
 	}
 	if m.CompatVersion > 1 {

@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -34,7 +35,7 @@ func decodeReplicatedAdmissionTarget(m message.Message, limit uint32, version ui
 	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
 		return target, err
 	}
-	if m.Type != RequestMessage || len(m.Middle) != 0 {
+	if m.Type != ceph.OSDOpMessage || len(m.Middle) != 0 {
 		return target, message.ErrFrame
 	}
 	if m.Version != version || m.CompatVersion != 3 {

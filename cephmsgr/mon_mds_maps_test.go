@@ -22,7 +22,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -87,7 +86,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 	}
 	if early {
 		// A recovering candidate has not established cluster/release identity.
-		if send(message.Message{Type: mds.MDSMapMessageType, Version: 2, CompatVersion: 1, Front: []byte{0}}) != nil {
+		if send(message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: []byte{0}}) != nil {
 			return
 		}
 	}
@@ -305,10 +304,10 @@ func monMDSMapsTestBarrier(t *testing.T, ctx context.Context, c *Client) {
 func mdsMapsTestMessage(t *testing.T, isMDS bool, epoch uint32) message.Message {
 	t.Helper()
 	name := "fsmap-multi"
-	typ, version, compat := uint16(mds.FSMapUserMessage), uint16(1), uint16(1)
+	typ, version, compat := uint16(ceph.FSMapUserMessage), uint16(1), uint16(1)
 	if isMDS {
 		name = "mdsmap-empty"
-		typ, version, compat = mds.MDSMapMessageType, 2, 1
+		typ, version, compat = ceph.MDSMapMessage, 2, 1
 	}
 	raw, err := os.ReadFile("../internal/proto/mds/testdata/mds-map-native-" + name + ".front.hex")
 	if err != nil {

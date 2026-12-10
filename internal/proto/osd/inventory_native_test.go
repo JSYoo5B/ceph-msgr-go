@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -163,7 +164,7 @@ func TestInventoryOperationsRetainFreshNativeRequests(t *testing.T) {
 				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
 				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
 				message, err := message.Decode([][]byte{header, front, middle, data})
-				if err != nil || message.Type != RequestMessage || uint16(message.Version) != version || len(middle) != 0 {
+				if err != nil || message.Type != ceph.OSDOpMessage || uint16(message.Version) != version || len(middle) != 0 {
 					t.Fatal("native inventory request envelope differs", err)
 				}
 				features := tierOpFeatures[version]

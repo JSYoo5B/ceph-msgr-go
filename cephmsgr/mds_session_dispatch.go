@@ -2,6 +2,7 @@ package cephmsgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
@@ -27,7 +28,7 @@ func (s *MDSSession) dispatch(update mds.ClientSession, received time.Time) erro
 		return fmt.Errorf("%w: MDS session message after terminal state", message.ErrFrame)
 	}
 	s.arrival++
-	event := MDSSessionEvent{Arrival: s.arrival, Type: mds.ClientSessionMessage, Op: update.Op, Sequence: update.Sequence, MaxCaps: update.MaxCaps, MaxLeases: update.MaxLeases,
+	event := MDSSessionEvent{Arrival: s.arrival, Type: ceph.ClientSessionMessage, Op: update.Op, Sequence: update.Sequence, MaxCaps: update.MaxCaps, MaxLeases: update.MaxLeases,
 		Flags: update.Flags, Metadata: update.Metadata, SupportedFeatures: update.SupportedFeatures, Received: received}
 	var terminal MDSSessionState
 	var cause error
@@ -128,7 +129,7 @@ func publicCapAuths(in []mds.CapAuth) []MDSCapAuth {
 // always implemented; replies, forwards and counted pushes only with
 // EnableCephFS. Anything else fails the transport as unsupported.
 func (m *MDSConnection) dispatchMDSMessage(msg message.Message) error {
-	if msg.Type == mds.ClientReclaimReplyMessage {
+	if msg.Type == ceph.ClientReclaimReplyMessage {
 		decoded, err := mds.DecodeReclaimReply(msg, m.client.options.MaxFrameSize)
 		if err != nil {
 			return fmt.Errorf("%w: invalid MDS reclaim reply: %w", message.ErrFrame, err)
@@ -142,7 +143,7 @@ func (m *MDSConnection) dispatchMDSMessage(msg message.Message) error {
 		s.deliverReclaim(decoded)
 		return nil
 	}
-	if msg.Type != mds.ClientSessionMessage {
+	if msg.Type != ceph.ClientSessionMessage {
 		return m.dispatchCephFS(msg)
 	}
 	c := m.client
@@ -164,8 +165,8 @@ func (m *MDSConnection) dispatchCephFS(msg message.Message) error {
 	c := m.client
 	cephfs := c.options.EnableCephFS
 	switch msg.Type {
-	case mds.ClientReplyMessage, mds.ClientRequestForwardMessage:
-	case mds.ClientCapsMessage, mds.ClientLeaseMessage, mds.ClientSnapMessage, mds.ClientQuotaMessage:
+	case ceph.ClientReplyMessage, ceph.ClientRequestForwardMessage:
+	case ceph.ClientCapsMessage, ceph.ClientLeaseMessage, ceph.ClientSnapMessage, ceph.ClientQuotaMessage:
 	default:
 		cephfs = false
 	}
@@ -179,7 +180,7 @@ func (m *MDSConnection) dispatchCephFS(msg message.Message) error {
 		return fmt.Errorf("%w: CephFS message without a local session", message.ErrFrame)
 	}
 	received := time.Now()
-	if msg.Type == mds.ClientReplyMessage || msg.Type == mds.ClientRequestForwardMessage {
+	if msg.Type == ceph.ClientReplyMessage || msg.Type == ceph.ClientRequestForwardMessage {
 		s.mu.Lock()
 		err := s.dispatchReplyLocked(msg, received)
 		if err == nil {

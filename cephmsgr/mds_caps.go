@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
@@ -149,7 +150,7 @@ func decodePush(msg message.Message, limit uint32) (MDSSessionEvent, error) {
 	event := MDSSessionEvent{Type: msg.Type, Transaction: msg.Transaction}
 	var err error
 	switch msg.Type {
-	case mds.ClientCapsMessage:
+	case ceph.ClientCapsMessage:
 		var caps mds.Caps
 		caps, err = mds.DecodeCaps(msg, limit)
 		switch caps.Op {
@@ -160,18 +161,18 @@ func decodePush(msg message.Message, limit uint32) (MDSSessionEvent, error) {
 			}
 		}
 		event.Caps = &caps
-	case mds.ClientLeaseMessage:
+	case ceph.ClientLeaseMessage:
 		var lease mds.Lease
 		lease, err = mds.DecodeLease(msg, limit)
 		if err == nil && lease.Action != mds.LeaseRevoke && lease.Action != mds.LeaseRenew {
 			err = fmt.Errorf("client lease action %d from MDS", lease.Action)
 		}
 		event.Lease = &lease
-	case mds.ClientSnapMessage:
+	case ceph.ClientSnapMessage:
 		var snap mds.Snap
 		snap, err = mds.DecodeSnap(msg, limit)
 		event.Snap = &snap
-	case mds.ClientQuotaMessage:
+	case ceph.ClientQuotaMessage:
 		var quota mds.Quota
 		quota, err = mds.DecodeQuota(msg, limit)
 		event.Quota = &quota

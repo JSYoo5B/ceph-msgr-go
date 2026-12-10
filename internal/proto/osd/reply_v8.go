@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -30,7 +31,7 @@ func DecodeReplyV8(m message.Message, limit uint32) (Reply, error) {
 		return r, err
 	}
 	r.RawFront, r.RawData = bytes.Clone(m.Front), bytes.Clone(m.Data)
-	if m.Type != ReplyMessage || len(m.Middle) != 0 {
+	if m.Type != ceph.OSDOpReplyMessage || len(m.Middle) != 0 {
 		return r, message.ErrFrame
 	}
 	if m.Version != 8 || m.CompatVersion != 2 {

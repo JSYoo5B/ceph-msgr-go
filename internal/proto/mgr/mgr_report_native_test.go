@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
@@ -227,7 +228,7 @@ func TestMgrReportRefusesWhatTheNativeDecoderRefuses(t *testing.T) {
 			t.Fatal("report with a refused digest", name, err)
 		}
 	}
-	m, err := DecodeServiceMap(message.Message{Type: ServiceMapMessage, Front: prototest.Hex(t, v["service-map"].Bytes)}, 1<<20)
+	m, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Front: prototest.Hex(t, v["service-map"].Bytes)}, 1<<20)
 	if err != nil || m.Epoch != 7 || m.Services["gotest"].Daemons["reporter"].GID != 4242 {
 		t.Fatal("native service map", m, err)
 	}

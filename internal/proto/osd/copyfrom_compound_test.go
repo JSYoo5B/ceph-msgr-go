@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -55,7 +56,7 @@ func TestCopyFromCompoundAdmission(t *testing.T) {
 					r := Request{MapEpoch: 11, Object: "destination", Locator: Locator{Pool: 7, Hash: -1}, Operations: test.ops}
 					m, err := encode(r)
 					if test.allow {
-						if validation != nil || err != nil || m.Type != RequestMessage || len(m.Front) == 0 || len(m.Data) == 0 {
+						if validation != nil || err != nil || m.Type != ceph.OSDOpMessage || len(m.Front) == 0 || len(m.Data) == 0 {
 							t.Fatalf("admitted copy/xattr form failed: validation=%v encode=%v", validation, err)
 						}
 					} else if !errors.Is(validation, ErrOperation) || !errors.Is(err, ErrOperation) || m.Type != 0 || len(m.Front)+len(m.Middle)+len(m.Data) != 0 {

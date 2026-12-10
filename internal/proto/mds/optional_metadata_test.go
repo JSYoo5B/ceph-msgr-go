@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"reflect"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 // labelled by its place in the reply.
 func nativeReplyInodes(t *testing.T, name string) map[string]InodeStat {
 	t.Helper()
-	reply, err := DecodeClientReply(nativeRequestMessage(t, name, ClientReplyMessage, 1), wire.DefaultLimit)
+	reply, err := DecodeClientReply(nativeRequestMessage(t, name, ceph.ClientReplyMessage, 1), wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}

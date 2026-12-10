@@ -2,7 +2,7 @@ package mgrservice
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
@@ -56,7 +56,7 @@ func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
 	if n := reservedMgrServices(c); n != 0 {
 		t.Fatal("the refused open kept its reserved identity:", n)
 	}
-	if opens := peerMGR.messages(mgr.MgrOpenMessage); len(opens) != 0 {
+	if opens := peerMGR.messages(ceph.MgrOpenMessage); len(opens) != 0 {
 		t.Fatal("a registration reached the MGR:", len(opens))
 	}
 }
@@ -84,7 +84,7 @@ func TestMgrServiceWorkersAdmittedBeforeCloseEndWithIt(t *testing.T) {
 	if n := reservedMgrServices(c); n != 0 {
 		t.Fatal("the closed client kept a reserved identity:", n)
 	}
-	if opens := peerMGR.messages(mgr.MgrOpenMessage); len(opens) != 0 {
+	if opens := peerMGR.messages(ceph.MgrOpenMessage); len(opens) != 0 {
 		t.Fatal("a registration reached the MGR:", len(opens))
 	}
 }

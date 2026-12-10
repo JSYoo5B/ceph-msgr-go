@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
@@ -140,7 +141,7 @@ func TestMDSCloseCannotOvertakeTrackedRequestAdmission(t *testing.T) {
 func TestMDSCloseFailedQueueAdmissionAllowsNewRequest(t *testing.T) {
 	c, s := mdsAdmissionSession(t)
 	for range 64 {
-		if err := s.conn.session.SendControl(context.Background(), message.Message{Type: mds.ClientSessionMessage}); err != nil {
+		if err := s.conn.session.SendControl(context.Background(), message.Message{Type: ceph.ClientSessionMessage}); err != nil {
 			t.Fatal(err)
 		}
 	}

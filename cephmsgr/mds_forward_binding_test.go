@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -67,7 +68,7 @@ func forwardBindingCall(t *testing.T, s *MDSSession, peer *mdsTestPeer, ctx cont
 	f.U32(1) // destination rank
 	f.U32(1) // forward count
 	f.U8(1)
-	peer.send(t, message.Message{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
+	peer.send(t, message.Message{Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
 	var forwarded *MDSRequestForwardedError
 	if _, err := call.Wait(ctx); !errors.As(err, &forwarded) {
 		t.Fatal("source did not forward the call", err)

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -81,7 +82,7 @@ func nativeSessionMessage(t *testing.T, name string, version uint16) message.Mes
 	if m.Sequence != 1 || m.Transaction != 0 || m.AckSequence != 3 || m.Priority != 127 || len(m.Middle) != 0 || len(m.Data) != 0 || !bytes.Equal(header, m.Segments()[0]) {
 		t.Fatal("native offline session header lost", m)
 	}
-	if m.Type != ClientSessionMessage || m.Version != version || m.CompatVersion != 1 {
+	if m.Type != ceph.ClientSessionMessage || m.Version != version || m.CompatVersion != 1 {
 		t.Fatal("native canonical session version/compat differs", m)
 	}
 	return m
@@ -187,7 +188,7 @@ func TestDecodeFreshNativeServerSessions(t *testing.T) {
 			}
 			// Bind every decoded field to the independent native decoder receipt.
 			receipt := proof.Fixtures[name].Decoded
-			if receipt.Type != ClientSessionMessage || receipt.Version != got.Version || receipt.Op != got.Op || receipt.Sequence != got.Sequence ||
+			if receipt.Type != ceph.ClientSessionMessage || receipt.Version != got.Version || receipt.Op != got.Op || receipt.Sequence != got.Sequence ||
 				receipt.MaxCaps != got.MaxCaps || receipt.MaxLeases != got.MaxLeases || receipt.Flags != got.Flags || receipt.OldestClientTID != got.OldestClientTID ||
 				len(receipt.Metadata) != len(got.Metadata) || len(receipt.CapAuths) != len(got.CapAuths) {
 				t.Fatalf("native receipt %+v differs from %+v", receipt, got)

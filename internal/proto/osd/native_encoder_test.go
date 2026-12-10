@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
@@ -67,7 +68,7 @@ func TestMutationRequestMatchesFreshNativeEncoder(t *testing.T) {
 	// from the native MOSDOp constructor; Go Session.Call supplies it in use.
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	native := nativeEncoderMessage(t, "mutation-native-request-v6-all")
-	if native.Type != RequestMessage || native.CompatVersion != 3 ||
+	if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 ||
 		!bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatal("Go request header differs from native envelope/MessageFrame output")
 	}
@@ -90,7 +91,7 @@ func TestDecodeFreshNativeEncoderMutationReplies(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := nativeEncoderMessage(t, tc.name)
-			if m.Type != ReplyMessage || m.CompatVersion != 2 {
+			if m.Type != ceph.OSDOpReplyMessage || m.CompatVersion != 2 {
 				t.Fatal("native MOSDOpReply constructor/encoder header metadata changed", m)
 			}
 			r, err := DecodeReply(m, wire.DefaultLimit)

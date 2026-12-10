@@ -3,16 +3,13 @@ package mgr
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// MgrDigestMessage is received with header version at least 1 and compat at
-// most 1.
-const MgrDigestMessage uint16 = 0x705
 
 // Digest holds the two raw bufferlists in a MON's MMgrDigest. The returned
 // slices own their memory; JSON interpretation belongs to the caller.
@@ -31,7 +28,7 @@ func DecodeDigest(m message.Message, limit uint32) (digest Digest, err error) {
 			err = fmt.Errorf("%w: invalid MON digest: %w", message.ErrFrame, err)
 		}
 	}()
-	if m.Type != MgrDigestMessage {
+	if m.Type != ceph.MgrDigestMessage {
 		return Digest{}, message.ErrFrame
 	}
 	if m.Version < 1 || m.CompatVersion > 1 || m.CompatVersion > m.Version {
@@ -57,5 +54,5 @@ func EncodeMonMgrDigest(monStatus, health []byte, limit uint32) (message.Message
 	e := codec.NewMonEncoder(limit)
 	e.Bytes(monStatus)
 	e.Bytes(health)
-	return e.Message(MgrDigestMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MgrDigestMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }

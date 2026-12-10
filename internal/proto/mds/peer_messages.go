@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 
@@ -82,72 +83,6 @@ import (
 // decode) is refused by encoders with ErrPeerMessageContent before anything
 // is built, and by decoders with the same error.
 
-// Cache port message types (msg/Message.h).
-const (
-	// ResolveMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ResolveMessage uint16 = 0x200
-	// ResolveAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ResolveAckMessage uint16 = 0x201
-	// CacheRejoinMessage is sent and received between MDS ranks; only header 2/1 is admitted.
-	CacheRejoinMessage uint16 = 0x202
-	// DiscoverMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	DiscoverMessage uint16 = 0x203
-	// DiscoverReplyMessage is sent and received between MDS ranks; only header 2/2 is admitted.
-	DiscoverReplyMessage uint16 = 0x204
-	// DirUpdateMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	DirUpdateMessage uint16 = 0x206
-	// CacheExpireMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	CacheExpireMessage uint16 = 0x207
-	// DentryUnlinkMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	DentryUnlinkMessage uint16 = 0x208
-	// FragmentNotifyMessage is sent and received between MDS ranks; only header 2/1 is admitted.
-	FragmentNotifyMessage uint16 = 0x209
-	// DentryLinkMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	DentryLinkMessage uint16 = 0x20c
-	// FindInoMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	FindInoMessage uint16 = 0x20d
-	// FindInoReplyMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	FindInoReplyMessage uint16 = 0x20e
-	// OpenInoMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	OpenInoMessage uint16 = 0x20f
-	// OpenInoReplyMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	OpenInoReplyMessage uint16 = 0x210
-	// SnapUpdateMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	SnapUpdateMessage uint16 = 0x211
-	// FragmentNotifyAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	FragmentNotifyAckMessage uint16 = 0x212
-)
-
-// Migrator port message types (msg/Message.h).
-const (
-	// ExportDirDiscoverMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirDiscoverMessage uint16 = 0x449
-	// ExportDirDiscoverAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirDiscoverAckMessage uint16 = 0x450
-	// ExportDirCancelMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirCancelMessage uint16 = 0x451
-	// ExportDirPrepMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirPrepMessage uint16 = 0x452
-	// ExportDirPrepAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirPrepAckMessage uint16 = 0x453
-	// ExportDirMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirMessage uint16 = 0x456
-	// ExportDirAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirAckMessage uint16 = 0x457
-	// ExportDirNotifyMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirNotifyMessage uint16 = 0x458
-	// ExportDirNotifyAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirNotifyAckMessage uint16 = 0x459
-	// ExportDirFinishMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportDirFinishMessage uint16 = 0x460
-	// ExportCapsMessage is sent and received between MDS ranks; only header 2/1 is admitted.
-	ExportCapsMessage uint16 = 0x470
-	// ExportCapsAckMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	ExportCapsAckMessage uint16 = 0x471
-	// GatherCapsMessage is sent and received between MDS ranks; only header 1/1 is admitted.
-	GatherCapsMessage uint16 = 0x472
-)
-
 // MaxPeerEntries bounds the entries of any one collection of a cache or
 // migrator message, decoded or raw, nested ones included.
 const MaxPeerEntries uint32 = 1 << 20
@@ -170,17 +105,17 @@ var (
 // peerHeaders holds each message's admitted header version and compat as
 // they appear on the wire.
 var peerHeaders = map[uint16][2]uint16{
-	ResolveMessage: {1, 1}, ResolveAckMessage: {1, 1}, CacheRejoinMessage: {2, 1},
-	DiscoverMessage: {1, 1}, DiscoverReplyMessage: {2, 2}, DirUpdateMessage: {1, 1},
-	CacheExpireMessage: {1, 1}, DentryUnlinkMessage: {1, 1}, FragmentNotifyMessage: {2, 1},
-	DentryLinkMessage: {1, 1}, FindInoMessage: {1, 1}, FindInoReplyMessage: {1, 1},
-	OpenInoMessage: {1, 1}, OpenInoReplyMessage: {1, 1}, SnapUpdateMessage: {1, 1},
-	FragmentNotifyAckMessage: {1, 1},
-	ExportDirDiscoverMessage: {1, 1}, ExportDirDiscoverAckMessage: {1, 1}, ExportDirCancelMessage: {1, 1},
-	ExportDirPrepMessage: {1, 1}, ExportDirPrepAckMessage: {1, 1}, ExportDirMessage: {1, 1},
-	ExportDirAckMessage: {1, 1}, ExportDirNotifyMessage: {1, 1}, ExportDirNotifyAckMessage: {1, 1},
-	ExportDirFinishMessage: {1, 1}, ExportCapsMessage: {2, 1}, ExportCapsAckMessage: {1, 1},
-	GatherCapsMessage: {1, 1},
+	ceph.MDSResolveMessage: {1, 1}, ceph.MDSResolveAckMessage: {1, 1}, ceph.MDSCacheRejoinMessage: {2, 1},
+	ceph.MDSDiscoverMessage: {1, 1}, ceph.MDSDiscoverReplyMessage: {2, 2}, ceph.MDSDirUpdateMessage: {1, 1},
+	ceph.MDSCacheExpireMessage: {1, 1}, ceph.MDSDentryUnlinkMessage: {1, 1}, ceph.MDSFragmentNotifyMessage: {2, 1},
+	ceph.MDSDentryLinkMessage: {1, 1}, ceph.MDSFindInoMessage: {1, 1}, ceph.MDSFindInoReplyMessage: {1, 1},
+	ceph.MDSOpenInoMessage: {1, 1}, ceph.MDSOpenInoReplyMessage: {1, 1}, ceph.MDSSnapUpdateMessage: {1, 1},
+	ceph.MDSFragmentNotifyAckMessage: {1, 1},
+	ceph.MDSExportDirDiscoverMessage: {1, 1}, ceph.MDSExportDirDiscoverAckMessage: {1, 1}, ceph.MDSExportDirCancelMessage: {1, 1},
+	ceph.MDSExportDirPrepMessage: {1, 1}, ceph.MDSExportDirPrepAckMessage: {1, 1}, ceph.MDSExportDirMessage: {1, 1},
+	ceph.MDSExportDirAckMessage: {1, 1}, ceph.MDSExportDirNotifyMessage: {1, 1}, ceph.MDSExportDirNotifyAckMessage: {1, 1},
+	ceph.MDSExportDirFinishMessage: {1, 1}, ceph.MDSExportCapsMessage: {2, 1}, ceph.MDSExportCapsAckMessage: {1, 1},
+	ceph.MDSGatherCapsMessage: {1, 1},
 }
 
 // DirFrag is a dirfrag_t: a directory inode number and an encoded frag_t
@@ -648,63 +583,63 @@ func decodeInto[T any](dst **T, decode func(message.Message, uint32) (T, error),
 // decoded by DecodeMDSMapMessage.
 func DecodePeerMessage(m message.Message, limit uint32) (p PeerMessage, known bool, err error) {
 	switch m.Type {
-	case ResolveMessage:
+	case ceph.MDSResolveMessage:
 		err = decodeInto(&p.Resolve, DecodeResolve, m, limit)
-	case ResolveAckMessage:
+	case ceph.MDSResolveAckMessage:
 		err = decodeInto(&p.ResolveAck, DecodeResolveAck, m, limit)
-	case CacheRejoinMessage:
+	case ceph.MDSCacheRejoinMessage:
 		err = decodeInto(&p.CacheRejoin, DecodeCacheRejoin, m, limit)
-	case DiscoverMessage:
+	case ceph.MDSDiscoverMessage:
 		err = decodeInto(&p.Discover, DecodeDiscover, m, limit)
-	case DiscoverReplyMessage:
+	case ceph.MDSDiscoverReplyMessage:
 		err = decodeInto(&p.DiscoverReply, DecodeDiscoverReply, m, limit)
-	case DirUpdateMessage:
+	case ceph.MDSDirUpdateMessage:
 		err = decodeInto(&p.DirUpdate, DecodeDirUpdate, m, limit)
-	case CacheExpireMessage:
+	case ceph.MDSCacheExpireMessage:
 		err = decodeInto(&p.CacheExpire, DecodeCacheExpire, m, limit)
-	case DentryUnlinkMessage:
+	case ceph.MDSDentryUnlinkMessage:
 		err = decodeInto(&p.DentryUnlink, DecodeDentryUnlink, m, limit)
-	case DentryLinkMessage:
+	case ceph.MDSDentryLinkMessage:
 		err = decodeInto(&p.DentryLink, DecodeDentryLink, m, limit)
-	case FragmentNotifyMessage:
+	case ceph.MDSFragmentNotifyMessage:
 		err = decodeInto(&p.FragmentNotify, DecodeFragmentNotify, m, limit)
-	case FragmentNotifyAckMessage:
+	case ceph.MDSFragmentNotifyAckMessage:
 		err = decodeInto(&p.FragmentNotifyAck, DecodeFragmentNotifyAck, m, limit)
-	case FindInoMessage:
+	case ceph.MDSFindInoMessage:
 		err = decodeInto(&p.FindIno, DecodeFindIno, m, limit)
-	case FindInoReplyMessage:
+	case ceph.MDSFindInoReplyMessage:
 		err = decodeInto(&p.FindInoReply, DecodeFindInoReply, m, limit)
-	case OpenInoMessage:
+	case ceph.MDSOpenInoMessage:
 		err = decodeInto(&p.OpenIno, DecodeOpenIno, m, limit)
-	case OpenInoReplyMessage:
+	case ceph.MDSOpenInoReplyMessage:
 		err = decodeInto(&p.OpenInoReply, DecodeOpenInoReply, m, limit)
-	case SnapUpdateMessage:
+	case ceph.MDSSnapUpdateMessage:
 		err = decodeInto(&p.SnapUpdate, DecodeSnapUpdate, m, limit)
-	case ExportDirDiscoverMessage:
+	case ceph.MDSExportDirDiscoverMessage:
 		err = decodeInto(&p.ExportDirDiscover, DecodeExportDirDiscover, m, limit)
-	case ExportDirDiscoverAckMessage:
+	case ceph.MDSExportDirDiscoverAckMessage:
 		err = decodeInto(&p.ExportDirDiscoverAck, DecodeExportDirDiscoverAck, m, limit)
-	case ExportDirCancelMessage:
+	case ceph.MDSExportDirCancelMessage:
 		err = decodeInto(&p.ExportDirCancel, DecodeExportDirCancel, m, limit)
-	case ExportDirPrepMessage:
+	case ceph.MDSExportDirPrepMessage:
 		err = decodeInto(&p.ExportDirPrep, DecodeExportDirPrep, m, limit)
-	case ExportDirPrepAckMessage:
+	case ceph.MDSExportDirPrepAckMessage:
 		err = decodeInto(&p.ExportDirPrepAck, DecodeExportDirPrepAck, m, limit)
-	case ExportDirMessage:
+	case ceph.MDSExportDirMessage:
 		err = decodeInto(&p.ExportDir, DecodeExportDir, m, limit)
-	case ExportDirAckMessage:
+	case ceph.MDSExportDirAckMessage:
 		err = decodeInto(&p.ExportDirAck, DecodeExportDirAck, m, limit)
-	case ExportDirNotifyMessage:
+	case ceph.MDSExportDirNotifyMessage:
 		err = decodeInto(&p.ExportDirNotify, DecodeExportDirNotify, m, limit)
-	case ExportDirNotifyAckMessage:
+	case ceph.MDSExportDirNotifyAckMessage:
 		err = decodeInto(&p.ExportDirNotifyAck, DecodeExportDirNotifyAck, m, limit)
-	case ExportDirFinishMessage:
+	case ceph.MDSExportDirFinishMessage:
 		err = decodeInto(&p.ExportDirFinish, DecodeExportDirFinish, m, limit)
-	case ExportCapsMessage:
+	case ceph.MDSExportCapsMessage:
 		err = decodeInto(&p.ExportCaps, DecodeExportCaps, m, limit)
-	case ExportCapsAckMessage:
+	case ceph.MDSExportCapsAckMessage:
 		err = decodeInto(&p.ExportCapsAck, DecodeExportCapsAck, m, limit)
-	case GatherCapsMessage:
+	case ceph.MDSGatherCapsMessage:
 		err = decodeInto(&p.GatherCaps, DecodeGatherCaps, m, limit)
 	default:
 		return PeerMessage{}, false, nil
@@ -798,5 +733,5 @@ func EncodeMDSMapMessage(fsid [16]byte, rawMap []byte, mapFSName string, limit u
 	if uint64(len(e.Data))+41 > uint64(limit) {
 		return message.Message{}, contentError("%w", wire.ErrLimit)
 	}
-	return message.Message{Type: MDSMapMessageType, Version: 2, CompatVersion: 1, Priority: peerPriority, Front: e.Data}, nil
+	return message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Priority: peerPriority, Front: e.Data}, nil
 }

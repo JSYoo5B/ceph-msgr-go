@@ -31,7 +31,7 @@ func versionRelayReply(tid, handle uint64) message.Message {
 	e.U64(handle)
 	e.U64(71)
 	e.U64(65)
-	return message.Message{Type: mon.MonGetVersionReplyMessage, Transaction: tid, Sequence: 9, Version: 2, Front: e.Data}
+	return message.Message{Type: ceph.MonGetVersionReplyMessage, Transaction: tid, Sequence: 9, Version: 2, Front: e.Data}
 }
 
 func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {

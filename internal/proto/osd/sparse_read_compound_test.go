@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -53,7 +54,7 @@ func TestSparseReadCompoundAdmittedAcrossEncoders(t *testing.T) {
 		}
 		for version, encode := range inactiveCopyFromEncoders() {
 			m, err := encode(sparseReadCompoundRequest(ops))
-			if err != nil || m.Type != RequestMessage || len(m.Front) == 0 || len(m.Data) != 0 || len(m.Middle) != 0 {
+			if err != nil || m.Type != ceph.OSDOpMessage || len(m.Front) == 0 || len(m.Data) != 0 || len(m.Middle) != 0 {
 				t.Fatal("reviewed compound did not encode", name, version, err)
 			}
 		}

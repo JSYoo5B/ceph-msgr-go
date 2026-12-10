@@ -2,6 +2,7 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -97,5 +98,5 @@ func encodeReplicatedPGList(r PGListRequest, features uint64, limit uint32, vers
 	e.U32(0)
 	e.U32(0) // Attempt zero; no resend on split or unblock.
 	e.U64(features)
-	return message.Message{Type: RequestMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data, Data: bytes.Clone(payload)}, nil
+	return message.Message{Type: ceph.OSDOpMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data, Data: bytes.Clone(payload)}, nil
 }

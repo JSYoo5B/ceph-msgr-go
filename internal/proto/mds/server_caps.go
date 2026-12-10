@@ -61,14 +61,14 @@ func EncodeServerCaps(c Caps, tid uint64, features uint64, limit uint32) (messag
 		uint64(len(c.FscryptAuth)), uint64(len(c.FscryptFile)), uint64(len(c.Layout.PoolNamespace))); err != nil {
 		return message.Message{}, err
 	}
-	return serverMessage(ClientCapsMessage, capsVersion, 1, tid, encodeCapsFront(c), bytes.Clone(c.Xattrs), nil, limit)
+	return serverMessage(ceph.ClientCapsMessage, capsVersion, 1, tid, encodeCapsFront(c), bytes.Clone(c.Xattrs), nil, limit)
 }
 
 // decodeServerCaps decodes a client's MClientCaps 12/1 (UPDATE, FLUSH,
 // FLUSHSNAP, RELEASE, DROP and the rest) on a session with FLOCK and
 // EXPORT_PEER; the xattr blob must exactly fill the middle segment.
 func decodeServerCaps(m message.Message, features uint64, limit uint32) (Caps, error) {
-	if err := serverEnvelope(m, ClientCapsMessage, limit, true, false, [2]uint16{capsVersion, 1}); err != nil {
+	if err := serverEnvelope(m, ceph.ClientCapsMessage, limit, true, false, [2]uint16{capsVersion, 1}); err != nil {
 		return Caps{}, err
 	}
 	if err := checkCapsForm(features); err != nil {
@@ -92,7 +92,7 @@ type CapRelease struct {
 }
 
 func decodeServerCapRelease(m message.Message, limit uint32) (CapRelease, error) {
-	if err := serverEnvelope(m, ClientCapReleaseMessage, limit, false, false, [2]uint16{2, 1}); err != nil {
+	if err := serverEnvelope(m, ceph.ClientCapReleaseMessage, limit, false, false, [2]uint16{2, 1}); err != nil {
 		return CapRelease{}, err
 	}
 	items, barrier, err := DecodeCapRelease(m, limit)
@@ -105,7 +105,7 @@ func decodeServerCapRelease(m message.Message, limit uint32) (CapRelease, error)
 // decodeServerLease decodes a client's MClientLease 1/1 (a stock client
 // sends RELEASE and RENEW).
 func decodeServerLease(m message.Message, limit uint32) (Lease, error) {
-	if err := serverEnvelope(m, ClientLeaseMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
+	if err := serverEnvelope(m, ceph.ClientLeaseMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
 		return Lease{}, err
 	}
 	l, err := DecodeLease(m, limit)
@@ -118,7 +118,7 @@ func EncodeServerLease(l Lease, limit uint32) (message.Message, error) {
 	if err := serverWithin(limit, uint64(len(l.DentryName))); err != nil {
 		return message.Message{}, err
 	}
-	return serverMessage(ClientLeaseMessage, 1, 1, 0, EncodeLease(l).Front, nil, nil, limit)
+	return serverMessage(ceph.ClientLeaseMessage, 1, 1, 0, EncodeLease(l).Front, nil, nil, limit)
 }
 
 // EncodeSnap builds MClientSnap 1/1 (ceph_mds_snap_head, the split inodes and
@@ -143,7 +143,7 @@ func EncodeSnap(s Snap, limit uint32) (message.Message, error) {
 		e.U64(v)
 	}
 	e.Raw(s.Trace)
-	return serverMessage(ClientSnapMessage, 1, 1, 0, e.Data, nil, nil, limit)
+	return serverMessage(ceph.ClientSnapMessage, 1, 1, 0, e.Data, nil, nil, limit)
 }
 
 // EncodeQuota builds MClientQuota 1/1 (the inode, its recursive statistics
@@ -159,7 +159,7 @@ func EncodeQuota(q Quota, limit uint32) (message.Message, error) {
 	b.U64(uint64(q.MaxBytes))
 	b.U64(uint64(q.MaxFiles))
 	e.Struct(1, 1, b.Data)
-	return serverMessage(ClientQuotaMessage, 1, 1, 0, e.Data, nil, nil, limit)
+	return serverMessage(ceph.ClientQuotaMessage, 1, 1, 0, e.Data, nil, nil, limit)
 }
 
 // ClientMetric is one ClientMetricMessage: the metric type and its
@@ -190,7 +190,7 @@ var clientMetricVersions = map[uint32][2]uint8{
 // a u32 type and the payload's envelope at that type's pinned version and
 // compat. Payload bodies stay raw, bounded by the frame.
 func decodeClientMetrics(m message.Message, limit uint32) (ClientMetrics, error) {
-	if err := serverEnvelope(m, ClientMetricsMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
+	if err := serverEnvelope(m, ceph.ClientMetricsMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
 		return ClientMetrics{}, err
 	}
 	d := cloneFront(m)
@@ -229,7 +229,7 @@ type InboundReconnect struct {
 // segment: 5/4, or 3/3 on a session with MDSENC. The v2 and v1 forms of
 // sessions without MDSENC are not implemented.
 func decodeServerReconnect(m message.Message, features uint64, limit uint32) (InboundReconnect, error) {
-	if err := serverEnvelope(m, ClientReconnectMessage, limit, false, true, [2]uint16{reconnectVersion, reconnectCompat}, [2]uint16{3, 3}); err != nil {
+	if err := serverEnvelope(m, ceph.ClientReconnectMessage, limit, false, true, [2]uint16{reconnectVersion, reconnectCompat}, [2]uint16{3, 3}); err != nil {
 		return InboundReconnect{}, err
 	}
 	if len(m.Front) != 0 {
@@ -279,7 +279,7 @@ type Reclaim struct {
 }
 
 func decodeServerReclaim(m message.Message, limit uint32) (Reclaim, error) {
-	if err := serverEnvelope(m, ClientReclaimMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
+	if err := serverEnvelope(m, ceph.ClientReclaimMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
 		return Reclaim{}, err
 	}
 	d := cloneFront(m)
@@ -317,5 +317,5 @@ func EncodeReclaimReply(r ReclaimReply, features uint64, limit uint32) (message.
 	e.U32(uint32(r.Result))
 	e.U32(r.Epoch)
 	ceph.EncodeAddresses(&e, r.Addresses)
-	return serverMessage(ClientReclaimReplyMessage, 1, 1, 0, e.Data, nil, nil, limit)
+	return serverMessage(ceph.ClientReclaimReplyMessage, 1, 1, 0, e.Data, nil, nil, limit)
 }

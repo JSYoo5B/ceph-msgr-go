@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"cmp"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math/bits"
 	"strings"
@@ -15,11 +16,9 @@ import (
 // osd/osd_types.h (spg_t), common/hobject.{h,cc}, include/rados.h and
 // osdc/Objecter.cc:3835-3920. LGPL-2.1 sources; no implementation copied.
 const (
-	// BackoffMessage is sent and received with header exactly 1/1.
-	BackoffMessage  uint16 = 61
-	BackoffBlock    uint8  = 1
-	BackoffAckBlock uint8  = 2
-	BackoffUnblock  uint8  = 3
+	BackoffBlock    uint8 = 1
+	BackoffAckBlock uint8 = 2
+	BackoffUnblock  uint8 = 3
 )
 
 // Backoff identifies a connection-local restriction, not an object operation
@@ -171,7 +170,7 @@ func EncodeBackoff(b Backoff, limit uint32) (message.Message, error) {
 	e.U64(b.ID)
 	e.Raw(begin)
 	e.Raw(end)
-	return message.Message{Type: BackoffMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: ceph.OSDBackoffMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // EncodeBackoffAck keeps the original block's epoch even if a newer OSDMap has
@@ -212,7 +211,7 @@ func DecodeBackoff(m message.Message, limit uint32) (Backoff, error) {
 	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
 		return b, err
 	}
-	if m.Type != BackoffMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
+	if m.Type != ceph.OSDBackoffMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return b, message.ErrFrame
 	}
 	if m.Version != 1 || m.CompatVersion != 1 {

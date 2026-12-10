@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"time"
@@ -65,36 +66,36 @@ type (
 
 // Message types of the cache and migrator messages, and of MMDSMap.
 const (
-	MDSResolveMessage              = mds.ResolveMessage
-	MDSResolveAckMessage           = mds.ResolveAckMessage
-	MDSCacheRejoinMessage          = mds.CacheRejoinMessage
-	MDSDiscoverMessage             = mds.DiscoverMessage
-	MDSDiscoverReplyMessage        = mds.DiscoverReplyMessage
-	MDSDirUpdateMessage            = mds.DirUpdateMessage
-	MDSCacheExpireMessage          = mds.CacheExpireMessage
-	MDSDentryUnlinkMessage         = mds.DentryUnlinkMessage
-	MDSFragmentNotifyMessage       = mds.FragmentNotifyMessage
-	MDSDentryLinkMessage           = mds.DentryLinkMessage
-	MDSFindInoMessage              = mds.FindInoMessage
-	MDSFindInoReplyMessage         = mds.FindInoReplyMessage
-	MDSOpenInoMessage              = mds.OpenInoMessage
-	MDSOpenInoReplyMessage         = mds.OpenInoReplyMessage
-	MDSSnapUpdateMessage           = mds.SnapUpdateMessage
-	MDSFragmentNotifyAckMessage    = mds.FragmentNotifyAckMessage
-	MDSExportDirDiscoverMessage    = mds.ExportDirDiscoverMessage
-	MDSExportDirDiscoverAckMessage = mds.ExportDirDiscoverAckMessage
-	MDSExportDirCancelMessage      = mds.ExportDirCancelMessage
-	MDSExportDirPrepMessage        = mds.ExportDirPrepMessage
-	MDSExportDirPrepAckMessage     = mds.ExportDirPrepAckMessage
-	MDSExportDirMessage            = mds.ExportDirMessage
-	MDSExportDirAckMessage         = mds.ExportDirAckMessage
-	MDSExportDirNotifyMessage      = mds.ExportDirNotifyMessage
-	MDSExportDirNotifyAckMessage   = mds.ExportDirNotifyAckMessage
-	MDSExportDirFinishMessage      = mds.ExportDirFinishMessage
-	MDSExportCapsMessage           = mds.ExportCapsMessage
-	MDSExportCapsAckMessage        = mds.ExportCapsAckMessage
-	MDSGatherCapsMessage           = mds.GatherCapsMessage
-	MDSMapMessage                  = mds.MDSMapMessageType
+	MDSResolveMessage              = ceph.MDSResolveMessage
+	MDSResolveAckMessage           = ceph.MDSResolveAckMessage
+	MDSCacheRejoinMessage          = ceph.MDSCacheRejoinMessage
+	MDSDiscoverMessage             = ceph.MDSDiscoverMessage
+	MDSDiscoverReplyMessage        = ceph.MDSDiscoverReplyMessage
+	MDSDirUpdateMessage            = ceph.MDSDirUpdateMessage
+	MDSCacheExpireMessage          = ceph.MDSCacheExpireMessage
+	MDSDentryUnlinkMessage         = ceph.MDSDentryUnlinkMessage
+	MDSFragmentNotifyMessage       = ceph.MDSFragmentNotifyMessage
+	MDSDentryLinkMessage           = ceph.MDSDentryLinkMessage
+	MDSFindInoMessage              = ceph.MDSFindInoMessage
+	MDSFindInoReplyMessage         = ceph.MDSFindInoReplyMessage
+	MDSOpenInoMessage              = ceph.MDSOpenInoMessage
+	MDSOpenInoReplyMessage         = ceph.MDSOpenInoReplyMessage
+	MDSSnapUpdateMessage           = ceph.MDSSnapUpdateMessage
+	MDSFragmentNotifyAckMessage    = ceph.MDSFragmentNotifyAckMessage
+	MDSExportDirDiscoverMessage    = ceph.MDSExportDirDiscoverMessage
+	MDSExportDirDiscoverAckMessage = ceph.MDSExportDirDiscoverAckMessage
+	MDSExportDirCancelMessage      = ceph.MDSExportDirCancelMessage
+	MDSExportDirPrepMessage        = ceph.MDSExportDirPrepMessage
+	MDSExportDirPrepAckMessage     = ceph.MDSExportDirPrepAckMessage
+	MDSExportDirMessage            = ceph.MDSExportDirMessage
+	MDSExportDirAckMessage         = ceph.MDSExportDirAckMessage
+	MDSExportDirNotifyMessage      = ceph.MDSExportDirNotifyMessage
+	MDSExportDirNotifyAckMessage   = ceph.MDSExportDirNotifyAckMessage
+	MDSExportDirFinishMessage      = ceph.MDSExportDirFinishMessage
+	MDSExportCapsMessage           = ceph.MDSExportCapsMessage
+	MDSExportCapsAckMessage        = ceph.MDSExportCapsAckMessage
+	MDSGatherCapsMessage           = ceph.MDSGatherCapsMessage
+	MDSMapMessage                  = ceph.MDSMapMessage
 )
 
 // MMDSCacheRejoin ops.
@@ -185,7 +186,7 @@ type mdsPeerDecoded struct {
 // raw (nil).
 func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
 	return func(m message.Message) (any, error) {
-		if m.Type == mds.MDSMapMessageType {
+		if m.Type == ceph.MDSMapMessage {
 			decoded, err := mds.DecodeMDSMapMessage(m, limit)
 			if err != nil {
 				return nil, malformed(err)

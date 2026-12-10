@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -37,7 +38,7 @@ func nativeMapMessage(t *testing.T, name string) message.Message {
 	if m.Sequence != 1 || m.Transaction != 0 || m.AckSequence != 3 || m.Priority != 127 || len(m.Data) != 0 || !bytes.Equal(header, m.Segments()[0]) {
 		t.Fatal("native offline map header lost", m)
 	}
-	if m.CompatVersion != 1 || (m.Type == FSMapUserMessage && m.Version != 1) || (m.Type == MDSMapMessageType && m.Version != 2) {
+	if m.CompatVersion != 1 || (m.Type == ceph.FSMapUserMessage && m.Version != 1) || (m.Type == ceph.MDSMapMessage && m.Version != 2) {
 		t.Fatal("native canonical current map version/compat lost", m)
 	}
 	return m

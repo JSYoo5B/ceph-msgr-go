@@ -123,7 +123,7 @@ func (r *mapVersionRelay) requestLocked(c *mapVersionRelayConn, m message.Messag
 		r.tells = append(r.tells, mapVersionTell{Connection: c.id, TID: m.Transaction, Sequence: m.Sequence})
 		return nil
 	}
-	if m.Type != mon.MonGetVersionMessage {
+	if m.Type != ceph.MonGetVersionMessage {
 		return nil
 	}
 	d := wire.NewDecoderLimit(m.Front, mapVersionRelayLimit)
@@ -154,7 +154,7 @@ func (r *mapVersionRelay) reply(c *mapVersionRelayConn, m message.Message) (bool
 		}
 		return false, nil
 	}
-	if m.Type != mon.MonGetVersionReplyMessage {
+	if m.Type != ceph.MonGetVersionReplyMessage {
 		return false, nil
 	}
 	decoded, err := mon.DecodeMonGetVersionReply(m, mapVersionRelayLimit)

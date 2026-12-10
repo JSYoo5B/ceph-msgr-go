@@ -2,6 +2,7 @@ package mds
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -19,7 +20,7 @@ func TestReconnectRoundTripOrderingAndLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Type != ClientReconnectMessage || m.Version != 5 || m.CompatVersion != 4 || len(m.Front) != 0 || len(m.Data) == 0 {
+	if m.Type != ceph.ClientReconnectMessage || m.Version != 5 || m.CompatVersion != 4 || len(m.Front) != 0 || len(m.Data) == 0 {
 		t.Fatal("reconnect envelope", m)
 	}
 	// First map key is the lowest inode; its body is a v2/compat1 envelope.

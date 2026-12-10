@@ -103,7 +103,7 @@ func nextMessage(t *testing.T, p *MgrPeer) MgrInboundMessage {
 func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
-	o.message(t, message.Message{Sequence: 1, Type: mgr.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: nativeFront(t, "open-osd")})
+	o.message(t, message.Message{Sequence: 1, Type: ceph.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: nativeFront(t, "open-osd")})
 	m := nextMessage(t, p)
 	if m.Open == nil || m.Open.DaemonName != "0" || m.Open.ServiceDaemon || m.Report != nil || len(m.Front) == 0 {
 		t.Fatalf("open %+v", m)
@@ -111,11 +111,11 @@ func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 	if err := p.Configure(context.Background(), MgrConfigure{StatsPeriod: 5, StatsThreshold: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if c := o.next(t); c.Type != mgr.MgrConfigureMessage || c.Version != 4 || !bytes.Equal(c.Front, nativeFront(t, "configure-plain")) {
+	if c := o.next(t); c.Type != ceph.MgrConfigureMessage || c.Version != 4 || !bytes.Equal(c.Front, nativeFront(t, "configure-plain")) {
 		t.Fatal("configure on the wire", c)
 	}
 	for seq, name := range []string{"report-declare", "report-second"} {
-		o.message(t, message.Message{Sequence: uint64(seq + 2), Type: mgr.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, name)})
+		o.message(t, message.Message{Sequence: uint64(seq + 2), Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, name)})
 	}
 	first, second := nextMessage(t, p), nextMessage(t, p)
 	if first.Report == nil || len(first.Report.Counters) != 2 || first.Report.Counters[1].AvgCount2 != 23 ||
@@ -123,7 +123,7 @@ func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 		second.Report.Counters[1].Path != "z" || second.Report.Counters[1].Value != 41 {
 		t.Fatalf("reports %+v %+v", first.Report, second.Report)
 	}
-	o.message(t, message.Message{Sequence: 4, Type: mgr.PGStatsMessage, Version: 2, CompatVersion: 1, Front: nativeFront(t, "pgstats-acceptor")})
+	o.message(t, message.Message{Sequence: 4, Type: ceph.PGStatsMessage, Version: 2, CompatVersion: 1, Front: nativeFront(t, "pgstats-acceptor")})
 	if m := nextMessage(t, p); m.PGStats == nil || len(m.PGStats.PGs) != 2 || m.PGStats.Epoch != 77 || m.PGStats.OSD.UpFrom != 12 {
 		t.Fatalf("PG statistics %+v", m.PGStats)
 	}
@@ -136,7 +136,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
 	o.send(t, 1, rawOnlyType, []byte("before"))
-	o.message(t, message.Message{Sequence: 2, Type: mgr.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, "report-second")})
+	o.message(t, message.Message{Sequence: 2, Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, "report-second")})
 	if m := nextMessage(t, p); string(m.Front) != "before" {
 		t.Fatal("accepted message before the failure", m)
 	}
@@ -167,7 +167,7 @@ func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 		declaration := append(binary.LittleEndian.AppendUint32([]byte{3, 1}, uint32(len(body))), body...)
 		front := slices.Concat(str("0"), one, declaration, str(string([]byte{1, 1, 0, 0, 0, 0})), one, str(path),
 			str(""), []byte{0}, make([]byte, 12), []byte{0, 0})
-		return message.Message{Sequence: seq, Type: mgr.MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
+		return message.Message{Sequence: seq, Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
 	}
 	if 8*length > mgr.MaxMgrCounterSchemaPathBytes || 9*length <= mgr.MaxMgrCounterSchemaPathBytes {
 		t.Fatal("the path length does not straddle the bound")
@@ -352,7 +352,7 @@ func TestMgrPeerCloseAcknowledgementEchoesOnce(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9002})
 	front := nativeFront(t, "close")
-	o.message(t, message.Message{Sequence: 1, Type: mgr.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: front})
+	o.message(t, message.Message{Sequence: 1, Type: ceph.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: front})
 	c := nextMessage(t, p).Close
 	if c == nil || c.DaemonName != "d1" || c.ServiceName != "ceph-msgr" {
 		t.Fatalf("close %+v", c)
@@ -360,7 +360,7 @@ func TestMgrPeerCloseAcknowledgementEchoesOnce(t *testing.T) {
 	if err := c.Acknowledge(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if e := o.next(t); e.Type != mgr.MgrCloseMessage || e.Version != 1 || e.CompatVersion != 1 || !bytes.Equal(e.Front, front) {
+	if e := o.next(t); e.Type != ceph.MgrCloseMessage || e.Version != 1 || e.CompatVersion != 1 || !bytes.Equal(e.Front, front) {
 		t.Fatal("echo on the wire", e)
 	}
 	if err := c.Acknowledge(context.Background()); !errors.Is(err, ErrMgrReplyDuplicate) {
@@ -385,7 +385,7 @@ func TestMgrPeerMalformedDaemonMessageEndsTheSession(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
 	front := nativeFront(t, "open-osd")
-	o.message(t, message.Message{Sequence: 1, Type: mgr.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: front[:len(front)-1]})
+	o.message(t, message.Message{Sequence: 1, Type: ceph.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: front[:len(front)-1]})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := p.Next(ctx); !errors.Is(err, message.ErrFrame) {

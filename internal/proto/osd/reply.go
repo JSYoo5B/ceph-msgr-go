@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -22,7 +23,7 @@ func DecodeReply(m message.Message, limit uint32) (Reply, error) {
 		return r, err
 	}
 	r.RawFront, r.RawData = bytes.Clone(m.Front), bytes.Clone(m.Data)
-	if m.Type != ReplyMessage || len(m.Middle) != 0 {
+	if m.Type != ceph.OSDOpReplyMessage || len(m.Middle) != 0 {
 		return r, message.ErrFrame
 	}
 	if m.Version != 6 || m.CompatVersion != 2 {

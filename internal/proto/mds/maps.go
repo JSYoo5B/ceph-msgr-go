@@ -46,7 +46,7 @@ func decodeTime(d *wire.Decoder) Time { return Time{Seconds: d.U32(), Nanosecond
 
 func DecodeFSMapUser(m message.Message, limit uint32) (FSMapUser, error) {
 	var result FSMapUser
-	raw, err := frameFront(m, FSMapUserMessage, 1, 1, limit)
+	raw, err := frameFront(m, ceph.FSMapUserMessage, 1, 1, limit)
 	if err != nil {
 		return result, err
 	}
@@ -88,7 +88,7 @@ func DecodeFSMapUser(m message.Message, limit uint32) (FSMapUser, error) {
 // to the receiving connection, not this standalone wire decoder.
 func DecodeMDSMapMessage(m message.Message, limit uint32) (MDSMapMessage, error) {
 	var result MDSMapMessage
-	raw, err := frameFront(m, MDSMapMessageType, 2, 1, limit)
+	raw, err := frameFront(m, ceph.MDSMapMessage, 2, 1, limit)
 	if err != nil {
 		return result, err
 	}

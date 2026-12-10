@@ -3,18 +3,11 @@ package mon
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
-)
-
-const (
-	// ConfigMessage is received with header version at least 1 and compat at
-	// most 1.
-	ConfigMessage uint16 = 62
-	// GetConfigMessage is sent with header 1/1.
-	GetConfigMessage uint16 = 63
 )
 
 // ConfigSubscribe requests continuous effective configuration updates without
@@ -34,7 +27,7 @@ func GetConfig(identity, hostname string) message.Message {
 	e.String(strings.TrimPrefix(identity, "client."))
 	e.String(hostname)
 	e.String("")
-	return message.Message{Type: GetConfigMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}
+	return message.Message{Type: ceph.GetConfigMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}
 }
 
 // DecodeConfig reads Tentacle's MConfig full replacement map. It preserves raw
@@ -48,7 +41,7 @@ func DecodeConfig(m message.Message, limit uint32) (config map[string]string, er
 			err = fmt.Errorf("%w: invalid MON config: %w", message.ErrFrame, err)
 		}
 	}()
-	if m.Type != ConfigMessage {
+	if m.Type != ceph.ConfigMessage {
 		return nil, message.ErrFrame
 	}
 	if m.Version < 1 || m.CompatVersion > 1 || m.CompatVersion > m.Version {

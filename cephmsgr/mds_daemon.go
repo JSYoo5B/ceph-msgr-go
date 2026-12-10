@@ -429,7 +429,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 		Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)}
 	var err error
 	switch {
-	case peer == entityMON && m.Type == mds.MDSMapMessageType:
+	case peer == entityMON && m.Type == ceph.MDSMapMessage:
 		var decoded mds.MDSMapMessage
 		if decoded, err = mds.DecodeMDSMapMessage(m, limit); err == nil {
 			update := publicMDSMap(decoded, -1, generation)
@@ -442,12 +442,12 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 			}
 			out.MDSMap = role
 		}
-	case peer == entityMON && m.Type == mds.MDSBeaconMessage:
+	case peer == entityMON && m.Type == ceph.MDSBeaconMessage:
 		var b mds.Beacon
 		if b, err = mds.DecodeBeacon(m, limit); err == nil {
 			out.BeaconReply = &b
 		}
-	case peer == entityMON && m.Type == mds.RemoveSnapsMessage:
+	case peer == entityMON && m.Type == ceph.RemoveSnapsMessage:
 		var r mds.RemoveSnaps
 		if r, _, err = mds.DecodeRemoveSnaps(m, limit); err == nil {
 			out.RemoveSnaps = &r
@@ -465,12 +465,12 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 				out.MgrMap = &mapped
 			}
 		}
-	case peer == entityMGR && m.Type == mgr.MgrConfigureMessage:
+	case peer == entityMGR && m.Type == ceph.MgrConfigureMessage:
 		var c mgr.MgrConfigure
 		if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
 			out.MgrConfigure = &MgrServiceConfigure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
 		}
-	case peer == entityMGR && m.Type == mgr.MgrCloseMessage:
+	case peer == entityMGR && m.Type == ceph.MgrCloseMessage:
 		if _, _, err = mgr.DecodeMgrClose(m, limit); err == nil {
 			out.MgrClose = true
 		}

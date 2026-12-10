@@ -404,7 +404,7 @@ func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	if err := o.AckBackoff(ctx, event); err != nil {
 		t.Fatal(err)
 	}
-	if ack := peer.next(t); ack.Type != osd.BackoffMessage {
+	if ack := peer.next(t); ack.Type != ceph.OSDBackoffMessage {
 		t.Fatal(ack)
 	}
 	input := backoffTransportRequest()

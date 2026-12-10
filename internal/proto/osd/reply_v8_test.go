@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -67,7 +68,7 @@ func syntheticReplyV8(result int32, redirect bool) message.Message {
 		stat.U32(123456789)
 		data = append(stat.Data, 0, 255, 'a', 0, 'b')
 	}
-	return message.Message{Type: ReplyMessage, Version: 8, CompatVersion: 2, Transaction: 77, Front: e.Data, Data: data}
+	return message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Transaction: 77, Front: e.Data, Data: data}
 }
 
 func TestReplyV8RetainsSignedStatusFlagsAndOwnedPayload(t *testing.T) {
@@ -189,7 +190,7 @@ func TestReplyV8MatchesFreshNativeMessages(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if m.Type != ReplyMessage || m.Version != 8 || m.CompatVersion != 2 || m.Transaction != 77 || m.Sequence != 1 || m.AckSequence != 3 || !bytes.Equal(m.Segments()[0], header) {
+			if m.Type != ceph.OSDOpReplyMessage || m.Version != 8 || m.CompatVersion != 2 || m.Transaction != 77 || m.Sequence != 1 || m.AckSequence != 3 || !bytes.Equal(m.Segments()[0], header) {
 				t.Fatal("native reply/header mismatch", m)
 			}
 			r, err := DecodeReplyV8(m, wire.DefaultLimit)
@@ -219,6 +220,6 @@ func FuzzDecodeReplyV8(f *testing.F) {
 		if len(front)+len(data) > 65536 {
 			t.Skip()
 		}
-		DecodeReplyV8(message.Message{Type: ReplyMessage, Version: 8, CompatVersion: 2, Front: front, Data: data}, 65536)
+		DecodeReplyV8(message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: front, Data: data}, 65536)
 	})
 }

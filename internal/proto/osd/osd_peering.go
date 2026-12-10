@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -53,76 +54,6 @@ import (
 // write 127. The pinned erasure-code backends send sub-operations at the
 // client operation's priority; a consumer mirroring that sets
 // message.Message.Priority itself. Decoders do not check the priority.
-const (
-	// OSDECSubOpWriteMessage is sent and received with header MOSDECSubOpWrite 2/1
-	// (messages/MOSDECSubOpWrite.h).
-	OSDECSubOpWriteMessage uint16 = 108
-
-	// OSDECSubOpWriteReplyMessage is sent and received with header MOSDECSubOpWriteReply
-	// 2/1 (messages/MOSDECSubOpWriteReply.h).
-	OSDECSubOpWriteReplyMessage uint16 = 109
-
-	// OSDECSubOpReadMessage is sent and received with header MOSDECSubOpRead 4/1
-	// (messages/MOSDECSubOpRead.h).
-	OSDECSubOpReadMessage uint16 = 110
-
-	// OSDECSubOpReadReplyMessage is sent and received with header MOSDECSubOpReadReply
-	// 2/1 (messages/MOSDECSubOpReadReply.h).
-	OSDECSubOpReadReplyMessage uint16 = 111
-
-	// OSDRepOpMessage is sent and received with header MOSDRepOp 3/1, only 3 admitted
-	// (messages/MOSDRepOp.h).
-	OSDRepOpMessage uint16 = 112
-
-	// OSDRepOpReplyMessage is sent and received with header MOSDRepOpReply 2/1
-	// (messages/MOSDRepOpReply.h).
-	OSDRepOpReplyMessage uint16 = 113
-
-	// OSDPGUpdateLogMissingMessage is sent and received with header
-	// MOSDPGUpdateLogMissing 3/1 (messages/MOSDPGUpdateLogMissing.h).
-	OSDPGUpdateLogMissingMessage uint16 = 114
-
-	// OSDPGUpdateLogMissingReplyMessage is sent and received with header
-	// MOSDPGUpdateLogMissingReply 3/1
-	// (messages/MOSDPGUpdateLogMissingReply.h).
-	OSDPGUpdateLogMissingReplyMessage uint16 = 115
-
-	// OSDPGLogMessage is sent and received with header MOSDPGLog 6/6
-	// (messages/MOSDPGLog.h).
-	OSDPGLogMessage uint16 = 83
-
-	// OSDPGRemoveMessage is sent and received with header MOSDPGRemove 3/3
-	// (messages/MOSDPGRemove.h).
-	OSDPGRemoveMessage uint16 = 84
-
-	// OSDPGTrimMessage is sent and received with header MOSDPGTrim 2/2
-	// (messages/MOSDPGTrim.h).
-	OSDPGTrimMessage uint16 = 86
-
-	// OSDPGNotify2Message is sent and received with header MOSDPGNotify2 1/1
-	// (messages/MOSDPGNotify2.h).
-	OSDPGNotify2Message uint16 = 130
-
-	// OSDPGQuery2Message is sent and received with header MOSDPGQuery2 1/1
-	// (messages/MOSDPGQuery2.h).
-	OSDPGQuery2Message uint16 = 131
-
-	// OSDPGInfo2Message is sent and received with header MOSDPGInfo2 1/1
-	// (messages/MOSDPGInfo2.h).
-	OSDPGInfo2Message uint16 = 132
-
-	// OSDPGLeaseMessage is sent and received with header MOSDPGLease 1/1
-	// (messages/MOSDPGLease.h).
-	OSDPGLeaseMessage uint16 = 133
-
-	// OSDPGLeaseAckMessage is sent and received with header MOSDPGLeaseAck 1/1
-	// (messages/MOSDPGLeaseAck.h).
-	OSDPGLeaseAckMessage uint16 = 134
-
-	// OSDPGPCTMessage is sent and received with header MOSDPGPCT 1/1
-	// (messages/MOSDPGPCT.h).
-	OSDPGPCTMessage uint16 = 136
-)
 
 // Message priorities (msg/Messenger.h).
 const (
@@ -556,14 +487,14 @@ func decodePGQuery(d *wire.Decoder) PGQuery {
 }
 
 var (
-	pgNotify2Header = osdPeerHeader{typ: OSDPGNotify2Message, version: 1, compat: 1}
-	pgQuery2Header  = osdPeerHeader{typ: OSDPGQuery2Message, version: 1, compat: 1}
-	pgInfo2Header   = osdPeerHeader{typ: OSDPGInfo2Message, version: 1, compat: 1}
-	pgLogHeader     = osdPeerHeader{typ: OSDPGLogMessage, version: 6, compat: 6}
-	pgTrimHeader    = osdPeerHeader{typ: OSDPGTrimMessage, version: 2, compat: 2}
-	pgLeaseHeader   = osdPeerHeader{typ: OSDPGLeaseMessage, version: 1, compat: 1}
-	pgLeaseAckHdr   = osdPeerHeader{typ: OSDPGLeaseAckMessage, version: 1, compat: 1}
-	pgRemoveHeader  = osdPeerHeader{typ: OSDPGRemoveMessage, version: 3, compat: 3}
+	pgNotify2Header = osdPeerHeader{typ: ceph.OSDPGNotify2Message, version: 1, compat: 1}
+	pgQuery2Header  = osdPeerHeader{typ: ceph.OSDPGQuery2Message, version: 1, compat: 1}
+	pgInfo2Header   = osdPeerHeader{typ: ceph.OSDPGInfo2Message, version: 1, compat: 1}
+	pgLogHeader     = osdPeerHeader{typ: ceph.OSDPGLogMessage, version: 6, compat: 6}
+	pgTrimHeader    = osdPeerHeader{typ: ceph.OSDPGTrimMessage, version: 2, compat: 2}
+	pgLeaseHeader   = osdPeerHeader{typ: ceph.OSDPGLeaseMessage, version: 1, compat: 1}
+	pgLeaseAckHdr   = osdPeerHeader{typ: ceph.OSDPGLeaseAckMessage, version: 1, compat: 1}
+	pgRemoveHeader  = osdPeerHeader{typ: ceph.OSDPGRemoveMessage, version: 3, compat: 3}
 )
 
 // EncodeOSDPGNotify2 builds MOSDPGNotify2 1/1.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -53,7 +54,7 @@ func serverOpen(t *testing.T) []byte {
 
 func TestEncodeRequestOpenNativeLayout(t *testing.T) {
 	m := EncodeRequestOpen(map[string]string{"root": "/", "entity_id": "admin"}, ClientFeatures)
-	if m.Type != ClientSessionMessage || m.Version != 7 || m.CompatVersion != 1 || m.Priority != 127 || len(m.Middle) != 0 || len(m.Data) != 0 {
+	if m.Type != ceph.ClientSessionMessage || m.Version != 7 || m.CompatVersion != 1 || m.Priority != 127 || len(m.Middle) != 0 || len(m.Data) != 0 {
 		t.Fatalf("header = %+v", m)
 	}
 	want := "00000000" + "0000000000000000" + "0000000000000000" + "00000000" + "00000000" +
@@ -91,7 +92,7 @@ func TestEncodeSessionControlHeadOnly(t *testing.T) {
 
 func TestDecodeClientSessionVersions(t *testing.T) {
 	head := sessionHead(SessionRecallState, 3, 100, 7)
-	got, err := DecodeClientSession(message.Message{Type: ClientSessionMessage, Version: 1, CompatVersion: 1, Front: head.Data}, 0)
+	got, err := DecodeClientSession(message.Message{Type: ceph.ClientSessionMessage, Version: 1, CompatVersion: 1, Front: head.Data}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestDecodeClientSessionVersions(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("v1 = %+v", got)
 	}
-	got, err = DecodeClientSession(message.Message{Type: ClientSessionMessage, Version: 7, CompatVersion: 1, Front: serverOpen(t)}, 0)
+	got, err = DecodeClientSession(message.Message{Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: serverOpen(t)}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

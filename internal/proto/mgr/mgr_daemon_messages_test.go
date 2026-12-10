@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"reflect"
 	"slices"
@@ -50,7 +51,7 @@ func report9(declare [][]byte, pack []byte, undeclare ...string) message.Message
 		parts = append(parts, prototest.Str(u))
 	}
 	parts = append(parts, prototest.Str(""), []byte{0}, prototest.LE32(0), prototest.LE32(0), prototest.LE32(0), []byte{0}, []byte{0})
-	return message.Message{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Front: prototest.Cat(parts...)}
+	return message.Message{Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: prototest.Cat(parts...)}
 }
 
 func decodeReport(t *testing.T, m message.Message) MgrDaemonReport {
@@ -109,7 +110,7 @@ func TestMgrCounterSchemaFollowsConnectionDeclarations(t *testing.T) {
 
 func TestMgrDaemonReportVersionsAndOptionals(t *testing.T) {
 	// Version 1: name, declarations and packed only.
-	v1 := message.Message{Type: MgrReportMessage, Version: 1, CompatVersion: 1, Front: prototest.Cat(prototest.Str("x"), prototest.LE32(0), prototest.Str(string(packed())))}
+	v1 := message.Message{Type: ceph.MgrReportMessage, Version: 1, CompatVersion: 1, Front: prototest.Cat(prototest.Str("x"), prototest.LE32(0), prototest.Str(string(packed())))}
 	r, err := DecodeMgrDaemonReport(v1, 1<<20)
 	if err != nil || r.DaemonName != "x" || r.Status != nil || r.TaskStatus != nil || r.MetricReport != nil {
 		t.Fatal("v1 report", r, err)
@@ -121,7 +122,7 @@ func TestMgrDaemonReportVersionsAndOptionals(t *testing.T) {
 	front := prototest.Cat(prototest.Str("d1"), prototest.LE32(0), prototest.Str(string(packed())), prototest.LE32(1), prototest.Str("gone"), prototest.Str("svc"),
 		[]byte{1}, strMap("s", "ok"), prototest.LE32(2), envelope(1, 1, []byte{0}, le64(7)), envelope(1, 1, []byte{1}, le64(2<<32|1)),
 		prototest.Str("cfg"), prototest.LE32(1), query, report, []byte{1}, prototest.LE32(0), []byte{1}, prototest.LE32(MgrMetricOSD), payload)
-	m := message.Message{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
+	m := message.Message{Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
 	r, err = DecodeMgrDaemonReport(m, 1<<20)
 	if err != nil || r.ServiceName != "svc" || r.Status["s"] != "ok" || r.TaskStatus == nil || len(r.TaskStatus) != 0 ||
 		!reflect.DeepEqual(r.HealthMetrics, []MgrHealthMetric{{0, 7}, {1, 2<<32 | 1}}) || string(r.Config) != "cfg" ||
@@ -155,7 +156,7 @@ func TestMgrDaemonReportVersionsAndOptionals(t *testing.T) {
 			m.Front = f
 			return m
 		},
-		"another type":     func(m message.Message) message.Message { m.Type = MgrOpenMessage; return m },
+		"another type":     func(m message.Message) message.Message { m.Type = ceph.MgrOpenMessage; return m },
 		"limit below size": func(m message.Message) message.Message { return m },
 	} {
 		limit := uint32(1 << 20)
@@ -169,48 +170,48 @@ func TestMgrDaemonReportVersionsAndOptionals(t *testing.T) {
 	// A declaration of a newer version keeps its known fields and skips
 	// the tail; one older than the decoder's compat cannot exist.
 	newer := envelope(4, 3, prototest.Str("p"), prototest.Str(""), prototest.Str(""), []byte{2, 9, 1}, []byte{0xee})
-	r, err = DecodeMgrDaemonReport(message.Message{Type: MgrReportMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("x"), prototest.LE32(1), newer, prototest.Str(string(packed(5))), prototest.LE32(0))}, 1<<20)
+	r, err = DecodeMgrDaemonReport(message.Message{Type: ceph.MgrReportMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("x"), prototest.LE32(1), newer, prototest.Str(string(packed(5))), prototest.LE32(0))}, 1<<20)
 	if err != nil || len(r.Declare) != 1 || r.Declare[0].Path != "p" || r.Declare[0].Unit != 1 || r.Declare[0].Priority != 9 {
 		t.Fatal("newer declaration", r, err)
 	}
 	old := envelope(1, 1, prototest.Str("p"), prototest.Str(""), prototest.Str(""), []byte{2})
-	r, err = DecodeMgrDaemonReport(message.Message{Type: MgrReportMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("x"), prototest.LE32(1), old, prototest.Str(string(packed(5))), prototest.LE32(0))}, 1<<20)
+	r, err = DecodeMgrDaemonReport(message.Message{Type: ceph.MgrReportMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("x"), prototest.LE32(1), old, prototest.Str(string(packed(5))), prototest.LE32(0))}, 1<<20)
 	if err != nil || r.Declare[0].Priority != 5 || r.Declare[0].Unit != 0 {
 		t.Fatal("version-1 declaration reads native's default priority", r, err)
 	}
 	exact := envelope(3, 1, prototest.Str("p"), prototest.Str(""), prototest.Str(""), []byte{2, 9, 1}, []byte{0xee})
-	if _, err := DecodeMgrDaemonReport(message.Message{Type: MgrReportMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("x"), prototest.LE32(1), exact, prototest.Str(string(packed(5))), prototest.LE32(0))}, 1<<20); !errors.Is(err, message.ErrFrame) {
+	if _, err := DecodeMgrDaemonReport(message.Message{Type: ceph.MgrReportMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("x"), prototest.LE32(1), exact, prototest.Str(string(packed(5))), prototest.LE32(0))}, 1<<20); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("a known-version declaration with a tail must be refused", err)
 	}
 }
 
 func TestMgrDaemonOpenUpdateAndCloseEcho(t *testing.T) {
-	osd := message.Message{Type: MgrOpenMessage, Version: 3, CompatVersion: 1, Front: prototest.Cat(prototest.Str("0"), prototest.Str(""), []byte{0}, prototest.Str("c"), prototest.Str("d"))}
+	osd := message.Message{Type: ceph.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: prototest.Cat(prototest.Str("0"), prototest.Str(""), []byte{0}, prototest.Str("c"), prototest.Str("d"))}
 	o, err := DecodeMgrDaemonOpen(osd, 1<<20)
 	if err != nil || o.DaemonName != "0" || o.ServiceDaemon || o.Metadata != nil || string(o.Config) != "c" || string(o.ConfigDefaults) != "d" {
 		t.Fatal("OSD open", o, err)
 	}
-	service := message.Message{Type: MgrOpenMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("d1"), prototest.Str("svc"), []byte{1}, strMap("a", "1"), strMap())}
+	service := message.Message{Type: ceph.MgrOpenMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("d1"), prototest.Str("svc"), []byte{1}, strMap("a", "1"), strMap())}
 	o, err = DecodeMgrDaemonOpen(service, 1<<20)
 	if err != nil || !o.ServiceDaemon || o.Metadata["a"] != "1" || o.Status == nil || len(o.Status) != 0 || o.Config != nil {
 		t.Fatal("v2 service open", o, err)
 	}
-	unsorted := message.Message{Type: MgrOpenMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("d1"), prototest.Str("svc"), []byte{1}, strMap("b", "1", "a", "2"), strMap())}
+	unsorted := message.Message{Type: ceph.MgrOpenMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("d1"), prototest.Str("svc"), []byte{1}, strMap("b", "1", "a", "2"), strMap())}
 	if _, err := DecodeMgrDaemonOpen(unsorted, 1<<20); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("a std::map with unsorted keys must be refused", err)
 	}
-	update := message.Message{Type: MgrUpdateMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("a"), prototest.Str("mon"), []byte{0})}
+	update := message.Message{Type: ceph.MgrUpdateMessage, Version: 2, CompatVersion: 1, Front: prototest.Cat(prototest.Str("a"), prototest.Str("mon"), []byte{0})}
 	u, err := DecodeMgrDaemonUpdate(update, 1<<20)
 	if err != nil || u.NeedMetadataUpdate || u.Metadata != nil || u.ServiceName != "mon" {
 		t.Fatal("update", u, err)
 	}
-	close := message.Message{Type: MgrCloseMessage, Version: 1, CompatVersion: 1, Front: prototest.Cat(prototest.Str("d1"), prototest.Str("svc"))}
+	close := message.Message{Type: ceph.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: prototest.Cat(prototest.Str("d1"), prototest.Str("svc"))}
 	c, err := DecodeMgrDaemonClose(close, 1<<20)
 	if err != nil || c.DaemonName != "d1" || c.ServiceName != "svc" {
 		t.Fatal("close", c, err)
 	}
 	echo, err := MgrCloseEcho(c)
-	if err != nil || echo.Type != MgrCloseMessage || echo.Version != 1 || echo.CompatVersion != 1 || !bytes.Equal(echo.Front, close.Front) {
+	if err != nil || echo.Type != ceph.MgrCloseMessage || echo.Version != 1 || echo.CompatVersion != 1 || !bytes.Equal(echo.Front, close.Front) {
 		t.Fatal("echo", echo, err)
 	}
 	if _, err := MgrCloseEcho(MgrDaemonClose{DaemonName: "d1"}); err == nil {
@@ -220,7 +221,7 @@ func TestMgrDaemonOpenUpdateAndCloseEcho(t *testing.T) {
 
 func TestMgrConfigureEncodingValidatesOpaqueEntries(t *testing.T) {
 	m, err := EncodeMgrConfigure(MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}, 0, 1<<20)
-	if err != nil || m.Type != MgrConfigureMessage || m.Version != 4 || m.CompatVersion != 1 || !bytes.Equal(m.Front, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0})) {
+	if err != nil || m.Type != ceph.MgrConfigureMessage || m.Version != 4 || m.CompatVersion != 1 || !bytes.Equal(m.Front, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0})) {
 		t.Fatal("plain configure", m, err)
 	}
 	if c, err := DecodeMgrConfigure(m, 1<<20); err != nil || c.StatsPeriod != 5 || c.StatsThreshold != 2 {

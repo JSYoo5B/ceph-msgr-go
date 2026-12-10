@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -15,13 +16,6 @@ import (
 // head) and include/filepath.h. LGPL-2.1 sources; no code copied.
 
 const (
-	// ClientRequestMessage is sent with header 6/1; its decoder exists for
-	// verification only.
-	ClientRequestMessage uint16 = 24
-	// ClientRequestForwardMessage is received with header exactly 1/1.
-	ClientRequestForwardMessage uint16 = 25
-	// ClientReplyMessage is received with header exactly 1/1.
-	ClientReplyMessage uint16 = 26
 
 	// RequestHeadVersion is CEPH_MDS_REQUEST_HEAD_VERSION; it requires the
 	// MDS to advertise CEPHFS_FEATURE_32BITS_RETRY_FWD and HAS_OWNER_UIDGID.
@@ -149,7 +143,7 @@ func EncodeClientRequest(r ClientRequest, mdsFeatures []byte) (message.Message, 
 	if uint32(len(r.Releases)) > MaxRequestReleases || uint32(len(r.GIDs)) > MaxRequestGIDs || len(r.Releases) > 0xffff {
 		return message.Message{}, wire.ErrLimit
 	}
-	return message.Message{Type: ClientRequestMessage, Priority: 127, Version: 6, CompatVersion: 1, Front: encodeRequestFront(r, RequestHeadVersion), Data: bytes.Clone(r.Data)}, nil
+	return message.Message{Type: ceph.ClientRequestMessage, Priority: 127, Version: 6, CompatVersion: 1, Front: encodeRequestFront(r, RequestHeadVersion), Data: bytes.Clone(r.Data)}, nil
 }
 
 // encodeRequestFront writes the MClientRequest v6 front with a request head
@@ -219,7 +213,7 @@ func DecodeClientRequest(m message.Message, limit uint32) (ClientRequest, error)
 	var r ClientRequest
 	data := m.Data
 	m.Data = nil
-	raw, err := plainFront(m, ClientRequestMessage, 6, 1, limit)
+	raw, err := plainFront(m, ceph.ClientRequestMessage, 6, 1, limit)
 	if err != nil {
 		return r, err
 	}
@@ -316,7 +310,7 @@ type RequestForward struct {
 // DecodeRequestForward accepts the native constructor's header (version 1,
 // compat 1 after canonical encode normalization).
 func DecodeRequestForward(m message.Message, limit uint32) (RequestForward, error) {
-	raw, err := plainFront(m, ClientRequestForwardMessage, 1, 1, limit)
+	raw, err := plainFront(m, ceph.ClientRequestForwardMessage, 1, 1, limit)
 	if err != nil {
 		return RequestForward{}, err
 	}
@@ -348,7 +342,7 @@ type ClientReply struct {
 // default header version/compat (1/1 after canonical encode normalization).
 func DecodeClientReply(m message.Message, limit uint32) (ClientReply, error) {
 	var r ClientReply
-	raw, err := plainFront(m, ClientReplyMessage, 1, 1, limit)
+	raw, err := plainFront(m, ceph.ClientReplyMessage, 1, 1, limit)
 	if err != nil {
 		return r, err
 	}

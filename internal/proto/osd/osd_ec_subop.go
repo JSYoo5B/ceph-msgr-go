@@ -2,6 +2,7 @@ package osd
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -122,10 +123,10 @@ type OSDECSubOpReadReply struct {
 }
 
 var (
-	ecWriteHeader      = osdPeerHeader{typ: OSDECSubOpWriteMessage, version: 2, compat: 1, data: true}
-	ecWriteReplyHeader = osdPeerHeader{typ: OSDECSubOpWriteReplyMessage, version: 2, compat: 1}
-	ecReadHeader       = osdPeerHeader{typ: OSDECSubOpReadMessage, version: 4, compat: 1}
-	ecReadReplyHeader  = osdPeerHeader{typ: OSDECSubOpReadReplyMessage, version: 2, compat: 1, data: true}
+	ecWriteHeader      = osdPeerHeader{typ: ceph.OSDECSubOpWriteMessage, version: 2, compat: 1, data: true}
+	ecWriteReplyHeader = osdPeerHeader{typ: ceph.OSDECSubOpWriteReplyMessage, version: 2, compat: 1}
+	ecReadHeader       = osdPeerHeader{typ: ceph.OSDECSubOpReadMessage, version: 4, compat: 1}
+	ecReadReplyHeader  = osdPeerHeader{typ: ceph.OSDECSubOpReadReplyMessage, version: 2, compat: 1, data: true}
 )
 
 // ecCompat is the compat each pinned nested version is written with.

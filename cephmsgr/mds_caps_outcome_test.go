@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -66,7 +67,7 @@ func TestCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testin
 		pending <- mdsSessionOpenResult{s, err}
 	}()
 	// The refused UPDATE was neither retained nor replayed ahead of reconnect.
-	if first := peer.next(t); first.Type != mds.ClientReconnectMessage {
+	if first := peer.next(t); first.Type != ceph.ClientReconnectMessage {
 		t.Fatal("a refused cap frame preceded reconnect", first.Type, first.Transaction)
 	}
 	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))
@@ -87,7 +88,7 @@ func TestCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testin
 	}
 	frame := peer.next(t)
 	got, err := mds.DecodeCaps(frame, 0)
-	if err != nil || frame.Type != mds.ClientCapsMessage || frame.Transaction != 9 || got.Op != MDSCapOpUpdate || got.Ino != update.Ino || got.Dirty != update.Dirty ||
+	if err != nil || frame.Type != ceph.ClientCapsMessage || frame.Transaction != 9 || got.Op != MDSCapOpUpdate || got.Ino != update.Ino || got.Dirty != update.Dirty ||
 		got.SnapFollows != update.SnapFollows || got.OldestFlushTID != update.OldestFlushTID || got.Size != update.Size {
 		t.Fatal("explicit first send changed the original flush identity", frame.Transaction, got, err)
 	}
@@ -98,7 +99,7 @@ func TestCephFSSendCapsOnLostSessionIsKnownUnsentAndExplicitlySendable(t *testin
 	}
 	select {
 	case extra := <-peer.requests:
-		if extra.Type == mds.ClientCapsMessage {
+		if extra.Type == ceph.ClientCapsMessage {
 			t.Fatal("the cap frame was transmitted twice", extra.Transaction)
 		}
 	case <-time.After(50 * time.Millisecond):

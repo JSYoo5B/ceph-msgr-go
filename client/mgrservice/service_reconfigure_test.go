@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
@@ -16,7 +17,7 @@ import (
 func serviceAutomaticReports(peerMGR *serviceMGR) int {
 	empty, _ := mgr.MgrReport("svc", "reconfigure", nil, nil)
 	n := 0
-	for _, report := range peerMGR.messages(mgr.MgrReportMessage) {
+	for _, report := range peerMGR.messages(ceph.MgrReportMessage) {
 		if bytes.Equal(report.Front, empty.Front) {
 			n++
 		}
@@ -28,7 +29,7 @@ func serviceAutomaticReports(peerMGR *serviceMGR) int {
 // through a nonempty test report avoids concurrently writing its frame codec.
 func pushServiceConfigure(t *testing.T, ctx context.Context, peerMGR *serviceMGR, svc *Service, pushes ...message.Message) {
 	t.Helper()
-	status := map[string]string{"configure": fmt.Sprint(len(peerMGR.messages(mgr.MgrReportMessage)))}
+	status := map[string]string{"configure": fmt.Sprint(len(peerMGR.messages(ceph.MgrReportMessage)))}
 	request, _ := mgr.MgrReport("svc", "reconfigure", status, nil)
 	peerMGR.mu.Lock()
 	if peerMGR.reconfigure == nil {
@@ -102,7 +103,7 @@ func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
 	peerMGR.mu.Lock()
 	dials := peerMGR.connects
 	peerMGR.mu.Unlock()
-	if serviceAutomaticReports(peerMGR) != before || dials != 1 || len(peerMGR.messages(mgr.MgrOpenMessage)) != 1 || len(peerMGR.messages(mgr.MgrCloseMessage)) != 1 {
+	if serviceAutomaticReports(peerMGR) != before || dials != 1 || len(peerMGR.messages(ceph.MgrOpenMessage)) != 1 || len(peerMGR.messages(ceph.MgrCloseMessage)) != 1 {
 		t.Fatal("reconfiguration reopened the session or reports survived Close", dials)
 	}
 }
@@ -128,7 +129,7 @@ func TestMgrServiceReconfigurationCannotEnableDisabledBeacons(t *testing.T) {
 	}
 	want, _ := mgr.MgrReport("svc", "reconfigure", map[string]string{"explicit": "still-usable"}, nil)
 	clienttest.WaitFor(t, ctx, "explicit report with automatic beacons disabled", func() bool {
-		for _, got := range peerMGR.messages(mgr.MgrReportMessage) {
+		for _, got := range peerMGR.messages(ceph.MgrReportMessage) {
 			if bytes.Equal(got.Front, want.Front) {
 				return true
 			}

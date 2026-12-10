@@ -1,4 +1,4 @@
-package cephmsgr
+package ceph
 
 import (
 	"go/ast"
@@ -17,16 +17,20 @@ import (
 var messageTypeDoc = regexp.MustCompile(`^(\w+) is (sent and received|sent|received|defined only)\b`)
 
 // TestEveryMessageTypeIsClassified inventories the explicit uint16 message
-// type constants of the ceph, transport and protocol packages, including names that
-// share a type ID, rather than maintaining a second list. Each must carry its
+// type constants of this package, and of the transport and protocol packages
+// so that none is declared there unclassified, including names that share a
+// type ID, rather than maintaining a second list. Each must carry its
 // own doc comment that classifies its direction and, unless it is defined
 // only, states its header version handling, so a new message type cannot be
 // added without that statement.
 func TestEveryMessageTypeIsClassified(t *testing.T) {
 	declared := 0
-	for _, dir := range []string{"ceph", "internal/transport", "internal/proto/codec", "internal/proto/command", "internal/proto/maps", "internal/proto/mds", "internal/proto/mgr", "internal/proto/mon", "internal/proto/osd"} {
+	for _, dir := range []string{".", "../internal/transport", "../internal/proto/codec", "../internal/proto/command", "../internal/proto/maps", "../internal/proto/mds", "../internal/proto/mgr", "../internal/proto/mon", "../internal/proto/osd"} {
 		pkg := filepath.Base(dir)
-		paths, err := filepath.Glob(filepath.Join("..", dir, "*.go"))
+		if dir == "." {
+			pkg = "ceph"
+		}
+		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil || len(paths) == 0 {
 			t.Fatal("message source inventory unavailable", pkg, err)
 		}

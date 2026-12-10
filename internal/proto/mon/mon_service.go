@@ -5,7 +5,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -15,47 +14,20 @@ import (
 // part 3). Monitor::dispatch_op in ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc
 // routes the inbound types; the MON services in ceph/ceph/blob/v20.2.4/src/mon/
 // build the outbound ones. Layouts and header versions are the pinned
-// message headers named on each type; codec rules are in mon_role_codec.go.
-// Types that already have a constant elsewhere in this package (MAuth,
-// MPing, MMonGetMap, MMonGetOSDMap, MMonSubscribe and its ACK, MOSDMap, the
-// command families, MStatfs, MPoolOp, MLog, MConfig, MGetConfig, MMgrMap,
-// MMgrDigest, MServiceMap, MMonMgrReport, the OSD control messages and
-// MMonGetVersion) keep it; their constant states the client-side rule, and
-// the MON-side codec here states its own.
+// message headers named on each type; codec rules are in package
+// internal/proto/codec. The message type constants are in package ceph; a
+// type the client side also uses (MAuth, MPing, MMonGetMap, MMonGetOSDMap,
+// MMonSubscribe and its ACK, MOSDMap, the command families, MStatfs,
+// MPoolOp, MLog, MConfig, MGetConfig, MMgrMap, MMgrDigest, MServiceMap,
+// MMonMgrReport, the OSD control messages and MMonGetVersion) has its
+// client-side rule on its constant, and the MON-side codec here states its
+// own.
 //
 // Inbound decoders deliver what the peer wrote; nothing is checked against
 // the MON's state (caps, map epochs, subscription policy). Outbound encoders
 // write consumer content: maps, digests, configuration and log entries are
 // consumer bytes encoded for the session's features, and no reply is ever
 // built on the library's initiative.
-const (
-	// MDSMapMessage is sent by the MON role: MMDSMap, header 2/1 (messages/MMDSMap.h), MON to MDS
-	// and clients.
-	MDSMapMessage uint16 = 21
-	// FSMapMessage is sent by the MON role: MFSMap, header 1/1 (messages/MFSMap.h).
-	FSMapMessage uint16 = 45
-	// FSMapUserMessage is sent by the MON role: MFSMapUser, header 1/1 (messages/MFSMapUser.h).
-	FSMapUserMessage uint16 = 103
-	// GetPoolStatsMessage is received by the MON role: MGetPoolStats, header 1/1
-	// (messages/MGetPoolStats.h).
-	GetPoolStatsMessage uint16 = 58
-	// GetPoolStatsReplyMessage is sent by the MON role: MGetPoolStatsReply, header 2/1
-	// (messages/MGetPoolStatsReply.h).
-	GetPoolStatsReplyMessage uint16 = 59
-	// MDSLoadTargetsMessage is received by the MON role: MMDSLoadTargets, header 1/1
-	// (messages/MMDSLoadTargets.h).
-	MDSLoadTargetsMessage uint16 = 0x20a
-	// NVMeofGwBeaconMessage is received by the MON role: MNVMeofGwBeacon, header 1/1 or 2/2 by the
-	// gateway's constructor argument (messages/MNVMeofGwBeacon.h);
-	// delivered raw (see NVMeofGwBeacon).
-	NVMeofGwBeaconMessage uint16 = 0x801
-	// NVMeofGwMapMessage is sent by the MON role: MNVMeofGwMap, header 1/1
-	// (messages/MNVMeofGwMap.h).
-	NVMeofGwMapMessage uint16 = 0x800
-	// RemoveSnapsMessage is sent and received by the MON role: MRemoveSnaps, header 1/1 (messages/MRemoveSnaps.h);
-	// MDS to MON, and MON to OSD.
-	RemoveSnapsMessage uint16 = 90
-)
 
 // MON-side rules for constants defined with the client codecs:
 // MAuth 17 is received 1/1 (class 1/0); MAuthReply 18 sent 1/1; MPing 2
@@ -118,7 +90,7 @@ func EncodeMonAuthReply(r MonAuthReply, limit uint32) (message.Message, error) {
 // DecodeMonPingRequest reads a received MPing 1/1, whose front is empty.
 func DecodeMonPingRequest(m message.Message, limit uint32) (err error) {
 	defer codec.MonWrap("MPing", &err)
-	d, err := codec.MonDecoder(m, PingMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.PingMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return err
 	}
@@ -131,7 +103,7 @@ func DecodeMonPingRequest(m message.Message, limit uint32) (err error) {
 func EncodeMonPingReply(payload []byte, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Bytes(payload)
-	return e.Message(PingMessage, 1, 0, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.PingMessage, 1, 0, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonGetMap reads MMonGetMap 1/1, whose front is empty.
@@ -281,7 +253,7 @@ type MonStatfs struct {
 // DecodeMonStatfs reads MStatfs 2/1.
 func DecodeMonStatfs(m message.Message, limit uint32) (s MonStatfs, err error) {
 	defer codec.MonWrap("MStatfs", &err)
-	d, err := codec.MonDecoder(m, StatfsMessage, 2, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.StatfsMessage, 2, 1, false, false, limit)
 	if err != nil {
 		return s, err
 	}
@@ -304,7 +276,7 @@ func EncodeMonStatfsReply(r StatfsReplyResult, limit uint32) (message.Message, e
 	e.U64(r.KBUsed)
 	e.U64(r.KBAvail)
 	e.U64(r.Objects)
-	return e.Message(StatfsReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.StatfsReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // MonPoolOp is a received MPoolOp 4/2. The obsolete auid is ignored, as the
@@ -321,7 +293,7 @@ type MonPoolOp struct {
 // DecodeMonPoolOp reads MPoolOp 4/2.
 func DecodeMonPoolOp(m message.Message, limit uint32) (p MonPoolOp, err error) {
 	defer codec.MonWrap("MPoolOp", &err)
-	d, err := codec.MonDecoder(m, PoolOpMessage, 4, 2, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.PoolOpMessage, 4, 2, false, false, limit)
 	if err != nil {
 		return p, err
 	}
@@ -358,7 +330,7 @@ func EncodeMonPoolOpReply(r MonPoolOpReply, limit uint32) (message.Message, erro
 	if len(r.Response) > 0 {
 		e.Bytes(r.Response)
 	}
-	return e.Message(PoolOpReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.PoolOpReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // MonGetPoolStats is a received MGetPoolStats 1/1.
@@ -371,7 +343,7 @@ type MonGetPoolStats struct {
 // DecodeMonGetPoolStats reads MGetPoolStats 1/1.
 func DecodeMonGetPoolStats(m message.Message, limit uint32) (g MonGetPoolStats, err error) {
 	defer codec.MonWrap("MGetPoolStats", &err)
-	d, err := codec.MonDecoder(m, GetPoolStatsMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.GetPoolStatsMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return g, err
 	}
@@ -421,13 +393,13 @@ func EncodeMonGetPoolStatsReply(r MonGetPoolStatsReply, limit uint32) (message.M
 	}
 	e.Raw(r.PoolStats)
 	e.Bool(r.PerPool)
-	return e.Message(GetPoolStatsReplyMessage, 2, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.GetPoolStatsReplyMessage, 2, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonLog reads a received MLog 1/1 (the batch a daemon or client
 // sends to its MON) with DecodeLog's entry rules.
 func DecodeMonLog(m message.Message, limit uint32) (LogBatch, error) {
-	if m.Type != LogMessage || m.Version != 1 || m.CompatVersion != 1 {
+	if m.Type != ceph.LogMessage || m.Version != 1 || m.CompatVersion != 1 {
 		return LogBatch{}, fmt.Errorf("MLog: %w: header %d/%d, admitted 1/1", codec.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
 	if m.FrameSize() > uint64(limit) {
@@ -462,7 +434,7 @@ func EncodeMonLog(b LogBatch, limit uint32) (message.Message, error) {
 			p.String(entry.Channel)
 		})
 	}
-	return e.Message(LogMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.LogMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // MonGetConfig is a received MGetConfig 1/1: the entity, host and device
@@ -476,7 +448,7 @@ type MonGetConfig struct {
 // DecodeMonGetConfig reads MGetConfig 1/1.
 func DecodeMonGetConfig(m message.Message, limit uint32) (g MonGetConfig, err error) {
 	defer codec.MonWrap("MGetConfig", &err)
-	d, err := codec.MonDecoder(m, GetConfigMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.GetConfigMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return g, err
 	}
@@ -490,7 +462,7 @@ func DecodeMonGetConfig(m message.Message, limit uint32) (g MonGetConfig, err er
 func EncodeMonConfig(config map[string]string, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.StringMap(config)
-	return e.Message(ConfigMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.ConfigMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // MonGetVersionRequest is a received MMonGetVersion 1/1.
@@ -502,7 +474,7 @@ type MonGetVersionRequest struct {
 // DecodeMonGetVersion reads MMonGetVersion 1/1.
 func DecodeMonGetVersion(m message.Message, limit uint32) (g MonGetVersionRequest, err error) {
 	defer codec.MonWrap("MMonGetVersion", &err)
-	d, err := codec.MonDecoder(m, MonGetVersionMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonGetVersionMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return g, err
 	}
@@ -516,7 +488,7 @@ func EncodeMonGetVersionReply(handle, version, oldest uint64, limit uint32) (mes
 	e.U64(handle)
 	e.U64(version)
 	e.U64(oldest)
-	return e.Message(MonGetVersionReplyMessage, 2, 2, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonGetVersionReplyMessage, 2, 2, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // EncodeMonMap builds MMonMap 1/1 around the consumer's MonMap encoding
@@ -554,16 +526,16 @@ func EncodeMonMDSMap(m MonMDSMap, features uint64, limit uint32) (message.Messag
 	e.U32(m.Epoch)
 	e.Bytes(m.Map)
 	e.String(m.FSName)
-	return e.Message(MDSMapMessage, 2, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MDSMapMessage, 2, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // EncodeMonFSMap builds MFSMap (user false) or MFSMapUser (user true) 1/1:
 // the epoch and the consumer's FSMap or FSMapUser structure, encoded for
 // the session's features.
 func EncodeMonFSMap(user bool, epoch uint32, fsmap []byte, limit uint32) (message.Message, error) {
-	typ := FSMapMessage
+	typ := ceph.FSMapMessage
 	if user {
-		typ = FSMapUserMessage
+		typ = ceph.FSMapUserMessage
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U32(epoch)
@@ -575,7 +547,7 @@ func EncodeMonFSMap(user bool, epoch uint32, fsmap []byte, limit uint32) (messag
 // consumer's MgrMap or ServiceMap structure, encoded for the session's
 // features.
 func EncodeMonMapStructure(typ uint16, structure []byte, limit uint32) (message.Message, error) {
-	if typ != ceph.MgrMapMessage && typ != mgr.ServiceMapMessage {
+	if typ != ceph.MgrMapMessage && typ != ceph.ServiceMapMessage {
 		return message.Message{}, message.ErrFrame
 	}
 	e := codec.NewMonEncoder(limit)
@@ -591,7 +563,7 @@ func EncodeMonNVMeofGwMap(epoch uint32, gwmap []byte, limit uint32) (message.Mes
 	e.U32(1)
 	e.U32(epoch)
 	e.Raw(gwmap)
-	return e.Message(NVMeofGwMapMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.NVMeofGwMapMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // NVMeofGwBeacon is a received MNVMeofGwBeacon. It is delivered raw: its
@@ -614,7 +586,7 @@ func DecodeNVMeofGwBeacon(m message.Message, limit uint32) (b NVMeofGwBeacon, er
 	if version != 1 && version != 2 {
 		return b, fmt.Errorf("%w: header %d/%d, admitted 1/1 and 2/2", codec.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
-	d, err := codec.MonDecoder(m, NVMeofGwBeaconMessage, version, version, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.NVMeofGwBeaconMessage, version, version, false, false, limit)
 	if err != nil {
 		return b, err
 	}
@@ -638,7 +610,7 @@ type MonLoadTargets struct {
 // DecodeMonLoadTargets reads MMDSLoadTargets 1/1.
 func DecodeMonLoadTargets(m message.Message, limit uint32) (t MonLoadTargets, err error) {
 	defer codec.MonWrap("MMDSLoadTargets", &err)
-	d, err := codec.MonDecoder(m, MDSLoadTargetsMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MDSLoadTargetsMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return t, err
 	}

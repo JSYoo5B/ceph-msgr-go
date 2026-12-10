@@ -2,6 +2,7 @@ package mgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
@@ -16,7 +17,7 @@ import (
 // report, which is the consumer's decision).
 func DecodeMonMgrReport(m message.Message, limit uint32) (r MonMgrReport, err error) {
 	defer codec.MonWrap("MMonMgrReport", &err)
-	d, err := codec.MonDecoder(m, MonMgrReportMessage, 3, 1, false, true, limit)
+	d, err := codec.MonDecoder(m, ceph.MonMgrReportMessage, 3, 1, false, true, limit)
 	if err != nil {
 		return r, err
 	}

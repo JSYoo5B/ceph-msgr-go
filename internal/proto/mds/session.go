@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sort"
 
@@ -16,9 +17,6 @@ import (
 // MDSCapAuth) and mds/cephfs_features.h. LGPL-2.1 sources; no code copied.
 
 const (
-	// ClientSessionMessage is sent and received with header version 1 or 7 and
-	// compat 1.
-	ClientSessionMessage uint16 = 22
 	// SessionHeadBytes is the packed ceph_mds_session_head size.
 	SessionHeadBytes          = 28
 	MaxSessionMetadata uint32 = 1024
@@ -145,7 +143,7 @@ func encodeHead(e *wire.Encoder, op uint32, seq uint64) {
 }
 
 func sessionMessage(version uint16, front []byte) message.Message {
-	return message.Message{Type: ClientSessionMessage, Priority: 127, Version: version, CompatVersion: 1, Front: front}
+	return message.Message{Type: ceph.ClientSessionMessage, Priority: 127, Version: version, CompatVersion: 1, Front: front}
 }
 
 // EncodeRequestOpen builds the v7 REQUEST_OPEN that a current Tentacle client
@@ -198,7 +196,7 @@ func DecodeClientSession(m message.Message, limit uint32) (ClientSession, error)
 	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
 		return result, wire.ErrLimit
 	}
-	if m.Type != ClientSessionMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
+	if m.Type != ceph.ClientSessionMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return result, message.ErrFrame
 	}
 	if m.CompatVersion != 1 || m.Version != 1 && m.Version != 7 {

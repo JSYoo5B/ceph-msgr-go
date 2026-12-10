@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -143,7 +144,7 @@ func TestReplyV8MixedUnionSignedPerOperationResultsAndPadding(t *testing.T) {
 	e.U64(12)
 	e.U8(0) // no redirect
 	e.Raw(make([]byte, 24))
-	m := message.Message{Type: ReplyMessage, Version: 8, CompatVersion: 2, Front: e.Data}
+	m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: e.Data}
 	r, err := DecodeReplyV8(m, 4096)
 	if err != nil || r.Result != 0 || r.Operations[0].Watch.Cookie != 0x1020304050607080 || r.Operations[0].Watch.Action != WatchReconnect || r.Operations[0].Watch.Generation != 0xffffffff || r.Operations[1].Result != -12345 || r.Operations[1].Flags != OpFailOK || r.Operations[1].Checksum.Type != ChecksumCRC32C || r.Operations[1].Checksum.ChunkSize != 4 || r.Operations[1].Offset != 2 || r.Operations[1].Length != 8 {
 		t.Fatal("heterogeneous union or signed FAILOK outcome changed", r, err)

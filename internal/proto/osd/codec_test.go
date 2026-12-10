@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
@@ -56,7 +57,7 @@ func oracleRequest() Request {
 
 func oracleReply(t *testing.T, name string) message.Message {
 	t.Helper()
-	m := message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: oracleBytes(t, name+".front")}
+	m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: oracleBytes(t, name+".front")}
 	if name == "reply-v6-success" {
 		m.Data = oracleBytes(t, name+".data")
 	}
@@ -68,7 +69,7 @@ func TestEncodeRequestMatchesNativeCeph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Type != RequestMessage || m.Version != 6 || m.CompatVersion != 3 || m.Priority != 127 || len(m.Data) != 0 || len(m.Middle) != 0 || m.Transaction != 0 {
+	if m.Type != ceph.OSDOpMessage || m.Version != 6 || m.CompatVersion != 3 || m.Priority != 127 || len(m.Data) != 0 || len(m.Middle) != 0 || m.Transaction != 0 {
 		t.Fatal("incorrect request message metadata", m)
 	}
 	if !bytes.Equal(m.Front, oracleBytes(t, "request-v6.front")) {
@@ -184,7 +185,7 @@ func TestReplyRejectsTruncationAndMalformedMetadata(t *testing.T) {
 		edit func(*message.Message)
 		want error
 	}{
-		{"type", func(m *message.Message) { m.Type = RequestMessage }, message.ErrFrame},
+		{"type", func(m *message.Message) { m.Type = ceph.OSDOpMessage }, message.ErrFrame},
 		{"version", func(m *message.Message) { m.Version = 8 }, wire.ErrVersion},
 		{"compat", func(m *message.Message) { m.CompatVersion = 3 }, wire.ErrVersion},
 		{"middle", func(m *message.Message) { m.Middle = []byte{0} }, message.ErrFrame},
@@ -257,7 +258,7 @@ func FuzzReplyDecode(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, front, data []byte, version, compat uint16) {
 		// Arbitrary inputs must stay bounded before cloning or allocating ops.
-		m := message.Message{Type: ReplyMessage, Version: version, CompatVersion: compat, Front: front, Data: data}
+		m := message.Message{Type: ceph.OSDOpReplyMessage, Version: version, CompatVersion: compat, Front: front, Data: data}
 		r, err := DecodeReply(m, 64*1024)
 		if err != nil && !errors.Is(err, ErrRedirect) {
 			return

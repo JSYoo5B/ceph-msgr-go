@@ -440,7 +440,7 @@ func (s *OSDPeerSession) SendOSDMap(ctx context.Context, share OSDMapShare) erro
 func (p *osdPeer) decodeOSDPublic(m message.Message) (OSDControlMessage, error) {
 	out := rawOSDControl(m, p.peer, p.generation)
 	switch m.Type {
-	case osd.RequestMessage:
+	case ceph.OSDOpMessage:
 		squid := p.hasFeatures(featureServerSquid)
 		if m.Version == 9 && !squid || m.Version == 8 && (squid || !p.hasFeatures(osdOpRequestV8Features)) {
 			return out, fmt.Errorf("%w: %d/%d on a session with features %#x", osd.ErrRequestVersion, m.Version, m.CompatVersion, p.features)
@@ -464,7 +464,7 @@ func (p *osdPeer) decodeOSDPublic(m message.Message) (OSDControlMessage, error) 
 			op.Operations[i] = OSDRawOperation(o)
 		}
 		out.ClientOp = op
-	case osd.BackoffMessage:
+	case ceph.OSDBackoffMessage:
 		b, err := osd.DecodeBackoff(m, p.limit)
 		if err != nil {
 			return out, err

@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
@@ -258,7 +259,7 @@ func EncodePGListRequest(r PGListRequest, features uint64, limit uint32) (messag
 	id.U64(0)
 	id.U32(0)
 	e.Struct(2, 2, id.Data)
-	return message.Message{Type: RequestMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data, Data: bytes.Clone(payload)}, nil
+	return message.Message{Type: ceph.OSDOpMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data, Data: bytes.Clone(payload)}, nil
 }
 
 func ValidatePGListReply(r PGListRequest, reply Reply, redirect bool) error {

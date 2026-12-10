@@ -266,7 +266,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	ack := peer.next(t)
-	if ack.Type != osd.BackoffMessage || ack.Transaction != 0 {
+	if ack.Type != ceph.OSDBackoffMessage || ack.Transaction != 0 {
 		t.Fatal("backoff ACK inherited request identity", ack)
 	}
 }
@@ -442,7 +442,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 					sent := peer.next(t)
 					identity, err := o.decodeRequestAdmissionTarget(sent)
 					assertReplicatedRequestProfile(t, profile, sent)
-					if err != nil || sent.Type != osd.RequestMessage || sent.Transaction <= refused.Submission.Transaction || identity.Object.Object != input.Object.Name || identity.PG.Seed != input.Placement.PG.Seed {
+					if err != nil || sent.Type != ceph.OSDOpMessage || sent.Transaction <= refused.Submission.Transaction || identity.Object.Object != input.Object.Name || identity.PG.Seed != input.Placement.PG.Seed {
 						t.Fatal("unrelated request did not reach peer with its own identity", identity, err)
 					}
 					backoffProfileReadReply(t, peer, profile, input, sent)

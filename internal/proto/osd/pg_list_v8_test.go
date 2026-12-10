@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -116,7 +117,7 @@ func TestPGListV8RequestMatchesFreshNativeEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-	if native.Type != RequestMessage || native.Version != 8 || native.CompatVersion != 3 || !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], native.Segments()[0]) {
+	if native.Type != ceph.OSDOpMessage || native.Version != 8 || native.CompatVersion != 3 || !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], native.Segments()[0]) {
 		t.Fatal("native PGNLS v8 header/front/data differ")
 	}
 	r.MaxOutputBytes = 1024

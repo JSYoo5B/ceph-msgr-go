@@ -1,6 +1,7 @@
 package mds
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -26,7 +27,7 @@ type InboundRequest struct {
 // bytes of the 32-bit ones, as the pinned encoder writes them. Releases,
 // GIDs and byte strings are bounded before allocation.
 func decodeServerRequest(m message.Message, features uint64, limit uint32) (InboundRequest, error) {
-	if err := serverEnvelope(m, ClientRequestMessage, limit, false, true, [2]uint16{6, 1}); err != nil {
+	if err := serverEnvelope(m, ceph.ClientRequestMessage, limit, false, true, [2]uint16{6, 1}); err != nil {
 		return InboundRequest{}, err
 	}
 	if features&featureFSBTime == 0 {
@@ -104,7 +105,7 @@ func EncodeClientReply(r ClientReply, tid uint64, limit uint32) (message.Message
 	e.Bytes(r.Trace)
 	e.Bytes(r.Extra)
 	e.Bytes(r.Snap)
-	return serverMessage(ClientReplyMessage, 1, 1, tid, e.Data, nil, nil, limit)
+	return serverMessage(ceph.ClientReplyMessage, 1, 1, tid, e.Data, nil, nil, limit)
 }
 
 // EncodeRequestForward builds MClientRequestForward 1/1 with the request's
@@ -118,5 +119,5 @@ func EncodeRequestForward(f RequestForward, tid uint64, limit uint32) (message.M
 	e.U32(uint32(f.DestinationMDS))
 	e.U32(uint32(f.Forward))
 	encodeBool(&e, f.MustResend)
-	return serverMessage(ClientRequestForwardMessage, 1, 1, tid, e.Data, nil, nil, limit)
+	return serverMessage(ceph.ClientRequestForwardMessage, 1, 1, tid, e.Data, nil, nil, limit)
 }

@@ -120,7 +120,7 @@ func cephfsReply(op uint32, tid uint64, result int32, safe bool, trace []byte) m
 	e.Bytes(trace)
 	e.Bytes(nil)
 	e.Bytes(nil)
-	return message.Message{Type: mds.ClientReplyMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: e.Data}
+	return message.Message{Type: ceph.ClientReplyMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: e.Data}
 }
 
 func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
@@ -169,7 +169,7 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	f.U32(1)
 	f.U32(1)
 	f.U8(1)
-	peer.send(t, message.Message{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: rename.Transaction(), Front: f.Data})
+	peer.send(t, message.Message{Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: rename.Transaction(), Front: f.Data})
 	var forwarded *MDSRequestForwardedError
 	if _, err := rename.Wait(ctx); !errors.As(err, &forwarded) || forwarded.DestinationMDS != 1 || !forwarded.MustResend {
 		t.Fatal("forward", err)
@@ -215,7 +215,7 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	quota.U64(10)
 	quota.U64(0)
 	q.Struct(1, 1, quota.Data)
-	peer.send(t, message.Message{Type: mds.ClientQuotaMessage, Version: 1, CompatVersion: 1, Front: q.Data})
+	peer.send(t, message.Message{Type: ceph.ClientQuotaMessage, Version: 1, CompatVersion: 1, Front: q.Data})
 	ack := mds.EncodeCaps(mds.Caps{Op: mds.CapOpFlushAck, Ino: 0x10000000001, CapID: 3, Dirty: 1, Files: -1, Subdirs: -1}, 77)
 	peer.send(t, ack)
 	for i, check := range []func(MDSSessionEvent) bool{
@@ -290,7 +290,7 @@ func TestCephFSProtocolViolationsAndFeatureGates(t *testing.T) {
 			f.U32(1)
 			f.U32(1)
 			f.U8(1)
-			return []message.Message{cephfsReply(MDSOpGetattr, tid, 0, false, nil), {Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: f.Data}}
+			return []message.Message{cephfsReply(MDSOpGetattr, tid, 0, false, nil), {Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: f.Data}}
 		},
 		"client cap op": func(uint64) []message.Message {
 			return []message.Message{mds.EncodeCaps(mds.Caps{Op: mds.CapOpUpdate, Files: -1, Subdirs: -1}, 0)}
@@ -378,7 +378,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	e.U32(0)
 	e.U32(0)
 	e.U64(^uint64(0))
-	peer3.send(t, message.Message{Type: mds.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data})
+	peer3.send(t, message.Message{Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data})
 	old := <-pending
 	if old.err != nil {
 		t.Fatal(old.err)
@@ -438,7 +438,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 	first.conn.Close()
 	second := <-peers
 	resent := second.next(t)
-	if resent.Transaction != call.Transaction() || resent.Sequence != sent.Sequence || resent.Type != mds.ClientRequestMessage {
+	if resent.Transaction != call.Transaction() || resent.Sequence != sent.Sequence || resent.Type != ceph.ClientRequestMessage {
 		t.Fatal("request not retransmitted with its original sequence", resent.Sequence, sent.Sequence)
 	}
 	if len(reconnects) != 1 {
@@ -555,7 +555,7 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 	f.U32(1)
 	f.U32(2)
 	f.U8(1)
-	p0.send(t, message.Message{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
+	p0.send(t, message.Message{Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
 	var forwarded *MDSRequestForwardedError
 	if _, err := call.Wait(ctx); !errors.As(err, &forwarded) || forwarded.Arrival == 0 {
 		t.Fatal("forward", err)

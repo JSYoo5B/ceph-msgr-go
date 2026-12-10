@@ -3,6 +3,7 @@ package mgr
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
@@ -157,7 +158,7 @@ func decodeOptionalStringMap(d *wire.Decoder) map[string]string {
 // receives it. The data segment carries nothing and must be empty.
 func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o MgrDaemonOpen, err error) {
 	defer codec.WrapDecode("MGR open", &err)
-	d, err := codec.FrontDecoder(m, MgrOpenMessage, 1, 3, limit)
+	d, err := codec.FrontDecoder(m, ceph.MgrOpenMessage, 1, 3, limit)
 	if err != nil {
 		return o, err
 	}
@@ -187,7 +188,7 @@ func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o MgrDaemonOpen, err 
 // DecodeMgrDaemonUpdate reads MMgrUpdate versions 1 and 2.
 func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u MgrDaemonUpdate, err error) {
 	defer codec.WrapDecode("MGR update", &err)
-	d, err := codec.FrontDecoder(m, MgrUpdateMessage, 1, 2, limit)
+	d, err := codec.FrontDecoder(m, ceph.MgrUpdateMessage, 1, 2, limit)
 	if err != nil {
 		return u, err
 	}
@@ -226,7 +227,7 @@ func MgrCloseEcho(c MgrDaemonClose) (message.Message, error) {
 	if c.front == nil {
 		return message.Message{}, fmt.Errorf("%w: no received MGR close to acknowledge", message.ErrFrame)
 	}
-	return message.Message{Type: MgrCloseMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: slices.Clone(c.front)}, nil
+	return message.Message{Type: ceph.MgrCloseMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: slices.Clone(c.front)}, nil
 }
 
 func decodePerfCounterType(d *wire.Decoder) MgrPerfCounterType {
@@ -274,7 +275,7 @@ func decodeMetricPayload(d *wire.Decoder) *MgrMetricPayload {
 // MgrCounterSchema reads the packed values.
 func DecodeMgrDaemonReport(m message.Message, limit uint32) (r MgrDaemonReport, err error) {
 	defer codec.WrapDecode("MGR report", &err)
-	d, err := codec.FrontDecoder(m, MgrReportMessage, 1, 9, limit)
+	d, err := codec.FrontDecoder(m, ceph.MgrReportMessage, 1, 9, limit)
 	if err != nil {
 		return r, err
 	}
@@ -535,7 +536,7 @@ func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (
 		e.U32(m.Type)
 		e.Raw(m.Payload)
 	}
-	m := message.Message{Type: MgrConfigureMessage, Version: 4, CompatVersion: 1, Priority: 127, Front: e.Data}
+	m := message.Message{Type: ceph.MgrConfigureMessage, Version: 4, CompatVersion: 1, Priority: 127, Front: e.Data}
 	if m.FrameSize() > uint64(limit) {
 		return message.Message{}, wire.ErrLimit
 	}

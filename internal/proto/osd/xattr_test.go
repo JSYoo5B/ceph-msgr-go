@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
@@ -178,7 +179,7 @@ func xattrTestReply(t testing.TB, code uint16, union []byte, result int32, data 
 	e.U32(0) // retry attempt
 	e.U32(uint32(result))
 	e.Raw(front[150:]) // native versions, redirect and trace suffix
-	return message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
+	return message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
 }
 
 func TestXattrReplyRawUnionAndMalformedReservedBytes(t *testing.T) {

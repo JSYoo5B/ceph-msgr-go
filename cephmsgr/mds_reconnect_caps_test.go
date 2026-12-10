@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -139,7 +140,7 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 		done <- mdsSessionOpenResult{s, err}
 	}()
 	first, second, last := peer.next(t), peer.next(t), peer.next(t)
-	if first.Type != mds.ClientCapsMessage || second.Type != mds.ClientCapsMessage || last.Type != mds.ClientReconnectMessage {
+	if first.Type != ceph.ClientCapsMessage || second.Type != ceph.ClientCapsMessage || last.Type != ceph.ClientReconnectMessage {
 		t.Fatal("flushes did not precede reconnect")
 	}
 	stop()
@@ -187,7 +188,7 @@ func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 		s, _, err := m.ReconnectSession(ctx, lost, MDSReconnectState{PendingCapFlushes: reconnectTestCapFlushes()}, MDSSessionOptions{RenewInterval: time.Hour})
 		done <- mdsSessionOpenResult{s, err}
 	}()
-	if first := peer.next(t); first.Type != mds.ClientCapsMessage {
+	if first := peer.next(t); first.Type != ceph.ClientCapsMessage {
 		t.Fatal(first.Type)
 	}
 	peer.conn.Close()

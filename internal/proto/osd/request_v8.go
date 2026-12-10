@@ -1,6 +1,7 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -188,7 +189,7 @@ func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32,
 	e.U32(uint32(r.RetryAttempt)) // zero unless the caller explicitly resubmits.
 	e.U64(features)
 	data := appendOperationData(make([]byte, 0, int(dataBytes)), r.Operations)
-	return message.Message{Data: data, Type: RequestMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
+	return message.Message{Data: data, Type: ceph.OSDOpMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
 }
 
 // spg_t is a versioned pg_t plus native signed one-byte shard ID.

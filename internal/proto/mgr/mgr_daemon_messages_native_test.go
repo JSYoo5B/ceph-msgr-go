@@ -215,11 +215,11 @@ func TestMgrDaemonMessagesDecodeNativeEncodings(t *testing.T) {
 		t.Fatal("native MDS metric report", mds, err)
 	}
 
-	for name, typ := range map[string]uint16{"report-truncated": MgrReportMessage, "pgstats-truncated": PGStatsMessage} {
+	for name, typ := range map[string]uint16{"report-truncated": ceph.MgrReportMessage, "pgstats-truncated": ceph.PGStatsMessage} {
 		front := prototest.Hex(t, vectors[name].Front)
 		m := message.Message{Type: typ, Version: 9, CompatVersion: 1, Front: front}
 		var err error
-		if typ == PGStatsMessage {
+		if typ == ceph.PGStatsMessage {
 			m.Version = 2
 			_, err = DecodePGStats(m, 1<<20)
 		} else {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -692,7 +691,7 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 			case s.ack <- struct{}{}:
 			default:
 			}
-			if !s.config.Inbound && (m.Type == ceph.MonCommandReplyMessage || m.Type == ceph.MgrCommandReplyMessage || m.Type == ceph.TellCommandReplyMessage || m.Type == ceph.OSDOpReplyMessage || m.Type == mon.PoolOpReplyMessage || m.Type == mon.StatfsReplyMessage || m.Type == mon.MonGetVersionReplyMessage) {
+			if !s.config.Inbound && (m.Type == ceph.MonCommandReplyMessage || m.Type == ceph.MgrCommandReplyMessage || m.Type == ceph.TellCommandReplyMessage || m.Type == ceph.OSDOpReplyMessage || m.Type == ceph.PoolOpReplyMessage || m.Type == ceph.StatfsReplyMessage || m.Type == ceph.MonGetVersionReplyMessage) {
 				s.mu.Lock()
 				r := s.pending[m.Transaction]
 				if r != nil {
@@ -704,12 +703,12 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 						expected = ceph.TellCommandReplyMessage
 					case ceph.OSDOpMessage:
 						expected = ceph.OSDOpReplyMessage
-					case mon.PoolOpMessage:
-						expected = mon.PoolOpReplyMessage
-					case mon.StatfsMessage:
-						expected = mon.StatfsReplyMessage
-					case mon.MonGetVersionMessage:
-						expected = mon.MonGetVersionReplyMessage
+					case ceph.PoolOpMessage:
+						expected = ceph.PoolOpReplyMessage
+					case ceph.StatfsMessage:
+						expected = ceph.StatfsReplyMessage
+					case ceph.MonGetVersionMessage:
+						expected = ceph.MonGetVersionReplyMessage
 					}
 					if !r.started || m.Type != expected {
 						// Leave it pending so Fail preserves whether transmission

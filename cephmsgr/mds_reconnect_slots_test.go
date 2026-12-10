@@ -11,7 +11,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -22,7 +21,7 @@ func reconnectSlotFixture(t *testing.T, count, queued int) (*Client, *MDSConnect
 	t.Cleanup(func() { transport.Fail(session.ErrClosed); remote.Close(); transport.Wait() })
 	for range queued {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		err := transport.SendControl(ctx, message.Message{Type: mds.ClientSessionMessage})
+		err := transport.SendControl(ctx, message.Message{Type: ceph.ClientSessionMessage})
 		cancel()
 		if err != nil {
 			t.Fatal("could not stage the bounded writer queue", err)

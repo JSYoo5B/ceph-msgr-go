@@ -3,6 +3,7 @@ package mon
 import (
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -83,7 +84,7 @@ func TestDecodeConfigMalformedInputPublishesNothing(t *testing.T) {
 		modify func(*message.Message)
 		cause  error
 	}{
-		{"wrong message", func(m *message.Message) { m.Type = GetConfigMessage }, nil},
+		{"wrong message", func(m *message.Message) { m.Type = ceph.GetConfigMessage }, nil},
 		{"zero message version", func(m *message.Message) { m.Version, m.CompatVersion = 0, 0 }, wire.ErrVersion},
 		{"unsupported compatibility", func(m *message.Message) { m.Version, m.CompatVersion = 2, 2 }, wire.ErrVersion},
 		{"compatibility exceeds version", func(m *message.Message) { m.Version, m.CompatVersion = 0, 1 }, wire.ErrVersion},
@@ -98,7 +99,7 @@ func TestDecodeConfigMalformedInputPublishesNothing(t *testing.T) {
 		{"unexpected data", func(m *message.Message) { m.Data = []byte{0} }, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			m := message.Message{Type: ConfigMessage, Version: 1, CompatVersion: 1, Front: prototest.Hex(t, configVector)}
+			m := message.Message{Type: ceph.ConfigMessage, Version: 1, CompatVersion: 1, Front: prototest.Hex(t, configVector)}
 			test.modify(&m)
 			config, err := DecodeConfig(m, 4096)
 			if config != nil || !errors.Is(err, message.ErrFrame) || (test.cause != nil && !errors.Is(err, test.cause)) {
@@ -151,7 +152,7 @@ func FuzzDecodeConfig(f *testing.F) {
 	f.Add(front, uint8(2), uint8(2), uint16(64))
 	f.Add(prototest.Hex(f, `ffffffff`), uint8(1), uint8(1), uint16(4096))
 	f.Fuzz(func(t *testing.T, p []byte, version, compat uint8, limit uint16) {
-		config, err := DecodeConfig(message.Message{Type: ConfigMessage, Version: uint16(version), CompatVersion: uint16(compat), Front: p}, uint32(limit))
+		config, err := DecodeConfig(message.Message{Type: ceph.ConfigMessage, Version: uint16(version), CompatVersion: uint16(compat), Front: p}, uint32(limit))
 		if err != nil && (config != nil || !errors.Is(err, message.ErrFrame)) {
 			t.Fatal("malformed config exposed a partial map or lost protocol provenance", err)
 		}

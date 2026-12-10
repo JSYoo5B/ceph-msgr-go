@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"reflect"
@@ -29,7 +30,7 @@ func mdsSessionHead(op uint32, seq uint64) *wire.Encoder {
 }
 
 func mdsSessionReply(op uint32, seq uint64) message.Message {
-	return message.Message{Type: mds.ClientSessionMessage, Version: 1, CompatVersion: 1, Front: mdsSessionHead(op, seq).Data}
+	return message.Message{Type: ceph.ClientSessionMessage, Version: 1, CompatVersion: 1, Front: mdsSessionHead(op, seq).Data}
 }
 
 func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint32, capAuths bool) message.Message {
@@ -66,13 +67,13 @@ func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint3
 		e.U32(0)
 	}
 	e.U64(^uint64(0))
-	return message.Message{Type: mds.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data}
 }
 
 func mdsSessionNext(t *testing.T, peer *mdsTestPeer, op uint32) mds.ClientSession {
 	t.Helper()
 	m := peer.next(t)
-	if m.Type != mds.ClientSessionMessage || m.Priority != 127 || m.CompatVersion != 1 || m.Transaction != 0 {
+	if m.Type != ceph.ClientSessionMessage || m.Priority != 127 || m.CompatVersion != 1 || m.Transaction != 0 {
 		t.Fatal("unexpected client session envelope", m.Type, m.Priority, m.CompatVersion, m.Transaction)
 	}
 	// Decode the client's request with the shared head layout.
@@ -103,7 +104,7 @@ func mdsOpenTestSession(t *testing.T, ctx context.Context, m *MDSConnection, pee
 	peer.sessions.Store(true)
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{Metadata: map[string]string{"entity_id": "test"}, RenewInterval: interval})
 	request := peer.next(t)
-	if request.Type != mds.ClientSessionMessage || request.Version != 7 {
+	if request.Type != ceph.ClientSessionMessage || request.Version != 7 {
 		t.Fatal("REQUEST_OPEN envelope", request.Type, request.Version)
 	}
 	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, map[string]string{}, 0, true))
@@ -364,7 +365,7 @@ func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 		"stale before open": {mdsSessionReply(mds.SessionStale, 0)},
 		"client operation":  {mdsSessionReply(mds.SessionRequestOpen, 0)},
 		"unknown operation": {mdsSessionReply(99, 0)},
-		"malformed":         {{Type: mds.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(mds.SessionOpen, 0).Data}},
+		"malformed":         {{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(mds.SessionOpen, 0).Data}},
 		"capability":        {{Type: 0x310, Version: 1, CompatVersion: 1}},
 	} {
 		t.Run(name, func(t *testing.T) {

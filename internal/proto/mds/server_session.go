@@ -2,6 +2,7 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sort"
 
@@ -165,7 +166,7 @@ func EncodeServerSession(s ClientSession, limit uint32) (message.Message, error)
 	if err := serverWithin(limit, sessionFrontSize(s)); err != nil {
 		return message.Message{}, err
 	}
-	return serverMessage(ClientSessionMessage, sessionVersion(s), 1, 0, encodeSessionFront(s), nil, nil, limit)
+	return serverMessage(ceph.ClientSessionMessage, sessionVersion(s), 1, 0, encodeSessionFront(s), nil, nil, limit)
 }
 
 // decodeServerSession decodes a client's MClientSession: header 1/1 or 7/1,
@@ -175,7 +176,7 @@ func EncodeServerSession(s ClientSession, limit uint32) (message.Message, error)
 // version-1 message has OldestClientTID NoOldestClientTID as the native
 // default. Empty metadata, bitsets and cap auths are nil.
 func decodeServerSession(m message.Message, limit uint32) (ClientSession, error) {
-	if err := serverEnvelope(m, ClientSessionMessage, limit, false, false, [2]uint16{1, 1}, [2]uint16{7, 1}); err != nil {
+	if err := serverEnvelope(m, ceph.ClientSessionMessage, limit, false, false, [2]uint16{1, 1}, [2]uint16{7, 1}); err != nil {
 		return ClientSession{}, err
 	}
 	s, err := DecodeClientSession(m, limit)

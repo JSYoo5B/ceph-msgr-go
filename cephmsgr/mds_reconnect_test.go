@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"strings"
@@ -284,7 +285,7 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 			t.Fatal("chosen cap flush must follow resubmissions in caller order", caps, err)
 		}
 	}
-	if msg := peer2.next(t); msg.Type != mds.ClientReconnectMessage {
+	if msg := peer2.next(t); msg.Type != ceph.ClientReconnectMessage {
 		t.Fatal("reconnect must follow the resubmissions and chosen cap flushes", msg.Type)
 	}
 	peer2.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))

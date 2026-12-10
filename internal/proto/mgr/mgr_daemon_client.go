@@ -2,6 +2,7 @@ package mgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -29,7 +30,7 @@ func EncodeMgrDaemonOpen(daemon string, config, configDefaults []byte, limit uin
 	if err := codec.FitsFrame(e.Data, limit); err != nil {
 		return message.Message{}, err
 	}
-	return message.Message{Type: MgrOpenMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: ceph.MgrOpenMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // EncodeMgrDaemonReport builds MMgrReport 9/1 from r (r.Version is not
@@ -105,7 +106,7 @@ func encodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (message.Message, er
 	if err := codec.FitsFrame(e.Data, limit); err != nil {
 		return message.Message{}, err
 	}
-	return message.Message{Type: MgrReportMessage, Version: 9, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 func encodeOptionalStringMap(e *wire.Encoder, m map[string]string) {

@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -112,7 +113,7 @@ func TestV8PrefixKeepsActualPGAndRawHashIndependent(t *testing.T) {
 			if r.OrderSnap {
 				want |= FlagOrderSnap
 			}
-			if flags != want || m.Type != RequestMessage || m.Version != 8 || m.CompatVersion != 3 || m.Transaction != 0 {
+			if flags != want || m.Type != ceph.OSDOpMessage || m.Version != 8 || m.CompatVersion != 3 || m.Transaction != 0 {
 				t.Fatal("v8 mode or envelope differs", flags, m)
 			}
 		})
@@ -143,7 +144,7 @@ func TestV8RequestsMatchFreshNativeTwoStageEncoder(t *testing.T) {
 				t.Fatal(err)
 			}
 			got.Sequence, got.Transaction, got.AckSequence = 1, 77, 3
-			if native.Type != RequestMessage || native.Version != 8 || native.CompatVersion != 3 || !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], header) {
+			if native.Type != ceph.OSDOpMessage || native.Version != 8 || native.CompatVersion != 3 || !bytes.Equal(got.Front, native.Front) || !bytes.Equal(got.Data, native.Data) || !bytes.Equal(got.Segments()[0], header) {
 				t.Fatal("v8 header/front/data differ from fresh native encoder", kind)
 			}
 		})

@@ -3,6 +3,7 @@ package mds
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"slices"
@@ -24,21 +25,6 @@ import (
 // head version and the decoders admit only it; content the pinned encoder
 // could not have written is refused with ErrDaemonControlContent before
 // anything is sent, and on receipt with ErrMap.
-
-const (
-	// MDSBeaconMessage is sent and received: the MDS role sends MMDSBeacon
-	// with header 8/6, priority CEPH_MSG_PRIO_HIGH (EncodeBeacon), and
-	// receives the MON's MMDSBeacon reply, which the MON builds with the same
-	// encoder, admitting only header 8/6 (DecodeBeacon).
-	MDSBeaconMessage uint16 = 100
-	// MDSLoadTargetsMessage is sent: the MDS role sends MMDSLoadTargets with
-	// header 1/1 (EncodeLoadTargets); a MON answers nothing.
-	MDSLoadTargetsMessage uint16 = 0x20a
-	// RemoveSnapsMessage is sent and received: the MDS role sends
-	// MRemoveSnaps with header 1/1 (EncodeRemoveSnaps), and receives the
-	// MON's MRemoveSnaps answer with header 1/1 (DecodeRemoveSnaps).
-	RemoveSnapsMessage uint16 = 90
-)
 
 // ErrDaemonControlContent refuses consumer content of an MDS daemon-role
 // message that the pinned encoder could not have written, or that would make
@@ -244,7 +230,7 @@ func EncodeBeacon(b Beacon, limit uint32) (message.Message, error) {
 	if err := fitsLimit(e.Data, limit); err != nil {
 		return message.Message{}, err
 	}
-	return message.Message{Type: MDSBeaconMessage, Version: beaconVersion, CompatVersion: beaconCompat, Priority: beaconPriority, Front: e.Data}, nil
+	return message.Message{Type: ceph.MDSBeaconMessage, Version: beaconVersion, CompatVersion: beaconCompat, Priority: beaconPriority, Front: e.Data}, nil
 }
 
 // fitsLimit refuses a front that, framed, would exceed the frame limit
@@ -277,7 +263,7 @@ func controlFront(m message.Message, typ, version, compat uint16, limit uint32) 
 // and each health metric be a 1/1 structure with a type other than
 // MDS_HEALTH_NULL.
 func DecodeBeacon(m message.Message, limit uint32) (Beacon, error) {
-	d, err := controlFront(m, MDSBeaconMessage, beaconVersion, beaconCompat, limit)
+	d, err := controlFront(m, ceph.MDSBeaconMessage, beaconVersion, beaconCompat, limit)
 	if err != nil {
 		return Beacon{}, err
 	}
@@ -342,7 +328,7 @@ func EncodeLoadTargets(t LoadTargets, limit uint32) (message.Message, error) {
 	if err := fitsLimit(e.Data, limit); err != nil {
 		return message.Message{}, err
 	}
-	return message.Message{Type: MDSLoadTargetsMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: ceph.MDSLoadTargetsMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // EncodeRemoveSnaps builds MRemoveSnaps 1/1 with version 0.
@@ -367,13 +353,13 @@ func EncodeRemoveSnaps(r RemoveSnaps, limit uint32) (message.Message, error) {
 	if err := fitsLimit(e.Data, limit); err != nil {
 		return message.Message{}, err
 	}
-	return message.Message{Type: RemoveSnapsMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: ceph.RemoveSnapsMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}, nil
 }
 
 // DecodeRemoveSnaps reads an MRemoveSnaps 1/1: pools strictly ascending, as
 // a std::map encodes them. The answering MON copies the request's map.
 func DecodeRemoveSnaps(m message.Message, limit uint32) (RemoveSnaps, uint64, error) {
-	d, err := controlFront(m, RemoveSnapsMessage, 1, 1, limit)
+	d, err := controlFront(m, ceph.RemoveSnapsMessage, 1, 1, limit)
 	if err != nil {
 		return RemoveSnaps{}, 0, err
 	}

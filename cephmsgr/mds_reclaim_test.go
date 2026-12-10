@@ -19,14 +19,14 @@ func mdsReclaimReplyMessage(result int32, epoch uint32, addrs ...ceph.Address) m
 	e.U32(uint32(result))
 	e.U32(epoch)
 	ceph.EncodeAddresses(&e, addrs)
-	return message.Message{Type: mds.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: ceph.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
 func mdsOpenUUIDSession(t *testing.T, ctx context.Context, m *MDSConnection, peer *mdsTestPeer, uuid string) *MDSSession {
 	t.Helper()
 	peer.sessions.Store(true)
 	pending := mdsStartSession(m, ctx, MDSSessionOptions{Metadata: map[string]string{"entity_id": "test", "uuid": uuid}, RenewInterval: time.Hour})
-	if request := peer.next(t); request.Type != mds.ClientSessionMessage || request.Version != 7 {
+	if request := peer.next(t); request.Type != ceph.ClientSessionMessage || request.Version != 7 {
 		t.Fatal("REQUEST_OPEN envelope", request.Type, request.Version)
 	}
 	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, map[string]string{}, 0, true))
@@ -56,7 +56,7 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 	}()
 	sent := peer.next(t)
 	wantFront, err := mds.EncodeReclaim("victim-uuid", mds.ReclaimReset)
-	if err != nil || sent.Type != mds.ClientReclaimMessage || !bytes.Equal(sent.Front, wantFront.Front) || sent.Version != 1 || sent.Transaction != 0 {
+	if err != nil || sent.Type != ceph.ClientReclaimMessage || !bytes.Equal(sent.Front, wantFront.Front) || sent.Version != 1 || sent.Transaction != 0 {
 		t.Fatalf("reclaim wire %+v", sent)
 	}
 	if _, err := s.Reclaim(ctx, "second"); !errors.Is(err, ErrMDSReclaimPending) {
@@ -75,7 +75,7 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 	}
 	finish := peer.next(t)
 	wantFinish, _ := mds.EncodeReclaim("", mds.ReclaimFinish)
-	if finish.Type != mds.ClientReclaimMessage || !bytes.Equal(finish.Front, wantFinish.Front) {
+	if finish.Type != ceph.ClientReclaimMessage || !bytes.Equal(finish.Front, wantFinish.Front) {
 		t.Fatalf("finish wire %+v", finish)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -13,42 +14,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// MonMgrReportMessage is sent by the MGR daemon role to its MON only
-// (protocol stage 3): MMonMgrReport with header version 3 and compat 1
-// (EncodeMonMgrReport), the Paxos service prefix (version 0,
-// deprecated session MON -1, its TID 0), a health_check_map_t, the encoded
-// ServiceMap bufferlist (empty when the report carries none), a map of
-// string to ProgressEvent (v2+) and the reporting GID (v3+). The data
-// segment carries the PGMapDigest. Wire authority, pinned Ceph v20.2.4
-// 7f793731f1b39eb4f465e960113d2363c311b964:
-// ceph/ceph/blob/v20.2.4/src/messages/MMonMgrReport.h,
-// ceph/ceph/blob/v20.2.4/src/messages/PaxosServiceMessage.h,
-// ceph/ceph/blob/v20.2.4/src/mon/health_check.h (health_check_t 2/1,
-// health_check_map_t 1/1), ceph/ceph/blob/v20.2.4/src/include/health.h
-// (severity as one byte), ceph/ceph/blob/v20.2.4/src/mon/mon_types.h
-// (ProgressEvent 2/1) and ceph/ceph/blob/v20.2.4/src/mon/PGMap.cc
-// (PGMapDigest 5/1).
-//
-// The receiving MON (ceph/ceph/blob/v20.2.4/src/mon/MgrStatMonitor.cc,
-// preprocess_report and prepare_report) replies nothing, drops a report
-// whose nonzero GID is not the MgrMap's active GID, and otherwise decodes
-// the digest from the data segment, replaces its pending health checks
-// with the report's, replaces its pending ServiceMap only with a nonempty
-// one and replaces its progress events. That decode runs outside any
-// exception handler, so a digest the MON cannot decode, an empty one
-// included, can end the MON; PGMapDigest::decode also asserts a structure
-// version of at least 4. EncodeMonMgrReport therefore refuses a digest
-// DecodePGMapDigest does not read completely, and a ServiceMap that
-// DecodeServiceMap does not read (the MON decodes the committed one only
-// when it next loads its state, and a failure there loses the progress
-// events stored after it).
-//
-// The native sender re-encodes the digest only toward a MON without
-// SERVER_NAUTILUS and SERVER_MIMIC, which a Tentacle MON always has; this
-// library negotiates both on its MON sessions and sends the digest bytes
-// unchanged.
-const MonMgrReportMessage uint16 = 0x706
 
 // Health check severities (health_status_t).
 const (
@@ -148,7 +113,7 @@ func EncodeMonMgrReport(r MonMgrReport, limit uint32) (message.Message, error) {
 		return refuse("digest: %v", err)
 	}
 	if len(r.ServiceMap) != 0 {
-		if _, err := DecodeServiceMap(message.Message{Type: ServiceMapMessage, Front: r.ServiceMap}, limit); err != nil {
+		if _, err := DecodeServiceMap(message.Message{Type: ceph.ServiceMapMessage, Front: r.ServiceMap}, limit); err != nil {
 			return refuse("service map: %v", err)
 		}
 	}
@@ -189,7 +154,7 @@ func EncodeMonMgrReport(r MonMgrReport, limit uint32) (message.Message, error) {
 	if uint64(len(e.Data))+uint64(len(r.Digest))+41 > uint64(limit) {
 		return message.Message{}, wire.ErrLimit
 	}
-	return message.Message{Type: MonMgrReportMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data, Data: bytes.Clone(r.Digest)}, nil
+	return message.Message{Type: ceph.MonMgrReportMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data, Data: bytes.Clone(r.Digest)}, nil
 }
 
 // PoolStat is pool_stat_t version 7, the version a Tentacle MGR encodes.

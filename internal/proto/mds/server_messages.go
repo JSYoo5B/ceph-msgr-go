@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -80,9 +81,6 @@ import (
 // MClientSnap's trace, MClientCaps' snap trace, xattrs and lock blobs,
 // cap_reconnect_t's lock blob and the metric payloads are consumer bytes,
 // bounded by the frame limit; only their envelopes are checked here.
-
-// ClientMetricsMessage is received (CEPH_MSG_CLIENT_METRICS) with header 1/1.
-const ClientMetricsMessage uint16 = 29
 
 // MaxClientMetrics bounds the metric updates of one MClientMetrics.
 const MaxClientMetrics uint32 = 4096
@@ -205,27 +203,27 @@ func DecodeClientInbound(m message.Message, features uint64, limit uint32) (Clie
 	in := ClientInbound{TID: m.Transaction}
 	var err error
 	switch m.Type {
-	case ClientSessionMessage:
+	case ceph.ClientSessionMessage:
 		err = decodeInto(&in.Session, decodeServerSession, m, limit)
-	case ClientReconnectMessage:
+	case ceph.ClientReconnectMessage:
 		err = decodeInto(&in.Reconnect, func(m message.Message, limit uint32) (InboundReconnect, error) {
 			return decodeServerReconnect(m, features, limit)
 		}, m, limit)
-	case ClientReclaimMessage:
+	case ceph.ClientReclaimMessage:
 		err = decodeInto(&in.Reclaim, decodeServerReclaim, m, limit)
-	case ClientRequestMessage:
+	case ceph.ClientRequestMessage:
 		err = decodeInto(&in.Request, func(m message.Message, limit uint32) (InboundRequest, error) {
 			return decodeServerRequest(m, features, limit)
 		}, m, limit)
-	case ClientCapsMessage:
+	case ceph.ClientCapsMessage:
 		err = decodeInto(&in.Caps, func(m message.Message, limit uint32) (Caps, error) {
 			return decodeServerCaps(m, features, limit)
 		}, m, limit)
-	case ClientCapReleaseMessage:
+	case ceph.ClientCapReleaseMessage:
 		err = decodeInto(&in.CapRelease, decodeServerCapRelease, m, limit)
-	case ClientLeaseMessage:
+	case ceph.ClientLeaseMessage:
 		err = decodeInto(&in.Lease, decodeServerLease, m, limit)
-	case ClientMetricsMessage:
+	case ceph.ClientMetricsMessage:
 		err = decodeInto(&in.Metrics, decodeClientMetrics, m, limit)
 	default:
 		return ClientInbound{}, false, nil

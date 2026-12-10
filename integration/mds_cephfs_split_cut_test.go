@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -163,7 +164,7 @@ func decodeSplitCutFrame(p []byte) *splitCutFrame {
 		return out
 	}
 	out.Type, out.Sequence = m.Type, m.Sequence
-	if m.Type != mds.ClientReconnectMessage {
+	if m.Type != ceph.ClientReconnectMessage {
 		return out
 	}
 	caps, _, more, err := mds.DecodeReconnect(m, 1<<20)
@@ -180,7 +181,7 @@ func decodeSplitCutFrame(p []byte) *splitCutFrame {
 
 // reconnect reports whether f is a decoded MClientReconnect.
 func (f *splitCutFrame) reconnect() bool {
-	return f != nil && f.Error == "" && f.Tag == uint8(transport.Message) && f.Type == mds.ClientReconnectMessage
+	return f != nil && f.Error == "" && f.Tag == uint8(transport.Message) && f.Type == ceph.ClientReconnectMessage
 }
 
 // check requires a completed cut between the first fragment, accepted in

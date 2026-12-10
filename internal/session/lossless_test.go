@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -183,7 +182,7 @@ func (e *monEndpoint) published(t *testing.T) *Link {
 }
 
 func ping(n byte) message.Message {
-	return message.Message{Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}}
+	return message.Message{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}}
 }
 
 func sendAcked(t *testing.T, l *Link, m message.Message) *Outbound {
@@ -573,7 +572,7 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 	lb := b.published(t)
 	unreachable.Store(true)
 	la.Break()
-	big := message.Message{Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
+	big := message.Message{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
 	big.Front[0] = 1
 	generation := la.Identity().Generation
 	queued, err := la.Send(context.Background(), generation, big)

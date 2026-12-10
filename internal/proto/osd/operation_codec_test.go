@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"math"
@@ -180,7 +181,7 @@ func TestOperationDecodingMatchesAcrossReplyVersions(t *testing.T) {
 		// Glob returns paths with the host separator, so the vector name is
 		// taken from the base name, not by trimming a slash-separated prefix.
 		name := strings.TrimSuffix(filepath.Base(path), ".front.hex")
-		m := message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: oracleBytes(t, name+".front")}
+		m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: oracleBytes(t, name+".front")}
 		if _, err := os.Stat(filepath.Join(filepath.Dir(path), name+".data.hex")); err == nil {
 			m.Data = oracleBytes(t, name+".data")
 		}
@@ -203,23 +204,23 @@ func TestOperationDecodingMatchesAcrossReplyVersions(t *testing.T) {
 		// Bytes before the redirect field are identical in both layouts.
 		prefix := len(v8Message.Front) - 25
 		for n := 0; n < prefix; n++ {
-			a6, err6 := DecodeReply(message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: m.Front[:n], Data: m.Data}, wire.DefaultLimit)
-			a8, err8 := DecodeReplyV8(message.Message{Type: ReplyMessage, Version: 8, CompatVersion: 2, Front: v8Message.Front[:n], Data: m.Data}, wire.DefaultLimit)
+			a6, err6 := DecodeReply(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: m.Front[:n], Data: m.Data}, wire.DefaultLimit)
+			a8, err8 := DecodeReplyV8(message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: v8Message.Front[:n], Data: m.Data}, wire.DefaultLimit)
 			if err6 == nil || err8 == nil || err6.Error() != err8.Error() || !reflect.DeepEqual(a6.Operations, a8.Operations) {
 				t.Fatal(name, "truncated reply decoded differently by version", n, err6, err8)
 			}
 		}
 		for n := 0; n < len(m.Data); n++ {
-			a6, err6 := DecodeReply(message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: m.Front, Data: m.Data[:n]}, wire.DefaultLimit)
-			a8, err8 := DecodeReplyV8(message.Message{Type: ReplyMessage, Version: 8, CompatVersion: 2, Front: v8Message.Front, Data: m.Data[:n]}, wire.DefaultLimit)
+			a6, err6 := DecodeReply(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: m.Front, Data: m.Data[:n]}, wire.DefaultLimit)
+			a8, err8 := DecodeReplyV8(message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: v8Message.Front, Data: m.Data[:n]}, wire.DefaultLimit)
 			if err6 == nil || err8 == nil || !errors.Is(err6, io.ErrUnexpectedEOF) || !errors.Is(err8, io.ErrUnexpectedEOF) || !reflect.DeepEqual(a6.Operations, a8.Operations) {
 				t.Fatal(name, "truncated reply data split differently by version", n, err6, err8)
 			}
 		}
 		extra := bytes.Clone(m.Data)
 		extra = append(extra, 0)
-		_, err6 := DecodeReply(message.Message{Type: ReplyMessage, Version: 6, CompatVersion: 2, Front: m.Front, Data: extra}, wire.DefaultLimit)
-		_, err8 := DecodeReplyV8(message.Message{Type: ReplyMessage, Version: 8, CompatVersion: 2, Front: v8Message.Front, Data: extra}, wire.DefaultLimit)
+		_, err6 := DecodeReply(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: m.Front, Data: extra}, wire.DefaultLimit)
+		_, err8 := DecodeReplyV8(message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: v8Message.Front, Data: extra}, wire.DefaultLimit)
 		if err6 == nil || err8 == nil || !strings.HasPrefix(err6.Error(), "ceph osd reply operation data: ") || !strings.HasPrefix(err8.Error(), "ceph osd v8 reply operation data: ") {
 			t.Fatal(name, "unassigned reply data accepted or lost its version context", err6, err8)
 		}

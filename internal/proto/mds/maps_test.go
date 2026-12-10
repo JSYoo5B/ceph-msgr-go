@@ -28,7 +28,7 @@ func testFSMap() message.Message {
 	e := wire.Encoder{}
 	e.U32(17)
 	e.Struct(1, 1, body.Data)
-	return message.Message{Type: FSMapUserMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: ceph.FSMapUserMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 func emptyCompat(e *wire.Encoder) {
 	for i := 0; i < 3; i++ {
@@ -137,7 +137,7 @@ func testMDSMessage(blob []byte) message.Message {
 	e.U32(23)
 	e.Bytes(blob)
 	e.String("wire-map-name")
-	return message.Message{Type: MDSMapMessageType, Version: 2, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: e.Data}
 }
 
 func TestFSMapUserWireIdentityAndOwnership(t *testing.T) {
@@ -244,7 +244,7 @@ func TestMapsRejectMalformedEnvelopesCountsAndNestedFields(t *testing.T) {
 	}
 	for _, m := range []message.Message{testFSMap(), testMDSMessage(blob)} {
 		decode := func(m message.Message) error {
-			if m.Type == FSMapUserMessage {
+			if m.Type == ceph.FSMapUserMessage {
 				_, err := DecodeFSMapUser(m, 4096)
 				return err
 			}
@@ -291,9 +291,9 @@ func FuzzDecodeCurrentMaps(f *testing.F) {
 		case 0:
 			DecodeMDSMap(data, 65536)
 		case 1:
-			DecodeFSMapUser(message.Message{Type: FSMapUserMessage, Version: 1, CompatVersion: 1, Front: data}, 65536)
+			DecodeFSMapUser(message.Message{Type: ceph.FSMapUserMessage, Version: 1, CompatVersion: 1, Front: data}, 65536)
 		case 2:
-			DecodeMDSMapMessage(message.Message{Type: MDSMapMessageType, Version: 2, CompatVersion: 1, Front: data}, 65536)
+			DecodeMDSMapMessage(message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: data}, 65536)
 		}
 	})
 }

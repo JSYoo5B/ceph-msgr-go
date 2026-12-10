@@ -1,6 +1,7 @@
 package mds
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -31,12 +32,12 @@ func EncodeExportDirDiscover(v ExportDirDiscover, limit uint32) (message.Message
 	e.U32(uint32(v.From))
 	encodeDirFrag(&e, v.DirFrag)
 	encodeFilePath(&e, v.Path)
-	return peerMessage(ExportDirDiscoverMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirDiscoverMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirDiscover reads an MExportDirDiscover 1/1.
 func DecodeExportDirDiscover(m message.Message, limit uint32) (ExportDirDiscover, error) {
-	d, _, err := peerFront(m, ExportDirDiscoverMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirDiscoverMessage, limit)
 	if err != nil {
 		return ExportDirDiscover{}, err
 	}
@@ -62,12 +63,12 @@ func EncodeExportDirDiscoverAck(v ExportDirDiscoverAck, limit uint32) (message.M
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	encodeBool(&e, v.Success)
-	return peerMessage(ExportDirDiscoverAckMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirDiscoverAckMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirDiscoverAck reads an MExportDirDiscoverAck 1/1.
 func DecodeExportDirDiscoverAck(m message.Message, limit uint32) (ExportDirDiscoverAck, error) {
-	d, _, err := peerFront(m, ExportDirDiscoverAckMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirDiscoverAckMessage, limit)
 	if err != nil {
 		return ExportDirDiscoverAck{}, err
 	}
@@ -91,12 +92,12 @@ type ExportDirCancel struct {
 func EncodeExportDirCancel(v ExportDirCancel, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
-	return peerMessage(ExportDirCancelMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirCancelMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirCancel reads an MExportDirCancel 1/1.
 func DecodeExportDirCancel(m message.Message, limit uint32) (ExportDirCancel, error) {
-	d, _, err := peerFront(m, ExportDirCancelMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirCancelMessage, limit)
 	if err != nil {
 		return ExportDirCancel{}, err
 	}
@@ -153,12 +154,12 @@ func EncodeExportDirPrep(v ExportDirPrep, limit uint32) (message.Message, error)
 		e.Bytes(t)
 	}
 	encodeRankSet(&e, v.Bystanders)
-	return peerMessage(ExportDirPrepMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirPrepMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirPrep reads an MExportDirPrep 1/1.
 func DecodeExportDirPrep(m message.Message, limit uint32) (ExportDirPrep, error) {
-	d, _, err := peerFront(m, ExportDirPrepMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirPrepMessage, limit)
 	if err != nil {
 		return ExportDirPrep{}, err
 	}
@@ -191,12 +192,12 @@ func EncodeExportDirPrepAck(v ExportDirPrepAck, limit uint32) (message.Message, 
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	encodeBool(&e, v.Success)
-	return peerMessage(ExportDirPrepAckMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirPrepAckMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirPrepAck reads an MExportDirPrepAck 1/1.
 func DecodeExportDirPrepAck(m message.Message, limit uint32) (ExportDirPrepAck, error) {
-	d, _, err := peerFront(m, ExportDirPrepAckMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirPrepAckMessage, limit)
 	if err != nil {
 		return ExportDirPrepAck{}, err
 	}
@@ -239,12 +240,12 @@ func EncodeExportDir(v ExportDir, limit uint32) (message.Message, error) {
 	encodeDirFrags(&e, v.Bounds)
 	e.Bytes(v.ExportData)
 	e.Bytes(v.ClientMap)
-	return peerMessage(ExportDirMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDir reads an MExportDir 1/1.
 func DecodeExportDir(m message.Message, limit uint32) (ExportDir, error) {
-	d, _, err := peerFront(m, ExportDirMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirMessage, limit)
 	if err != nil {
 		return ExportDir{}, err
 	}
@@ -274,12 +275,12 @@ func EncodeExportDirAck(v ExportDirAck, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	e.Bytes(v.ImportedCaps)
-	return peerMessage(ExportDirAckMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirAckMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirAck reads an MExportDirAck 1/1.
 func DecodeExportDirAck(m message.Message, limit uint32) (ExportDirAck, error) {
-	d, _, err := peerFront(m, ExportDirAckMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirAckMessage, limit)
 	if err != nil {
 		return ExportDirAck{}, err
 	}
@@ -328,12 +329,12 @@ func EncodeExportDirNotify(v ExportDirNotify, limit uint32) (message.Message, er
 	encodeAuthority(&e, v.OldAuth)
 	encodeAuthority(&e, v.NewAuth)
 	encodeDirFrags(&e, v.Bounds)
-	return peerMessage(ExportDirNotifyMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirNotifyMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirNotify reads an MExportDirNotify 1/1.
 func DecodeExportDirNotify(m message.Message, limit uint32) (ExportDirNotify, error) {
-	d, _, err := peerFront(m, ExportDirNotifyMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirNotifyMessage, limit)
 	if err != nil {
 		return ExportDirNotify{}, err
 	}
@@ -363,12 +364,12 @@ func EncodeExportDirNotifyAck(v ExportDirNotifyAck, limit uint32) (message.Messa
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	encodeAuthority(&e, v.NewAuth)
-	return peerMessage(ExportDirNotifyAckMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirNotifyAckMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirNotifyAck reads an MExportDirNotifyAck 1/1.
 func DecodeExportDirNotifyAck(m message.Message, limit uint32) (ExportDirNotifyAck, error) {
-	d, _, err := peerFront(m, ExportDirNotifyAckMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirNotifyAckMessage, limit)
 	if err != nil {
 		return ExportDirNotifyAck{}, err
 	}
@@ -394,12 +395,12 @@ func EncodeExportDirFinish(v ExportDirFinish, limit uint32) (message.Message, er
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.DirFrag)
 	encodeBool(&e, v.Last)
-	return peerMessage(ExportDirFinishMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportDirFinishMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportDirFinish reads an MExportDirFinish 1/1.
 func DecodeExportDirFinish(m message.Message, limit uint32) (ExportDirFinish, error) {
-	d, _, err := peerFront(m, ExportDirFinishMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportDirFinishMessage, limit)
 	if err != nil {
 		return ExportDirFinish{}, err
 	}
@@ -441,12 +442,12 @@ func EncodeExportCaps(v ExportCaps, limit uint32) (message.Message, error) {
 	if err := putCollection(&e, "client metadata map", v.ClientMetadata, walkClientMetadataMap); err != nil {
 		return message.Message{}, err
 	}
-	return peerMessage(ExportCapsMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportCapsMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportCaps reads an MExportCaps 2/1.
 func DecodeExportCaps(m message.Message, limit uint32) (ExportCaps, error) {
-	d, front, err := peerFront(m, ExportCapsMessage, limit)
+	d, front, err := peerFront(m, ceph.MDSExportCapsMessage, limit)
 	if err != nil {
 		return ExportCaps{}, err
 	}
@@ -477,12 +478,12 @@ func EncodeExportCapsAck(v ExportCapsAck, limit uint32) (message.Message, error)
 	e := wire.Encoder{}
 	e.U64(v.Ino)
 	e.Bytes(v.Caps)
-	return peerMessage(ExportCapsAckMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSExportCapsAckMessage, v.TID, e.Data, limit)
 }
 
 // DecodeExportCapsAck reads an MExportCapsAck 1/1.
 func DecodeExportCapsAck(m message.Message, limit uint32) (ExportCapsAck, error) {
-	d, _, err := peerFront(m, ExportCapsAckMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSExportCapsAckMessage, limit)
 	if err != nil {
 		return ExportCapsAck{}, err
 	}
@@ -507,12 +508,12 @@ type GatherCaps struct {
 func EncodeGatherCaps(v GatherCaps, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U64(v.Ino)
-	return peerMessage(GatherCapsMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSGatherCapsMessage, v.TID, e.Data, limit)
 }
 
 // DecodeGatherCaps reads an MGatherCaps 1/1.
 func DecodeGatherCaps(m message.Message, limit uint32) (GatherCaps, error) {
-	d, _, err := peerFront(m, GatherCapsMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSGatherCapsMessage, limit)
 	if err != nil {
 		return GatherCaps{}, err
 	}

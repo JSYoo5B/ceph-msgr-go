@@ -13,10 +13,6 @@ import (
 // finish_reclaim_session and client/Client.cc start_reclaim/finish_reclaim
 // (LGPL-2.1; no code copied).
 const (
-	// ClientReclaimMessage is sent with header 1/1.
-	ClientReclaimMessage uint16 = 27
-	// ClientReclaimReplyMessage is received with header exactly 1/1.
-	ClientReclaimReplyMessage uint16 = 28
 
 	// ReclaimReset is CEPH_RECLAIM_RESET, the only flag the MDS honors.
 	ReclaimReset uint32 = 1
@@ -50,7 +46,7 @@ func EncodeReclaim(uuid string, flags uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.String(uuid)
 	e.U32(flags)
-	return message.Message{Type: ClientReclaimMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}, nil
+	return message.Message{Type: ceph.ClientReclaimMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}, nil
 }
 
 // ReclaimReply is a decoded MClientReclaimReply: the signed result, the OSD
@@ -71,7 +67,7 @@ func DecodeReclaimReply(m message.Message, limit uint32) (ReclaimReply, error) {
 	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
 		return r, wire.ErrLimit
 	}
-	if m.Type != ClientReclaimReplyMessage || m.Version != 1 || m.CompatVersion != 1 || len(m.Middle) != 0 || len(m.Data) != 0 {
+	if m.Type != ceph.ClientReclaimReplyMessage || m.Version != 1 || m.CompatVersion != 1 || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return r, message.ErrFrame
 	}
 	d := wire.NewDecoderLimit(m.Front, limit)

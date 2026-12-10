@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -48,7 +49,7 @@ func (m *serviceMGR) messages(typ uint16) []message.Message {
 
 func (m *serviceMGR) handle(got message.Message, send func(message.Message) error) (bool, error) {
 	switch got.Type {
-	case mgr.MgrOpenMessage, mgr.MgrUpdateMessage, mgr.MgrReportMessage, mgr.MgrCloseMessage:
+	case ceph.MgrOpenMessage, ceph.MgrUpdateMessage, ceph.MgrReportMessage, ceph.MgrCloseMessage:
 	default:
 		return false, nil
 	}
@@ -58,12 +59,12 @@ func (m *serviceMGR) handle(got message.Message, send func(message.Message) erro
 	pushes := m.reconfigure[string(got.Front)]
 	m.mu.Unlock()
 	switch {
-	case got.Type == mgr.MgrOpenMessage && drop:
+	case got.Type == ceph.MgrOpenMessage && drop:
 		return true, errors.New("synthetic MGR drops the connection")
-	case got.Type == mgr.MgrOpenMessage && !silent:
+	case got.Type == ceph.MgrOpenMessage && !silent:
 		return true, send(serviceConfigure(period, 3))
-	case got.Type == mgr.MgrCloseMessage && ack:
-		return true, send(message.Message{Type: mgr.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: got.Front})
+	case got.Type == ceph.MgrCloseMessage && ack:
+		return true, send(message.Message{Type: ceph.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: got.Front})
 	}
 	for _, push := range pushes {
 		if err := send(push); err != nil {
@@ -78,7 +79,7 @@ func serviceConfigure(period, threshold uint32) message.Message {
 	front = binary.LittleEndian.AppendUint32(front, threshold)
 	front = binary.LittleEndian.AppendUint32(front, 0)
 	front = append(front, 0)
-	return message.Message{Type: mgr.MgrConfigureMessage, Version: 4, CompatVersion: 1, Front: front}
+	return message.Message{Type: ceph.MgrConfigureMessage, Version: 4, CompatVersion: 1, Front: front}
 }
 
 func serviceOptions(t *testing.T, peerMGR *serviceMGR) cephmsgr.Options {
@@ -127,7 +128,7 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantOpen, _ := mgr.MgrOpen("svc", "d1", map[string]string{"zone": "a"}, map[string]string{"state": "up"})
-	opens := peerMGR.messages(mgr.MgrOpenMessage)
+	opens := peerMGR.messages(ceph.MgrOpenMessage)
 	if len(opens) != 1 || !bytes.Equal(opens[0].Front, wantOpen.Front) || opens[0].Version != 3 {
 		t.Fatalf("open = %+v", opens)
 	}
@@ -143,15 +144,15 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 	wantUpdate, _ := mgr.MgrUpdate("svc", "d1", map[string]string{"zone": "b"})
 	wantReport, _ := mgr.MgrReport("svc", "d1", map[string]string{"state": "busy"}, map[string]string{"task": "x"})
 	clienttest.WaitFor(t, ctx, "update and report", func() bool {
-		return len(peerMGR.messages(mgr.MgrUpdateMessage)) == 1 && len(peerMGR.messages(mgr.MgrReportMessage)) == 1
+		return len(peerMGR.messages(ceph.MgrUpdateMessage)) == 1 && len(peerMGR.messages(ceph.MgrReportMessage)) == 1
 	})
-	if !bytes.Equal(peerMGR.messages(mgr.MgrUpdateMessage)[0].Front, wantUpdate.Front) || !bytes.Equal(peerMGR.messages(mgr.MgrReportMessage)[0].Front, wantReport.Front) {
+	if !bytes.Equal(peerMGR.messages(ceph.MgrUpdateMessage)[0].Front, wantUpdate.Front) || !bytes.Equal(peerMGR.messages(ceph.MgrReportMessage)[0].Front, wantReport.Front) {
 		t.Fatal("update or report bytes differ")
 	}
 	if err := svc.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(peerMGR.messages(mgr.MgrCloseMessage)) != 1 || svc.Err() != nil {
+	if len(peerMGR.messages(ceph.MgrCloseMessage)) != 1 || svc.Err() != nil {
 		t.Fatal("close was not sent once or recorded an error")
 	}
 	select {
@@ -252,7 +253,7 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 			peerMGR.mu.Lock()
 			dials := peerMGR.connects
 			peerMGR.mu.Unlock()
-			if held != 0 || gate != 0 || dials != 0 || len(peerMGR.messages(mgr.MgrOpenMessage)) != 0 {
+			if held != 0 || gate != 0 || dials != 0 || len(peerMGR.messages(ceph.MgrOpenMessage)) != 0 {
 				t.Fatal("wait retained capacity or sent an open", held, gate, dials)
 			}
 			if ending != "client-close" {
@@ -275,11 +276,11 @@ func TestMgrServiceDuplicateAndBoundAreRefusedBeforeSending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opens := len(peerMGR.messages(mgr.MgrOpenMessage))
+	opens := len(peerMGR.messages(ceph.MgrOpenMessage))
 	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrExists) {
 		t.Fatal("duplicate:", err)
 	}
-	if len(peerMGR.messages(mgr.MgrOpenMessage)) != opens {
+	if len(peerMGR.messages(ceph.MgrOpenMessage)) != opens {
 		t.Fatal("a duplicate registration sent an open")
 	}
 	var open []*Service
@@ -310,9 +311,9 @@ func TestMgrServiceBeaconFollowsTheConfiguredPeriod(t *testing.T) {
 	if svc.Configure().StatsPeriod != time.Second {
 		t.Fatal("period not recorded", svc.Configure())
 	}
-	clienttest.WaitFor(t, ctx, "a beacon", func() bool { return len(peerMGR.messages(mgr.MgrReportMessage)) >= 1 })
+	clienttest.WaitFor(t, ctx, "a beacon", func() bool { return len(peerMGR.messages(ceph.MgrReportMessage)) >= 1 })
 	want, _ := mgr.MgrReport("svc", "d1", nil, nil)
-	if got := peerMGR.messages(mgr.MgrReportMessage)[0]; !bytes.Equal(got.Front, want.Front) {
+	if got := peerMGR.messages(ceph.MgrReportMessage)[0]; !bytes.Equal(got.Front, want.Front) {
 		t.Fatal("beacon is not the empty report")
 	}
 }
@@ -325,7 +326,7 @@ func TestMgrServiceZeroPeriodAndDisabledBeaconSendNoReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(1200 * time.Millisecond)
-	if n := len(peerMGR.messages(mgr.MgrReportMessage)); n != 0 {
+	if n := len(peerMGR.messages(ceph.MgrReportMessage)); n != 0 {
 		t.Fatalf("%d reports with a zero period", n)
 	}
 	svc.Close(ctx)
@@ -339,12 +340,12 @@ func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
 	if _, err := Open(short, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("silent MGR:", err)
 	}
-	if len(silent.messages(mgr.MgrOpenMessage)) != 1 {
+	if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
 		t.Fatal("the open was not sent exactly once")
 	}
 	// The failed handle released its identity, but nothing re-opens it implicitly.
 	time.Sleep(100 * time.Millisecond)
-	if len(silent.messages(mgr.MgrOpenMessage)) != 1 {
+	if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
 		t.Fatal("the library resent the open")
 	}
 
@@ -402,7 +403,7 @@ func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 	}
 	connects := peerMGR.connects
 	time.Sleep(100 * time.Millisecond)
-	if peerMGR.connects != connects || len(peerMGR.messages(mgr.MgrOpenMessage)) != 1 {
+	if peerMGR.connects != connects || len(peerMGR.messages(ceph.MgrOpenMessage)) != 1 {
 		t.Fatal("the library re-registered on its own after failover")
 	}
 }
@@ -453,7 +454,7 @@ func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing
 	defer cancelFirst()
 	first := make(chan error, 1)
 	go func() { first <- svc.Close(firstCtx) }()
-	clienttest.WaitFor(t, ctx, "the first Close to send MMgrClose", func() bool { return len(peerMGR.messages(mgr.MgrCloseMessage)) == 1 })
+	clienttest.WaitFor(t, ctx, "the first Close to send MMgrClose", func() bool { return len(peerMGR.messages(ceph.MgrCloseMessage)) == 1 })
 
 	// A second caller with a short deadline must return on its own deadline,
 	// as unconfirmed, while the first caller is still waiting.
@@ -481,7 +482,7 @@ func TestMgrServiceConcurrentCloseHonorsEachContextAndSharesTheResult(t *testing
 	if err := svc.Close(ctx); !errors.Is(err, ErrCloseUnconfirmed) {
 		t.Fatal("a later Close turned an unconfirmed close into success:", err)
 	}
-	if n := len(peerMGR.messages(mgr.MgrCloseMessage)); n != 1 {
+	if n := len(peerMGR.messages(ceph.MgrCloseMessage)); n != 1 {
 		t.Fatalf("%d MMgrClose messages were sent", n)
 	}
 }
@@ -502,7 +503,7 @@ func TestMgrServiceConcurrentCloseOfAnAcknowledgedCloseSucceedsForEveryCaller(t 
 			t.Fatal("concurrent Close:", err)
 		}
 	}
-	if n := len(peerMGR.messages(mgr.MgrCloseMessage)); n != 1 {
+	if n := len(peerMGR.messages(ceph.MgrCloseMessage)); n != 1 {
 		t.Fatalf("%d MMgrClose messages were sent", n)
 	}
 }

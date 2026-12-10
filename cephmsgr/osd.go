@@ -11,7 +11,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -221,10 +220,10 @@ func (o *OSDConnection) open(ctx context.Context) error {
 			if m.Type == ceph.OSDMapMessage {
 				return o.handleMap(s, m)
 			}
-			if m.Type == osd.WatchNotifyMessage {
+			if m.Type == ceph.WatchNotifyMessage {
 				return o.handleWatch(s, m)
 			}
-			if m.Type == osd.BackoffMessage && o.client.options.OSDProfile.replicatedPG() {
+			if m.Type == ceph.OSDBackoffMessage && o.client.options.OSDProfile.replicatedPG() {
 				return o.handleBackoff(s, m)
 			}
 			// Other routing and backoff instructions remain unsupported.

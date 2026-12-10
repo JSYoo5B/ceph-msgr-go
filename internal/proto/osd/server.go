@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -168,7 +169,7 @@ func DecodeServerRequest(m message.Message, limit uint32) (ServerRequest, error)
 	if _, err := boundedBytes(limit, messageHeaderSize, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
 		return r, err
 	}
-	if m.Type != RequestMessage || len(m.Middle) != 0 {
+	if m.Type != ceph.OSDOpMessage || len(m.Middle) != 0 {
 		return r, message.ErrFrame
 	}
 	if m.Version != 9 && m.Version != 8 {
@@ -381,7 +382,7 @@ func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (message
 	for _, v := range r.Trace {
 		e.U64(v)
 	}
-	return message.Message{Transaction: transaction, Type: ReplyMessage, Version: 8, CompatVersion: 2, Priority: 127, Front: e.Data, Data: data}, nil
+	return message.Message{Transaction: transaction, Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Priority: 127, Front: e.Data, Data: data}, nil
 }
 
 // WatchNotifyEvent is the content of an MWatchNotify an OSD sends
@@ -462,5 +463,5 @@ func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (message.Message, error
 	e.Bytes(n.Payload)
 	e.U32(uint32(n.ReturnCode))
 	e.U64(n.NotifierGlobalID)
-	return message.Message{Type: WatchNotifyMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data, Data: data.Data}, nil
+	return message.Message{Type: ceph.WatchNotifyMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data, Data: data.Data}, nil
 }

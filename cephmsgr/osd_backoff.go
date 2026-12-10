@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
@@ -346,11 +347,11 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 // before BLOCK must be written before a subsequent queued ACK. Refusal is a
 // local unsent outcome; it never executes or replays a request after UNBLOCK.
 func (o *OSDConnection) beforeWriteBackoff(msg message.Message) error {
-	if msg.Type != osd.RequestMessage && msg.Type != osd.BackoffMessage {
+	if msg.Type != ceph.OSDOpMessage && msg.Type != ceph.OSDBackoffMessage {
 		return nil
 	}
 	var ack osd.Backoff
-	if msg.Type == osd.BackoffMessage {
+	if msg.Type == ceph.OSDBackoffMessage {
 		var err error
 		ack, err = osd.DecodeBackoff(msg, o.client.options.MaxFrameSize)
 		if err != nil || ack.Op != osd.BackoffAckBlock || msg.Transaction != 0 {
@@ -371,7 +372,7 @@ func (o *OSDConnection) beforeWriteBackoff(msg message.Message) error {
 	if b.terminal != nil {
 		return b.terminal
 	}
-	if msg.Type == osd.BackoffMessage {
+	if msg.Type == ceph.OSDBackoffMessage {
 		current := b.active[ack.ID]
 		if current == nil || (!current.acking && !current.acked) || !backoffSameIdentity(current.receipt.block, ack) || current.receipt.block.MapEpoch != ack.MapEpoch {
 			return ErrOSDBackoffIdentity

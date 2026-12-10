@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
@@ -166,7 +167,7 @@ func assertReplicatedRequestProfile(t *testing.T, profile OSDProfile, m message.
 	if profile.requestV9() {
 		want = 9
 	}
-	if m.Type != osd.RequestMessage || m.Version != want || m.CompatVersion != 3 || m.Transaction == 0 {
+	if m.Type != ceph.OSDOpMessage || m.Version != want || m.CompatVersion != 3 || m.Transaction == 0 {
 		t.Fatal("profile selected another request envelope", profile, m)
 	}
 	if profile.requestV9() {

@@ -383,46 +383,46 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 				out.MgrMap = &mapped
 			}
 		}
-	case osd.OSDPGCreate2Message:
+	case ceph.OSDPGCreate2Message:
 		var c osd.OSDPGCreate2
 		if c, err = osd.DecodeOSDPGCreate2(m, limit); err == nil {
 			out.PGCreate = &c
 		}
-	case osd.MonGetPurgedSnapsReplyMessage:
+	case ceph.MonGetPurgedSnapsReplyMessage:
 		var r osd.MonGetPurgedSnapsReply
 		if r, err = osd.DecodeMonGetPurgedSnapsReply(m, limit); err == nil {
 			out.PurgedSnaps = &r
 		}
-	case osd.OSDMarkMeDownMessage:
+	case ceph.OSDMarkMeDownMessage:
 		var r osd.OSDMarkMeDown
 		if r, err = osd.DecodeOSDMarkMeDown(m, limit); err == nil {
 			out.MarkMeDown = &r
 		}
-	case osd.OSDScrub2Message:
+	case ceph.OSDScrub2Message:
 		var r osd.OSDScrub2
 		if r, err = osd.DecodeOSDScrub2(m, limit); err == nil {
 			out.Scrub = &r
 		}
-	case osd.OSDForceRecoveryMessage:
+	case ceph.OSDForceRecoveryMessage:
 		var r osd.OSDForceRecovery
 		if r, err = osd.DecodeOSDForceRecovery(m, limit); err == nil {
 			out.ForceRecovery = &r
 		}
-	case mgr.MgrConfigureMessage:
+	case ceph.MgrConfigureMessage:
 		if peer == entityMGR {
 			var c mgr.MgrConfigure
 			if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
 				out.MgrConfigure = &MgrServiceConfigure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
 			}
 		}
-	case osd.OSDPingMessage:
+	case ceph.OSDPingMessage:
 		if peer == entityOSD {
 			var p osd.OSDPing
 			if p, err = osd.DecodeOSDPing(m, limit); err == nil {
 				out.Ping = &p
 			}
 		}
-	case mgr.MgrCloseMessage:
+	case ceph.MgrCloseMessage:
 		if peer == entityMGR {
 			if _, _, err = mgr.DecodeMgrClose(m, limit); err == nil {
 				out.MgrClose = true

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -68,7 +69,7 @@ func TestRequestAdmissionTargetRejectsUnsupportedAndInconsistentIdentity(t *test
 		name string
 		edit func(*message.Message)
 	}{
-		{"wrong message", func(m *message.Message) { m.Type = ReplyMessage }},
+		{"wrong message", func(m *message.Message) { m.Type = ceph.OSDOpReplyMessage }},
 		{"v6", func(m *message.Message) { m.Version = 6 }},
 		{"v9", func(m *message.Message) { m.Version = 9 }},
 		{"wrong compat", func(m *message.Message) { m.CompatVersion = 2 }},

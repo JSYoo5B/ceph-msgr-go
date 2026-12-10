@@ -2,6 +2,7 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -42,7 +43,7 @@ func TestDecodeClientInboundExistingNativeVectors(t *testing.T) {
 		}}
 	}
 	for _, name := range []string{"request-lookup", "request-mkdir-release", "request-rename"} {
-		m := nativeRequestMessage(t, "mds-request-native-"+name, ClientRequestMessage, 6)
+		m := nativeRequestMessage(t, "mds-request-native-"+name, ceph.ClientRequestMessage, 6)
 		want, err := DecodeClientRequest(m, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -62,7 +63,7 @@ func TestDecodeClientInboundExistingNativeVectors(t *testing.T) {
 			return r.Version == 5 && reflect.DeepEqual(r.Caps, caps) && reflect.DeepEqual(r.Realms, realms) && r.More == more
 		}}
 	}
-	update := nativeCapsMessage(t, "mds-caps-native-caps-update", ClientCapsMessage, 12, nativeCapsFlushTID)
+	update := nativeCapsMessage(t, "mds-caps-native-caps-update", ceph.ClientCapsMessage, 12, nativeCapsFlushTID)
 	wantCaps, err := DecodeCaps(update, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +71,7 @@ func TestDecodeClientInboundExistingNativeVectors(t *testing.T) {
 	vectors["caps-update"] = vector{update, func(in ClientInbound) bool {
 		return in.TID == nativeCapsFlushTID && reflect.DeepEqual(*in.Caps, wantCaps)
 	}}
-	release := nativeCapsMessage(t, "mds-caps-native-cap-release", ClientCapReleaseMessage, 2, 0)
+	release := nativeCapsMessage(t, "mds-caps-native-cap-release", ceph.ClientCapReleaseMessage, 2, 0)
 	items, barrier, err := DecodeCapRelease(release, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +79,7 @@ func TestDecodeClientInboundExistingNativeVectors(t *testing.T) {
 	vectors["cap-release"] = vector{release, func(in ClientInbound) bool {
 		return reflect.DeepEqual(in.CapRelease, &CapRelease{Items: items, OSDEpochBarrier: barrier})
 	}}
-	leaseRelease := nativeCapsMessage(t, "mds-caps-native-lease-release", ClientLeaseMessage, 1, 0)
+	leaseRelease := nativeCapsMessage(t, "mds-caps-native-lease-release", ceph.ClientLeaseMessage, 1, 0)
 	wantLease, err := DecodeLease(leaseRelease, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -107,15 +108,15 @@ func TestEncodeClientOutboundExistingNativeVectors(t *testing.T) {
 		natives["session-"+name] = nativeSessionMessage(t, "mds-session-native-"+name, version)
 	}
 	for _, name := range []string{"reply-lookup", "reply-readdir", "reply-unsafe-error"} {
-		natives[name] = nativeRequestMessage(t, "mds-request-native-"+name, ClientReplyMessage, 1)
+		natives[name] = nativeRequestMessage(t, "mds-request-native-"+name, ceph.ClientReplyMessage, 1)
 	}
-	natives["forward"] = nativeRequestMessage(t, "mds-request-native-forward", ClientRequestForwardMessage, 1)
+	natives["forward"] = nativeRequestMessage(t, "mds-request-native-forward", ceph.ClientRequestForwardMessage, 1)
 	for name, tid := range map[string]uint64{"caps-grant": 0, "caps-export": 0, "caps-import": 0, "caps-flush-ack": nativeCapsFlushTID} {
-		natives[name] = nativeCapsMessage(t, "mds-caps-native-"+name, ClientCapsMessage, 12, tid)
+		natives[name] = nativeCapsMessage(t, "mds-caps-native-"+name, ceph.ClientCapsMessage, 12, tid)
 	}
-	natives["lease-revoke"] = nativeCapsMessage(t, "mds-caps-native-lease-revoke", ClientLeaseMessage, 1, 0)
-	natives["snap-split"] = nativeCapsMessage(t, "mds-caps-native-snap-split", ClientSnapMessage, 1, 0)
-	natives["quota"] = nativeCapsMessage(t, "mds-caps-native-quota", ClientQuotaMessage, 1, 0)
+	natives["lease-revoke"] = nativeCapsMessage(t, "mds-caps-native-lease-revoke", ceph.ClientLeaseMessage, 1, 0)
+	natives["snap-split"] = nativeCapsMessage(t, "mds-caps-native-snap-split", ceph.ClientSnapMessage, 1, 0)
+	natives["quota"] = nativeCapsMessage(t, "mds-caps-native-quota", ceph.ClientQuotaMessage, 1, 0)
 	for name, native := range natives {
 		o := decodeOutbound(t, native)
 		if o.Session != nil {

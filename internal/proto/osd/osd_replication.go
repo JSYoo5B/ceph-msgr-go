@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -144,11 +145,11 @@ func (u OSDPGUpdateLogMissing) Reply(from int8, lastCompleteOnDisk EVersion) OSD
 }
 
 var (
-	repOpHeader             = osdPeerHeader{typ: OSDRepOpMessage, version: 3, compat: 1, middle: true, data: true}
-	repOpReplyHeader        = osdPeerHeader{typ: OSDRepOpReplyMessage, version: 2, compat: 1}
-	pgPCTHeader             = osdPeerHeader{typ: OSDPGPCTMessage, version: 1, compat: 1}
-	updateLogMissingHeader  = osdPeerHeader{typ: OSDPGUpdateLogMissingMessage, version: 3, compat: 1}
-	updateLogMissingReplyHd = osdPeerHeader{typ: OSDPGUpdateLogMissingReplyMessage, version: 3, compat: 1}
+	repOpHeader             = osdPeerHeader{typ: ceph.OSDRepOpMessage, version: 3, compat: 1, middle: true, data: true}
+	repOpReplyHeader        = osdPeerHeader{typ: ceph.OSDRepOpReplyMessage, version: 2, compat: 1}
+	pgPCTHeader             = osdPeerHeader{typ: ceph.OSDPGPCTMessage, version: 1, compat: 1}
+	updateLogMissingHeader  = osdPeerHeader{typ: ceph.OSDPGUpdateLogMissingMessage, version: 3, compat: 1}
+	updateLogMissingReplyHd = osdPeerHeader{typ: ceph.OSDPGUpdateLogMissingReplyMessage, version: 3, compat: 1}
 )
 
 // EncodeOSDRepOp builds MOSDRepOp 3/1 with the header TID op.TID.

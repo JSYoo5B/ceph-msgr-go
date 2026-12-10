@@ -141,17 +141,17 @@ func (p *MgrPeer) decode(m message.Message, in *MgrInboundMessage) (bool, error)
 	}
 	var err error
 	switch m.Type {
-	case mgr.MgrOpenMessage:
+	case ceph.MgrOpenMessage:
 		var o MgrDaemonOpen
 		if o, err = mgr.DecodeMgrDaemonOpen(m, limit); err == nil {
 			in.Open = &o
 		}
-	case mgr.MgrUpdateMessage:
+	case ceph.MgrUpdateMessage:
 		var u MgrDaemonUpdate
 		if u, err = mgr.DecodeMgrDaemonUpdate(m, limit); err == nil {
 			in.Update = &u
 		}
-	case mgr.MgrReportMessage:
+	case ceph.MgrReportMessage:
 		var r MgrDaemonReport
 		if r, err = mgr.DecodeMgrDaemonReport(m, limit); err == nil {
 			var counters []MgrCounterValue
@@ -159,12 +159,12 @@ func (p *MgrPeer) decode(m message.Message, in *MgrInboundMessage) (bool, error)
 				in.Report = &MgrPeerReport{MgrDaemonReport: r, Counters: counters}
 			}
 		}
-	case mgr.PGStatsMessage:
+	case ceph.PGStatsMessage:
 		var s MgrPGStats
 		if s, err = mgr.DecodePGStats(m, limit); err == nil {
 			in.PGStats = &s
 		}
-	case mgr.MgrCloseMessage:
+	case ceph.MgrCloseMessage:
 		var c mgr.MgrDaemonClose
 		if c, err = mgr.DecodeMgrDaemonClose(m, limit); err == nil {
 			in.Close = &MgrPeerClose{DaemonName: c.DaemonName, ServiceName: c.ServiceName, Generation: generation, close: c, handle: &mgrReply{peer: p}}

@@ -2,24 +2,16 @@ package mon
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// PingMessage is sent with header 1/1; the reply must have header 1 with
-// compat 0, empty middle and data and transaction 0.
-//
-// MPing, independently translated from Ceph v20.2.4 commit
-// 7f793731f1b39eb4f465e960113d2363c311b964: messages/MPing.h,
-// mon/Monitor.cc handle_ping and mon/MonClient.h MonClientPinger (LGPL-2.1;
-// no native code copied). Both directions use type 2 and TID zero.
-const PingMessage uint16 = 2
-
 // Ping requests one MON ping without a payload. Message::encode normalizes
 // the native fresh empty request's default compat zero to version one.
 func Ping() message.Message {
-	return message.Message{Type: PingMessage, Version: 1, CompatVersion: 1, Priority: 127}
+	return message.Message{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Priority: 127}
 }
 
 // PingReply decodes the MON's length-prefixed raw string, without interpreting
@@ -31,7 +23,7 @@ func PingReply(m message.Message, limit uint32) ([]byte, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if m.Type != PingMessage || m.Transaction != 0 || m.Version != 1 || m.CompatVersion != 0 || len(m.Middle) != 0 || len(m.Data) != 0 {
+	if m.Type != ceph.PingMessage || m.Transaction != 0 || m.Version != 1 || m.CompatVersion != 0 || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return nil, message.ErrFrame
 	}
 	if uint64(41)+uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data)) > uint64(limit) {

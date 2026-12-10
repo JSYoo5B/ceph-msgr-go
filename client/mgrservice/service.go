@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
@@ -318,7 +319,7 @@ func (s *Service) watchBinding() {
 
 func (s *Service) onMessage(m message.Message) error {
 	switch m.Type {
-	case mgr.MgrConfigureMessage:
+	case ceph.MgrConfigureMessage:
 		cfg, err := mgr.DecodeMgrConfigure(m, s.c.Config.MaxFrameSize)
 		if err != nil {
 			return err
@@ -335,7 +336,7 @@ func (s *Service) onMessage(m message.Message) error {
 		case s.periodWake <- struct{}{}:
 		default:
 		}
-	case mgr.MgrCloseMessage:
+	case ceph.MgrCloseMessage:
 		service, daemon, err := mgr.DecodeMgrClose(m, s.c.Config.MaxFrameSize)
 		if err != nil {
 			return err

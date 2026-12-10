@@ -2,6 +2,7 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -15,17 +16,6 @@ import (
 // LGPL-2.1 sources; no code copied.
 
 const (
-	// ClientCapsMessage is sent and received with header 12/1.
-	ClientCapsMessage uint16 = 0x310
-	// ClientLeaseMessage is sent and received with header 1/1.
-	ClientLeaseMessage uint16 = 0x311
-	// ClientSnapMessage is received with header exactly 1/1.
-	ClientSnapMessage uint16 = 0x312
-	// ClientCapReleaseMessage is sent with header 2/1; its decoder exists for
-	// verification only.
-	ClientCapReleaseMessage uint16 = 0x313
-	// ClientQuotaMessage is received with header exactly 1/1.
-	ClientQuotaMessage uint16 = 0x314
 
 	// capsVersion is MClientCaps HEAD_VERSION, emitted when the connection
 	// negotiated FLOCK and EXPORT_PEER (older versions are not decoded).
@@ -134,7 +124,7 @@ func decodePeer(d *wire.Decoder) CapPeer {
 // EncodeCaps builds the v12 MClientCaps a FLOCK/EXPORT_PEER/MDS_INLINE_DATA
 // connection carries. tid is the client flush TID (zero when none).
 func EncodeCaps(c Caps, tid uint64) message.Message {
-	return message.Message{Type: ClientCapsMessage, Priority: 127, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
+	return message.Message{Type: ceph.ClientCapsMessage, Priority: 127, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
 }
 
 // encodeCapsFront writes the v12 MClientCaps front: the head, the export or
@@ -206,7 +196,7 @@ func DecodeCaps(m message.Message, limit uint32) (Caps, error) {
 	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
 		return c, wire.ErrLimit
 	}
-	if m.Type != ClientCapsMessage || len(m.Data) != 0 {
+	if m.Type != ceph.ClientCapsMessage || len(m.Data) != 0 {
 		return c, message.ErrFrame
 	}
 	if m.Version != capsVersion || m.CompatVersion != 1 {
@@ -273,12 +263,12 @@ func EncodeCapRelease(items []CapItem, osdEpochBarrier uint32) (message.Message,
 		e.U32(item.IssueSeq)
 	}
 	e.U32(osdEpochBarrier)
-	return message.Message{Type: ClientCapReleaseMessage, Priority: 127, Version: 2, CompatVersion: 1, Front: e.Data}, nil
+	return message.Message{Type: ceph.ClientCapReleaseMessage, Priority: 127, Version: 2, CompatVersion: 1, Front: e.Data}, nil
 }
 
 // DecodeCapRelease decodes the exact v2 layout (vector comparison and peers).
 func DecodeCapRelease(m message.Message, limit uint32) ([]CapItem, uint32, error) {
-	raw, err := plainFront(m, ClientCapReleaseMessage, 2, 1, limit)
+	raw, err := plainFront(m, ceph.ClientCapReleaseMessage, 2, 1, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -321,11 +311,11 @@ func EncodeLease(l Lease) message.Message {
 	e.U32(l.Seq)
 	e.U32(l.DurationMS)
 	e.String(l.DentryName)
-	return message.Message{Type: ClientLeaseMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}
+	return message.Message{Type: ceph.ClientLeaseMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
 func DecodeLease(m message.Message, limit uint32) (Lease, error) {
-	raw, err := plainFront(m, ClientLeaseMessage, 1, 1, limit)
+	raw, err := plainFront(m, ceph.ClientLeaseMessage, 1, 1, limit)
 	if err != nil {
 		return Lease{}, err
 	}
@@ -347,7 +337,7 @@ type Snap struct {
 }
 
 func DecodeSnap(m message.Message, limit uint32) (Snap, error) {
-	raw, err := plainFront(m, ClientSnapMessage, 1, 1, limit)
+	raw, err := plainFront(m, ceph.ClientSnapMessage, 1, 1, limit)
 	if err != nil {
 		return Snap{}, err
 	}
@@ -375,7 +365,7 @@ type Quota struct {
 }
 
 func DecodeQuota(m message.Message, limit uint32) (Quota, error) {
-	raw, err := plainFront(m, ClientQuotaMessage, 1, 1, limit)
+	raw, err := plainFront(m, ceph.ClientQuotaMessage, 1, 1, limit)
 	if err != nil {
 		return Quota{}, err
 	}

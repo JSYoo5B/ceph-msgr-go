@@ -131,7 +131,7 @@ type monPong struct {
 // pingMon sends CEPH_MSG_PING in generation and returns the stock answer.
 func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generation uint64) (cephmsgr.MonInboundMessage, monPong) {
 	t.Helper()
-	sent, err := peer.Send(ctx, generation, cephmsgr.MonOutboundMessage{Type: mon.PingMessage, Version: 1, CompatVersion: 1})
+	sent, err := peer.Send(ctx, generation, cephmsgr.MonOutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1})
 	if err != nil {
 		t.Fatal("send MPing", err)
 	}
@@ -139,7 +139,7 @@ func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generati
 	if err != nil {
 		t.Fatal("MPing answer", err)
 	}
-	if reply.Type != mon.PingMessage {
+	if reply.Type != ceph.PingMessage {
 		t.Fatalf("answer type %d, want MPing", reply.Type)
 	}
 	d := wire.NewDecoder(reply.Front)

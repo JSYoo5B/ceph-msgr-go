@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -37,7 +38,7 @@ func TestRequestV9AdmissionRejectsNonemptyMalformedAndWrongProfile(t *testing.T)
 		name string
 		edit func(*message.Message)
 	}{
-		{"wrong-type", func(m *message.Message) { m.Type = ReplyMessage }},
+		{"wrong-type", func(m *message.Message) { m.Type = ceph.OSDOpReplyMessage }},
 		{"wrong-version", func(m *message.Message) { m.Version = 8 }},
 		{"wrong-compat", func(m *message.Message) { m.CompatVersion = 2 }},
 		{"middle", func(m *message.Message) { m.Middle = []byte{0} }},

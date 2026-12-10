@@ -27,72 +27,6 @@ import (
 // Message::encode replaces a zero compat (ceph/ceph/blob/v20.2.4/src/msg/Message.cc),
 // so MOSDAlive, MOSDFull, MOSDPGCreated, MOSDPGReadyToMerge and both purged
 // snaps messages are 1/1 on the wire.
-const (
-	// OSDPingMessage is sent and received: MOSDPing on heartbeat sessions,
-	// header 5/4 both ways (messages/MOSDPing.h); any other header is refused.
-	OSDPingMessage uint16 = 70
-
-	// OSDBootMessage is sent: MOSDBoot with header 7/7 (messages/MOSDBoot.h).
-	OSDBootMessage uint16 = 71
-
-	// OSDFailureMessage is sent: MOSDFailure with header 4/4
-	// (messages/MOSDFailure.h).
-	OSDFailureMessage uint16 = 72
-
-	// OSDAliveMessage is sent: MOSDAlive with header 1/1, the class default 1/0
-	// as Message::encode writes it.
-	OSDAliveMessage uint16 = 73
-
-	// OSDMarkMeDownMessage is sent and received: MOSDMarkMeDown with header 4/3
-	// (messages/MOSDMarkMeDown.h); the MON's echo is received with exactly that
-	// header.
-	OSDMarkMeDownMessage uint16 = 74
-
-	// OSDFullMessage is sent: MOSDFull with header 1/1, the class default 1/0 as
-	// Message::encode writes it.
-	OSDFullMessage uint16 = 75
-
-	// MonGetPurgedSnapsMessage is sent: MMonGetPurgedSnaps with header 1/1, the
-	// class default 1/0 as Message::encode writes it.
-	MonGetPurgedSnapsMessage uint16 = 76
-
-	// MonGetPurgedSnapsReplyMessage is received: MMonGetPurgedSnapsReply with
-	// header 1/1 exactly, the class default 1/0 as Message::encode writes it.
-	MonGetPurgedSnapsReplyMessage uint16 = 77
-
-	// OSDPGTempMessage is sent: MOSDPGTemp with header 2/1
-	// (messages/MOSDPGTemp.h).
-	OSDPGTempMessage uint16 = 78
-
-	// OSDBeaconMessage is sent: MOSDBeacon with header 3/1
-	// (messages/MOSDBeacon.h).
-	OSDBeaconMessage uint16 = 79
-
-	// OSDPGCreatedMessage is sent: MOSDPGCreated with header 1/1, the class
-	// default 1/0 as Message::encode writes it.
-	OSDPGCreatedMessage uint16 = 116
-
-	// OSDPGCreate2Message is received: MOSDPGCreate2 with header 2/1 exactly
-	// (messages/MOSDPGCreate2.h).
-	OSDPGCreate2Message uint16 = 120
-
-	// OSDScrub2Message is received: MOSDScrub2 with header 1/1 exactly
-	// (messages/MOSDScrub2.h).
-	OSDScrub2Message uint16 = 121
-
-	// OSDPGReadyToMergeMessage is sent: MOSDPGReadyToMerge with header 1/1, the
-	// class default 1/0 as Message::encode writes it.
-	OSDPGReadyToMergeMessage uint16 = 122
-
-	// OSDMarkMeDeadMessage is sent: MOSDMarkMeDead with header 1/1
-	// (messages/MOSDMarkMeDead.h).
-	OSDMarkMeDeadMessage uint16 = 123
-
-	// OSDForceRecoveryMessage is received: MOSDForceRecovery with header 2/2
-	// exactly; the 1/1 form a pinned MON writes only to a session without
-	// SERVER_MIMIC is refused (messages/MOSDForceRecovery.h).
-	OSDForceRecoveryMessage uint16 = 151
-)
 
 // Structure versions of the raw nested structures, from
 // ceph/ceph/blob/v20.2.4/src/osd/osd_types.cc: OSDSuperblock 11/5,
@@ -350,7 +284,7 @@ func EncodeOSDBoot(b OSDBoot, limit uint32) (message.Message, error) {
 	ceph.EncodeAddresses(&e, b.HBFrontAddrs)
 	encodeSortedStringMap(&e, b.Metadata)
 	e.U64(b.OSDFeatures)
-	return OSDControl(OSDBootMessage, 7, 7, &e, limit)
+	return OSDControl(ceph.OSDBootMessage, 7, 7, &e, limit)
 }
 
 // EncodeOSDAlive builds MOSDAlive 1/1.
@@ -358,7 +292,7 @@ func EncodeOSDAlive(a OSDAlive, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, a.PaxosVersion)
 	e.U32(a.Want)
-	return OSDControl(OSDAliveMessage, 1, 1, &e, limit)
+	return OSDControl(ceph.OSDAliveMessage, 1, 1, &e, limit)
 }
 
 // EncodeOSDFailure builds MOSDFailure 4/4.
@@ -374,7 +308,7 @@ func EncodeOSDFailure(f OSDFailure, limit uint32) (message.Message, error) {
 	e.U32(f.Epoch)
 	e.U8(f.Flags)
 	e.U32(uint32(f.FailedFor))
-	return OSDControl(OSDFailureMessage, 4, 4, &e, limit)
+	return OSDControl(ceph.OSDFailureMessage, 4, 4, &e, limit)
 }
 
 // EncodeOSDMarkMeDown builds MOSDMarkMeDown 4/3.
@@ -390,7 +324,7 @@ func EncodeOSDMarkMeDown(m OSDMarkMeDown, limit uint32) (message.Message, error)
 	e.U32(m.Epoch)
 	encodeBool(&e, m.RequestAck)
 	encodeBool(&e, m.DownAndDead)
-	return OSDControl(OSDMarkMeDownMessage, 4, 3, &e, limit)
+	return OSDControl(ceph.OSDMarkMeDownMessage, 4, 3, &e, limit)
 }
 
 // EncodeOSDMarkMeDead builds MOSDMarkMeDead 1/1.
@@ -400,7 +334,7 @@ func EncodeOSDMarkMeDead(m OSDMarkMeDead, limit uint32) (message.Message, error)
 	e.Raw(m.FSID[:])
 	e.U32(uint32(m.TargetOSD))
 	e.U32(m.Epoch)
-	return OSDControl(OSDMarkMeDeadMessage, 1, 1, &e, limit)
+	return OSDControl(ceph.OSDMarkMeDeadMessage, 1, 1, &e, limit)
 }
 
 // EncodeOSDFull builds MOSDFull 1/1.
@@ -409,7 +343,7 @@ func EncodeOSDFull(f OSDFull, limit uint32) (message.Message, error) {
 	codec.PaxosPrefix(&e, f.PaxosVersion)
 	e.U32(f.MapEpoch)
 	e.U32(f.State)
-	return OSDControl(OSDFullMessage, 1, 1, &e, limit)
+	return OSDControl(ceph.OSDFullMessage, 1, 1, &e, limit)
 }
 
 // EncodeOSDBeacon builds MOSDBeacon 3/1. PGs is a vector: order and
@@ -427,7 +361,7 @@ func EncodeOSDBeacon(b OSDBeacon, limit uint32) (message.Message, error) {
 	e.U32(b.MinLastEpochClean)
 	codec.EncodeUTime(&e, b.LastPurgedSnapsScrub)
 	e.U32(uint32(b.ReportInterval))
-	return OSDControl(OSDBeaconMessage, 3, 1, &e, limit)
+	return OSDControl(ceph.OSDBeaconMessage, 3, 1, &e, limit)
 }
 
 // EncodeOSDPGTemp builds MOSDPGTemp 2/1.
@@ -447,7 +381,7 @@ func EncodeOSDPGTemp(t OSDPGTemp, limit uint32) (message.Message, error) {
 		}
 	}
 	encodeBool(&e, t.Forced)
-	return OSDControl(OSDPGTempMessage, 2, 1, &e, limit)
+	return OSDControl(ceph.OSDPGTempMessage, 2, 1, &e, limit)
 }
 
 // EncodeOSDPGCreated builds MOSDPGCreated 1/1.
@@ -455,7 +389,7 @@ func EncodeOSDPGCreated(c OSDPGCreated, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, c.PaxosVersion)
 	EncodePGID(&e, c.PG)
-	return OSDControl(OSDPGCreatedMessage, 1, 1, &e, limit)
+	return OSDControl(ceph.OSDPGCreatedMessage, 1, 1, &e, limit)
 }
 
 // EncodeOSDPGReadyToMerge builds MOSDPGReadyToMerge 1/1.
@@ -468,7 +402,7 @@ func EncodeOSDPGReadyToMerge(r OSDPGReadyToMerge, limit uint32) (message.Message
 	e.U32(r.LastEpochStarted)
 	e.U32(r.LastEpochClean)
 	encodeBool(&e, r.Ready)
-	return OSDControl(OSDPGReadyToMergeMessage, 1, 1, &e, limit)
+	return OSDControl(ceph.OSDPGReadyToMergeMessage, 1, 1, &e, limit)
 }
 
 // EncodeMonGetPurgedSnaps builds MMonGetPurgedSnaps 1/1.
@@ -477,7 +411,7 @@ func EncodeMonGetPurgedSnaps(g MonGetPurgedSnaps, limit uint32) (message.Message
 	codec.PaxosPrefix(&e, g.PaxosVersion)
 	e.U32(g.Start)
 	e.U32(g.Last)
-	return OSDControl(MonGetPurgedSnapsMessage, 1, 1, &e, limit)
+	return OSDControl(ceph.MonGetPurgedSnapsMessage, 1, 1, &e, limit)
 }
 
 // exactDecoder admits exactly one header version and compat, an empty
@@ -498,7 +432,7 @@ func exactDecoder(m message.Message, typ, version, compat uint16, limit uint32) 
 // DecodeOSDMarkMeDown reads MOSDMarkMeDown 4/3, as a MON echoes it.
 func DecodeOSDMarkMeDown(m message.Message, limit uint32) (r OSDMarkMeDown, err error) {
 	defer codec.WrapDecode("mark-me-down", &err)
-	d, err := exactDecoder(m, OSDMarkMeDownMessage, 4, 3, limit)
+	d, err := exactDecoder(m, ceph.OSDMarkMeDownMessage, 4, 3, limit)
 	if err != nil {
 		return r, err
 	}
@@ -518,7 +452,7 @@ func DecodeOSDMarkMeDown(m message.Message, limit uint32) (r OSDMarkMeDown, err 
 // pools and intervals are in their encoded (ascending key) order.
 func DecodeMonGetPurgedSnapsReply(m message.Message, limit uint32) (r MonGetPurgedSnapsReply, err error) {
 	defer codec.WrapDecode("purged snapshots reply", &err)
-	d, err := exactDecoder(m, MonGetPurgedSnapsReplyMessage, 1, 1, limit)
+	d, err := exactDecoder(m, ceph.MonGetPurgedSnapsReplyMessage, 1, 1, limit)
 	if err != nil {
 		return r, err
 	}
@@ -547,7 +481,7 @@ func DecodeMonGetPurgedSnapsReply(m message.Message, limit uint32) (r MonGetPurg
 // DecodeOSDPGCreate2 reads MOSDPGCreate2 2/1.
 func DecodeOSDPGCreate2(m message.Message, limit uint32) (c OSDPGCreate2, err error) {
 	defer codec.WrapDecode("PG create", &err)
-	d, err := exactDecoder(m, OSDPGCreate2Message, 2, 1, limit)
+	d, err := exactDecoder(m, ceph.OSDPGCreate2Message, 2, 1, limit)
 	if err != nil {
 		return c, err
 	}
@@ -578,7 +512,7 @@ func decodeSPGIDs(d *wire.Decoder) []SPGID {
 // DecodeOSDScrub2 reads MOSDScrub2 1/1.
 func DecodeOSDScrub2(m message.Message, limit uint32) (s OSDScrub2, err error) {
 	defer codec.WrapDecode("scrub request", &err)
-	d, err := exactDecoder(m, OSDScrub2Message, 1, 1, limit)
+	d, err := exactDecoder(m, ceph.OSDScrub2Message, 1, 1, limit)
 	if err != nil {
 		return s, err
 	}
@@ -596,7 +530,7 @@ func DecodeOSDScrub2(m message.Message, limit uint32) (s OSDScrub2, err error) {
 // form.
 func DecodeOSDForceRecovery(m message.Message, limit uint32) (f OSDForceRecovery, err error) {
 	defer codec.WrapDecode("force recovery request", &err)
-	d, err := exactDecoder(m, OSDForceRecoveryMessage, 2, 2, limit)
+	d, err := exactDecoder(m, ceph.OSDForceRecoveryMessage, 2, 2, limit)
 	if err != nil {
 		return f, err
 	}

@@ -28,13 +28,13 @@ func encodeInbound(t testing.TB, in ClientInbound) message.Message {
 	switch {
 	case in.Session != nil:
 		v := sessionVersion(*in.Session)
-		m = message.Message{Type: ClientSessionMessage, Version: v, CompatVersion: 1, Front: encodeSessionFront(*in.Session)}
+		m = message.Message{Type: ceph.ClientSessionMessage, Version: v, CompatVersion: 1, Front: encodeSessionFront(*in.Session)}
 	case in.Reconnect != nil:
 		r := in.Reconnect
 		if r.Version == 3 {
 			e := wire.Encoder{}
 			encodeReconnectCaps(&e, r.Caps)
-			m = message.Message{Type: ClientReconnectMessage, Version: 3, CompatVersion: 3, Data: e.Data}
+			m = message.Message{Type: ceph.ClientReconnectMessage, Version: 3, CompatVersion: 3, Data: e.Data}
 		} else {
 			var err error
 			if m, err = EncodeReconnect(r.Caps, r.Realms, r.More); err != nil {
@@ -45,9 +45,9 @@ func encodeInbound(t testing.TB, in ClientInbound) message.Message {
 		e := wire.Encoder{}
 		e.String(in.Reclaim.UUID)
 		e.U32(in.Reclaim.Flags)
-		m = message.Message{Type: ClientReclaimMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+		m = message.Message{Type: ceph.ClientReclaimMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 	case in.Request != nil:
-		m = message.Message{Type: ClientRequestMessage, Version: 6, CompatVersion: 1,
+		m = message.Message{Type: ceph.ClientRequestMessage, Version: 6, CompatVersion: 1,
 			Front: encodeRequestFront(in.Request.ClientRequest, in.Request.HeadVersion), Data: in.Request.Data}
 	case in.Caps != nil:
 		m = EncodeCaps(*in.Caps, 0)
@@ -65,7 +65,7 @@ func encodeInbound(t testing.TB, in ClientInbound) message.Message {
 			e.U32(u.Type)
 			e.Struct(u.Version, u.Compat, u.Payload)
 		}
-		m = message.Message{Type: ClientMetricsMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+		m = message.Message{Type: ceph.ClientMetricsMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 	default:
 		t.Fatal("empty ClientInbound")
 	}
@@ -147,7 +147,7 @@ func TestDecodeClientInboundRoundTrip(t *testing.T) {
 }
 
 func TestDecodeClientInboundUnknownType(t *testing.T) {
-	for _, typ := range []uint16{ClientReplyMessage, ClientSnapMessage, MDSMapMessageType, 0x7fff} {
+	for _, typ := range []uint16{ceph.ClientReplyMessage, ceph.ClientSnapMessage, ceph.MDSMapMessage, 0x7fff} {
 		in, known, err := DecodeClientInbound(message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: []byte{1}}, serverTestFeatures, 0)
 		if known || err != nil || !reflect.DeepEqual(in, ClientInbound{}) {
 			t.Fatal(typ, known, err)
@@ -228,8 +228,8 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 		return EncodeCaps(c, 0)
 	}
 	refused := map[string]message.Message{
-		"session v7 without metadata or features": {Type: ClientSessionMessage, Version: 7, CompatVersion: 1, Front: empty7.Data},
-		"session unsorted metadata":               {Type: ClientSessionMessage, Version: 7, CompatVersion: 1, Front: unsorted.Data},
+		"session v7 without metadata or features": {Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: empty7.Data},
+		"session unsorted metadata":               {Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: unsorted.Data},
 		"session partial bitset block": mutate("session-open", func(m *message.Message) {
 			s := *in["session-open"].Session
 			s.SupportedFeatures = []byte{1, 2, 3}
@@ -324,7 +324,7 @@ func decodeOutbound(t *testing.T, m message.Message) ClientOutbound {
 	o := ClientOutbound{TID: m.Transaction}
 	var err error
 	switch m.Type {
-	case ClientSessionMessage:
+	case ceph.ClientSessionMessage:
 		var s ClientSession
 		s, err = DecodeClientSession(m, 0)
 		if len(s.Metadata) == 0 {
@@ -335,31 +335,31 @@ func decodeOutbound(t *testing.T, m message.Message) ClientOutbound {
 		}
 		s.SupportedFeatures, s.MetricFlags = cloneOrNil(s.SupportedFeatures), cloneOrNil(s.MetricFlags)
 		o.Session = &s
-	case ClientReplyMessage:
+	case ceph.ClientReplyMessage:
 		var r ClientReply
 		r, err = DecodeClientReply(m, 0)
 		o.Reply = &r
-	case ClientRequestForwardMessage:
+	case ceph.ClientRequestForwardMessage:
 		var f RequestForward
 		f, err = DecodeRequestForward(m, 0)
 		o.Forward = &f
-	case ClientCapsMessage:
+	case ceph.ClientCapsMessage:
 		var c Caps
 		c, err = DecodeCaps(m, 0)
 		o.Caps = &c
-	case ClientLeaseMessage:
+	case ceph.ClientLeaseMessage:
 		var l Lease
 		l, err = DecodeLease(m, 0)
 		o.Lease = &l
-	case ClientSnapMessage:
+	case ceph.ClientSnapMessage:
 		var s Snap
 		s, err = DecodeSnap(m, 0)
 		o.Snap = &s
-	case ClientQuotaMessage:
+	case ceph.ClientQuotaMessage:
 		var q Quota
 		q, err = DecodeQuota(m, 0)
 		o.Quota = &q
-	case ClientReclaimReplyMessage:
+	case ceph.ClientReclaimReplyMessage:
 		var r ReclaimReply
 		r, err = DecodeReclaimReply(m, 0)
 		o.ReclaimReply = &r
@@ -373,8 +373,8 @@ func decodeOutbound(t *testing.T, m message.Message) ClientOutbound {
 }
 
 func TestEncodeClientOutboundRoundTrip(t *testing.T) {
-	headers := map[uint16][2]uint16{ClientReplyMessage: {1, 1}, ClientRequestForwardMessage: {1, 1}, ClientCapsMessage: {12, 1},
-		ClientLeaseMessage: {1, 1}, ClientSnapMessage: {1, 1}, ClientQuotaMessage: {1, 1}, ClientReclaimReplyMessage: {1, 1}}
+	headers := map[uint16][2]uint16{ceph.ClientReplyMessage: {1, 1}, ceph.ClientRequestForwardMessage: {1, 1}, ceph.ClientCapsMessage: {12, 1},
+		ceph.ClientLeaseMessage: {1, 1}, ceph.ClientSnapMessage: {1, 1}, ceph.ClientQuotaMessage: {1, 1}, ceph.ClientReclaimReplyMessage: {1, 1}}
 	for name, o := range sampleOutbound() {
 		t.Run(name, func(t *testing.T) {
 			m, err := EncodeClientOutbound(o, serverTestFeatures, 0)
@@ -382,7 +382,7 @@ func TestEncodeClientOutboundRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			want, ok := headers[m.Type]
-			if m.Type == ClientSessionMessage {
+			if m.Type == ceph.ClientSessionMessage {
 				want, ok = [2]uint16{sessionVersion(*o.Session), 1}, true
 			}
 			if !ok || m.Version != want[0] || m.CompatVersion != want[1] || m.Priority != 127 || m.Transaction != o.TID {

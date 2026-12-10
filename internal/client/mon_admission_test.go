@@ -3,7 +3,6 @@ package client
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -21,7 +20,7 @@ var monSubscriptionKind = NewKind[struct{}]("unit MON subscription")
 func monAdmissionUnit(t *testing.T) (*Core, *monAdmission) {
 	c := &Core{Changed: make(chan struct{}), Wake: make(chan struct{}, 1), Auth: &cephx.Client{Name: "client.unit", Tickets: make(map[uint32]cephx.Ticket)}}
 	monSubscriptionKind.Of(c, func() (*struct{}, Hooks) {
-		return &struct{}{}, Hooks{MonTypes: []uint16{mon.ConfigMessage}, HandleMon: func(*session.Session, message.Message) error {
+		return &struct{}{}, Hooks{MonTypes: []uint16{ceph.ConfigMessage}, HandleMon: func(*session.Session, message.Message) error {
 			t.Error("unadmitted subscription payload was delivered")
 			return nil
 		}}
@@ -49,7 +48,7 @@ func TestMonAdmissionCarriesFirstValidatedMonMapAndHighestEarlyManagerMap(t *tes
 		}
 	}
 	// A subscription payload before admission is dropped without decoding.
-	if err := a.handle(message.Message{Type: mon.ConfigMessage, Front: []byte{0}}); err != nil {
+	if err := a.handle(message.Message{Type: ceph.ConfigMessage, Front: []byte{0}}); err != nil {
 		t.Fatal("unadmitted subscription payload was decoded", err)
 	}
 	if c.MgrMap.Epoch != 0 || monAdmissionReady(a) {

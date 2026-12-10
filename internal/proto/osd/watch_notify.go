@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -11,12 +12,9 @@ import (
 // include/rados.h, osdc/Objecter.h, messages/MWatchNotify.h and osd/Watch.cc.
 // Upstream sources are LGPL-2.1; no implementation is copied.
 const (
-	Watch     uint16 = 0x220f
-	Notify    uint16 = 0x1206
-	NotifyAck uint16 = 0x1207
-	// WatchNotifyMessage is received with header exactly 3/1 and inner event
-	// version 1.
-	WatchNotifyMessage   uint16 = 44
+	Watch                uint16 = 0x220f
+	Notify               uint16 = 0x1206
+	NotifyAck            uint16 = 0x1207
 	WatchUnwatch         uint8  = 0
 	WatchRegister        uint8  = 3
 	WatchReconnect       uint8  = 5
@@ -198,7 +196,7 @@ func DecodeWatchEvent(m message.Message, limit uint32) (WatchEvent, error) {
 	if _, err := boundedBytes(limit, 41, uint64(len(m.Front)), uint64(len(m.Middle)), uint64(len(m.Data))); err != nil {
 		return event, err
 	}
-	if m.Type != WatchNotifyMessage || len(m.Middle) != 0 {
+	if m.Type != ceph.WatchNotifyMessage || len(m.Middle) != 0 {
 		return event, message.ErrFrame
 	}
 	if m.Version != 3 || m.CompatVersion != 1 {

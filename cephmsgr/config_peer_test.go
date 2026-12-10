@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -133,7 +132,7 @@ func (p *configTestPeer) serveConfig(early bool) {
 					serviceMapSub.all = all
 					p.serviceMapSubscriptions <- serviceMapSub
 				}
-			case mon.GetConfigMessage:
+			case ceph.GetConfigMessage:
 				p.configs <- m
 			case ceph.MonCommandMessage:
 				p.commands <- m

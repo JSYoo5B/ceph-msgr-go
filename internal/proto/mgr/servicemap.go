@@ -9,16 +9,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// ServiceMapMessage is received without an additional header-version check
-// and with empty middle and data; the ServiceMap and service structs accept
-// compat at most 1 and the daemon struct at most 2.
-//
-// MServiceMap and ServiceMap, independently translated from Ceph 20.2.4
-// commit 7f793731f1b39eb4f465e960113d2363c311b964: messages/MServiceMap.h,
-// mgr/ServiceMap.cc encode/decode, msg/Message.h MSG_SERVICE_MAP and
-// mon/MgrStatMonitor.cc check_sub (LGPL-2.1; no code copied).
-const ServiceMapMessage uint16 = 0x707
-
 // ServiceDaemon is one registered daemon of a service.
 type ServiceDaemon struct {
 	GID                  uint64
@@ -70,7 +60,7 @@ func DecodeServiceMap(m message.Message, limit uint32) (result ServiceMap, err e
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if m.Type != ServiceMapMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
+	if m.Type != ceph.ServiceMapMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return ServiceMap{}, message.ErrFrame
 	}
 	if uint64(len(m.Front))+41 > uint64(limit) {

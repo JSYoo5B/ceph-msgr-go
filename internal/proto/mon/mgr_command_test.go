@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"reflect"
 	"testing"
@@ -33,7 +32,7 @@ func TestMgrCommandRequestAndReply(t *testing.T) {
 			t.Fatal("the client's reply decoder reads the reply", code, status, err)
 		}
 	}
-	if _, err := command.CommandReplyFor(mgr.MgrOpenMessage, 5, 0, "", nil, 1<<20); err == nil {
+	if _, err := command.CommandReplyFor(ceph.MgrOpenMessage, 5, 0, "", nil, 1<<20); err == nil {
 		t.Fatal("reply to a non-command")
 	}
 	if r, err := command.CommandReplyFor(ceph.MgrCommandMessage, 0, 0, "", nil, 1<<20); err != nil || r.Transaction != 0 {

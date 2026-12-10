@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"math"
@@ -12,12 +13,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// PGStatsMessage is received by the MGR daemon role only: MPGStats, which a
-// stock OSD sends its MGR with every report. Header versions 1 and 2 are
-// read (pool statistics from 2), with header compat at most 1;
-// DecodePGStats.
-const PGStatsMessage uint16 = 87
 
 // MPGStats (ceph/ceph/blob/v20.2.4/src/messages/MPGStats.h): the Paxos
 // service prefix, the FSID, the sender's osd_stat_t, a map of pg_t to
@@ -402,7 +397,7 @@ func decodeOSDStat(d *wire.Decoder) OSDStat {
 // returned as encoded (native decode raises it to 1).
 func DecodePGStats(m message.Message, limit uint32) (s PGStats, err error) {
 	defer codec.WrapDecode("PG statistics", &err)
-	d, err := codec.FrontDecoder(m, PGStatsMessage, 1, 2, limit)
+	d, err := codec.FrontDecoder(m, ceph.PGStatsMessage, 1, 2, limit)
 	if err != nil {
 		return s, err
 	}
@@ -500,5 +495,5 @@ func EncodePGStatsRaw(s PGStatsData, limit uint32) (message.Message, error) {
 		e.U64(uint64(pool.Pool))
 		e.Raw(pool.Statfs)
 	}
-	return osd.OSDControl(PGStatsMessage, 2, 1, &e, limit)
+	return osd.OSDControl(ceph.PGStatsMessage, 2, 1, &e, limit)
 }

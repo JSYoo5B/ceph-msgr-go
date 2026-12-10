@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -168,7 +169,7 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 				middle := ignoreCacheNativeBytes(t, f.Middle, f.MiddleHash)
 				data := ignoreCacheNativeBytes(t, f.Data, f.DataHash)
 				msg, err := message.Decode([][]byte{header, front, middle, data})
-				if err != nil || msg.Type != RequestMessage || uint16(msg.Version) != version || msg.CompatVersion != 3 || len(middle) != 0 {
+				if err != nil || msg.Type != ceph.OSDOpMessage || uint16(msg.Version) != version || msg.CompatVersion != 3 || len(middle) != 0 {
 					t.Fatal("native COPY_FROM envelope differs", err)
 				}
 				features := copyFromAdmittedFeatures[version]

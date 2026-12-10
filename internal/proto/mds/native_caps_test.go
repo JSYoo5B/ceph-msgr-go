@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -345,7 +346,7 @@ func TestEncodeClientCapsUpdateMatchesFreshNative(t *testing.T) {
 		CallerUID: ^uint32(0), CallerGID: ^uint32(0), BTime: Time{1700000000, 9}, ChangeAttr: 0x9a, Flags: 4,
 		// The native client leaves the dirstat counts at their -1 defaults.
 		Files: -1, Subdirs: -1}
-	native := nativeCapsMessage(t, name, ClientCapsMessage, 12, nativeCapsFlushTID)
+	native := nativeCapsMessage(t, name, ceph.ClientCapsMessage, 12, nativeCapsFlushTID)
 	checkNativeEnvelope(t, name, EncodeCaps(update, nativeCapsFlushTID), native)
 	decoded, err := DecodeCaps(native, wire.DefaultLimit)
 	if err != nil {
@@ -356,7 +357,7 @@ func TestEncodeClientCapsUpdateMatchesFreshNative(t *testing.T) {
 	}
 	var r nativeCapsReceipt
 	strictNativeReceipt(t, name, proof.Fixtures[name].Caps, &r)
-	if r.Type != ClientCapsMessage || r.Version != 12 || r.TID != nativeCapsFlushTID {
+	if r.Type != ceph.ClientCapsMessage || r.Version != 12 || r.TID != nativeCapsFlushTID {
 		t.Fatal("native caps receipt envelope", r.Type, r.Version, r.TID)
 	}
 	if want := capsFromReceipt(t, &r); !reflect.DeepEqual(decoded, want) {
@@ -385,14 +386,14 @@ func TestDecodeFreshNativeServerCaps(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-caps-native-" + tc.name
-			m := nativeCapsMessage(t, name, ClientCapsMessage, 12, tc.tid)
+			m := nativeCapsMessage(t, name, ceph.ClientCapsMessage, 12, tc.tid)
 			got, err := DecodeCaps(m, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var r nativeCapsReceipt
 			strictNativeReceipt(t, name, proof.Fixtures[name].Caps, &r)
-			if r.Type != ClientCapsMessage || r.Version != 12 || r.TID != m.Transaction {
+			if r.Type != ceph.ClientCapsMessage || r.Version != 12 || r.TID != m.Transaction {
 				t.Fatal("native caps receipt envelope", r.Type, r.Version, r.TID)
 			}
 			if want := capsFromReceipt(t, &r); !reflect.DeepEqual(got, want) {
@@ -410,7 +411,7 @@ func TestDecodeFreshNativeServerCaps(t *testing.T) {
 // The GRANT vector sets every field to a nonzero value, so a misplaced Go
 // field cannot pass on zero defaults.
 func TestNativeCapsGrantFieldsAreDistinctive(t *testing.T) {
-	m := nativeCapsMessage(t, "mds-caps-native-caps-grant", ClientCapsMessage, 12, 0)
+	m := nativeCapsMessage(t, "mds-caps-native-caps-grant", ceph.ClientCapsMessage, 12, 0)
 	got, err := DecodeCaps(m, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
@@ -440,7 +441,7 @@ func TestEncodeCapReleaseMatchesFreshNative(t *testing.T) {
 	proof := readNativeCapsProof(t)
 	name := "mds-caps-native-cap-release"
 	items := []CapItem{{Ino: 0x10000000003, CapID: 0x31, MigrateSeq: 2, IssueSeq: 7}, {Ino: 0x10000000004, CapID: 0x32, IssueSeq: 1}}
-	native := nativeCapsMessage(t, name, ClientCapReleaseMessage, 2, 0)
+	native := nativeCapsMessage(t, name, ceph.ClientCapReleaseMessage, 2, 0)
 	got, err := EncodeCapRelease(items, 21)
 	if err != nil {
 		t.Fatal(err)
@@ -452,7 +453,7 @@ func TestEncodeCapReleaseMatchesFreshNative(t *testing.T) {
 	}
 	var r nativeCapReleaseReceipt
 	strictNativeReceipt(t, name, proof.Fixtures[name].CapRelease, &r)
-	if r.Type != ClientCapReleaseMessage || r.Version != 2 || r.TID != 0 || int(r.Num) != len(r.Caps) {
+	if r.Type != ceph.ClientCapReleaseMessage || r.Version != 2 || r.TID != 0 || int(r.Num) != len(r.Caps) {
 		t.Fatal("native cap release receipt", r)
 	}
 	var want []CapItem
@@ -472,7 +473,7 @@ func TestLeaseMatchesFreshNative(t *testing.T) {
 	}{{"lease-revoke", LeaseRevoke}, {"lease-release", LeaseRelease}} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-caps-native-" + tc.name
-			native := nativeCapsMessage(t, name, ClientLeaseMessage, 1, 0)
+			native := nativeCapsMessage(t, name, ceph.ClientLeaseMessage, 1, 0)
 			// Client::handle_lease answers a revoke with the same fields
 			// and the constructor's zero duration.
 			lease := Lease{Action: tc.action, Mask: 3, Ino: 0x10000000000, First: 2, Last: NoSnap, Seq: 4, DentryName: "file"}
@@ -484,7 +485,7 @@ func TestLeaseMatchesFreshNative(t *testing.T) {
 			var r nativeLeaseMessageReceipt
 			strictNativeReceipt(t, name, proof.Fixtures[name].Lease, &r)
 			want := Lease{Action: r.Action, Mask: r.Mask, Ino: r.Ino, First: r.First, Last: r.Last, Seq: r.Seq, DurationMS: r.DurationMS, DentryName: r.DentryName}
-			if r.Type != ClientLeaseMessage || r.Version != 1 || r.TID != 0 || got != want || got != lease {
+			if r.Type != ceph.ClientLeaseMessage || r.Version != 1 || r.TID != 0 || got != want || got != lease {
 				t.Fatalf("lease %+v, native %+v", got, r)
 			}
 		})
@@ -494,14 +495,14 @@ func TestLeaseMatchesFreshNative(t *testing.T) {
 func TestDecodeFreshNativeSnapSplit(t *testing.T) {
 	proof := readNativeCapsProof(t)
 	name := "mds-caps-native-snap-split"
-	m := nativeCapsMessage(t, name, ClientSnapMessage, 1, 0)
+	m := nativeCapsMessage(t, name, ceph.ClientSnapMessage, 1, 0)
 	got, err := DecodeSnap(m, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var r nativeSnapReceipt
 	strictNativeReceipt(t, name, proof.Fixtures[name].Snap, &r)
-	if r.Type != ClientSnapMessage || r.Version != 1 || r.TID != 0 || int(r.NumInos) != len(r.SplitInos) || int(r.NumRealms) != len(r.SplitRealms) || int(r.TraceLen) != len(mustHex(t, r.Trace)) {
+	if r.Type != ceph.ClientSnapMessage || r.Version != 1 || r.TID != 0 || int(r.NumInos) != len(r.SplitInos) || int(r.NumRealms) != len(r.SplitRealms) || int(r.TraceLen) != len(mustHex(t, r.Trace)) {
 		t.Fatal("native snap receipt", r)
 	}
 	want := Snap{Op: r.Op, Split: r.Split, SplitInos: r.SplitInos, SplitRealms: r.SplitRealms, Trace: nilIfEmpty(mustHex(t, r.Trace))}
@@ -520,7 +521,7 @@ func TestDecodeFreshNativeSnapSplit(t *testing.T) {
 func TestDecodeFreshNativeQuota(t *testing.T) {
 	proof := readNativeCapsProof(t)
 	name := "mds-caps-native-quota"
-	m := nativeCapsMessage(t, name, ClientQuotaMessage, 1, 0)
+	m := nativeCapsMessage(t, name, ceph.ClientQuotaMessage, 1, 0)
 	got, err := DecodeQuota(m, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
@@ -528,7 +529,7 @@ func TestDecodeFreshNativeQuota(t *testing.T) {
 	var r nativeQuotaReceipt
 	strictNativeReceipt(t, name, proof.Fixtures[name].Quota, &r)
 	want := Quota{Ino: r.Ino, RCTime: r.RCTime.time(), RBytes: r.RBytes, RFiles: r.RFiles, RSubdirs: r.RSubdirs, MaxBytes: r.MaxBytes, MaxFiles: r.MaxFiles}
-	if r.Type != ClientQuotaMessage || r.Version != 1 || r.TID != 0 || got != want ||
+	if r.Type != ceph.ClientQuotaMessage || r.Version != 1 || r.TID != 0 || got != want ||
 		got != (Quota{Ino: 0x10000000000, RCTime: Time{1700000400, 5}, RBytes: 1 << 20, RFiles: 12, RSubdirs: 3, MaxBytes: 1 << 30, MaxFiles: 1000}) {
 		t.Fatalf("quota %+v, native %+v", got, r)
 	}

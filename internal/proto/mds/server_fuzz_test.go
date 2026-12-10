@@ -2,6 +2,7 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 )
@@ -12,14 +13,14 @@ var serverInboundHeaders = []struct {
 	typ      uint16
 	versions [][2]uint16
 }{
-	{ClientSessionMessage, [][2]uint16{{1, 1}, {7, 1}}},
-	{ClientReconnectMessage, [][2]uint16{{5, 4}, {3, 3}}},
-	{ClientReclaimMessage, [][2]uint16{{1, 1}}},
-	{ClientRequestMessage, [][2]uint16{{6, 1}}},
-	{ClientCapsMessage, [][2]uint16{{12, 1}}},
-	{ClientCapReleaseMessage, [][2]uint16{{2, 1}}},
-	{ClientLeaseMessage, [][2]uint16{{1, 1}}},
-	{ClientMetricsMessage, [][2]uint16{{1, 1}}},
+	{ceph.ClientSessionMessage, [][2]uint16{{1, 1}, {7, 1}}},
+	{ceph.ClientReconnectMessage, [][2]uint16{{5, 4}, {3, 3}}},
+	{ceph.ClientReclaimMessage, [][2]uint16{{1, 1}}},
+	{ceph.ClientRequestMessage, [][2]uint16{{6, 1}}},
+	{ceph.ClientCapsMessage, [][2]uint16{{12, 1}}},
+	{ceph.ClientCapReleaseMessage, [][2]uint16{{2, 1}}},
+	{ceph.ClientLeaseMessage, [][2]uint16{{1, 1}}},
+	{ceph.ClientMetricsMessage, [][2]uint16{{1, 1}}},
 }
 
 // FuzzDecodeClientInbound feeds arbitrary segments to every inbound decoder

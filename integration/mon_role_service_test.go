@@ -79,7 +79,7 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 			Version: statfs.Version, CompatVersion: statfs.CompatVersion, SourceType: 8, SourceNum: 4242, Front: statfs.Front}})
 	routed := monNext(t, ctx, peer, "MRoute of MStatfsReply", func(v any) bool { _, ok := v.(cephmsgr.MonRoute); return ok })
 	route := routed.Decoded.(cephmsgr.MonRoute)
-	if route.SessionMonTID != forwardTID || route.Message == nil || route.Message.Type != mon.StatfsReplyMessage || route.Message.Transaction != statfsTID {
+	if route.SessionMonTID != forwardTID || route.Message == nil || route.Message.Type != ceph.StatfsReplyMessage || route.Message.Transaction != statfsTID {
 		t.Fatalf("stock MRoute %+v", route)
 	}
 	result, err := mon.DecodeStatfsReply(message.Message{Type: route.Message.Type, Version: route.Message.Version,

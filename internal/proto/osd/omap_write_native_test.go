@@ -2,6 +2,7 @@ package osd
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -40,7 +41,7 @@ func TestOmapWriteRequestMatchesFreshNativeEncoder(t *testing.T) {
 	m.Sequence, m.Transaction, m.AckSequence = 1, 77, 3
 	// The shared helper checks the exact native 41-byte envelope fields.
 	native := xattrNativeMessage(t, "omap-write-native-request-v6-all")
-	if native.Type != RequestMessage || native.CompatVersion != 3 || len(native.Front) != 369 || len(native.Data) != 70 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
+	if native.Type != ceph.OSDOpMessage || native.CompatVersion != 3 || len(native.Front) != 369 || len(native.Data) != 70 || !bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 		t.Fatalf("Go OMAP header/write request differs from fresh native encoding\nGo     front %x\nnative front %x\nGo     data %x\nnative data %x", m.Front, native.Front, m.Data, native.Data)
 	}
 	for _, budget := range []uint32{1, 5, 4096} {
@@ -77,7 +78,7 @@ func TestDecodeFreshNativeOmapWriteReplies(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)
-			if m.Type != ReplyMessage || m.CompatVersion != 2 || len(m.Data) != tc.dataSize {
+			if m.Type != ceph.OSDOpReplyMessage || m.CompatVersion != 2 || len(m.Data) != tc.dataSize {
 				t.Fatal("native OMAP header/write reply envelope changed")
 			}
 			r, err := DecodeReply(m, wire.DefaultLimit)

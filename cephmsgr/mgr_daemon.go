@@ -1060,7 +1060,7 @@ func (h *mgrDaemonSession) handle(m message.Message) error {
 			return nil
 		}
 		return d.acceptMgrMapLocked(mgr, h.generation)
-	case mgr.MgrDigestMessage:
+	case ceph.MgrDigestMessage:
 		digest, err := mgr.DecodeDigest(m, d.options.MaxFrameSize)
 		if err != nil {
 			return err

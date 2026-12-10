@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
@@ -49,12 +50,12 @@ func TestMapVersionCodec(t *testing.T) {
 	e := wire.Encoder{}
 	e.U64(9)
 	e.U64(50)
-	v1 := message.Message{Type: mon.MonGetVersionReplyMessage, Version: 1, Front: e.Data}
+	v1 := message.Message{Type: ceph.MonGetVersionReplyMessage, Version: 1, Front: e.Data}
 	if r, err := mon.DecodeMonGetVersionReply(v1, 0); err != nil || r.Handle != 9 || r.Newest != 50 || r.Oldest != 0 {
 		t.Fatal("v1 reply", r, err)
 	}
 	e.U64(2)
-	v2 := message.Message{Type: mon.MonGetVersionReplyMessage, Version: 2, Front: e.Data}
+	v2 := message.Message{Type: ceph.MonGetVersionReplyMessage, Version: 2, Front: e.Data}
 	if r, err := mon.DecodeMonGetVersionReply(v2, 0); err != nil || r.Oldest != 2 {
 		t.Fatal("v2 reply", r, err)
 	}

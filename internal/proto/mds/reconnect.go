@@ -2,6 +2,7 @@ package mds
 
 import (
 	"bytes"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
@@ -15,9 +16,6 @@ import (
 // LGPL-2.1 sources; no code copied.
 
 const (
-	// ClientReconnectMessage is sent with header 5/4; its decoder exists for
-	// verification only.
-	ClientReconnectMessage uint16 = 23
 	// FeatureMultiReconnect is the MDS feature that selects the current
 	// MClientReconnect v5 (with the "more" flag) on native clients.
 	FeatureMultiReconnect = 12
@@ -83,7 +81,7 @@ func EncodeReconnect(caps []CapReconnect, realms []RealmReconnect, more bool) (m
 	} else {
 		e.U8(0)
 	}
-	return message.Message{Type: ClientReconnectMessage, Priority: 127, Version: reconnectVersion, CompatVersion: reconnectCompat, Data: e.Data}, nil
+	return message.Message{Type: ceph.ClientReconnectMessage, Priority: 127, Version: reconnectVersion, CompatVersion: reconnectCompat, Data: e.Data}, nil
 }
 
 // DecodeReconnect decodes the exact v5 layout EncodeReconnect produces
@@ -95,7 +93,7 @@ func DecodeReconnect(m message.Message, limit uint32) ([]CapReconnect, []RealmRe
 	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
 		return nil, nil, false, wire.ErrLimit
 	}
-	if m.Type != ClientReconnectMessage || len(m.Front) != 0 || len(m.Middle) != 0 {
+	if m.Type != ceph.ClientReconnectMessage || len(m.Front) != 0 || len(m.Middle) != 0 {
 		return nil, nil, false, message.ErrFrame
 	}
 	if m.Version != reconnectVersion || m.CompatVersion != reconnectCompat {

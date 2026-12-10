@@ -3,13 +3,10 @@ package cephmsgr
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -49,14 +46,14 @@ func (c *Client) monWatches() *monWatchState {
 			}
 		}
 		return w, client.Hooks{
-			MonTypes: []uint16{mgr.MgrDigestMessage, mgr.ServiceMapMessage, mon.ConfigMessage, mon.LogMessage},
+			MonTypes: []uint16{ceph.MgrDigestMessage, ceph.ServiceMapMessage, ceph.ConfigMessage, ceph.LogMessage},
 			HandleMon: func(source *session.Session, m message.Message) error {
 				switch m.Type {
-				case mgr.MgrDigestMessage:
+				case ceph.MgrDigestMessage:
 					return c.handleDigest(source, m)
-				case mgr.ServiceMapMessage:
+				case ceph.ServiceMapMessage:
 					return c.handleServiceMap(source, m)
-				case mon.ConfigMessage:
+				case ceph.ConfigMessage:
 					return c.handleConfig(source, m)
 				default:
 					return c.handleLog(source, m)
@@ -153,7 +150,7 @@ func (c *Client) mdsMaps() *mdsMapWatchState {
 			}
 		}
 		return w, client.Hooks{
-			MonTypes:     []uint16{mds.FSMapUserMessage, mds.MDSMapMessageType},
+			MonTypes:     []uint16{ceph.FSMapUserMessage, ceph.MDSMapMessage},
 			HandleMon:    c.handleMonMDSMap,
 			SourceFailed: c.stopMDSMapsForFailedSession,
 			SourceClosedLocked: func(source *session.Session) {

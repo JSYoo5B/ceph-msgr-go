@@ -206,37 +206,37 @@ type MonLogPush struct{ Batch MonLogBatch }
 // decode is reported with ErrMonMessageType; the envelope stays usable.
 func decodeMonMessage(m message.Message, limit uint32) (any, error) {
 	switch m.Type {
-	case mon.MonProbeMessage:
+	case ceph.MonProbeMessage:
 		return mon.DecodeMonProbe(m, limit)
-	case mon.MonSyncMessage:
+	case ceph.MonSyncMessage:
 		return mon.DecodeMonSync(m, limit)
-	case mon.MonElectionMessage:
+	case ceph.MonElectionMessage:
 		return mon.DecodeMonElection(m, limit)
-	case mon.MonPingMessage:
+	case ceph.MonPingMessage:
 		return mon.DecodeMonPing(m, limit)
-	case mon.MonPaxosMessage:
+	case ceph.MonPaxosMessage:
 		return mon.DecodeMonPaxos(m, limit)
-	case mon.MonJoinMessage:
+	case ceph.MonJoinMessage:
 		return mon.DecodeMonJoin(m, limit)
-	case mon.MonForwardMessage:
+	case ceph.MonForwardMessage:
 		return mon.DecodeMonForward(m, limit)
-	case mon.MonRouteMessage:
+	case ceph.MonRouteMessage:
 		return mon.DecodeMonRoute(m, limit)
-	case mon.MonTimeCheck2Message:
+	case ceph.MonTimeCheck2Message:
 		return mon.DecodeMonTimeCheck2(m, limit)
-	case mon.MonScrubMessage:
+	case ceph.MonScrubMessage:
 		return mon.DecodeMonScrub(m, limit)
-	case mon.MonGlobalIDMessage:
+	case ceph.MonGlobalIDMessage:
 		return mon.DecodeMonGlobalID(m, limit)
-	case mon.MonUsedPendingKeysMessage:
+	case ceph.MonUsedPendingKeysMessage:
 		return mon.DecodeMonUsedPendingKeys(m, limit)
-	case mon.MonHealthChecksMessage:
+	case ceph.MonHealthChecksMessage:
 		return mon.DecodeMonHealthChecks(m, limit)
-	case mon.LogAckMessage:
+	case ceph.LogAckMessage:
 		return mon.DecodeLogAck(m, limit)
 	case ceph.AuthMessage:
 		return mon.DecodeMonAuth(m, limit)
-	case mon.PingMessage:
+	case ceph.PingMessage:
 		return MonPingRequest{}, mon.DecodeMonPingRequest(m, limit)
 	case ceph.MonGetMapMessage:
 		return MonGetMapRequest{}, mon.DecodeMonGetMap(m, limit)
@@ -248,50 +248,50 @@ func decodeMonMessage(m message.Message, limit uint32) (any, error) {
 		return mon.DecodeMonCommandRequest(m, limit)
 	case ceph.TellCommandMessage:
 		return mon.DecodeMonTellCommand(m, limit)
-	case mon.StatfsMessage:
+	case ceph.StatfsMessage:
 		return mon.DecodeMonStatfs(m, limit)
-	case mon.PoolOpMessage:
+	case ceph.PoolOpMessage:
 		return mon.DecodeMonPoolOp(m, limit)
-	case mon.GetPoolStatsMessage:
+	case ceph.GetPoolStatsMessage:
 		return mon.DecodeMonGetPoolStats(m, limit)
-	case mon.LogMessage:
+	case ceph.LogMessage:
 		return mon.DecodeMonLog(m, limit)
-	case mon.GetConfigMessage:
+	case ceph.GetConfigMessage:
 		return mon.DecodeMonGetConfig(m, limit)
-	case mon.MonGetVersionMessage:
+	case ceph.MonGetVersionMessage:
 		return mon.DecodeMonGetVersion(m, limit)
-	case mon.NVMeofGwBeaconMessage:
+	case ceph.NVMeofGwBeaconMessage:
 		return mon.DecodeNVMeofGwBeacon(m, limit)
-	case mgr.MonMgrReportMessage:
+	case ceph.MonMgrReportMessage:
 		return mgr.DecodeMonMgrReport(m, limit)
-	case mon.MDSLoadTargetsMessage:
+	case ceph.MDSLoadTargetsMessage:
 		return mon.DecodeMonLoadTargets(m, limit)
-	case osd.OSDBootMessage:
+	case ceph.OSDBootMessage:
 		return osd.DecodeOSDBoot(m, limit)
-	case osd.OSDAliveMessage:
+	case ceph.OSDAliveMessage:
 		return osd.DecodeOSDAlive(m, limit)
-	case osd.OSDFailureMessage:
+	case ceph.OSDFailureMessage:
 		return osd.DecodeOSDFailure(m, limit)
-	case osd.OSDMarkMeDownMessage:
+	case ceph.OSDMarkMeDownMessage:
 		return osd.DecodeMonOSDMarkMeDown(m, limit)
-	case osd.OSDMarkMeDeadMessage:
+	case ceph.OSDMarkMeDeadMessage:
 		return osd.DecodeOSDMarkMeDead(m, limit)
-	case osd.OSDFullMessage:
+	case ceph.OSDFullMessage:
 		return osd.DecodeOSDFull(m, limit)
-	case osd.OSDBeaconMessage:
+	case ceph.OSDBeaconMessage:
 		return osd.DecodeOSDBeacon(m, limit)
-	case osd.OSDPGTempMessage:
+	case ceph.OSDPGTempMessage:
 		return osd.DecodeOSDPGTemp(m, limit)
-	case osd.OSDPGCreatedMessage:
+	case ceph.OSDPGCreatedMessage:
 		return osd.DecodeOSDPGCreated(m, limit)
-	case osd.OSDPGReadyToMergeMessage:
+	case ceph.OSDPGReadyToMergeMessage:
 		return osd.DecodeOSDPGReadyToMerge(m, limit)
-	case osd.MonGetPurgedSnapsMessage:
+	case ceph.MonGetPurgedSnapsMessage:
 		return osd.DecodeMonGetPurgedSnaps(m, limit)
-	case mon.RemoveSnapsMessage:
+	case ceph.RemoveSnapsMessage:
 		snaps, version, err := mds.DecodeRemoveSnaps(m, limit)
 		return MonRemoveSnaps{PaxosVersion: version, Snaps: snaps}, err
-	case mds.MDSBeaconMessage:
+	case ceph.MDSBeaconMessage:
 		return mds.DecodeBeacon(m, limit)
 	case ceph.MgrBeaconMessage:
 		beacon, version, err := maps.DecodeMgrBeacon(m, limit)
@@ -364,7 +364,7 @@ func encodeMonMessage(v any, features uint64, limit uint32) (message.Message, er
 	case MonMgrMap:
 		return mon.EncodeMonMapStructure(ceph.MgrMapMessage, m.Map, limit)
 	case MonServiceMap:
-		return mon.EncodeMonMapStructure(mgr.ServiceMapMessage, m.Map, limit)
+		return mon.EncodeMonMapStructure(ceph.ServiceMapMessage, m.Map, limit)
 	case MonMgrDigest:
 		return mgr.EncodeMonMgrDigest(m.MonStatus, m.Health, limit)
 	case MonNVMeofGwMap:

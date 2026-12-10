@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -27,7 +28,7 @@ func TestV9RequestPinnedEmptyOTELAndUnchangedOperationBodies(t *testing.T) {
 			if !bytes.Equal(m.Front[:unitOTELStart], old[:unitOTELStart]) || !bytes.Equal(m.Front[unitOTELStart:unitOTELStart+7], []byte{1, 1, 1, 0, 0, 0, 0}) || !bytes.Equal(m.Front[unitOTELStart+7:len(m.Front)-8], old[unitOTELStart:len(old)-8]) || !bytes.Equal(m.Data, oracleBytes(t, "request-v8-native-"+kind+".data")) {
 				t.Fatal("v9 changed caller identity/op/snapshot fields beyond its trace envelope")
 			}
-			if m.Type != RequestMessage || m.Version != 9 || m.CompatVersion != 3 || m.Priority != 127 || m.Transaction != 0 || len(m.Middle) != 0 || binary.LittleEndian.Uint64(m.Front[len(m.Front)-8:]) != v9UnitFeatures {
+			if m.Type != ceph.OSDOpMessage || m.Version != 9 || m.CompatVersion != 3 || m.Priority != 127 || m.Transaction != 0 || len(m.Middle) != 0 || binary.LittleEndian.Uint64(m.Front[len(m.Front)-8:]) != v9UnitFeatures {
 				t.Fatal("fixed v9 envelope/features", m)
 			}
 		})

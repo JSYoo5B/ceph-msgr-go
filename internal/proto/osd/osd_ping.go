@@ -2,6 +2,7 @@ package osd
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"time"
@@ -100,14 +101,14 @@ func EncodeOSDPing(p OSDPing, limit uint32) (message.Message, error) {
 		encodeSpan(&e, *p.DeltaUB)
 	}
 	e.Data = e.Data[:len(e.Data)+int(p.Padding)]
-	return message.Message{Type: OSDPingMessage, Version: 5, CompatVersion: 4, Priority: 127, Front: e.Data}, nil
+	return message.Message{Type: ceph.OSDPingMessage, Version: 5, CompatVersion: 4, Priority: 127, Front: e.Data}, nil
 }
 
 // DecodeOSDPing reads MOSDPing 5/4. The padding must be present in full and
 // nothing may follow it; its bytes are not interpreted.
 func DecodeOSDPing(m message.Message, limit uint32) (p OSDPing, err error) {
 	defer codec.WrapDecode("heartbeat ping", &err)
-	d, err := exactDecoder(m, OSDPingMessage, 5, 4, limit)
+	d, err := exactDecoder(m, ceph.OSDPingMessage, 5, 4, limit)
 	if err != nil {
 		return p, err
 	}

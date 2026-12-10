@@ -251,7 +251,7 @@ func TestMgrDigestAndAuthMessagesMatchNativeEncodings(t *testing.T) {
 		"digest-populated": {MonStatus: []byte(`{"epoch":3}`), Health: []byte(`{"status":"HEALTH_OK"}`)},
 		"digest-empty":     {MonStatus: []byte{}, Health: []byte{}},
 	} {
-		got, err := mgr.DecodeDigest(nativeMessage(t, vectors[name], mgr.MgrDigestMessage, 1, 1), wire.DefaultLimit)
+		got, err := mgr.DecodeDigest(nativeMessage(t, vectors[name], ceph.MgrDigestMessage, 1, 1), wire.DefaultLimit)
 		if err != nil || !bytes.Equal(got.MonStatus, want.MonStatus) || !bytes.Equal(got.Health, want.Health) {
 			t.Fatal("native digest", name, got, err)
 		}

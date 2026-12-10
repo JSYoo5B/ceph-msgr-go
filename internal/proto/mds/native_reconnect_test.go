@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -102,7 +103,7 @@ func nativeReconnectMessage(t *testing.T, name string) message.Message {
 		len(m.Data) == 0 || !bytes.Equal(m.Data, data) || !bytes.Equal(header, m.Segments()[0]) {
 		t.Fatal("native offline reconnect header lost", m)
 	}
-	if m.Type != ClientReconnectMessage || m.Version != 5 || m.CompatVersion != 4 {
+	if m.Type != ceph.ClientReconnectMessage || m.Version != 5 || m.CompatVersion != 4 {
 		t.Fatal("native canonical reconnect version/compat differs", m)
 	}
 	return m
@@ -205,7 +206,7 @@ func TestEncodeReconnectMatchesFreshNative(t *testing.T) {
 
 			var r nativeReconnectReceipt
 			strictNativeReceipt(t, tc.name, proof.Fixtures[tc.name].Decoded, &r)
-			if r.Type != ClientReconnectMessage || r.Version != 5 || r.Compat != 4 || r.TID != 0 || r.More != tc.more {
+			if r.Type != ceph.ClientReconnectMessage || r.Version != 5 || r.Compat != 4 || r.TID != 0 || r.More != tc.more {
 				t.Fatal("native reconnect receipt envelope", r.Type, r.Version, r.Compat, r.TID, r.More)
 			}
 			caps, realms, more, err := DecodeReconnect(native, wire.DefaultLimit)

@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
@@ -89,7 +90,7 @@ func TestMDSFilelockOldestForwardedOrdinarySkipsDestinationLock(t *testing.T) {
 	f.U32(1)
 	f.U32(1)
 	f.U8(1)
-	p0.send(t, message.Message{Type: mds.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
+	p0.send(t, message.Message{Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: call.Transaction(), Front: f.Data})
 	if _, err := call.Wait(ctx); err == nil {
 		t.Fatal("source did not forward the request")
 	}
@@ -164,7 +165,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	if lockWire.Flags&mds.RequestFlagReplay != 0 || lockWire.Retry != 1 || ordinaryWire.Flags&mds.RequestFlagReplay == 0 || ordinaryWire.Retry != 1 || ordinaryWire.Stamp != original.Stamp {
 		t.Fatal("oldest exception changed explicit replay policy, attempts or stamp", lockWire, ordinaryWire)
 	}
-	if reconnect := peer.next(t); reconnect.Type != mds.ClientReconnectMessage {
+	if reconnect := peer.next(t); reconnect.Type != ceph.ClientReconnectMessage {
 		t.Fatal("explicit resubmissions did not precede reconnect", reconnect.Type)
 	}
 	peer.send(t, mdsSessionV7(mds.SessionOpen, 0, nil, 0, false))

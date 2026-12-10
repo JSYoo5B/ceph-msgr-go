@@ -16,53 +16,11 @@ import (
 // Types are from ceph/ceph/blob/v20.2.4/src/msg/Message.h; layouts and
 // header versions are the pinned message headers named on each type
 // (ceph/ceph/blob/v20.2.4/src/messages/). Codec rules shared with the
-// service messages are in mon_role_codec.go. Every message here is sent and
+// service messages are in package internal/proto/codec. Every message here is sent and
 // received on a MON-peer session; its decoded fields are what the sender
 // wrote, and none is checked against the receiver's state: the dispatch
 // guards (caps, epochs, membership, synchronizing state) are the
 // consumer's.
-const (
-	// MonProbeMessage is sent and received by the MON role: MMonProbe, header 8/5 (messages/MMonProbe.h); only 8
-	// is admitted.
-	MonProbeMessage uint16 = 67
-	// MonSyncMessage is sent and received by the MON role: MMonSync, header 2/2 (messages/MMonSync.h).
-	MonSyncMessage uint16 = 69
-	// MonElectionMessage is sent and received by the MON role: MMonElection, header 9/5
-	// (messages/MMonElection.h); only 9 is admitted.
-	MonElectionMessage uint16 = 65
-	// MonPingMessage is sent and received by the MON role: MMonPing, header 1/1 (messages/MMonPing.h).
-	MonPingMessage uint16 = 140
-	// MonPaxosMessage is sent and received by the MON role: MMonPaxos, header 4/3 (messages/MMonPaxos.h); only 4
-	// is admitted.
-	MonPaxosMessage uint16 = 66
-	// MonJoinMessage is sent and received by the MON role: MMonJoin, header 3/2 (messages/MMonJoin.h); only 3 is
-	// admitted (its pinned decoder asserts a version above 1).
-	MonJoinMessage uint16 = 68
-	// MonForwardMessage is sent and received by the MON role: MForward, header 4/4 (messages/MForward.h); the 3/3
-	// form, written only to a peer without SERVER_NAUTILUS, is refused.
-	MonForwardMessage uint16 = 46
-	// MonRouteMessage is sent and received by the MON role: MRoute, header 3/3 (messages/MRoute.h).
-	MonRouteMessage uint16 = 47
-	// MonTimeCheck2Message is sent and received by the MON role: MTimeCheck2, header 1/1 (messages/MTimeCheck2.h).
-	MonTimeCheck2Message uint16 = 0x609
-	// MonScrubMessage is sent and received by the MON role: MMonScrub, header 2/2 (messages/MMonScrub.h).
-	MonScrubMessage uint16 = 64
-	// MonGlobalIDMessage is sent and received by the MON role: MMonGlobalID, header 1/1 on the wire (class 1/0,
-	// compat replaced by Message::encode) (messages/MMonGlobalID.h).
-	MonGlobalIDMessage uint16 = 60
-	// MonUsedPendingKeysMessage is sent and received by the MON role: MMonUsedPendingKeys, header 1/1 on the
-	// wire (class 1/0) (messages/MMonUsedPendingKeys.h).
-	MonUsedPendingKeysMessage uint16 = 141
-	// MonHealthChecksMessage is sent and received by the MON role: MMonHealthChecks, header 1/1 on the wire
-	// (class 1/0: its constructor passes HEAD_VERSION as the Paxos
-	// version, so the Paxos version field is 1)
-	// (messages/MMonHealthChecks.h).
-	MonHealthChecksMessage uint16 = 0x608
-	// LogAckMessage is sent and received by the MON role: MLogAck, header 1/1 on the wire (class 1/0)
-	// (messages/MLogAck.h); the MON sends it to a log sender and a MON peer
-	// sends it back for the MON's own log.
-	LogAckMessage uint16 = 53
-)
 
 // Ops of the MON-to-MON messages, from their headers.
 const (
@@ -182,13 +140,13 @@ func EncodeMonProbe(p MonProbe, features uint64, limit uint32) (message.Message,
 	e.U64(p.RequiredFeatures)
 	e.U8(p.MonRelease)
 	e.U32(uint32(p.Leader))
-	return e.Message(MonProbeMessage, 8, 5, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonProbeMessage, 8, 5, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonProbe reads MMonProbe 8/5. Byte slices alias m.
 func DecodeMonProbe(m message.Message, limit uint32) (p MonProbe, err error) {
 	defer codec.MonWrap("MMonProbe", &err)
-	d, err := codec.MonDecoder(m, MonProbeMessage, 8, 5, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonProbeMessage, 8, 5, false, false, limit)
 	if err != nil {
 		return p, err
 	}
@@ -230,13 +188,13 @@ func EncodeMonSync(s MonSync, limit uint32) (message.Message, error) {
 	e.String(s.LastKey[1])
 	e.Bytes(s.Chunk)
 	encodeEntityInst(e, s.ReplyTo)
-	return e.Message(MonSyncMessage, 2, 2, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonSyncMessage, 2, 2, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonSync reads MMonSync 2/2. Chunk aliases m.
 func DecodeMonSync(m message.Message, limit uint32) (s MonSync, err error) {
 	defer codec.MonWrap("MMonSync", &err)
-	d, err := codec.MonDecoder(m, MonSyncMessage, 2, 2, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonSyncMessage, 2, 2, false, false, limit)
 	if err != nil {
 		return s, err
 	}
@@ -286,13 +244,13 @@ func EncodeMonElection(m MonElection, limit uint32) (message.Message, error) {
 	e.U8(m.MonRelease)
 	e.Bytes(m.Scoring)
 	e.U8(m.Strategy)
-	return e.Message(MonElectionMessage, 9, 5, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonElectionMessage, 9, 5, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonElection reads MMonElection 9/5. Byte slices alias m.
 func DecodeMonElection(msg message.Message, limit uint32) (m MonElection, err error) {
 	defer codec.MonWrap("MMonElection", &err)
-	d, err := codec.MonDecoder(msg, MonElectionMessage, 9, 5, false, false, limit)
+	d, err := codec.MonDecoder(msg, ceph.MonElectionMessage, 9, 5, false, false, limit)
 	if err != nil {
 		return m, err
 	}
@@ -344,13 +302,13 @@ func EncodeMonPing(p MonPing, limit uint32) (message.Message, error) {
 	e.Bytes(p.Tracker)
 	e.U32(uint32(pad))
 	e.Raw(make([]byte, pad))
-	return e.Message(MonPingMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonPingMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonPing reads MMonPing 1/1. Tracker aliases m.
 func DecodeMonPing(m message.Message, limit uint32) (p MonPing, err error) {
 	defer codec.MonWrap("MMonPing", &err)
-	d, err := codec.MonDecoder(m, MonPingMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonPingMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return p, err
 	}
@@ -409,13 +367,13 @@ func EncodeMonPaxos(p MonPaxos, limit uint32) (message.Message, error) {
 		e.Bytes(v.Value)
 	}
 	e.Bytes(p.FeatureMap)
-	return e.Message(MonPaxosMessage, 4, 3, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonPaxosMessage, 4, 3, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonPaxos reads MMonPaxos 4/3. Byte slices alias m.
 func DecodeMonPaxos(m message.Message, limit uint32) (p MonPaxos, err error) {
 	defer codec.MonWrap("MMonPaxos", &err)
-	d, err := codec.MonDecoder(m, MonPaxosMessage, 4, 3, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonPaxosMessage, 4, 3, false, false, limit)
 	if err != nil {
 		return p, err
 	}
@@ -461,13 +419,13 @@ func EncodeMonJoin(j MonJoin, features uint64, limit uint32) (message.Message, e
 	e.Addresses(j.Addresses)
 	e.StringMap(j.CrushLoc)
 	e.Bool(j.ForceLoc)
-	return e.Message(MonJoinMessage, 3, 2, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonJoinMessage, 3, 2, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonJoin reads MMonJoin 3/2.
 func DecodeMonJoin(m message.Message, limit uint32) (j MonJoin, err error) {
 	defer codec.MonWrap("MMonJoin", &err)
-	d, err := codec.MonDecoder(m, MonJoinMessage, 3, 2, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonJoinMessage, 3, 2, false, false, limit)
 	if err != nil {
 		return j, err
 	}
@@ -596,13 +554,13 @@ func EncodeMonForward(f MonForward, features uint64, limit uint32) (message.Mess
 	e.U64(f.ConFeatures)
 	e.U32(f.Entity.Type)
 	e.String(f.Entity.ID)
-	return e.Message(MonForwardMessage, 4, 4, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonForwardMessage, 4, 4, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonForward reads MForward 4/4. Byte slices alias m.
 func DecodeMonForward(m message.Message, limit uint32) (f MonForward, err error) {
 	defer codec.MonWrap("MForward", &err)
-	d, err := codec.MonDecoder(m, MonForwardMessage, 4, 4, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonForwardMessage, 4, 4, false, false, limit)
 	if err != nil {
 		return f, err
 	}
@@ -645,13 +603,13 @@ func EncodeMonRoute(r MonRoute, limit uint32) (message.Message, error) {
 		encodeNested(e, *r.Message)
 	}
 	e.U32(r.SendOSDMapFirst)
-	return e.Message(MonRouteMessage, 3, 3, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonRouteMessage, 3, 3, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonRoute reads MRoute 3/3. Byte slices alias m.
 func DecodeMonRoute(m message.Message, limit uint32) (r MonRoute, err error) {
 	defer codec.MonWrap("MRoute", &err)
-	d, err := codec.MonDecoder(m, MonRouteMessage, 3, 3, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonRouteMessage, 3, 3, false, false, limit)
 	if err != nil {
 		return r, err
 	}
@@ -699,13 +657,13 @@ func EncodeMonTimeCheck2(t MonTimeCheck2, limit uint32) (message.Message, error)
 			codec.EncodeFloat64(e, v.Value)
 		}
 	}
-	return e.Message(MonTimeCheck2Message, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonTimeCheck2Message, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonTimeCheck2 reads MTimeCheck2 1/1.
 func DecodeMonTimeCheck2(m message.Message, limit uint32) (t MonTimeCheck2, err error) {
 	defer codec.MonWrap("MTimeCheck2", &err)
-	d, err := codec.MonDecoder(m, MonTimeCheck2Message, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonTimeCheck2Message, 1, 1, false, false, limit)
 	if err != nil {
 		return t, err
 	}
@@ -772,13 +730,13 @@ func EncodeMonScrub(s MonScrub, limit uint32) (message.Message, error) {
 	e.U32(uint32(s.NumKeys))
 	e.String(s.Key[0])
 	e.String(s.Key[1])
-	return e.Message(MonScrubMessage, 2, 2, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonScrubMessage, 2, 2, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonScrub reads MMonScrub 2/2.
 func DecodeMonScrub(m message.Message, limit uint32) (s MonScrub, err error) {
 	defer codec.MonWrap("MMonScrub", &err)
-	d, err := codec.MonDecoder(m, MonScrubMessage, 2, 2, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonScrubMessage, 2, 2, false, false, limit)
 	if err != nil {
 		return s, err
 	}
@@ -815,13 +773,13 @@ func EncodeMonGlobalID(g MonGlobalID, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(g.PaxosVersion)
 	e.U64(g.OldMaxID)
-	return e.Message(MonGlobalIDMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonGlobalIDMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonGlobalID reads MMonGlobalID 1/1.
 func DecodeMonGlobalID(m message.Message, limit uint32) (g MonGlobalID, err error) {
 	defer codec.MonWrap("MMonGlobalID", &err)
-	d, err := codec.MonDecoder(m, MonGlobalIDMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonGlobalIDMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return g, err
 	}
@@ -871,13 +829,13 @@ func EncodeMonUsedPendingKeys(u MonUsedPendingKeys, limit uint32) (message.Messa
 		e.U16(uint16(len(k.Key.Secret)))
 		e.Raw(k.Key.Secret)
 	}
-	return e.Message(MonUsedPendingKeysMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonUsedPendingKeysMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonUsedPendingKeys reads MMonUsedPendingKeys 1/1. Secrets alias m.
 func DecodeMonUsedPendingKeys(m message.Message, limit uint32) (u MonUsedPendingKeys, err error) {
 	defer codec.MonWrap("MMonUsedPendingKeys", &err)
-	d, err := codec.MonDecoder(m, MonUsedPendingKeysMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonUsedPendingKeysMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return u, err
 	}
@@ -913,13 +871,13 @@ func EncodeMonHealthChecks(h MonHealthChecks, limit uint32) (message.Message, er
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(h.PaxosVersion)
 	e.RawStructure("health_checks", h.HealthChecks, healthCheckMapVersion)
-	return e.Message(MonHealthChecksMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.MonHealthChecksMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeMonHealthChecks reads MMonHealthChecks 1/1.
 func DecodeMonHealthChecks(m message.Message, limit uint32) (h MonHealthChecks, err error) {
 	defer codec.MonWrap("MMonHealthChecks", &err)
-	d, err := codec.MonDecoder(m, MonHealthChecksMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.MonHealthChecksMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return h, err
 	}
@@ -945,13 +903,13 @@ func EncodeLogAck(a LogAck, limit uint32) (message.Message, error) {
 	e.Raw(a.FSID[:])
 	e.U64(a.Last)
 	e.String(a.Channel)
-	return e.Message(LogAckMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(ceph.LogAckMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
 // DecodeLogAck reads MLogAck 1/1.
 func DecodeLogAck(m message.Message, limit uint32) (a LogAck, err error) {
 	defer codec.MonWrap("MLogAck", &err)
-	d, err := codec.MonDecoder(m, LogAckMessage, 1, 1, false, false, limit)
+	d, err := codec.MonDecoder(m, ceph.LogAckMessage, 1, 1, false, false, limit)
 	if err != nil {
 		return a, err
 	}

@@ -850,7 +850,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v3 := message.Message{Type: mds.ClientReconnectMessage, Priority: 127, Version: 3, CompatVersion: 3, Data: []byte{0, 0, 0, 0}}
+	v3 := message.Message{Type: ceph.ClientReconnectMessage, Priority: 127, Version: 3, CompatVersion: 3, Data: []byte{0, 0, 0, 0}}
 	check := func(m message.Message, generation uint64) error {
 		// A stock client also offers MDSENC, under which a v3 reconnect
 		// decodes; the Go client does not.

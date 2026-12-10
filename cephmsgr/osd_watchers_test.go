@@ -163,7 +163,7 @@ func TestOSDWatcherPublicWireMatchesFreshNative(t *testing.T) {
 			}
 			front := nativeAllocHintFixture(t, "watchers-native-reply-v6-"+name, "front")
 			data := nativeAllocHintFixture(t, "watchers-native-reply-v6-"+name, "data")
-			reply := message.Message{Type: osd.ReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			reply := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, reply)
 			got := <-done
 			var server *OSDError

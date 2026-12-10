@@ -163,11 +163,11 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 			}
 		}
 		if len(types) == 2 {
-			if types[0] != osd.OSDMarkMeDownMessage || types[1] != osd.OSDFullMessage {
+			if types[0] != ceph.OSDMarkMeDownMessage || types[1] != ceph.OSDFullMessage {
 				t.Fatal("sent types", types)
 			}
 			for _, m := range got {
-				if m.Type == osd.OSDMarkMeDownMessage && (string(m.Front) != string(want.Front) || m.Version != 4 || m.CompatVersion != 3) {
+				if m.Type == ceph.OSDMarkMeDownMessage && (string(m.Front) != string(want.Front) || m.Version != 4 || m.CompatVersion != 3) {
 					t.Fatal("MOSDMarkMeDown differs from the encoder")
 				}
 			}
@@ -195,7 +195,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	}
 	// A malformed message of a decoded type ends the session; the handle
 	// then reports the end and refuses sends without writing.
-	if err := conn.push(message.Message{Type: osd.OSDScrub2Message, Version: 1, CompatVersion: 1, Front: []byte{1}}); err != nil {
+	if err := conn.push(message.Message{Type: ceph.OSDScrub2Message, Version: 1, CompatVersion: 1, Front: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Next(bounded(t)); !errors.Is(err, ErrOSDMonitorExpired) {

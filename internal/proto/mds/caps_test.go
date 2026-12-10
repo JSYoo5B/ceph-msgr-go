@@ -2,6 +2,7 @@ package mds
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -87,11 +88,11 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 	e.U64(0x10000000003)
 	e.U64(0x10000000004)
 	e.Raw([]byte{7, 8})
-	snap, err := DecodeSnap(message.Message{Type: ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data}, 0)
+	snap, err := DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data}, 0)
 	if err != nil || snap.Op != SnapOpSplit || !reflect.DeepEqual(snap.SplitInos, []uint64{0x10000000003}) || !reflect.DeepEqual(snap.Trace, []byte{7, 8}) {
 		t.Fatal(snap, err)
 	}
-	if _, err := DecodeSnap(message.Message{Type: ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data[:len(e.Data)-1]}, 0); err == nil {
+	if _, err := DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: e.Data[:len(e.Data)-1]}, 0); err == nil {
 		t.Fatal("truncated snap accepted")
 	}
 	q := wire.Encoder{}
@@ -105,7 +106,7 @@ func TestCapReleaseLeaseSnapQuota(t *testing.T) {
 	quota.U64(100)
 	quota.U64(0)
 	q.Struct(1, 1, quota.Data)
-	got, err := DecodeQuota(message.Message{Type: ClientQuotaMessage, Version: 1, CompatVersion: 1, Front: q.Data}, 0)
+	got, err := DecodeQuota(message.Message{Type: ceph.ClientQuotaMessage, Version: 1, CompatVersion: 1, Front: q.Data}, 0)
 	if err != nil || got.RBytes != 10 || got.MaxBytes != 100 || got.RFiles != 2 {
 		t.Fatal(got, err)
 	}
@@ -115,8 +116,8 @@ func FuzzDecodeCaps(f *testing.F) {
 	m := EncodeCaps(Caps{Op: CapOpImport, SnapTrace: []byte{1}}, 0)
 	f.Add(m.Front, m.Middle)
 	f.Fuzz(func(t *testing.T, front, middle []byte) {
-		DecodeCaps(message.Message{Type: ClientCapsMessage, Version: 12, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
-		DecodeSnap(message.Message{Type: ClientSnapMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
-		DecodeLease(message.Message{Type: ClientLeaseMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
+		DecodeCaps(message.Message{Type: ceph.ClientCapsMessage, Version: 12, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
+		DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
+		DecodeLease(message.Message{Type: ceph.ClientLeaseMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
 	})
 }

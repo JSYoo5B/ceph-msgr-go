@@ -331,7 +331,7 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			go func() { closed <- opened.session.Close(ctx) }()
 			for {
 				msg := third.next(t)
-				if msg.Type == mds.ClientSessionMessage && wire.NewDecoder(msg.Front).U32() == mds.SessionRequestClose {
+				if msg.Type == ceph.ClientSessionMessage && wire.NewDecoder(msg.Front).U32() == mds.SessionRequestClose {
 					break
 				}
 			}

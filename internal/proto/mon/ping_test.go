@@ -20,7 +20,7 @@ import (
 func pingReplyFrame(raw []byte) message.Message {
 	e := wire.Encoder{}
 	e.Bytes(raw)
-	return message.Message{Type: PingMessage, Version: 1, CompatVersion: 0, Priority: 127, Front: e.Data}
+	return message.Message{Type: ceph.PingMessage, Version: 1, CompatVersion: 0, Priority: 127, Front: e.Data}
 }
 func TestPingRequest(t *testing.T) {
 	m := Ping()

@@ -36,7 +36,7 @@ var monTestAddrs = []ceph.Address{
 }
 
 func monNested() MonNestedMessage {
-	return MonNestedMessage{Transaction: 31, Type: StatfsMessage, Priority: 127, Version: 2, CompatVersion: 1, SourceType: 8, SourceNum: 4242,
+	return MonNestedMessage{Transaction: 31, Type: ceph.StatfsMessage, Priority: 127, Version: 2, CompatVersion: 1, SourceType: 8, SourceNum: 4242,
 		Flags: 1, Front: []byte("statfs-front"), Data: []byte("d")}
 }
 

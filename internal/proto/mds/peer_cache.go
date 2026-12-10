@@ -1,6 +1,7 @@
 package mds
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -121,12 +122,12 @@ func EncodeResolve(r Resolve, limit uint32) (message.Message, error) {
 	if err := putCollection(&e, "table clients", r.TableClients, walkTableClients); err != nil {
 		return message.Message{}, err
 	}
-	return peerMessage(ResolveMessage, r.TID, e.Data, limit)
+	return peerMessage(ceph.MDSResolveMessage, r.TID, e.Data, limit)
 }
 
 // DecodeResolve reads an MMDSResolve 1/1.
 func DecodeResolve(m message.Message, limit uint32) (Resolve, error) {
-	d, front, err := peerFront(m, ResolveMessage, limit)
+	d, front, err := peerFront(m, ceph.MDSResolveMessage, limit)
 	if err != nil {
 		return Resolve{}, err
 	}
@@ -186,12 +187,12 @@ func EncodeResolveAck(r ResolveAck, limit uint32) (message.Message, error) {
 	for _, a := range r.Abort {
 		encodeReqID(&e, a)
 	}
-	return peerMessage(ResolveAckMessage, r.TID, e.Data, limit)
+	return peerMessage(ceph.MDSResolveAckMessage, r.TID, e.Data, limit)
 }
 
 // DecodeResolveAck reads an MMDSResolveAck 1/1.
 func DecodeResolveAck(m message.Message, limit uint32) (ResolveAck, error) {
-	d, _, err := peerFront(m, ResolveAckMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSResolveAckMessage, limit)
 	if err != nil {
 		return ResolveAck{}, err
 	}
@@ -348,12 +349,12 @@ func EncodeCacheRejoin(c CacheRejoin, limit uint32) (message.Message, error) {
 			return message.Message{}, err
 		}
 	}
-	return peerMessage(CacheRejoinMessage, c.TID, e.Data, limit)
+	return peerMessage(ceph.MDSCacheRejoinMessage, c.TID, e.Data, limit)
 }
 
 // DecodeCacheRejoin reads an MMDSCacheRejoin 2/1.
 func DecodeCacheRejoin(m message.Message, limit uint32) (CacheRejoin, error) {
-	d, front, err := peerFront(m, CacheRejoinMessage, limit)
+	d, front, err := peerFront(m, ceph.MDSCacheRejoinMessage, limit)
 	if err != nil {
 		return CacheRejoin{}, err
 	}
@@ -405,12 +406,12 @@ func EncodeDiscover(v Discover, limit uint32) (message.Message, error) {
 	encodeFilePath(&e, v.Want)
 	encodeBool(&e, v.WantBaseDir)
 	encodeBool(&e, v.PathLocked)
-	return peerMessage(DiscoverMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSDiscoverMessage, v.TID, e.Data, limit)
 }
 
 // DecodeDiscover reads an MDiscover 1/1.
 func DecodeDiscover(m message.Message, limit uint32) (Discover, error) {
-	d, _, err := peerFront(m, DiscoverMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSDiscoverMessage, limit)
 	if err != nil {
 		return Discover{}, err
 	}
@@ -472,12 +473,12 @@ func EncodeDiscoverReply(v DiscoverReply, limit uint32) (message.Message, error)
 	encodeBool(&e, v.Unsolicited)
 	e.U8(v.StartsWith)
 	e.Bytes(v.Trace)
-	return peerMessage(DiscoverReplyMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSDiscoverReplyMessage, v.TID, e.Data, limit)
 }
 
 // DecodeDiscoverReply reads an MDiscoverReply 2/2.
 func DecodeDiscoverReply(m message.Message, limit uint32) (DiscoverReply, error) {
-	d, _, err := peerFront(m, DiscoverReplyMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSDiscoverReplyMessage, limit)
 	if err != nil {
 		return DiscoverReply{}, err
 	}
@@ -533,12 +534,12 @@ func EncodeDirUpdate(v DirUpdate, limit uint32) (message.Message, error) {
 	e.U32(uint32(v.Discover))
 	encodeRankSet(&e, v.DirRepBy)
 	encodeFilePath(&e, v.Path)
-	return peerMessage(DirUpdateMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSDirUpdateMessage, v.TID, e.Data, limit)
 }
 
 // DecodeDirUpdate reads an MDirUpdate 1/1.
 func DecodeDirUpdate(m message.Message, limit uint32) (DirUpdate, error) {
-	d, _, err := peerFront(m, DirUpdateMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSDirUpdateMessage, limit)
 	if err != nil {
 		return DirUpdate{}, err
 	}
@@ -682,12 +683,12 @@ func EncodeCacheExpire(v CacheExpire, limit uint32) (message.Message, error) {
 			}
 		}
 	}
-	return peerMessage(CacheExpireMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSCacheExpireMessage, v.TID, e.Data, limit)
 }
 
 // DecodeCacheExpire reads an MCacheExpire 1/1.
 func DecodeCacheExpire(m message.Message, limit uint32) (CacheExpire, error) {
-	d, _, err := peerFront(m, CacheExpireMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSCacheExpireMessage, limit)
 	if err != nil {
 		return CacheExpire{}, err
 	}
@@ -757,12 +758,12 @@ func EncodeDentryUnlink(v DentryUnlink, limit uint32) (message.Message, error) {
 	encodeDirFrag(&e, v.DirFrag)
 	e.String(v.Name)
 	e.Bytes(v.Stray)
-	return peerMessage(DentryUnlinkMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSDentryUnlinkMessage, v.TID, e.Data, limit)
 }
 
 // DecodeDentryUnlink reads an MDentryUnlink 1/1.
 func DecodeDentryUnlink(m message.Message, limit uint32) (DentryUnlink, error) {
-	d, _, err := peerFront(m, DentryUnlinkMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSDentryUnlinkMessage, limit)
 	if err != nil {
 		return DentryUnlink{}, err
 	}
@@ -800,12 +801,12 @@ func EncodeDentryLink(v DentryLink, limit uint32) (message.Message, error) {
 	e.String(v.Name)
 	encodeBool(&e, v.IsPrimary)
 	e.Bytes(v.Replica)
-	return peerMessage(DentryLinkMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSDentryLinkMessage, v.TID, e.Data, limit)
 }
 
 // DecodeDentryLink reads an MDentryLink 1/1.
 func DecodeDentryLink(m message.Message, limit uint32) (DentryLink, error) {
-	d, _, err := peerFront(m, DentryLinkMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSDentryLinkMessage, limit)
 	if err != nil {
 		return DentryLink{}, err
 	}
@@ -843,12 +844,12 @@ func EncodeFragmentNotify(v FragmentNotify, limit uint32) (message.Message, erro
 	e.U8(uint8(v.Bits))
 	e.Bytes(v.Base)
 	encodeBool(&e, v.AckWanted)
-	return peerMessage(FragmentNotifyMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSFragmentNotifyMessage, v.TID, e.Data, limit)
 }
 
 // DecodeFragmentNotify reads an MMDSFragmentNotify 2/1.
 func DecodeFragmentNotify(m message.Message, limit uint32) (FragmentNotify, error) {
-	d, _, err := peerFront(m, FragmentNotifyMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSFragmentNotifyMessage, limit)
 	if err != nil {
 		return FragmentNotify{}, err
 	}
@@ -875,12 +876,12 @@ func EncodeFragmentNotifyAck(v FragmentNotifyAck, limit uint32) (message.Message
 	e := wire.Encoder{}
 	encodeDirFrag(&e, v.BaseDirFrag)
 	e.U8(uint8(v.Bits))
-	return peerMessage(FragmentNotifyAckMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSFragmentNotifyAckMessage, v.TID, e.Data, limit)
 }
 
 // DecodeFragmentNotifyAck reads an MMDSFragmentNotifyAck 1/1.
 func DecodeFragmentNotifyAck(m message.Message, limit uint32) (FragmentNotifyAck, error) {
-	d, _, err := peerFront(m, FragmentNotifyAckMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSFragmentNotifyAckMessage, limit)
 	if err != nil {
 		return FragmentNotifyAck{}, err
 	}
@@ -907,12 +908,12 @@ func EncodeFindIno(v FindIno, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U64(v.RequestTID)
 	e.U64(v.Ino)
-	return peerMessage(FindInoMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSFindInoMessage, v.TID, e.Data, limit)
 }
 
 // DecodeFindIno reads an MMDSFindIno 1/1.
 func DecodeFindIno(m message.Message, limit uint32) (FindIno, error) {
-	d, _, err := peerFront(m, FindInoMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSFindInoMessage, limit)
 	if err != nil {
 		return FindIno{}, err
 	}
@@ -941,12 +942,12 @@ func EncodeFindInoReply(v FindInoReply, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U64(v.RequestTID)
 	encodeFilePath(&e, v.Path)
-	return peerMessage(FindInoReplyMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSFindInoReplyMessage, v.TID, e.Data, limit)
 }
 
 // DecodeFindInoReply reads an MMDSFindInoReply 1/1.
 func DecodeFindInoReply(m message.Message, limit uint32) (FindInoReply, error) {
-	d, _, err := peerFront(m, FindInoReplyMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSFindInoReplyMessage, limit)
 	if err != nil {
 		return FindInoReply{}, err
 	}
@@ -1013,12 +1014,12 @@ func EncodeOpenIno(v OpenIno, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U64(v.Ino)
 	encodeBackpointers(&e, v.Ancestors)
-	return peerMessage(OpenInoMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSOpenInoMessage, v.TID, e.Data, limit)
 }
 
 // DecodeOpenIno reads an MMDSOpenIno 1/1.
 func DecodeOpenIno(m message.Message, limit uint32) (OpenIno, error) {
-	d, _, err := peerFront(m, OpenInoMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSOpenInoMessage, limit)
 	if err != nil {
 		return OpenIno{}, err
 	}
@@ -1053,12 +1054,12 @@ func EncodeOpenInoReply(v OpenInoReply, limit uint32) (message.Message, error) {
 	encodeBackpointers(&e, v.Ancestors)
 	e.U32(uint32(v.Hint))
 	e.U32(uint32(v.Error))
-	return peerMessage(OpenInoReplyMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSOpenInoReplyMessage, v.TID, e.Data, limit)
 }
 
 // DecodeOpenInoReply reads an MMDSOpenInoReply 1/1.
 func DecodeOpenInoReply(m message.Message, limit uint32) (OpenInoReply, error) {
-	d, _, err := peerFront(m, OpenInoReplyMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSOpenInoReplyMessage, limit)
 	if err != nil {
 		return OpenInoReply{}, err
 	}
@@ -1091,12 +1092,12 @@ func EncodeSnapUpdate(v SnapUpdate, limit uint32) (message.Message, error) {
 	e.U64(v.Ino)
 	e.U16(uint16(v.SnapOp))
 	e.Bytes(v.SnapBlob)
-	return peerMessage(SnapUpdateMessage, v.TID, e.Data, limit)
+	return peerMessage(ceph.MDSSnapUpdateMessage, v.TID, e.Data, limit)
 }
 
 // DecodeSnapUpdate reads an MMDSSnapUpdate 1/1.
 func DecodeSnapUpdate(m message.Message, limit uint32) (SnapUpdate, error) {
-	d, _, err := peerFront(m, SnapUpdateMessage, limit)
+	d, _, err := peerFront(m, ceph.MDSSnapUpdateMessage, limit)
 	if err != nil {
 		return SnapUpdate{}, err
 	}

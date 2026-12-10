@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"time"
@@ -523,7 +524,7 @@ func (s *MDSSession) dispatchReplyLocked(msg message.Message, received time.Time
 		// reply (including one for a raw command TID) is a protocol error.
 		return fmt.Errorf("%w: MDS reply for an untracked request", message.ErrFrame)
 	}
-	if msg.Type == mds.ClientRequestForwardMessage {
+	if msg.Type == ceph.ClientRequestForwardMessage {
 		forward, err := mds.DecodeRequestForward(msg, s.conn.client.options.MaxFrameSize)
 		if err != nil {
 			return fmt.Errorf("%w: invalid MDS request forward: %w", message.ErrFrame, err)

@@ -77,7 +77,7 @@ func testMDSMap(t *testing.T, epoch uint32) message.Message {
 	clear(front[1:16])
 	binary.LittleEndian.PutUint32(front[16:20], epoch)
 	binary.LittleEndian.PutUint32(front[30:34], epoch)
-	return message.Message{Type: mds.MDSMapMessageType, Version: 2, CompatVersion: 1, Front: front}
+	return message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: front}
 }
 
 func testMDSBeacon(gid uint64, state int32) MDSBeacon {
@@ -218,7 +218,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if err := h.SendCommand(ctx, 9, nil, nil); err == nil {
 		t.Fatal("empty command sent")
 	}
-	beacons := receivedOf(t, &f.mu, &f.received, mds.MDSBeaconMessage, 1)
+	beacons := receivedOf(t, &f.mu, &f.received, ceph.MDSBeaconMessage, 1)
 	if len(beacons) != 1 {
 		t.Fatal("refused beacons reached the MON", len(beacons))
 	}
@@ -229,11 +229,11 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if want, _ := mon.SubscribeItems([]mon.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}, "", 0); string(subscriptions[1].Front) != string(want.Front) {
 		t.Fatal("consumer subscription")
 	}
-	targets := receivedOf(t, &f.mu, &f.received, mds.MDSLoadTargetsMessage, 1)[0]
+	targets := receivedOf(t, &f.mu, &f.received, ceph.MDSLoadTargetsMessage, 1)[0]
 	if want, _ := mds.EncodeLoadTargets(mds.LoadTargets{GlobalID: 50, Targets: []int32{1, 3}}, 0); string(targets.Front) != string(want.Front) {
 		t.Fatal("load targets")
 	}
-	snaps := receivedOf(t, &f.mu, &f.received, mds.RemoveSnapsMessage, 1)[0]
+	snaps := receivedOf(t, &f.mu, &f.received, ceph.RemoveSnapsMessage, 1)[0]
 	if got, _, err := mds.DecodeRemoveSnaps(snaps, 0); err != nil || !reflect.DeepEqual(got.Snaps, map[int32][]uint64{2: {5, 4}}) {
 		t.Fatal("remove snaps", got, err)
 	}
@@ -290,7 +290,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 
 	// A decoded type that does not decode ends the session with its cause;
 	// what was queued before it still drains, then the handle expires.
-	if err := c.push(message.Message{Type: mds.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: []byte{1}}); err != nil {
+	if err := c.push(message.Message{Type: ceph.MDSBeaconMessage, Version: 8, CompatVersion: 6, Front: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
