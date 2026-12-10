@@ -8,10 +8,6 @@ import "github.com/JSYoo5B/ceph-msgr-go/wire"
 // (set_reply_extra_bl) and client/Client.cc (Client::make_request). LGPL-2.1
 // sources; no code copied.
 
-// FeatureDelegIno is CEPHFS_FEATURE_DELEG_INO (mds/cephfs_features.h:42): a
-// session that declares it receives openc_response_t create extras.
-const FeatureDelegIno = 13
-
 // MaxDelegatedInodeRanges bounds the interval count of one openc_response_t.
 // The MDS delegates at most mds_client_prealloc_inos inodes (default 1000) to
 // a session, so a grant never needs more intervals than that.

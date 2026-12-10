@@ -23,10 +23,6 @@ const (
 	MaxReclaimUUID = 256
 )
 
-// FeatureReclaimClient is CEPHFS_FEATURE_RECLAIM_CLIENT (cephfs_features.h:38),
-// the MDS-side feature a client checks before sending a reclaim.
-const FeatureReclaimClient = 10
-
 // EncodeReclaim builds one MClientReclaim (header v1/compat 1). A RESET
 // reclaim needs a nonempty uuid; the FINISH form carries an empty uuid and
 // only that flag, as Client::finish_reclaim sends it.

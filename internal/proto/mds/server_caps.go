@@ -261,7 +261,7 @@ func decodeServerReconnect(m message.Message, features uint64, limit uint32) (In
 // without it.
 func CheckReconnectVersion(version uint16, mdsFeatures []byte) error {
 	want := uint16(3)
-	if FeatureBitsetHas(mdsFeatures, FeatureMultiReconnect) {
+	if FeatureBitsetHas(mdsFeatures, ceph.CephFSFeatureMultiReconnect) {
 		want = reconnectVersion
 	}
 	if version != want {

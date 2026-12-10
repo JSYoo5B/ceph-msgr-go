@@ -33,25 +33,20 @@ const (
 	MaxRequestGIDs     uint32 = 4096
 )
 
-// CephFS client feature bits from mds/cephfs_features.h used by this codec.
 const (
-	FeatureReplyEncoding           = 9
-	Feature32BitsRetryFwd          = 18
-	FeatureNewSnaprealmInfo        = 19
-	FeatureHasOwnerUIDGID          = 20
-	RequestFlagReplay              = 1
-	RequestFlagWantDentry          = 2
-	RequestFlagAsync               = 4
-	ReaddirReplyBitflags           = 1
-	ReaddirFragEnd                 = 1
-	ReaddirFragComplete            = 1 << 8
-	ReaddirHashOrder               = 1 << 9
-	ReaddirOffsetHash              = 1 << 10
-	OpWriteBit                     = 0x001000
-	CapFlagAuth                    = 1
-	CapFlagRelease                 = 2
-	DirAuthParent                  = -1
-	NoSnap                  uint64 = 0xfffffffffffffffe
+	RequestFlagReplay            = 1
+	RequestFlagWantDentry        = 2
+	RequestFlagAsync             = 4
+	ReaddirReplyBitflags         = 1
+	ReaddirFragEnd               = 1
+	ReaddirFragComplete          = 1 << 8
+	ReaddirHashOrder             = 1 << 9
+	ReaddirOffsetHash            = 1 << 10
+	OpWriteBit                   = 0x001000
+	CapFlagAuth                  = 1
+	CapFlagRelease               = 2
+	DirAuthParent                = -1
+	NoSnap                uint64 = 0xfffffffffffffffe
 )
 
 // Metadata operation codes (CEPH_MDS_OP_*).
@@ -137,7 +132,7 @@ type ClientRequest struct {
 // must include 32BITS_RETRY_FWD and HAS_OWNER_UIDGID: older head versions are
 // not produced.
 func EncodeClientRequest(r ClientRequest, mdsFeatures []byte) (message.Message, error) {
-	if !FeatureBitsetHas(mdsFeatures, Feature32BitsRetryFwd) || !FeatureBitsetHas(mdsFeatures, FeatureHasOwnerUIDGID) {
+	if !FeatureBitsetHas(mdsFeatures, ceph.CephFSFeature32BitsRetryFwd) || !FeatureBitsetHas(mdsFeatures, ceph.CephFSFeatureHasOwnerUIDGID) {
 		return message.Message{}, ErrRequest
 	}
 	if uint32(len(r.Releases)) > MaxRequestReleases || uint32(len(r.GIDs)) > MaxRequestGIDs || len(r.Releases) > 0xffff {

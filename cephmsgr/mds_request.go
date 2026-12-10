@@ -303,7 +303,7 @@ func (s *MDSSession) Submit(ctx context.Context, request MDSRequest) (*MDSReques
 }
 
 func requestFeatures(features []byte) error {
-	for _, bit := range []uint{mds.FeatureReplyEncoding, mds.Feature32BitsRetryFwd, mds.FeatureNewSnaprealmInfo, mds.FeatureHasOwnerUIDGID} {
+	for _, bit := range []uint{ceph.CephFSFeatureReplyEncoding, ceph.CephFSFeature32BitsRetryFwd, ceph.CephFSFeatureNewSnaprealmInfo, ceph.CephFSFeatureHasOwnerUIDGID} {
 		if !mds.FeatureBitsetHas(features, bit) {
 			return ErrMDSRequestFeatures
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
@@ -121,7 +122,7 @@ func (m *MDSConnection) ReconnectSession(ctx context.Context, previous *MDSSessi
 		return nil, nil, ErrMDSSessionActive
 	}
 	features := status.Open.SupportedFeatures
-	if !mds.FeatureBitsetHas(features, mds.FeatureMultiReconnect) {
+	if !mds.FeatureBitsetHas(features, ceph.CephFSFeatureMultiReconnect) {
 		return nil, nil, ErrMDSRequestFeatures
 	}
 	resends, err := resubmissions(previous, state.Resubmit)

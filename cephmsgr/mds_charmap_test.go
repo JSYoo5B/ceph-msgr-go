@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
@@ -36,8 +37,8 @@ func TestCephFSCharmapOptInRequiresCephFS(t *testing.T) {
 // unchanged: it applies no charmap of its own.
 func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 	want := MDSCephFSClientFeatures()
-	want[mds.FeatureCharmap/8] |= 1 << (mds.FeatureCharmap % 8)
-	if !bytes.Equal(MDSCephFSCharmapClientFeatures(), want) || MDSFeatureBitsetHas(MDSCephFSClientFeatures(), mds.FeatureCharmap) {
+	want[ceph.CephFSFeatureCharmap/8] |= 1 << (ceph.CephFSFeatureCharmap % 8)
+	if !bytes.Equal(MDSCephFSCharmapClientFeatures(), want) || MDSFeatureBitsetHas(MDSCephFSClientFeatures(), ceph.CephFSFeatureCharmap) {
 		t.Fatal("the opt-in bitset is not the CephFS bitset plus CHARMAP", MDSCephFSCharmapClientFeatures())
 	}
 	c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *Options) { o.EnableCephFSCharmap = true })

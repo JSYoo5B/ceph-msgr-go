@@ -77,9 +77,6 @@ var ClientFeatures = []byte{0xff, 0x05, 0, 0, 0, 0, 0, 0}
 // inodes, and asynchronous directory operations.
 var CephFSClientFeatures = []byte{0xff, 0xb7, 0x1c, 0, 0, 0, 0, 0}
 
-// FeatureCharmap is CEPHFS_FEATURE_CHARMAP.
-const FeatureCharmap = 22
-
 // CephFSCharmapClientFeatures is CephFSClientFeatures plus CHARMAP (22),
 // declared only when the caller opts in to a directory name policy. Besides
 // admission (a filesystem can require it, and a new incarnation checks the

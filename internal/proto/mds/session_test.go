@@ -67,7 +67,7 @@ func TestEncodeRequestOpenNativeLayout(t *testing.T) {
 		t.Fatalf("front\n got %s\nwant %s", got, want)
 	}
 	for bit := uint(0); bit < 64; bit++ {
-		if want := bit <= 8 || bit == FeatureReclaimClient; FeatureBitsetHas(ClientFeatures, bit) != want {
+		if want := bit <= 8 || bit == ceph.CephFSFeatureReclaimClient; FeatureBitsetHas(ClientFeatures, bit) != want {
 			t.Fatal("declared feature set is not exactly bits 0-8 and 10", bit)
 		}
 	}

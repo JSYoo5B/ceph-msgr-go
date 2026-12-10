@@ -1,6 +1,15 @@
 package mds
 
-import "testing"
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+)
 
 // extensionDecision is this repository's decision for a CephFS client
 // feature bit that neither profile declares.
@@ -172,11 +181,74 @@ func TestClientExtensionDecisionsCoverEveryPinnedFeature(t *testing.T) {
 			}
 		}
 	}
-	for name, bit := range map[string]int{"reply_encoding": FeatureReplyEncoding, "reclaim_client": FeatureReclaimClient,
-		"multi_reconnect": FeatureMultiReconnect, "deleg_ino": FeatureDelegIno, "32bits_retry_fwd": Feature32BitsRetryFwd,
-		"new_snaprealm_info": FeatureNewSnaprealmInfo, "has_owner_uidgid": FeatureHasOwnerUIDGID, "charmap": FeatureCharmap} {
-		if tentacleCephFSFeatures[bit].name != name {
-			t.Errorf("Go feature constant for %s is bit %d (%s)", name, bit, tentacleCephFSFeatures[bit].name)
+	for constant, feature := range cephFSFeatureConstants(t) {
+		if feature.bit >= len(tentacleCephFSFeatures) || tentacleCephFSFeatures[feature.bit].name != feature.name {
+			t.Errorf("ceph.%s is bit %d, not pinned feature %s", constant, feature.bit, feature.name)
 		}
 	}
+}
+
+// cephFSFeatureDoc is the required start of a CephFS feature constant's doc
+// comment in package ceph: its name and the pinned CEPHFS_FEATURE_* name.
+var cephFSFeatureDoc = regexp.MustCompile(`^(\w+) is CEPHFS_FEATURE_(\w+)\b`)
+
+// cephFSFeature is one CephFSFeature* constant of package ceph: its bit and
+// the pinned feature name its doc comment states, in lower case.
+type cephFSFeature struct {
+	bit  int
+	name string
+}
+
+// cephFSFeatureConstants reads the CephFSFeature* constants of package ceph
+// from its source, so that every declared bit is checked against
+// tentacleCephFSFeatures without a second list.
+func cephFSFeatureConstants(t *testing.T) map[string]cephFSFeature {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "ceph", "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Fatal("ceph source inventory unavailable", err)
+	}
+	found := map[string]cephFSFeature{}
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution|parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			group, ok := decl.(*ast.GenDecl)
+			if !ok || group.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range group.Specs {
+				value := spec.(*ast.ValueSpec)
+				for i, name := range value.Names {
+					if !strings.HasPrefix(name.Name, "CephFSFeature") {
+						continue
+					}
+					literal, ok := value.Values[i].(*ast.BasicLit)
+					if !ok || literal.Kind != token.INT {
+						t.Fatalf("ceph.%s needs a literal bit number", name.Name)
+					}
+					bit, err := strconv.Atoi(literal.Value)
+					if err != nil {
+						t.Fatal(err)
+					}
+					doc := strings.Join(strings.Fields(value.Doc.Text()), " ")
+					match := cephFSFeatureDoc.FindStringSubmatch(doc)
+					if match == nil || match[1] != name.Name {
+						t.Errorf("ceph.%s: doc comment must start %q, got %q", name.Name, name.Name+" is CEPHFS_FEATURE_<name>", doc)
+						continue
+					}
+					found[name.Name] = cephFSFeature{bit, strings.ToLower(match[2])}
+				}
+			}
+		}
+	}
+	if len(found) == 0 {
+		t.Fatal("no CephFS feature constants discovered in package ceph")
+	}
+	return found
 }

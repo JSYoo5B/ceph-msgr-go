@@ -16,9 +16,6 @@ import (
 // LGPL-2.1 sources; no code copied.
 
 const (
-	// FeatureMultiReconnect is the MDS feature that selects the current
-	// MClientReconnect v5 (with the "more" flag) on native clients.
-	FeatureMultiReconnect = 12
 	reconnectVersion      = 5
 	reconnectCompat       = 4
 	capReconnectInfoBytes = 36

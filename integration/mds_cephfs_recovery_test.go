@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"maps"
 	"net"
@@ -25,7 +26,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -1193,7 +1193,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		e := describeMDSSession("recovery", identity, sessionR)
 		openR = &e
 		status := sessionR.Status()
-		for _, bit := range []uint{7, 9, mds.FeatureMultiReconnect, 18, 19, 20} {
+		for _, bit := range []uint{7, 9, ceph.CephFSFeatureMultiReconnect, 18, 19, 20} {
 			if !cephmsgr.MDSFeatureBitsetHas(status.Open.SupportedFeatures, bit) {
 				t.Fatal("MDS OPEN lacks a feature this acceptance relies on", bit)
 			}

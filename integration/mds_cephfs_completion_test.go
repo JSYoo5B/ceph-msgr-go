@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"maps"
 	"os"
 	"path/filepath"
@@ -833,7 +834,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		var address string
 		connA, sessionA, agentA, address = open(t, clientA, "main")
 		status := sessionA.Status()
-		for _, bit := range []uint{7, 9, mds.FeatureMultiReconnect, 18, 19, 20} {
+		for _, bit := range []uint{7, 9, ceph.CephFSFeatureMultiReconnect, 18, 19, 20} {
 			if !cephmsgr.MDSFeatureBitsetHas(status.Open.SupportedFeatures, bit) {
 				t.Fatal("MDS OPEN lacks a feature this acceptance relies on", bit)
 			}
@@ -934,7 +935,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		t.Helper()
 		c, _ := client(t, role, false, control.mds.Endpoint)
 		gid := c.Snapshot().GlobalID
-		if !cephmsgr.MDSFeatureBitsetHas(c.MDSClientFeatures(), mds.FeatureDelegIno) {
+		if !cephmsgr.MDSFeatureBitsetHas(c.MDSClientFeatures(), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("CephFS profile does not declare DELEG_INO")
 		}
 		_, s, a, _ := open(t, c, role)
@@ -945,7 +946,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				s.Close(closing)
 			}
 		})
-		if !cephmsgr.MDSFeatureBitsetHas(s.Status().Open.SupportedFeatures, mds.FeatureDelegIno) {
+		if !cephmsgr.MDSFeatureBitsetHas(s.Status().Open.SupportedFeatures, ceph.CephFSFeatureDelegIno) {
 			t.Fatal("MDS OPEN does not advertise DELEG_INO")
 		}
 		if _, n := observe(t, gid); n == nil || len(n.DelegatedInos) != 0 {

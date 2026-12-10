@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -587,7 +587,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			if status.State != cephmsgr.MDSSessionOpen || status.GlobalID != gid || status.Target != target || status.PushSequence != 0 {
 				t.Fatalf("rank %d session differs: %+v", rank, status)
 			}
-			for _, bit := range []uint{7, 9, mds.FeatureMultiReconnect, 18, 19, 20} {
+			for _, bit := range []uint{7, 9, ceph.CephFSFeatureMultiReconnect, 18, 19, 20} {
 				if !cephmsgr.MDSFeatureBitsetHas(status.Open.SupportedFeatures, bit) {
 					t.Fatal("MDS OPEN lacks a feature this acceptance relies on", rank, bit)
 				}

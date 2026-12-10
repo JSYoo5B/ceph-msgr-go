@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
@@ -43,7 +44,7 @@ func (s *MDSSession) Reclaim(ctx context.Context, uuid string) (MDSReclaimReply,
 	case state == MDSSessionOpening:
 		s.mu.Unlock()
 		return MDSReclaimReply{}, errors.New("ceph: MDS session is not open")
-	case !mds.FeatureBitsetHas(features, mds.FeatureReclaimClient):
+	case !mds.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient):
 		s.mu.Unlock()
 		return MDSReclaimReply{}, ErrMDSReclaimUnsupported
 	case uuid == s.uuid:
@@ -112,7 +113,7 @@ func (s *MDSSession) FinishReclaim(ctx context.Context) error {
 	if state == MDSSessionOpening {
 		return errors.New("ceph: MDS session is not open")
 	}
-	if !mds.FeatureBitsetHas(features, mds.FeatureReclaimClient) {
+	if !mds.FeatureBitsetHas(features, ceph.CephFSFeatureReclaimClient) {
 		return ErrMDSReclaimUnsupported
 	}
 	message, err := mds.EncodeReclaim("", mds.ReclaimFinish)
