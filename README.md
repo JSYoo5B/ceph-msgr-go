@@ -80,9 +80,11 @@ The control API (`Dial`, `Client`, `Options`, MON and MGR commands and
 subscriptions) is package `control` at
 `github.com/JSYoo5B/ceph-msgr-go/client/control`. Targeted OSD connections
 and the MON OSD map watch are package `osd` at
-`github.com/JSYoo5B/ceph-msgr-go/client/osd`; targeted MDS connections and
-the daemon roles are package `cephmsgr` at
-`github.com/JSYoo5B/ceph-msgr-go/cephmsgr`, and MGR service registration is
+`github.com/JSYoo5B/ceph-msgr-go/client/osd`, targeted MDS connections,
+CephFS sessions and the MON MDS map watches are package `mds` at
+`github.com/JSYoo5B/ceph-msgr-go/client/mds`, the daemon roles are package
+`cephmsgr` at `github.com/JSYoo5B/ceph-msgr-go/cephmsgr`, and MGR service
+registration is
 package `mgrservice` at `github.com/JSYoo5B/ceph-msgr-go/client/mgrservice`;
 they open their connections on a `control.Client`. The Ceph vocabulary
 (`Key`, `Command`, `Result`) is package `ceph`. There are no published module
@@ -147,16 +149,17 @@ service rows are refused unless their option was set at `Dial`.
 | Receive raw OSDMaps from MON | `osd.RequestMaps`, `osd.WatchMaps` (package `client/osd`) | none |
 | Send an object request to one OSD | `osd.Open`, then `Connection.Request` | `EnableOSD`, optionally `OSDProfile` and `EnableOSDCachePools` |
 | Send a raw OSD or PG command | `osd.Open`, then `Connection.Command` or `Connection.PGCommand` | `EnableOSD` |
-| Receive MDS maps | `cephmsgr.WatchFSMapUser`, `cephmsgr.WatchMDSMaps` | `EnableMDSMaps` |
-| Send a raw MDS command | `cephmsgr.OpenMDS`, then `MDSConnection.Command` | `EnableMDS` |
-| Open a CephFS session and send metadata requests | `MDSConnection.OpenSession`, `MDSSession.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
+| Receive MDS maps | `mds.WatchFSMapUser`, `mds.WatchMaps` (package `client/mds`) | `EnableMDSMaps` |
+| Send a raw MDS command | `mds.Open`, then `Connection.Command` | `EnableMDS` |
+| Open a CephFS session and send metadata requests | `mds.Connection.OpenSession`, `mds.Session.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
 | Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`) | `EnableMgrService` |
 | Act as a MGR daemon toward MON | `DialMgrDaemon`, then `SendBeacon`, `NextMgrMap`, `WaitRotatingKeys`, `Monitor` and `MgrMonitorSession.SendReport` | its own `MgrDaemonOptions` |
 | Accept OSD and client sessions as that MGR | `MgrDaemon.Listen`, then `MgrListener.Accept`, `MgrPeer.Next`, `MgrPeer.Configure`, `MgrPeerCommand.Reply`, `MgrPeerClose.Acknowledge` | its own `MgrListenerOptions` with an `Authorize` hook |
 
 The Go documentation of each name states its exact inputs, bounds, outcomes
-and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`
-`go doc github.com/JSYoo5B/ceph-msgr-go/client/osd` and
+and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`,
+`go doc github.com/JSYoo5B/ceph-msgr-go/client/osd`,
+`go doc github.com/JSYoo5B/ceph-msgr-go/client/mds` and
 `go doc github.com/JSYoo5B/ceph-msgr-go/cephmsgr`).
 
 ## Limitations
@@ -171,7 +174,7 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`
   - A daemon command or an OSD request that fails after its transmission
     started returns a `messenger.OutcomeUnknownError`: the daemon may have executed it,
     and the client never sends it again on its own.
-  - A CephFS request is different. `MDSSession.Submit` returns once the
+  - A CephFS request is different. `mds.Session.Submit` returns once the
     request is queued. A `Wait` or `WaitSafe` context that expires returns the
     bare context error while the call stays pending, so the caller can wait on
     the same call again instead of discarding it. On a resumable MDS
@@ -179,8 +182,8 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`
     original sequence and transaction ID; that is delivery of the same
     request, not a new one. Only a session that ends before the reply resolves
     the call with a `messenger.OutcomeUnknownError`. Sending a request again
-    (`MDSSession.ResubmitForwarded`) is always an explicit caller action.
-  - Methods with other outcome rules, such as `MDSSession.SendCaps` and
+    (`mds.Session.ResubmitForwarded`) is always an explicit caller action.
+  - Methods with other outcome rules, such as `mds.Session.SendCaps` and
     `mgrservice.Open`, document them.
   - Canceling a local wait never establishes remote rollback.
 - Admission requires an authenticated MonMap with `min_mon_release >= 20`
@@ -212,7 +215,7 @@ and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`
 - **Maps and streams.** `Snapshot` copies MonMap, MgrMap and service state
   without network I/O, and `WaitMonMap`/`WaitMgrMap` wait for a strictly newer
   authenticated map. `osd.RequestMaps` and `osd.WatchMaps` deliver raw OSDMap
-  batches from MON. `WatchLogs`, `WatchFSMapUser`, `WatchMDSMaps` and
+  batches from MON. `WatchLogs`, `mds.WatchFSMapUser`, `mds.WatchMaps` and
   `WatchServiceMap` are bounded watches whose overflow ends only that watch;
   `WatchConfig` and `WatchDigest` keep only the newest unread value. Map
   reception is not placement, routing or mount success.

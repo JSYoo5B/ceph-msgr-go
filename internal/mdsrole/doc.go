@@ -9,7 +9,7 @@
 // sessions of parts 2 and 4 by cephmsgr/mds_messenger.go, mds_peer.go and
 // mds_client_session.go over the internal/proto/mds codecs, whose doc comments are
 // their contract; part 5 is not implemented. The CLIENT side of CephFS is
-// package internal/proto/mds and cephmsgr/mds_session.go; a CLIENT session, its
+// package internal/proto/mds and package client/mds; a CLIENT session, its
 // requests and its capabilities do not establish any part of this role.
 //
 // The contract has five implementation parts: MON/MGR control and rank
@@ -584,8 +584,8 @@
 // ClientInc is a caller field. They are reused unchanged with the incarnation
 // as ClientInc; the MDS identity comes from the part-1 principal and the
 // CLIENT_IDENT gid, never from a client.* key. The OSD feature profiles of
-// cephmsgr are CLIENT connector rows; an MDS-role OSD session advertises and
-// requires its own mask (messenger MDSOSDFeatures): the base,
+// package client/osd are CLIENT connector rows; an MDS-role OSD session
+// advertises and requires its own mask (messenger MDSOSDFeatures): the base,
 // OBJECTLOCATOR (8) and PGID64 (9), which select the v6 request and reply
 // codecs, and OSDREPLYMUX (12), admission only; no CRUSH bit, not even the
 // CLIENT OSD session's CRUSH_V2 admission bit, and no bit selecting a later
