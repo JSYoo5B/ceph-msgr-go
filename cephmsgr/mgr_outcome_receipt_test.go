@@ -3,11 +3,12 @@ package cephmsgr
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // Receipt shape published by tools/mgr_command_outcome_oracle.py for an absent
@@ -53,10 +54,10 @@ func TestNativeMgrReceiptSeparatesEffectiveModeFromExplicitEntry(t *testing.T) {
 }
 
 func TestMgrOutcomeProbeRecordsManagerCommandType(t *testing.T) {
-	message := msgr.CommandMessage(true, [16]byte{2}, []string{`{"prefix":"balancer mode","mode":"none"}`}, nil)
+	message := command.CommandMessage(true, [16]byte{2}, []string{`{"prefix":"balancer mode","mode":"none"}`}, nil)
 	message.Transaction, message.Sequence = 4, 9
 	var encoded bytes.Buffer
-	if err := msgr.NewWriter(&encoded, 128<<10).Write(msgr.MessageFrame(message)); err != nil {
+	if err := transport.NewWriter(&encoded, 128<<10).Write(transport.MessageFrame(message)); err != nil {
 		t.Fatal(err)
 	}
 	probe := &monOutcomeWrites{}
@@ -64,7 +65,7 @@ func TestMgrOutcomeProbeRecordsManagerCommandType(t *testing.T) {
 	conn := &monOutcomeConn{Conn: monOutcomeSink{}, record: probe, connection: 2, peer: "mgr.b"}
 	_, _ = conn.Write(encoded.Bytes())
 	writes, err := probe.matching(message.Front, nil)
-	if err != nil || len(writes) != 1 || writes[0].Type != msgr.MgrCommandMessage || writes[0].Transaction != 4 || writes[0].Sequence != 9 || writes[0].Peer != "mgr.b" || !writes[0].Complete {
+	if err != nil || len(writes) != 1 || writes[0].Type != ceph.MgrCommandMessage || writes[0].Transaction != 4 || writes[0].Sequence != 9 || writes[0].Peer != "mgr.b" || !writes[0].Complete {
 		t.Fatal("CRC MGR command identity", writes, err)
 	}
 }

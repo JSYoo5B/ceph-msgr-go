@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"net"
 	"os"
 	"sync"
@@ -14,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -151,7 +152,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	identity := mgrOutcomeIdentity{ClientGlobalID: c.core.SnapshotAuth().GlobalID, OriginalManager: name, OriginalGID: originalGID}
 	mutation, _ := json.Marshal(map[string]string{"prefix": "balancer mode", "mode": wanted})
 	mutation = append(mutation, bytes.Repeat([]byte{' '}, 40<<10)...)
-	mutationFront := msgr.CommandMessage(true, fsid, []string{string(mutation)}, nil).Front
+	mutationFront := command.CommandMessage(true, fsid, []string{string(mutation)}, nil).Front
 	armed.Store(true)
 	var originalResult Result
 	finished := make(chan error, 1)
@@ -180,7 +181,7 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 	var submitted monOutcomeWrite
 	if options.ConnectionMode == CRCMode {
 		submitted = requireMonOutcomeWrite(t, probe, mutationFront, nil)
-		if submitted.Type != msgr.MgrCommandMessage || submitted.Peer != "mgr."+name {
+		if submitted.Type != ceph.MgrCommandMessage || submitted.Peer != "mgr."+name {
 			t.Fatal("original CRC command lacks its active MGR binding", submitted.Type, submitted.Peer, name)
 		}
 		identity.Submitted = &submitted
@@ -243,9 +244,9 @@ func TestCephAppliedManagerMutationIsNotReplayedIntegration(t *testing.T) {
 		if after := requireMonOutcomeWrite(t, probe, mutationFront, nil); after != submitted {
 			t.Fatal("original mutation identity changed after recovery")
 		}
-		readFront := msgr.CommandMessage(true, fsid, []string{string(read.JSON)}, nil).Front
+		readFront := command.CommandMessage(true, fsid, []string{string(read.JSON)}, nil).Front
 		observed := requireMonOutcomeWrite(t, probe, readFront, nil)
-		if observed.Type != msgr.MgrCommandMessage || observed.Connection == submitted.Connection || observed.Peer != "mgr."+recoveryName {
+		if observed.Type != ceph.MgrCommandMessage || observed.Connection == submitted.Connection || observed.Peer != "mgr."+recoveryName {
 			t.Fatal("recovery read did not use the replacement MGR connection", observed.Peer, recoveryName)
 		}
 		identity.Recovery, identity.RecoveryGlobalID = &observed, c.core.SnapshotAuth().GlobalID

@@ -1,0 +1,515 @@
+package mds
+
+import (
+	"bytes"
+	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"net/netip"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
+)
+
+// serverTestFeatures is a client session with every bit the forms here
+// depend on: FLOCK, MDSENC, EXPORT_PEER, MDS_INLINE_DATA, FS_BTIME/MSG_ADDR2
+// and the SERVER_NAUTILUS mask.
+const serverTestFeatures = featureFlock | featureMDSEnc | featureExportPeer | featureMDSInlineData | featureFSBTime | featureServerNautilus
+
+// encodeInbound writes a ClientInbound as a client would send it: the
+// reverse of DecodeClientInbound, used to build test inputs and to check
+// that admitted inputs re-encode to the same bytes.
+func encodeInbound(t testing.TB, in ClientInbound) message.Message {
+	t.Helper()
+	var m message.Message
+	switch {
+	case in.Session != nil:
+		v := sessionVersion(*in.Session)
+		m = message.Message{Type: ClientSessionMessage, Version: v, CompatVersion: 1, Front: encodeSessionFront(*in.Session)}
+	case in.Reconnect != nil:
+		r := in.Reconnect
+		if r.Version == 3 {
+			e := wire.Encoder{}
+			encodeReconnectCaps(&e, r.Caps)
+			m = message.Message{Type: ClientReconnectMessage, Version: 3, CompatVersion: 3, Data: e.Data}
+		} else {
+			var err error
+			if m, err = EncodeReconnect(r.Caps, r.Realms, r.More); err != nil {
+				t.Fatal(err)
+			}
+		}
+	case in.Reclaim != nil:
+		e := wire.Encoder{}
+		e.String(in.Reclaim.UUID)
+		e.U32(in.Reclaim.Flags)
+		m = message.Message{Type: ClientReclaimMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	case in.Request != nil:
+		m = message.Message{Type: ClientRequestMessage, Version: 6, CompatVersion: 1,
+			Front: encodeRequestFront(in.Request.ClientRequest, in.Request.HeadVersion), Data: in.Request.Data}
+	case in.Caps != nil:
+		m = EncodeCaps(*in.Caps, 0)
+	case in.CapRelease != nil:
+		var err error
+		if m, err = EncodeCapRelease(in.CapRelease.Items, in.CapRelease.OSDEpochBarrier); err != nil {
+			t.Fatal(err)
+		}
+	case in.Lease != nil:
+		m = EncodeLease(*in.Lease)
+	case in.Metrics != nil:
+		e := wire.Encoder{}
+		e.U32(uint32(len(in.Metrics.Updates)))
+		for _, u := range in.Metrics.Updates {
+			e.U32(u.Type)
+			e.Struct(u.Version, u.Compat, u.Payload)
+		}
+		m = message.Message{Type: ClientMetricsMessage, Version: 1, CompatVersion: 1, Front: e.Data}
+	default:
+		t.Fatal("empty ClientInbound")
+	}
+	m.Transaction = in.TID
+	m.Priority = 127
+	return m
+}
+
+func sampleRequest(headVersion uint16) *InboundRequest {
+	r := &InboundRequest{HeadVersion: headVersion, ClientRequest: ClientRequest{
+		OldestClientTID: 0x50, MDSMapEpoch: 9, Flags: RequestFlagWantDentry, Retry: 3, Forward: 1, Op: OpMkdir,
+		CallerUID: 1000, CallerGID: 1001, Ino: 0x10000000009, OwnerUID: 1000, OwnerGID: 1001,
+		Path:     FilePath{Ino: 0x10000000000, Path: "newdir"},
+		Releases: []RequestRelease{{Ino: 0x10000000000, CapID: 0x7777, Caps: 5, Wanted: 1, Seq: 4, IssueSeq: 3, MSeq: 1, DentrySeq: 2, DentryName: "newdir"}},
+		Stamp:    Time{1700000700, 11}, GIDs: []uint64{1001, 1002}, AlternateName: []byte("alt"),
+		FscryptAuth: []byte{1}, FscryptFile: []byte{2, 3}, Data: []byte("value"),
+	}}
+	r.Args[0] = 0xed
+	if headVersion == 3 {
+		r.OwnerUID, r.OwnerGID = 3000, 3001
+	}
+	if headVersion >= 2 {
+		r.Retry = 300
+	}
+	return r
+}
+
+func sampleInbound() map[string]ClientInbound {
+	flock := []byte{1, 0, 0, 0, 9, 9, 0, 0, 0, 0}
+	caps := []CapReconnect{
+		{Ino: 0x10000000000, CapID: 0x7778, Issued: 1, SnapRealm: 1, PathBase: 1, Path: "dir", SnapFollows: NoSnap + 1},
+		{Ino: 0x10000000001, CapID: 0x7777, Wanted: 4, Issued: 5, SnapRealm: 0x10000000000, PathBase: 0x10000000000, Path: "file", SnapFollows: 5, Flock: flock},
+	}
+	return map[string]ClientInbound{
+		"session-open": {Session: &ClientSession{Version: 7, Op: SessionRequestOpen, Metadata: map[string]string{"entity_id": "admin", "root": "/"},
+			SupportedFeatures: CephFSClientFeatures, MetricFlags: []byte{0xff, 3, 0, 0, 0, 0, 0, 0}, OldestClientTID: NoOldestClientTID}},
+		"session-renewcaps": {Session: &ClientSession{Version: 1, Op: SessionRequestRenewCaps, Sequence: 5, OldestClientTID: NoOldestClientTID}},
+		"reconnect-v5":      {Reconnect: &InboundReconnect{Version: 5, Caps: caps, Realms: []RealmReconnect{{Ino: 0x10000000000, Seq: 4, Parent: 1}}, More: true}},
+		"reconnect-v3":      {Reconnect: &InboundReconnect{Version: 3, Caps: caps}},
+		"reclaim":           {Reclaim: &Reclaim{UUID: "uuid", Flags: ReclaimReset}},
+		"request-v1":        {TID: 0x51, Request: sampleRequest(1)},
+		"request-v2":        {TID: 0x52, Request: sampleRequest(2)},
+		"request-v3":        {TID: 0x53, Request: sampleRequest(3)},
+		"caps-flush": {TID: 77, Caps: &Caps{Op: CapOpFlush, Ino: 0x10000000001, CapID: 0x7777, Seq: 11, Caps: 0x55, Dirty: 0x100,
+			Size: 20000, Layout: FileLayout{StripeUnit: 4096, Pool: 3, PoolNamespace: "ns"}, Xattrs: []byte{0, 0, 0, 0},
+			InlineVersion: ^uint64(0), Files: -1, Subdirs: -1, OldestFlushTID: 76}},
+		"cap-release": {CapRelease: &CapRelease{Items: []CapItem{{Ino: 1, CapID: 2, MigrateSeq: 3, IssueSeq: 4}}, OSDEpochBarrier: 19}},
+		"lease":       {Lease: &Lease{Action: LeaseRelease, Mask: 1, Ino: 0x10000000000, First: 2, Last: NoSnap + 1, Seq: 4, DentryName: "file"}},
+		"metrics": {Metrics: &ClientMetrics{Updates: []ClientMetric{
+			{Type: 0, Version: 1, Compat: 1, Payload: make([]byte, 24)}, {Type: 1, Version: 2, Compat: 1, Payload: make([]byte, 32)},
+			{Type: 9, Version: 1, Compat: 1, Payload: make([]byte, 16)}}}},
+	}
+}
+
+func TestDecodeClientInboundRoundTrip(t *testing.T) {
+	for name, want := range sampleInbound() {
+		t.Run(name, func(t *testing.T) {
+			m := encodeInbound(t, want)
+			got, known, err := DecodeClientInbound(m, serverTestFeatures, 0)
+			if !known || err != nil {
+				t.Fatal(known, err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("decoded\n%+v\nwant\n%+v", got, want)
+			}
+			again := encodeInbound(t, got)
+			if !bytes.Equal(again.Front, m.Front) || !bytes.Equal(again.Middle, m.Middle) || !bytes.Equal(again.Data, m.Data) {
+				t.Fatal("re-encoding differs")
+			}
+			// The frame limit counts the 41-byte header with every segment.
+			if _, _, err := DecodeClientInbound(m, serverTestFeatures, uint32(m.FrameSize())); err != nil {
+				t.Fatal("exact frame limit", err)
+			}
+			if _, _, err := DecodeClientInbound(m, serverTestFeatures, uint32(m.FrameSize()-1)); !errors.Is(err, wire.ErrLimit) {
+				t.Fatal("frame limit not enforced", err)
+			}
+		})
+	}
+}
+
+func TestDecodeClientInboundUnknownType(t *testing.T) {
+	for _, typ := range []uint16{ClientReplyMessage, ClientSnapMessage, MDSMapMessageType, 0x7fff} {
+		in, known, err := DecodeClientInbound(message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: []byte{1}}, serverTestFeatures, 0)
+		if known || err != nil || !reflect.DeepEqual(in, ClientInbound{}) {
+			t.Fatal(typ, known, err)
+		}
+	}
+}
+
+func TestDecodeClientInboundRefusesOtherVersions(t *testing.T) {
+	for name, in := range sampleInbound() {
+		m := encodeInbound(t, in)
+		for _, h := range [][2]uint16{{m.Version + 1, m.CompatVersion}, {m.Version, m.CompatVersion + 1}, {m.Version - 1, m.CompatVersion}, {4, 1}, {2, 1}} {
+			if h == [2]uint16{m.Version, m.CompatVersion} || name == "session-renewcaps" && h == [2]uint16{7, 1} || name == "session-open" && h == [2]uint16{1, 1} ||
+				in.Reconnect != nil && (h == [2]uint16{3, 3} || h == [2]uint16{5, 4}) {
+				continue
+			}
+			other := m
+			other.Version, other.CompatVersion = h[0], h[1]
+			if _, _, err := DecodeClientInbound(other, serverTestFeatures, 0); !errors.Is(err, ErrServerMessageVersion) || !errors.Is(err, wire.ErrVersion) {
+				t.Fatal(name, h, err)
+			}
+		}
+	}
+}
+
+func TestDecodeClientInboundFeatureForms(t *testing.T) {
+	in := sampleInbound()
+	for _, c := range []struct {
+		name    string
+		without uint64
+	}{{"caps-flush", featureFlock}, {"caps-flush", featureExportPeer}, {"request-v3", featureFSBTime}, {"reconnect-v3", featureMDSEnc}} {
+		m := encodeInbound(t, in[c.name])
+		if _, _, err := DecodeClientInbound(m, serverTestFeatures&^c.without, 0); !errors.Is(err, ErrServerMessageVersion) {
+			t.Fatal(c.name, err)
+		}
+	}
+	// v5 does not depend on MDSENC.
+	if _, _, err := DecodeClientInbound(encodeInbound(t, in["reconnect-v5"]), serverTestFeatures&^featureMDSEnc, 0); err != nil {
+		t.Fatal(err)
+	}
+	// Without MDS_INLINE_DATA the inline data is empty.
+	caps := *in["caps-flush"].Caps
+	if _, _, err := DecodeClientInbound(EncodeCaps(caps, 0), serverTestFeatures&^featureMDSInlineData, 0); err != nil {
+		t.Fatal(err)
+	}
+	caps.InlineData = []byte("x")
+	if _, _, err := DecodeClientInbound(EncodeCaps(caps, 0), serverTestFeatures&^featureMDSInlineData, 0); !errors.Is(err, ErrServerMessageContent) {
+		t.Fatal(err)
+	}
+}
+
+func TestDecodeClientInboundRefusesContent(t *testing.T) {
+	in := sampleInbound()
+	mutate := func(name string, f func(m *message.Message)) message.Message {
+		m := encodeInbound(t, in[name])
+		m.Front, m.Data = bytes.Clone(m.Front), bytes.Clone(m.Data)
+		f(&m)
+		return m
+	}
+	empty7 := wire.Encoder{}
+	empty7.Raw(make([]byte, SessionHeadBytes))
+	empty7.U32(0) // metadata
+	empty7.U32(0) // supported_features
+	empty7.Struct(1, 1, []byte{0, 0, 0, 0})
+	empty7.U32(0) // flags
+	empty7.U32(0) // cap_auths
+	empty7.U64(NoOldestClientTID)
+	unsorted := wire.Encoder{}
+	unsorted.Raw(make([]byte, SessionHeadBytes))
+	unsorted.U32(2)
+	unsorted.String("b")
+	unsorted.String("1")
+	unsorted.String("a")
+	unsorted.String("2")
+	unsorted.Raw(encodeSessionFront(ClientSession{Metadata: map[string]string{"k": "v"}})[SessionHeadBytes+4+5+5:])
+	capsWith := func(f func(c *Caps)) message.Message {
+		c := *in["caps-flush"].Caps
+		f(&c)
+		return EncodeCaps(c, 0)
+	}
+	refused := map[string]message.Message{
+		"session v7 without metadata or features": {Type: ClientSessionMessage, Version: 7, CompatVersion: 1, Front: empty7.Data},
+		"session unsorted metadata":               {Type: ClientSessionMessage, Version: 7, CompatVersion: 1, Front: unsorted.Data},
+		"session partial bitset block": mutate("session-open", func(m *message.Message) {
+			s := *in["session-open"].Session
+			s.SupportedFeatures = []byte{1, 2, 3}
+			m.Front = encodeSessionFront(s)
+		}),
+		"request head v4":        mutate("request-v3", func(m *message.Message) { m.Front[0] = 4 }),
+		"request head v0":        mutate("request-v3", func(m *message.Message) { m.Front[0] = 0 }),
+		"request struct_len":     mutate("request-v3", func(m *message.Message) { m.Front[2+8+4+4+1+1+2+4+4+4+8+RequestArgsBytes+8]++ }),
+		"request legacy retry":   mutate("request-v2", func(m *message.Message) { m.Front[18]++ }),
+		"request trailing":       mutate("request-v1", func(m *message.Message) { m.Front = append(m.Front, 0) }),
+		"request releases bound": mutate("request-v1", func(m *message.Message) { m.Front[20], m.Front[21] = 0xff, 0xff }),
+		"reconnect v3 realms": mutate("reconnect-v3", func(m *message.Message) {
+			m.Data = append(m.Data, make([]byte, 24)...)
+		}),
+		"reconnect v3 unordered": mutate("reconnect-v3", func(m *message.Message) {
+			c := in["reconnect-v3"].Reconnect.Caps
+			e := wire.Encoder{}
+			encodeReconnectCaps(&e, []CapReconnect{c[1], c[0]})
+			m.Data = e.Data
+		}),
+		"reconnect front":    mutate("reconnect-v5", func(m *message.Message) { m.Front = []byte{0} }),
+		"metric type 10":     mutate("metrics", func(m *message.Message) { m.Front[4] = 10 }),
+		"metric version":     mutate("metrics", func(m *message.Message) { m.Front[8] = 2 }),
+		"metric count":       mutate("metrics", func(m *message.Message) { m.Front[3] = 0x10 }),
+		"caps cas hash":      capsWith(func(c *Caps) { c.Layout.CASHash = 1 }),
+		"caps negative pool": capsWith(func(c *Caps) { c.Layout.Pool = -1 }),
+		"caps export padding": func() message.Message {
+			m := EncodeCaps(Caps{Op: CapOpExport, Peer: CapPeer{MDS: 1}}, 0)
+			m.Front[capsHeadBytes+capPeerBytes] = 1
+			return m
+		}(),
+		"reclaim trailing":  mutate("reclaim", func(m *message.Message) { m.Front = append(m.Front, 0) }),
+		"lease short":       mutate("lease", func(m *message.Message) { m.Front = m.Front[:10] }),
+		"cap release count": mutate("cap-release", func(m *message.Message) { m.Front[0] = 9 }),
+	}
+	for name, m := range refused {
+		_, known, err := DecodeClientInbound(m, serverTestFeatures, 0)
+		if !known || !errors.Is(err, ErrServerMessageContent) && !errors.Is(err, ErrServerMessageVersion) && !errors.Is(err, message.ErrFrame) {
+			t.Fatal(name, known, err)
+		}
+		if (name == "session v7 without metadata or features" || name == "request head v4" || name == "request head v0") && !errors.Is(err, ErrServerMessageVersion) {
+			t.Fatal(name, "is a header version refusal", err)
+		}
+	}
+}
+
+func TestCheckReconnectVersion(t *testing.T) {
+	multi := []byte{0, 0x10, 0, 0, 0, 0, 0, 0}
+	if CheckReconnectVersion(5, multi) != nil || CheckReconnectVersion(3, nil) != nil || CheckReconnectVersion(3, []byte{0xff, 0xef}) != nil {
+		t.Fatal("admitted version refused")
+	}
+	for _, c := range []struct {
+		v        uint16
+		features []byte
+	}{{3, multi}, {5, nil}, {4, multi}, {2, nil}} {
+		if err := CheckReconnectVersion(c.v, c.features); !errors.Is(err, ErrServerMessageVersion) {
+			t.Fatal(c, err)
+		}
+	}
+}
+
+func sampleOutbound() map[string]ClientOutbound {
+	return map[string]ClientOutbound{
+		"session-open": {Session: &ClientSession{Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, MetricFlags: []byte{0xff, 3, 0, 0, 0, 0, 0, 0},
+			CapAuths:        []CapAuth{{UID: -1, GIDs: []uint32{1, 2}, Path: "volumes", FilesystemName: "cephfs", RootSquash: true, Readable: true}},
+			OldestClientTID: NoOldestClientTID}},
+		"session-recall": {Session: &ClientSession{Op: SessionRecallState, MaxCaps: 100, OldestClientTID: NoOldestClientTID}},
+		"session-reject": {Session: &ClientSession{Op: SessionReject, Metadata: map[string]string{"error_string": "blocklisted"}, Flags: SessionFlagBlocklisted, OldestClientTID: NoOldestClientTID}},
+		"reply": {TID: 0x53, Reply: &ClientReply{ReplyHead: ReplyHead{Op: OpMkdir, Result: -2, MDSMapEpoch: 9, Safe: true, IsTarget: true},
+			Trace: []byte("trace"), Extra: []byte("extra"), Snap: []byte("snap")}},
+		"forward": {TID: 0x53, Forward: &RequestForward{DestinationMDS: 1, Forward: 2, MustResend: true}},
+		"caps-grant": {Caps: &Caps{Op: CapOpGrant, Ino: 0x10000000001, Realm: 0x10000000000, CapID: 0x7777, Seq: 11, Caps: 0x55,
+			Layout:    FileLayout{StripeUnit: 4194304, StripeCount: 1, ObjectSize: 4194304, Pool: 2, PoolNamespace: "ns"},
+			SnapTrace: []byte{1, 2}, Xattrs: []byte{0, 0, 0, 0}, Flock: []byte{0, 0, 0, 0, 0, 0, 0, 0}, InlineVersion: 6, InlineData: []byte("inline"),
+			Files: 6, Subdirs: 7, FscryptAuth: []byte{0xaa}}},
+		"caps-import":   {Caps: &Caps{Op: CapOpImport, Ino: 1, CapID: 2, Peer: CapPeer{CapID: 3, IssueSeq: 4, MSeq: 5, MDS: 1, Flags: 1}, Files: -1, Subdirs: -1}},
+		"caps-export":   {Caps: &Caps{Op: CapOpExport, Ino: 1, CapID: 2, Peer: CapPeer{CapID: 3, IssueSeq: 4, MSeq: 5, MDS: 1, Flags: 1}, Files: -1, Subdirs: -1}},
+		"caps-flushack": {TID: 77, Caps: &Caps{Op: CapOpFlushAck, Ino: 1, CapID: 2, Dirty: 0x100, Files: -1, Subdirs: -1}},
+		"lease":         {Lease: &Lease{Action: LeaseRevoke, Mask: 1, Ino: 0x10000000000, First: 2, Last: NoSnap + 1, Seq: 4, DentryName: "file"}},
+		"snap":          {Snap: &Snap{Op: SnapOpSplit, Split: 5, SplitInos: []uint64{6, 7}, SplitRealms: []uint64{8}, Trace: []byte("trace")}},
+		"quota":         {Quota: &Quota{Ino: 1, RCTime: Time{1, 2}, RBytes: 3, RFiles: 4, RSubdirs: 5, MaxBytes: 6, MaxFiles: 7}},
+		"reclaim-reply": {ReclaimReply: &ReclaimReply{Result: 0, Epoch: 42, Addresses: []ceph.Address{
+			{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")},
+			{Type: 1, Nonce: 78, Endpoint: netip.MustParseAddrPort("[2001:db8::9]:6801")}}}},
+	}
+}
+
+// decodeOutbound reads an outbound message with the CLIENT-side decoders,
+// independently of the encoders under test.
+func decodeOutbound(t *testing.T, m message.Message) ClientOutbound {
+	t.Helper()
+	o := ClientOutbound{TID: m.Transaction}
+	var err error
+	switch m.Type {
+	case ClientSessionMessage:
+		var s ClientSession
+		s, err = DecodeClientSession(m, 0)
+		if len(s.Metadata) == 0 {
+			s.Metadata = nil
+		}
+		if len(s.CapAuths) == 0 {
+			s.CapAuths = nil
+		}
+		s.SupportedFeatures, s.MetricFlags = cloneOrNil(s.SupportedFeatures), cloneOrNil(s.MetricFlags)
+		o.Session = &s
+	case ClientReplyMessage:
+		var r ClientReply
+		r, err = DecodeClientReply(m, 0)
+		o.Reply = &r
+	case ClientRequestForwardMessage:
+		var f RequestForward
+		f, err = DecodeRequestForward(m, 0)
+		o.Forward = &f
+	case ClientCapsMessage:
+		var c Caps
+		c, err = DecodeCaps(m, 0)
+		o.Caps = &c
+	case ClientLeaseMessage:
+		var l Lease
+		l, err = DecodeLease(m, 0)
+		o.Lease = &l
+	case ClientSnapMessage:
+		var s Snap
+		s, err = DecodeSnap(m, 0)
+		o.Snap = &s
+	case ClientQuotaMessage:
+		var q Quota
+		q, err = DecodeQuota(m, 0)
+		o.Quota = &q
+	case ClientReclaimReplyMessage:
+		var r ReclaimReply
+		r, err = DecodeReclaimReply(m, 0)
+		o.ReclaimReply = &r
+	default:
+		t.Fatal("unexpected type", m.Type)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+func TestEncodeClientOutboundRoundTrip(t *testing.T) {
+	headers := map[uint16][2]uint16{ClientReplyMessage: {1, 1}, ClientRequestForwardMessage: {1, 1}, ClientCapsMessage: {12, 1},
+		ClientLeaseMessage: {1, 1}, ClientSnapMessage: {1, 1}, ClientQuotaMessage: {1, 1}, ClientReclaimReplyMessage: {1, 1}}
+	for name, o := range sampleOutbound() {
+		t.Run(name, func(t *testing.T) {
+			m, err := EncodeClientOutbound(o, serverTestFeatures, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, ok := headers[m.Type]
+			if m.Type == ClientSessionMessage {
+				want, ok = [2]uint16{sessionVersion(*o.Session), 1}, true
+			}
+			if !ok || m.Version != want[0] || m.CompatVersion != want[1] || m.Priority != 127 || m.Transaction != o.TID {
+				t.Fatal("envelope", m.Type, m.Version, m.CompatVersion, m.Priority, m.Transaction)
+			}
+			got := decodeOutbound(t, m)
+			if got.Session != nil {
+				got.Session.Version = 0
+			}
+			if !reflect.DeepEqual(got, o) {
+				t.Fatalf("decoded\n%+v\nwant\n%+v", got, o)
+			}
+			if _, err := EncodeClientOutbound(o, serverTestFeatures, uint32(m.FrameSize())); err != nil {
+				t.Fatal("exact frame limit", err)
+			}
+			if _, err := EncodeClientOutbound(o, serverTestFeatures, uint32(m.FrameSize()-1)); !errors.Is(err, ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
+				t.Fatal("frame limit not enforced", err)
+			}
+		})
+	}
+}
+
+func TestEncodeClientOutboundRefusals(t *testing.T) {
+	out := sampleOutbound()
+	if _, err := EncodeClientOutbound(ClientOutbound{}, serverTestFeatures, 0); !errors.Is(err, ErrServerMessageContent) {
+		t.Fatal(err)
+	}
+	two := out["reply"]
+	two.Lease = out["lease"].Lease
+	if _, err := EncodeClientOutbound(two, serverTestFeatures, 0); !errors.Is(err, ErrServerMessageContent) {
+		t.Fatal(err)
+	}
+	withTID := out["lease"]
+	withTID.TID = 1
+	if _, err := EncodeClientOutbound(withTID, serverTestFeatures, 0); !errors.Is(err, ErrServerMessageContent) {
+		t.Fatal(err)
+	}
+	grant := *out["caps-grant"].Caps
+	for name, c := range map[string]struct {
+		o        ClientOutbound
+		features uint64
+		version  bool
+	}{
+		"caps without FLOCK":         {ClientOutbound{Caps: &grant}, serverTestFeatures &^ featureFlock, true},
+		"caps without EXPORT_PEER":   {ClientOutbound{Caps: &grant}, serverTestFeatures &^ featureExportPeer, true},
+		"caps inline without INLINE": {ClientOutbound{Caps: &grant}, serverTestFeatures &^ featureMDSInlineData, false},
+		"reclaim reply without ADDR2": {ClientOutbound{ReclaimReply: out["reclaim-reply"].ReclaimReply},
+			serverTestFeatures &^ featureMsgAddr2, true},
+		"reclaim reply without NAUTILUS": {ClientOutbound{ReclaimReply: out["reclaim-reply"].ReclaimReply},
+			serverTestFeatures &^ (1 << 28), true},
+		"reclaim reply unset address": {ClientOutbound{ReclaimReply: &ReclaimReply{Addresses: []ceph.Address{{Type: 2}}}}, serverTestFeatures, false},
+		"forward without resend":      {ClientOutbound{Forward: &RequestForward{DestinationMDS: 1}}, serverTestFeatures, false},
+		"session v1 with flags":       {ClientOutbound{Session: &ClientSession{Op: SessionReject, Flags: SessionFlagBlocklisted}}, serverTestFeatures, false},
+		"session v1 with cap auths":   {ClientOutbound{Session: &ClientSession{Op: SessionOpen, CapAuths: []CapAuth{{}}}}, serverTestFeatures, false},
+		"session zero features":       {ClientOutbound{Session: &ClientSession{Op: SessionOpen, SupportedFeatures: make([]byte, 8)}}, serverTestFeatures, false},
+		"session partial bitset":      {ClientOutbound{Session: &ClientSession{Op: SessionOpen, SupportedFeatures: []byte{1}}}, serverTestFeatures, false},
+		"session wrong version":       {ClientOutbound{Session: &ClientSession{Version: 7, Op: SessionRenewCaps}}, serverTestFeatures, true},
+		"caps legacy layout":          {ClientOutbound{Caps: &Caps{Op: CapOpGrant, Layout: FileLayout{Unused: 1}}}, serverTestFeatures, false},
+		"caps export with size":       {ClientOutbound{Caps: &Caps{Op: CapOpExport, Size: 1}}, serverTestFeatures, false},
+		"caps grant with peer":        {ClientOutbound{Caps: &Caps{Op: CapOpGrant, Peer: CapPeer{MDS: 1}}}, serverTestFeatures, false},
+	} {
+		_, err := EncodeClientOutbound(c.o, c.features, 0)
+		if c.version && !errors.Is(err, ErrServerMessageVersion) || !c.version && !errors.Is(err, ErrServerMessageContent) {
+			t.Fatal(name, err)
+		}
+	}
+	// A version-1 session admits the native default oldest client TID or 0.
+	for _, tid := range []uint64{0, NoOldestClientTID} {
+		if _, err := EncodeServerSession(ClientSession{Op: SessionStale, OldestClientTID: tid}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Inline data without MDS_INLINE_DATA is fine once empty.
+	grant.InlineData = nil
+	if _, err := EncodeServerCaps(grant, 0, serverTestFeatures&^featureMDSInlineData, 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The MClientSession preflight counts the whole front, so content past the
+// frame limit in any trailer field is refused before the front, or a copy
+// of any field, is built.
+func TestEncodeServerSessionRefusesBeforeBuilding(t *testing.T) {
+	open := ClientSession{Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, MetricFlags: []byte{0xff, 3, 0, 0, 0, 0, 0, 0},
+		Metadata: map[string]string{"error_string": "x", "a": "bc"}, Flags: 1, OldestClientTID: NoOldestClientTID,
+		CapAuths: []CapAuth{{UID: 1, GIDs: []uint32{1, 2, 3}, Path: "/p", FilesystemName: "fs", Readable: true}, {}}}
+	for _, s := range []ClientSession{open, {Op: SessionStale, OldestClientTID: NoOldestClientTID}} {
+		if got, want := sessionFrontSize(s), len(encodeSessionFront(s)); got != uint64(want) {
+			t.Fatalf("front size %d, encoded %d", got, want)
+		}
+	}
+	const big = 16 << 20
+	path := strings.Repeat("p", big)
+	refusedWithoutCopy := func(name string, encode func() error) {
+		t.Helper()
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		err := encode()
+		runtime.ReadMemStats(&after)
+		if !errors.Is(err, ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
+			t.Fatal(name, err)
+		}
+		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64<<10 {
+			t.Fatalf("%s: %d bytes allocated before the refusal", name, allocated)
+		}
+	}
+	// The other preflights count string fields without copying them.
+	grant := *sampleOutbound()["caps-grant"].Caps
+	grant.Layout.PoolNamespace = path
+	refusedWithoutCopy("caps pool namespace", func() error {
+		_, err := EncodeServerCaps(grant, 0, serverTestFeatures, 4096)
+		return err
+	})
+	refusedWithoutCopy("lease dentry", func() error {
+		_, err := EncodeServerLease(Lease{DentryName: path}, 4096)
+		return err
+	})
+	for name, s := range map[string]ClientSession{
+		"cap auth path":    {Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []CapAuth{{Path: path}}},
+		"cap auth fs name": {Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []CapAuth{{FilesystemName: path}}},
+		"cap auth GIDs":    {Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []CapAuth{{GIDs: make([]uint32, 2000)}}},
+		"metadata value":   {Op: SessionOpen, Metadata: map[string]string{"error_string": path}},
+	} {
+		refusedWithoutCopy(name, func() error {
+			_, err := EncodeServerSession(s, 4096)
+			return err
+		})
+	}
+}

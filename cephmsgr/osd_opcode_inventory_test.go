@@ -3,11 +3,11 @@ package cephmsgr
 import (
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // TestImplementedOSDOpcodesHavePublicRoutes binds the implemented entries of
-// the pinned opcode catalog (internal/osd tentacleOpcodes, enforced against
+// the pinned opcode catalog (internal/proto/osd tentacleOpcodes, enforced against
 // osd.SupportedOperation there) to the public API: every opcode the encoder
 // admits is an exported OSDOpcode or is sent by exactly one dedicated method,
 // and no exported OSDOpcode names an opcode the encoder refuses. An opcode

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
 func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {

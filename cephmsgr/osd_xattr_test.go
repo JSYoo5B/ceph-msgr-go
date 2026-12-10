@@ -7,13 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -198,7 +198,7 @@ func osdXattrSyntheticReply(t *testing.T, ops []OSDOperation, outputs [][]byte, 
 		e.U32(uint32(result))
 	}
 	e.Raw(base.Front[150:])
-	return message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
+	return message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: e.Data, Data: data}
 }
 
 func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T) {
@@ -249,7 +249,7 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 			finished := make(chan response, 1)
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
-			if request.Type != msgr.OSDOpMessage || request.Transaction == 0 {
+			if request.Type != ceph.OSDOpMessage || request.Transaction == 0 {
 				t.Fatal("xattr vector was not sent", request)
 			}
 			m := osdXattrSyntheticReply(t, tc.ops, tc.outputs, tc.results, tc.aggregate, tc.flags)
@@ -272,13 +272,13 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 			var server *OSDError
 			switch {
 			case tc.invalid:
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) || errors.As(got.err, &server) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &server) {
 					t.Fatal("bad reply completed sent mutation", got.err)
 				}
 				if tc.wantLimit && !errors.Is(got.err, wire.ErrLimit) {
 					t.Fatal("received budget failure lost limit cause", got.err)
 				}
-				if _, err := o.NextMap(ctx); !errors.Is(err, msgr.ErrFrame) {
+				if _, err := o.NextMap(ctx); !errors.Is(err, message.ErrFrame) {
 					t.Fatal("bad xattr reply did not fail OSD session", err)
 				}
 			case tc.aggregate < 0:
@@ -345,7 +345,7 @@ func TestOSDXattrPublicResultsMatchFreshNativePayloads(t *testing.T) {
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			read := func(segment string) []byte {
-				p, err := os.ReadFile("../internal/osd/testdata/" + tc.fixture + "." + segment + ".hex")
+				p, err := os.ReadFile("../internal/proto/osd/testdata/" + tc.fixture + "." + segment + ".hex")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -373,7 +373,7 @@ func TestOSDXattrPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			finished := make(chan response, 1)
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
-			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {

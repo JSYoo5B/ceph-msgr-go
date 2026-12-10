@@ -4,24 +4,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
 // MGR daemon messages on a MgrPeer (protocol stage 3).
 //
 // Inbound, a peer's MMgrOpen, MMgrUpdate, MMgrReport, MPGStats, MMgrClose,
-// MMgrCommand and MCommand are decoded in arrival order by internal/msgr
-// (mgr_daemon_messages.go, pgstats.go) and delivered beside their raw
+// MMgrCommand and MCommand are decoded in arrival order by internal/proto/mgr
+// (mgr_daemon_messages.go, pgstats.go) and internal/proto/command and delivered beside their raw
 // segments; a malformed one ends the session. A report's packed counters
 // are read against the declarations of the same connection
-// (msgr.MgrCounterSchema): a new session, also of the same stock daemon
+// (mgr.MgrCounterSchema): a new session, also of the same stock daemon
 // after it reconnects, starts with no declarations, as the stock sender
 // does. Those declarations are retained for the connection's life within
-// msgr.MaxMgrCounterSchemaTypes paths and msgr.MaxMgrCounterSchemaPathBytes
+// mgr.MaxMgrCounterSchemaTypes paths and mgr.MaxMgrCounterSchemaPathBytes
 // path bytes; a report that would pass either ends the session with an
 // error wrapping ErrLimitExceeded, its declarations uncommitted (native
 // keeps them without a bound). Nothing is interpreted beyond the wire: a
@@ -59,26 +61,26 @@ var ErrMgrReplyExpired = errors.New("ceph: MGR reply handle expired with its con
 // ErrMgrReplyDuplicate refuses a second answer through one handle.
 var ErrMgrReplyDuplicate = errors.New("ceph: MGR reply already sent or in progress")
 
-// MGR daemon message types, decoded by internal/msgr; see its contracts.
+// MGR daemon message types, decoded by internal/proto/mgr; see its contracts.
 type (
-	MgrDaemonOpen      = msgr.MgrDaemonOpen
-	MgrDaemonUpdate    = msgr.MgrDaemonUpdate
-	MgrDaemonReport    = msgr.MgrDaemonReport
-	MgrPerfCounterType = msgr.MgrPerfCounterType
-	MgrCounterValue    = msgr.MgrCounterValue
-	MgrHealthMetric    = msgr.MgrHealthMetric
-	MgrOpaqueEntry     = msgr.MgrOpaqueEntry
-	MgrMetricPayload   = msgr.MgrMetricPayload
-	MgrPGStats         = msgr.PGStats
-	MgrPGStatsEntry    = msgr.PGStatEntry
-	MgrConfigure       = msgr.MgrConfigureData
+	MgrDaemonOpen      = mgr.MgrDaemonOpen
+	MgrDaemonUpdate    = mgr.MgrDaemonUpdate
+	MgrDaemonReport    = mgr.MgrDaemonReport
+	MgrPerfCounterType = mgr.MgrPerfCounterType
+	MgrCounterValue    = mgr.MgrCounterValue
+	MgrHealthMetric    = mgr.MgrHealthMetric
+	MgrOpaqueEntry     = mgr.MgrOpaqueEntry
+	MgrMetricPayload   = mgr.MgrMetricPayload
+	MgrPGStats         = mgr.PGStats
+	MgrPGStatsEntry    = mgr.PGStatEntry
+	MgrConfigure       = mgr.MgrConfigureData
 )
 
 // Command families a MGR receives: MMgrCommand (a client's mgr command)
 // and MCommand (a tell to this MGR). A reply goes back in the same family.
 const (
-	MgrCommandFamily  = msgr.MgrCommandMessage
-	TellCommandFamily = msgr.TellCommandMessage
+	MgrCommandFamily  = ceph.MgrCommandMessage
+	TellCommandFamily = ceph.TellCommandMessage
 )
 
 // MgrPeerReport is a received MMgrReport with its packed counters read
@@ -92,7 +94,7 @@ type MgrPeerReport struct {
 type MgrPeerClose struct {
 	DaemonName, ServiceName string
 	Generation              uint64
-	close                   msgr.MgrDaemonClose
+	close                   mgr.MgrDaemonClose
 	handle                  *mgrReply
 }
 
@@ -132,44 +134,44 @@ const (
 func (p *MgrPeer) decode(m message.Message, in *MgrInboundMessage) (bool, error) {
 	limit := p.listener.options.MaxFrameSize
 	generation := p.identity.Generation
-	if p.listener.commandsOnly && m.Type != msgr.TellCommandMessage {
+	if p.listener.commandsOnly && m.Type != ceph.TellCommandMessage {
 		// The MDS role's acceptor decodes MCommand alone; a stock MDS
 		// dispatches nothing else from these peers in part 1.
 		return false, nil
 	}
 	var err error
 	switch m.Type {
-	case msgr.MgrOpenMessage:
+	case mgr.MgrOpenMessage:
 		var o MgrDaemonOpen
-		if o, err = msgr.DecodeMgrDaemonOpen(m, limit); err == nil {
+		if o, err = mgr.DecodeMgrDaemonOpen(m, limit); err == nil {
 			in.Open = &o
 		}
-	case msgr.MgrUpdateMessage:
+	case mgr.MgrUpdateMessage:
 		var u MgrDaemonUpdate
-		if u, err = msgr.DecodeMgrDaemonUpdate(m, limit); err == nil {
+		if u, err = mgr.DecodeMgrDaemonUpdate(m, limit); err == nil {
 			in.Update = &u
 		}
-	case msgr.MgrReportMessage:
+	case mgr.MgrReportMessage:
 		var r MgrDaemonReport
-		if r, err = msgr.DecodeMgrDaemonReport(m, limit); err == nil {
+		if r, err = mgr.DecodeMgrDaemonReport(m, limit); err == nil {
 			var counters []MgrCounterValue
 			if counters, err = p.schema.Apply(r); err == nil {
 				in.Report = &MgrPeerReport{MgrDaemonReport: r, Counters: counters}
 			}
 		}
-	case msgr.PGStatsMessage:
+	case mgr.PGStatsMessage:
 		var s MgrPGStats
-		if s, err = msgr.DecodePGStats(m, limit); err == nil {
+		if s, err = mgr.DecodePGStats(m, limit); err == nil {
 			in.PGStats = &s
 		}
-	case msgr.MgrCloseMessage:
-		var c msgr.MgrDaemonClose
-		if c, err = msgr.DecodeMgrDaemonClose(m, limit); err == nil {
+	case mgr.MgrCloseMessage:
+		var c mgr.MgrDaemonClose
+		if c, err = mgr.DecodeMgrDaemonClose(m, limit); err == nil {
 			in.Close = &MgrPeerClose{DaemonName: c.DaemonName, ServiceName: c.ServiceName, Generation: generation, close: c, handle: &mgrReply{peer: p}}
 		}
-	case msgr.MgrCommandMessage, msgr.TellCommandMessage:
-		var c msgr.MgrCommandRequest
-		if c, err = msgr.DecodeMgrCommandRequest(m, limit); err == nil {
+	case ceph.MgrCommandMessage, ceph.TellCommandMessage:
+		var c command.MgrCommandRequest
+		if c, err = command.DecodeMgrCommandRequest(m, limit); err == nil {
 			in.Command = &MgrPeerCommand{Family: m.Type, Transaction: m.Transaction, FSID: c.FSID, Command: c.Command,
 				Input: slices.Clone(m.Data), Generation: generation, handle: &mgrReply{peer: p, family: m.Type, transaction: m.Transaction}}
 		}
@@ -232,7 +234,7 @@ func (c *MgrPeerClose) Acknowledge(ctx context.Context) error {
 	if c == nil || c.handle == nil {
 		return errors.New("ceph: no received MGR close to acknowledge")
 	}
-	m, err := msgr.MgrCloseEcho(c.close)
+	m, err := mgr.MgrCloseEcho(c.close)
 	if err != nil {
 		return err
 	}
@@ -252,7 +254,7 @@ func (c *MgrPeerCommand) Reply(ctx context.Context, result int32, status string,
 		return errors.New("ceph: no received MGR command to reply to")
 	}
 	h := c.handle
-	m, err := msgr.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.listener.options.MaxFrameSize)
+	m, err := command.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.listener.options.MaxFrameSize)
 	if err != nil {
 		return notSent(err)
 	}
@@ -273,7 +275,7 @@ func (p *MgrPeer) Configure(ctx context.Context, c MgrConfigure) error {
 	if p.listener.commandsOnly {
 		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")
 	}
-	m, err := msgr.EncodeMgrConfigure(c, p.identity.Features, p.listener.options.MaxFrameSize)
+	m, err := mgr.EncodeMgrConfigure(c, p.identity.Features, p.listener.options.MaxFrameSize)
 	if err != nil {
 		return err
 	}

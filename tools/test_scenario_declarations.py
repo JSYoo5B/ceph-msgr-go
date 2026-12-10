@@ -136,7 +136,7 @@ class DeclarationTest(unittest.TestCase):
     def test_declarations_outside_the_suites_are_strays(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name, text in {"integration/x_test.go": source(ROW), "internal/osd/x_test.go": source(ROW),
+            for name, text in {"integration/x_test.go": source(ROW), "internal/proto/osd/x_test.go": source(ROW),
                                "integration/fixture/profile.go": "package main\n\n" + ROW + "\nfunc TestCephXIntegration() {}\n",
                                "integration/sub/x_test.go": source(ROW)}.items():
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -144,7 +144,7 @@ class DeclarationTest(unittest.TestCase):
             self.assertEqual(declarations.stray_declarations(root), [
                 "integration/fixture/profile.go:3: a scenario declaration outside the native suites' test files",
                 "integration/sub/x_test.go:5: a scenario declaration outside the native suites' test files",
-                "internal/osd/x_test.go:5: a scenario declaration outside the native suites' test files",
+                "internal/proto/osd/x_test.go:5: a scenario declaration outside the native suites' test files",
             ])
             self.assertEqual(list(declarations.tree_sources(root)), ["integration/x_test.go"])
 

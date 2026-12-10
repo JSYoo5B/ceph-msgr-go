@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"reflect"
@@ -11,8 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -23,7 +24,7 @@ import (
 var allMDSCephFSFeatures = []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0}
 
 // resetResume answers every SESSION_RECONNECT with a full SESSION_RESET.
-func resetResume(msgr.Frame) (msgr.Tag, []byte) { return msgr.SessionReset, []byte{1} }
+func resetResume(transport.Frame) (transport.Tag, []byte) { return transport.SessionReset, []byte{1} }
 
 func cephfsTestClient(t *testing.T) (*Client, <-chan *mdsTestPeer, context.Context) {
 	t.Helper()
@@ -340,7 +341,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, msgr.ErrFeatures) {
+	if _, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, transport.ErrFeatures) {
 		t.Fatal("MDS without CephFS Messenger features admitted", err)
 	}
 	options.EnableMDS = false
@@ -402,16 +403,16 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 }
 
 func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
-	var reconnects []msgr.Frame
+	var reconnects []transport.Frame
 	c, peers, ctx := cephfsTestClientWith(t, func(peer *mdsTestPeer, dial int) {
 		if dial == 2 {
-			peer.reconnect = func(f msgr.Frame) (msgr.Tag, []byte) {
+			peer.reconnect = func(f transport.Frame) (transport.Tag, []byte) {
 				reconnects = append(reconnects, f)
 				// The MDS received REQUEST_OPEN and the first renewal (seq 1,2)
 				// but not the request: it must be retransmitted.
 				e := wire.Encoder{}
 				e.U64(2)
-				return msgr.SessionReconnectOK, e.Data
+				return transport.SessionReconnectOK, e.Data
 			}
 		}
 	})
@@ -444,7 +445,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 		t.Fatal("reconnect attempts", len(reconnects))
 	}
 	d := wire.NewDecoder(reconnects[0].Segments[0])
-	msgr.DecodeAddresses(d)
+	ceph.DecodeAddresses(d)
 	clientCookie, serverCookie, _, connectSeq, inSeq := d.U64(), d.U64(), d.U64(), d.U64(), d.U64()
 	if clientCookie == 0 || serverCookie != 0x1020304050607080 || connectSeq != 1 || inSeq != first.seq {
 		t.Fatal("reconnect identity", clientCookie, serverCookie, connectSeq, inSeq, first.seq)

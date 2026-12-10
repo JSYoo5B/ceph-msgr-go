@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync/atomic"
@@ -13,15 +15,14 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // These tests exercise actual Dial/OpenOSD/session callbacks with synthetic
 // peers. They prove concurrency and control policy, not native Ceph interop.
-func backoffTransportFeatures(tag msgr.Tag, p []byte, mask uint64) []byte {
-	if tag != msgr.ServerIdent {
+func backoffTransportFeatures(tag transport.Tag, p []byte, mask uint64) []byte {
+	if tag != transport.ServerIdent {
 		return p
 	}
 	// Synthetic ServerIdent ends with id,global_seq,supported,required,
@@ -50,7 +51,7 @@ func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, 
 		}
 		client, server := net.Pipe()
 		if endpoint != "192.0.2.1:6804" {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD, Payload: func(tag msgr.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<30) }})
+			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD, Payload: func(tag transport.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<30) }})
 			return client, nil
 		}
 		dials.Add(1)
@@ -59,7 +60,7 @@ func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, 
 		go func() {
 			defer close(peer.done)
 			defer server.Close()
-			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag msgr.Tag, p []byte) []byte {
+			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag transport.Tag, p []byte) []byte {
 				return backoffTransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<56|1<<57)
 			}})
 			if err != nil {
@@ -72,10 +73,10 @@ func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, 
 				if err != nil {
 					return
 				}
-				if frame.Tag != msgr.Message {
+				if frame.Tag != transport.Message {
 					continue
 				}
-				m, err := msgr.DecodeMessage(frame)
+				m, err := transport.DecodeMessage(frame)
 				if err != nil {
 					return
 				}
@@ -177,7 +178,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	done := make(chan completed, 1)
 	go func() { r, e := o.Request(ctx, backoffTransportRequest()); done <- completed{r, e} }()
 	sent := peer.next(t)
-	if sent.Type != msgr.OSDOpMessage || sent.Version != 8 || sent.Transaction <= rejected.Submission.Transaction {
+	if sent.Type != ceph.OSDOpMessage || sent.Version != 8 || sent.Transaction <= rejected.Submission.Transaction {
 		t.Fatal("fresh v8 caller request missing or old request replayed", sent)
 	}
 	peer.reply(t, sent)
@@ -208,7 +209,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	pending := make(chan completed, 1)
 	go func() { r, e := o.Request(requestCtx, input); pending <- completed{r, e} }()
 	sent := peer.next(t)
-	if sent.Type != msgr.OSDOpMessage || sent.Version != 8 {
+	if sent.Type != ceph.OSDOpMessage || sent.Version != 8 {
 		t.Fatal(sent)
 	}
 	route := input
@@ -250,7 +251,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	commands := make(chan error, 1)
 	go func() { _, err := o.Command(ctx, Command{JSON: []byte(`{"prefix":"version"}`)}); commands <- err }()
 	command := peer.next(t)
-	if command.Type != msgr.TellCommandMessage {
+	if command.Type != ceph.TellCommandMessage {
 		t.Fatal("backoff blocked or changed a command", command.Type)
 	}
 	if err := osdMapsWrite(peer, osdCommandReply(command.Transaction, 0, "ok", []byte("native"))); err != nil {
@@ -350,7 +351,7 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 	go func() { r, e := o.Request(ctx, backoffTransportRequest()); done <- completed{r, e} }()
 	ack, fresh := peer.next(t), peer.next(t)
 	decoded, err := osd.DecodeBackoff(ack, 4096)
-	if err != nil || decoded.Op != osd.BackoffAckBlock || decoded.ID != 61 || decoded.MapEpoch != 5 || ack.Transaction != 0 || fresh.Type != msgr.OSDOpMessage || fresh.Transaction <= rejected.Submission.Transaction || fresh.Sequence != ack.Sequence+1 {
+	if err != nil || decoded.Op != osd.BackoffAckBlock || decoded.ID != 61 || decoded.MapEpoch != 5 || ack.Transaction != 0 || fresh.Type != ceph.OSDOpMessage || fresh.Transaction <= rejected.Submission.Transaction || fresh.Sequence != ack.Sequence+1 {
 		t.Fatal("fresh request passed or lost the retained late ACK", decoded, fresh, err)
 	}
 	peer.reply(t, fresh)

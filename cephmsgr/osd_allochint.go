@@ -1,6 +1,6 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 
 // OSDSetAllocHint records an advisory allocation hint in the object's
 // object_info and passes it to the object store. Like other writes it creates

@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"sync"
@@ -10,8 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -70,9 +71,9 @@ type Core struct {
 	MgrMap         maps.Mgr
 	Mon, Mgr       *session.Session
 	MonReady       bool
-	monTarget      connect.MonTarget         // dial target that admitted Mon
-	MonCompression msgr.CompressionAlgorithm // negotiated onwire compression on the MON connection
-	AuthErr        error                     // Explicit MON reauthentication rejection, until recovery.
+	monTarget      connect.MonTarget              // dial target that admitted Mon
+	MonCompression transport.CompressionAlgorithm // negotiated onwire compression on the MON connection
+	AuthErr        error                          // Explicit MON reauthentication rejection, until recovery.
 	// authBarrier is the highest auth epoch learned as an increase over a
 	// known MonMap. authRefreshed holds, per MON endpoint, the auth epoch of
 	// the first MonMap a session to it received: that map answers our
@@ -164,7 +165,7 @@ func (c *Core) LinkedContext(ctx context.Context) (context.Context, func()) {
 // clients, and both admit lossy clients without registering them
 // (src/ceph_mon.cc, src/mgr/DaemonServer.cc stateless_server), so their
 // source address fences nothing.
-func (c *Core) Open(ctx context.Context, endpoint string, address msgr.Address, role uint8, id uint64, auth session.Authenticator) (*session.Transport, error) {
+func (c *Core) Open(ctx context.Context, endpoint string, address ceph.Address, role uint8, id uint64, auth session.Authenticator) (*session.Transport, error) {
 	conn, address, err := c.DialPeer(ctx, endpoint, address)
 	if err != nil {
 		return nil, err
@@ -177,7 +178,7 @@ func (c *Core) Open(ctx context.Context, endpoint string, address msgr.Address, 
 // identifies as that instance, so an exact blocklist entry for its address
 // (a librbd lock break's entry from a lock record, or an MDS eviction's)
 // fences all of them, including those opened later by this client.
-func (c *Core) OpenInstance(ctx context.Context, endpoint string, address msgr.Address, role uint8, id uint64, auth session.Authenticator) (*session.Transport, error) {
+func (c *Core) OpenInstance(ctx context.Context, endpoint string, address ceph.Address, role uint8, id uint64, auth session.Authenticator) (*session.Transport, error) {
 	conn, address, err := c.DialPeer(ctx, endpoint, address)
 	if err != nil {
 		return nil, err
@@ -189,7 +190,7 @@ func (c *Core) OpenInstance(ctx context.Context, endpoint string, address msgr.A
 // seed, it takes the peer IP address from the connection; the handshake then
 // requires SERVER_IDENT to match it. Every handshake policy shares this
 // dialing and address ownership.
-func (c *Core) DialPeer(ctx context.Context, endpoint string, address msgr.Address) (net.Conn, msgr.Address, error) {
+func (c *Core) DialPeer(ctx context.Context, endpoint string, address ceph.Address) (net.Conn, ceph.Address, error) {
 	conn, err := c.Config.DialContext(ctx, "tcp", endpoint)
 	if err != nil {
 		return nil, address, err

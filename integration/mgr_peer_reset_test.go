@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"net/netip"
@@ -22,7 +23,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -92,14 +92,14 @@ func (c *identRewriteConn) forward() error {
 		if len(c.pending) < n {
 			return nil
 		}
-		if err := msgr.WriteFull(c.Conn, c.pending[:n]); err != nil {
+		if err := transport.WriteFull(c.Conn, c.pending[:n]); err != nil {
 			return err
 		}
 		c.pending, c.banner = c.pending[n:], true
 	}
 	for len(c.pending) > 0 && !c.passthrough {
 		input := bytes.NewReader(c.pending)
-		frame, err := msgr.NewReader(input, 1<<20).Read()
+		frame, err := transport.NewReader(input, 1<<20).Read()
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil
 		}
@@ -108,27 +108,27 @@ func (c *identRewriteConn) forward() error {
 		}
 		consumed := len(c.pending) - input.Len()
 		out := c.pending[:consumed]
-		if frame.Tag == msgr.ServerIdent {
+		if frame.Tag == transport.ServerIdent {
 			c.passthrough = true
 			if seg := frame.Segments[0]; len(frame.Segments) == 1 && len(seg) >= 16 && c.listener.claimed.CompareAndSwap(false, true) {
 				seg = bytes.Clone(seg)
 				binary.LittleEndian.PutUint64(seg[len(seg)-16:], 0) // flags: not CEPH_MSG_CONNECT_LOSSY
 				binary.LittleEndian.PutUint64(seg[len(seg)-8:], c.listener.cookie)
 				var rewritten bytes.Buffer
-				if err := msgr.NewWriter(&rewritten, 1<<20).Write(msgr.Frame{Tag: frame.Tag, Segments: [][]byte{seg}, Alignment: frame.Alignment}); err != nil {
+				if err := transport.NewWriter(&rewritten, 1<<20).Write(transport.Frame{Tag: frame.Tag, Segments: [][]byte{seg}, Alignment: frame.Alignment}); err != nil {
 					return err
 				}
 				out = rewritten.Bytes()
 				c.listener.rewritten.Store(true)
 			}
 		}
-		if err := msgr.WriteFull(c.Conn, out); err != nil {
+		if err := transport.WriteFull(c.Conn, out); err != nil {
 			return err
 		}
 		c.pending = c.pending[consumed:]
 	}
 	if c.passthrough && len(c.pending) > 0 {
-		if err := msgr.WriteFull(c.Conn, c.pending); err != nil {
+		if err := transport.WriteFull(c.Conn, c.pending); err != nil {
 			return err
 		}
 		c.pending = nil
@@ -953,9 +953,9 @@ func TestStatefulIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	ident := make([]byte, 40)
 	binary.LittleEndian.PutUint64(ident[24:], 1) // lossy
 	var stream bytes.Buffer
-	stream.Write(msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode())
-	w := msgr.NewWriter(&stream, 1<<20)
-	for _, f := range []msgr.Frame{{Tag: msgr.Hello, Segments: [][]byte{{1, 2, 3}}}, {Tag: msgr.ServerIdent, Segments: [][]byte{ident}}, {Tag: msgr.Message, Segments: [][]byte{{9}, nil, {7, 7}}}} {
+	stream.Write(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode())
+	w := transport.NewWriter(&stream, 1<<20)
+	for _, f := range []transport.Frame{{Tag: transport.Hello, Segments: [][]byte{{1, 2, 3}}}, {Tag: transport.ServerIdent, Segments: [][]byte{ident}}, {Tag: transport.Message, Segments: [][]byte{{9}, nil, {7, 7}}}} {
 		if err := w.Write(f); err != nil {
 			t.Fatal(err)
 		}
@@ -979,11 +979,11 @@ func TestStatefulIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 		t.Fatal("first SERVER_IDENT not rewritten", len(first), len(original))
 	}
 	r := bytes.NewReader(first[26:])
-	reader := msgr.NewReader(r, 1<<20)
+	reader := transport.NewReader(r, 1<<20)
 	hello, _ := reader.Read()
 	server, err := reader.Read()
 	message, _ := reader.Read()
-	if err != nil || hello.Tag != msgr.Hello || server.Tag != msgr.ServerIdent || message.Tag != msgr.Message || len(message.Segments) != 3 {
+	if err != nil || hello.Tag != transport.Hello || server.Tag != transport.ServerIdent || message.Tag != transport.Message || len(message.Segments) != 3 {
 		t.Fatal("rewritten stream", hello.Tag, server.Tag, message.Tag, err)
 	}
 	if flags, cookie := binary.LittleEndian.Uint64(server.Segments[0][24:]), binary.LittleEndian.Uint64(server.Segments[0][32:]); flags != 0 || cookie != listener.cookie {

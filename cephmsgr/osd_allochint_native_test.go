@@ -4,17 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// nativeAllocHintFixture reads a fresh native vector from internal/osd/testdata.
+// nativeAllocHintFixture reads a fresh native vector from internal/proto/osd/testdata.
 // The alloc-hint-native-* suite (regenerate with `encode-osd-alloc-hint`, see
 // runNativeEncoder in integration/fixture; provenance in
 // alloc-hint-native-provenance.json) has one request (two FAILOK SETALLOCHINT
@@ -27,7 +27,7 @@ import (
 // SETALLOCHINT handler always returns 0, so no live ENOSPC source is claimed.
 func nativeAllocHintFixture(t *testing.T, name, segment string) []byte {
 	t.Helper()
-	p, err := os.ReadFile("../internal/osd/testdata/" + name + "." + segment + ".hex")
+	p, err := os.ReadFile("../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			finished := make(chan response, 1)
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
-			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {
@@ -210,7 +210,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 // may keep the -EOPNOTSUPP per-op result inside a successful vector.
 func TestOSDAllocHintNativeRepliesRejectContradictoryRequests(t *testing.T) {
 	decode := func(name string) osd.Reply {
-		m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: nativeAllocHintFixture(t, name, "front"), Data: nativeAllocHintFixture(t, name, "data")}
+		m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: nativeAllocHintFixture(t, name, "front"), Data: nativeAllocHintFixture(t, name, "data")}
 		r, err := osd.DecodeReply(m, wire.DefaultLimit)
 		if err != nil {
 			t.Fatal(err)

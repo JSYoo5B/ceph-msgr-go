@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"net"
 	"net/netip"
 	"slices"
@@ -10,7 +11,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -67,24 +67,24 @@ func (c OSDHeartbeatChannel) String() string {
 	return "channel" + strconv.Itoa(int(c))
 }
 
-// MOSDPing wire form and ops, shared with internal/msgr osd_ping.go.
+// MOSDPing wire form and ops, shared with internal/proto/osd osd_ping.go.
 type (
-	OSDPing     = msgr.OSDPing
-	OSDPingSpan = msgr.Span
+	OSDPing     = osd.OSDPing
+	OSDPingSpan = osd.Span
 )
 
 const (
-	OSDPingOpHeartbeat      = msgr.OSDPingHeartbeat
-	OSDPingOpStartHeartbeat = msgr.OSDPingStartHeartbeat
-	OSDPingOpYouDied        = msgr.OSDPingYouDied
-	OSDPingOpStopHeartbeat  = msgr.OSDPingStopHeartbeat
-	OSDPingOpPing           = msgr.OSDPingPing
-	OSDPingOpReply          = msgr.OSDPingReply
+	OSDPingOpHeartbeat      = osd.OSDPingHeartbeat
+	OSDPingOpStartHeartbeat = osd.OSDPingStartHeartbeat
+	OSDPingOpYouDied        = osd.OSDPingYouDied
+	OSDPingOpStopHeartbeat  = osd.OSDPingStopHeartbeat
+	OSDPingOpPing           = osd.OSDPingPing
+	OSDPingOpReply          = osd.OSDPingReply
 )
 
 // OSDHeartbeatPadding is the MOSDPing padding a stock OSD writes for its
 // osd_heartbeat_min_size.
-func OSDHeartbeatPadding(minMessageSize uint32) uint32 { return msgr.OSDPingPadding(minMessageSize) }
+func OSDHeartbeatPadding(minMessageSize uint32) uint32 { return osd.OSDPingPadding(minMessageSize) }
 
 // OSDHeartbeatIdentity is what one heartbeat session established.
 type OSDHeartbeatIdentity struct {
@@ -153,7 +153,7 @@ func (h *OSDHeartbeatSession) Next(ctx context.Context) (OSDControlMessage, erro
 
 // SendPing sends p as MOSDPing 5/4, every field as given.
 func (h *OSDHeartbeatSession) SendPing(ctx context.Context, p OSDPing) error {
-	message, err := msgr.EncodeOSDPing(p, h.peer.limit)
+	message, err := osd.EncodeOSDPing(p, h.peer.limit)
 	return h.peer.send(ctx, message, err)
 }
 

@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestHandshakePreservesMappedIPv6TargetFamily(t *testing.T) {
@@ -35,22 +35,22 @@ func TestHandshakePreservesMappedIPv6TargetFamily(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			target := msgr.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort(tc.endpoint), FlowInfo: tc.flow, ScopeID: tc.scope}
+			target := ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort(tc.endpoint), FlowInfo: tc.flow, ScopeID: tc.scope}
 			client, peer := net.Pipe()
 			t.Cleanup(func() { client.Close(); peer.Close() })
 			auth := fixtureAuthData()
-			identified, finished := make(chan msgr.Address, 1), make(chan error, 1)
+			identified, finished := make(chan ceph.Address, 1), make(chan error, 1)
 			go func() {
-				finished <- handshakePeer(peer, auth, handshakePeerConfig{mode: 2, serverFlags: 1, serverAddrWire: serverWire, serverAddresses: func(actual msgr.Address) []msgr.Address {
+				finished <- handshakePeer(peer, auth, handshakePeerConfig{mode: 2, serverFlags: 1, serverAddrWire: serverWire, serverAddresses: func(actual ceph.Address) []ceph.Address {
 					identified <- actual
 					return nil
 				}})
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			transport, err := Handshake(ctx, client, target, 1, 0, auth, SecureMode, 4096, time.Second)
-			if transport != nil {
-				transport.Conn.Close()
+			peerTransport, err := Handshake(ctx, client, target, 1, 0, auth, SecureMode, 4096, time.Second)
+			if peerTransport != nil {
+				peerTransport.Conn.Close()
 			}
 			select {
 			case <-finished:
@@ -69,7 +69,7 @@ func TestHandshakePreservesMappedIPv6TargetFamily(t *testing.T) {
 				if err != nil {
 					t.Fatal("matching SERVER_IDENT was rejected", err)
 				}
-			} else if !errors.Is(err, msgr.ErrAuthentication) {
+			} else if !errors.Is(err, transport.ErrAuthentication) {
 				t.Fatal("different address family was accepted or misclassified", err)
 			}
 		})

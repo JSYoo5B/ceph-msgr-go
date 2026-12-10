@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"os"
 	"strconv"
@@ -23,8 +25,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -572,7 +573,7 @@ func (r *epochTrace) hooks(owner string) *client.AuthTraceHooks {
 			close(r.changed)
 			r.changed = make(chan struct{})
 		},
-		Manager: func(cycle int, auth *cephx.Client, target maps.Mgr, address msgr.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
+		Manager: func(cycle int, auth *cephx.Client, target maps.Mgr, address ceph.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
 			ticket := auth.Tickets[cephx.ServiceMgr]
 			r.mu.Lock()
 			a := &epochMgrAttempt{receipt: ticket.ReceiptIdentity(), Client: owner, Cycle: cycle, Attempt: uint64(len(r.attempts) + 1),
@@ -648,7 +649,7 @@ func (a *epochTracedAuth) Done(id uint64, p []byte, secret bool) (cephx.Key, []b
 	a.trace.mu.Unlock()
 	return key, out, err
 }
-func (a *epochTracedAuth) AuthWriteObserved(tag msgr.Tag, n int, completed bool) {
+func (a *epochTracedAuth) AuthWriteObserved(tag transport.Tag, n int, completed bool) {
 	a.trace.mu.Lock()
 	defer a.trace.mu.Unlock()
 	a.attempt.Writes = append(a.attempt.Writes, epochAuthWrite{Tag: uint8(tag), Bytes: n, Complete: completed})
@@ -686,9 +687,9 @@ func epochAttemptMatches(a epochMgrAttempt, expected epochTicketInstall, cycle i
 		return false
 	}
 	for i, w := range a.Writes {
-		want := msgr.AuthRequest
+		want := transport.AuthRequest
 		if i > 0 {
-			want = msgr.AuthRequestMore
+			want = transport.AuthRequestMore
 		}
 		if w.Tag != uint8(want) || w.Bytes <= 0 || !w.Complete {
 			return false
@@ -785,11 +786,11 @@ func TestEpochTraceRejectsWrongCycleIssuerAndReusedSecretID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(2, current, maps.Mgr{Name: "a", GlobalID: 77, Epoch: 8}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(2, current, maps.Mgr{Name: "a", GlobalID: 77, Epoch: 8}, ceph.Address{}, session.ServiceAuth{Authorizer: underlying})
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}
-	auth.(*epochTracedAuth).AuthWriteObserved(msgr.AuthRequest, 128, true)
+	auth.(*epochTracedAuth).AuthWriteObserved(transport.AuthRequest, 128, true)
 	finish(nil)
 	attempt := r.snapshot("cold", 2)[0]
 	if !epochAttemptMatches(attempt, expected, 2, "a", 77) {
@@ -822,7 +823,7 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(1, selected, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, selected, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, session.ServiceAuth{Authorizer: underlying})
 	// Installation callback delivery can race selection. Join by opaque receipt,
 	// not callback delivery order or a later cached c.auth pointer.
 	hooks.Installed(epochTestIssuer(1, 1, "first-monitor:3300"), selected)
@@ -831,7 +832,7 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}
-	auth.(*epochTracedAuth).AuthWriteObserved(msgr.AuthRequest, 128, true)
+	auth.(*epochTracedAuth).AuthWriteObserved(transport.AuthRequest, 128, true)
 	finish(context.Canceled)
 	expected, _ := r.reference(selected.Tickets[cephx.ServiceMgr])
 	newer, _ := r.reference(replacement.Tickets[cephx.ServiceMgr])
@@ -851,7 +852,7 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	ticket := tampered.Tickets[cephx.ServiceMgr]
 	ticket.Blob = []byte("different-private-ticket")
 	tampered.Tickets[cephx.ServiceMgr] = ticket
-	wrapped, _ := hooks.Manager(1, tampered, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: wrong})
+	wrapped, _ := hooks.Manager(1, tampered, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, session.ServiceAuth{Authorizer: wrong})
 	if _, err := wrapped.Initial(); err != nil {
 		t.Fatal(err)
 	}
@@ -871,12 +872,12 @@ func TestEpochTraceRedactionAndPartialWriteFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, session.ServiceAuth{Authorizer: underlying})
 	payload, err := auth.Initial()
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth.(*epochTracedAuth).AuthWriteObserved(msgr.AuthRequest, 7, false)
+	auth.(*epochTracedAuth).AuthWriteObserved(transport.AuthRequest, 7, false)
 	finish(errors.New("never-log-private-transport-error"))
 	attempt := r.snapshot("cold", 1)[0]
 	if epochAttemptMatches(attempt, expected, 1, "a", 77) || attempt.HandshakeCompleted || attempt.AuthDoneVerified {
@@ -986,7 +987,7 @@ func TestEpochTraceManagerCallbackCanReenterSnapshot(t *testing.T) {
 	manager := hooks.Manager
 	var owner atomic.Pointer[Client]
 	var reentered atomic.Bool
-	hooks.Manager = func(cycle int, auth *cephx.Client, target maps.Mgr, address msgr.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
+	hooks.Manager = func(cycle int, auth *cephx.Client, target maps.Mgr, address ceph.Address, underlying session.Authenticator) (session.Authenticator, func(error)) {
 		if c := owner.Load(); c != nil {
 			state := c.Snapshot()
 			if state.Manager.GlobalID != target.GlobalID {
@@ -1137,11 +1138,11 @@ func TestEpochTraceKeepsExplicitRefusalSeparateFromCompletedWrite(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, msgr.Address{}, session.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, session.ServiceAuth{Authorizer: underlying})
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}
-	auth.(*epochTracedAuth).AuthWriteObserved(msgr.AuthRequest, 128, true)
+	auth.(*epochTracedAuth).AuthWriteObserved(transport.AuthRequest, 128, true)
 	finish(&cephx.AuthenticationError{Method: 2, Code: -13})
 	attempt := r.snapshot("cold", 1)[0]
 	if !attempt.Writes[0].Complete || attempt.AuthDoneVerified || attempt.HandshakeCompleted || attempt.Outcome != "explicit_authentication_refusal" || attempt.RefusalMethod != 2 || attempt.RefusalCode != -13 {

@@ -3,12 +3,11 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // abandonContextBarrier preserves the underlying Context's cancellation
@@ -69,7 +68,7 @@ func TestAbandonOldCallAtCannotRemoveReusedTransaction(t *testing.T) {
 	calls.Add(1)
 	go func() {
 		defer calls.Done()
-		m, err := s.CallAt(blocked, message.Message{Type: msgr.MonCommandMessage, Front: []byte("old")}, tid)
+		m, err := s.CallAt(blocked, message.Message{Type: ceph.MonCommandMessage, Front: []byte("old")}, tid)
 		oldDone <- outcome{m, err}
 	}()
 	oldWire := readRequest(t, reader)
@@ -90,7 +89,7 @@ func TestAbandonOldCallAtCannotRemoveReusedTransaction(t *testing.T) {
 	calls.Add(1)
 	go func() {
 		defer calls.Done()
-		m, err := s.CallAt(newCtx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("replacement")}, tid)
+		m, err := s.CallAt(newCtx, message.Message{Type: ceph.MonCommandMessage, Front: []byte("replacement")}, tid)
 		newDone <- outcome{m, err}
 	}()
 	replacementWire := readRequest(t, reader)

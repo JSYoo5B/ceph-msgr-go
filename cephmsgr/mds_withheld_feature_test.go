@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Synthetic MDS peers; the REJECT reason follows pinned Tentacle

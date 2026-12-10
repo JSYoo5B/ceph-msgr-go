@@ -7,12 +7,12 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // The reply method decodes both native forms of a created-inode extra and
 // keeps the raw ranges; the vectors are the native ones bound in
-// internal/mds/native_create_extra_test.go plus a bare inode.
+// internal/proto/mds/native_create_extra_test.go plus a bare inode.
 func TestMDSReplyDecodeCreateExtra(t *testing.T) {
 	for name, tc := range map[string]struct {
 		hex  string

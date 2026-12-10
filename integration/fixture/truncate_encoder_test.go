@@ -15,7 +15,7 @@ import (
 // truncate-field provenance and its eighteen stored segment files.
 func truncateEncoderReceipt(t *testing.T) (map[string]any, string) {
 	t.Helper()
-	raw, err := os.ReadFile("../../internal/osd/testdata/truncate-native-provenance.json")
+	raw, err := os.ReadFile("../../internal/proto/osd/testdata/truncate-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func truncateEncoderReceipt(t *testing.T) (map[string]any, string) {
 			t.Fatal("actual native truncate-field receipt lacks", name)
 		}
 		for _, segment := range []string{"front", "data", "header"} {
-			data, err := os.ReadFile("../../internal/osd/testdata/" + name + "." + segment + ".hex")
+			data, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 			if err != nil {
 				t.Fatal(err)
 			}

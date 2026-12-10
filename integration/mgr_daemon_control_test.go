@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -21,7 +24,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -266,7 +268,7 @@ type connectorHello struct {
 	Remote    string
 	HasEntity bool
 	Entity    uint8
-	Target    msgr.Address
+	Target    ceph.Address
 	Err       error
 }
 
@@ -282,25 +284,25 @@ func (h connectorHello) String() string {
 func readConnectorHello(conn net.Conn) connectorHello {
 	h := connectorHello{Remote: conn.RemoteAddr().String()}
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
-	local := msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1}
-	if h.Err = msgr.WriteFull(conn, local.Encode()); h.Err != nil {
+	local := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
+	if h.Err = transport.WriteFull(conn, local.Encode()); h.Err != nil {
 		return h
 	}
-	if _, h.Err = msgr.ReadBanner(conn, local); h.Err != nil {
+	if _, h.Err = transport.ReadBanner(conn, local); h.Err != nil {
 		return h
 	}
-	frame, err := msgr.NewReader(conn, 4096).Read()
+	frame, err := transport.NewReader(conn, 4096).Read()
 	if err != nil {
 		h.Err = err
 		return h
 	}
-	if frame.Tag != msgr.Hello || len(frame.Segments) != 1 || len(frame.Segments[0]) == 0 {
-		h.Err = fmt.Errorf("%w: first frame tag %d with %d segments is not a HELLO", msgr.ErrFrame, frame.Tag, len(frame.Segments))
+	if frame.Tag != transport.Hello || len(frame.Segments) != 1 || len(frame.Segments[0]) == 0 {
+		h.Err = fmt.Errorf("%w: first frame tag %d with %d segments is not a HELLO", message.ErrFrame, frame.Tag, len(frame.Segments))
 		return h
 	}
 	d := wire.NewDecoder(frame.Segments[0])
 	h.Entity, h.HasEntity = d.U8(), true
-	h.Target = msgr.DecodeAddress(d)
+	h.Target = ceph.DecodeAddress(d)
 	h.Err = d.Done()
 	return h
 }
@@ -339,7 +341,7 @@ var connectorEntities = map[uint8]string{1: "MON", 2: "MDS", 4: "OSD", 8: "CLIEN
 // endpoint: an OSD HELLO with another target, an OSD HELLO that does not
 // decode, a malformed first frame or an unknown entity type. ctx bounds the
 // wait; its end is an error listing what was passed.
-func awaitOSDHello(ctx context.Context, in <-chan connectorHello, want msgr.Address) (connectorHello, []connectorHello, error) {
+func awaitOSDHello(ctx context.Context, in <-chan connectorHello, want ceph.Address) (connectorHello, []connectorHello, error) {
 	var passed []connectorHello
 	for {
 		select {
@@ -650,7 +652,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 
 	// A stock OSD selects the published endpoint; other stock connectors,
 	// such as a MON's MgrClient, may come first.
-	want := msgr.Address{Type: advertised[0].Type, Nonce: advertised[0].Nonce, Endpoint: advertised[0].Endpoint}
+	want := ceph.Address{Type: advertised[0].Type, Nonce: advertised[0].Nonce, Endpoint: advertised[0].Endpoint}
 	osd, passed, err := awaitOSDHello(ctx, hellos, want)
 	for _, h := range passed {
 		t.Logf("passed connector before the OSD: %v", h)

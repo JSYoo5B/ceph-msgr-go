@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -20,7 +21,7 @@ import (
 func serviceMapLimitsMessage(epoch uint32, pad int, claimed uint32) message.Message {
 	var daemon, svc, body, front wire.Encoder
 	daemon.U64(4242)
-	msgr.Address{}.Encode(&daemon)
+	ceph.Address{}.Encode(&daemon)
 	daemon.U32(epoch)
 	daemon.U32(0)
 	daemon.U32(0)
@@ -43,7 +44,7 @@ func serviceMapLimitsMessage(epoch uint32, pad int, claimed uint32) message.Mess
 	body.String("svc")
 	body.Struct(1, 1, svc.Data)
 	front.Struct(1, 1, body.Data)
-	return message.Message{Type: msgr.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
+	return message.Message{Type: mgr.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
 }
 
 func serviceMapLimitsSession(c *Client) *session.Session {

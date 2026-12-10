@@ -44,7 +44,7 @@ func cephfsFilelockBlob(fcntl, flock []cephfsFilelock) []byte {
 // fcntl lock and one whole-file flock written by Client::_encode_filelocks
 // code) and checks the held-lock blob this acceptance sends.
 func TestCephFSHeldFlockBlobMatchesNativeLayout(t *testing.T) {
-	data, err := os.ReadFile("../internal/mds/testdata/mds-reconnect-native-provenance.json")
+	data, err := os.ReadFile("../internal/proto/mds/testdata/mds-reconnect-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}

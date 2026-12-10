@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -17,7 +18,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -25,18 +25,18 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		role  uint8
-		tag   msgr.Tag
+		tag   transport.Tag
 		field string
 	}{
-		{"mon-ticket-version", 1, msgr.AuthDone, "ticket-version"},
-		{"mon-ticket-key", 1, msgr.AuthDone, "ticket-key"},
-		{"mon-ticket-validity", 1, msgr.AuthDone, "ticket-validity"},
-		{"mon-ticket-blob-version", 1, msgr.AuthDone, "ticket-blob-version"},
-		{"mgr-challenge-version", 16, msgr.AuthReplyMore, "challenge-version"},
-		{"mgr-authorizer-version", 16, msgr.AuthDone, "authorizer-version"},
-		{"mgr-authorizer-nonce", 16, msgr.AuthDone, "authorizer-nonce"},
-		{"mgr-wrong-nonce", 16, msgr.AuthDone, "wrong-nonce"},
-		{"mgr-valid", 16, msgr.AuthDone, "valid"},
+		{"mon-ticket-version", 1, transport.AuthDone, "ticket-version"},
+		{"mon-ticket-key", 1, transport.AuthDone, "ticket-key"},
+		{"mon-ticket-validity", 1, transport.AuthDone, "ticket-validity"},
+		{"mon-ticket-blob-version", 1, transport.AuthDone, "ticket-blob-version"},
+		{"mgr-challenge-version", 16, transport.AuthReplyMore, "challenge-version"},
+		{"mgr-authorizer-version", 16, transport.AuthDone, "authorizer-version"},
+		{"mgr-authorizer-nonce", 16, transport.AuthDone, "authorizer-nonce"},
+		{"mgr-wrong-nonce", 16, transport.AuthDone, "wrong-nonce"},
+		{"mgr-valid", 16, transport.AuthDone, "valid"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -67,7 +67,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				}
 				cfg.Command = func(message.Message) { commands.Add(1) }
 				if cfg.Role == test.role {
-					cfg.Payload = func(tag msgr.Tag, payload []byte) []byte {
+					cfg.Payload = func(tag transport.Tag, payload []byte) []byte {
 						if tag != test.tag {
 							return payload
 						}
@@ -154,12 +154,12 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 // Rewrite a complete peer frame while preserving every outer length and the
 // CephX envelope/integrity. This fixture uses the existing synthetic peer; it
 // is a public error-propagation regression, not a real-Ceph protocol oracle.
-func authenticationPlaintextPayload(field string, tag msgr.Tag, payload []byte) ([]byte, error) {
+func authenticationPlaintextPayload(field string, tag transport.Tag, payload []byte) ([]byte, error) {
 	key, _ := mockCredential()
 	d := wire.NewDecoder(payload)
 	var globalID uint64
 	var mode uint32
-	if tag == msgr.AuthDone {
+	if tag == transport.AuthDone {
 		globalID, mode = d.U64(), d.U32()
 	}
 	inner := d.Bytes()
@@ -212,7 +212,7 @@ func authenticationPlaintextPayload(field string, tag msgr.Tag, payload []byte) 
 		inner = e.Data
 	} else {
 		ciphertext := inner
-		if tag == msgr.AuthDone {
+		if tag == transport.AuthDone {
 			p := wire.NewDecoder(inner)
 			ciphertext = p.Bytes()
 			if err := p.Done(); err != nil {
@@ -220,7 +220,7 @@ func authenticationPlaintextPayload(field string, tag msgr.Tag, payload []byte) 
 			}
 		}
 		usage := uint32(0x12)
-		if tag == msgr.AuthReplyMore {
+		if tag == transport.AuthReplyMore {
 			usage = 0x11
 		}
 		plain, err := key.value.Open(usage, ciphertext)
@@ -240,14 +240,14 @@ func authenticationPlaintextPayload(field string, tag msgr.Tag, payload []byte) 
 			return nil, err
 		}
 		inner = ciphertext
-		if tag == msgr.AuthDone {
+		if tag == transport.AuthDone {
 			e := wire.Encoder{}
 			e.Bytes(ciphertext)
 			inner = e.Data
 		}
 	}
 	e := wire.Encoder{}
-	if tag == msgr.AuthDone {
+	if tag == transport.AuthDone {
 		e.U64(globalID)
 		e.U32(mode)
 	}

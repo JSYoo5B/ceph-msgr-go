@@ -6,13 +6,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"net/netip"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -25,24 +26,24 @@ type freshMDSPeerConfig struct {
 	rank, flags, cookie           uint64
 	supported, required           uint64
 	selected                      ConnectionMode
-	addresses                     func(msgr.Address) []msgr.Address
+	addresses                     func(ceph.Address) []ceph.Address
 	badNonce, badSignature        bool
 	legacyReply                   bool
 	truncateIdent                 int
-	identTag                      msgr.Tag
+	identTag                      transport.Tag
 	identPayload                  []byte
-	clientIdent                   func(msgr.Address, uint64, uint64, uint64, uint64) error
-	beforeServerIdent, afterIdent func(*msgr.Reader, *msgr.Writer) error
+	clientIdent                   func(ceph.Address, uint64, uint64, uint64, uint64) error
+	beforeServerIdent, afterIdent func(*transport.Reader, *transport.Writer) error
 	// reconnect, when set, replaces ClientIdent handling: it receives the
 	// first post-authentication frame (expected SESSION_RECONNECT).
-	reconnect func(msgr.Frame, *msgr.Reader, *msgr.Writer) error
+	reconnect func(transport.Frame, *transport.Reader, *transport.Writer) error
 }
 
 func freshMDSPeerDefaults() freshMDSPeerConfig {
 	return freshMDSPeerConfig{role: 2, cookie: 17, supported: Features, required: RequiredFeatures}
 }
 
-func freshMDSNoTraffic(r *msgr.Reader) error {
+func freshMDSNoTraffic(r *transport.Reader) error {
 	f, err := r.Read()
 	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 		return nil
@@ -120,32 +121,34 @@ func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg f
 	}
 	rx := &recordingReader{Reader: conn, active: true}
 	tx := &recordingWriter{Writer: conn, active: true}
-	banner := msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1}
-	if _, err := msgr.ReadBanner(rx, banner); err != nil {
+	banner := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
+	if _, err := transport.ReadBanner(rx, banner); err != nil {
 		return err
 	}
-	if err := msgr.WriteFull(tx, banner.Encode()); err != nil {
+	if err := transport.WriteFull(tx, banner.Encode()); err != nil {
 		return err
 	}
-	r, w := msgr.NewReader(rx, 4096), msgr.NewWriter(tx, 4096)
-	write := func(tag msgr.Tag, p []byte) error { return w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{p}}) }
+	r, w := transport.NewReader(rx, 4096), transport.NewWriter(tx, 4096)
+	write := func(tag transport.Tag, p []byte) error {
+		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
+	}
 	f, err := r.Read()
 	if err != nil {
 		return err
 	}
-	if f.Tag != msgr.Hello || len(f.Segments) != 1 {
+	if f.Tag != transport.Hello || len(f.Segments) != 1 {
 		return errors.New("client did not send HELLO")
 	}
 	d := wire.NewDecoder(f.Segments[0])
 	clientRole := d.U8()
-	msgr.DecodeAddress(d)
+	ceph.DecodeAddress(d)
 	if err := d.Done(); err != nil || clientRole != 8 {
 		return errors.New("invalid CLIENT hello")
 	}
 	e := wire.Encoder{}
 	e.U8(cfg.role)
-	msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&e)
-	if err := write(msgr.Hello, e.Data); err != nil {
+	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&e)
+	if err := write(transport.Hello, e.Data); err != nil {
 		return err
 	}
 	if cfg.role != 2 {
@@ -155,7 +158,7 @@ func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg f
 	if err != nil {
 		return err
 	}
-	if f.Tag != msgr.AuthRequest || len(f.Segments) != 1 {
+	if f.Tag != transport.AuthRequest || len(f.Segments) != 1 {
 		return errors.New("missing MDS service auth request")
 	}
 	d = wire.NewDecoder(f.Segments[0])
@@ -177,14 +180,14 @@ func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg f
 	}
 	e = wire.Encoder{}
 	e.Bytes(cipher)
-	if err := write(msgr.AuthReplyMore, e.Data); err != nil {
+	if err := write(transport.AuthReplyMore, e.Data); err != nil {
 		return err
 	}
 	f, err = r.Read()
 	if err != nil {
 		return err
 	}
-	if f.Tag != msgr.AuthRequestMore || len(f.Segments) != 1 {
+	if f.Tag != transport.AuthRequestMore || len(f.Segments) != 1 {
 		return errors.New("missing MDS authorizer challenge response")
 	}
 	d = wire.NewDecoder(f.Segments[0])
@@ -222,7 +225,7 @@ func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg f
 	e.U64(42)
 	e.U32(uint32(selected))
 	e.Bytes(envelope.Data)
-	if err := write(msgr.AuthDone, e.Data); err != nil {
+	if err := write(transport.AuthDone, e.Data); err != nil {
 		return err
 	}
 	if selected != mode || cfg.badNonce || (cfg.legacyReply && mode == SecureMode) {
@@ -242,13 +245,13 @@ func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg f
 	if err != nil {
 		return err
 	}
-	if f.Tag != msgr.AuthSignature || len(f.Segments) != 1 || !hmac.Equal(expected, f.Segments[0]) {
+	if f.Tag != transport.AuthSignature || len(f.Segments) != 1 || !hmac.Equal(expected, f.Segments[0]) {
 		return errors.New("invalid MDS client transcript signature")
 	}
 	if cfg.badSignature {
 		sig[0] ^= 1
 	}
-	if err := write(msgr.AuthSignature, sig); err != nil {
+	if err := write(transport.AuthSignature, sig); err != nil {
 		return err
 	}
 	if cfg.badSignature {
@@ -261,10 +264,10 @@ func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg f
 	// The client offers compression on CRC connections (is_compress=1 and a
 	// method list); accept either that or a no-compression request, and answer
 	// that no compression is used so the handshake stays the test's focus.
-	if f.Tag != msgr.CompressionRequest || len(f.Segments) != 1 || len(f.Segments[0]) < 5 {
+	if f.Tag != transport.CompressionRequest || len(f.Segments) != 1 || len(f.Segments[0]) < 5 {
 		return errors.New("unexpected MDS compression offer")
 	}
-	if err := write(msgr.CompressionDone, []byte{0, 0, 0, 0, 0}); err != nil {
+	if err := write(transport.CompressionDone, []byte{0, 0, 0, 0, 0}); err != nil {
 		return err
 	}
 	f, err = r.Read()
@@ -274,12 +277,12 @@ func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg f
 	if cfg.reconnect != nil {
 		return cfg.reconnect(f, r, w)
 	}
-	if f.Tag != msgr.ClientIdent || len(f.Segments) != 1 {
+	if f.Tag != transport.ClientIdent || len(f.Segments) != 1 {
 		return errors.New("fresh MDS did not send ClientIdent")
 	}
 	d = wire.NewDecoder(f.Segments[0])
-	clientAddresses := msgr.DecodeAddresses(d)
-	target := msgr.DecodeAddress(d)
+	clientAddresses := ceph.DecodeAddresses(d)
+	target := ceph.DecodeAddress(d)
 	globalID, globalSeq := d.U64(), d.U64()
 	supported, required, flags, cookie := d.U64(), d.U64(), d.U64(), d.U64()
 	if err := d.Done(); err != nil {
@@ -302,12 +305,12 @@ func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg f
 		}
 		return freshMDSNoTraffic(r)
 	}
-	addresses := []msgr.Address{target}
+	addresses := []ceph.Address{target}
 	if cfg.addresses != nil {
 		addresses = cfg.addresses(target)
 	}
 	e = wire.Encoder{}
-	msgr.EncodeAddresses(&e, addresses)
+	ceph.EncodeAddresses(&e, addresses)
 	e.U64(cfg.rank)
 	e.U64(19)
 	e.U64(cfg.supported)
@@ -317,7 +320,7 @@ func freshMDSPeer(conn net.Conn, fixture fixtureAuth, mode ConnectionMode, cfg f
 	if cfg.truncateIdent > 0 {
 		e.Data = e.Data[:len(e.Data)-cfg.truncateIdent]
 	}
-	if err := write(msgr.ServerIdent, e.Data); err != nil {
+	if err := write(transport.ServerIdent, e.Data); err != nil {
 		return err
 	}
 	if cfg.afterIdent != nil {

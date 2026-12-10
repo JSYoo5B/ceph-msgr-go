@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"strings"
@@ -13,8 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -40,7 +43,7 @@ var ErrMonitorTargetChanged = errors.New("ceph: named monitor target changed")
 // replaced with another MON. After transmission starts, cancellation or loss
 // leaves an OutcomeUnknownError and the command is never automatically replayed.
 // The daemon requires MON read, write and execute capabilities for Tell.
-func (c *Client) MonTellTo(ctx context.Context, name string, command Command) (Result, error) {
+func (c *Client) MonTellTo(ctx context.Context, name string, request Command) (Result, error) {
 	var result Result
 	if err := ctx.Err(); err != nil {
 		return result, err
@@ -48,7 +51,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, command Command) (R
 	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
-	if uint64(len(command.JSON))+uint64(len(command.Input))+256 > uint64(c.options.MaxFrameSize) {
+	if uint64(len(request.JSON))+uint64(len(request.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", ErrLimitExceeded)
 	}
 	select {
@@ -68,11 +71,11 @@ func (c *Client) MonTellTo(ctx context.Context, name string, command Command) (R
 	var object struct {
 		Prefix string `json:"prefix"`
 	}
-	if err := json.Unmarshal(command.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
+	if err := json.Unmarshal(request.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
 		return result, errors.New("ceph: command JSON requires a string prefix")
 	}
-	jsonCommand := string(command.JSON)
-	input := append([]byte(nil), command.Input...)
+	jsonCommand := string(request.JSON)
+	input := append([]byte(nil), request.Input...)
 
 	// Own setup before opening a socket, including a DialContext or handshake
 	// still in progress when Close starts. Keep context methods and callbacks
@@ -94,7 +97,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, command Command) (R
 		return result, c.namedMonitorError(err)
 	}
 	var failures []error
-	seen := make(map[msgr.Address]bool)
+	seen := make(map[ceph.Address]bool)
 	for _, address := range addresses {
 		if address.Type != 2 || !address.Endpoint.IsValid() || seen[address] {
 			continue
@@ -114,20 +117,20 @@ func (c *Client) MonTellTo(ctx context.Context, name string, command Command) (R
 		// This connection serves one command. Its lifetime extends through
 		// cleanup, including a started write or a pending reply on cancellation.
 		defer func() { s.Fail(ErrClosed); s.Wait() }()
-		reply, err := s.Call(operation, msgr.TellCommand(fsid, []string{jsonCommand}, input))
+		reply, err := s.Call(operation, command.TellCommand(fsid, []string{jsonCommand}, input))
 		if err != nil {
 			return result, c.namedMonitorError(err)
 		}
-		code, message, err := msgr.CommandReply(reply, c.options.MaxFrameSize)
+		code, msg, err := command.CommandReply(reply, c.options.MaxFrameSize)
 		if err != nil {
 			result.Data = append([]byte(nil), reply.Data...)
-			cause := fmt.Errorf("%w: invalid command reply: %w", msgr.ErrFrame, err)
+			cause := fmt.Errorf("%w: invalid command reply: %w", message.ErrFrame, err)
 			s.Fail(cause)
 			return result, &OutcomeUnknownError{Cause: cause}
 		}
-		result = Result{Data: append([]byte(nil), reply.Data...), Message: message, Code: code}
+		result = Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
 		if code < 0 {
-			return result, &CommandError{Code: code, Message: message}
+			return result, &CommandError{Code: code, Message: msg}
 		}
 		return result, nil
 	}
@@ -151,7 +154,7 @@ func (c *Client) namedMonitorError(err error) error {
 	return errors.Join(err, ErrClosed)
 }
 
-func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]byte, []msgr.Address, error) {
+func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]byte, []ceph.Address, error) {
 	for {
 		primary, err := c.core.Monitor(ctx)
 		if err != nil {
@@ -174,7 +177,7 @@ func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]by
 		fsid := c.core.FSID
 		for _, member := range c.core.MonMap.Members {
 			if member.Name == name {
-				addresses := append([]msgr.Address(nil), member.Addresses...)
+				addresses := append([]ceph.Address(nil), member.Addresses...)
 				c.core.Mu.Unlock()
 				return fsid, addresses, nil
 			}
@@ -184,13 +187,13 @@ func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]by
 	}
 }
 
-func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid [16]byte, address msgr.Address) (_ *session.Session, err error) {
+func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address) (_ *session.Session, err error) {
 	return c.openPrivateMonitor(ctx, name, fsid, address, nil)
 }
 
 // The private connection independently admits its MON before dispatching any
 // operation payload. Its authentication never replaces the primary credentials.
-func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]byte, address msgr.Address, handle func(message.Message) error) (_ *session.Session, err error) {
+func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address, handle func(message.Message) error) (_ *session.Session, err error) {
 	// Tentacle's directed Tell connections start a full MON CephX exchange
 	// with global ID zero. Their private credentials never replace c.auth.
 	auth, err := cephx.NewClient(c.options.Identity, c.options.Key.value, 0)
@@ -199,15 +202,15 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 	}
 	setup, release := c.core.LinkedContext(ctx)
 	defer release()
-	transport, err := c.core.Open(setup, connect.DialAddress(address), address, 1, 0, session.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
+	peerTransport, err := c.core.Open(setup, connect.DialAddress(address), address, 1, 0, session.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()})
 	if err != nil {
 		return nil, err
 	}
 	ready := make(chan struct{})
 	var admitted sync.Once
 	var verified bool // Accessed only by the session reader.
-	s := session.New(transport, c.core.SessionConfig(), func(m message.Message) error {
-		if m.Type != msgr.MonMapMessage {
+	s := session.New(peerTransport, c.core.SessionConfig(), func(m message.Message) error {
+		if m.Type != ceph.MonMapMessage {
 			if verified && handle != nil {
 				return handle(m)
 			}
@@ -221,10 +224,10 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 			if errors.Is(err, maps.ErrRelease) {
 				return err
 			}
-			return fmt.Errorf("%w: invalid named MON map: %w", msgr.ErrFrame, err)
+			return fmt.Errorf("%w: invalid named MON map: %w", message.ErrFrame, err)
 		}
 		if mon.FSID != fsid {
-			return fmt.Errorf("%w: named MON FSID mismatch", msgr.ErrAuthentication)
+			return fmt.Errorf("%w: named MON FSID mismatch", transport.ErrAuthentication)
 		}
 		for _, member := range mon.Members {
 			if member.Name == name && slices.Contains(member.Addresses, address) {
@@ -247,7 +250,7 @@ func (c *Client) openPrivateMonitor(ctx context.Context, name string, fsid [16]b
 	if !attached {
 		return nil, ErrClosed
 	}
-	if err = s.Send(setup, msgr.GetMonMap()); err == nil {
+	if err = s.Send(setup, mon.GetMonMap()); err == nil {
 		err = client.WaitMonitorAdmission(setup, s, ready)
 	}
 	if err != nil {

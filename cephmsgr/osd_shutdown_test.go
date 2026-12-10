@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"sync"
 	"testing"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
@@ -52,7 +52,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	// proves the OSD handshake reached transport I/O before shutdown starts.
 	bannerRead := make(chan error, 1)
 	go func() {
-		_, err := msgr.ReadBanner(peer, msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1})
+		_, err := transport.ReadBanner(peer, transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1})
 		bannerRead <- err
 	}()
 	type openResult struct {

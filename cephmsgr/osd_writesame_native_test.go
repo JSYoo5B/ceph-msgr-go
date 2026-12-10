@@ -4,8 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
@@ -63,7 +62,7 @@ func TestOSDWriteSamePublicFreshNativeReplies(t *testing.T) {
 				// These logical native reply inputs explicitly supply ACK only;
 				// they prove wire encoding, never daemon commit or durability.
 				var unknown *OutcomeUnknownError
-				if !errors.As(got.e, &unknown) || !errors.Is(got.e, msgr.ErrFrame) {
+				if !errors.As(got.e, &unknown) || !errors.Is(got.e, message.ErrFrame) {
 					t.Fatal("native ACK-only mutation established completion", got.e)
 				}
 			}

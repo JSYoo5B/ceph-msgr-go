@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -23,7 +23,7 @@ func publicLimitCorruptReply(reply *message.Message, mode string, limit uint32) 
 		reply.Data = make([]byte, limit)
 	case "bytes":
 		offset := 4 // MMgrCommandReply and MCommandReply status string length.
-		if reply.Type == msgr.MonCommandReplyMessage {
+		if reply.Type == ceph.MonCommandReplyMessage {
 			offset += 18 // MMonCommandAck's PaxosServiceMessage prefix.
 		}
 		binary.LittleEndian.PutUint32(reply.Front[offset:], limit+1)
@@ -104,12 +104,12 @@ func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) 
 					t.Fatal("failed secure source did not retain the reply's original classes", source.Err())
 				}
 				request := nextTellRequest(t, ctx, f)
-				wantRole, wantType := uint8(1), msgr.MonCommandMessage
+				wantRole, wantType := uint8(1), ceph.MonCommandMessage
 				if mgr {
-					wantRole, wantType = 16, msgr.MgrCommandMessage
+					wantRole, wantType = 16, ceph.MgrCommandMessage
 				}
 				if index >= 2 {
-					wantType = msgr.TellCommandMessage
+					wantType = ceph.TellCommandMessage
 				}
 				if request.role != wantRole || request.data.Type != wantType || !bytes.Equal(request.data.Data, input) || f.calls.Load() != 1 {
 					t.Fatal("limit failure occurred before the exact command reached its intended daemon")
@@ -146,7 +146,7 @@ func TestPublicNamedReplyLimitsPreservePrimaryAndDoNotReplay(t *testing.T) {
 			result, err := f.c.MonTellTo(f.ctx, "b", Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 			publicLimitUnknown(t, result, err, mode, input)
 			failed := namedTestTarget(t, f)
-			failed.next(t, f.ctx, msgr.TellCommandMessage)
+			failed.next(t, f.ctx, ceph.TellCommandMessage)
 			if failed.tellCount.Load() != 1 || f.namedDials.Load() != 1 || f.monDials.Load() != 1 || f.mgrDials.Load() != 0 {
 				t.Fatal("private reply refusal replayed the mutation, failed over, or affected another daemon")
 			}
@@ -156,7 +156,7 @@ func TestPublicNamedReplyLimitsPreservePrimaryAndDoNotReplay(t *testing.T) {
 				t.Fatal("a new directed operation did not return its known raw result", err)
 			}
 			fresh := namedTestTarget(t, f)
-			request := fresh.next(t, f.ctx, msgr.TellCommandMessage)
+			request := fresh.next(t, f.ctx, ceph.TellCommandMessage)
 			if !bytes.Contains(request.Front, []byte(`"status"`)) || fresh.tellCount.Load() != 1 || failed.tellCount.Load() != 1 || f.namedDials.Load() != 2 || f.monDials.Load() != 1 || f.mgrDials.Load() != 0 {
 				t.Fatal("explicit recovery changed the target or replayed the prior unknown operation")
 			}

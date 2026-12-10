@@ -74,7 +74,7 @@ const (
 // Beyond the base Features:
 //
 //   - OBJECTLOCATOR (8) and PGID64 (9): they select the MOSDOp v6 and
-//     MOSDOpReply 6/2 forms of package internal/osd, the only forms this
+//     MOSDOpReply 6/2 forms of package internal/proto/osd, the only forms this
 //     session encodes and decodes (osd.EncodeRequest, osd.DecodeReply).
 //     NEW_OSDOP_ENCODING (56) and NEW_OSDOPREPLY_ENCODING (58) are not
 //     advertised, so the OSD never selects another form.
@@ -106,12 +106,12 @@ const MDSOSDRequiredFeatures uint64 = RequiredFeatures | 1<<8 | 1<<9 | 1<<12
 //   - PGID64 (9) and MDSENC (29): with MSG_ADDR2 and the SERVER_NAUTILUS
 //     mask of the base they make a stock rank send MMDSMap's nested MDSMap as
 //     it encoded it (messages/MMDSMap.h encode_payload), the only form the
-//     role decodes (internal/mds DecodeMDSMapMessage). MSG_ADDR2 and
+//     role decodes (internal/proto/mds DecodeMDSMapMessage). MSG_ADDR2 and
 //     SERVER_NAUTILUS also select the versioned entity_addr_t of the client
 //     maps of MMDSCacheRejoin and MExportCaps, the form those codecs admit.
 //
 // No other bit selects an encoding of a cache or migrator message
-// (internal/mds peer_messages.go).
+// (internal/proto/mds peer_messages.go).
 const MDSPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<29
 
 // MDSPeerRequiredFeatures is what the MDS role requires of an MDS peer: the
@@ -121,7 +121,7 @@ const MDSPeerRequiredFeatures uint64 = RequiredFeatures | 1<<0 | 1<<9 | 1<<29
 
 // MDSClientFeatures is what the MDS role advertises in SERVER_IDENT to a
 // CLIENT peer (part 4, stateful_server). Beyond the base Features, each bit
-// selects a form the client-traffic codecs implement (internal/mds
+// selects a form the client-traffic codecs implement (internal/proto/mds
 // server_messages.go):
 //
 //   - FLOCK (3) and EXPORT_PEER (37): a stock client writes, and the MDS

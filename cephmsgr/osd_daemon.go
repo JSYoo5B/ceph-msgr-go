@@ -5,6 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"slices"
@@ -15,8 +20,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -71,51 +75,51 @@ var ErrOSDMonitorExpired = errors.New("ceph: OSD daemon MON session handle expir
 // ErrOSDControlContent refuses consumer content the pinned encoder could not
 // have written: a malformed raw structure, map keys out of order or
 // duplicated, or a frame over MaxFrameSize. Nothing was sent.
-var ErrOSDControlContent = msgr.ErrOSDControlContent
+var ErrOSDControlContent = osd.ErrOSDControlContent
 
 // Wire types of the OSD role's control messages, shared with the encoders
-// and decoders (internal/msgr osd_control.go). PaxosVersion is the
+// and decoders (internal/proto/osd osd_control.go). PaxosVersion is the
 // PaxosServiceMessage version a stock OSD sets to its current OSDMap epoch;
 // a MON holds a message whose version it has not committed until it has.
 type (
-	OSDAddress             = msgr.Address
-	PGID                   = msgr.PGID
-	SPGID                  = msgr.SPGID
-	EVersion               = msgr.EVersion
-	UTime                  = msgr.UTime
-	SnapInterval           = msgr.SnapInterval
-	OSDBoot                = msgr.OSDBoot
-	OSDAlive               = msgr.OSDAlive
-	OSDFailure             = msgr.OSDFailure
-	OSDMarkMeDown          = msgr.OSDMarkMeDown
-	OSDMarkMeDead          = msgr.OSDMarkMeDead
-	OSDFull                = msgr.OSDFull
-	OSDBeacon              = msgr.OSDBeacon
-	OSDPGTemp              = msgr.OSDPGTemp
-	OSDPGTempEntry         = msgr.PGTempEntry
-	OSDPGCreated           = msgr.OSDPGCreated
-	OSDPGReadyToMerge      = msgr.OSDPGReadyToMerge
-	MonGetPurgedSnaps      = msgr.MonGetPurgedSnaps
-	MonGetPurgedSnapsReply = msgr.MonGetPurgedSnapsReply
-	PurgedSnapsEpoch       = msgr.PurgedSnapsEpoch
-	PurgedSnapsPool        = msgr.PurgedSnapsPool
-	OSDPGCreate2           = msgr.OSDPGCreate2
-	OSDPGCreate            = msgr.PGCreate
-	OSDPGCreateExtra       = msgr.PGCreateExtra
-	OSDScrub2              = msgr.OSDScrub2
-	OSDForceRecovery       = msgr.OSDForceRecovery
+	OSDAddress             = ceph.Address
+	PGID                   = osd.PGID
+	SPGID                  = osd.SPGID
+	EVersion               = osd.EVersion
+	UTime                  = codec.UTime
+	SnapInterval           = osd.SnapInterval
+	OSDBoot                = osd.OSDBoot
+	OSDAlive               = osd.OSDAlive
+	OSDFailure             = osd.OSDFailure
+	OSDMarkMeDown          = osd.OSDMarkMeDown
+	OSDMarkMeDead          = osd.OSDMarkMeDead
+	OSDFull                = osd.OSDFull
+	OSDBeacon              = osd.OSDBeacon
+	OSDPGTemp              = osd.OSDPGTemp
+	OSDPGTempEntry         = osd.PGTempEntry
+	OSDPGCreated           = osd.OSDPGCreated
+	OSDPGReadyToMerge      = osd.OSDPGReadyToMerge
+	MonGetPurgedSnaps      = osd.MonGetPurgedSnaps
+	MonGetPurgedSnapsReply = osd.MonGetPurgedSnapsReply
+	PurgedSnapsEpoch       = osd.PurgedSnapsEpoch
+	PurgedSnapsPool        = osd.PurgedSnapsPool
+	OSDPGCreate2           = osd.OSDPGCreate2
+	OSDPGCreate            = osd.PGCreate
+	OSDPGCreateExtra       = osd.PGCreateExtra
+	OSDScrub2              = osd.OSDScrub2
+	OSDForceRecovery       = osd.OSDForceRecovery
 )
 
 // MonSubscribeItem is one MMonSubscribe entry of a daemon role's
 // Subscribe: the map name, the first epoch wanted (0: the latest) and the
 // flags (1: one time).
-type MonSubscribeItem = msgr.SubscribeItem
+type MonSubscribeItem = mon.SubscribeItem
 
 // MOSDFailure flags.
 const (
-	OSDFailureAlive     = msgr.OSDFailureAlive
-	OSDFailureFailed    = msgr.OSDFailureFailed
-	OSDFailureImmediate = msgr.OSDFailureImmediate
+	OSDFailureAlive     = osd.OSDFailureAlive
+	OSDFailureFailed    = osd.OSDFailureFailed
+	OSDFailureImmediate = osd.OSDFailureImmediate
 )
 
 // OSDDaemonOptions configures DialOSDDaemon. Fields mean what they mean on
@@ -180,7 +184,7 @@ type OSDDaemonState struct {
 // osdRole is the OSD role's part of a MON control channel.
 type osdRole struct {
 	id              int32
-	public          []msgr.Address
+	public          []ceph.Address
 	maxInboundBytes uint64
 }
 
@@ -362,16 +366,16 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 	out := rawOSDControl(m, peer, generation)
 	var err error
 	switch m.Type {
-	case msgr.OSDMapMessage:
+	case ceph.OSDMapMessage:
 		if m.Version != 4 || m.CompatVersion != 3 {
-			return out, fmt.Errorf("%w: MOSDMap %d/%d is not written to this session", msgr.ErrFrame, m.Version, m.CompatVersion)
+			return out, fmt.Errorf("%w: MOSDMap %d/%d is not written to this session", message.ErrFrame, m.Version, m.CompatVersion)
 		}
 		var decoded maps.OSDMessage
 		if decoded, err = maps.DecodeOSDMessage(m, limit); err == nil {
 			batch := publicOSDMapBatch(m, decoded)
 			out.OSDMap = &batch
 		}
-	case msgr.MgrMapMessage:
+	case ceph.MgrMapMessage:
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr maps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
@@ -379,48 +383,48 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 				out.MgrMap = &mapped
 			}
 		}
-	case msgr.OSDPGCreate2Message:
-		var c msgr.OSDPGCreate2
-		if c, err = msgr.DecodeOSDPGCreate2(m, limit); err == nil {
+	case osd.OSDPGCreate2Message:
+		var c osd.OSDPGCreate2
+		if c, err = osd.DecodeOSDPGCreate2(m, limit); err == nil {
 			out.PGCreate = &c
 		}
-	case msgr.MonGetPurgedSnapsReplyMessage:
-		var r msgr.MonGetPurgedSnapsReply
-		if r, err = msgr.DecodeMonGetPurgedSnapsReply(m, limit); err == nil {
+	case osd.MonGetPurgedSnapsReplyMessage:
+		var r osd.MonGetPurgedSnapsReply
+		if r, err = osd.DecodeMonGetPurgedSnapsReply(m, limit); err == nil {
 			out.PurgedSnaps = &r
 		}
-	case msgr.OSDMarkMeDownMessage:
-		var r msgr.OSDMarkMeDown
-		if r, err = msgr.DecodeOSDMarkMeDown(m, limit); err == nil {
+	case osd.OSDMarkMeDownMessage:
+		var r osd.OSDMarkMeDown
+		if r, err = osd.DecodeOSDMarkMeDown(m, limit); err == nil {
 			out.MarkMeDown = &r
 		}
-	case msgr.OSDScrub2Message:
-		var r msgr.OSDScrub2
-		if r, err = msgr.DecodeOSDScrub2(m, limit); err == nil {
+	case osd.OSDScrub2Message:
+		var r osd.OSDScrub2
+		if r, err = osd.DecodeOSDScrub2(m, limit); err == nil {
 			out.Scrub = &r
 		}
-	case msgr.OSDForceRecoveryMessage:
-		var r msgr.OSDForceRecovery
-		if r, err = msgr.DecodeOSDForceRecovery(m, limit); err == nil {
+	case osd.OSDForceRecoveryMessage:
+		var r osd.OSDForceRecovery
+		if r, err = osd.DecodeOSDForceRecovery(m, limit); err == nil {
 			out.ForceRecovery = &r
 		}
-	case msgr.MgrConfigureMessage:
+	case mgr.MgrConfigureMessage:
 		if peer == entityMGR {
-			var c msgr.MgrConfigure
-			if c, err = msgr.DecodeMgrConfigure(m, limit); err == nil {
+			var c mgr.MgrConfigure
+			if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
 				out.MgrConfigure = &MgrServiceConfigure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
 			}
 		}
-	case msgr.OSDPingMessage:
+	case osd.OSDPingMessage:
 		if peer == entityOSD {
-			var p msgr.OSDPing
-			if p, err = msgr.DecodeOSDPing(m, limit); err == nil {
+			var p osd.OSDPing
+			if p, err = osd.DecodeOSDPing(m, limit); err == nil {
 				out.Ping = &p
 			}
 		}
-	case msgr.MgrCloseMessage:
+	case mgr.MgrCloseMessage:
 		if peer == entityMGR {
-			if _, _, err = msgr.DecodeMgrClose(m, limit); err == nil {
+			if _, _, err = mgr.DecodeMgrClose(m, limit); err == nil {
 				out.MgrClose = true
 			}
 		}
@@ -537,12 +541,12 @@ func (m *OSDMonitorSession) send(ctx context.Context, message message.Message, e
 // (empty or repeated names, more than 64, a frame over MaxFrameSize) are
 // refused with ErrOSDControlContent before anything is sent.
 func (m *OSDMonitorSession) Subscribe(ctx context.Context, items []MonSubscribeItem) error {
-	message, err := msgr.SubscribeItems(items, m.daemon.core.options.Hostname, m.limit())
+	message, err := mon.SubscribeItems(items, m.daemon.core.options.Hostname, m.limit())
 	return m.send(ctx, message, osdContent(err))
 }
 
 // osdContent marks a refusal of a daemon encoder the OSD role shares with
-// the MDS role (internal/msgr mgr_daemon_client.go) as ErrOSDControlContent.
+// the MDS role (internal/proto/mgr mgr_daemon_client.go) as ErrOSDControlContent.
 func osdContent(err error) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrOSDControlContent, err)
@@ -552,7 +556,7 @@ func osdContent(err error) error {
 
 // GetOSDMaps sends MMonGetOSDMap for inclusive full and incremental ranges.
 func (m *OSDMonitorSession) GetOSDMaps(ctx context.Context, fullFirst, fullLast, incrementalFirst, incrementalLast uint32) error {
-	return m.send(ctx, msgr.GetOSDMaps(fullFirst, fullLast, incrementalFirst, incrementalLast), nil)
+	return m.send(ctx, mon.GetOSDMaps(fullFirst, fullLast, incrementalFirst, incrementalLast), nil)
 }
 
 func (m *OSDMonitorSession) limit() uint32 { return m.daemon.core.options.MaxFrameSize }
@@ -561,69 +565,69 @@ func (m *OSDMonitorSession) limit() uint32 { return m.daemon.core.options.MaxFra
 // unchanged; a stock MON ignores a boot whose claim lacks the full
 // SERVER_REEF mask and logs why (OSDMonitor::preprocess_boot).
 func (m *OSDMonitorSession) SendBoot(ctx context.Context, b OSDBoot) error {
-	message, err := msgr.EncodeOSDBoot(b, m.limit())
+	message, err := osd.EncodeOSDBoot(b, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendAlive sends MOSDAlive 1/0.
 func (m *OSDMonitorSession) SendAlive(ctx context.Context, a OSDAlive) error {
-	message, err := msgr.EncodeOSDAlive(a, m.limit())
+	message, err := osd.EncodeOSDAlive(a, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendFailure sends MOSDFailure 4/4: a failure report, or with
 // OSDFailureAlive the cancellation of one.
 func (m *OSDMonitorSession) SendFailure(ctx context.Context, f OSDFailure) error {
-	message, err := msgr.EncodeOSDFailure(f, m.limit())
+	message, err := osd.EncodeOSDFailure(f, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendMarkMeDown sends MOSDMarkMeDown 4/3. With RequestAck the MON echoes
 // it, delivered through Next.
 func (m *OSDMonitorSession) SendMarkMeDown(ctx context.Context, r OSDMarkMeDown) error {
-	message, err := msgr.EncodeOSDMarkMeDown(r, m.limit())
+	message, err := osd.EncodeOSDMarkMeDown(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendMarkMeDead sends MOSDMarkMeDead 1/1.
 func (m *OSDMonitorSession) SendMarkMeDead(ctx context.Context, r OSDMarkMeDead) error {
-	message, err := msgr.EncodeOSDMarkMeDead(r, m.limit())
+	message, err := osd.EncodeOSDMarkMeDead(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendFull sends MOSDFull 1/0.
 func (m *OSDMonitorSession) SendFull(ctx context.Context, f OSDFull) error {
-	message, err := msgr.EncodeOSDFull(f, m.limit())
+	message, err := osd.EncodeOSDFull(f, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendBeacon sends MOSDBeacon 3/1.
 func (m *OSDMonitorSession) SendBeacon(ctx context.Context, b OSDBeacon) error {
-	message, err := msgr.EncodeOSDBeacon(b, m.limit())
+	message, err := osd.EncodeOSDBeacon(b, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendPGTemp sends MOSDPGTemp 2/1; entries in ascending PG order.
 func (m *OSDMonitorSession) SendPGTemp(ctx context.Context, t OSDPGTemp) error {
-	message, err := msgr.EncodeOSDPGTemp(t, m.limit())
+	message, err := osd.EncodeOSDPGTemp(t, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendPGCreated sends MOSDPGCreated 1/0.
 func (m *OSDMonitorSession) SendPGCreated(ctx context.Context, c OSDPGCreated) error {
-	message, err := msgr.EncodeOSDPGCreated(c, m.limit())
+	message, err := osd.EncodeOSDPGCreated(c, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendPGReadyToMerge sends MOSDPGReadyToMerge 1/0.
 func (m *OSDMonitorSession) SendPGReadyToMerge(ctx context.Context, r OSDPGReadyToMerge) error {
-	message, err := msgr.EncodeOSDPGReadyToMerge(r, m.limit())
+	message, err := osd.EncodeOSDPGReadyToMerge(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // GetPurgedSnaps sends MMonGetPurgedSnaps 1/0; the reply arrives through
 // Next.
 func (m *OSDMonitorSession) GetPurgedSnaps(ctx context.Context, g MonGetPurgedSnaps) error {
-	message, err := msgr.EncodeMonGetPurgedSnaps(g, m.limit())
+	message, err := osd.EncodeMonGetPurgedSnaps(g, m.limit())
 	return m.send(ctx, message, err)
 }

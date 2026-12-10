@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func gateTellReply(t *testing.T, kind uint16, transaction, sequence uint64) []byte {
@@ -66,33 +67,33 @@ func readExactly(t *testing.T, conn net.Conn, size int) []byte {
 func TestTellReplyGateWithholdsOnlyTheBoundTransactionReply(t *testing.T) {
 	gate := newTellReplyGate()
 	conn, peer := gatedPipe(t, gate, 2)
-	command := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config set","var":"log_max_recent","val":["10001"]}`}, nil)
-	gate.arm(command.Front, command.Data)
+	selected := command.TellCommand([16]byte{1}, []string{`{"prefix":"config set","var":"log_max_recent","val":["10001"]}`}, nil)
+	gate.arm(selected.Front, selected.Data)
 	// A different command on the same connection never binds the armed gate.
-	bindGate(t, conn, peer, msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config get","var":"log_max_recent"}`}, nil), 1, 1)
+	bindGate(t, conn, peer, command.TellCommand([16]byte{1}, []string{`{"prefix":"config get","var":"log_max_recent"}`}, nil), 1, 1)
 	if _, _, _, bound := gate.binding(); bound {
 		t.Fatal("a different command bound the gate")
 	}
-	bindGate(t, conn, peer, command, 2, 2)
+	bindGate(t, conn, peer, selected, 2, 2)
 	connection, transaction, sequence, bound := gate.binding()
 	if !bound || connection != 2 || transaction != 2 || sequence != 2 {
 		t.Fatal("the gate is not bound to the selected command's own identity", connection, transaction, sequence, bound)
 	}
 	// A later identical write never moves the binding.
-	bindGate(t, conn, peer, command, 9, 9)
+	bindGate(t, conn, peer, selected, 9, 9)
 	if _, transaction, _, _ := gate.binding(); transaction != 2 {
 		t.Fatal("a replayed write rebound the gate", transaction)
 	}
 
-	banner := msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode()
-	hello := tellFrame(t, message.Message{Type: msgr.MgrMapMessage, Version: 1, Sequence: 1, Front: []byte("map")})
+	banner := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode()
+	hello := tellFrame(t, message.Message{Type: ceph.MgrMapMessage, Version: 1, Sequence: 1, Front: []byte("map")})
 	// Near misses on the bound connection: the same type with another
 	// transaction, and the bound transaction with another reply type.
-	otherTransaction := gateTellReply(t, msgr.TellCommandReplyMessage, 1, 2)
-	otherType := gateTellReply(t, msgr.MgrCommandReplyMessage, 2, 3)
+	otherTransaction := gateTellReply(t, ceph.TellCommandReplyMessage, 1, 2)
+	otherType := gateTellReply(t, ceph.MgrCommandReplyMessage, 2, 3)
 	passed := bytes.Join([][]byte{banner, hello, otherTransaction, otherType}, nil)
-	withheld := gateTellReply(t, msgr.TellCommandReplyMessage, 2, 4)
-	trailing := gateTellReply(t, msgr.TellCommandReplyMessage, 3, 5)
+	withheld := gateTellReply(t, ceph.TellCommandReplyMessage, 2, 4)
+	trailing := gateTellReply(t, ceph.TellCommandReplyMessage, 3, 5)
 	go func() {
 		// Three-byte fragments: frame boundaries never align with reads.
 		stream := bytes.Join([][]byte{passed, withheld, trailing}, nil)
@@ -126,7 +127,7 @@ func TestTellReplyGateWithholdsOnlyTheBoundTransactionReply(t *testing.T) {
 		t.Fatal("the gate never decoded the bound reply")
 	}
 	held, err := gate.heldReply()
-	if err != nil || held != (tellHeldReply{Connection: 2, Type: msgr.TellCommandReplyMessage, Transaction: 2, Sequence: 4, FrameBytes: len(withheld)}) {
+	if err != nil || held != (tellHeldReply{Connection: 2, Type: ceph.TellCommandReplyMessage, Transaction: 2, Sequence: 4, FrameBytes: len(withheld)}) {
 		t.Fatal("withheld reply identity", held, err)
 	}
 	select {
@@ -151,7 +152,7 @@ func TestTellReplyGatePassesTheBoundTransactionOnAnotherConnection(t *testing.T)
 	gate := newTellReplyGate()
 	bound, boundPeer := gatedPipe(t, gate, 2)
 	other, otherPeer := gatedPipe(t, gate, 3)
-	command := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config set"}`}, nil)
+	command := command.TellCommand([16]byte{1}, []string{`{"prefix":"config set"}`}, nil)
 	gate.arm(command.Front, command.Data)
 	bindGate(t, bound, boundPeer, command, 2, 2)
 	// The same command written later on another connection is not a binding,
@@ -160,7 +161,7 @@ func TestTellReplyGatePassesTheBoundTransactionOnAnotherConnection(t *testing.T)
 	if connection, _, _, _ := gate.binding(); connection != 2 {
 		t.Fatal("a later connection took over the binding", connection)
 	}
-	stream := append(msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode(), gateTellReply(t, msgr.TellCommandReplyMessage, 2, 1)...)
+	stream := append(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode(), gateTellReply(t, ceph.TellCommandReplyMessage, 2, 1)...)
 	go func() { _, _ = otherPeer.Write(stream) }()
 	if got := readExactly(t, other, len(stream)); !bytes.Equal(got, stream) {
 		t.Fatal("another connection's reply was changed")
@@ -175,11 +176,11 @@ func TestTellReplyGatePassesTheBoundTransactionOnAnotherConnection(t *testing.T)
 func TestTellReplyGateRecordsAnUndecodableStreamAndForwardsIt(t *testing.T) {
 	gate := newTellReplyGate()
 	conn, peer := gatedPipe(t, gate, 1)
-	command := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config set"}`}, nil)
+	command := command.TellCommand([16]byte{1}, []string{`{"prefix":"config set"}`}, nil)
 	gate.arm(command.Front, command.Data)
 	bindGate(t, conn, peer, command, 2, 2)
 	// Not a CRC frame after the banner, as a secure stream would be.
-	stream := append(msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode(), bytes.Repeat([]byte{0xee}, 96)...)
+	stream := append(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode(), bytes.Repeat([]byte{0xee}, 96)...)
 	go func() { _, _ = peer.Write(stream) }()
 	if got := readExactly(t, conn, len(stream)); !bytes.Equal(got, stream) {
 		t.Fatal("an undecodable stream was changed")
@@ -190,7 +191,7 @@ func TestTellReplyGateRecordsAnUndecodableStreamAndForwardsIt(t *testing.T) {
 	// A truncated final frame is released unchanged with the original error.
 	gate = newTellReplyGate()
 	conn, peer = gatedPipe(t, gate, 1)
-	partial := append(msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode(), gateTellReply(t, msgr.TellCommandReplyMessage, 7, 1)[:20]...)
+	partial := append(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode(), gateTellReply(t, ceph.TellCommandReplyMessage, 7, 1)[:20]...)
 	go func() { _, _ = peer.Write(partial); peer.Close() }()
 	got, err := io.ReadAll(conn)
 	if err != nil || !bytes.Equal(got, partial) {
@@ -315,13 +316,13 @@ func TestReplyGateConnectionsCloseOnceForEveryCaller(t *testing.T) {
 		gate := newTellReplyGate()
 		local, peer := net.Pipe()
 		conn := newTellReplyGateConn(&strictCloseConn{Conn: local}, gate, 1)
-		command := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config set"}`}, nil)
+		command := command.TellCommand([16]byte{1}, []string{`{"prefix":"config set"}`}, nil)
 		gate.arm(command.Front, command.Data)
 		bindGate(t, conn, peer, command, 2, 2)
-		stream := append(msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode(), gateTellReply(t, msgr.TellCommandReplyMessage, 2, 1)...)
+		stream := append(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode(), gateTellReply(t, ceph.TellCommandReplyMessage, 2, 1)...)
 		// The banner arrives in the same read as the reply and still passes.
 		go func() { _, _ = peer.Write(stream) }()
-		banner := len(stream) - len(gateTellReply(t, msgr.TellCommandReplyMessage, 2, 1))
+		banner := len(stream) - len(gateTellReply(t, ceph.TellCommandReplyMessage, 2, 1))
 		if got := readExactly(t, conn, banner); !bytes.Equal(got, stream[:banner]) {
 			t.Fatal("bytes received together with the withheld reply were changed")
 		}
@@ -353,17 +354,17 @@ func TestTellReplyGateDeliversTheWholePrefixBeforeParking(t *testing.T) {
 			gate := newTellReplyGate()
 			local, peer := net.Pipe()
 			conn := newTellReplyGateConn(&strictCloseConn{Conn: local}, gate, 2)
-			command := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config set"}`}, nil)
+			command := command.TellCommand([16]byte{1}, []string{`{"prefix":"config set"}`}, nil)
 			gate.arm(command.Front, command.Data)
 			bindGate(t, conn, peer, command, 2, 2)
 			passed := bytes.Join([][]byte{
-				msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode(),
-				tellFrame(t, message.Message{Type: msgr.MgrMapMessage, Version: 1, Sequence: 1, Front: bytes.Repeat([]byte("m"), 300)}),
-				gateTellReply(t, msgr.TellCommandReplyMessage, 1, 2),
-				gateTellReply(t, msgr.MgrCommandReplyMessage, 2, 3),
+				transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode(),
+				tellFrame(t, message.Message{Type: ceph.MgrMapMessage, Version: 1, Sequence: 1, Front: bytes.Repeat([]byte("m"), 300)}),
+				gateTellReply(t, ceph.TellCommandReplyMessage, 1, 2),
+				gateTellReply(t, ceph.MgrCommandReplyMessage, 2, 3),
 			}, nil)
-			withheld := gateTellReply(t, msgr.TellCommandReplyMessage, 2, 4)
-			later := gateTellReply(t, msgr.TellCommandReplyMessage, 3, 5)
+			withheld := gateTellReply(t, ceph.TellCommandReplyMessage, 2, 4)
+			later := gateTellReply(t, ceph.TellCommandReplyMessage, 3, 5)
 			stream := bytes.Join([][]byte{passed, withheld, later}, nil)
 			go func() {
 				for len(stream) > 0 {
@@ -442,7 +443,7 @@ func TestHeldReplyDoesNotOrderTheLocalWriteReceipt(t *testing.T) {
 	var writes atomic.Int32
 	late := &lateReturnConn{Conn: gated, release: make(chan struct{})}
 	conn := &commandWriteProbe{Conn: &monOutcomeConn{Conn: late, record: probe, connection: 7, peer: "mgr.x"}, writes: &writes}
-	command := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config set","val":"` + string(bytes.Repeat([]byte("a"), 8<<10)) + `"}`}, nil)
+	command := command.TellCommand([16]byte{1}, []string{`{"prefix":"config set","val":"` + string(bytes.Repeat([]byte("a"), 8<<10)) + `"}`}, nil)
 	gate.arm(command.Front, command.Data)
 	command.Transaction, command.Sequence = 5, 3
 	frame := tellFrame(t, command)
@@ -458,7 +459,7 @@ func TestHeldReplyDoesNotOrderTheLocalWriteReceipt(t *testing.T) {
 	if _, err := io.ReadFull(peer, make([]byte, len(frame))); err != nil {
 		t.Fatal(err)
 	}
-	reply := append(msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode(), gateTellReply(t, msgr.TellCommandReplyMessage, 5, 1)...)
+	reply := append(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode(), gateTellReply(t, ceph.TellCommandReplyMessage, 5, 1)...)
 	go func() { _, _ = peer.Write(reply) }()
 	go func() {
 		// A session-like reader: it keeps reading until the connection ends.
@@ -515,7 +516,7 @@ func TestHeldReplyDoesNotOrderTheLocalWriteReceipt(t *testing.T) {
 func TestRepeatedReadReceiptWaitsForItsOwnWrite(t *testing.T) {
 	probe := &monOutcomeWrites{}
 	probe.enabled.Store(true)
-	read := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config get","key":"x"}`}, nil)
+	read := command.TellCommand([16]byte{1}, []string{`{"prefix":"config get","key":"x"}`}, nil)
 	late := make(chan struct{})
 	written := make(chan error, 2)
 	for connection := uint64(1); connection <= 2; connection++ {

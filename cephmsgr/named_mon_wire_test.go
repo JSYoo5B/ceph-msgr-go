@@ -4,14 +4,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type namedTestMember struct {
 	name      string
-	addresses []msgr.Address
+	addresses []ceph.Address
 }
 
 // These bytes are laid out independently of Address.Encode and maps.DecodeMon:
@@ -19,7 +19,7 @@ type namedTestMember struct {
 // mon_info_t v6. Authentication and framing reuse the existing synthetic peer.
 // Wire sources: src/msg/msg_types.h and src/mon/MonMap.{h,cc}, pinned at
 // 7f793731f1b39eb4f465e960113d2363c311b964. No upstream code is copied.
-func namedTestAddress(a msgr.Address) []byte {
+func namedTestAddress(a ceph.Address) []byte {
 	body := binary.LittleEndian.AppendUint32(nil, a.Type)
 	body = binary.LittleEndian.AppendUint32(body, a.Nonce)
 	var sock []byte
@@ -55,7 +55,7 @@ func namedTestString(p []byte, text string) []byte {
 	return append(p, text...)
 }
 
-func namedTestAddresses(addresses []msgr.Address) []byte {
+func namedTestAddresses(addresses []ceph.Address) []byte {
 	p := binary.LittleEndian.AppendUint32([]byte{2}, uint32(len(addresses)))
 	for _, a := range addresses {
 		p = append(p, namedTestAddress(a)...)
@@ -114,15 +114,15 @@ func (c *namedTestTraceConn) Read(p []byte) (int, error) {
 
 func namedTestInitialID(p []byte) (uint64, error) {
 	raw := bytes.NewReader(p)
-	if _, err := msgr.ReadBanner(raw, msgr.Banner{Supported: 3, Required: 1}); err != nil {
+	if _, err := transport.ReadBanner(raw, transport.Banner{Supported: 3, Required: 1}); err != nil {
 		return 0, err
 	}
-	r := msgr.NewReader(raw, 0)
-	if frame, err := r.Read(); err != nil || frame.Tag != msgr.Hello {
+	r := transport.NewReader(raw, 0)
+	if frame, err := r.Read(); err != nil || frame.Tag != transport.Hello {
 		return 0, errors.New("initial HELLO missing")
 	}
 	frame, err := r.Read()
-	if err != nil || frame.Tag != msgr.AuthRequest || len(frame.Segments) != 1 {
+	if err != nil || frame.Tag != transport.AuthRequest || len(frame.Segments) != 1 {
 		return 0, errors.New("initial AUTH_REQUEST missing")
 	}
 	front := frame.Segments[0]
@@ -143,7 +143,7 @@ func namedTestInitialID(p []byte) (uint64, error) {
 	}
 	global := binary.LittleEndian.Uint64(body[9+n:])
 	more, err := r.Read()
-	if err != nil || more.Tag != msgr.AuthRequestMore || len(more.Segments) != 1 {
+	if err != nil || more.Tag != transport.AuthRequestMore || len(more.Segments) != 1 {
 		return 0, errors.New("initial CephX proof missing")
 	}
 	encoded := more.Segments[0]
@@ -161,10 +161,10 @@ func namedTestInitialID(p []byte) (uint64, error) {
 
 func namedTestClientID(p []byte) (uint64, error) {
 	raw := bytes.NewReader(p)
-	if _, err := msgr.ReadBanner(raw, msgr.Banner{Supported: 3, Required: 1}); err != nil {
+	if _, err := transport.ReadBanner(raw, transport.Banner{Supported: 3, Required: 1}); err != nil {
 		return 0, err
 	}
-	r := msgr.NewReader(raw, 0)
+	r := transport.NewReader(raw, 0)
 	for range 3 {
 		if _, err := r.Read(); err != nil {
 			return 0, err
@@ -175,8 +175,8 @@ func namedTestClientID(p []byte) (uint64, error) {
 		secret[i] = byte(i)
 	} // Existing mock peer's independent secure secret.
 	r.EnableSecure(secret[:16], secret[28:40])
-	var frame msgr.Frame
-	for _, tag := range []msgr.Tag{msgr.AuthSignature, msgr.CompressionRequest, msgr.ClientIdent} {
+	var frame transport.Frame
+	for _, tag := range []transport.Tag{transport.AuthSignature, transport.CompressionRequest, transport.ClientIdent} {
 		var err error
 		frame, err = r.Read()
 		if err != nil || frame.Tag != tag || len(frame.Segments) != 1 {

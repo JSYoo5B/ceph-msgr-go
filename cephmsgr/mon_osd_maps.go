@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -208,9 +208,9 @@ func (s *OSDMapStream) run() {
 		c := s.client
 		c.core.Mu.Lock()
 		terminal, closed, authErr := s.terminal, c.core.Closed, c.core.AuthErr
-		mon, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
+		monSession, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
 		previous := s.observed
-		if mon != previous || !ready {
+		if monSession != previous || !ready {
 			s.source = nil
 		}
 		c.core.Mu.Unlock()
@@ -225,31 +225,31 @@ func (s *OSDMapStream) run() {
 			s.stop(authErr)
 			return
 		}
-		if previous != nil && previous == mon && fatalLogSessionError(previous.Err()) {
+		if previous != nil && previous == monSession && fatalLogSessionError(previous.Err()) {
 			if s.failCurrent(previous, previous.Err()) {
 				return
 			}
 			continue
 		}
-		if mon != nil && ready && mon.Err() == nil {
+		if monSession != nil && ready && monSession.Err() == nil {
 			c.core.Mu.Lock()
-			register := s.terminal == nil && c.core.Mon == mon && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && s.source != mon
+			register := s.terminal == nil && c.core.Mon == monSession && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && s.source != monSession
 			next := s.startEpoch
 			if register {
 				if s.hasEpoch {
 					next = max(s.startEpoch, s.lastEpoch+1) // uint64 also represents MaxUint32 + 1.
 				}
-				s.source, s.observed = mon, mon
+				s.source, s.observed = monSession, monSession
 			}
 			c.core.Mu.Unlock()
 			if register {
-				if err := mon.Send(s.ctx, msgr.OSDMapSubscribe(next, false, c.options.Hostname)); err != nil {
+				if err := monSession.Send(s.ctx, mon.OSDMapSubscribe(next, false, c.options.Hostname)); err != nil {
 					if watchErr := s.ctx.Err(); watchErr != nil {
 						s.stop(watchErr)
 						return
 					}
 					if fatalLogSessionError(err) {
-						if s.failCurrent(mon, err) {
+						if s.failCurrent(monSession, err) {
 							return
 						}
 						continue
@@ -259,16 +259,16 @@ func (s *OSDMapStream) run() {
 			}
 		}
 		var monDone <-chan struct{}
-		if mon != nil {
-			monDone = mon.Done()
+		if monSession != nil {
+			monDone = monSession.Done()
 		}
 		select {
 		case <-changed:
 		case <-monDone:
 			// onClose publishes changed after the session becomes terminal.
 			// Wait on changed below rather than spinning on a closed Done.
-			if (ready || previous == mon) && fatalLogSessionError(mon.Err()) {
-				if s.failCurrent(mon, mon.Err()) {
+			if (ready || previous == monSession) && fatalLogSessionError(monSession.Err()) {
+				if s.failCurrent(monSession, monSession.Err()) {
 					return
 				}
 			}
@@ -297,7 +297,7 @@ func (c *Client) handleMonOSDMap(source *session.Session, m message.Message) err
 		err = errors.New("MON OSD map belongs to a different cluster")
 	}
 	if err != nil {
-		err = fmt.Errorf("%w: invalid MON OSD map: %w", msgr.ErrFrame, err)
+		err = fmt.Errorf("%w: invalid MON OSD map: %w", message.ErrFrame, err)
 	}
 	batch := publicOSDMapBatch(m, decoded)
 	size := osdMapBatchBytes(batch)

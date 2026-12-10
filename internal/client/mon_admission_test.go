@@ -2,14 +2,15 @@ package client
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -20,7 +21,7 @@ var monSubscriptionKind = NewKind[struct{}]("unit MON subscription")
 func monAdmissionUnit(t *testing.T) (*Core, *monAdmission) {
 	c := &Core{Changed: make(chan struct{}), Wake: make(chan struct{}, 1), Auth: &cephx.Client{Name: "client.unit", Tickets: make(map[uint32]cephx.Ticket)}}
 	monSubscriptionKind.Of(c, func() (*struct{}, Hooks) {
-		return &struct{}{}, Hooks{MonTypes: []uint16{msgr.ConfigMessage}, HandleMon: func(*session.Session, message.Message) error {
+		return &struct{}{}, Hooks{MonTypes: []uint16{mon.ConfigMessage}, HandleMon: func(*session.Session, message.Message) error {
 			t.Error("unadmitted subscription payload was delivered")
 			return nil
 		}}
@@ -43,19 +44,19 @@ func monAdmissionReady(a *monAdmission) bool {
 func TestMonAdmissionCarriesFirstValidatedMonMapAndHighestEarlyManagerMap(t *testing.T) {
 	c, a := monAdmissionUnit(t)
 	for _, epoch := range []uint32{3, 9, 4} {
-		if err := a.handle(message.Message{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(epoch, 100+uint64(epoch), 6800)}); err != nil {
+		if err := a.handle(message.Message{Type: ceph.MgrMapMessage, Front: clienttest.MgrMap(epoch, 100+uint64(epoch), 6800)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// A subscription payload before admission is dropped without decoding.
-	if err := a.handle(message.Message{Type: msgr.ConfigMessage, Front: []byte{0}}); err != nil {
+	if err := a.handle(message.Message{Type: mon.ConfigMessage, Front: []byte{0}}); err != nil {
 		t.Fatal("unadmitted subscription payload was decoded", err)
 	}
 	if c.MgrMap.Epoch != 0 || monAdmissionReady(a) {
 		t.Fatal("early manager map escaped admission", c.MgrMap.Epoch)
 	}
 	front := clienttest.EpochMonMap(5, 2)
-	if err := a.handle(message.Message{Type: msgr.MonMapMessage, Front: front}); err != nil {
+	if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: front}); err != nil {
 		t.Fatal(err)
 	}
 	want, err := maps.DecodeMon(front)
@@ -69,10 +70,10 @@ func TestMonAdmissionCarriesFirstValidatedMonMapAndHighestEarlyManagerMap(t *tes
 		t.Fatal("admission did not apply the highest buffered manager map", c.MonMap.Epoch, c.MgrMap.Epoch, c.MgrMap.GlobalID)
 	}
 	// Later maps are ordinary updates; the admission result stays the first map.
-	if err := a.handle(message.Message{Type: msgr.MonMapMessage, Front: clienttest.EpochMonMap(6, 3)}); err != nil {
+	if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.EpochMonMap(6, 3)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.handle(message.Message{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(10, 110, 6800)}); err != nil {
+	if err := a.handle(message.Message{Type: ceph.MgrMapMessage, Front: clienttest.MgrMap(10, 110, 6800)}); err != nil {
 		t.Fatal(err)
 	}
 	if a.result().Epoch != 5 || a.result().AuthEpoch != 2 || c.MonMap.Epoch != 6 || c.MgrMap.Epoch != 10 {
@@ -81,14 +82,14 @@ func TestMonAdmissionCarriesFirstValidatedMonMapAndHighestEarlyManagerMap(t *tes
 }
 
 func TestMonAdmissionRejectedOrStaleCandidatePublishesNothing(t *testing.T) {
-	early := message.Message{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(9, 4000, 6810)}
+	early := message.Message{Type: ceph.MgrMapMessage, Front: clienttest.MgrMap(9, 4000, 6810)}
 	t.Run("FSID mismatch", func(t *testing.T) {
 		c, a := monAdmissionUnit(t)
 		c.FSID = [16]byte{2}
 		if err := a.handle(early); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.handle(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err == nil {
+		if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err == nil {
 			t.Fatal("foreign cluster candidate was admitted")
 		}
 		if monAdmissionReady(a) || a.bufferedMgr != nil || c.MgrMap.Epoch != 0 || c.MonMap.Epoch != 0 {
@@ -100,7 +101,7 @@ func TestMonAdmissionRejectedOrStaleCandidatePublishesNothing(t *testing.T) {
 		if err := a.handle(early); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.handle(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})}); !errors.Is(err, maps.ErrRelease) {
+		if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})}); !errors.Is(err, maps.ErrRelease) {
 			t.Fatal("pre-Tentacle candidate lost its release cause", err)
 		}
 		if monAdmissionReady(a) || a.bufferedMgr != nil || c.MgrMap.Epoch != 0 {
@@ -112,7 +113,7 @@ func TestMonAdmissionRejectedOrStaleCandidatePublishesNothing(t *testing.T) {
 		if err := a.handle(early); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.handle(message.Message{Type: msgr.MgrMapMessage, Front: []byte{0}}); !errors.Is(err, msgr.ErrFrame) {
+		if err := a.handle(message.Message{Type: ceph.MgrMapMessage, Front: []byte{0}}); !errors.Is(err, message.ErrFrame) {
 			t.Fatal("malformed early manager map lost frame provenance", err)
 		}
 		if a.bufferedMgr != nil || c.MgrMap.Epoch != 0 {
@@ -125,7 +126,7 @@ func TestMonAdmissionRejectedOrStaleCandidatePublishesNothing(t *testing.T) {
 		if err := a.handle(early); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.handle(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
+		if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
 			t.Fatal(err)
 		}
 		if monAdmissionReady(a) || a.bufferedMgr != nil || c.MgrMap.Epoch != 0 || c.MonMap.Epoch != 0 {

@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net/netip"
 	"os"
@@ -18,7 +20,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -146,7 +147,7 @@ type mdsFreshEvidence struct {
 	ConnectionMode          uint32                 `json:"connection_mode"`
 	MONFeatures             uint64                 `json:"mon_features"`
 	MDSFeatures             uint64                 `json:"mds_features"`
-	Target                  msgr.Address           `json:"target"`
+	Target                  ceph.Address           `json:"target"`
 	ExpectedPeerRank        int32                  `json:"expected_server_ident_rank"`
 	NativeDaemonGID         uint64                 `json:"native_daemon_gid"`
 	NativeIdentityMeaning   string                 `json:"native_identity_meaning"`
@@ -182,10 +183,10 @@ func mdsFreshKeepalive(ctx context.Context, tr *session.Transport, evidence *mds
 	binary.LittleEndian.PutUint32(stamp, uint32(now.Unix()))
 	binary.LittleEndian.PutUint32(stamp[4:], uint32(now.Nanosecond()))
 	evidence.KeepaliveHex = hex.EncodeToString(stamp)
-	if err := tr.Writer.Write(msgr.Frame{Tag: msgr.Keepalive, Segments: [][]byte{stamp}}); err != nil {
+	if err := tr.Writer.Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{stamp}}); err != nil {
 		return err
 	}
-	evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(msgr.Keepalive))
+	evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(transport.Keepalive))
 	for i := 0; i < 8; i++ {
 		frame, err := tr.Reader.Read()
 		if err != nil {
@@ -196,12 +197,12 @@ func mdsFreshKeepalive(ctx context.Context, tr *session.Transport, evidence *mds
 			return errors.New("invalid post-authentication MDS keepalive envelope")
 		}
 		switch frame.Tag {
-		case msgr.Keepalive:
-			if err := tr.Writer.Write(msgr.Frame{Tag: msgr.KeepaliveAck, Segments: frame.Segments}); err != nil {
+		case transport.Keepalive:
+			if err := tr.Writer.Write(transport.Frame{Tag: transport.KeepaliveAck, Segments: frame.Segments}); err != nil {
 				return err
 			}
-			evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(msgr.KeepaliveAck))
-		case msgr.KeepaliveAck:
+			evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(transport.KeepaliveAck))
+		case transport.KeepaliveAck:
 			evidence.AckHex = hex.EncodeToString(frame.Segments[0])
 			if !bytes.Equal(frame.Segments[0], stamp) {
 				return errors.New("MDS keepalive ACK timestamp differs")
@@ -262,7 +263,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil || endpoint.Port() == 0 || endpoint.Addr().Zone() != "" {
 		t.Fatal("MDS fresh oracle requires a numeric unscoped endpoint")
 	}
-	target := msgr.Address{Type: 2, Nonce: oracle.MDS.Nonce, Endpoint: endpoint}
+	target := ceph.Address{Type: 2, Nonce: oracle.MDS.Nonce, Endpoint: endpoint}
 	matched := false
 	for _, a := range oracle.MDS.Addresses {
 		matched = matched || a.Type == "v2" && a.Addr == oracle.MDS.Endpoint && a.Nonce == target.Nonce
@@ -312,7 +313,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial fixture MON once", err)
 	}
-	mon, err := session.Handshake(ctx, monConn, msgr.Address{Type: 2, Endpoint: monAddress}, 1, 0, session.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
+	mon, err := session.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, session.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
 	if err != nil {
 		t.Fatal("authenticate dedicated MDS fresh identity with MON", err)
 	}
@@ -363,7 +364,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 
 func TestMDSFreshNativeAddressSchema(t *testing.T) {
 	// These independent native entity_addr_t::dump shapes retain a textual
-	// transport type. The private msgr.Address uses numeric type 2 only after
+	// transport type. The private ceph.Address uses numeric type 2 only after
 	// matching a v2 native address, not while decoding the fixture receipt.
 	for _, sample := range []string{
 		`{"mds":{"endpoint":"192.0.2.8:6800","nonce":123,"addresses":[{"type":"v2","addr":"192.0.2.8:6800","nonce":123},{"type":"v1","addr":"192.0.2.8:6801","nonce":123}]}}`,

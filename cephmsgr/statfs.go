@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -60,7 +60,7 @@ func (c *Client) Statfs(ctx context.Context, dataPool *int64) (StatfsResult, err
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
-	msg := msgr.Statfs(fsid, dataPool)
+	msg := mon.Statfs(fsid, dataPool)
 	var s *session.Session
 	var reply message.Message
 	var err error
@@ -78,12 +78,12 @@ func (c *Client) Statfs(ctx context.Context, dataPool *int64) (StatfsResult, err
 	if err != nil {
 		return result, err
 	}
-	decoded, err := msgr.DecodeStatfsReply(reply, c.options.MaxFrameSize)
+	decoded, err := mon.DecodeStatfsReply(reply, c.options.MaxFrameSize)
 	if err != nil || decoded.FSID != fsid {
 		if err == nil {
 			err = errors.New("reply FSID differs from the cluster")
 		}
-		cause := fmt.Errorf("%w: invalid statfs reply: %w", msgr.ErrFrame, err)
+		cause := fmt.Errorf("%w: invalid statfs reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &OutcomeUnknownError{Cause: cause}
 	}

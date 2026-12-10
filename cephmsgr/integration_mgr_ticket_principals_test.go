@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"os"
@@ -19,7 +20,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -120,7 +120,7 @@ func principalPresent(t *testing.T, ctx context.Context, admin *Client, target p
 	}
 	local := conn.LocalAddr().(*net.TCPAddr).AddrPort()
 	local = netip.AddrPortFrom(local.Addr().Unmap(), local.Port())
-	address := msgr.Address{Type: 2, Nonce: target.advertised.Nonce, Endpoint: target.advertised.Endpoint}
+	address := ceph.Address{Type: 2, Nonce: target.advertised.Nonce, Endpoint: target.advertised.Endpoint}
 	transport, err := session.Handshake(dial, conn, address, 16, target.daemon.Identity().GlobalID, session.ServiceAuth{Authorizer: authorizer}, admin.options.ConnectionMode.sessionMode(), admin.options.MaxFrameSize, admin.options.ConnectTimeout)
 	if err == nil {
 		transport.Conn.Close()
@@ -155,7 +155,7 @@ func principalPresent(t *testing.T, ctx context.Context, admin *Client, target p
 }
 
 // stockMgrAddress is the msgr2 entry of a native MgrMap address vector.
-func stockMgrAddress(t *testing.T, d wipeMgrDump) msgr.Address {
+func stockMgrAddress(t *testing.T, d wipeMgrDump) ceph.Address {
 	t.Helper()
 	for _, a := range d.ActiveAddrs.Addrvec {
 		if a.Type != "v2" {
@@ -165,10 +165,10 @@ func stockMgrAddress(t *testing.T, d wipeMgrDump) msgr.Address {
 		if err != nil {
 			t.Fatal("native MGR address", a.Addr, err)
 		}
-		return msgr.Address{Type: 2, Nonce: a.Nonce, Endpoint: endpoint}
+		return ceph.Address{Type: 2, Nonce: a.Nonce, Endpoint: endpoint}
 	}
 	t.Fatal("native MgrMap has no msgr2 active address", d.ActiveAddrs.Addrvec)
-	return msgr.Address{}
+	return ceph.Address{}
 }
 
 // stockPresent authenticates one CLIENT Messenger connection to the stock
@@ -176,7 +176,7 @@ func stockMgrAddress(t *testing.T, d wipeMgrDump) msgr.Address {
 // (SERVER_IDENT must carry both), with authorizer. Success means the MGR
 // decrypted the ticket and proved it with the ticket's session key (the
 // authorizer reply); no MGR message is sent.
-func stockPresent(ctx context.Context, admin *Client, d wipeMgrDump, address msgr.Address, authorizer *cephx.Authorizer) error {
+func stockPresent(ctx context.Context, admin *Client, d wipeMgrDump, address ceph.Address, authorizer *cephx.Authorizer) error {
 	open, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
 	transport, err := admin.core.Open(open, connect.DialAddress(address), address, 16, d.ActiveGID, session.ServiceAuth{Authorizer: authorizer})

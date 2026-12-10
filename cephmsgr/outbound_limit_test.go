@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -56,7 +56,7 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 		_, err := f.c.MonCommand(held, Command{JSON: []byte(`{"prefix":"hold primary mutation"}`)})
 		first <- err
 	}()
-	f.primary.next(t, f.ctx, msgr.MonCommandMessage)
+	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
 	if len(f.c.core.Calls) != 1 {
 		t.Fatal("the received command did not occupy the sole admission slot")
 	}
@@ -115,7 +115,7 @@ func TestPublicOutboundLimitPrecedesOccupiedSlotAndDaemonDial(t *testing.T) {
 	if _, err := f.c.MonCommand(f.ctx, Command{JSON: query}); err != nil {
 		t.Fatal("local size refusal damaged the retained MON session", err)
 	}
-	f.primary.next(t, f.ctx, msgr.MonCommandMessage)
+	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
 	if f.monDials.Load() != 1 || f.mgrDials.Load() != 0 || f.namedDials.Load() != 0 {
 		t.Fatal("local refusal replaced a healthy session or eagerly dialed another daemon")
 	}
@@ -149,7 +149,7 @@ func TestPublicOutboundLimitPreservesCanceledAndClosedPrecedence(t *testing.T) {
 		t.Fatal("cancellation or shutdown admitted an oversized command or dialed a daemon")
 	}
 	for len(f.primary.requests) != 0 {
-		if request := <-f.primary.requests; request.Type == msgr.MonCommandMessage || request.Type == msgr.TellCommandMessage {
+		if request := <-f.primary.requests; request.Type == ceph.MonCommandMessage || request.Type == ceph.TellCommandMessage {
 			t.Fatal("canceled or closed operation transmitted a command")
 		}
 	}

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func resubmitReply(t *testing.T, input OSDRequest, attempt int32, tid uint64) message.Message {

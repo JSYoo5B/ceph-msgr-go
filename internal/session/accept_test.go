@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -15,7 +17,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -81,7 +82,7 @@ type acceptFixture struct {
 	service  cephx.Key
 	session  cephx.Key
 	secretID uint64
-	address  msgr.Address
+	address  ceph.Address
 	policy   AcceptPolicy
 	osdID    string
 	globalID uint64
@@ -93,9 +94,9 @@ type acceptFixture struct {
 
 func newAcceptFixture(t *testing.T, kind uint16, mode ConnectionMode) *acceptFixture {
 	f := &acceptFixture{t: t, kind: kind, service: acceptTestKey(kind, 0x31), session: acceptTestKey(kind, 0x52), secretID: 7, osdID: "3", globalID: 4242}
-	f.address = msgr.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}
+	f.address = ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}
 	f.policy = AcceptPolicy{
-		Self: 0x10, ServerID: 9001, Addresses: []msgr.Address{f.address}, Peers: map[uint8]AcceptPeerFeatures{4: {MgrOSDPeerFeatures, MgrOSDPeerRequiredFeatures}}, Mode: mode,
+		Self: 0x10, ServerID: 9001, Addresses: []ceph.Address{f.address}, Peers: map[uint8]AcceptPeerFeatures{4: {MgrOSDPeerFeatures, MgrOSDPeerRequiredFeatures}}, Mode: mode,
 		Service: cephx.ServiceMgr, Keys: f.lookup, HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
 		GlobalSeq: func() uint64 { f.mu.Lock(); defer f.mu.Unlock(); f.seq++; return f.seq },
 		Authorize: func(context.Context, AcceptedPeer) error { return nil },
@@ -141,8 +142,8 @@ type osdPeerAuth struct {
 func (a osdPeerAuth) entityType() uint8 { return a.peerType }
 
 type osdIdent struct {
-	addresses             []msgr.Address
-	target                *msgr.Address
+	addresses             []ceph.Address
+	target                *ceph.Address
 	id                    uint64
 	supported, required   uint64
 	reconnectFirst, empty bool
@@ -150,29 +151,29 @@ type osdIdent struct {
 
 // osdPeer authenticates as an OSD with this repository's initiating code,
 // then sends a CLIENT_IDENT shaped like a stock OSD's MgrClient one.
-func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIdent) (*authenticatedChannel, msgr.Frame, error) {
+func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIdent) (*authenticatedChannel, transport.Frame, error) {
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	stage := ""
 	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, osdPeerAuth{ServiceAuth{Authorizer: f.authorizer()}, f.entity()}, mode, 1<<20, 0)
 	if err != nil {
-		return nil, msgr.Frame{}, err
+		return nil, transport.Frame{}, err
 	}
 	if ident.reconnectFirst {
 		e := wire.Encoder{}
-		msgr.EncodeAddresses(&e, []msgr.Address{{Type: 2, Nonce: 5, Endpoint: netip.MustParseAddrPort("192.0.2.20:6801")}})
+		ceph.EncodeAddresses(&e, []ceph.Address{{Type: 2, Nonce: 5, Endpoint: netip.MustParseAddrPort("192.0.2.20:6801")}})
 		for range 5 {
 			e.U64(1)
 		}
-		if err := channel.write(msgr.SessionReconnect, e.Data); err != nil {
-			return nil, msgr.Frame{}, err
+		if err := channel.write(transport.SessionReconnect, e.Data); err != nil {
+			return nil, transport.Frame{}, err
 		}
 		reset, err := channel.r.Read()
-		if err != nil || reset.Tag != msgr.SessionReset || !bytes.Equal(reset.Segments[0], []byte{1}) {
-			return nil, msgr.Frame{}, fmt.Errorf("session reset: %v %v", reset.Tag, err)
+		if err != nil || reset.Tag != transport.SessionReset || !bytes.Equal(reset.Segments[0], []byte{1}) {
+			return nil, transport.Frame{}, fmt.Errorf("session reset: %v %v", reset.Tag, err)
 		}
 	}
 	if ident.addresses == nil && !ident.empty {
-		ident.addresses = []msgr.Address{{Type: 2, Nonce: 5, Endpoint: netip.MustParseAddrPort("192.0.2.20:6801")}}
+		ident.addresses = []ceph.Address{{Type: 2, Nonce: 5, Endpoint: netip.MustParseAddrPort("192.0.2.20:6801")}}
 	}
 	target := f.address
 	if ident.target != nil {
@@ -185,7 +186,7 @@ func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIde
 		ident.required = 1<<0 | 1<<9 | 1<<13 | RequiredFeatures
 	}
 	e := wire.Encoder{}
-	msgr.EncodeAddresses(&e, ident.addresses)
+	ceph.EncodeAddresses(&e, ident.addresses)
 	target.Encode(&e)
 	e.U64(ident.id)
 	e.U64(11)
@@ -193,8 +194,8 @@ func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIde
 	e.U64(ident.required)
 	e.U64(sessionFlagLossy)
 	e.U64(0)
-	if err := channel.write(msgr.ClientIdent, e.Data); err != nil {
-		return nil, msgr.Frame{}, err
+	if err := channel.write(transport.ClientIdent, e.Data); err != nil {
+		return nil, transport.Frame{}, err
 	}
 	reply, err := channel.r.Read()
 	return channel, reply, err
@@ -245,7 +246,7 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 			client, server := tcpPair(t)
 			done := f.accept(server)
 			channel, reply, err := f.osdPeer(client, mode, osdIdent{id: 3, supported: MgrOSDPeerFeatures | 1<<40})
-			if err != nil || reply.Tag != msgr.ServerIdent {
+			if err != nil || reply.Tag != transport.ServerIdent {
 				t.Fatalf("%d/%d: server ident %v %v", kind, mode, reply.Tag, err)
 			}
 			result := <-done
@@ -253,7 +254,7 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 				t.Fatal(result.err)
 			}
 			d := wire.NewDecoder(reply.Segments[0])
-			addresses := msgr.DecodeAddresses(d)
+			addresses := ceph.DecodeAddresses(d)
 			gid, gseq, supported, required, flags, cookie := d.U64(), d.U64(), d.U64(), d.U64(), d.U64(), d.U64()
 			if d.Done() != nil || len(addresses) != 1 || addresses[0] != f.address || gid != 9001 || gseq != 1 ||
 				supported != MgrOSDPeerFeatures || required != 0x0800000000200000 || flags != 1 || cookie != 0 {
@@ -270,20 +271,20 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 			}
 			// Both directions carry messages on the published transport.
 			m := message.Message{Sequence: 1, Type: 0x700, Version: 3, CompatVersion: 1, Front: []byte("open")}
-			if err := channel.w.Write(msgr.MessageFrame(m)); err != nil {
+			if err := channel.w.Write(transport.MessageFrame(m)); err != nil {
 				t.Fatal(err)
 			}
 			got, err := result.transport.Reader.Read()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if decoded, err := msgr.DecodeMessage(got); err != nil || string(decoded.Front) != "open" {
+			if decoded, err := transport.DecodeMessage(got); err != nil || string(decoded.Front) != "open" {
 				t.Fatal("inbound message", err)
 			}
-			if err := result.transport.Writer.Write(msgr.MessageFrame(message.Message{Sequence: 1, Type: 0x701, Version: 1, CompatVersion: 1})); err != nil {
+			if err := result.transport.Writer.Write(transport.MessageFrame(message.Message{Sequence: 1, Type: 0x701, Version: 1, CompatVersion: 1})); err != nil {
 				t.Fatal(err)
 			}
-			if back, err := channel.r.Read(); err != nil || back.Tag != msgr.Message {
+			if back, err := channel.r.Read(); err != nil || back.Tag != transport.Message {
 				t.Fatal("outbound message", err)
 			}
 			client.Close()
@@ -347,7 +348,7 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 }
 
 func TestAcceptBindsIdentityTargetAndFeatures(t *testing.T) {
-	other := msgr.Address{Type: 2, Nonce: 78, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}
+	other := ceph.Address{Type: 2, Nonce: 78, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}
 	for _, c := range []struct {
 		name    string
 		ident   osdIdent
@@ -355,16 +356,16 @@ func TestAcceptBindsIdentityTargetAndFeatures(t *testing.T) {
 		stage   AcceptStage
 		refused bool
 		cause   error
-		frame   msgr.Tag
+		frame   transport.Tag
 	}{
 		{"other OSD ID", osdIdent{id: 4}, "3", AcceptIdentification, true, ErrPeerIdentity, 0},
 		{"non-decimal ticket ID", osdIdent{id: 3}, "03", AcceptIdentification, true, ErrPeerIdentity, 0},
 		{"target nonce", osdIdent{id: 3, target: &other}, "3", AcceptIdentification, true, ErrPeerIdentity, 0},
-		{"no address", osdIdent{id: 3, empty: true}, "3", AcceptIdentification, false, msgr.ErrFrame, 0},
-		{"blank address", osdIdent{id: 3, addresses: []msgr.Address{{}}}, "3", AcceptIdentification, false, msgr.ErrFrame, 0},
-		{"lacks SERVER_LUMINOUS", osdIdent{id: 3, supported: ^uint64(1 << 21)}, "3", AcceptIdentification, true, msgr.ErrFeatures, msgr.IdentMissingFeatures},
-		{"lacks MSG_ADDR2", osdIdent{id: 3, supported: ^uint64(1 << 59)}, "3", AcceptIdentification, true, msgr.ErrFeatures, msgr.IdentMissingFeatures},
-		{"requires CRUSH_MSR", osdIdent{id: 3, required: RequiredFeatures | 1<<38}, "3", AcceptIdentification, true, msgr.ErrFeatures, 0},
+		{"no address", osdIdent{id: 3, empty: true}, "3", AcceptIdentification, false, message.ErrFrame, 0},
+		{"blank address", osdIdent{id: 3, addresses: []ceph.Address{{}}}, "3", AcceptIdentification, false, message.ErrFrame, 0},
+		{"lacks SERVER_LUMINOUS", osdIdent{id: 3, supported: ^uint64(1 << 21)}, "3", AcceptIdentification, true, transport.ErrFeatures, transport.IdentMissingFeatures},
+		{"lacks MSG_ADDR2", osdIdent{id: 3, supported: ^uint64(1 << 59)}, "3", AcceptIdentification, true, transport.ErrFeatures, transport.IdentMissingFeatures},
+		{"requires CRUSH_MSR", osdIdent{id: 3, required: RequiredFeatures | 1<<38}, "3", AcceptIdentification, true, transport.ErrFeatures, 0},
 	} {
 		f := newAcceptFixture(t, cephx.AES, CRCMode)
 		f.osdID = c.osdID
@@ -399,7 +400,7 @@ func TestAcceptAnswersReconnectWithResetAndRunsAuthorizationLast(t *testing.T) {
 	f.policy.Authorize = func(_ context.Context, p AcceptedPeer) error { seen = p; return nil }
 	client, server := tcpPair(t)
 	done := f.accept(server)
-	if _, reply, err := f.osdPeer(client, SecureMode, osdIdent{id: 3, reconnectFirst: true}); err != nil || reply.Tag != msgr.ServerIdent {
+	if _, reply, err := f.osdPeer(client, SecureMode, osdIdent{id: 3, reconnectFirst: true}); err != nil || reply.Tag != transport.ServerIdent {
 		t.Fatal("after reset", reply.Tag, err)
 	}
 	result := <-done
@@ -452,11 +453,11 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 		done := f.accept(server)
 		f.osdPeer(client, mode, osdIdent{id: 3})
 		client.Close()
-		acceptRefusal(t, <-done, AcceptSignature, false, msgr.ErrAuthentication)
+		acceptRefusal(t, <-done, AcceptSignature, false, transport.ErrAuthentication)
 	}
 	// A peer signature corrupted on the wire fails the frame check: GCM in
 	// secure mode, CRC in CRC mode. Neither publishes a session.
-	for mode, cause := range map[ConnectionMode]error{SecureMode: msgr.ErrAuthentication, CRCMode: msgr.ErrCRC} {
+	for mode, cause := range map[ConnectionMode]error{SecureMode: transport.ErrAuthentication, CRCMode: transport.ErrCRC} {
 		f := newAcceptFixture(t, cephx.AES256K, mode)
 		client, server := tcpPair(t)
 		done := f.accept(server)
@@ -547,7 +548,7 @@ func TestAcceptBindsAMgrPeerToItsTicketGlobalID(t *testing.T) {
 		done := f.accept(server)
 		_, reply, err := f.osdPeer(client, CRCMode, osdIdent{id: c.id, required: RequiredFeatures})
 		if c.ok {
-			if err != nil || reply.Tag != msgr.ServerIdent {
+			if err != nil || reply.Tag != transport.ServerIdent {
 				t.Fatalf("%s: reply %v %v", c.name, reply.Tag, err)
 			}
 			result := <-done

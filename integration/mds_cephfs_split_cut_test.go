@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"os"
@@ -16,15 +17,14 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // A test-only cut of the split reconnect's connection between two fragments
 // (issue #10). The client's MDS dials go straight to the daemon, without the
 // recovery relay, so that every Messenger frame reaches the connection as one
-// write (msgr.Writer writes each frame with one WriteFull). The cut is armed
+// write (transport.Writer writes each frame with one WriteFull). The cut is armed
 // for the next dial of the replacement's endpoint. On that connection the
 // first reconnect fragment passes only when the daemon connection accepted
 // every byte of it, and the next write is refused unsent and closes the
@@ -34,7 +34,7 @@ import (
 // What identifies the two writes depends on the connection mode:
 //
 //   - crc: frames are plaintext. Each write is decoded as exactly one
-//     Messenger frame (msgr.Reader, CRCs checked, no byte left over) and, for
+//     Messenger frame (transport.Reader, CRCs checked, no byte left over) and, for
 //     a MESSAGE frame, as MClientReconnect (mds.DecodeReconnect). The passed
 //     write must be the first MClientReconnect, marked "more"; the refused
 //     write must be the MClientReconnect of the next message sequence. The
@@ -146,7 +146,7 @@ func (c *splitCut) wrap(address string, conn net.Conn) net.Conn {
 // MESSAGE frame as MClientReconnect. Any other frame keeps its tag only.
 func decodeSplitCutFrame(p []byte) *splitCutFrame {
 	input := bytes.NewReader(p)
-	f, err := msgr.NewReader(input, 1<<20).Read()
+	f, err := transport.NewReader(input, 1<<20).Read()
 	if err == nil && input.Len() != 0 {
 		err = fmt.Errorf("%d bytes after the frame", input.Len())
 	}
@@ -154,10 +154,10 @@ func decodeSplitCutFrame(p []byte) *splitCutFrame {
 		return &splitCutFrame{Error: "not one crc-mode frame: " + err.Error()}
 	}
 	out := &splitCutFrame{Tag: uint8(f.Tag)}
-	if f.Tag != msgr.Message {
+	if f.Tag != transport.Message {
 		return out
 	}
-	m, err := msgr.DecodeMessage(f)
+	m, err := transport.DecodeMessage(f)
 	if err != nil {
 		out.Error = err.Error()
 		return out
@@ -180,7 +180,7 @@ func decodeSplitCutFrame(p []byte) *splitCutFrame {
 
 // reconnect reports whether f is a decoded MClientReconnect.
 func (f *splitCutFrame) reconnect() bool {
-	return f != nil && f.Error == "" && f.Tag == uint8(msgr.Message) && f.Type == mds.ClientReconnectMessage
+	return f != nil && f.Error == "" && f.Tag == uint8(transport.Message) && f.Type == mds.ClientReconnectMessage
 }
 
 // check requires a completed cut between the first fragment, accepted in
@@ -336,7 +336,7 @@ func splitCutTestFrames(t *testing.T) (first, second, other, control []byte) {
 	t.Helper()
 	frame := func(m message.Message) []byte {
 		var b bytes.Buffer
-		if err := msgr.NewWriter(&b, 1<<20).Write(msgr.MessageFrame(m)); err != nil {
+		if err := transport.NewWriter(&b, 1<<20).Write(transport.MessageFrame(m)); err != nil {
 			t.Fatal(err)
 		}
 		return b.Bytes()
@@ -355,7 +355,7 @@ func splitCutTestFrames(t *testing.T) (first, second, other, control []byte) {
 	}
 	first, second, other = reconnect(7, caps[:25], true), reconnect(8, caps[25:], false), reconnect(9, caps[25:], false)
 	var b bytes.Buffer
-	if err := msgr.NewWriter(&b, 1<<20).Write(msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
+	if err := transport.NewWriter(&b, 1<<20).Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 		t.Fatal(err)
 	}
 	return first, second, other, b.Bytes()

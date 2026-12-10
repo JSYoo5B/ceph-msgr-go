@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestReplicatedPGRequestV9FeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
@@ -74,7 +74,7 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 							return fmt.Errorf("unexpected v9 ClientIdent %x", bits)
 						}
 						return nil
-					}, afterIdent: func(_ net.Conn, r *msgr.Reader, _ *msgr.Writer) error {
+					}, afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 						frame, err := r.Read()
 						if err == nil {
 							return fmt.Errorf("unexpected application/control after admission: %d", frame.Tag)
@@ -87,7 +87,7 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				tr, err := Handshake(ctx, client, msgr.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
 				if tr != nil {
 					tr.Conn.Close()
 				}
@@ -95,7 +95,7 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 					if err != nil || tr == nil || tr.Features != advertised&tc.supported {
 						t.Fatal("fixed v9 admission failed", err)
 					}
-				} else if tr != nil || !errors.Is(err, msgr.ErrFeatures) {
+				} else if tr != nil || !errors.Is(err, transport.ErrFeatures) {
 					t.Fatal("v9 was silently downgraded or widened", err)
 				}
 				if err := <-done; err != nil {

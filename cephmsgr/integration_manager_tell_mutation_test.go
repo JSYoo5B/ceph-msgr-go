@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"net"
 	"os"
 	"strings"
@@ -13,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -247,8 +248,8 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		Baseline: original, OverridePresent: baseline.override != nil}
 	writeIdentity := func() { writeMgrTellOutcomeIdentity(t, control, current, identity) }
 	commandA := monTellSetCommand(a, 40<<10)
-	frontA := msgr.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front
-	readFront := msgr.TellCommand(fsid, []string{string(monTellGetCommand().JSON)}, nil).Front
+	frontA := command.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front
+	readFront := command.TellCommand(fsid, []string{string(monTellGetCommand().JSON)}, nil).Front
 	if decoded {
 		gate.arm(frontA, nil)
 	}
@@ -272,7 +273,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 	var nearMiss monOutcomeWrite
 	if decoded {
 		nearMiss = awaitMonOutcomeWrite(t, ctx, probe, readFront, nil)
-		if _, _, _, bound := gate.binding(); bound || nearMiss.Type != msgr.TellCommandMessage || nearMiss.Peer != role {
+		if _, _, _, bound := gate.binding(); bound || nearMiss.Type != ceph.TellCommandMessage || nearMiss.Peer != role {
 			t.Fatal("the read-only Tell bound the gate or missed the active manager", bound, nearMiss.Type, nearMiss.Peer)
 		}
 		identity.NearMiss = &nearMiss
@@ -309,14 +310,14 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 		// record is published by the writer after the write returned.
 		submitted = awaitMonOutcomeWrite(t, ctx, probe, frontA, nil)
 		connection, transaction, sequence, _ := gate.binding()
-		if submitted.Type != msgr.TellCommandMessage || submitted.Connection != connection ||
+		if submitted.Type != ceph.TellCommandMessage || submitted.Connection != connection ||
 			submitted.Transaction != transaction || submitted.Sequence != sequence {
 			t.Fatal("original CRC command is not the bound Tell frame", submitted, connection, transaction, sequence)
 		}
 		if submitted.Connection != nearMiss.Connection || submitted.Transaction == nearMiss.Transaction {
 			t.Fatal("A did not use the shared MGR session with its own transaction", submitted, nearMiss)
 		}
-		if held.Type != msgr.TellCommandReplyMessage || held.Connection != submitted.Connection || held.Transaction != submitted.Transaction {
+		if held.Type != ceph.TellCommandReplyMessage || held.Connection != submitted.Connection || held.Transaction != submitted.Transaction {
 			t.Fatal("the withheld frame is not the Tell reply to A's transaction", held, submitted)
 		}
 		heldConnection, receiver = submitted.Connection, submitted.Peer
@@ -436,7 +437,7 @@ func appliedManagerTellIsNotReplayed(t *testing.T, current bool) {
 			t.Fatal("expected the near-miss read and one recovery read from the subject client", reads)
 		}
 		observed := reads[1]
-		if observed.Type != msgr.TellCommandMessage || observed.Peer != role || observed.Connection == submitted.Connection || !observed.Complete {
+		if observed.Type != ceph.TellCommandMessage || observed.Peer != role || observed.Connection == submitted.Connection || !observed.Complete {
 			t.Fatal("fresh read did not use another Tell connection to the same manager", observed, submitted)
 		}
 		if now, err := gate.heldReply(); err != nil || now != held {

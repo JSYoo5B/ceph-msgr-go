@@ -11,8 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -269,7 +268,7 @@ func TestOSDSparseReadCompoundMalformedFailsSession(t *testing.T) {
 			select {
 			case got := <-done:
 				var unknown *OutcomeUnknownError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
 					t.Fatal("malformed compound accepted", got.err)
 				}
 				if !bytes.Equal(got.reply.RawFront, m.Front) || !bytes.Equal(got.reply.RawData, m.Data) {

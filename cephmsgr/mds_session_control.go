@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Renew sends one REQUEST_RENEWCAPS and waits for a RENEWCAPS reply with the

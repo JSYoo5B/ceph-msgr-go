@@ -6,6 +6,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
@@ -19,9 +22,8 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -50,13 +52,13 @@ type monMDSMapsTestPeer struct {
 func (p *monMDSMapsTestPeer) serve(early bool) {
 	defer close(p.done)
 	defer p.conn.Close()
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Payload: func(tag msgr.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<29) }})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Payload: func(tag transport.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<29) }})
 	if err != nil {
 		p.errors <- err
 		return
 	}
 	type incoming struct {
-		frame msgr.Frame
+		frame transport.Frame
 		err   error
 	}
 	// Keep reading ACKs while the sole writer publishes unsolicited admission
@@ -81,7 +83,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(msgr.MessageFrame(m))
+		return w.Write(transport.MessageFrame(m))
 	}
 	if early {
 		// A recovering candidate has not established cluster/release identity.
@@ -95,8 +97,8 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 	admitted := false
 	admit := func() error {
 		for _, message := range []message.Message{
-			{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
-			{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
+			{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
+			{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 		} {
 			if err := send(message); err != nil {
 				return err
@@ -117,10 +119,10 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 			if got.err != nil {
 				return
 			}
-			if got.frame.Tag != msgr.Message {
+			if got.frame.Tag != transport.Message {
 				continue
 			}
-			m, err := msgr.DecodeMessage(got.frame)
+			m, err := transport.DecodeMessage(got.frame)
 			if err != nil {
 				p.errors <- err
 				return
@@ -135,7 +137,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 			if m.Type == 6 { // MMonGetOSDMap: the test supplies a raw reply.
 				continue
 			}
-			if m.Type == msgr.SubscribeMessage {
+			if m.Type == ceph.SubscribeMessage {
 				d := wire.NewDecoder(m.Front)
 				count := d.U32()
 				if count > 8 || m.Version != 3 || m.CompatVersion != 1 || m.Transaction != 0 || len(m.Middle) != 0 || len(m.Data) != 0 {
@@ -171,7 +173,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 				}
 				continue
 			}
-			if m.Type != msgr.MonCommandMessage {
+			if m.Type != ceph.MonCommandMessage {
 				p.errors <- errors.New("unexpected MON request outside subscription/command")
 				return
 			}
@@ -180,11 +182,11 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 				continue
 			}
 			e := wire.Encoder{}
-			msgr.Paxos(&e)
+			codec.PaxosPrefix(&e, 0)
 			e.U32(0)
 			e.String("MON map-side status")
 			e.U32(0)
-			if send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
+			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
 				return
 			}
 		}
@@ -308,7 +310,7 @@ func mdsMapsTestMessage(t *testing.T, isMDS bool, epoch uint32) message.Message 
 		name = "mdsmap-empty"
 		typ, version, compat = mds.MDSMapMessageType, 2, 1
 	}
-	raw, err := os.ReadFile("../internal/mds/testdata/mds-map-native-" + name + ".front.hex")
+	raw, err := os.ReadFile("../internal/proto/mds/testdata/mds-map-native-" + name + ".front.hex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +583,7 @@ func TestMonMDSMapsMalformedCurrentSourceFailsBothWatches(t *testing.T) {
 			}
 			_, a := fs.Next(ctx)
 			_, b := stream.Next(ctx)
-			if !errors.Is(a, msgr.ErrFrame) || !errors.Is(b, msgr.ErrFrame) {
+			if !errors.Is(a, message.ErrFrame) || !errors.Is(b, message.ErrFrame) {
 				t.Fatal(a, b)
 			}
 		})
@@ -663,7 +665,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				if err := c.handleMonMDSMap(source, mdsMapsTestMessage(t, isMDS, 5)); err != nil {
 					t.Fatal(err)
 				}
-				cause := &net.OpError{Op: "read", Net: "tcp", Err: msgr.ErrCRC}
+				cause := &net.OpError{Op: "read", Net: "tcp", Err: transport.ErrCRC}
 				go source.Fail(cause)
 				awaitCleanup(t, ctx, held.Closing)
 				closed := make(chan error, 1)

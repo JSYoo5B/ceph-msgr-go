@@ -10,6 +10,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -18,7 +21,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -77,7 +79,7 @@ type Authenticator interface {
 // This optional internal seam reports only local protocol-write facts. A full
 // write is not server acceptance. No frame bytes or errors reach the observer.
 type authWriteObserver interface {
-	AuthWriteObserved(msgr.Tag, int, bool)
+	AuthWriteObserved(transport.Tag, int, bool)
 }
 type MonAuth struct {
 	Client *cephx.Client
@@ -213,7 +215,7 @@ func authPayloadError(err error) error {
 	// explicit rejection and local/cryptographic errors retain their classes.
 	var rejection *cephx.AuthenticationError
 	if !errors.As(err, &rejection) && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, wire.ErrVersion)) {
-		return fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		return fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
 	return err
 }
@@ -268,8 +270,8 @@ func (w *recordingWriter) Write(p []byte) (int, error) {
 
 type Transport struct {
 	Conn     net.Conn
-	Reader   *msgr.Reader
-	Writer   *msgr.Writer
+	Reader   *transport.Reader
+	Writer   *transport.Writer
 	GlobalID uint64
 	Features uint64 // Intersection of local and peer Messenger feature sets.
 	// Resume is the stateful Messenger identity of a fresh MDS/CephFS
@@ -280,7 +282,7 @@ type Transport struct {
 	PeerSequence uint64
 	// Compression is the negotiated onwire method (CompAlgNone when none). The
 	// Reader/Writer already carry it; this is for observation.
-	Compression msgr.CompressionAlgorithm
+	Compression transport.CompressionAlgorithm
 }
 
 // ResumeState identifies a stateful Messenger session for SESSION_RECONNECT
@@ -288,7 +290,7 @@ type Transport struct {
 // handle_reconnect). The server finds the existing connection by Addresses,
 // which must be exactly the original ClientIdent address vector (same nonce).
 type ResumeState struct {
-	Addresses                  []msgr.Address
+	Addresses                  []ceph.Address
 	ClientCookie, ServerCookie uint64
 	GlobalSeq, ConnectSeq      uint64
 	// InSeq is the last message sequence this side received; Features and
@@ -306,7 +308,7 @@ var ErrSessionReset = errors.New("ceph messenger: peer reset the stateful sessio
 
 // Handshake takes ownership of conn, closing it on failure. The context and
 // deadline govern only setup; a successful connection has its deadline cleared.
-func Handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
+func Handshake(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
 	return handshake(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, lossyHandshake, nil, nil)
 }
 
@@ -376,7 +378,7 @@ func (i *Instance) nextGlobalSeq(floor uint64) (uint64, error) {
 
 // HandshakeInstance is Handshake identifying as instance: its nonce and its
 // next global sequence. instance must not be nil.
-func HandshakeInstance(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
+func HandshakeInstance(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
 	if instance == nil {
 		conn.Close()
 		return nil, errors.New("ceph messenger: client instance required")
@@ -400,7 +402,7 @@ func HandshakeInstance(ctx context.Context, conn net.Conn, target msgr.Address, 
 //
 // A non-nil instance supplies the address nonce and global sequence; nil
 // samples a nonce for this transport alone.
-func HandshakeFreshMDS(ctx context.Context, conn net.Conn, target msgr.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
+func HandshakeFreshMDS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
 	if rank < 0 {
 		conn.Close()
 		return nil, errors.New("ceph messenger: fresh MDS connection requires a nonnegative active rank")
@@ -420,7 +422,7 @@ const CephFSFeatures uint64 = Features | 1<<3 | 1<<7 | 1<<26 | 1<<27 | 1<<37 | 1
 // HandshakeFreshCephFS is HandshakeFreshMDS for a CephFS client profile. The
 // MDS must support every CephFSFeatures bit; a server lacking one is refused
 // before any CephFS message, instead of falling back to older encodings.
-func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target msgr.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
+func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
 	if rank < 0 {
 		conn.Close()
 		return nil, errors.New("ceph messenger: fresh MDS connection requires a nonnegative active rank")
@@ -440,7 +442,7 @@ func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target msgr.Addres
 // The frame is the pinned src/msg/async/frames_v2.h ReconnectFrame; the server
 // finds the existing connection by the address vector and nonce
 // (ProtocolV2::handle_reconnect).
-func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, target msgr.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, state ResumeState) (*Transport, error) {
+func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, state ResumeState) (*Transport, error) {
 	if rank < 0 || len(state.Addresses) == 0 || state.ClientCookie == 0 || state.ServerCookie == 0 || state.GlobalID == 0 || state.instance == nil {
 		conn.Close()
 		return nil, errors.New("ceph messenger: incomplete stateful MDS resume state")
@@ -459,7 +461,7 @@ func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, target msgr.Addre
 type DaemonIdentity struct {
 	EntityType          uint8
 	ID                  uint64
-	Addresses           []msgr.Address
+	Addresses           []ceph.Address
 	Supported, Required uint64
 	// Instance, when set, supplies the CLIENT_IDENT global sequence: its
 	// next value, so the daemon's connections present increasing values as
@@ -475,7 +477,7 @@ type DaemonIdentity struct {
 // sequence is self.Instance's next value, or sampled for this connection
 // when self.Instance is nil. Nothing of self is inferred from the HELLO
 // exchange or the socket.
-func HandshakeDaemon(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, self DaemonIdentity, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
+func HandshakeDaemon(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth Authenticator, self DaemonIdentity, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
 	if self.EntityType == 0 || len(self.Addresses) == 0 || self.Required&RequiredFeatures != RequiredFeatures || self.Required&^self.Supported != 0 {
 		conn.Close()
 		return nil, errors.New("ceph messenger: invalid daemon identity")
@@ -498,13 +500,13 @@ const (
 // the socket on failure and labels the failing stage. The phases below see only
 // an io.ReadWriter and return no transport: a Transport is constructed once,
 // here, after the final phase has succeeded and setup ownership has ended.
-func handshake(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, policy handshakePolicy, resume *ResumeState, instance *Instance) (*Transport, error) {
+func handshake(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, policy handshakePolicy, resume *ResumeState, instance *Instance) (*Transport, error) {
 	return handshakeAs(ctx, conn, target, role, expectedID, auth, mode, limit, timeout, policy, resume, instance, nil)
 }
 
 // handshakeAs is handshake with an optional daemon identity (self), which
 // replaces the client identity of a lossy identification.
-func handshakeAs(ctx context.Context, conn net.Conn, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, policy handshakePolicy, resume *ResumeState, instance *Instance, self *DaemonIdentity) (_ *Transport, err error) {
+func handshakeAs(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, policy handshakePolicy, resume *ResumeState, instance *Instance, self *DaemonIdentity) (_ *Transport, err error) {
 	if target.Endpoint.IsValid() {
 		// Retain the target's wire family, including mapped IPv6. IPv6 scope
 		// is carried by ScopeID rather than a Go address zone.
@@ -586,17 +588,17 @@ func handshakeAs(ctx context.Context, conn net.Conn, target msgr.Address, role u
 // signatures verified, the selected frame mode installed and compression
 // negotiated. It holds no socket ownership; its owner is handshake.
 type authenticatedChannel struct {
-	r *msgr.Reader
-	w *msgr.Writer
+	r *transport.Reader
+	w *transport.Writer
 	// globalID is the CephX identity from AUTH_DONE. localAddr is this client's
 	// address as reported by the peer's HELLO.
 	globalID    uint64
-	localAddr   msgr.Address
-	compression msgr.CompressionAlgorithm
+	localAddr   ceph.Address
+	compression transport.CompressionAlgorithm
 }
 
-func (c *authenticatedChannel) write(tag msgr.Tag, p []byte) error {
-	return c.w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{p}})
+func (c *authenticatedChannel) write(tag transport.Tag, p []byte) error {
+	return c.w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
 }
 
 // admission is what identification or resume adds to an authenticated
@@ -612,15 +614,15 @@ type admission struct {
 // frame from the banner through AUTH_DONE is recorded, within 1 MiB per
 // direction, for the AUTH_SIGNATURE exchange. On failure the channel is
 // discarded and its owner closes the socket.
-func authenticateChannel(conn io.ReadWriter, stage *string, target msgr.Address, role uint8, auth Authenticator, mode ConnectionMode, limit uint32, helloType uint8) (*authenticatedChannel, error) {
+func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address, role uint8, auth Authenticator, mode ConnectionMode, limit uint32, helloType uint8) (*authenticatedChannel, error) {
 	rx := &recordingReader{Reader: conn, active: true}
 	tx := &recordingWriter{Writer: conn, active: true}
-	c := &authenticatedChannel{r: msgr.NewReader(rx, limit), w: msgr.NewWriter(tx, limit)}
-	local := msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1}
-	if err := msgr.WriteFull(tx, local.Encode()); err != nil {
+	c := &authenticatedChannel{r: transport.NewReader(rx, limit), w: transport.NewWriter(tx, limit)}
+	local := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
+	if err := transport.WriteFull(tx, local.Encode()); err != nil {
 		return nil, err
 	}
-	peer, err := msgr.ReadBanner(rx, local)
+	peer, err := transport.ReadBanner(rx, local)
 	if err != nil {
 		return nil, err
 	}
@@ -643,7 +645,7 @@ func authenticateChannel(conn io.ReadWriter, stage *string, target msgr.Address,
 	if err := c.verifyTranscripts(rx, tx, sessionKey, secret, mode); err != nil {
 		return nil, err
 	}
-	if peer.Supported&msgr.Compression != 0 {
+	if peer.Supported&transport.Compression != 0 {
 		*stage = "compression negotiation"
 		if c.compression, err = c.negotiateCompression(mode); err != nil {
 			return nil, err
@@ -654,28 +656,28 @@ func authenticateChannel(conn io.ReadWriter, stage *string, target msgr.Address,
 
 // exchangeHello sends this identity's entity type and returns its address as
 // reported by the peer.
-func (c *authenticatedChannel) exchangeHello(target msgr.Address, self, role uint8) (msgr.Address, error) {
+func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uint8) (ceph.Address, error) {
 	hello := wire.Encoder{}
 	hello.U8(self)
 	target.Encode(&hello)
-	if err := c.write(msgr.Hello, hello.Data); err != nil {
-		return msgr.Address{}, err
+	if err := c.write(transport.Hello, hello.Data); err != nil {
+		return ceph.Address{}, err
 	}
 	f, err := c.r.Read()
 	if err != nil {
-		return msgr.Address{}, err
+		return ceph.Address{}, err
 	}
-	if f.Tag != msgr.Hello || len(f.Segments) != 1 {
-		return msgr.Address{}, msgr.ErrFrame
+	if f.Tag != transport.Hello || len(f.Segments) != 1 {
+		return ceph.Address{}, message.ErrFrame
 	}
 	hd := wire.NewDecoder(f.Segments[0])
 	peerRole := hd.U8()
-	myAddr := msgr.DecodeAddress(hd)
+	myAddr := ceph.DecodeAddress(hd)
 	if err = hd.Done(); err != nil {
-		return msgr.Address{}, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		return ceph.Address{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
 	if peerRole != role {
-		return msgr.Address{}, errors.New("ceph messenger: unexpected daemon role")
+		return ceph.Address{}, errors.New("ceph messenger: unexpected daemon role")
 	}
 	return myAddr, nil
 }
@@ -693,7 +695,7 @@ func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authentica
 	authReq.U32(1)
 	authReq.U32(uint32(mode))
 	authReq.Bytes(payload)
-	writeAuth := func(tag msgr.Tag, payload []byte) error {
+	writeAuth := func(tag transport.Tag, payload []byte) error {
 		before := tx.data.Len()
 		err := c.write(tag, payload)
 		if observer, ok := auth.(authWriteObserver); ok {
@@ -701,7 +703,7 @@ func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authentica
 		}
 		return err
 	}
-	if err = writeAuth(msgr.AuthRequest, authReq.Data); err != nil {
+	if err = writeAuth(transport.AuthRequest, authReq.Data); err != nil {
 		return cephx.Key{}, nil, err
 	}
 	for round := 0; round < 8; round++ {
@@ -710,14 +712,14 @@ func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authentica
 			return cephx.Key{}, nil, err
 		}
 		if len(f.Segments) != 1 {
-			return cephx.Key{}, nil, msgr.ErrFrame
+			return cephx.Key{}, nil, message.ErrFrame
 		}
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
-		case msgr.AuthReplyMore:
+		case transport.AuthReplyMore:
 			payload = d.Bytes()
 			if err = d.Done(); err != nil {
-				return cephx.Key{}, nil, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+				return cephx.Key{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
 			reply, err := auth.More(payload)
 			if err != nil {
@@ -725,10 +727,10 @@ func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authentica
 			}
 			e := wire.Encoder{}
 			e.Bytes(reply)
-			if err = writeAuth(msgr.AuthRequestMore, e.Data); err != nil {
+			if err = writeAuth(transport.AuthRequestMore, e.Data); err != nil {
 				return cephx.Key{}, nil, err
 			}
-		case msgr.AuthBadMethod:
+		case transport.AuthBadMethod:
 			method, code := d.U32(), int32(d.U32())
 			for field := 0; field < 2; field++ {
 				n := d.Count(4, 32) // allowed methods and allowed connection modes
@@ -737,15 +739,15 @@ func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authentica
 				}
 			}
 			if err := d.Done(); err != nil {
-				return cephx.Key{}, nil, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+				return cephx.Key{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
 			return cephx.Key{}, nil, &cephx.AuthenticationError{Method: method, Code: code}
-		case msgr.AuthDone:
+		case transport.AuthDone:
 			globalID := d.U64()
 			selectedMode := d.U32()
 			payload = d.Bytes()
 			if err = d.Done(); err != nil {
-				return cephx.Key{}, nil, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+				return cephx.Key{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
 			if selectedMode != uint32(mode) {
 				return cephx.Key{}, nil, fmt.Errorf("ceph messenger: server selected connection mode %d, requested %d", selectedMode, mode)
@@ -760,7 +762,7 @@ func (c *authenticatedChannel) exchangeAuth(tx *recordingWriter, auth Authentica
 			c.globalID = globalID
 			return sessionKey, secret, nil
 		default:
-			return cephx.Key{}, nil, fmt.Errorf("%w: tag %d during authentication", msgr.ErrFrame, f.Tag)
+			return cephx.Key{}, nil, fmt.Errorf("%w: tag %d during authentication", message.ErrFrame, f.Tag)
 		}
 	}
 	return cephx.Key{}, nil, errors.New("ceph messenger: incomplete authentication")
@@ -782,15 +784,15 @@ func (c *authenticatedChannel) verifyTranscripts(rx *recordingReader, tx *record
 	sig := sessionKey.Signature(rx.data.Bytes())
 	expectedSig := sessionKey.Signature(tx.data.Bytes())
 	rx.active, tx.active = false, false
-	if err := c.write(msgr.AuthSignature, sig); err != nil {
+	if err := c.write(transport.AuthSignature, sig); err != nil {
 		return err
 	}
 	f, err := c.r.Read()
 	if err != nil {
 		return err
 	}
-	if f.Tag != msgr.AuthSignature || len(f.Segments) != 1 || !hmac.Equal(expectedSig, f.Segments[0]) {
-		return msgr.ErrAuthentication
+	if f.Tag != transport.AuthSignature || len(f.Segments) != 1 || !hmac.Equal(expectedSig, f.Segments[0]) {
+		return transport.ErrAuthentication
 	}
 	rx.data.Reset()
 	tx.data.Reset()
@@ -800,46 +802,46 @@ func (c *authenticatedChannel) verifyTranscripts(rx *recordingReader, tx *record
 // negotiateCompression offers compression only on CRC-mode connections for
 // now; the secure frame path is not yet wired for it. CompressionRequest
 // carries is_compress (1 byte) then a u32 count and u32 method ids.
-func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode) (msgr.CompressionAlgorithm, error) {
-	offer := mode == CRCMode && len(msgr.SupportedCompressionMethods) > 0
+func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode) (transport.CompressionAlgorithm, error) {
+	offer := mode == CRCMode && len(transport.SupportedCompressionMethods) > 0
 	e := wire.Encoder{}
 	if offer {
 		e.U8(1)
-		e.U32(uint32(len(msgr.SupportedCompressionMethods)))
-		for _, method := range msgr.SupportedCompressionMethods {
+		e.U32(uint32(len(transport.SupportedCompressionMethods)))
+		for _, method := range transport.SupportedCompressionMethods {
 			e.U32(uint32(method))
 		}
 	} else {
 		e.U8(0)
 		e.U32(0)
 	}
-	if err := c.write(msgr.CompressionRequest, e.Data); err != nil {
-		return msgr.CompAlgNone, err
+	if err := c.write(transport.CompressionRequest, e.Data); err != nil {
+		return transport.CompAlgNone, err
 	}
 	f, err := c.r.Read()
 	if err != nil {
-		return msgr.CompAlgNone, err
+		return transport.CompAlgNone, err
 	}
-	if f.Tag != msgr.CompressionDone || len(f.Segments) != 1 {
-		return msgr.CompAlgNone, msgr.ErrFrame
+	if f.Tag != transport.CompressionDone || len(f.Segments) != 1 {
+		return transport.CompAlgNone, message.ErrFrame
 	}
 	d := wire.NewDecoder(f.Segments[0])
 	enabled := d.Bool()
-	method := msgr.CompressionAlgorithm(d.U32())
+	method := transport.CompressionAlgorithm(d.U32())
 	if err = d.Done(); err != nil {
-		return msgr.CompAlgNone, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		return transport.CompAlgNone, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
 	if !enabled {
-		return msgr.CompAlgNone, nil
+		return transport.CompAlgNone, nil
 	}
-	if !offer || !msgr.CompressionSupported(method) {
-		return msgr.CompAlgNone, fmt.Errorf("ceph messenger: server selected unsupported compression method %d", method)
+	if !offer || !transport.CompressionSupported(method) {
+		return transport.CompAlgNone, fmt.Errorf("ceph messenger: server selected unsupported compression method %d", method)
 	}
 	if err = c.r.EnableCompression(method); err != nil {
-		return msgr.CompAlgNone, err
+		return transport.CompAlgNone, err
 	}
 	if err = c.w.EnableCompression(method, 0); err != nil {
-		return msgr.CompAlgNone, err
+		return transport.CompAlgNone, err
 	}
 	return method, nil
 }
@@ -849,7 +851,7 @@ func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode) (msgr.C
 func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admission, error) {
 	*stage = "session reconnect"
 	if c.globalID != state.GlobalID {
-		return admission{}, fmt.Errorf("%w: resumed MDS authenticated a different client identity", msgr.ErrAuthentication)
+		return admission{}, fmt.Errorf("%w: resumed MDS authenticated a different client identity", transport.ErrAuthentication)
 	}
 	resumed, peerSequence, err := reconnect(c.r, c.write, state)
 	if err != nil {
@@ -860,7 +862,7 @@ func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admissi
 
 // identify performs fresh ClientIdent/ServerIdent identification with the
 // role-specific feature policy and session flags.
-func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role uint8, expectedID uint64, auth Authenticator, policy handshakePolicy, instance *Instance, self *DaemonIdentity) (admission, error) {
+func (c *authenticatedChannel) identify(stage *string, target ceph.Address, role uint8, expectedID uint64, auth Authenticator, policy handshakePolicy, instance *Instance, self *DaemonIdentity) (admission, error) {
 	var random [8]byte
 	*stage = "session identification"
 	if _, err := rand.Read(random[:]); err != nil {
@@ -885,12 +887,12 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 	if myAddr.Endpoint.IsValid() {
 		myAddr.Endpoint = netip.AddrPortFrom(myAddr.Endpoint.Addr(), 0)
 	}
-	presented, name := []msgr.Address{myAddr}, c.globalID
+	presented, name := []ceph.Address{myAddr}, c.globalID
 	if self != nil {
 		presented, name = self.Addresses, self.ID
 	}
 	ident := wire.Encoder{}
-	msgr.EncodeAddresses(&ident, presented)
+	ceph.EncodeAddresses(&ident, presented)
 	target.Encode(&ident)
 	if named, ok := auth.(interface{ clientIdentName() (uint64, bool) }); ok && self == nil {
 		if n, ok := named.clientIdentName(); ok {
@@ -934,7 +936,7 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 	ident.U64(requiredFeatures)
 	ident.U64(flags)
 	ident.U64(cookie)
-	if err := c.write(msgr.ClientIdent, ident.Data); err != nil {
+	if err := c.write(transport.ClientIdent, ident.Data); err != nil {
 		return admission{}, err
 	}
 	f, err := c.r.Read()
@@ -942,37 +944,37 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 		return admission{}, err
 	}
 	if len(f.Segments) != 1 {
-		return admission{}, msgr.ErrFrame
+		return admission{}, message.ErrFrame
 	}
-	if f.Tag == msgr.IdentMissingFeatures {
+	if f.Tag == transport.IdentMissingFeatures {
 		d := wire.NewDecoder(f.Segments[0])
 		missing := d.U64()
 		if err := d.Done(); err != nil {
-			return admission{}, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+			return admission{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
 		}
-		return admission{}, fmt.Errorf("%w: peer requires 0x%016x", msgr.ErrFeatures, missing)
+		return admission{}, fmt.Errorf("%w: peer requires 0x%016x", transport.ErrFeatures, missing)
 	}
-	if f.Tag != msgr.ServerIdent {
-		return admission{}, fmt.Errorf("%w: expected server ident, got %d", msgr.ErrFrame, f.Tag)
+	if f.Tag != transport.ServerIdent {
+		return admission{}, fmt.Errorf("%w: expected server ident, got %d", message.ErrFrame, f.Tag)
 	}
 	id := wire.NewDecoder(f.Segments[0])
-	serverAddresses := msgr.DecodeAddresses(id)
+	serverAddresses := ceph.DecodeAddresses(id)
 	serverID := id.U64()
 	id.U64()
 	supported, required := id.U64(), id.U64()
 	serverFlags := id.U64()
 	serverCookie := id.U64()
 	if err = id.Done(); err != nil {
-		return admission{}, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		return admission{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
 	if !slices.Contains(serverAddresses, target) {
-		return admission{}, fmt.Errorf("%w: server identification does not include target address", msgr.ErrAuthentication)
+		return admission{}, fmt.Errorf("%w: server identification does not include target address", transport.ErrAuthentication)
 	}
 	if (role == 4 || policy == freshMDSHandshake || policy == freshCephFSHandshake || expectedID != 0) && serverID != expectedID {
 		return admission{}, errors.New("ceph messenger: unexpected daemon ID")
 	}
 	if requiredFeatures&^supported != 0 || required&^supportedFeatures != 0 {
-		return admission{}, msgr.ErrFeatures
+		return admission{}, transport.ErrFeatures
 	}
 	// SERVER_IDENT is authoritative. The ordinary policy remains lossy.
 	// Fresh MDS admits a single stateful transport, without retaining cookies
@@ -981,18 +983,18 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 		// A MGR's DaemonServer answers a MON lossy_client: the session is
 		// lossy from here, as native handle_server_ident makes it.
 		if serverFlags != sessionFlagLossy {
-			return admission{}, fmt.Errorf("%w: mon-mgrc requires a lossy MGR session, got flags %#x", msgr.ErrFeatures, serverFlags)
+			return admission{}, fmt.Errorf("%w: mon-mgrc requires a lossy MGR session, got flags %#x", transport.ErrFeatures, serverFlags)
 		}
 	} else if policy != lossyHandshake {
 		if serverFlags != 0 || serverCookie == 0 {
-			return admission{}, fmt.Errorf("%w: fresh MDS requires stateful flags 0 and a nonzero server cookie", msgr.ErrFeatures)
+			return admission{}, fmt.Errorf("%w: fresh MDS requires stateful flags 0 and a nonzero server cookie", transport.ErrFeatures)
 		}
 	} else if serverFlags != sessionFlagLossy {
-		return admission{}, fmt.Errorf("%w: unsupported session flags %#x", msgr.ErrFeatures, serverFlags)
+		return admission{}, fmt.Errorf("%w: unsupported session flags %#x", transport.ErrFeatures, serverFlags)
 	}
 	admitted := admission{features: supported & supportedFeatures}
 	if policy == freshMDSHandshake || policy == freshCephFSHandshake {
-		admitted.resume = ResumeState{Addresses: []msgr.Address{myAddr}, ClientCookie: cookie, ServerCookie: serverCookie, GlobalSeq: globalSeq, Features: admitted.features, GlobalID: c.globalID, instance: instance}
+		admitted.resume = ResumeState{Addresses: []ceph.Address{myAddr}, ClientCookie: cookie, ServerCookie: serverCookie, GlobalSeq: globalSeq, Features: admitted.features, GlobalID: c.globalID, instance: instance}
 	}
 	return admitted, nil
 }
@@ -1002,7 +1004,7 @@ func (c *authenticatedChannel) identify(stage *string, target msgr.Address, role
 // answers. It returns the updated state and the peer's last received message
 // sequence. The global sequence is the instance's, not the session's: a
 // fresh identification after any resume attempt must still exceed it.
-func reconnect(r *msgr.Reader, write func(msgr.Tag, []byte) error, state ResumeState) (ResumeState, uint64, error) {
+func reconnect(r *transport.Reader, write func(transport.Tag, []byte) error, state ResumeState) (ResumeState, uint64, error) {
 	if state.instance == nil {
 		return state, 0, errors.New("ceph messenger: stateful resume has no client instance")
 	}
@@ -1019,13 +1021,13 @@ func reconnect(r *msgr.Reader, write func(msgr.Tag, []byte) error, state ResumeS
 	state.ConnectSeq++
 	for range 8 {
 		e := wire.Encoder{}
-		msgr.EncodeAddresses(&e, state.Addresses)
+		ceph.EncodeAddresses(&e, state.Addresses)
 		e.U64(state.ClientCookie)
 		e.U64(state.ServerCookie)
 		e.U64(state.GlobalSeq)
 		e.U64(state.ConnectSeq)
 		e.U64(state.InSeq)
-		if err := write(msgr.SessionReconnect, e.Data); err != nil {
+		if err := write(transport.SessionReconnect, e.Data); err != nil {
 			return state, 0, err
 		}
 		f, err := r.Read()
@@ -1033,43 +1035,43 @@ func reconnect(r *msgr.Reader, write func(msgr.Tag, []byte) error, state ResumeS
 			return state, 0, err
 		}
 		if len(f.Segments) != 1 {
-			return state, 0, msgr.ErrFrame
+			return state, 0, message.ErrFrame
 		}
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
-		case msgr.SessionReconnectOK:
+		case transport.SessionReconnectOK:
 			sequence := d.U64()
 			if err := d.Done(); err != nil {
-				return state, 0, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+				return state, 0, fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
 			return state, sequence, nil
-		case msgr.SessionRetry:
+		case transport.SessionRetry:
 			// The server holds a newer connect sequence: continue above it.
 			seq := d.U64()
 			if err := d.Done(); err != nil || seq == ^uint64(0) {
-				return state, 0, fmt.Errorf("%w: invalid session retry", msgr.ErrFrame)
+				return state, 0, fmt.Errorf("%w: invalid session retry", message.ErrFrame)
 			}
 			state.ConnectSeq = seq + 1
-		case msgr.SessionRetryGlobal:
+		case transport.SessionRetryGlobal:
 			seq := d.U64()
 			if err := d.Done(); err != nil || seq == ^uint64(0) {
-				return state, 0, fmt.Errorf("%w: invalid global session retry", msgr.ErrFrame)
+				return state, 0, fmt.Errorf("%w: invalid global session retry", message.ErrFrame)
 			}
 			// Pinned handle_session_retry_global: the instance's sequence
 			// moves above the peer's, for this and every later attempt.
 			if state.GlobalSeq, err = state.instance.nextGlobalSeq(seq); err != nil {
 				return state, 0, err
 			}
-		case msgr.SessionReset:
+		case transport.SessionReset:
 			d.Bool()
 			if err := d.Done(); err != nil {
-				return state, 0, fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+				return state, 0, fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
 			return state, 0, ErrSessionReset
-		case msgr.Wait:
-			return state, 0, fmt.Errorf("%w: peer asked to wait during session resume", msgr.ErrFrame)
+		case transport.Wait:
+			return state, 0, fmt.Errorf("%w: peer asked to wait during session resume", message.ErrFrame)
 		default:
-			return state, 0, fmt.Errorf("%w: tag %d during session resume", msgr.ErrFrame, f.Tag)
+			return state, 0, fmt.Errorf("%w: tag %d during session resume", message.ErrFrame, f.Tag)
 		}
 	}
 	return state, 0, errors.New("ceph messenger: stateful session resume retries exhausted")

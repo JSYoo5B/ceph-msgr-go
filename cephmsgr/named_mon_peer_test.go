@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -17,7 +19,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -36,7 +37,7 @@ type namedTestPeer struct {
 	mapMissing bool
 	globalID   uint64
 	clientID   uint64
-	address    msgr.Address
+	address    ceph.Address
 	requests   chan message.Message
 	sends      chan namedTestSend
 	done       chan struct{}
@@ -61,13 +62,13 @@ func (p *namedTestPeer) serve() {
 	cfg := clienttest.Peer{Role: 1, ClientID: p.globalID}
 	if !p.initial {
 		cfg.ID = 1
-		cfg.Payload = func(tag msgr.Tag, payload []byte) []byte {
-			if tag != msgr.ServerIdent {
+		cfg.Payload = func(tag transport.Tag, payload []byte) []byte {
+			if tag != transport.ServerIdent {
 				return payload
 			}
 			// Independent exact SERVER_IDENT address vector. The feature words
 			// are semantic constants; no product address encoder is used here.
-			out := namedTestAddresses([]msgr.Address{p.address})
+			out := namedTestAddresses([]ceph.Address{p.address})
 			for _, value := range []uint64{1, 1, session.Features, session.RequiredFeatures, 1, 0} {
 				out = binary.LittleEndian.AppendUint64(out, value)
 			}
@@ -92,7 +93,7 @@ func (p *namedTestPeer) serve() {
 	}
 	p.initialID <- id
 	type incoming struct {
-		frame msgr.Frame
+		frame transport.Frame
 		err   error
 	}
 	frames, abort, drained := make(chan incoming), make(chan struct{}), make(chan struct{})
@@ -115,13 +116,13 @@ func (p *namedTestPeer) serve() {
 	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(msgr.MessageFrame(m))
+		return w.Write(transport.MessageFrame(m))
 	}
 	if p.initial {
 		if send(p.mapMessage) != nil {
 			return
 		}
-		if send(message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)}) != nil {
+		if send(message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)}) != nil {
 			return
 		}
 	}
@@ -137,10 +138,10 @@ func (p *namedTestPeer) serve() {
 			if got.err != nil {
 				return
 			}
-			if got.frame.Tag != msgr.Message {
+			if got.frame.Tag != transport.Message {
 				continue
 			}
-			m, err := msgr.DecodeMessage(got.frame)
+			m, err := transport.DecodeMessage(got.frame)
 			if err != nil {
 				p.errors <- err
 				return
@@ -152,14 +153,14 @@ func (p *namedTestPeer) serve() {
 				}
 				continue
 			}
-			if m.Type == msgr.SubscribeMessage {
+			if m.Type == ceph.SubscribeMessage {
 				if !p.initial {
 					p.errors <- errors.New("named operation subscribed shared maps/logs")
 					return
 				}
 				continue
 			}
-			if m.Type != 97 && m.Type != msgr.MonCommandMessage {
+			if m.Type != 97 && m.Type != ceph.MonCommandMessage {
 				p.errors <- fmt.Errorf("unexpected message type %d", m.Type)
 				return
 			}
@@ -179,10 +180,10 @@ func (p *namedTestPeer) serve() {
 			front := binary.LittleEndian.AppendUint32(nil, uint32(code))
 			front = namedTestString(front, "named status")
 			typ := uint16(98)
-			if m.Type == msgr.MonCommandMessage {
+			if m.Type == ceph.MonCommandMessage {
 				front = append(make([]byte, 18), front...)
 				front = binary.LittleEndian.AppendUint32(front, 0)
-				typ = msgr.MonCommandReplyMessage
+				typ = ceph.MonCommandReplyMessage
 			}
 			data := m.Data
 			if len(data) == 0 {
@@ -247,13 +248,13 @@ type namedTestFixture struct {
 	peers      []*namedTestPeer
 }
 
-func namedTestFixtureFor(t *testing.T, address msgr.Address, change func(*Options, []namedTestMember), configure func(*namedTestPeer)) *namedTestFixture {
+func namedTestFixtureFor(t *testing.T, address ceph.Address, change func(*Options, []namedTestMember), configure func(*namedTestPeer)) *namedTestFixture {
 	t.Helper()
 	f := &namedTestFixture{targets: make(chan *namedTestPeer, 16)}
 	members := []namedTestMember{
-		{"a", []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
-		{"b", []msgr.Address{address}},
-		{"c", []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.3:3302")}}},
+		{"a", []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
+		{"b", []ceph.Address{address}},
+		{"c", []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.3:3302")}}},
 	}
 	options := mockOptions(t, 20, [16]byte{1})
 	if change != nil {
@@ -280,7 +281,7 @@ func namedTestFixtureFor(t *testing.T, address msgr.Address, change func(*Option
 		}
 		client, peer := net.Pipe()
 		p := &namedTestPeer{conn: peer, client: client, initial: initial, globalID: 84, address: address,
-			mapMessage: message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)},
+			mapMessage: message.Message{Type: ceph.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)},
 			requests:   make(chan message.Message, 32), sends: make(chan namedTestSend), done: make(chan struct{}), initialID: make(chan uint64, 1), errors: make(chan error, 2)}
 		if initial {
 			p.globalID, f.primary = 42, p
@@ -334,8 +335,8 @@ func namedTestTarget(t *testing.T, f *namedTestFixture) *namedTestPeer {
 	}
 }
 
-func namedTestAddressB() msgr.Address {
-	return msgr.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.2:3301")}
+func namedTestAddressB() ceph.Address {
+	return ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.2:3301")}
 }
 
 func namedTestKnown(t *testing.T, err error) {

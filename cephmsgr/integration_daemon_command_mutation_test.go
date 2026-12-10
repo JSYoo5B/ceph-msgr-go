@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -209,8 +210,8 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	identity := daemonCommandOutcomeIdentity{API: cell.api, FramesDecoded: decoded, Target: cell.target, ClientGlobalID: c.core.SnapshotAuth().GlobalID,
 		Incarnation: daemon.incarnation, Address: daemon.address, Baseline: baseline.value, OverridePresent: baseline.override != nil}
 	commandA := cell.mutation(a)
-	frontA := msgr.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front
-	readFront := msgr.TellCommand(fsid, []string{string(cell.read.JSON)}, nil).Front
+	frontA := command.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front
+	readFront := command.TellCommand(fsid, []string{string(cell.read.JSON)}, nil).Front
 	if decoded {
 		gate.arm(frontA, nil)
 	}
@@ -222,7 +223,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	var nearMiss monOutcomeWrite
 	if decoded {
 		nearMiss = awaitMonOutcomeWrite(t, ctx, probe, readFront, nil)
-		if _, _, _, bound := gate.binding(); bound || nearMiss.Type != msgr.TellCommandMessage || nearMiss.Peer != role || writes.Load() != 0 {
+		if _, _, _, bound := gate.binding(); bound || nearMiss.Type != ceph.TellCommandMessage || nearMiss.Peer != role || writes.Load() != 0 {
 			t.Fatal("the read-only command bound the gate, missed the target daemon or reached the padded size", bound, nearMiss.Type, nearMiss.Peer, writes.Load())
 		}
 		identity.NearMiss = &nearMiss
@@ -259,14 +260,14 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 		// record is published by the writer after the write returned.
 		submitted = awaitMonOutcomeWrite(t, ctx, probe, frontA, nil)
 		connection, transaction, sequence, _ := gate.binding()
-		if submitted.Type != msgr.TellCommandMessage || submitted.Peer != role || submitted.Connection != connection ||
+		if submitted.Type != ceph.TellCommandMessage || submitted.Peer != role || submitted.Connection != connection ||
 			submitted.Transaction != transaction || submitted.Sequence != sequence {
 			t.Fatal("original CRC command is not the bound command frame to the target daemon", submitted, connection, transaction, sequence)
 		}
 		if submitted.Connection != nearMiss.Connection || submitted.Transaction == nearMiss.Transaction {
 			t.Fatal("A did not use the same daemon connection with its own transaction", submitted, nearMiss)
 		}
-		if held.Type != msgr.TellCommandReplyMessage || held.Connection != submitted.Connection || held.Transaction != submitted.Transaction {
+		if held.Type != ceph.TellCommandReplyMessage || held.Connection != submitted.Connection || held.Transaction != submitted.Transaction {
 			t.Fatal("the withheld frame is not the command reply to A's transaction", held, submitted)
 		}
 		heldConnection = submitted.Connection
@@ -396,7 +397,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 			t.Fatal("expected the near-miss read and one recovery read from the subject client", reads)
 		}
 		observed := reads[1]
-		if observed.Type != msgr.TellCommandMessage || observed.Peer != role || observed.Connection == submitted.Connection || !observed.Complete {
+		if observed.Type != ceph.TellCommandMessage || observed.Peer != role || observed.Connection == submitted.Connection || !observed.Complete {
 			t.Fatal("fresh read did not use another connection to the target daemon", observed, submitted)
 		}
 		if now, err := gate.heldReply(); err != nil || now != held {

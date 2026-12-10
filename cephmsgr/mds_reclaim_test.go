@@ -4,21 +4,21 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func mdsReclaimReplyMessage(result int32, epoch uint32, addrs ...msgr.Address) message.Message {
+func mdsReclaimReplyMessage(result int32, epoch uint32, addrs ...ceph.Address) message.Message {
 	e := wire.Encoder{}
 	e.U32(uint32(result))
 	e.U32(epoch)
-	msgr.EncodeAddresses(&e, addrs)
+	ceph.EncodeAddresses(&e, addrs)
 	return message.Message{Type: mds.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
@@ -42,7 +42,7 @@ func mdsOpenUUIDSession(t *testing.T, ctx context.Context, m *MDSConnection, pee
 func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 	_, m, peer, ctx, _ := mdsTestOpen(t)
 	s := mdsOpenUUIDSession(t, ctx, m, peer, "own-uuid")
-	target := msgr.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.8:0")}
+	target := ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.8:0")}
 	done := make(chan struct {
 		r MDSReclaimReply
 		e error

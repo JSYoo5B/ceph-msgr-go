@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -18,16 +19,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
 // nativeTestDigest returns one natively encoded PGMapDigest of
-// internal/msgr/testdata/mgr-report-native-provenance.json; the synthetic
+// internal/proto/mgr/testdata/mgr-report-native-provenance.json; the synthetic
 // MON here only carries it.
 func nativeTestDigest(t *testing.T, name string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile("../internal/msgr/testdata/mgr-report-native-provenance.json")
+	raw, err := os.ReadFile("../internal/proto/mgr/testdata/mgr-report-native-provenance.json")
 	var proof struct {
 		Fixtures map[string]struct {
 			Bytes string `json:"bytes_hex"`
@@ -85,15 +85,15 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := waitReports(t, f, 1)[0]
-	want, err := msgr.EncodeMonMgrReport(msgr.MonMgrReport{
-		HealthChecks: []msgr.HealthCheck{{Code: "GOTEST", Severity: msgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
-		Progress:     []msgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
+	want, err := mgr.EncodeMonMgrReport(mgr.MonMgrReport{
+		HealthChecks: []mgr.HealthCheck{{Code: "GOTEST", Severity: mgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		Progress:     []mgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		GlobalID:     4242, Digest: digest,
 	}, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Type != msgr.MonMgrReportMessage || got.Version != 3 || got.CompatVersion != 1 || !bytes.Equal(got.Front, want.Front) || !bytes.Equal(got.Data, digest) {
+	if got.Type != mgr.MonMgrReportMessage || got.Version != 3 || got.CompatVersion != 1 || !bytes.Equal(got.Front, want.Front) || !bytes.Equal(got.Data, digest) {
 		t.Fatalf("received report %+v", got)
 	}
 	// Content the MON could not decode never leaves the daemon.
@@ -301,7 +301,7 @@ func allocatedPerCall(f func()) uint64 {
 
 // TestCallerContentIsBoundedBeforeCopying walks the field list of the two
 // MON send paths (SendBeacon and SendReport; see mgrBeaconLowerBound and
-// msgr.MonMgrReportFrameSize) under a 64 KiB frame limit. Each collection
+// mgr.MonMgrReportFrameSize) under a 64 KiB frame limit. Each collection
 // gets 65,536 minimal elements and each byte field 8 MiB; every row must be
 // refused as ErrLimitExceeded within its allocation bound, measured as heap
 // bytes per call, so a collection the preflight does not count fails its

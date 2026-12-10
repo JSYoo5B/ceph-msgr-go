@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"math"
@@ -18,7 +21,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -52,7 +54,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 		return
 	}
 	type incoming struct {
-		frame msgr.Frame
+		frame transport.Frame
 		err   error
 	}
 	// Keep reading ACKs while the sole writer publishes unsolicited admission
@@ -77,7 +79,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(msgr.MessageFrame(m))
+		return w.Write(transport.MessageFrame(m))
 	}
 	if early {
 		// A recovering candidate has not established cluster/release identity.
@@ -91,8 +93,8 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 	admitted := false
 	admit := func() error {
 		for _, message := range []message.Message{
-			{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
-			{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
+			{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
+			{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 		} {
 			if err := send(message); err != nil {
 				return err
@@ -113,10 +115,10 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 			if got.err != nil {
 				return
 			}
-			if got.frame.Tag != msgr.Message {
+			if got.frame.Tag != transport.Message {
 				continue
 			}
-			m, err := msgr.DecodeMessage(got.frame)
+			m, err := transport.DecodeMessage(got.frame)
 			if err != nil {
 				p.errors <- err
 				return
@@ -131,7 +133,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 			if m.Type == 6 { // MMonGetOSDMap: the test supplies a raw reply.
 				continue
 			}
-			if m.Type == msgr.SubscribeMessage {
+			if m.Type == ceph.SubscribeMessage {
 				d := wire.NewDecoder(m.Front)
 				count := d.U32()
 				if count > 8 || m.Version != 3 || m.CompatVersion != 1 || m.Transaction != 0 || len(m.Middle) != 0 || len(m.Data) != 0 {
@@ -166,7 +168,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 				}
 				continue
 			}
-			if m.Type != msgr.MonCommandMessage {
+			if m.Type != ceph.MonCommandMessage {
 				p.errors <- errors.New("unexpected MON request outside subscription/command")
 				return
 			}
@@ -175,11 +177,11 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 				continue
 			}
 			e := wire.Encoder{}
-			msgr.Paxos(&e)
+			codec.PaxosPrefix(&e, 0)
 			e.U32(0)
 			e.String("MON map-side status")
 			e.U32(0)
-			if send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
+			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte{0, 255, 7}}) != nil {
 				return
 			}
 		}
@@ -760,13 +762,13 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 			go func() { _, err := c.RequestOSDMaps(operation, OSDMapRequest{}); result <- err }()
 			private := monOSDMapsTestNextPeer(t, ctx, peers)
 			private.nextRequest(t, ctx, 5)
-			private.nextRequest(t, ctx, msgr.SubscribeMessage)
+			private.nextRequest(t, ctx, ceph.SubscribeMessage)
 			// A subscription ACK without map data does not establish permission
 			// or complete the request. The caller's context must still govern it.
 			ack := binary.LittleEndian.AppendUint32(nil, 30)
 			fsid := [16]byte{1}
 			ack = append(ack, fsid[:]...)
-			private.send(t, ctx, message.Message{Type: msgr.SubscribeAckMessage, Version: 1, Front: ack})
+			private.send(t, ctx, message.Message{Type: ceph.SubscribeAckMessage, Version: 1, Front: ack})
 			if closer == "operation" {
 				// The pending private request owns this client's sole MaxInFlight
 				// slot. Watch registration and delivery must not require that slot.
@@ -842,7 +844,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			if err := c.handleMonOSDMap(source, accepted); err != nil {
 				t.Fatal(err)
 			}
-			cause := &net.OpError{Op: "read", Net: "tcp", Err: msgr.ErrCRC}
+			cause := &net.OpError{Op: "read", Net: "tcp", Err: transport.ErrCRC}
 			go source.Fail(cause)
 			awaitCleanup(t, ctx, held.Closing)
 			closed := make(chan error, 1)
@@ -954,7 +956,7 @@ func TestMonOSDMapRequestFirstFatalCauseSurvivesCancellationAndCleanup(t *testin
 			if source == nil {
 				t.Fatal("private request did not register an owned session")
 			}
-			cause := &net.OpError{Op: "read", Net: "tcp", Err: msgr.ErrCRC}
+			cause := &net.OpError{Op: "read", Net: "tcp", Err: transport.ErrCRC}
 			go source.Fail(cause)
 			awaitCleanup(t, ctx, held.Closing) // Err/Done published; Fail still owns blocked cleanup.
 			closed := make(chan error, 1)
@@ -1009,7 +1011,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				case "transport":
 					cause = io.EOF
 				case "fatal":
-					cause = &net.OpError{Op: "read", Net: "tcp", Err: msgr.ErrCRC}
+					cause = &net.OpError{Op: "read", Net: "tcp", Err: transport.ErrCRC}
 				}
 				if cause != nil {
 					go source.Fail(cause)

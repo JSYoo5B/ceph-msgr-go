@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"strings"
@@ -13,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -45,22 +46,22 @@ func TestBootstrapLimitRefusalStopsBeforeAuthentication(t *testing.T) {
 				if observed.err = peer.SetDeadline(time.Now().Add(4 * time.Second)); observed.err != nil {
 					return
 				}
-				banner := msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1}
-				if _, observed.err = msgr.ReadBanner(peer, banner); observed.err != nil {
+				banner := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
+				if _, observed.err = transport.ReadBanner(peer, banner); observed.err != nil {
 					return
 				}
-				if observed.err = msgr.WriteFull(peer, banner.Encode()); observed.err != nil {
+				if observed.err = transport.WriteFull(peer, banner.Encode()); observed.err != nil {
 					return
 				}
-				r := msgr.NewReader(peer, 2<<20)
+				r := transport.NewReader(peer, 2<<20)
 				frame, err := r.Read()
-				if err != nil || frame.Tag != msgr.Hello {
+				if err != nil || frame.Tag != transport.Hello {
 					observed.err = fmt.Errorf("expected client HELLO, got tag %d: %v", frame.Tag, err)
 					return
 				}
 				hello := wire.Encoder{}
 				hello.U8(1)
-				msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+				ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
 				// Valid HELLO fields with an extended address envelope. This
 				// exceeds the fixed transcript bound but fits the larger frame
 				// bound, so both public error paths have distinct causes.
@@ -69,9 +70,9 @@ func TestBootstrapLimitRefusalStopsBeforeAuthentication(t *testing.T) {
 				binary.LittleEndian.PutUint32(hello.Data[4:8], size+uint32(len(extra)))
 				hello.Raw(extra)
 				// Rejection closes the peer while it writes the remaining body.
-				_ = msgr.NewWriter(peer, 2<<20).Write(msgr.Frame{Tag: msgr.Hello, Segments: [][]byte{hello.Data}})
+				_ = transport.NewWriter(peer, 2<<20).Write(transport.Frame{Tag: transport.Hello, Segments: [][]byte{hello.Data}})
 				frame, err = r.Read()
-				observed.authSent = err == nil && frame.Tag == msgr.AuthRequest
+				observed.authSent = err == nil && frame.Tag == transport.AuthRequest
 			}()
 			c, err := Dial(ctx, options)
 			if c != nil {

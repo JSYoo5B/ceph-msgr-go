@@ -1,14 +1,14 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sort"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -38,7 +38,7 @@ func serviceStateMap(active maps.Mgr, epoch uint32, services map[string]string) 
 	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
-	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
+	return message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerServicesOwnershipReplacementAndClose(t *testing.T) {
@@ -47,7 +47,7 @@ func TestSnapshotManagerServicesOwnershipReplacementAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
-	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
+	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	want := map[string]string{"dashboard": " https://[::1]:8443/path?x=1 \n", "empty": "", "custom": "raw URI\x00诊断"}
 	f.primary.send(t, f.ctx, serviceStateMap(active, 2, want))
 	waitClientState(t, f.c, f.ctx, func(s State) bool { return s.Manager.MapEpoch == 2 })

@@ -4,26 +4,26 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestCancellationDuringPartialWriteFinishesFrameAndPreservesOtherCall(t *testing.T) {
 	client, peer := net.Pipe()
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
-	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: 2 * time.Second}, nil, nil)
+	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{WriteTimeout: 2 * time.Second}, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a, b := make(chan error, 1), make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte("cancelled")})
+		_, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage, Front: []byte("cancelled")})
 		a <- err
 	}()
 	prefix := make([]byte, 16)
@@ -38,11 +38,11 @@ func TestCancellationDuringPartialWriteFinishesFrameAndPreservesOtherCall(t *tes
 		t.Fatal("partial write lost uncertain outcome", err)
 	}
 	go func() {
-		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage, Front: []byte("live")})
+		_, err := s.Call(context.Background(), message.Message{Type: ceph.MonCommandMessage, Front: []byte("live")})
 		b <- err
 	}()
-	r := msgr.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
-	w := msgr.NewWriter(peer, 0)
+	r := transport.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
+	w := transport.NewWriter(peer, 0)
 	first, second := readRequest(t, r), readRequest(t, r)
 	if string(first.Front) != "cancelled" || string(second.Front) != "live" || second.Sequence != first.Sequence+1 {
 		t.Fatal("partial frame interrupted stream", first, second)
@@ -57,21 +57,21 @@ func TestCancellationDuringPartialWriteFinishesFrameAndPreservesOtherCall(t *tes
 func TestTruncatedResponseCannotEstablishCommandOutcome(t *testing.T) {
 	client, peer := net.Pipe()
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
-	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: time.Second}, nil, nil)
+	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{WriteTimeout: time.Second}, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
 	done := make(chan error, 1)
 	go func() {
-		_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
+		_, err := s.Call(context.Background(), message.Message{Type: ceph.MonCommandMessage})
 		done <- err
 	}()
-	m := readRequest(t, msgr.NewReader(peer, 0))
-	m.Type, m.Sequence, m.Front = msgr.MonCommandReplyMessage, 1, []byte("response")
+	m := readRequest(t, transport.NewReader(peer, 0))
+	m.Type, m.Sequence, m.Front = ceph.MonCommandReplyMessage, 1, []byte("response")
 	var encoded bytes.Buffer
-	if err := msgr.NewWriter(&encoded, 0).Write(msgr.MessageFrame(m)); err != nil {
+	if err := transport.NewWriter(&encoded, 0).Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
-	if err := msgr.WriteFull(peer, encoded.Bytes()[:encoded.Len()-1]); err != nil {
+	if err := transport.WriteFull(peer, encoded.Bytes()[:encoded.Len()-1]); err != nil {
 		t.Fatal(err)
 	}
 	peer.Close()

@@ -10,7 +10,7 @@ import struct
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-DATA = ROOT / "internal/osd/testdata"
+DATA = ROOT / "internal/proto/osd/testdata"
 COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
 
 

@@ -3,11 +3,11 @@ package cephmsgr
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // State is a local point-in-time view of the client. It contains no credentials
@@ -50,13 +50,13 @@ type MonitorState struct {
 }
 
 // compressionName renders a negotiated onwire compression method for State.
-func compressionName(method msgr.CompressionAlgorithm) string {
+func compressionName(method transport.CompressionAlgorithm) string {
 	switch method {
-	case msgr.CompAlgSnappy:
+	case transport.CompAlgSnappy:
 		return "snappy"
-	case msgr.CompAlgZstd:
+	case transport.CompAlgZstd:
 		return "zstd"
-	case msgr.CompAlgZlib:
+	case transport.CompAlgZlib:
 		return "zlib"
 	default:
 		return ""

@@ -4,7 +4,7 @@ import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // OSDInconsistentRequest asks a PG's primary for one page of the scrub errors

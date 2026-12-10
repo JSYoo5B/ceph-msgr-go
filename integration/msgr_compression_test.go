@@ -2,12 +2,12 @@ package integration_test
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // The CRC handshake offers snappy/zstd when the peer banner supports
@@ -108,8 +108,8 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 				}
 			}
 			return false
-		}, msgr.MonCommandMessage, msgr.MonCommandReplyMessage},
-		{"OSD", daemonEndpoint(base.Address), msgr.TellCommandMessage, msgr.TellCommandReplyMessage},
+		}, ceph.MonCommandMessage, ceph.MonCommandReplyMessage},
+		{"OSD", daemonEndpoint(base.Address), ceph.TellCommandMessage, ceph.TellCommandReplyMessage},
 	} {
 		index, x, problems := servedCommand(recorded, role.selects, role.command, role.reply)
 		if len(problems) != 0 {

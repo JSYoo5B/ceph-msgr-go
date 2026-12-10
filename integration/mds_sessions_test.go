@@ -22,12 +22,12 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Raw OPEN images of the fresh native vector mds-session-native-open
-// (internal/mds/testdata), encoded by the pinned MDS with
+// (internal/proto/mds/testdata), encoded by the pinned MDS with
 // CEPHFS_FEATURES_MDS_SUPPORTED (bits 0-23) and CEPHFS_METRIC_FEATURES_ALL
 // (bits 0-15). TestMDSSessionNativeOpenImages re-derives them from the vector.
 const mdsSessionNativeSupportedHex = "ffffff0000000000"
@@ -1309,7 +1309,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 
 func TestMDSSessionNativeOpenImages(t *testing.T) {
 	read := func(name string) []byte {
-		data, err := os.ReadFile(filepath.Join("..", "internal", "mds", "testdata", name))
+		data, err := os.ReadFile(filepath.Join("..", "internal", "proto", "mds", "testdata", name))
 		if err != nil {
 			t.Fatal(err)
 		}

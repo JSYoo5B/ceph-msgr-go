@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func validateOSDReply(input osd.Request, reply osd.Reply, redirect bool) error {

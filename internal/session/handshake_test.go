@@ -5,13 +5,14 @@ import (
 	"crypto/hmac"
 	"encoding/base64"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -51,9 +52,9 @@ type handshakePeerConfig struct {
 	// deliberately selected mode used by mismatch tests. Zero means secure.
 	offeredMode     ConnectionMode
 	serverFlags     uint64
-	serverAddresses func(msgr.Address) []msgr.Address
+	serverAddresses func(ceph.Address) []ceph.Address
 	serverAddrWire  []byte
-	malformedTag    msgr.Tag
+	malformedTag    transport.Tag
 	authMore        bool
 	authMorePayload []byte
 	authMoreRounds  int
@@ -66,14 +67,14 @@ type handshakePeerConfig struct {
 	missingFeatures *uint64
 	// selectedCompression sends a complete enabled selection, after checking
 	// that the client did not offer it. Zero keeps the normal declined offer.
-	selectedCompression msgr.CompressionAlgorithm
+	selectedCompression transport.CompressionAlgorithm
 	// acceptedCompression selects this method only if the client offered it
 	// and then compresses the peer's own frames with it. Zero declines.
-	acceptedCompression msgr.CompressionAlgorithm
+	acceptedCompression transport.CompressionAlgorithm
 	// bannerSupported replaces the peer banner's supported bits (default
 	// REVISION_1|COMPRESSION). Without COMPRESSION no negotiation is expected.
 	bannerSupported uint64
-	afterIdent      func(net.Conn, *msgr.Reader, *msgr.Writer) error
+	afterIdent      func(net.Conn, *transport.Reader, *transport.Writer) error
 	// clientHello and clientIdent see the client's HELLO and CLIENT_IDENT
 	// payloads before the peer answers them.
 	clientHello, clientIdent func([]byte) error
@@ -84,28 +85,28 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 	conn.SetDeadline(time.Now().Add(2 * time.Second))
 	rx := &recordingReader{Reader: conn, active: true}
 	tx := &recordingWriter{Writer: conn, active: true}
-	banner := msgr.Banner{Supported: 3, Required: 1}
+	banner := transport.Banner{Supported: 3, Required: 1}
 	if cfg.bannerSupported != 0 {
 		banner.Supported = cfg.bannerSupported
 	}
-	if _, err := msgr.ReadBanner(rx, banner); err != nil {
+	if _, err := transport.ReadBanner(rx, banner); err != nil {
 		return err
 	}
-	if err := msgr.WriteFull(tx, banner.Encode()); err != nil {
+	if err := transport.WriteFull(tx, banner.Encode()); err != nil {
 		return err
 	}
-	r, w := msgr.NewReader(rx, 0), msgr.NewWriter(tx, 0)
-	write := func(tag msgr.Tag, payload []byte) error {
+	r, w := transport.NewReader(rx, 0), transport.NewWriter(tx, 0)
+	write := func(tag transport.Tag, payload []byte) error {
 		if cfg.malformedTag == tag {
 			payload = payload[:len(payload)-1]
-			if tag == msgr.AuthBadMethod {
+			if tag == transport.AuthBadMethod {
 				payload = payload[:4]
 			}
 		}
-		return w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{payload}})
+		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{payload}})
 	}
 	f, err := r.Read()
-	if err != nil || f.Tag != msgr.Hello {
+	if err != nil || f.Tag != transport.Hello {
 		return errors.New("client hello")
 	}
 	if cfg.clientHello != nil {
@@ -119,15 +120,15 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 		role = 1
 	}
 	hello.U8(role)
-	msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
-	if err := write(msgr.Hello, hello.Data); err != nil {
+	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+	if err := write(transport.Hello, hello.Data); err != nil {
 		return err
 	}
-	if cfg.malformedTag == msgr.Hello {
+	if cfg.malformedTag == transport.Hello {
 		return nil
 	}
 	f, err = r.Read()
-	if err != nil || f.Tag != msgr.AuthRequest || len(f.Segments) != 1 {
+	if err != nil || f.Tag != transport.AuthRequest || len(f.Segments) != 1 {
 		return errors.New("auth request")
 	}
 	offer := wire.NewDecoder(f.Segments[0])
@@ -154,21 +155,21 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 		if cfg.badSignature {
 			e.Data = e.Data[:len(e.Data)-1]
 		}
-		return write(msgr.AuthBadMethod, e.Data)
+		return write(transport.AuthBadMethod, e.Data)
 	}
-	if cfg.authMore || cfg.malformedTag == msgr.AuthReplyMore {
+	if cfg.authMore || cfg.malformedTag == transport.AuthReplyMore {
 		more := wire.Encoder{}
 		more.Bytes(cfg.authMorePayload)
-		return write(msgr.AuthReplyMore, more.Data)
+		return write(transport.AuthReplyMore, more.Data)
 	}
 	if cfg.authMoreRounds > 0 {
 		for range cfg.authMoreRounds {
 			more := wire.Encoder{}
 			more.Bytes(nil)
-			if err := write(msgr.AuthReplyMore, more.Data); err != nil {
+			if err := write(transport.AuthReplyMore, more.Data); err != nil {
 				return err
 			}
-			if f, err := r.Read(); err != nil || f.Tag != msgr.AuthRequestMore {
+			if f, err := r.Read(); err != nil || f.Tag != transport.AuthRequestMore {
 				return errors.New("client authentication continuation")
 			}
 		}
@@ -181,10 +182,10 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 	done.U64(42)
 	done.U32(cfg.mode)
 	done.Bytes(nil)
-	if err := write(msgr.AuthDone, done.Data); err != nil {
+	if err := write(transport.AuthDone, done.Data); err != nil {
 		return err
 	}
-	if cfg.mode != uint32(wanted) || cfg.malformedTag == msgr.AuthDone {
+	if cfg.mode != uint32(wanted) || cfg.malformedTag == transport.AuthDone {
 		return nil
 	}
 	signature := a.key.Signature(rx.data.Bytes())
@@ -198,7 +199,7 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 	if err != nil {
 		return err
 	}
-	if f.Tag != msgr.AuthSignature || !hmac.Equal(expected, f.Segments[0]) {
+	if f.Tag != transport.AuthSignature || !hmac.Equal(expected, f.Segments[0]) {
 		return errors.New("client transcript signature")
 	}
 	if cfg.badSignature {
@@ -207,25 +208,25 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 	if cfg.shortSignature {
 		signature = signature[:len(signature)-1]
 	}
-	if err := w.Write(msgr.Frame{Tag: msgr.AuthSignature, Segments: [][]byte{signature}}); err != nil {
+	if err := w.Write(transport.Frame{Tag: transport.AuthSignature, Segments: [][]byte{signature}}); err != nil {
 		return err
 	}
 	if cfg.badSignature || cfg.shortSignature {
 		return nil
 	}
-	if banner.Supported&msgr.Compression == 0 {
+	if banner.Supported&transport.Compression == 0 {
 		return handshakePeerIdent(conn, r, w, write, cfg)
 	}
 	f, err = r.Read()
-	if err != nil || f.Tag != msgr.CompressionRequest {
+	if err != nil || f.Tag != transport.CompressionRequest {
 		return errors.New("compression negotiation")
 	}
-	if cfg.acceptedCompression != msgr.CompAlgNone {
+	if cfg.acceptedCompression != transport.CompAlgNone {
 		request := wire.NewDecoder(f.Segments[0])
 		enabled := request.Bool()
 		offered := false
 		for range request.Count(4, 16) {
-			if msgr.CompressionAlgorithm(request.U32()) == cfg.acceptedCompression {
+			if transport.CompressionAlgorithm(request.U32()) == cfg.acceptedCompression {
 				offered = true
 			}
 		}
@@ -235,7 +236,7 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 		selection := wire.Encoder{}
 		selection.U8(1)
 		selection.U32(uint32(cfg.acceptedCompression))
-		if err := write(msgr.CompressionDone, selection.Data); err != nil {
+		if err := write(transport.CompressionDone, selection.Data); err != nil {
 			return err
 		}
 		if err := r.EnableCompression(cfg.acceptedCompression); err != nil {
@@ -246,7 +247,7 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 		}
 		return handshakePeerIdent(conn, r, w, write, cfg)
 	}
-	if cfg.selectedCompression != msgr.CompAlgNone {
+	if cfg.selectedCompression != transport.CompAlgNone {
 		if len(f.Segments) != 1 {
 			return errors.New("compression request segments")
 		}
@@ -254,7 +255,7 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 		enabled := request.Bool()
 		count := request.Count(4, 16)
 		for range count {
-			if method := msgr.CompressionAlgorithm(request.U32()); enabled && method == cfg.selectedCompression {
+			if method := transport.CompressionAlgorithm(request.U32()); enabled && method == cfg.selectedCompression {
 				return errors.New("refusal test selected an offered compression method")
 			}
 		}
@@ -264,24 +265,24 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg handshakePeerConfig) error 
 		selection := wire.Encoder{}
 		selection.U8(1)
 		selection.U32(uint32(cfg.selectedCompression))
-		return write(msgr.CompressionDone, selection.Data)
+		return write(transport.CompressionDone, selection.Data)
 	}
 	e := wire.Encoder{}
 	e.U8(0)
 	e.U32(0)
-	if err := write(msgr.CompressionDone, e.Data); err != nil {
+	if err := write(transport.CompressionDone, e.Data); err != nil {
 		return err
 	}
-	if cfg.malformedTag == msgr.CompressionDone {
+	if cfg.malformedTag == transport.CompressionDone {
 		return nil
 	}
 	return handshakePeerIdent(conn, r, w, write, cfg)
 }
 
 // handshakePeerIdent answers CLIENT_IDENT and runs afterIdent.
-func handshakePeerIdent(conn net.Conn, r *msgr.Reader, w *msgr.Writer, write func(msgr.Tag, []byte) error, cfg handshakePeerConfig) error {
+func handshakePeerIdent(conn net.Conn, r *transport.Reader, w *transport.Writer, write func(transport.Tag, []byte) error, cfg handshakePeerConfig) error {
 	f, err := r.Read()
-	if err != nil || f.Tag != msgr.ClientIdent {
+	if err != nil || f.Tag != transport.ClientIdent {
 		return errors.New("client ident")
 	}
 	if cfg.clientIdent != nil {
@@ -290,8 +291,8 @@ func handshakePeerIdent(conn net.Conn, r *msgr.Reader, w *msgr.Writer, write fun
 		}
 	}
 	d := wire.NewDecoder(f.Segments[0])
-	msgr.DecodeAddresses(d)
-	target := msgr.DecodeAddress(d)
+	ceph.DecodeAddresses(d)
+	target := ceph.DecodeAddress(d)
 	d.U64()
 	d.U64()
 	clientFeatures := d.U64()
@@ -306,20 +307,20 @@ func handshakePeerIdent(conn net.Conn, r *msgr.Reader, w *msgr.Writer, write fun
 	if cfg.missingFeatures != nil {
 		missing := wire.Encoder{}
 		missing.U64(*cfg.missingFeatures)
-		return write(msgr.IdentMissingFeatures, missing.Data)
+		return write(transport.IdentMissingFeatures, missing.Data)
 	}
-	if cfg.malformedTag == msgr.IdentMissingFeatures {
+	if cfg.malformedTag == transport.IdentMissingFeatures {
 		missing := wire.Encoder{}
 		missing.U64(1)
-		return write(msgr.IdentMissingFeatures, missing.Data)
+		return write(transport.IdentMissingFeatures, missing.Data)
 	}
-	addresses := []msgr.Address{target}
+	addresses := []ceph.Address{target}
 	if cfg.serverAddresses != nil {
 		addresses = cfg.serverAddresses(target)
 	}
 	ident := wire.Encoder{}
 	if cfg.serverAddrWire == nil {
-		msgr.EncodeAddresses(&ident, addresses)
+		ceph.EncodeAddresses(&ident, addresses)
 	} else {
 		ident.Raw(cfg.serverAddrWire)
 	}
@@ -336,10 +337,10 @@ func handshakePeerIdent(conn net.Conn, r *msgr.Reader, w *msgr.Writer, write fun
 	ident.U64(required)
 	ident.U64(cfg.serverFlags)
 	ident.U64(cfg.serverCookie)
-	if err := write(msgr.ServerIdent, ident.Data); err != nil {
+	if err := write(transport.ServerIdent, ident.Data); err != nil {
 		return err
 	}
-	if cfg.malformedTag == msgr.ServerIdent {
+	if cfg.malformedTag == transport.ServerIdent {
 		return nil
 	}
 	if cfg.afterIdent != nil {
@@ -356,13 +357,13 @@ func TestAuthenticatedHandshakeAndContextLifetime(t *testing.T) {
 	go func() { peerDone <- handshakePeer(server, a, handshakePeerConfig{mode: 2, serverFlags: 1}) }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	tr, err := Handshake(ctx, client, msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, a, SecureMode, 4096, time.Second)
+	tr, err := Handshake(ctx, client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, a, SecureMode, 4096, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tr.Conn.Close()
 	cancel()
-	if err := tr.Writer.Write(msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
+	if err := tr.Writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 		t.Fatal("Dial context closed established connection", err)
 	}
 	if err := <-peerDone; err != nil {
@@ -381,11 +382,11 @@ func TestHandshakeRejectsTamperingAndDowngrade(t *testing.T) {
 		go func() {
 			done <- handshakePeer(server, a, handshakePeerConfig{badSignature: tc.bad, mode: tc.mode, serverFlags: 1})
 		}()
-		_, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 1, 0, a, SecureMode, 4096, time.Second)
+		_, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, a, SecureMode, 4096, time.Second)
 		if err == nil {
 			t.Fatal("unsafe handshake accepted")
 		}
-		if tc.bad && !errors.Is(err, msgr.ErrAuthentication) {
+		if tc.bad && !errors.Is(err, transport.ErrAuthentication) {
 			t.Fatal(err)
 		}
 		<-done
@@ -397,7 +398,7 @@ func TestHandshakeCancellation(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := Handshake(ctx, client, msgr.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
+	_, err := Handshake(ctx, client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
@@ -410,7 +411,7 @@ func TestAuthenticationRejectionPreservesCodeAndValidatesFrame(t *testing.T) {
 		go func() {
 			done <- handshakePeer(peer, fixtureAuthData(), handshakePeerConfig{badSignature: malformed, serverFlags: 1})
 		}()
-		_, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
+		_, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
 		var rejected *cephx.AuthenticationError
 		if err == nil || errors.As(err, &rejected) == malformed {
 			t.Fatal("rejection or malformed frame misclassified", err)
@@ -430,38 +431,38 @@ func TestHandshakeRejectsUnsupportedSessionFlags(t *testing.T) {
 		done := make(chan error, 1)
 		auth := fixtureAuthData()
 		go func() { done <- handshakePeer(server, auth, handshakePeerConfig{mode: 2, serverFlags: flags}) }()
-		transport, err := Handshake(context.Background(), client, msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, auth, SecureMode, 4096, time.Second)
-		if transport != nil {
-			transport.Conn.Close()
+		peerTransport, err := Handshake(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, auth, SecureMode, 4096, time.Second)
+		if peerTransport != nil {
+			peerTransport.Conn.Close()
 		}
 		<-done
-		if !errors.Is(err, msgr.ErrFeatures) {
+		if !errors.Is(err, transport.ErrFeatures) {
 			t.Fatalf("unimplemented session flags %#x were not rejected: %v", flags, err)
 		}
 	}
 }
 
 func TestHandshakeValidatesServerAddressIdentity(t *testing.T) {
-	target := msgr.Address{Type: 2, Nonce: 1234, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:3300"), FlowInfo: 17, ScopeID: 8}
+	target := ceph.Address{Type: 2, Nonce: 1234, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:3300"), FlowInfo: 17, ScopeID: 8}
 	for _, tc := range []struct {
 		name      string
-		addresses func(msgr.Address) []msgr.Address
+		addresses func(ceph.Address) []ceph.Address
 		accepted  bool
 	}{
-		{"missing", func(msgr.Address) []msgr.Address { return nil }, false},
-		{"IP", func(a msgr.Address) []msgr.Address {
+		{"missing", func(ceph.Address) []ceph.Address { return nil }, false},
+		{"IP", func(a ceph.Address) []ceph.Address {
 			a.Endpoint = netip.MustParseAddrPort("[2001:db8::2]:3300")
-			return []msgr.Address{a}
+			return []ceph.Address{a}
 		}, false},
-		{"port", func(a msgr.Address) []msgr.Address {
+		{"port", func(a ceph.Address) []ceph.Address {
 			a.Endpoint = netip.AddrPortFrom(a.Endpoint.Addr(), 3301)
-			return []msgr.Address{a}
+			return []ceph.Address{a}
 		}, false},
-		{"type", func(a msgr.Address) []msgr.Address { a.Type = 1; return []msgr.Address{a} }, false},
-		{"nonce", func(a msgr.Address) []msgr.Address { a.Nonce++; return []msgr.Address{a} }, false},
-		{"flow", func(a msgr.Address) []msgr.Address { a.FlowInfo++; return []msgr.Address{a} }, false},
-		{"scope", func(a msgr.Address) []msgr.Address { a.ScopeID++; return []msgr.Address{a} }, false},
-		{"target among other addresses", func(a msgr.Address) []msgr.Address { other := a; other.Nonce++; return []msgr.Address{other, a} }, true},
+		{"type", func(a ceph.Address) []ceph.Address { a.Type = 1; return []ceph.Address{a} }, false},
+		{"nonce", func(a ceph.Address) []ceph.Address { a.Nonce++; return []ceph.Address{a} }, false},
+		{"flow", func(a ceph.Address) []ceph.Address { a.FlowInfo++; return []ceph.Address{a} }, false},
+		{"scope", func(a ceph.Address) []ceph.Address { a.ScopeID++; return []ceph.Address{a} }, false},
+		{"target among other addresses", func(a ceph.Address) []ceph.Address { other := a; other.Nonce++; return []ceph.Address{other, a} }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client, peer := net.Pipe()
@@ -470,16 +471,16 @@ func TestHandshakeValidatesServerAddressIdentity(t *testing.T) {
 			go func() {
 				done <- handshakePeer(peer, auth, handshakePeerConfig{mode: 2, serverFlags: 1, serverAddresses: tc.addresses})
 			}()
-			transport, err := Handshake(context.Background(), client, target, 1, 0, auth, SecureMode, 4096, time.Second)
-			if transport != nil {
-				transport.Conn.Close()
+			peerTransport, err := Handshake(context.Background(), client, target, 1, 0, auth, SecureMode, 4096, time.Second)
+			if peerTransport != nil {
+				peerTransport.Conn.Close()
 			}
 			<-done
 			if tc.accepted {
 				if err != nil {
 					t.Fatal("matching target was rejected", err)
 				}
-			} else if !errors.Is(err, msgr.ErrAuthentication) {
+			} else if !errors.Is(err, transport.ErrAuthentication) {
 				t.Fatal("unexpected server address was accepted or misclassified", err)
 			}
 		})

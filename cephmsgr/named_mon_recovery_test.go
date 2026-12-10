@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net/netip"
@@ -14,8 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -29,7 +30,7 @@ func TestNamedMonitorExactNameAndUnusableAddressesDoNotFallback(t *testing.T) {
 		}
 	}
 	namedTestPrimaryHealthy(t, f)
-	for _, addresses := range [][]msgr.Address{
+	for _, addresses := range [][]ceph.Address{
 		{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.2:6789")}},
 		{{Type: 2}},
 		{},
@@ -48,7 +49,7 @@ func TestNamedMonitorExactNameAndUnusableAddressesDoNotFallback(t *testing.T) {
 func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 	for _, failure := range []string{"FSID", "release", "header", "truncated", "missing", "renamed", "nonce", "flow", "scope", "family"} {
 		t.Run(failure, func(t *testing.T) {
-			address := msgr.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.2]:3301"), FlowInfo: 0x10203040, ScopeID: 3}
+			address := ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.2]:3301"), FlowInfo: 0x10203040, ScopeID: 3}
 			f := namedTestFixtureFor(t, address, nil, func(p *namedTestPeer) {
 				fsid, release, name, changed := [16]byte{1}, byte(20), "b", address
 				switch failure {
@@ -71,7 +72,7 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 				case "family":
 					changed.Endpoint = netip.AddrPortFrom(changed.Endpoint.Addr().Unmap(), changed.Endpoint.Port())
 				}
-				p.mapMessage.Front = namedTestMap(fsid, release, []namedTestMember{{name, []msgr.Address{changed}}})
+				p.mapMessage.Front = namedTestMap(fsid, release, []namedTestMember{{name, []ceph.Address{changed}}})
 				if failure == "truncated" {
 					p.mapMessage.Front = p.mapMessage.Front[:len(p.mapMessage.Front)-1]
 				}
@@ -91,7 +92,7 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 			want := error(ErrMonitorTargetChanged)
 			switch failure {
 			case "FSID":
-				want = msgr.ErrAuthentication
+				want = transport.ErrAuthentication
 			case "release":
 				want = maps.ErrRelease
 			case "header":
@@ -115,7 +116,7 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 }
 
 func TestNamedMonitorWireTargetRetainsAddressFamilyScopeAndFlow(t *testing.T) {
-	for _, address := range []msgr.Address{
+	for _, address := range []ceph.Address{
 		namedTestAddressB(),
 		{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.2]:3301"), FlowInfo: 0x12345678, ScopeID: 3},
 		{Type: 2, Nonce: 10, Endpoint: netip.MustParseAddrPort("[fe80::2]:3301"), FlowInfo: 0x87654321, ScopeID: 4},
@@ -144,7 +145,7 @@ func TestNamedMonitorAdmissionSlotPrecedesValidationInputCopyAndDial(t *testing.
 		_, err := f.c.MonCommand(held, Command{JSON: []byte(`{"prefix":"hold primary mutation"}`)})
 		first <- err
 	}()
-	f.primary.next(t, f.ctx, msgr.MonCommandMessage)
+	f.primary.next(t, f.ctx, ceph.MonCommandMessage)
 	queued, cancelQueued := context.WithCancel(f.ctx)
 	waiter := &tellWaitingContext{Context: queued, waiting: make(chan struct{})}
 	second := make(chan error, 1)

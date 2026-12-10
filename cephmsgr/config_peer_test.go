@@ -3,6 +3,10 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -11,7 +15,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -31,7 +34,7 @@ func (p *configTestPeer) serveConfig(early bool) {
 		return
 	}
 	type incoming struct {
-		frame msgr.Frame
+		frame transport.Frame
 		err   error
 	}
 	frames, drained, abort := make(chan incoming), make(chan struct{}), make(chan struct{})
@@ -54,14 +57,14 @@ func (p *configTestPeer) serveConfig(early bool) {
 	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(msgr.MessageFrame(m))
+		return w.Write(transport.MessageFrame(m))
 	}
 	if early && send(message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: []byte{0}}) != nil {
 		return
 	}
 	for _, m := range []message.Message{
-		{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(p.release, [16]byte{1})},
-		{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
+		{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.MonMap(p.release, [16]byte{1})},
+		{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 	} {
 		if send(m) != nil {
 			return
@@ -79,15 +82,15 @@ func (p *configTestPeer) serveConfig(early bool) {
 			if got.err != nil {
 				return
 			}
-			if got.frame.Tag != msgr.Message {
+			if got.frame.Tag != transport.Message {
 				continue
 			}
-			m, err := msgr.DecodeMessage(got.frame)
+			m, err := transport.DecodeMessage(got.frame)
 			if err != nil {
 				return
 			}
 			switch m.Type {
-			case msgr.SubscribeMessage:
+			case ceph.SubscribeMessage:
 				d := wire.NewDecoder(m.Front)
 				count := d.U32()
 				if count > 8 || m.Version != 3 || m.CompatVersion != 1 {
@@ -130,19 +133,19 @@ func (p *configTestPeer) serveConfig(early bool) {
 					serviceMapSub.all = all
 					p.serviceMapSubscriptions <- serviceMapSub
 				}
-			case msgr.GetConfigMessage:
+			case mon.GetConfigMessage:
 				p.configs <- m
-			case msgr.MonCommandMessage:
+			case ceph.MonCommandMessage:
 				p.commands <- m
 				if strings.Contains(string(m.Front), "hold mutation") {
 					continue
 				}
 				e := wire.Encoder{}
-				msgr.Paxos(&e)
+				codec.PaxosPrefix(&e, 0)
 				e.U32(0)
 				e.String("log-side status")
 				e.U32(0)
-				if send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
+				if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
 					return
 				}
 			default:

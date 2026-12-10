@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -17,7 +17,7 @@ func osdCommandReply(transaction uint64, code int32, msg string, data []byte) me
 	e := wire.Encoder{}
 	e.U32(uint32(code))
 	e.String(msg)
-	return message.Message{Type: msgr.TellCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: data}
+	return message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: data}
 }
 
 // decodeOSDTell independently reads the MCommand front written by the
@@ -32,7 +32,7 @@ func decodeOSDTell(t *testing.T, m message.Message) ([16]byte, []string) {
 	for i := range commands {
 		commands[i] = d.String()
 	}
-	if err := d.Done(); err != nil || m.Type != msgr.TellCommandMessage || m.Version != 1 {
+	if err := d.Done(); err != nil || m.Type != ceph.TellCommandMessage || m.Version != 1 {
 		t.Fatal("client sent an invalid MCommand", m.Type, m.Version, err)
 	}
 	return fsid, commands
@@ -121,7 +121,7 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 	objectDone := make(chan error, 1)
 	go func() { _, err := o.Request(ctx, osdTestRequest()); objectDone <- err }()
 	object := peer.next(t)
-	if object.Type != msgr.OSDOpMessage || object.Transaction <= command.Transaction {
+	if object.Type != ceph.OSDOpMessage || object.Transaction <= command.Transaction {
 		t.Fatal("object request did not share the client-wide OSD TID sequence", object.Transaction, command.Transaction)
 	}
 	// The later object request stays pending while the earlier command's
@@ -303,7 +303,7 @@ func TestOSDCommandReplyTypeForObjectTIDFailsTheSession(t *testing.T) {
 	m := peer.next(t)
 	_ = osdMapsWrite(peer, osdCommandReply(m.Transaction, 0, "", nil))
 	var unknown *OutcomeUnknownError
-	if err := <-done; !errors.As(err, &unknown) || !errors.Is(err, msgr.ErrFrame) {
+	if err := <-done; !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 		t.Fatal("MCommandReply for an object TID completed or lost uncertainty", err)
 	}
 }

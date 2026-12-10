@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -13,7 +15,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // The lossless_peer policy (LosslessConfig.NoResetCheck), which OSD cluster
@@ -23,11 +24,11 @@ import (
 // the existing session's messages.
 
 func TestLosslessNoResetCheckDecisions(t *testing.T) {
-	low := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
-	high := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}
+	low := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
+	high := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}
 	for _, noReset := range []bool{false, true} {
 		reg := func() *Lossless {
-			r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Addresses: []msgr.Address{low}, Supported: OSDClusterFeatures,
+			r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Addresses: []ceph.Address{low}, Supported: OSDClusterFeatures,
 				Required: OSDClusterRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, NoResetCheck: noReset})
 			if err != nil {
 				t.Fatal(err)
@@ -37,7 +38,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 		}
 		link := func(r *Lossless, state linkState, pgs uint64) (*Link, *Outbound) {
 			r.mu.Lock()
-			l := r.newLinkLocked([]msgr.Address{high})
+			l := r.newLinkLocked([]ceph.Address{high})
 			r.mu.Unlock()
 			o := &Outbound{link: l, done: make(chan struct{}), generation: 1}
 			l.mu.Lock()
@@ -49,12 +50,12 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 		// A reconnect presenting another client cookie.
 		r := reg()
 		link(r, linkReady, 5)
-		_, answer, err := r.reconnect(reconnectRequest{addresses: []msgr.Address{high}, clientCookie: 3, globalSeq: 6, connectSeq: 2}, cephx.PeerTicket{})
+		_, answer, err := r.reconnect(reconnectRequest{addresses: []ceph.Address{high}, clientCookie: 3, globalSeq: 6, connectSeq: 2}, cephx.PeerTicket{})
 		want := []byte{1}
 		if noReset {
 			want = []byte{0}
 		}
-		if err != nil || answer.tag != msgr.SessionReset || string(answer.payload) != string(want) {
+		if err != nil || answer.tag != transport.SessionReset || string(answer.payload) != string(want) {
 			t.Errorf("noReset %v: reconnect with another cookie answered %+v %v", noReset, answer, err)
 		}
 		// A restarted peer (new client cookie, higher global sequence): the
@@ -62,7 +63,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 		// keeps it.
 		r = reg()
 		l, o := link(r, linkReady, 5)
-		claim, _, err := r.clientIdent(AcceptedPeer{Addresses: []msgr.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6})
+		claim, _, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6})
 		if err != nil || claim == nil || !claim.restarted || claim.fresh {
 			t.Fatalf("noReset %v: restarted peer claim %+v %v", noReset, claim, err)
 		}
@@ -77,7 +78,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 		// connection under either policy, discarding its queue.
 		r = reg()
 		l, o = link(r, linkConnecting, 7)
-		claim, _, err = r.clientIdent(AcceptedPeer{Addresses: []msgr.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6})
+		claim, _, err = r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, PeerCookie: 3, PeerGlobalSeq: 6})
 		if err != nil || claim == nil || !claim.restarted {
 			t.Fatalf("noReset %v: clearly restarted peer claim %+v %v", noReset, claim, err)
 		}
@@ -96,7 +97,7 @@ func osdPeerPair(t *testing.T, seed byte) (a, b *monEndpoint, down *atomic.Bool)
 	b = newMonEndpoint(t, 1, key, func(c *LosslessConfig) {
 		c.NoResetCheck = true
 		dial := c.Dial
-		c.Dial = func(ctx context.Context, address msgr.Address) (net.Conn, error) {
+		c.Dial = func(ctx context.Context, address ceph.Address) (net.Conn, error) {
 			if down.Load() {
 				return nil, errors.New("peer down")
 			}

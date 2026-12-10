@@ -8,18 +8,17 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
 // MDS-peer sessions of the MDS messenger (internal/mdsrole part 2;
 // mds_messenger.go states the session policy). The cache and migrator
-// messages are the codec's (internal/mds peer_messages.go, peer_cache.go
+// messages are the codec's (internal/proto/mds peer_messages.go, peer_cache.go
 // and peer_migrator.go), whose comments name the pinned encoders, the
 // versions admitted and what stays raw.
 
-// Cache and migrator message content (internal/mds).
+// Cache and migrator message content (internal/proto/mds).
 type (
 	MDSDirFrag              = mds.DirFrag
 	MDSEntityName           = mds.EntityName
@@ -207,10 +206,10 @@ func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
 
 // malformed wraps a decoder's refusal in ErrMalformedMessage.
 func malformed(err error) error {
-	if errors.Is(err, msgr.ErrFrame) {
+	if errors.Is(err, message.ErrFrame) {
 		return err
 	}
-	return fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+	return fmt.Errorf("%w: %w", message.ErrFrame, err)
 }
 
 // MDSPeer is the lossless session with one MDS peer address vector. It

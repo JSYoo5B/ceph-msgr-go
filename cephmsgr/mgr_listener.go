@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -13,7 +15,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -403,7 +404,7 @@ func entityName(kind uint32, id string) string {
 
 func (l *MgrListener) identity(peer session.AcceptedPeer, serverID uint64, remote netip.AddrPort) MgrPeerIdentity {
 	t := peer.Ticket
-	target := managerAddresses([]msgr.Address{peer.Target})
+	target := managerAddresses([]ceph.Address{peer.Target})
 	return MgrPeerIdentity{
 		Generation: peer.ServerGlobalSeq, Entity: entityName(t.EntityType, t.EntityID), GlobalID: t.GlobalID,
 		SecretID: t.SecretID, TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
@@ -690,7 +691,7 @@ type MgrPeer struct {
 
 	// schema is the connection's counter declarations; only the session's
 	// reader (enqueue) uses it.
-	schema msgr.MgrCounterSchema
+	schema mgr.MgrCounterSchema
 }
 
 func (p *MgrPeer) signal() { close(p.changed); p.changed = make(chan struct{}) } // mu held

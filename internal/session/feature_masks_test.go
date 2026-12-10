@@ -1,6 +1,8 @@
 package session
 
-import "testing"
+import (
+	"testing"
+)
 
 // TestFeatureMasksByRole pins what each session role and opt-in profile
 // advertises (supported) and requires of the peer (required) in ClientIdent,

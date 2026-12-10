@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -23,7 +24,7 @@ import (
 func (c *Core) ConnectMonitor(ctx context.Context) error {
 	c.Mu.Lock()
 	seeds := append([]string(nil), c.Config.Monitors...)
-	learned := append([]msgr.Address(nil), c.MonMap.Addresses...)
+	learned := append([]ceph.Address(nil), c.MonMap.Addresses...)
 	old, wasReady := c.Mon, c.MonReady
 	admitted := c.monTarget
 	c.Mu.Unlock()
@@ -74,7 +75,7 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 			s.Fail(session.ErrClosed)
 			return session.ErrClosed
 		}
-		err = s.Send(c.Ctx, msgr.Subscribe(0, 0, c.Config.Hostname))
+		err = s.Send(c.Ctx, mon.Subscribe(0, 0, c.Config.Hostname))
 		if err == nil {
 			err = WaitMonitorAdmission(linked, s, admission.ready)
 		}
@@ -294,13 +295,13 @@ func (c *Core) HandleMap(source *session.Session, m message.Message) (*maps.Mon,
 		return nil, err
 	}
 	switch m.Type {
-	case msgr.MonMapMessage:
+	case ceph.MonMapMessage:
 		mon, err := maps.DecodeMon(m.Front)
 		if err != nil {
 			if errors.Is(err, maps.ErrRelease) {
 				return nil, err
 			}
-			return nil, fmt.Errorf("%w: invalid MON map: %w", msgr.ErrFrame, err)
+			return nil, fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)
 		}
 		c.Mu.Lock()
 		defer c.Mu.Unlock()
@@ -323,10 +324,10 @@ func (c *Core) HandleMap(source *session.Session, m message.Message) (*maps.Mon,
 		}
 		c.Signal()
 		return &mon, nil
-	case msgr.MgrMapMessage:
+	case ceph.MgrMapMessage:
 		mgr, err := maps.DecodeMgr(m.Front)
 		if err != nil {
-			return nil, fmt.Errorf("%w: invalid MGR map: %w", msgr.ErrFrame, err)
+			return nil, fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)
 		}
 		c.Mu.Lock()
 		if c.Mon != source || mgr.Epoch < c.MgrMap.Epoch {

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"sync"
@@ -17,7 +18,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -122,7 +122,7 @@ func Open(ctx context.Context, owner *cephmsgr.Client, options Options) (*Servic
 	if !c.Config.EnableMgrService {
 		return nil, ErrDisabled
 	}
-	open, err := msgr.MgrOpen(options.Service, options.Daemon, options.Metadata, options.Status)
+	open, err := mgr.MgrOpen(options.Service, options.Daemon, options.Metadata, options.Status)
 	if err != nil {
 		return nil, err
 	}
@@ -318,8 +318,8 @@ func (s *Service) watchBinding() {
 
 func (s *Service) onMessage(m message.Message) error {
 	switch m.Type {
-	case msgr.MgrConfigureMessage:
-		cfg, err := msgr.DecodeMgrConfigure(m, s.c.Config.MaxFrameSize)
+	case mgr.MgrConfigureMessage:
+		cfg, err := mgr.DecodeMgrConfigure(m, s.c.Config.MaxFrameSize)
 		if err != nil {
 			return err
 		}
@@ -335,8 +335,8 @@ func (s *Service) onMessage(m message.Message) error {
 		case s.periodWake <- struct{}{}:
 		default:
 		}
-	case msgr.MgrCloseMessage:
-		service, daemon, err := msgr.DecodeMgrClose(m, s.c.Config.MaxFrameSize)
+	case mgr.MgrCloseMessage:
+		service, daemon, err := mgr.DecodeMgrClose(m, s.c.Config.MaxFrameSize)
 		if err != nil {
 			return err
 		}
@@ -383,7 +383,7 @@ func (s *Service) beaconLoop() {
 			}
 		case <-tick:
 			stop()
-			report, err := msgr.MgrReport(s.options.Service, s.options.Daemon, nil, nil)
+			report, err := mgr.MgrReport(s.options.Service, s.options.Daemon, nil, nil)
 			if err == nil {
 				err = s.queue(s.c.Ctx, report)
 			}
@@ -434,7 +434,7 @@ func (s *Service) Configure() cephmsgr.MgrServiceConfigure {
 // no reply: success means the message was queued, not that the MGR applied it,
 // and a later session failure leaves that unknown.
 func (s *Service) UpdateMetadata(ctx context.Context, metadata map[string]string) error {
-	m, err := msgr.MgrUpdate(s.options.Service, s.options.Daemon, metadata)
+	m, err := mgr.MgrUpdate(s.options.Service, s.options.Daemon, metadata)
 	if err != nil {
 		return err
 	}
@@ -446,7 +446,7 @@ func (s *Service) UpdateMetadata(ctx context.Context, metadata map[string]string
 // it. It is also a liveness beacon. As with UpdateMetadata, success only means
 // the message was queued.
 func (s *Service) Report(ctx context.Context, status, task map[string]string) error {
-	m, err := msgr.MgrReport(s.options.Service, s.options.Daemon, status, task)
+	m, err := mgr.MgrReport(s.options.Service, s.options.Daemon, status, task)
 	if err != nil {
 		return err
 	}
@@ -523,7 +523,7 @@ func (s *Service) closeOnce(ctx context.Context, failed error) error {
 		s.finish(ErrServiceClosed)
 		return failed
 	}
-	closeMessage, err := msgr.MgrClose(s.options.Service, s.options.Daemon)
+	closeMessage, err := mgr.MgrClose(s.options.Service, s.options.Daemon)
 	if err == nil {
 		err = s.s.SendControl(ctx, closeMessage)
 	}

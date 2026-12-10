@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestMonTellOutcomeValuesRefuseCandidatesOutsideTheBound(t *testing.T) {
@@ -128,28 +129,28 @@ func TestNativeMonTellReceiptSeparatesEffectiveValueFromOverride(t *testing.T) {
 func tellFrame(t *testing.T, message message.Message) []byte {
 	t.Helper()
 	var encoded bytes.Buffer
-	if err := msgr.NewWriter(&encoded, 128<<10).Write(msgr.MessageFrame(message)); err != nil {
+	if err := transport.NewWriter(&encoded, 128<<10).Write(transport.MessageFrame(message)); err != nil {
 		t.Fatal(err)
 	}
 	return encoded.Bytes()
 }
 
 func TestMonOutcomeProbeBindsTellRequestIdentity(t *testing.T) {
-	message := msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config set","var":"log_max_recent","val":["501"]}`}, nil)
+	message := command.TellCommand([16]byte{1}, []string{`{"prefix":"config set","var":"log_max_recent","val":["501"]}`}, nil)
 	message.Transaction, message.Sequence = 23, 9
 	probe := &monOutcomeWrites{}
 	probe.enabled.Store(true)
 	conn := &monOutcomeConn{Conn: monOutcomeSink{}, record: probe, connection: 4, peer: "mon.b"}
 	_, _ = conn.Write(tellFrame(t, message))
 	writes, err := probe.matching(message.Front, message.Data)
-	if err != nil || len(writes) != 1 || writes[0].Type != msgr.TellCommandMessage || writes[0].Transaction != 23 || writes[0].Sequence != 9 || writes[0].Peer != "mon.b" || !writes[0].Complete {
+	if err != nil || len(writes) != 1 || writes[0].Type != ceph.TellCommandMessage || writes[0].Transaction != 23 || writes[0].Sequence != 9 || writes[0].Peer != "mon.b" || !writes[0].Complete {
 		t.Fatal("Tell identity observation", writes, err)
 	}
 }
 
 func TestMonOutcomeGateArmsOnlyTheExactTargetAndMessageType(t *testing.T) {
-	tell := tellFrame(t, msgr.TellCommand([16]byte{1}, []string{`{"prefix":"config get"}`}, nil))
-	monCommand := tellFrame(t, msgr.CommandMessage(false, [16]byte{1}, []string{`{"prefix":"status"}`}, nil))
+	tell := tellFrame(t, command.TellCommand([16]byte{1}, []string{`{"prefix":"config get"}`}, nil))
+	monCommand := tellFrame(t, command.CommandMessage(false, [16]byte{1}, []string{`{"prefix":"status"}`}, nil))
 	cases := []struct {
 		name  string
 		peer  string
@@ -165,7 +166,7 @@ func TestMonOutcomeGateArmsOnlyTheExactTargetAndMessageType(t *testing.T) {
 	for _, tc := range cases {
 		armed := 0
 		conn := &monOutcomeConn{Conn: monOutcomeSink{}, record: &monOutcomeWrites{}, peer: tc.peer,
-			gate: &monOutcomeGate{Peer: "mon.b", Type: msgr.TellCommandMessage, Arm: func() { armed++ }}}
+			gate: &monOutcomeGate{Peer: "mon.b", Type: ceph.TellCommandMessage, Arm: func() { armed++ }}}
 		_, _ = conn.Write(tc.frame)
 		if armed != tc.armed {
 			t.Fatal(tc.name, "armed", armed, "want", tc.armed)
@@ -181,7 +182,7 @@ func TestMonOutcomeGateArmsOnlyTheExactTargetAndMessageType(t *testing.T) {
 	}{{"mon.b", 8192, 4096, 1}, {"mon.b", 100, 4096, 0}, {"mon.a", 8192, 4096, 0}, {"mon.b", 8192, 0, 0}} {
 		armed := 0
 		conn := &monOutcomeConn{Conn: monOutcomeSink{}, record: &monOutcomeWrites{}, peer: tc.peer,
-			gate: &monOutcomeGate{Peer: "mon.b", Type: msgr.TellCommandMessage, FallbackBytes: tc.fallback, Arm: func() { armed++ }}}
+			gate: &monOutcomeGate{Peer: "mon.b", Type: ceph.TellCommandMessage, FallbackBytes: tc.fallback, Arm: func() { armed++ }}}
 		_, _ = conn.Write(bytes.Repeat([]byte{0xee}, tc.size))
 		if armed != tc.armed {
 			t.Fatal("fallback armed", tc, armed)
@@ -192,7 +193,7 @@ func TestMonOutcomeGateArmsOnlyTheExactTargetAndMessageType(t *testing.T) {
 func TestMonTellIdentityReceiptDoesNotLabelPrimaryIdentityAsTellIdentity(t *testing.T) {
 	control := t.TempDir()
 	writeMonTellOutcomeIdentity(t, control, monTellOutcomeIdentity{PrimaryGlobalID: 77, Target: "mon.b",
-		Submitted: &monOutcomeWrite{Connection: 2, Peer: "mon.b", Type: msgr.TellCommandMessage, Transaction: 1, Sequence: 2, Complete: true}})
+		Submitted: &monOutcomeWrite{Connection: 2, Peer: "mon.b", Type: ceph.TellCommandMessage, Transaction: 1, Sequence: 2, Complete: true}})
 	data, err := os.ReadFile(filepath.Join(control, "mon-tell-outcome-identity.json"))
 	if err != nil {
 		t.Fatal(err)

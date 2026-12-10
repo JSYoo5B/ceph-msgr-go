@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"strings"
@@ -13,7 +16,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -75,7 +77,7 @@ func TestHandshakeWaitsForCancellationCallbackCleanup(t *testing.T) {
 			t.Cleanup(cancel)
 			finished := make(chan error, 1)
 			go func() {
-				_, err := Handshake(ctx, held, msgr.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
+				_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
 				finished <- err
 			}()
 			await := func(ch <-chan struct{}) {
@@ -161,16 +163,16 @@ func TestHandshakePreservesRefusalBeforeCleanupContextEnds(t *testing.T) {
 		expectedID      uint64
 		peerReadFailure bool
 	}{
-		{name: "malformed HELLO", peer: handshakePeerConfig{mode: 2, malformedTag: msgr.Hello}, want: msgr.ErrFrame},
+		{name: "malformed HELLO", peer: handshakePeerConfig{mode: 2, malformedTag: transport.Hello}, want: message.ErrFrame},
 		{name: "explicit auth rejection", authRejection: true},
-		{name: "tampered transcript", peer: handshakePeerConfig{mode: 2, badSignature: true}, want: msgr.ErrAuthentication},
+		{name: "tampered transcript", peer: handshakePeerConfig{mode: 2, badSignature: true}, want: transport.ErrAuthentication},
 		{name: "different connection mode", peer: handshakePeerConfig{mode: 1}, wantText: "server selected connection mode 1, requested 2"},
 		{name: "wrong role", peer: handshakePeerConfig{mode: 2, peerRole: 16}, wantText: "unexpected daemon role", peerReadFailure: true},
 		{name: "wrong daemon ID", peer: handshakePeerConfig{mode: 2, serverFlags: 1}, expectedID: 99, wantText: "unexpected daemon ID", peerReadFailure: true},
-		{name: "unsupported policy", peer: handshakePeerConfig{mode: 2}, want: msgr.ErrFeatures, peerReadFailure: true},
-		{name: "corrupt CRC", peer: handshakePeerConfig{mode: 2}, corruptCRC: true, want: msgr.ErrCRC, peerReadFailure: true},
-		{name: "exhausted nonce", peer: handshakePeerConfig{mode: 2}, exhaustNonce: true, want: msgr.ErrNonce, peerReadFailure: true},
-		{name: "wrapped refusal with pipe error", peer: handshakePeerConfig{mode: 2, authMore: true}, authCause: fmt.Errorf("challenge refused: %w", errors.Join(msgr.ErrFrame, io.ErrClosedPipe)), want: msgr.ErrFrame},
+		{name: "unsupported policy", peer: handshakePeerConfig{mode: 2}, want: transport.ErrFeatures, peerReadFailure: true},
+		{name: "corrupt CRC", peer: handshakePeerConfig{mode: 2}, corruptCRC: true, want: transport.ErrCRC, peerReadFailure: true},
+		{name: "exhausted nonce", peer: handshakePeerConfig{mode: 2}, exhaustNonce: true, want: transport.ErrNonce, peerReadFailure: true},
+		{name: "wrapped refusal with pipe error", peer: handshakePeerConfig{mode: 2, authMore: true}, authCause: fmt.Errorf("challenge refused: %w", errors.Join(message.ErrFrame, io.ErrClosedPipe)), want: message.ErrFrame},
 	} {
 		for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
 			t.Run(test.name+"/"+cause.Error(), func(t *testing.T) {
@@ -203,7 +205,7 @@ func TestHandshakePreservesRefusalBeforeCleanupContextEnds(t *testing.T) {
 				}
 				finished := make(chan error, 1)
 				go func() {
-					_, err := Handshake(ctx, held, msgr.Address{Type: 2}, 1, test.expectedID, method, SecureMode, 4096, 30*time.Second)
+					_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 1, test.expectedID, method, SecureMode, 4096, 30*time.Second)
 					finished <- err
 				}()
 				select {
@@ -273,7 +275,7 @@ func TestHandshakeTransportFailureMapsContextDuringCleanup(t *testing.T) {
 			t.Cleanup(func() { finish(); held.Close() })
 			finished := make(chan error, 1)
 			go func() {
-				_, err := Handshake(ctx, held, msgr.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, 30*time.Second)
+				_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, 30*time.Second)
 				finished <- err
 			}()
 			select {
@@ -325,7 +327,7 @@ func TestHandshakeSuccessfulSetupCanceledBeforePublication(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := Handshake(ctx, held, msgr.Address{Type: 2}, 1, 0, auth, SecureMode, 4096, 30*time.Second)
+		_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 1, 0, auth, SecureMode, 4096, 30*time.Second)
 		finished <- err
 	}()
 	select {
@@ -373,7 +375,7 @@ func TestSetupRetryAndCleanupTransportPolicies(t *testing.T) {
 		{name: "short write", err: io.ErrShortWrite, transport: true},
 		{name: "network wrapper", err: &net.OpError{Op: "read", Net: "tcp", Err: io.EOF}, retry: true, transport: true},
 		{name: "joined local IO", err: fmt.Errorf("setup: %w", errors.Join(io.EOF, io.ErrClosedPipe)), transport: true},
-		{name: "joined refusal", err: fmt.Errorf("setup: %w", errors.Join(msgr.ErrFrame, io.ErrClosedPipe))},
+		{name: "joined refusal", err: fmt.Errorf("setup: %w", errors.Join(message.ErrFrame, io.ErrClosedPipe))},
 		{name: "explicit auth rejection", err: &cephx.AuthenticationError{Method: 2, Code: -13}},
 		{name: "plain refusal", err: errors.New("ceph messenger: compression unsupported")},
 	} {
@@ -386,7 +388,7 @@ func TestSetupRetryAndCleanupTransportPolicies(t *testing.T) {
 			}
 		})
 	}
-	for _, refusal := range []error{msgr.ErrFrame, msgr.ErrCRC, msgr.ErrAborted, msgr.ErrNonce, msgr.ErrAuthentication, msgr.ErrFeatures, wire.ErrLimit, wire.ErrVersion, cephx.ErrIntegrity, cephx.ErrKey, cephx.ErrTicket} {
+	for _, refusal := range []error{message.ErrFrame, transport.ErrCRC, transport.ErrAborted, transport.ErrNonce, transport.ErrAuthentication, transport.ErrFeatures, wire.ErrLimit, wire.ErrVersion, cephx.ErrIntegrity, cephx.ErrKey, cephx.ErrTicket} {
 		if RetryableSetupError(refusal) || setupTransportError(refusal, true) {
 			t.Error("protocol or authentication refusal was classified as transport", refusal)
 		}

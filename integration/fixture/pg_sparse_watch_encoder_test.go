@@ -16,7 +16,7 @@ import (
 // native segments. They do not synthesize a passing message or invoke Ceph.
 func newOSDEncoderReceipt(t *testing.T, spec nativeEncoderSpec, prefix, buildDriver string) (map[string]any, string) {
 	t.Helper()
-	raw, err := os.ReadFile("../../internal/osd/testdata/" + prefix + "-native-provenance.json")
+	raw, err := os.ReadFile("../../internal/proto/osd/testdata/" + prefix + "-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func newOSDEncoderReceipt(t *testing.T, spec nativeEncoderSpec, prefix, buildDri
 			t.Fatal("native manifest omits declared vector", name)
 		}
 		for _, segment := range []string{"header", "front", "data"} {
-			raw, err := os.ReadFile("../../internal/osd/testdata/" + name + "." + segment + ".hex")
+			raw, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 			if err != nil {
 				t.Fatal(err)
 			}

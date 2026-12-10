@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
@@ -15,7 +17,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type mdsCommandOutcome struct {
@@ -474,18 +475,18 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 				case "rank":
 					cfg.ID = 9
 				case "nonce":
-					cfg.Addresses = []msgr.Address{{Type: 2, Nonce: 18, Endpoint: netip.MustParseAddrPort("192.0.2.1:6805")}}
+					cfg.Addresses = []ceph.Address{{Type: 2, Nonce: 18, Endpoint: netip.MustParseAddrPort("192.0.2.1:6805")}}
 				case "lossy":
-					cfg.Payload = func(tag msgr.Tag, p []byte) []byte {
-						if tag == msgr.ServerIdent {
+					cfg.Payload = func(tag transport.Tag, p []byte) []byte {
+						if tag == transport.ServerIdent {
 							p = append([]byte(nil), p...)
 							binary.LittleEndian.PutUint64(p[len(p)-16:], 1)
 						}
 						return p
 					}
 				case "authentication-global-id":
-					cfg.Payload = func(tag msgr.Tag, p []byte) []byte {
-						if tag == msgr.AuthDone {
+					cfg.Payload = func(tag transport.Tag, p []byte) []byte {
+						if tag == transport.AuthDone {
 							p = append([]byte(nil), p...)
 							binary.LittleEndian.PutUint64(p, 99)
 						}

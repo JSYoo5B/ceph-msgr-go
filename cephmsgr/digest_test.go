@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func digestTestRegistration(t *testing.T, ctx context.Context, p *configTestPeer) {
@@ -247,7 +246,7 @@ func TestDigestWatchRegistrationValidationAndAckIsNotDelivery(t *testing.T) {
 	defer stream.Close()
 	digestTestRegistration(t, ctx, p)
 	front := append(logTestU32(nil, 30), make([]byte, 16)...)
-	p.send(t, ctx, message.Message{Type: msgr.SubscribeAckMessage, Version: 1, Front: front})
+	p.send(t, ctx, message.Message{Type: ceph.SubscribeAckMessage, Version: 1, Front: front})
 	logTestBarrier(t, ctx, c)
 	wait, stop := context.WithTimeout(ctx, 10*time.Millisecond)
 	if _, err := stream.Next(wait); !errors.Is(err, context.DeadlineExceeded) {

@@ -2,11 +2,11 @@ package client
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -51,7 +51,7 @@ func (a *monAdmission) handle(m message.Message) error {
 		}
 		return handle(s, m)
 	}
-	if m.Type == msgr.MgrMapMessage && !a.admitted {
+	if m.Type == ceph.MgrMapMessage && !a.admitted {
 		return a.bufferManagerMap(m)
 	}
 	accepted, err := c.HandleMap(s, m)
@@ -90,7 +90,7 @@ func (a *monAdmission) bufferManagerMap(m message.Message) error {
 	mgr, err := maps.DecodeMgr(m.Front)
 	if err != nil {
 		a.bufferedMgr = nil
-		return fmt.Errorf("%w: invalid MGR map: %w", msgr.ErrFrame, err)
+		return fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)
 	}
 	if a.bufferedMgr == nil || mgr.Epoch >= a.bufferedEpoch {
 		a.bufferedMgr = &message.Message{Type: m.Type, Front: m.Front}

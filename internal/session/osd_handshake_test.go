@@ -3,11 +3,11 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
@@ -34,7 +34,7 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 						return nil
 					}})
 			}()
-			tr, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 4, test.id, auth, SecureMode, 4096, time.Second)
+			tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, test.id, auth, SecureMode, 4096, time.Second)
 			if (err != nil) != test.wantError {
 				t.Fatal("OSD identity or feature admission", err)
 			}
@@ -44,7 +44,7 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 				}
 				tr.Conn.Close()
 			}
-			if test.name == "unsupported-crush" && !errors.Is(err, msgr.ErrFeatures) {
+			if test.name == "unsupported-crush" && !errors.Is(err, transport.ErrFeatures) {
 				t.Fatal("unsupported feature error classification", err)
 			}
 			// The peer waits for the next frame; connection cleanup ends its wait.

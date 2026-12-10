@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -207,7 +206,7 @@ func (o *OSDConnection) pgOperation(ctx context.Context, target OSDPGListTarget,
 		err = validate(decoded, redirect)
 	}
 	if err != nil {
-		cause := fmt.Errorf("%w: invalid OSD %s reply: %w", msgr.ErrFrame, label, err)
+		cause := fmt.Errorf("%w: invalid OSD %s reply: %w", message.ErrFrame, label, err)
 		s.Fail(cause)
 		return result, decoded, &OutcomeUnknownError{Cause: cause}
 	}

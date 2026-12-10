@@ -1,6 +1,6 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 
 // OSDMapExt reads logical allocated extents in Offset/Length. Length must be
 // nonzero and Offset+Length must not overflow. This bounded subset permits a

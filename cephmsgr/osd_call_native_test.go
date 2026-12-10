@@ -4,18 +4,18 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // nativeCallFixture reads one of the five call-native-* vectors (regenerate with
 // `encode-osd-call`, see runNativeEncoder in integration/fixture; provenance in
-// internal/osd/testdata/call-native-provenance.json). CALL is RD|EXEC in
+// internal/proto/osd/testdata/call-native-provenance.json). CALL is RD|EXEC in
 // rados.h, so the wrapper sets the READ/WRITE request bit from the caller mode as
 // ClassInput.Mode does. Reply shapes follow ceph/ceph/blob/v20.2.4: the handler
 // records the method output length in extent.length (src/osd/PrimaryLogPG.cc);
@@ -26,7 +26,7 @@ import (
 // OSDService::reply_op_error keeps only the request's ONDISK bit (src/osd/OSD.cc).
 func nativeCallFixture(t *testing.T, name, segment string) []byte {
 	t.Helper()
-	p, err := os.ReadFile("../internal/osd/testdata/" + name + "." + segment + ".hex")
+	p, err := os.ReadFile("../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			finished := make(chan response, 1)
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
-			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {

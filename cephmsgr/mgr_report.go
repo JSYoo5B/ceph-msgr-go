@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -17,7 +17,7 @@ import (
 // checks, an encoded ServiceMap when it changed, its progress events and its
 // own GID in the front, and a PGMapDigest in the data segment. Here every
 // part is the consumer's: the library encodes what the consumer supplies
-// (internal/msgr mgr_report.go), adds this daemon's global ID and carries
+// (internal/proto/mgr mgr_report.go), adds this daemon's global ID and carries
 // it on one MON session. It computes no statistic, aggregates no PGMap,
 // keeps no report schedule and resends nothing. The digest is the
 // consumer's pre-encoded PGMapDigest in the encoding a Tentacle MGR uses
@@ -55,13 +55,13 @@ var ErrMgrMonitorExpired = errors.New("ceph: MGR daemon MON session handle expir
 // native map could not hold: a duplicate health check code or progress
 // event ID, an unknown severity, a missing or malformed digest or a
 // malformed ServiceMap. Nothing was sent.
-var ErrMgrReportContent = msgr.ErrMgrReportContent
+var ErrMgrReportContent = mgr.ErrMgrReportContent
 
 // Health check severities (health_status_t) of MgrHealthCheck.Severity.
 const (
-	MgrHealthError = msgr.HealthError
-	MgrHealthWarn  = msgr.HealthWarn
-	MgrHealthOK    = msgr.HealthOK
+	MgrHealthError = mgr.HealthError
+	MgrHealthWarn  = mgr.HealthWarn
+	MgrHealthOK    = mgr.HealthOK
 )
 
 // MgrHealthCheck is one health check of a report, keyed by Code, with its
@@ -71,8 +71,8 @@ const (
 // (AddToStatus is ProgressEvent.add_to_ceph_s). Both are the encoder's own
 // types, so a report is bounded before any of its lists is copied.
 type (
-	MgrHealthCheck   = msgr.HealthCheck
-	MgrProgressEvent = msgr.ProgressEvent
+	MgrHealthCheck   = mgr.HealthCheck
+	MgrProgressEvent = mgr.ProgressEvent
 )
 
 // MgrMonReport is the consumer's content of one report. ServiceMap is an
@@ -174,11 +174,11 @@ func (m *MgrMonitorSession) SendReport(ctx context.Context, report MgrMonReport)
 	d := m.daemon
 	// The caller's slices are shared, not copied: the encoder bounds the
 	// whole frame first and sorts only its own copies.
-	content := msgr.MonMgrReport{HealthChecks: report.HealthChecks, ServiceMap: report.ServiceMap, Progress: report.ProgressEvents, Digest: report.Digest}
+	content := mgr.MonMgrReport{HealthChecks: report.HealthChecks, ServiceMap: report.ServiceMap, Progress: report.ProgressEvents, Digest: report.Digest}
 	d.mu.Lock()
 	content.GlobalID = d.identity.GlobalID
 	d.mu.Unlock()
-	message, err := msgr.EncodeMonMgrReport(content, d.options.MaxFrameSize)
+	message, err := mgr.EncodeMonMgrReport(content, d.options.MaxFrameSize)
 	if err != nil {
 		return err
 	}

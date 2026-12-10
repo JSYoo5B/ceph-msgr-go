@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -61,8 +62,8 @@ func newDigestStream(c *Client, ctx context.Context, cancel context.CancelFunc, 
 }
 
 // registerSource subscribes to periodic full digests on an admitted MON session.
-func (s *DigestStream) registerSource(ctx context.Context, mon *session.Session, _ string) error {
-	return mon.Send(ctx, msgr.DigestSubscribe(s.watch.client.options.Hostname))
+func (s *DigestStream) registerSource(ctx context.Context, monSession *session.Session, _ string) error {
+	return monSession.Send(ctx, mon.DigestSubscribe(s.watch.client.options.Hostname))
 }
 
 // WatchDigest registers the client's single active cluster-digest watch.
@@ -136,7 +137,7 @@ func (c *Client) handleDigest(source *session.Session, m message.Message) error 
 	if !accept {
 		return nil
 	}
-	decoded, err := msgr.DecodeDigest(m, c.options.MaxFrameSize)
+	decoded, err := mgr.DecodeDigest(m, c.options.MaxFrameSize)
 	bytes := uint64(512) + uint64(len(decoded.MonStatus)) + uint64(len(decoded.Health))
 	c.core.Mu.Lock()
 	if !s.watch.acceptsLocked(source) {

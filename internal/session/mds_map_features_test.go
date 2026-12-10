@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // Embedding the real policy must forward its private fixed boolean seam.
@@ -89,7 +90,7 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 						mode: uint32(mode), offeredMode: mode, peerRole: 1, serverFlags: 1,
 						serverSupported: peerSupported, serverRequired: peerRequired,
 						identFeatures: func(bits uint64) error { advertised <- bits; return nil },
-						afterIdent: func(_ net.Conn, r *msgr.Reader, _ *msgr.Writer) error {
+						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							frame, err := r.Read()
 							if err == nil {
 								return fmt.Errorf("unexpected application/control frame %d", frame.Tag)
@@ -103,28 +104,28 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				transport, err := Handshake(ctx, client, msgr.Address{Type: 2}, 1, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 1, 0, auth, mode, 4096, time.Second)
 				want := featuresForRole(1)
 				if tc.enabled {
 					want |= mdsENC
 				}
 				if tc.reject {
-					if transport != nil {
-						transport.Conn.Close()
+					if peerTransport != nil {
+						peerTransport.Conn.Close()
 						t.Fatal("unsupported MDS encoding produced a transport")
 					}
-					if !errors.Is(err, msgr.ErrFeatures) {
+					if !errors.Is(err, transport.ErrFeatures) {
 						t.Fatal("required MDS encoding was silently downgraded", err)
 					}
 				} else {
-					if err != nil || transport == nil {
+					if err != nil || peerTransport == nil {
 						t.Fatal("supported MDS map feature policy rejected", err)
 					}
-					if transport.Features != want {
-						transport.Conn.Close()
-						t.Fatal("negotiated MDS map features differ", transport.Features, want)
+					if peerTransport.Features != want {
+						peerTransport.Conn.Close()
+						t.Fatal("negotiated MDS map features differ", peerTransport.Features, want)
 					}
-					transport.Conn.Close()
+					peerTransport.Conn.Close()
 				}
 				select {
 				case bits := <-advertised:

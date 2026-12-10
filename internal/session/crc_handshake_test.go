@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"strings"
@@ -11,7 +13,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type modeCheckingAuth struct {
@@ -35,12 +36,12 @@ func TestCRCHandshakeAuthenticatesAndRetainsCRCFraming(t *testing.T) {
 			fixture := fixtureAuthData()
 			fixture.secret = nil // CRC must not depend on a GCM connection secret.
 			auth := &modeCheckingAuth{fixtureAuth: fixture}
-			data := msgr.Frame{Tag: msgr.Message, Segments: [][]byte{{1, 2}, []byte("front"), nil, {0, 255, 1}}}
+			data := transport.Frame{Tag: transport.Message, Segments: [][]byte{{1, 2}, []byte("front"), nil, {0, 255, 1}}}
 			peerDone := make(chan error, 1)
 			go func() {
 				peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{
 					mode: 1, offeredMode: CRCMode, peerRole: role, serverFlags: 1,
-					afterIdent: func(conn net.Conn, r *msgr.Reader, w *msgr.Writer) error {
+					afterIdent: func(conn net.Conn, r *transport.Reader, w *transport.Writer) error {
 						f, err := r.Read()
 						if err != nil {
 							return err
@@ -57,18 +58,18 @@ func TestCRCHandshakeAuthenticatesAndRetainsCRCFraming(t *testing.T) {
 							return err
 						}
 						var damaged bytes.Buffer
-						if err := msgr.NewWriter(&damaged, 4096).Write(data); err != nil {
+						if err := transport.NewWriter(&damaged, 4096).Write(data); err != nil {
 							return err
 						}
 						// Corrupt the data segment's checksum after framing it.
 						damaged.Bytes()[damaged.Len()-1] ^= 1
-						return msgr.WriteFull(conn, damaged.Bytes())
+						return transport.WriteFull(conn, damaged.Bytes())
 					},
 				})
 			}()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			tr, err := Handshake(ctx, client, msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, role, 0, auth, CRCMode, 4096, time.Second)
+			tr, err := Handshake(ctx, client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, role, 0, auth, CRCMode, 4096, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,7 +84,7 @@ func TestCRCHandshakeAuthenticatesAndRetainsCRCFraming(t *testing.T) {
 			if f, err := tr.Reader.Read(); err != nil || f.Tag != data.Tag || !bytes.Equal(f.Segments[3], data.Segments[3]) {
 				t.Fatal("post-authentication CRC frame failed", err)
 			}
-			if _, err := tr.Reader.Read(); !errors.Is(err, msgr.ErrCRC) {
+			if _, err := tr.Reader.Read(); !errors.Is(err, transport.ErrCRC) {
 				t.Fatal("damaged authenticated CRC frame was accepted", err)
 			}
 			if err := <-peerDone; err != nil {
@@ -112,8 +113,8 @@ func TestHandshakePinsModeAndRequiresSignature(t *testing.T) {
 			go func() {
 				peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{mode: test.selected, offeredMode: test.requested, badSignature: test.badSignature, serverFlags: 1})
 			}()
-			_, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 1, 0, fixture, test.requested, 4096, time.Second)
-			if err == nil || (test.badSignature && !errors.Is(err, msgr.ErrAuthentication)) || (!test.badSignature && !strings.Contains(err.Error(), "server selected connection mode")) {
+			_, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixture, test.requested, 4096, time.Second)
+			if err == nil || (test.badSignature && !errors.Is(err, transport.ErrAuthentication)) || (!test.badSignature && !strings.Contains(err.Error(), "server selected connection mode")) {
 				t.Fatal("mode or signature violation was accepted or misclassified", err)
 			}
 			if err := <-peerDone; err != nil {
@@ -134,7 +135,7 @@ func TestCRCHandshakeCannotCompleteWithoutAuthDone(t *testing.T) {
 	go func() {
 		peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{mode: 1, offeredMode: CRCMode, authMoreRounds: 8})
 	}()
-	_, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 1, 0, continuingAuth{fixture}, CRCMode, 4096, time.Second)
+	_, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, continuingAuth{fixture}, CRCMode, 4096, time.Second)
 	if err == nil || !strings.Contains(err.Error(), "incomplete authentication") {
 		t.Fatal("CRC proceeded after the challenge limit without AUTH_DONE", err)
 	}

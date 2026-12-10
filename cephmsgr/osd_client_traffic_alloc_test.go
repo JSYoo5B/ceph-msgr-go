@@ -3,10 +3,11 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -59,7 +60,7 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	cmd.Raw(make([]byte, 16))
 	cmd.U32(1)
 	cmd.String(`{"prefix": "version"}`)
-	client.message(t, message.Message{Sequence: 1, Transaction: 0x55, Type: msgr.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data})
+	client.message(t, message.Message{Sequence: 1, Transaction: 0x55, Type: ceph.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data})
 	in, err := server.Next(bounded(t))
 	if err != nil || in.Command == nil {
 		t.Fatal("command", in, err)
@@ -71,7 +72,7 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	server.peer.limit = limit
 	status := "permission denied"
 	fits := limit - 41 - 8 - len(status)
-	m, err := msgr.CommandReplyFor(msgr.TellCommandMessage, 0x55, -13, status, make([]byte, fits), 1<<20)
+	m, err := command.CommandReplyFor(ceph.TellCommandMessage, 0x55, -13, status, make([]byte, fits), 1<<20)
 	if err != nil || m.FrameSize() != limit {
 		t.Fatal("counted size", len(m.Front), len(m.Data), err)
 	}
@@ -89,7 +90,7 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 		t.Fatal("reply at the limit", err)
 	}
 	got := client.next(t)
-	if got.Type != msgr.TellCommandReplyMessage || got.Transaction != 0x55 || len(got.Data) != fits {
+	if got.Type != ceph.TellCommandReplyMessage || got.Transaction != 0x55 || len(got.Data) != fits {
 		t.Fatalf("client received %d data bytes, want the %d-byte reply at the limit", len(got.Data), fits)
 	}
 }

@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -136,7 +135,7 @@ func (o *OSDConnection) handleMap(source *session.Session, m message.Message) er
 		err = errors.New("OSD map belongs to a different cluster")
 	}
 	if err != nil {
-		err = fmt.Errorf("%w: invalid OSD map: %w", msgr.ErrFrame, err)
+		err = fmt.Errorf("%w: invalid OSD map: %w", message.ErrFrame, err)
 	}
 	batch := publicOSDMapBatch(m, decoded)
 	// RawFront owns all blob bytes; per-blob slices are views into that buffer.

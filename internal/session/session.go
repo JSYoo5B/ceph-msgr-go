@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -126,7 +128,7 @@ type Session struct {
 	retiring       bool
 	idle           chan struct{}
 	queue          chan *request
-	controls       chan msgr.Frame
+	controls       chan transport.Frame
 	ack            chan struct{}
 	done           chan struct{}
 	cleanupDone    chan struct{}
@@ -163,7 +165,7 @@ func New(t *Transport, config Config, onMessage func(message.Message) error, onC
 	if config.MaxUnacked == 0 {
 		config.MaxUnacked = 1024
 	}
-	return &Session{transport: t, config: config, pending: make(map[uint64]*request), idle: make(chan struct{}), queue: make(chan *request, 64), controls: make(chan msgr.Frame, 16), ack: make(chan struct{}, 1), done: make(chan struct{}), cleanupDone: make(chan struct{}), onMessage: onMessage, onClose: onClose, resumeState: t.Resume}
+	return &Session{transport: t, config: config, pending: make(map[uint64]*request), idle: make(chan struct{}), queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1), done: make(chan struct{}), cleanupDone: make(chan struct{}), onMessage: onMessage, onClose: onClose, resumeState: t.Resume}
 }
 
 // Resumes counts successful stateful transport resumes.
@@ -485,7 +487,7 @@ func (s *Session) queueDelivery(ctx context.Context, m message.Message) (*reques
 	}
 }
 
-func (s *Session) control(f msgr.Frame) error {
+func (s *Session) control(f transport.Frame) error {
 	select {
 	case s.controls <- f:
 		return nil
@@ -495,7 +497,7 @@ func (s *Session) control(f msgr.Frame) error {
 		return errors.New("ceph messenger: control queue overflow")
 	}
 }
-func (s *Session) writeFrame(t *Transport, f msgr.Frame) error {
+func (s *Session) writeFrame(t *Transport, f transport.Frame) error {
 	if err := t.Conn.SetWriteDeadline(time.Now().Add(s.config.WriteTimeout)); err != nil {
 		return err
 	}
@@ -539,7 +541,7 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 	// original sequences, so the peer sees one ordered stream.
 	for _, m := range resend {
 		m.AckSequence = s.received.Load()
-		if err := s.writeFrame(t, msgr.MessageFrame(m)); err != nil {
+		if err := s.writeFrame(t, transport.MessageFrame(m)); err != nil {
 			s.fault(epoch, err)
 			return
 		}
@@ -556,7 +558,7 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 		case <-s.ack:
 			e := wire.Encoder{}
 			e.U64(s.received.Load())
-			err = s.writeFrame(t, msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{e.Data}})
+			err = s.writeFrame(t, transport.Frame{Tag: transport.Ack, Segments: [][]byte{e.Data}})
 		case r := <-s.queue:
 			s.mu.Lock()
 			id, ctx, m := r.message.Transaction, r.ctx, r.message
@@ -628,7 +630,7 @@ func (s *Session) writeLoop(t *Transport, epoch uint64, stop <-chan struct{}, lo
 				s.Fail(err)
 				return
 			}
-			err = s.writeFrame(t, msgr.MessageFrame(m))
+			err = s.writeFrame(t, transport.MessageFrame(m))
 			r.written(err)
 		}
 		if err != nil {
@@ -643,7 +645,7 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 	defer loops.Done()
 	for {
 		f, err := t.Reader.Read()
-		aborted := errors.Is(err, msgr.ErrAborted)
+		aborted := errors.Is(err, transport.ErrAborted)
 		if err != nil && !aborted {
 			select {
 			case <-stop:
@@ -662,14 +664,14 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 			continue
 		}
 		switch f.Tag {
-		case msgr.Message:
-			m, err := msgr.DecodeMessage(f)
+		case transport.Message:
+			m, err := transport.DecodeMessage(f)
 			if err != nil {
 				s.Fail(err)
 				return
 			}
 			if m.Sequence == 0 || m.AckSequence > s.sent.Load() {
-				s.Fail(msgr.ErrFrame)
+				s.Fail(message.ErrFrame)
 				return
 			}
 			s.acknowledged(m.AckSequence)
@@ -682,7 +684,7 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 			}
 			if s.config.Resume != nil && m.Sequence != s.received.Load()+1 {
 				// A stateful stream is gapless; a gap means lost messages.
-				s.Fail(fmt.Errorf("%w: stateful message sequence gap", msgr.ErrFrame))
+				s.Fail(fmt.Errorf("%w: stateful message sequence gap", message.ErrFrame))
 				return
 			}
 			s.received.Store(m.Sequence)
@@ -690,30 +692,30 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 			case s.ack <- struct{}{}:
 			default:
 			}
-			if !s.config.Inbound && (m.Type == msgr.MonCommandReplyMessage || m.Type == msgr.MgrCommandReplyMessage || m.Type == msgr.TellCommandReplyMessage || m.Type == msgr.OSDOpReplyMessage || m.Type == msgr.PoolOpReplyMessage || m.Type == msgr.StatfsReplyMessage || m.Type == msgr.MonGetVersionReplyMessage) {
+			if !s.config.Inbound && (m.Type == ceph.MonCommandReplyMessage || m.Type == ceph.MgrCommandReplyMessage || m.Type == ceph.TellCommandReplyMessage || m.Type == ceph.OSDOpReplyMessage || m.Type == mon.PoolOpReplyMessage || m.Type == mon.StatfsReplyMessage || m.Type == mon.MonGetVersionReplyMessage) {
 				s.mu.Lock()
 				r := s.pending[m.Transaction]
 				if r != nil {
-					expected := msgr.MonCommandReplyMessage
+					expected := ceph.MonCommandReplyMessage
 					switch r.message.Type {
-					case msgr.MgrCommandMessage:
-						expected = msgr.MgrCommandReplyMessage
-					case msgr.TellCommandMessage:
-						expected = msgr.TellCommandReplyMessage
-					case msgr.OSDOpMessage:
-						expected = msgr.OSDOpReplyMessage
-					case msgr.PoolOpMessage:
-						expected = msgr.PoolOpReplyMessage
-					case msgr.StatfsMessage:
-						expected = msgr.StatfsReplyMessage
-					case msgr.MonGetVersionMessage:
-						expected = msgr.MonGetVersionReplyMessage
+					case ceph.MgrCommandMessage:
+						expected = ceph.MgrCommandReplyMessage
+					case ceph.TellCommandMessage:
+						expected = ceph.TellCommandReplyMessage
+					case ceph.OSDOpMessage:
+						expected = ceph.OSDOpReplyMessage
+					case mon.PoolOpMessage:
+						expected = mon.PoolOpReplyMessage
+					case mon.StatfsMessage:
+						expected = mon.StatfsReplyMessage
+					case mon.MonGetVersionMessage:
+						expected = mon.MonGetVersionReplyMessage
 					}
 					if !r.started || m.Type != expected {
 						// Leave it pending so Fail preserves whether transmission
 						// started, for this request and every other affected call.
 						s.mu.Unlock()
-						s.Fail(msgr.ErrFrame)
+						s.Fail(message.ErrFrame)
 						return
 					}
 					s.remove(m.Transaction)
@@ -728,30 +730,30 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 					return
 				}
 			}
-		case msgr.Keepalive:
+		case transport.Keepalive:
 			if len(f.Segments) != 1 || len(f.Segments[0]) != 8 {
-				s.Fail(msgr.ErrFrame)
+				s.Fail(message.ErrFrame)
 				return
 			}
-			if err := s.control(msgr.Frame{Tag: msgr.KeepaliveAck, Segments: f.Segments}); err != nil {
+			if err := s.control(transport.Frame{Tag: transport.KeepaliveAck, Segments: f.Segments}); err != nil {
 				s.Fail(err)
 				return
 			}
-		case msgr.KeepaliveAck, msgr.Ack:
+		case transport.KeepaliveAck, transport.Ack:
 			if len(f.Segments) != 1 || len(f.Segments[0]) != 8 {
-				s.Fail(msgr.ErrFrame)
+				s.Fail(message.ErrFrame)
 				return
 			}
-			if f.Tag == msgr.Ack {
+			if f.Tag == transport.Ack {
 				seq := wire.NewDecoder(f.Segments[0]).U64()
 				if seq > s.sent.Load() {
-					s.Fail(msgr.ErrFrame)
+					s.Fail(message.ErrFrame)
 					return
 				}
 				s.acknowledged(seq)
 			}
 		default:
-			s.Fail(fmt.Errorf("%w: unexpected established tag %d", msgr.ErrFrame, f.Tag))
+			s.Fail(fmt.Errorf("%w: unexpected established tag %d", message.ErrFrame, f.Tag))
 			return
 		}
 	}
@@ -776,7 +778,7 @@ func (s *Session) keepaliveLoop(epoch uint64, stop <-chan struct{}, loops *sync.
 			e := wire.Encoder{}
 			e.U32(uint32(now.Unix()))
 			e.U32(uint32(now.Nanosecond()))
-			if err := s.control(msgr.Frame{Tag: msgr.Keepalive, Segments: [][]byte{e.Data}}); err != nil {
+			if err := s.control(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{e.Data}}); err != nil {
 				s.Fail(err)
 				return
 			}
@@ -789,8 +791,8 @@ func (s *Session) keepaliveLoop(epoch uint64, stop <-chan struct{}, loops *sync.
 // terminal; so is a peer RESET of the stateful session.
 func resumableFault(err error) bool {
 	switch {
-	case err == nil, errors.Is(err, msgr.ErrFrame), errors.Is(err, msgr.ErrCRC), errors.Is(err, msgr.ErrAuthentication),
-		errors.Is(err, msgr.ErrFeatures), errors.Is(err, wire.ErrLimit), errors.Is(err, wire.ErrVersion),
+	case err == nil, errors.Is(err, message.ErrFrame), errors.Is(err, transport.ErrCRC), errors.Is(err, transport.ErrAuthentication),
+		errors.Is(err, transport.ErrFeatures), errors.Is(err, wire.ErrLimit), errors.Is(err, wire.ErrVersion),
 		errors.Is(err, ErrSessionReset), errors.Is(err, ErrClosed), errors.Is(err, context.Canceled):
 		return false
 	}
@@ -871,7 +873,7 @@ func (s *Session) install(t *Transport, cause error) {
 	if t.PeerSequence > s.sent.Load() {
 		s.mu.Unlock()
 		t.Conn.Close()
-		s.Fail(fmt.Errorf("%w: peer acknowledged unsent messages on resume", msgr.ErrFrame))
+		s.Fail(fmt.Errorf("%w: peer acknowledged unsent messages on resume", message.ErrFrame))
 		return
 	}
 	n := 0

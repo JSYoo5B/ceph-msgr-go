@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func writeSameSyntheticReply(t *testing.T, input OSDRequest, results []int32, aggregate int32, flags uint64, v8 bool) message.Message {

@@ -3,12 +3,13 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer runs the
@@ -20,9 +21,9 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 	mgrSecret := acceptTestKey(cephx.AES256K, 0x51)
 	for _, lossy := range []bool{true, false} {
 		client, server := tcpPair(t)
-		target := msgr.Address{Type: 2, Nonce: 9, Endpoint: server.LocalAddr().(*net.TCPAddr).AddrPort()}
+		target := ceph.Address{Type: 2, Nonce: 9, Endpoint: server.LocalAddr().(*net.TCPAddr).AddrPort()}
 		policy := AcceptPolicy{
-			Self: uint8(cephx.ServiceMgr), ServerID: 4100, Addresses: []msgr.Address{target},
+			Self: uint8(cephx.ServiceMgr), ServerID: 4100, Addresses: []ceph.Address{target},
 			Peers: map[uint8]AcceptPeerFeatures{1: {MgrClientPeerFeatures, RequiredFeatures | 1 | 1<<9}},
 			Mode:  SecureMode, Service: cephx.ServiceMgr,
 			Keys:           func(id uint64) (cephx.Key, bool) { return mgrSecret, id == 12 },
@@ -39,7 +40,7 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 		if !lossy {
 			// A stateful (lossless) MGR answer: flags 0 and a server cookie.
 			var err error
-			lossless, err = NewLossless(LosslessConfig{Self: 0x10, PeerType: 1, Addresses: []msgr.Address{target}, Supported: MgrClientPeerFeatures,
+			lossless, err = NewLossless(LosslessConfig{Self: 0x10, PeerType: 1, Addresses: []ceph.Address{target}, Supported: MgrClientPeerFeatures,
 				Required: RequiredFeatures, Mode: SecureMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 20})
 			if err != nil {
 				t.Fatal(err)
@@ -64,7 +65,7 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 		tr, err := HandshakeMonMgrc(context.Background(), client, target, 4100, MonRoleAuth{Authorizer: authorizer, Rank: 2}, SecureMode, 1<<20, 3*time.Second, instance)
 		result := <-done
 		if !lossy {
-			if !errors.Is(err, msgr.ErrFeatures) {
+			if !errors.Is(err, transport.ErrFeatures) {
 				t.Fatalf("stateful MGR answer admitted: %v", err)
 			}
 			continue

@@ -3,9 +3,9 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -56,12 +56,12 @@ func newConfigStream(c *Client, ctx context.Context, cancel context.CancelFunc, 
 
 // registerSource requests config updates and an immediate full map for the
 // authenticated identity on an admitted MON session.
-func (s *ConfigStream) registerSource(ctx context.Context, mon *session.Session, identity string) error {
+func (s *ConfigStream) registerSource(ctx context.Context, monSession *session.Session, identity string) error {
 	hostname := s.watch.client.options.Hostname
-	if err := mon.Send(ctx, msgr.ConfigSubscribe(hostname)); err != nil {
+	if err := monSession.Send(ctx, mon.ConfigSubscribe(hostname)); err != nil {
 		return err
 	}
-	return mon.Send(ctx, msgr.GetConfig(identity, hostname))
+	return monSession.Send(ctx, mon.GetConfig(identity, hostname))
 }
 
 // WatchConfig registers the client's single active effective-config watch.
@@ -137,7 +137,7 @@ func (c *Client) handleConfig(source *session.Session, m message.Message) error 
 	if !accept {
 		return nil
 	}
-	decoded, err := msgr.DecodeConfig(m, c.options.MaxFrameSize)
+	decoded, err := mon.DecodeConfig(m, c.options.MaxFrameSize)
 	bytes := uint64(512)
 	if err == nil {
 		for key, value := range decoded {

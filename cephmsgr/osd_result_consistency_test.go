@@ -4,11 +4,10 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // Mutate an independently checked two-op native reply envelope to inject
@@ -71,7 +70,7 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			finished := make(chan response, 1)
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
-			if request.Type != msgr.OSDOpMessage || request.Transaction == 0 {
+			if request.Type != ceph.OSDOpMessage || request.Transaction == 0 {
 				t.Fatal("mutation was not sent", request)
 			}
 			m := osdGuardMutationReply(t, tc.aggregate, tc.guard, tc.flags, tc.onDisk)
@@ -91,10 +90,10 @@ func TestOSDSuccessfulVectorRejectsFailedOrdinaryGuard(t *testing.T) {
 			var serverError *OSDError
 			switch {
 			case tc.invalid:
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) || errors.As(got.err, &serverError) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &serverError) {
 					t.Fatal("contradictory result completed a mutation", got.err)
 				}
-				if _, err := o.NextMap(ctx); !errors.Is(err, msgr.ErrFrame) {
+				if _, err := o.NextMap(ctx); !errors.Is(err, message.ErrFrame) {
 					t.Fatal("contradictory reply did not fail its OSD session", err)
 				}
 			case tc.aggregate < 0:

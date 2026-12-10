@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -713,7 +713,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	}
 	// The consumer's traces read back through the repository's decoders,
 	// which hold native vectors of the pinned InodeStat and readdir forms
-	// (internal/mds); a wrong offset would fail here rather than in the
+	// (internal/proto/mds); a wrong offset would fail here rather than in the
 	// stock client.
 	if trace, err := mds.DecodeTrace(stockRootStat(1, 7), false, true); err != nil || trace.Target.Ino != 1 || trace.Target.SnapID != 0xfffffffffffffffe ||
 		trace.Target.Mode != stockRootMode || trace.Target.MTime != stockRootTime || trace.Target.CTime != stockRootCTime || trace.Target.Cap.Seq != 7 ||

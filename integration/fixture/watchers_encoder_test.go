@@ -12,7 +12,7 @@ import (
 )
 
 func TestWatchersEncoderPinnedProofAndCorruption(t *testing.T) {
-	raw, err := os.ReadFile("../../internal/osd/testdata/watchers-native-provenance.json")
+	raw, err := os.ReadFile("../../internal/proto/osd/testdata/watchers-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestWatchersEncoderPinnedProofAndCorruption(t *testing.T) {
 		for _, name := range watchersEncoderSpec.names {
 			f := fixtures[name].(map[string]any)
 			for _, segment := range []string{"front", "data", "header"} {
-				raw, err := os.ReadFile("../../internal/osd/testdata/" + name + "." + segment + ".hex")
+				raw, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 				if err != nil {
 					t.Fatal(err)
 				}

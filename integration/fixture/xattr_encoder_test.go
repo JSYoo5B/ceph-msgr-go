@@ -11,7 +11,7 @@ import (
 )
 
 func TestXattrEncoderProofKeepsItsOwnSourceAndVectorSet(t *testing.T) {
-	data, err := os.ReadFile("../../internal/osd/testdata/xattr-native-provenance.json")
+	data, err := os.ReadFile("../../internal/proto/osd/testdata/xattr-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestXattrEncoderProofKeepsItsOwnSourceAndVectorSet(t *testing.T) {
 	for name, value := range receipt["fixtures"].(map[string]any) {
 		fixture := value.(map[string]any)
 		for _, segment := range []string{"front", "data", "header"} {
-			data, err := os.ReadFile("../../internal/osd/testdata/" + name + "." + segment + ".hex")
+			data, err := os.ReadFile("../../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -7,8 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -221,7 +220,7 @@ func (o *OSDConnection) NotifyObject(ctx context.Context, request OSDRequest, pa
 	w.notifyIDKnown = true
 	mismatch := w.completionSeen && w.completionID != id
 	if mismatch {
-		err = fmt.Errorf("%w: notify completion ID differs from operation reply", msgr.ErrFrame)
+		err = fmt.Errorf("%w: notify completion ID differs from operation reply", message.ErrFrame)
 		// The early completion was provisional until the operation reply
 		// supplied its identity. A mismatched event is never user delivery.
 		w.queue = nil
@@ -366,7 +365,7 @@ func (o *OSDConnection) handleWatch(source *session.Session, m message.Message) 
 	}
 	e, err := osd.DecodeWatchEvent(m, c.options.MaxFrameSize)
 	if err != nil {
-		return fmt.Errorf("%w: invalid OSD watch event: %w", msgr.ErrFrame, err)
+		return fmt.Errorf("%w: invalid OSD watch event: %w", message.ErrFrame, err)
 	}
 	return o.publishWatchEvent(source, e)
 }
@@ -393,10 +392,10 @@ func (o *OSDConnection) publishWatchEvent(source *session.Session, e osd.WatchEv
 		return nil
 	}
 	if w.notifier != (e.Opcode == osd.WatchEventComplete) {
-		return fmt.Errorf("%w: watch event does not match consumer kind", msgr.ErrFrame)
+		return fmt.Errorf("%w: watch event does not match consumer kind", message.ErrFrame)
 	}
 	if w.notifier && (w.notifyIDKnown && w.notifyID != e.NotifyID || w.completionSeen && w.completionID != e.NotifyID) {
-		return fmt.Errorf("%w: notify completion ID mismatch", msgr.ErrFrame)
+		return fmt.Errorf("%w: notify completion ID mismatch", message.ErrFrame)
 	}
 	if w.notifier && w.completionSeen {
 		return nil // Duplicate completion for the same notify ID.

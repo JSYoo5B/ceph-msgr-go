@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func osdCallOp(mode OSDCallMode, method string, input []byte, budget uint32) OSDOperation {
@@ -147,7 +147,7 @@ func TestOSDCallSentRepliesPreserveResultsAndOutput(t *testing.T) {
 			var server *OSDError
 			switch {
 			case tc.invalid:
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
 					t.Fatal("contradictory CALL reply completed", got.err)
 				}
 			case tc.code < 0:

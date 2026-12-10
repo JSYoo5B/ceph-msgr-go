@@ -5,11 +5,10 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"reflect"
 	"sync/atomic"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type namedTestSnapshotContext struct {
@@ -38,7 +37,7 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Close()
-	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
+	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	f.c.core.Mu.Lock()
 	primary, mgr, auth := f.c.core.Mon, f.c.core.Mgr, f.c.core.Auth
 	f.c.core.Mu.Unlock()

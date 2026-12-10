@@ -4,19 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // Fresh native SDK objects encoded these payloads independently of Go: the five
 // omap-range-native-* vectors (regenerate with `encode-osd-omap-range`, see
 // runNativeEncoder in integration/fixture; provenance in
-// internal/osd/testdata/omap-range-native-provenance.json). Every request range
+// internal/proto/osd/testdata/omap-range-native-provenance.json). Every request range
 // is ordered, so Go's local refusal of a reversed range is not exercised. Refusal
 // shapes follow the OMAPRMKEYRANGE handler of
 // ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc: -EOPNOTSUPP for a pool without
@@ -54,7 +54,7 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {
-				p, err := os.ReadFile("../internal/osd/testdata/" + name + "." + segment + ".hex")
+				p, err := os.ReadFile("../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -87,7 +87,7 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 					t.Fatal("public OMAP range removal request differs from fresh native front/data")
 				}
 			}
-			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {

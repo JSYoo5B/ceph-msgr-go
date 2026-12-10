@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
@@ -15,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -204,7 +204,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			finished := make(chan response, 1)
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
-			if request.Type != msgr.OSDOpMessage || request.Transaction == 0 {
+			if request.Type != ceph.OSDOpMessage || request.Transaction == 0 {
 				t.Fatal("OMAP page did not reach object submission")
 			}
 			if tc.input != "" && !bytes.Equal(request.Data, osdOmapLiteral(t, tc.input)) {
@@ -235,13 +235,13 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 			var server *OSDError
 			switch {
 			case tc.invalid:
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) || errors.As(got.err, &server) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &server) {
 					t.Fatal("malformed collection completed a page", got.err)
 				}
 				if tc.limit && !errors.Is(got.err, wire.ErrLimit) {
 					t.Fatal("received OMAP budget cause lost", got.err)
 				}
-				if _, err := o.NextMap(ctx); !errors.Is(err, msgr.ErrFrame) {
+				if _, err := o.NextMap(ctx); !errors.Is(err, message.ErrFrame) {
 					t.Fatal("invalid collection did not terminate OSD session", err)
 				}
 			case tc.code < 0:
@@ -289,7 +289,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 // omap-native-* vectors (binary cursors and prefixes, page-more and BYKEYS
 // framing; regenerate with `encode-osd-omap`, see runNativeEncoder in
 // integration/fixture; provenance in
-// internal/osd/testdata/omap-native-provenance.json). The synthetic peer verifies
+// internal/proto/osd/testdata/omap-native-provenance.json). The synthetic peer verifies
 // public correlation/conversion and raw collections; it does not establish live
 // filtering, pagination, storage or authentication.
 func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
@@ -318,7 +318,7 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {
-				p, err := os.ReadFile("../internal/osd/testdata/" + name + "." + segment + ".hex")
+				p, err := os.ReadFile("../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -347,7 +347,7 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 					t.Fatal("public OMAP request differs from fresh native front/data")
 				}
 			}
-			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {

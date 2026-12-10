@@ -827,7 +827,7 @@ func sleepUntil(t *testing.T, ctx context.Context, at time.Time) {
 //
 // Not verified here: MOSDPGTemp, MOSDPGCreated and MOSDPGReadyToMerge,
 // which need the Go OSD as a PG's acting primary, beyond their native codec
-// vectors (internal/msgr/testdata/osd-role-native-provenance.json), a
+// vectors (internal/proto/osd/testdata/osd-role-native-provenance.json), a
 // separate cluster network (the fixture runs one network, so back and
 // front are told apart by endpoint, not network), and IPv6.
 //

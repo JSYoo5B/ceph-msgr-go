@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // OSDCommandPG identifies an actual placement group selected by the caller's
@@ -62,7 +62,7 @@ func (o *OSDConnection) PGCommand(ctx context.Context, pg OSDCommandPG, command 
 	return o.command(ctx, command, &pg)
 }
 
-func (o *OSDConnection) command(ctx context.Context, command Command, pg *OSDCommandPG) (OSDCommandResult, error) {
+func (o *OSDConnection) command(ctx context.Context, input Command, pg *OSDCommandPG) (OSDCommandResult, error) {
 	var result OSDCommandResult
 	c := o.client
 	if err := ctx.Err(); err != nil {
@@ -71,7 +71,7 @@ func (o *OSDConnection) command(ctx context.Context, command Command, pg *OSDCom
 	if c.core.Ctx.Err() != nil || o.ctx.Err() != nil {
 		return result, ErrClosed
 	}
-	if uint64(len(command.JSON))+uint64(len(command.Input))+256 > uint64(c.options.MaxFrameSize) {
+	if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: OSD command exceeds frame limit: %w", ErrLimitExceeded)
 	}
 	select {
@@ -92,7 +92,7 @@ func (o *OSDConnection) command(ctx context.Context, command Command, pg *OSDCom
 	}
 	var object map[string]json.RawMessage
 	var prefix string
-	if err := json.Unmarshal(command.JSON, &object); err != nil || object == nil || json.Unmarshal(object["prefix"], &prefix) != nil || strings.TrimSpace(prefix) == "" {
+	if err := json.Unmarshal(input.JSON, &object); err != nil || object == nil || json.Unmarshal(object["prefix"], &prefix) != nil || strings.TrimSpace(prefix) == "" {
 		return result, errors.New("ceph: command JSON requires a string prefix")
 	}
 	if raw, ok := object["pgid"]; pg == nil && ok {
@@ -118,7 +118,7 @@ func (o *OSDConnection) command(ctx context.Context, command Command, pg *OSDCom
 	if fsid == [16]byte{} {
 		return result, errors.New("ceph: OSD command requires an authenticated cluster FSID")
 	}
-	request := msgr.TellCommand(fsid, []string{string(command.JSON)}, append([]byte(nil), command.Input...))
+	request := command.TellCommand(fsid, []string{string(input.JSON)}, append([]byte(nil), input.Input...))
 	reply, err := s.Call(operation, request)
 	result.Submission = OSDCommandSubmission{Transaction: reply.Transaction, GlobalID: o.globalID, OSD: o.target.ID}
 	if pg != nil {
@@ -128,18 +128,18 @@ func (o *OSDConnection) command(ctx context.Context, command Command, pg *OSDCom
 	if err != nil {
 		return result, o.operationError(err)
 	}
-	code, message, err := msgr.CommandReply(reply, c.options.MaxFrameSize)
+	code, msg, err := command.CommandReply(reply, c.options.MaxFrameSize)
 	if err != nil {
 		// A received but undecodable reply does not establish whether the
 		// command ran. Keep raw output and retire the invalid OSD session.
 		result.Data = append([]byte(nil), reply.Data...)
-		cause := fmt.Errorf("%w: invalid OSD command reply: %w", msgr.ErrFrame, err)
+		cause := fmt.Errorf("%w: invalid OSD command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &OutcomeUnknownError{Cause: cause}
 	}
-	result.Result = Result{Data: append([]byte(nil), reply.Data...), Message: message, Code: code}
+	result.Result = Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
 	if code < 0 {
-		return result, &CommandError{Code: code, Message: message}
+		return result, &CommandError{Code: code, Message: msg}
 	}
 	return result, nil
 }

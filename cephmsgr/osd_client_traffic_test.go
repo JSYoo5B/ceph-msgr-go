@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -17,7 +17,7 @@ import (
 // Client operation traffic on the OSD role's public session against a Go
 // client-shaped peer. The peer's MOSDOp comes from this repository's own
 // client encoder and its view of the replies from the client decoders;
-// the native vectors (internal/osd server_native_test.go) and the
+// the native vectors (internal/proto/osd server_native_test.go) and the
 // stock-client run (integration/osd_role_client_traffic_test.go) are the
 // independent evidence.
 
@@ -100,7 +100,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	cmd.Raw(make([]byte, 16))
 	cmd.U32(1)
 	cmd.String(`{"prefix": "version"}`)
-	client.message(t, message.Message{Sequence: 2, Transaction: 0x55, Type: msgr.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data, Data: []byte("in")})
+	client.message(t, message.Message{Sequence: 2, Transaction: 0x55, Type: ceph.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data, Data: []byte("in")})
 	in, err = server.Next(bounded(t))
 	if err != nil || in.Command == nil || in.Command.Transaction != 0x55 || len(in.Command.Command) != 1 || string(in.Command.Input) != "in" {
 		t.Fatal("command", in, err)
@@ -108,7 +108,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := in.Command.Reply(bounded(t), -13, "permission denied", []byte("out")); err != nil {
 		t.Fatal(err)
 	}
-	if got := client.next(t); got.Type != msgr.TellCommandReplyMessage || got.Transaction != 0x55 || string(got.Data) != "out" {
+	if got := client.next(t); got.Type != ceph.TellCommandReplyMessage || got.Transaction != 0x55 || string(got.Data) != "out" {
 		t.Fatal("command reply", got)
 	}
 

@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -132,7 +131,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 				}
 			default:
 				var unknown *OutcomeUnknownError
-				if !errors.As(got.e, &unknown) || !errors.Is(got.e, msgr.ErrFrame) {
+				if !errors.As(got.e, &unknown) || !errors.Is(got.e, message.ErrFrame) {
 					t.Fatal("bad listing completed", got.e)
 				}
 			}

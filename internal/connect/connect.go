@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -18,7 +19,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -26,8 +26,8 @@ import (
 // SeedAddress parses a monitor seed, host:port optionally prefixed with v2:
 // and suffixed with /nonce, into its dial string and the msgr2 address that
 // SERVER_IDENT must match. A hostname seed leaves the address endpoint unset.
-func SeedAddress(seed string) (string, msgr.Address, error) {
-	var a msgr.Address
+func SeedAddress(seed string) (string, ceph.Address, error) {
+	var a ceph.Address
 	a.Type = 2
 	if strings.HasPrefix(seed, "v1:") {
 		return "", a, errors.New("ceph: msgr1 monitor address unsupported")
@@ -60,7 +60,7 @@ func SeedAddress(seed string) (string, msgr.Address, error) {
 
 // DialAddress returns the dial string of a learned wire address, keeping an
 // IPv6 scope ID as the zone.
-func DialAddress(a msgr.Address) string {
+func DialAddress(a ceph.Address) string {
 	ip := a.Endpoint.Addr()
 	if a.ScopeID != 0 && ip.Is6() {
 		ip = ip.WithZone(strconv.FormatUint(uint64(a.ScopeID), 10))
@@ -134,8 +134,8 @@ func ParseFSID(s string) ([16]byte, error) {
 func ValidateMapMessageHeader(m message.Message) error {
 	// MMonMap and MMgrMap support message header version 1. Their nested map
 	// envelopes have independent versions; a newer compatible header is valid.
-	if (m.Type == msgr.MonMapMessage || m.Type == msgr.MgrMapMessage) && m.CompatVersion > 1 {
-		return fmt.Errorf("%w: map message compatibility version %d: %w", msgr.ErrFrame, m.CompatVersion, wire.ErrVersion)
+	if (m.Type == ceph.MonMapMessage || m.Type == ceph.MgrMapMessage) && m.CompatVersion > 1 {
+		return fmt.Errorf("%w: map message compatibility version %d: %w", message.ErrFrame, m.CompatVersion, wire.ErrVersion)
 	}
 	return nil
 }
@@ -144,7 +144,7 @@ func ValidateMapMessageHeader(m message.Message) error {
 // SERVER_IDENT must match.
 type MonTarget struct {
 	Endpoint string
-	Address  msgr.Address
+	Address  ceph.Address
 }
 
 // MonTargets returns the seeds, then the learned MonMap addresses. When the
@@ -155,7 +155,7 @@ type MonTarget struct {
 // the reclaim proof age (native Tentacle refuses a reclaim whose rotating AUTH
 // secret expired with -13). The other targets keep their order as fallbacks.
 // Every attempt presents the same GlobalID and current AUTH ticket.
-func MonTargets(seeds []string, learned []msgr.Address, admitted MonTarget, healthy bool) ([]MonTarget, []error) {
+func MonTargets(seeds []string, learned []ceph.Address, admitted MonTarget, healthy bool) ([]MonTarget, []error) {
 	var failures []error
 	targets := make([]MonTarget, 0, len(seeds)+len(learned))
 	for _, seed := range seeds {

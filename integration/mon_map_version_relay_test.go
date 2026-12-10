@@ -5,13 +5,15 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -74,7 +76,7 @@ func (r *mapVersionRelay) wrap(conn net.Conn, endpoint string) net.Conn {
 	}
 	r.mu.Unlock()
 	c := &mapVersionRelayConn{Conn: conn, relay: r, id: id, endpoint: endpoint}
-	c.reader = msgr.NewReader(io.TeeReader(conn, &c.raw), mapVersionRelayLimit)
+	c.reader = transport.NewReader(io.TeeReader(conn, &c.raw), mapVersionRelayLimit)
 	return c
 }
 
@@ -114,14 +116,14 @@ func (r *mapVersionRelay) snapshot() ([]mapVersionRequest, []mapVersionReply) {
 // requestLocked runs only after every byte of this frame was written to the
 // underlying connection. Peer receipt is established separately by the reply.
 func (r *mapVersionRelay) requestLocked(c *mapVersionRelayConn, m message.Message) error {
-	if m.Type == msgr.TellCommandMessage {
+	if m.Type == ceph.TellCommandMessage {
 		if len(r.tells) >= 1024 {
 			return errors.New("map-version relay tell receipt bound")
 		}
 		r.tells = append(r.tells, mapVersionTell{Connection: c.id, TID: m.Transaction, Sequence: m.Sequence})
 		return nil
 	}
-	if m.Type != msgr.MonGetVersionMessage {
+	if m.Type != mon.MonGetVersionMessage {
 		return nil
 	}
 	d := wire.NewDecoderLimit(m.Front, mapVersionRelayLimit)
@@ -142,7 +144,7 @@ func (r *mapVersionRelay) requestLocked(c *mapVersionRelayConn, m message.Messag
 }
 
 func (r *mapVersionRelay) reply(c *mapVersionRelayConn, m message.Message) (bool, error) {
-	if m.Type == msgr.TellCommandReplyMessage {
+	if m.Type == ceph.TellCommandReplyMessage {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		for i := range r.tells {
@@ -152,10 +154,10 @@ func (r *mapVersionRelay) reply(c *mapVersionRelayConn, m message.Message) (bool
 		}
 		return false, nil
 	}
-	if m.Type != msgr.MonGetVersionReplyMessage {
+	if m.Type != mon.MonGetVersionReplyMessage {
 		return false, nil
 	}
-	decoded, err := msgr.DecodeMonGetVersionReply(m, mapVersionRelayLimit)
+	decoded, err := mon.DecodeMonGetVersionReply(m, mapVersionRelayLimit)
 	if err != nil {
 		return false, err
 	}
@@ -194,7 +196,7 @@ type mapVersionRelayConn struct {
 	writeMu      sync.Mutex
 	readBanner   bool
 	writeBanner  bool
-	reader       *msgr.Reader
+	reader       *transport.Reader
 	raw          bytes.Buffer
 	readPending  []byte
 	writePending []byte
@@ -214,7 +216,7 @@ func (c *mapVersionRelayConn) Read(p []byte) (int, error) {
 			if _, err := io.ReadFull(io.TeeReader(c.Conn, &c.raw), banner[:]); err != nil {
 				return 0, c.ended(err)
 			}
-			if _, err := msgr.ReadBanner(bytes.NewReader(banner[:]), msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}); err != nil {
+			if _, err := transport.ReadBanner(bytes.NewReader(banner[:]), transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}); err != nil {
 				return 0, err
 			}
 			c.readBanner = true
@@ -223,8 +225,8 @@ func (c *mapVersionRelayConn) Read(p []byte) (int, error) {
 			if err != nil {
 				return 0, c.ended(err)
 			}
-			if frame.Tag == msgr.Message {
-				message, err := msgr.DecodeMessage(frame)
+			if frame.Tag == transport.Message {
+				message, err := transport.DecodeMessage(frame)
 				if err != nil {
 					return 0, err
 				}
@@ -279,7 +281,7 @@ func (c *mapVersionRelayConn) observeWritten(p []byte) error {
 		if len(c.writePending) < 26 {
 			return nil
 		}
-		if _, err := msgr.ReadBanner(bytes.NewReader(c.writePending[:26]), msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}); err != nil {
+		if _, err := transport.ReadBanner(bytes.NewReader(c.writePending[:26]), transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}); err != nil {
 			return err
 		}
 		c.writePending = c.writePending[26:]
@@ -307,12 +309,12 @@ func (c *mapVersionRelayConn) observeWritten(p []byte) error {
 		if size > uint64(len(c.writePending)) {
 			return nil
 		}
-		frame, err := msgr.NewReader(bytes.NewReader(c.writePending[:size]), mapVersionRelayLimit).Read()
+		frame, err := transport.NewReader(bytes.NewReader(c.writePending[:size]), mapVersionRelayLimit).Read()
 		if err != nil {
 			return fmt.Errorf("map-version relay outgoing CRC frame: %w", err)
 		}
-		if frame.Tag == msgr.Message {
-			message, err := msgr.DecodeMessage(frame)
+		if frame.Tag == transport.Message {
+			message, err := transport.DecodeMessage(frame)
 			if err != nil {
 				return err
 			}

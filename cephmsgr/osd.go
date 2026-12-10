@@ -4,20 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
 var ErrOSDDisabled = errors.New("ceph: OSD communication requires EnableOSD")
 var ErrOSDConnectionLimit = errors.New("ceph: OSD connection limit reached")
 var ErrOSDTargetChanged = errors.New("ceph: OSD ID already has a different connection target")
-var ErrUnsupportedFeatures = msgr.ErrFeatures
+var ErrUnsupportedFeatures = transport.ErrFeatures
 
 // OSDTarget is chosen by the caller's routing layer. ID is the nonnegative OSD
 // number, including osd.0. Address is a numeric Messenger v2 IP:port with an
@@ -61,7 +62,7 @@ func (o *OSDConnection) Compression() string {
 type OSDConnection struct {
 	client       *Client
 	target       OSDTarget
-	address      msgr.Address
+	address      ceph.Address
 	ctx          context.Context
 	cancel       context.CancelFunc
 	setupDone    chan struct{}
@@ -70,7 +71,7 @@ type OSDConnection struct {
 	session      *session.Session
 	setupErr     error
 	features     uint64
-	compression  msgr.CompressionAlgorithm // negotiated onwire compression
+	compression  transport.CompressionAlgorithm // negotiated onwire compression
 	globalID     uint64
 	watchState   *osdWatchState   // guarded by client.mu
 	backoffState *osdBackoffState // guarded by client.mu; inactive until writer gate is installed
@@ -208,7 +209,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		}
 		if tr.GlobalID != auth.GlobalID {
 			tr.Conn.Close()
-			return fmt.Errorf("%w: OSD authenticated a different client identity", msgr.ErrAuthentication)
+			return fmt.Errorf("%w: OSD authenticated a different client identity", transport.ErrAuthentication)
 		}
 		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextOSDTransaction
@@ -217,7 +218,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 		}
 		var s *session.Session
 		s = session.New(tr, config, func(m message.Message) error {
-			if m.Type == msgr.OSDMapMessage {
+			if m.Type == ceph.OSDMapMessage {
 				return o.handleMap(s, m)
 			}
 			if m.Type == osd.WatchNotifyMessage {
@@ -227,7 +228,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 				return o.handleBackoff(s, m)
 			}
 			// Other routing and backoff instructions remain unsupported.
-			return fmt.Errorf("%w: unsupported OSD control message %d", msgr.ErrFeatures, m.Type)
+			return fmt.Errorf("%w: unsupported OSD control message %d", transport.ErrFeatures, m.Type)
 		}, func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) })
 		c.core.Mu.Lock()
 		stale := c.core.Closed || o.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID

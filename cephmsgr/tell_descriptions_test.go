@@ -5,13 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -48,7 +48,7 @@ func TestRawTellCatalogRoutesAndResults(t *testing.T) {
 				denied.Store(reject)
 				response, err := call(ctx, command)
 				request := nextTellRequest(t, ctx, f)
-				if request.role != role || request.data.Type != msgr.TellCommandMessage || len(request.data.Data) != 0 || !bytes.Contains(request.data.Front, []byte(`{"prefix":"get_command_descriptions","format":"json"}`)) {
+				if request.role != role || request.data.Type != ceph.TellCommandMessage || len(request.data.Data) != 0 || !bytes.Contains(request.data.Front, []byte(`{"prefix":"get_command_descriptions","format":"json"}`)) {
 					t.Fatal("admin schema used management route or extra input", request)
 				}
 				if response.Message != "admin status" {
@@ -86,8 +86,8 @@ func TestNamedMonTellCatalogUsesIndependentAdmission(t *testing.T) {
 		t.Fatal("named raw admin catalog failed", response, err)
 	}
 	p := namedTestTarget(t, f)
-	p.next(t, f.ctx, msgr.MonGetMapMessage)
-	request := p.next(t, f.ctx, msgr.TellCommandMessage)
+	p.next(t, f.ctx, ceph.MonGetMapMessage)
+	request := p.next(t, f.ctx, ceph.TellCommandMessage)
 	if !bytes.Contains(request.Front, []byte(`{"prefix":"get_command_descriptions","format":"json"}`)) || len(request.Data) != 0 || p.tellCount.Load() != 1 || f.namedDials.Load() != 1 || f.monDials.Load() != 1 || f.mgrDials.Load() != 0 {
 		t.Fatal("named admin lookup used wrong target or route", request)
 	}

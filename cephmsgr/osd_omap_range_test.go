@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
@@ -69,7 +69,7 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		done := make(chan response, 1)
 		go func() { reply, err := o.Request(ctx, request(tc.ops...)); done <- response{reply, err} }()
 		m := peer.next(t)
-		if m.Type != msgr.OSDOpMessage || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(osd.FlagWrite|osd.FlagOnDisk|osd.FlagReturnVec) {
+		if m.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(osd.FlagWrite|osd.FlagOnDisk|osd.FlagReturnVec) {
 			t.Fatal(tc.name, "range removal request mode/completion flags differ")
 		}
 		if tc.name == "range removal commits" && !bytes.Equal(m.Data, osdOmapLiteral(t, "02000000 6200 02000000 63ff")) {

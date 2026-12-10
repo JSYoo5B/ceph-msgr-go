@@ -17,7 +17,7 @@ import (
 // generate a wire oracle in Go.
 func mdsReconnectEncoderReceipt(t *testing.T) (map[string]any, string) {
 	t.Helper()
-	base := "../../internal/mds/testdata/"
+	base := "../../internal/proto/mds/testdata/"
 	raw, err := os.ReadFile(base + "mds-reconnect-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"slices"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -209,7 +209,7 @@ type OSDCluster struct {
 	closed     bool
 	failure    error
 	handshakes int
-	reserved   map[msgr.Address]int
+	reserved   map[ceph.Address]int
 	peers      map[*session.Link]*OSDClusterPeer
 	pending    []*OSDClusterPeer
 	accepted   uint64
@@ -285,7 +285,7 @@ func (o *OSDDaemon) Cluster(options OSDClusterOptions) (*OSDCluster, error) {
 	if options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
 		return fail(errors.New("ceph: invalid OSD cluster bounds"))
 	}
-	c := &OSDCluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*session.Link]*OSDClusterPeer), reserved: make(map[msgr.Address]int)}
+	c := &OSDCluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*session.Link]*OSDClusterPeer), reserved: make(map[ceph.Address]int)}
 	addresses := options.Addresses
 	lossless, err := session.NewLossless(session.LosslessConfig{
 		Self: entityOSD, PeerType: entityOSD, Name: uint64(o.id), Addresses: addresses,
@@ -325,7 +325,7 @@ func (o *OSDDaemon) clusterAuthenticator() (session.Authenticator, error) {
 	return session.OSDRoleAuth{Authorizer: a}, nil
 }
 
-func (c *OSDCluster) dialAddress(ctx context.Context, a msgr.Address) (net.Conn, error) {
+func (c *OSDCluster) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
 	return c.daemon.core.options.DialContext(ctx, "tcp", connect.DialAddress(a))
 }
 
@@ -449,7 +449,7 @@ func (c *OSDCluster) linkIdentity(id session.LinkIdentity) OSDClusterIdentity {
 // the open peers and the slots reserved for other peers (mu held): pending
 // for an accepted one. Reservations for key itself are that peer's own
 // slot, shared by every caller that converges on its one link.
-func (c *OSDCluster) capacityLocked(pending bool, key msgr.Address) error {
+func (c *OSDCluster) capacityLocked(pending bool, key ceph.Address) error {
 	if c.closed {
 		return ErrClosed
 	}
@@ -471,7 +471,7 @@ func (c *OSDCluster) capacityLocked(pending bool, key msgr.Address) error {
 // that skips it is only a snapshot: whoever publishes a new link releases
 // its own reservation and checks capacityLocked again under the same hold
 // of mu.
-func (c *OSDCluster) reserveLocked(pending bool, key msgr.Address) error {
+func (c *OSDCluster) reserveLocked(pending bool, key ceph.Address) error {
 	if c.reserved[key] == 0 {
 		if err := c.capacityLocked(pending, key); err != nil {
 			return err
@@ -482,7 +482,7 @@ func (c *OSDCluster) reserveLocked(pending bool, key msgr.Address) error {
 }
 
 // releaseLocked returns one reservation of key (mu held).
-func (c *OSDCluster) releaseLocked(key msgr.Address) {
+func (c *OSDCluster) releaseLocked(key ceph.Address) {
 	if c.reserved[key]--; c.reserved[key] <= 0 {
 		delete(c.reserved, key)
 	}
@@ -493,7 +493,7 @@ func (c *OSDCluster) handshake(conn net.Conn) {
 	remote := remoteOf(conn)
 	policy := c.policy
 	reserved := false
-	var key msgr.Address
+	var key ceph.Address
 	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
 		if err := checkOSDPeerID(peer); err != nil {
 			return err

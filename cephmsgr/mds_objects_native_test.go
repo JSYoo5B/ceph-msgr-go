@@ -7,14 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type mdsObjectVector struct {
@@ -35,7 +35,7 @@ type mdsObjectVector struct {
 	} `json:"decoded"`
 }
 
-// mdsObjectVectors loads ../internal/mds/testdata/
+// mdsObjectVectors loads ../internal/proto/mds/testdata/
 // mds-role-osd-native-provenance.json: MOSDOp built by fresh native Ceph
 // v20.2.4 (commit 7f793731f1b39eb4f465e960113d2363c311b964) objects as an
 // MDS's Objecter builds them, encoded by the canonical Message::encode at
@@ -66,7 +66,7 @@ func mdsObjectVectors(t *testing.T) map[string]mdsObjectVector {
 		Loader       bool                       `json:"matching_native_loader_verified"`
 		Fixtures     map[string]mdsObjectVector `json:"fixtures"`
 	}
-	raw, err := os.ReadFile("../internal/mds/testdata/mds-role-osd-native-provenance.json")
+	raw, err := os.ReadFile("../internal/proto/mds/testdata/mds-role-osd-native-provenance.json")
 	if err != nil || json.Unmarshal(raw, &proof) != nil {
 		t.Fatal("native provenance", err)
 	}
@@ -149,8 +149,8 @@ func TestMDSObjectRequestsMatchNativeEncoder(t *testing.T) {
 			t.Fatal("missing native vector", c.name)
 		}
 		header := mdsObjectHex(t, v.Header)
-		native, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, mdsObjectHex(t, v.Front), nil, mdsObjectHex(t, v.Data)}})
-		if err != nil || native.Type != msgr.OSDOpMessage || native.Transaction != v.TID || v.Middle != "" ||
+		native, err := transport.DecodeMessage(transport.Frame{Tag: transport.Message, Segments: [][]byte{header, mdsObjectHex(t, v.Front), nil, mdsObjectHex(t, v.Data)}})
+		if err != nil || native.Type != ceph.OSDOpMessage || native.Transaction != v.TID || v.Middle != "" ||
 			v.Decoded.ReqID != fmt.Sprintf("mds.1.7:%d", v.TID) || v.Decoded.TID != v.TID || v.Decoded.ClientInc != 7 || len(v.Decoded.Ops) != len(c.request.Operations) {
 			t.Fatal("native vector", c.name, native, err, v.Decoded)
 		}

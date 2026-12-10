@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strconv"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -36,9 +37,9 @@ var ErrOSDPeerExpired = errors.New("ceph: OSD role peer session ended")
 // store_statfs_t 1/1 (osd/osd_types.h); the library checks only their
 // structure envelopes, PG order and pool order.
 type (
-	OSDPGStats       = msgr.PGStatsData
-	OSDRawPGStat     = msgr.RawPGStat
-	OSDRawPoolStatfs = msgr.RawPoolStatfs
+	OSDPGStats       = mgr.PGStatsData
+	OSDRawPGStat     = mgr.RawPGStat
+	OSDRawPoolStatfs = mgr.RawPoolStatfs
 )
 
 // osdPeer is one OSD-role session the daemon opened or accepted besides its
@@ -106,7 +107,7 @@ func (p *osdPeer) close() error {
 // dialPeer opens one lossy OSD-role session to address, whose SERVER_IDENT
 // must name entity role with numeric ID expectedID, with an authorizer for
 // service, presenting self. The daemon adopts the session (MgrDaemon.adopt).
-func (o *OSDDaemon) dialPeer(ctx context.Context, address msgr.Address, role uint8, expectedID uint64, service uint32, self session.DaemonIdentity) (*osdPeer, error) {
+func (o *OSDDaemon) dialPeer(ctx context.Context, address ceph.Address, role uint8, expectedID uint64, service uint32, self session.DaemonIdentity) (*osdPeer, error) {
 	d := o.core
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -157,7 +158,7 @@ type OSDManagerSession struct {
 	// reports serializes SendReport and guards counters, the counter
 	// declarations of this session as the MGR has been sent them.
 	reports  sync.Mutex
-	counters msgr.MgrCounterSchema
+	counters mgr.MgrCounterSchema
 }
 
 // DialManager connects to the MGR whose global ID is globalID at one of
@@ -220,15 +221,15 @@ func (m *OSDManagerSession) Close() error { return m.peer.close() }
 // no service, with the consumer's config and config-defaults blobs. An
 // open over the frame limit is refused with ErrOSDControlContent.
 func (m *OSDManagerSession) SendOpen(ctx context.Context, config, configDefaults []byte) error {
-	message, err := msgr.EncodeMgrDaemonOpen(strconv.FormatInt(int64(m.peer.daemon.id), 10), config, configDefaults, m.peer.limit)
+	message, err := mgr.EncodeMgrDaemonOpen(strconv.FormatInt(int64(m.peer.daemon.id), 10), config, configDefaults, m.peer.limit)
 	return m.peer.send(ctx, message, osdContent(err))
 }
 
 // SendReport sends MMgrReport 9/1 with r as given (see
-// msgr.EncodeMgrDaemonReport for the complete encodings it requires).
+// mgr.EncodeMgrDaemonReport for the complete encodings it requires).
 //
 // The packed counters are checked first against this session's counter
-// declarations, as the MGR will read them (msgr.MgrCounterSchema, which
+// declarations, as the MGR will read them (mgr.MgrCounterSchema, which
 // follows ceph/ceph/blob/v20.2.4/src/mgr/DaemonState.cc
 // DaemonPerfCounters::update): r's declarations are added and its
 // withdrawals removed, and Packed must be one 1/1 structure holding exactly
@@ -249,7 +250,7 @@ func (m *OSDManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) e
 	if _, err := next.Apply(r); err != nil {
 		return fmt.Errorf("%w: %w", ErrOSDControlContent, err)
 	}
-	message, err := msgr.EncodeMgrDaemonReport(r, m.peer.limit)
+	message, err := mgr.EncodeMgrDaemonReport(r, m.peer.limit)
 	if err != nil {
 		return err
 	}
@@ -264,6 +265,6 @@ func (m *OSDManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) e
 // SendPGStats sends MPGStats 2/1 with the consumer's epoch, statistics and
 // PaxosVersion preserved.
 func (m *OSDManagerSession) SendPGStats(ctx context.Context, s OSDPGStats) error {
-	message, err := msgr.EncodePGStatsRaw(s, m.peer.limit)
+	message, err := mgr.EncodePGStatsRaw(s, m.peer.limit)
 	return m.peer.send(ctx, message, err)
 }

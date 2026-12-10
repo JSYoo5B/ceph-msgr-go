@@ -2,12 +2,12 @@ package cephmsgr
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 func (s *MDSSession) pushEventLocked(event MDSSessionEvent) error {
@@ -20,25 +20,25 @@ func (s *MDSSession) pushEventLocked(event MDSSessionEvent) error {
 
 // dispatch runs on the transport read loop and never blocks. An error fails
 // the MDS transport (and with it the session as Lost).
-func (s *MDSSession) dispatch(message mds.ClientSession, received time.Time) error {
+func (s *MDSSession) dispatch(update mds.ClientSession, received time.Time) error {
 	s.mu.Lock()
 	if s.state.terminal() {
 		s.mu.Unlock()
-		return fmt.Errorf("%w: MDS session message after terminal state", msgr.ErrFrame)
+		return fmt.Errorf("%w: MDS session message after terminal state", message.ErrFrame)
 	}
 	s.arrival++
-	event := MDSSessionEvent{Arrival: s.arrival, Type: mds.ClientSessionMessage, Op: message.Op, Sequence: message.Sequence, MaxCaps: message.MaxCaps, MaxLeases: message.MaxLeases,
-		Flags: message.Flags, Metadata: message.Metadata, SupportedFeatures: message.SupportedFeatures, Received: received}
+	event := MDSSessionEvent{Arrival: s.arrival, Type: mds.ClientSessionMessage, Op: update.Op, Sequence: update.Sequence, MaxCaps: update.MaxCaps, MaxLeases: update.MaxLeases,
+		Flags: update.Flags, Metadata: update.Metadata, SupportedFeatures: update.SupportedFeatures, Received: received}
 	var terminal MDSSessionState
 	var cause error
 	renew := false
 	var err error
-	switch message.Op {
+	switch update.Op {
 	case mds.SessionOpen:
-		info := MDSSessionOpenInfo{Sequence: message.Sequence, SupportedFeatures: message.SupportedFeatures, MetricFlags: message.MetricFlags,
-			Flags: message.Flags, Metadata: message.Metadata, CapAuths: publicCapAuths(message.CapAuths)}
-		if s.push == 0 && message.Sequence != 0 {
-			s.push = message.Sequence
+		info := MDSSessionOpenInfo{Sequence: update.Sequence, SupportedFeatures: update.SupportedFeatures, MetricFlags: update.MetricFlags,
+			Flags: update.Flags, Metadata: update.Metadata, CapAuths: publicCapAuths(update.CapAuths)}
+		if s.push == 0 && update.Sequence != 0 {
+			s.push = update.Sequence
 		}
 		if s.state == MDSSessionOpening {
 			s.open = info
@@ -55,29 +55,29 @@ func (s *MDSSession) dispatch(message mds.ClientSession, received time.Time) err
 			cause = fmt.Errorf("%w: %w", ErrMDSSessionReconnectDenied, ErrMDSSessionClosed)
 		}
 	case mds.SessionReject:
-		reason := message.Metadata["error_string"]
-		terminal, cause = MDSSessionRejected, &MDSSessionRejectedError{Reason: reason, Flags: message.Flags, Blocklisted: message.Flags&mds.SessionFlagBlocklisted != 0, Metadata: message.Metadata}
+		reason := update.Metadata["error_string"]
+		terminal, cause = MDSSessionRejected, &MDSSessionRejectedError{Reason: reason, Flags: update.Flags, Blocklisted: update.Flags&mds.SessionFlagBlocklisted != 0, Metadata: update.Metadata}
 	case mds.SessionRenewCaps:
 		if s.state == MDSSessionOpening {
-			err = fmt.Errorf("%w: MDS RENEWCAPS before OPEN", msgr.ErrFrame)
+			err = fmt.Errorf("%w: MDS RENEWCAPS before OPEN", message.ErrFrame)
 			break
 		}
-		if sent, ok := s.renewSent[message.Sequence]; ok {
+		if sent, ok := s.renewSent[update.Sequence]; ok {
 			for seq := range s.renewSent {
-				if seq <= message.Sequence {
+				if seq <= update.Sequence {
 					delete(s.renewSent, seq)
 				}
 			}
-			s.renewal = MDSSessionRenewal{Sequence: message.Sequence, Requested: sent, Confirmed: received}
-			if s.state == MDSSessionStale && message.Sequence == s.renewSeq {
+			s.renewal = MDSSessionRenewal{Sequence: update.Sequence, Requested: sent, Confirmed: received}
+			if s.state == MDSSessionStale && update.Sequence == s.renewSeq {
 				s.state = MDSSessionOpen
 			}
-		} else if message.Sequence == 0 || message.Sequence > s.renewSeq {
-			err = fmt.Errorf("%w: MDS RENEWCAPS for an unsent sequence", msgr.ErrFrame)
+		} else if update.Sequence == 0 || update.Sequence > s.renewSeq {
+			err = fmt.Errorf("%w: MDS RENEWCAPS for an unsent sequence", message.ErrFrame)
 		}
 	case mds.SessionStale:
 		if s.state == MDSSessionOpening {
-			err = fmt.Errorf("%w: MDS STALE before OPEN", msgr.ErrFrame)
+			err = fmt.Errorf("%w: MDS STALE before OPEN", message.ErrFrame)
 			break
 		}
 		if s.state == MDSSessionOpen {
@@ -87,7 +87,7 @@ func (s *MDSSession) dispatch(message mds.ClientSession, received time.Time) err
 		err = s.pushEventLocked(event)
 	case mds.SessionRecallState, mds.SessionFlushMessage:
 		if s.state == MDSSessionOpening {
-			err = fmt.Errorf("%w: MDS session control before OPEN", msgr.ErrFrame)
+			err = fmt.Errorf("%w: MDS session control before OPEN", message.ErrFrame)
 			break
 		}
 		err = s.pushEventLocked(event)
@@ -95,7 +95,7 @@ func (s *MDSSession) dispatch(message mds.ClientSession, received time.Time) err
 		s.readOnly = true
 		err = s.pushEventLocked(event)
 	default:
-		err = fmt.Errorf("%w: unexpected MDS session operation %d", msgr.ErrFrame, message.Op)
+		err = fmt.Errorf("%w: unexpected MDS session operation %d", message.ErrFrame, update.Op)
 	}
 	if err == nil && terminal == 0 {
 		// Wake Next/Renew/WaitOpen waiters for queued events or renewals.
@@ -127,68 +127,68 @@ func publicCapAuths(in []mds.CapAuth) []MDSCapAuth {
 // dispatchMDSMessage routes one non-reply MDS message. MClientSession is
 // always implemented; replies, forwards and counted pushes only with
 // EnableCephFS. Anything else fails the transport as unsupported.
-func (m *MDSConnection) dispatchMDSMessage(message message.Message) error {
-	if message.Type == mds.ClientReclaimReplyMessage {
-		decoded, err := mds.DecodeReclaimReply(message, m.client.options.MaxFrameSize)
+func (m *MDSConnection) dispatchMDSMessage(msg message.Message) error {
+	if msg.Type == mds.ClientReclaimReplyMessage {
+		decoded, err := mds.DecodeReclaimReply(msg, m.client.options.MaxFrameSize)
 		if err != nil {
-			return fmt.Errorf("%w: invalid MDS reclaim reply: %w", msgr.ErrFrame, err)
+			return fmt.Errorf("%w: invalid MDS reclaim reply: %w", message.ErrFrame, err)
 		}
 		m.client.core.Mu.Lock()
 		s := m.cephfs
 		m.client.core.Mu.Unlock()
 		if s == nil {
-			return fmt.Errorf("%w: MDS reclaim reply without a local session", msgr.ErrFrame)
+			return fmt.Errorf("%w: MDS reclaim reply without a local session", message.ErrFrame)
 		}
 		s.deliverReclaim(decoded)
 		return nil
 	}
-	if message.Type != mds.ClientSessionMessage {
-		return m.dispatchCephFS(message)
+	if msg.Type != mds.ClientSessionMessage {
+		return m.dispatchCephFS(msg)
 	}
 	c := m.client
-	decoded, err := mds.DecodeClientSession(message, c.options.MaxFrameSize)
+	decoded, err := mds.DecodeClientSession(msg, c.options.MaxFrameSize)
 	if err != nil {
-		return fmt.Errorf("%w: invalid MDS session message: %w", msgr.ErrFrame, err)
+		return fmt.Errorf("%w: invalid MDS session message: %w", message.ErrFrame, err)
 	}
 	c.core.Mu.Lock()
 	s := m.cephfs
 	c.core.Mu.Unlock()
 	if s == nil {
-		return fmt.Errorf("%w: MDS session message without a local session", msgr.ErrFrame)
+		return fmt.Errorf("%w: MDS session message without a local session", message.ErrFrame)
 	}
 	return s.dispatch(decoded, time.Now())
 }
 
 // dispatchCephFS routes replies, forwards and counted pushes (EnableCephFS).
-func (m *MDSConnection) dispatchCephFS(message message.Message) error {
+func (m *MDSConnection) dispatchCephFS(msg message.Message) error {
 	c := m.client
 	cephfs := c.options.EnableCephFS
-	switch message.Type {
+	switch msg.Type {
 	case mds.ClientReplyMessage, mds.ClientRequestForwardMessage:
 	case mds.ClientCapsMessage, mds.ClientLeaseMessage, mds.ClientSnapMessage, mds.ClientQuotaMessage:
 	default:
 		cephfs = false
 	}
 	if !cephfs {
-		return fmt.Errorf("%w: unsupported MDS message %d", msgr.ErrFeatures, message.Type)
+		return fmt.Errorf("%w: unsupported MDS message %d", transport.ErrFeatures, msg.Type)
 	}
 	c.core.Mu.Lock()
 	s := m.cephfs
 	c.core.Mu.Unlock()
 	if s == nil {
-		return fmt.Errorf("%w: CephFS message without a local session", msgr.ErrFrame)
+		return fmt.Errorf("%w: CephFS message without a local session", message.ErrFrame)
 	}
 	received := time.Now()
-	if message.Type == mds.ClientReplyMessage || message.Type == mds.ClientRequestForwardMessage {
+	if msg.Type == mds.ClientReplyMessage || msg.Type == mds.ClientRequestForwardMessage {
 		s.mu.Lock()
-		err := s.dispatchReplyLocked(message, received)
+		err := s.dispatchReplyLocked(msg, received)
 		if err == nil {
 			s.setStateLocked(s.state)
 		}
 		s.mu.Unlock()
 		return err
 	}
-	event, err := decodePush(message, c.options.MaxFrameSize)
+	event, err := decodePush(msg, c.options.MaxFrameSize)
 	if err != nil {
 		return err
 	}
@@ -196,11 +196,11 @@ func (m *MDSConnection) dispatchCephFS(message message.Message) error {
 	s.mu.Lock()
 	if s.state.terminal() || s.state == MDSSessionOpening {
 		s.mu.Unlock()
-		return fmt.Errorf("%w: MDS push outside an open session", msgr.ErrFrame)
+		return fmt.Errorf("%w: MDS push outside an open session", message.ErrFrame)
 	}
 	if s.push == ^uint64(0) {
 		s.mu.Unlock()
-		return fmt.Errorf("%w: MDS push sequence exhausted", msgr.ErrFrame)
+		return fmt.Errorf("%w: MDS push sequence exhausted", message.ErrFrame)
 	}
 	// Every capability, lease, snapshot and quota push is counted by the MDS
 	// (send_message_client_counted) and by the native client (got_mds_push).

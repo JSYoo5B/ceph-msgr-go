@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"net"
 	"os"
 	"sync"
@@ -14,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -39,7 +39,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	}
 	token := fmt.Sprintf("%x", nonce)
 	key := "native-mon-no-replay-" + token
-	command := func(prefix string) Command {
+	newCommand := func(prefix string) Command {
 		encoded, _ := json.Marshal(map[string]string{"prefix": prefix, "key": key})
 		return Command{JSON: encoded}
 	}
@@ -110,12 +110,12 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	}
 	stalled.Armed.Store(true)
 	input := bytes.Repeat(append([]byte("applied MON mutation; "), 0, 0xff), 2048)
-	mutation := command("config-key set")
+	mutation := newCommand("config-key set")
 	mutation.Input = input
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
-	mutationFront := msgr.CommandMessage(false, fsid, []string{string(mutation.JSON)}, input).Front
+	mutationFront := command.CommandMessage(false, fsid, []string{string(mutation.JSON)}, input).Front
 	var originalResult Result
 	finished := make(chan error, 1)
 	go func() { var err error; originalResult, err = c.MonCommand(ctx, mutation); finished <- err }()
@@ -139,7 +139,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		writeMonOutcomeIdentity(t, control, identity)
 		t.Logf("original CRC MON submission: peer=%s connection=%d global_id=%d tid=%d sequence=%d complete_local_write=true blocked_receive=true", role, submitted.Connection, originalGlobalID, submitted.Transaction, submitted.Sequence)
 	}
-	overwrite := command("config-key set")
+	overwrite := newCommand("config-key set")
 	overwrite.Input = append([]byte("independent overwrite survives MON replacement"), 0, 0xfe)
 	if _, err := observer.MonCommand(ctx, overwrite); err != nil {
 		t.Fatal("commit the independent overwrite", err)
@@ -173,7 +173,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("MON replacement did not release the pending mutation", ctx.Err())
 	}
-	result, err := c.MonCommand(ctx, command("config-key get"))
+	result, err := c.MonCommand(ctx, newCommand("config-key get"))
 	if err != nil || !bytes.Equal(result.Data, overwrite.Input) || writes.Load() != 1 {
 		t.Fatal("fresh MON replayed the applied mutation", err, writes.Load())
 	}
@@ -189,8 +189,8 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 		if after := requireMonOutcomeWrite(t, probe, mutationFront, input); after != submitted {
 			t.Fatal("original mutation identity changed after recovery")
 		}
-		read := command("config-key get")
-		readFront := msgr.CommandMessage(false, fsid, []string{string(read.JSON)}, nil).Front
+		read := newCommand("config-key get")
+		readFront := command.CommandMessage(false, fsid, []string{string(read.JSON)}, nil).Front
 		observed := requireMonOutcomeWrite(t, probe, readFront, nil)
 		if observed.Connection == submitted.Connection || observed.Peer == submitted.Peer {
 			t.Fatal("recovery read did not use another authenticated MON connection")

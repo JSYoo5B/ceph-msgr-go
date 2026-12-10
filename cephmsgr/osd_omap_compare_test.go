@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
@@ -132,7 +132,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			if len(tc.ops) > 1 {
 				mode |= osd.FlagWrite
 			}
-			if request.Type != msgr.OSDOpMessage || binary.LittleEndian.Uint32(request.Front[8:12]) != uint32(mode|osd.FlagOnDisk|osd.FlagReturnVec) {
+			if request.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(request.Front[8:12]) != uint32(mode|osd.FlagOnDisk|osd.FlagReturnVec) {
 				t.Fatal("OMAP comparison request type/mode/completion flags differ")
 			}
 			if tc.input != "" && !bytes.Equal(request.Data, osdOmapLiteral(t, tc.input)) {
@@ -169,7 +169,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			var server *OSDError
 			switch {
 			case tc.invalid:
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) || errors.As(got.err, &server) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &server) {
 					t.Fatal("contradictory OMAP comparison reply completed", got.err)
 				}
 			case tc.code < 0:

@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
@@ -13,9 +17,8 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -100,7 +103,7 @@ var ErrMDSControlContent = mds.ErrDaemonControlContent
 // the name of a daemon that holds no rank.
 const MDSRankNone = math.MaxUint64
 
-// MMDSBeacon, MMDSLoadTargets and MRemoveSnaps content (internal/mds
+// MMDSBeacon, MMDSLoadTargets and MRemoveSnaps content (internal/proto/mds
 // daemon_control.go states each field and refusal).
 type (
 	MDSBeacon       = mds.Beacon
@@ -198,7 +201,7 @@ const entityMDS = 0x02
 
 // mdsRole is the MDS role's part of a MON control channel.
 type mdsRole struct {
-	addresses       []msgr.Address
+	addresses       []ceph.Address
 	naming          atomic.Pointer[mdsNaming]
 	maxInboundBytes uint64
 }
@@ -449,12 +452,12 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 		if r, _, err = mds.DecodeRemoveSnaps(m, limit); err == nil {
 			out.RemoveSnaps = &r
 		}
-	case peer == entityMON && m.Type == msgr.MonCommandReplyMessage:
+	case peer == entityMON && m.Type == ceph.MonCommandReplyMessage:
 		var reply MDSMonCommandReply
-		if reply.Result, reply.Status, err = msgr.CommandReply(m, limit); err == nil {
+		if reply.Result, reply.Status, err = command.CommandReply(m, limit); err == nil {
 			out.CommandReply = &reply
 		}
-	case m.Type == msgr.MgrMapMessage && peer == entityMON:
+	case m.Type == ceph.MgrMapMessage && peer == entityMON:
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
 			var mgr maps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
@@ -462,13 +465,13 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 				out.MgrMap = &mapped
 			}
 		}
-	case peer == entityMGR && m.Type == msgr.MgrConfigureMessage:
-		var c msgr.MgrConfigure
-		if c, err = msgr.DecodeMgrConfigure(m, limit); err == nil {
+	case peer == entityMGR && m.Type == mgr.MgrConfigureMessage:
+		var c mgr.MgrConfigure
+		if c, err = mgr.DecodeMgrConfigure(m, limit); err == nil {
 			out.MgrConfigure = &MgrServiceConfigure{StatsPeriod: time.Duration(c.StatsPeriod) * time.Second, StatsThreshold: c.StatsThreshold, Extension: c.Extension}
 		}
-	case peer == entityMGR && m.Type == msgr.MgrCloseMessage:
-		if _, _, err = msgr.DecodeMgrClose(m, limit); err == nil {
+	case peer == entityMGR && m.Type == mgr.MgrCloseMessage:
+		if _, _, err = mgr.DecodeMgrClose(m, limit); err == nil {
 			out.MgrClose = true
 		}
 	}
@@ -582,7 +585,7 @@ func (s *MDSMonitorSession) send(ctx context.Context, message message.Message, e
 // this session's address vector, or a null map holding only the daemon's
 // own standby entry (MDSMonitor::check_sub).
 func (s *MDSMonitorSession) Subscribe(ctx context.Context, items []MonSubscribeItem) error {
-	message, err := msgr.SubscribeItems(items, s.daemon.core.options.Hostname, s.limit())
+	message, err := mon.SubscribeItems(items, s.daemon.core.options.Hostname, s.limit())
 	return s.send(ctx, message, err)
 }
 
@@ -625,15 +628,15 @@ func (s *MDSMonitorSession) SendRemoveSnaps(ctx context.Context, r MDSRemoveSnap
 // daemon's FSID, command and input (a stock MDS blocklists a client with
 // "osd blocklist", MDSRank::evict_client). The reply arrives through Next
 // with the same Transaction; correlating it is the consumer's.
-func (s *MDSMonitorSession) SendCommand(ctx context.Context, transaction uint64, command []string, input []byte) error {
-	if len(command) == 0 || len(command) > maxCommandWords {
+func (s *MDSMonitorSession) SendCommand(ctx context.Context, transaction uint64, cmd []string, input []byte) error {
+	if len(cmd) == 0 || len(cmd) > maxCommandWords {
 		return errors.New("ceph: a MON command needs 1 to 1024 strings")
 	}
 	d := s.daemon.core
 	d.mu.Lock()
 	fsid := d.fsid
 	d.mu.Unlock()
-	message := msgr.CommandMessage(false, fsid, command, input)
+	message := command.CommandMessage(false, fsid, cmd, input)
 	message.Transaction = transaction
 	size := uint64(len(message.Front)) + uint64(len(message.Data)) + 41
 	if size > uint64(s.limit()) {

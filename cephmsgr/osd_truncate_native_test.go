@@ -1,24 +1,24 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"os"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func nativeTruncateReply(t *testing.T, name string) osd.Reply {
 	t.Helper()
 	segment := func(s string) []byte {
-		p, err := os.ReadFile("../internal/osd/testdata/" + name + "." + s + ".hex")
+		p, err := os.ReadFile("../internal/proto/osd/testdata/" + name + "." + s + ".hex")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return osdOmapLiteral(t, string(p))
 	}
-	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{segment("header"), segment("front"), nil, segment("data")}})
+	m, err := transport.DecodeMessage(transport.Frame{Tag: transport.Message, Segments: [][]byte{segment("header"), segment("front"), nil, segment("data")}})
 	if err != nil {
 		t.Fatal(err)
 	}

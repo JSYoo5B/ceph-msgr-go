@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -15,8 +16,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -797,7 +797,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 		done <- result{r, err}
 	}()
 	in = nextClient(t, s)
-	if in.Command == nil || in.Type != msgr.TellCommandMessage || !slices.Equal(in.Command.Command, []string{`{"prefix":"session ls"}`}) ||
+	if in.Command == nil || in.Type != ceph.TellCommandMessage || !slices.Equal(in.Command.Command, []string{`{"prefix":"session ls"}`}) ||
 		string(in.Command.Input) != "in" || in.Command.Transaction != in.Transaction {
 		t.Fatalf("MCommand %+v", in)
 	}
@@ -913,7 +913,7 @@ func TestMDSMessengerChecksPeerIdentity(t *testing.T) {
 		t.Fatal("ticket of another entity type", err)
 	}
 	bound := session.AcceptedPeer{PeerType: entityTypeClient, PeerID: 9, Ticket: cephx.PeerTicket{EntityType: uint32(entityTypeClient), GlobalID: 42},
-		Target: msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
+		Target: ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
 	if err := mdsCheckIdentity(bound); !errors.Is(err, session.ErrPeerIdentity) {
 		t.Fatal("CLIENT_IDENT name other than the ticket's global ID", err)
 	}

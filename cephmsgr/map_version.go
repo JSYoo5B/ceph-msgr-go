@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -74,7 +74,7 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 		return result, ErrClosed
 	}
 	handle := c.versionHandle.Add(1)
-	msg := msgr.MonGetVersion(handle, string(kind))
+	msg := mon.MonGetVersion(handle, string(kind))
 	var s *session.Session
 	var reply message.Message
 	var err error
@@ -92,12 +92,12 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 	if err != nil {
 		return result, err
 	}
-	decoded, err := msgr.DecodeMonGetVersionReply(reply, c.options.MaxFrameSize)
+	decoded, err := mon.DecodeMonGetVersionReply(reply, c.options.MaxFrameSize)
 	if err == nil && (decoded.Handle != handle || decoded.Oldest > decoded.Newest) {
 		err = errors.New("reply handle or version range differs")
 	}
 	if err != nil {
-		cause := fmt.Errorf("%w: invalid map version reply: %w", msgr.ErrFrame, err)
+		cause := fmt.Errorf("%w: invalid map version reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &OutcomeUnknownError{Cause: cause}
 	}

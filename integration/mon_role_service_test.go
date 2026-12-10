@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -16,7 +18,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -59,10 +60,10 @@ func monSend(t *testing.T, ctx context.Context, p *cephmsgr.MonPeer, generation,
 func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, fsid [16]byte, name string) {
 	id := peer.Identity()
 	gen := id.Generation
-	monSend(t, ctx, peer, gen, 0, cephmsgr.MonProbe{FSID: fsid, Op: msgr.MonProbeOpProbe, Name: name, MonRelease: 20, Leader: -1})
+	monSend(t, ctx, peer, gen, 0, cephmsgr.MonProbe{FSID: fsid, Op: mon.MonProbeOpProbe, Name: name, MonRelease: 20, Leader: -1})
 	reply := monNext(t, ctx, peer, "MMonProbe answer", func(v any) bool { _, ok := v.(cephmsgr.MonProbe); return ok })
 	probe := reply.Decoded.(cephmsgr.MonProbe)
-	if probe.FSID != fsid || (probe.Op != msgr.MonProbeOpReply && probe.Op != msgr.MonProbeOpMissingFeatures) || reply.Generation != gen {
+	if probe.FSID != fsid || (probe.Op != mon.MonProbeOpReply && probe.Op != mon.MonProbeOpMissingFeatures) || reply.Generation != gen {
 		t.Fatalf("stock MMonProbe answer %+v in generation %d", probe, reply.Generation)
 	}
 	t.Logf("MMonProbe: stock mon.%s answered op %d, quorum %v, leader %d, paxos %d..%d, monmap %d bytes, required features %#x, release %d",
@@ -70,7 +71,7 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 
 	// MForward of a read-only MStatfs under forwarded caps, answered by an
 	// MRoute carrying the MStatfsReply.
-	statfs := msgr.Statfs(fsid, nil)
+	statfs := mon.Statfs(fsid, nil)
 	const forwardTID, statfsTID = 9001, 9002
 	monSend(t, ctx, peer, gen, 0, cephmsgr.MonForward{TID: forwardTID, ClientType: 8, Caps: "allow r", ConFeatures: id.Features,
 		Entity: cephmsgr.MonEntityName{Type: 8, ID: "admin"},
@@ -78,10 +79,10 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 			Version: statfs.Version, CompatVersion: statfs.CompatVersion, SourceType: 8, SourceNum: 4242, Front: statfs.Front}})
 	routed := monNext(t, ctx, peer, "MRoute of MStatfsReply", func(v any) bool { _, ok := v.(cephmsgr.MonRoute); return ok })
 	route := routed.Decoded.(cephmsgr.MonRoute)
-	if route.SessionMonTID != forwardTID || route.Message == nil || route.Message.Type != msgr.StatfsReplyMessage || route.Message.Transaction != statfsTID {
+	if route.SessionMonTID != forwardTID || route.Message == nil || route.Message.Type != mon.StatfsReplyMessage || route.Message.Transaction != statfsTID {
 		t.Fatalf("stock MRoute %+v", route)
 	}
-	result, err := msgr.DecodeStatfsReply(message.Message{Type: route.Message.Type, Version: route.Message.Version,
+	result, err := mon.DecodeStatfsReply(message.Message{Type: route.Message.Type, Version: route.Message.Version,
 		CompatVersion: route.Message.CompatVersion, Front: route.Message.Front}, 1<<20)
 	// The monrole rows run without OSDs, so the totals may be zero; the
 	// cluster fsid and a nonzero map version show the stock MON answered.
@@ -96,7 +97,7 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 		gen := peer.Identity().Generation
 		monSend(t, ctx, peer, gen, 0, cephmsgr.MonSync{Op: op, LastCommitted: lastCommitted})
 		cookie := monNext(t, ctx, peer, "MMonSync cookie", func(v any) bool { _, ok := v.(cephmsgr.MonSync); return ok }).Decoded.(cephmsgr.MonSync)
-		if cookie.Op != msgr.MonSyncOpCookie || cookie.Cookie == 0 {
+		if cookie.Op != mon.MonSyncOpCookie || cookie.Cookie == 0 {
 			t.Fatalf("stock MMonSync answer to op %d: %+v", op, cookie)
 		}
 		// After a forced break with nothing queued the session stays in
@@ -111,9 +112,9 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 		}
 		chunks, bytes, largest := 0, 0, 0
 		for {
-			monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie})
+			monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmsgr.MonSync{Op: mon.MonSyncOpGetChunk, Cookie: cookie.Cookie})
 			chunk := monNext(t, ctx, peer, "MMonSync chunk", func(v any) bool { _, ok := v.(cephmsgr.MonSync); return ok }).Decoded.(cephmsgr.MonSync)
-			if chunk.Cookie != cookie.Cookie || (chunk.Op != msgr.MonSyncOpChunk && chunk.Op != msgr.MonSyncOpLastChunk) {
+			if chunk.Cookie != cookie.Cookie || (chunk.Op != mon.MonSyncOpChunk && chunk.Op != mon.MonSyncOpLastChunk) {
 				t.Fatalf("stock MMonSync chunk %+v", chunk)
 			}
 			chunks++
@@ -126,13 +127,13 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 					t.Fatalf("MMonSync: the first chunk after the forced break arrived without a resumption or reset: resumes %d, resets %d", resumes, resets)
 				}
 				if after != gen {
-					if _, err := peer.SendMessage(ctx, gen, 0, cephmsgr.MonSync{Op: msgr.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, cephmsgr.ErrStaleGeneration) {
+					if _, err := peer.SendMessage(ctx, gen, 0, cephmsgr.MonSync{Op: mon.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, cephmsgr.ErrStaleGeneration) {
 						t.Fatalf("send for the generation before the reset: %v", err)
 					}
 				}
 				t.Logf("MMonSync: forced break after the cookie: resumes %d -> %d, resets %d -> %d, generation %d -> %d", resumesBefore, resumes, resetsBefore, resets, gen, after)
 			}
-			if chunk.Op == msgr.MonSyncOpLastChunk {
+			if chunk.Op == mon.MonSyncOpLastChunk {
 				t.Logf("MMonSync op %d: %d chunks, %d transaction bytes (largest %d), last committed %d, last key %q", op, chunks, bytes, largest, chunk.LastCommitted, chunk.LastKey)
 				return
 			}
@@ -141,9 +142,9 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *cephmsgr.MonPee
 			}
 		}
 	}
-	sync(msgr.MonSyncOpGetCookieFull, 0, true)
+	sync(mon.MonSyncOpGetCookieFull, 0, true)
 	last := max(probe.PaxosFirst, probe.PaxosLast-min(probe.PaxosLast, 3))
-	sync(msgr.MonSyncOpGetCookieRecent, last, false)
+	sync(mon.MonSyncOpGetCookieRecent, last, false)
 }
 
 // fakeMon answers one stock peer at the Go listener as a minimal MON would
@@ -396,11 +397,11 @@ type monSession struct {
 func monPostJoin(v any, fsid [16]byte) bool {
 	switch m := v.(type) {
 	case cephmsgr.MonProbe:
-		return m.FSID == fsid && m.Op == msgr.MonProbeOpProbe
+		return m.FSID == fsid && m.Op == mon.MonProbeOpProbe
 	case cephmsgr.MonElection:
 		return m.FSID == fsid
 	case cephmsgr.MonPing:
-		return m.Op == msgr.MonPingOpPing
+		return m.Op == mon.MonPingOpPing
 	}
 	return false
 }
@@ -509,7 +510,7 @@ func monJoin(t *testing.T, ctx context.Context, admin *cephmsgr.Client, peer *ce
 	}()
 
 	monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmsgr.MonJoin{FSID: fsid, Name: name,
-		Addresses: []msgr.Address{{Type: address.Type, Nonce: address.Nonce, Endpoint: address.Endpoint}}})
+		Addresses: []ceph.Address{{Type: address.Type, Nonce: address.Nonce, Endpoint: address.Endpoint}}})
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer stop()

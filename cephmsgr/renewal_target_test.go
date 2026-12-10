@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"slices"
@@ -13,7 +14,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // renewalTargetFixture serves synthetic MONs at two learned addresses. The
@@ -63,7 +63,7 @@ func (f *renewalTargetFixture) dial(ctx context.Context, _, endpoint string) (ne
 		f.seedPeers = append(f.seedPeers, peer)
 		f.mu.Unlock()
 	}
-	addresses := []msgr.Address{
+	addresses := []ceph.Address{
 		{Type: 2, Endpoint: netip.MustParseAddrPort(renewalSeedMON)},
 		{Type: 2, Endpoint: netip.MustParseAddrPort(renewalOtherMON)},
 	}

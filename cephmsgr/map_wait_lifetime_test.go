@@ -3,14 +3,14 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
 func TestWaitMapSameAndStaleEpochsDoNotSatisfyWait(t *testing.T) {
@@ -54,7 +54,7 @@ func TestWaitMapCancellationLeavesOtherWaitsAndClientAlive(t *testing.T) {
 		t.Fatal("already canceled operation consumed an existing map", err)
 	}
 	f.primary.send(t, f.ctx, memberStateMap(2, []namedTestMember{{"a", mapWaitTestPrimaryAddresses(f)}}))
-	f.primary.send(t, f.ctx, message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(2, 99, 6800)})
+	f.primary.send(t, f.ctx, message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(2, 99, 6800)})
 	if got := mapWaitTestReceive(t, f, mon); got.err != nil || got.mon.MapEpoch != 2 {
 		t.Fatal("one canceled wait terminated another MON wait", got)
 	}

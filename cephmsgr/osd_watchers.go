@@ -3,7 +3,7 @@ package cephmsgr
 import (
 	"net/netip"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // OSDListWatchers observes the committed head object's watcher registrations.

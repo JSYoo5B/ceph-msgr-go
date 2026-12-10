@@ -6,7 +6,7 @@
 // the doc comments of that code (see "Part 1" below). Parts 2 to 5 are not
 // implemented; for them the package holds the contract, which the
 // implementation follows and which moves into the doc comments of that code
-// as it lands. The client-side OSD codecs are package internal/osd.
+// as it lands. The client-side OSD codecs are package internal/proto/osd.
 //
 // The contract has five implementation parts: identity, MON/MGR control and
 // heartbeat; peering and replication; recovery and backfill; client operation
@@ -483,7 +483,7 @@
 //     MMonGetPurgedSnapsReply.
 //   - MMonGetOSDMap, 6, 1/1 (Paxos): full and incremental ranges. Answered by
 //     MOSDMap; the repository's client already sends it, with the header
-//     1/0 (internal/msgr GetOSDMaps).
+//     1/0 (internal/proto/mon GetOSDMaps).
 //   - MMonSubscribe, 15, 3/1: keys osdmap, osd_pg_creates, mgrmap (OSD::init,
 //     OSD::osdmap_subscribe). Monitor::handle_subscribe in mon/Monitor.cc:
 //     osdmap needs caps osd R, osd_pg_creates caps osd W.
@@ -524,8 +524,8 @@
 // MGR to OSD: MMgrConfigure 0x701 (4/1, carrying osd_perf_metric_queries),
 // MMgrClose 0x708 (1/1) and the command replies. The repository already
 // encodes MMgrOpen, MMgrReport and MMgrClose for a service daemon and decodes
-// MMgrConfigure (internal/msgr/mgr_service.go), and decodes MPGStats, MMgrOpen
-// and MMgrReport at the MGR acceptor (internal/msgr/pgstats.go,
+// MMgrConfigure (internal/proto/mgr/mgr_service.go), and decodes MPGStats, MMgrOpen
+// and MMgrReport at the MGR acceptor (internal/proto/mgr/pgstats.go,
 // mgr_daemon_messages.go).
 //
 // Report periods (osd_mon_report_interval 5 s, osd_beacon_report_interval 5
@@ -730,7 +730,7 @@
 //     pool from a peer lacking OSD_CACHEPOOL (bit 35); PG::can_discard_request
 //     never discards a backoff.
 //   - The repository already holds the client side of each envelope
-//     (internal/osd: MOSDOp v6, v8 and v9 encoders, MOSDOpReply and
+//     (internal/proto/osd: MOSDOp v6, v8 and v9 encoders, MOSDOpReply and
 //     MOSDBackoff decoders, watch and notify). The accepting OSD needs the
 //     opposite direction of each.
 //
@@ -848,7 +848,7 @@
 // acceptor, which shares the heartbeat listener's accept loop
 // (osd_listener.go); the cluster messenger is part 2's OSDCluster. Their
 // session masks are internal/session osd_role_features.go and their codecs
-// internal/msgr osd_control.go and osd_ping.go. The doc comments of that
+// internal/proto/osd osd_control.go and osd_ping.go. The doc comments of that
 // code are the part's contract: identity binding, send outcomes, inbound
 // ordering and bounds, session ends and Close. The sections above remain
 // the source facts that contract rests on.
@@ -861,7 +861,7 @@
 // lossless_peer and part 2's (OSDCluster); ListenPeers refuses it.
 //
 // Evidence and its limits are stated beside each test: native codec and
-// authorizer vectors in internal/msgr osd_role_native_test.go and
+// authorizer vectors in internal/proto/osd osd_role_native_test.go and
 // internal/cephx osd_service_native_test.go, and the stock-cluster run in
 // integration/osd_role_control_test.go. That run covers the MON control
 // messages that need no PG (boot and its refusals, alive, beacon, full,
@@ -893,7 +893,7 @@
 // Part 4 is implemented in package cephmsgr: the public session of
 // OSDPeerListener carries it (osd_client_traffic.go), with the public mask
 // in internal/session osd_role_features.go and the accepting-side codecs in
-// internal/osd server.go and internal/maps osd_message_encode.go. The doc
+// internal/proto/osd server.go and internal/proto/maps osd_message_encode.go. The doc
 // comments of that code are the part's contract: which messages are
 // decoded and delivered, the explicit reply and send calls, the admitted
 // MOSDOp versions per session, the shard delivered as sent, the
@@ -904,7 +904,7 @@
 // traffic at an accepting OSD" remains the source facts it rests on.
 //
 // Evidence and its limits are stated beside each test: native vectors in
-// both directions in internal/osd server_native_test.go (MOSDOp 9, 8 and
+// both directions in internal/proto/osd server_native_test.go (MOSDOp 9, 8 and
 // a shard decoded, 7 and 6 refused; MOSDOpReply, MOSDBackoff, MWatchNotify,
 // MCommandReply and MOSDMap encoded byte for byte; the client's ACK_BLOCK
 // and MCommand decoded), and the stock-cluster run in
@@ -922,7 +922,7 @@
 // cluster session.
 //
 // Status. The codecs of every message below are implemented in package
-// internal/msgr (osd_peering.go, osd_replication.go, osd_ec_subop.go; their
+// internal/proto/osd (osd_peering.go, osd_replication.go, osd_ec_subop.go; their
 // doc comments state the admitted versions, the decoded identity and the
 // raw remainder), with native vectors in both directions and refusal
 // vectors in osd_peering_native_test.go. The nested ECSubRead is admitted

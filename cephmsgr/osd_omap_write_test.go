@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -178,7 +178,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 			finished := make(chan response, 1)
 			go func() { reply, err := o.Request(ctx, input); finished <- response{reply, err} }()
 			request := peer.next(t)
-			if request.Type != msgr.OSDOpMessage || request.Transaction == 0 {
+			if request.Type != ceph.OSDOpMessage || request.Transaction == 0 {
 				t.Fatal("OMAP mutation did not reach object submission")
 			}
 			mode := uint64(osd.FlagRead)
@@ -225,13 +225,13 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 			var server *OSDError
 			switch {
 			case tc.invalid:
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) || errors.As(got.err, &server) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &server) {
 					t.Fatal("contradictory OMAP mutation reply completed", got.err)
 				}
 				if tc.limit && !errors.Is(got.err, wire.ErrLimit) {
 					t.Fatal("received OMAP header budget cause lost", got.err)
 				}
-				if _, err := o.NextMap(ctx); !errors.Is(err, msgr.ErrFrame) {
+				if _, err := o.NextMap(ctx); !errors.Is(err, message.ErrFrame) {
 					t.Fatal("invalid OMAP mutation reply did not terminate OSD session", err)
 				}
 			case tc.code < 0:

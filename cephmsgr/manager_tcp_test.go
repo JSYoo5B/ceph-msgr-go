@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -29,7 +29,7 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var listeners [2]net.Listener
 			var peers [2]net.Conn
-			var addresses [2]msgr.Address
+			var addresses [2]ceph.Address
 			accepted := [2]chan net.Conn{make(chan net.Conn, 1), make(chan net.Conn, 1)}
 			peerDone := [2]chan error{make(chan error, 1), make(chan error, 1)}
 			var started, waited [2]bool
@@ -69,12 +69,12 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 					t.Fatal(err)
 				}
 				listeners[i] = listener
-				addresses[i] = msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort(listener.Addr().String())}
+				addresses[i] = ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort(listener.Addr().String())}
 			}
 			fsid := [16]byte{1, 2, 3}
 			mgr := wire.Encoder{}
 			mgr.U32(7)
-			msgr.EncodeAddresses(&mgr, addresses[1:])
+			ceph.EncodeAddresses(&mgr, addresses[1:])
 			mgr.U64(99)
 			mgr.U8(1)
 			mgr.String("a")
@@ -89,10 +89,10 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 				cfg := clienttest.Peer{FSID: fsid, Release: 20, Role: 1, Addresses: addresses[i : i+1]}
 				if i == 0 {
 					cfg.InitialMaps = func(send func(message.Message) error) error {
-						if err := send(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMapAddresses(20, fsid, addresses[:1])}); err != nil {
+						if err := send(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAddresses(20, fsid, addresses[:1])}); err != nil {
 							return err
 						}
-						return send(message.Message{Type: msgr.MgrMapMessage, Front: mgrMap.Data})
+						return send(message.Message{Type: ceph.MgrMapMessage, Front: mgrMap.Data})
 					}
 				} else {
 					cfg.Role, cfg.ID = 16, 99

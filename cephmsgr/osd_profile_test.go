@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func TestOSDProfilePlacementAdmission(t *testing.T) {

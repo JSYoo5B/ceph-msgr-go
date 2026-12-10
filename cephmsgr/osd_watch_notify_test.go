@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -397,10 +396,10 @@ func TestOSDNotifyCompletionIDMismatchFailsWithoutReplay(t *testing.T) {
 	}
 	err = <-done
 	var unknown *OutcomeUnknownError
-	if !errors.As(err, &unknown) || !errors.Is(err, msgr.ErrFrame) {
+	if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 		t.Fatal("mismatched completion ended sent mutation incorrectly", err)
 	}
-	if _, err := w.Next(ctx); !errors.Is(err, msgr.ErrFrame) {
+	if _, err := w.Next(ctx); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("watch terminal cause lost", err)
 	}
 	if dials.Load() != 1 {
@@ -450,10 +449,10 @@ func TestOSDNotifyEarlyCompletionMismatchedReplyIsNeverDelivered(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := <-done
-	if !errors.Is(got.err, msgr.ErrFrame) {
+	if !errors.Is(got.err, message.ErrFrame) {
 		t.Fatal("mismatched early completion accepted", got.err)
 	}
-	if _, err := got.n.Next(ctx); !errors.Is(err, msgr.ErrFrame) {
+	if _, err := got.n.Next(ctx); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("unverified completion survived normal reply mismatch", err)
 	}
 }

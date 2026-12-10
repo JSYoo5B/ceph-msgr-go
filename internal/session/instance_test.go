@@ -3,11 +3,10 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestInstanceKeepsItsNonceAndIncreasesItsGlobalSequence(t *testing.T) {
@@ -73,7 +72,7 @@ func TestInstanceGlobalSequenceFollowsAFloor(t *testing.T) {
 func TestHandshakeInstanceRequiresAnInstance(t *testing.T) {
 	client, server := net.Pipe()
 	defer server.Close()
-	if tr, err := HandshakeInstance(context.Background(), client, msgr.Address{Type: 2}, 4, 0, nil, SecureMode, 4096, time.Second, nil); err == nil || tr != nil {
+	if tr, err := HandshakeInstance(context.Background(), client, ceph.Address{Type: 2}, 4, 0, nil, SecureMode, 4096, time.Second, nil); err == nil || tr != nil {
 		t.Fatal("nil instance admitted", err)
 	}
 	if _, err := client.Write([]byte{0}); err == nil {

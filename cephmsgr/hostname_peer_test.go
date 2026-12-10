@@ -2,6 +2,10 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -10,7 +14,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -21,7 +24,7 @@ type hostnameTestPeer struct {
 	requests chan message.Message
 	done     chan struct{}
 	mu       sync.Mutex
-	writer   *msgr.Writer
+	writer   *transport.Writer
 	sequence uint64
 }
 
@@ -30,7 +33,7 @@ func (p *hostnameTestPeer) send(message message.Message) error {
 	defer p.mu.Unlock()
 	p.sequence++
 	message.Sequence, message.Priority = p.sequence, 127
-	return p.writer.Write(msgr.MessageFrame(message))
+	return p.writer.Write(transport.MessageFrame(message))
 }
 
 func (p *hostnameTestPeer) serve() {
@@ -42,8 +45,8 @@ func (p *hostnameTestPeer) serve() {
 	}
 	p.writer = writer
 	for _, message := range []message.Message{
-		{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
-		{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
+		{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
+		{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 	} {
 		if p.send(message) != nil {
 			return
@@ -54,23 +57,23 @@ func (p *hostnameTestPeer) serve() {
 		if err != nil {
 			return
 		}
-		if frame.Tag != msgr.Message {
+		if frame.Tag != transport.Message {
 			continue
 		}
-		msg, err := msgr.DecodeMessage(frame)
+		msg, err := transport.DecodeMessage(frame)
 		if err != nil {
 			return
 		}
 		p.requests <- msg
-		if msg.Type != msgr.MonCommandMessage {
+		if msg.Type != ceph.MonCommandMessage {
 			continue
 		}
 		front := wire.Encoder{}
-		msgr.Paxos(&front)
+		codec.PaxosPrefix(&front, 0)
 		front.U32(0)
 		front.String("log-side status")
 		front.U32(0)
-		if p.send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: msg.Transaction, Front: front.Data, Data: []byte(`{"logs":true}`)}) != nil {
+		if p.send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: msg.Transaction, Front: front.Data, Data: []byte(`{"logs":true}`)}) != nil {
 			return
 		}
 	}
@@ -144,12 +147,12 @@ func (p *hostnameTestPeer) registrations(t *testing.T, ctx context.Context, host
 		case message := <-p.requests:
 			decoder := wire.NewDecoder(message.Front)
 			kind := "maps"
-			if message.Type == msgr.GetConfigMessage {
+			if message.Type == mon.GetConfigMessage {
 				kind = "getconfig"
 				if decoder.U32() != 8 || decoder.String() != strings.TrimPrefix(identity, "client.") || decoder.String() != hostname || decoder.String() != "" || decoder.Done() != nil {
 					t.Fatal("MGetConfig changed the authenticated name, caller hostname or empty class")
 				}
-			} else if message.Type == msgr.SubscribeMessage {
+			} else if message.Type == ceph.SubscribeMessage {
 				count := decoder.U32()
 				maps := make(map[string]uint64)
 				for range count {

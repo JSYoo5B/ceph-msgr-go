@@ -3,13 +3,14 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -69,10 +70,10 @@ func (f *peerListenerFixture) dial(t *testing.T, c testOSDConfig) (*testOSD, err
 
 func allowPeer(context.Context, OSDPeerIdentity) error { return nil }
 
-func serverIdentFeatures(t *testing.T, frame msgr.Frame) (id, supported, required, flags uint64) {
+func serverIdentFeatures(t *testing.T, frame transport.Frame) (id, supported, required, flags uint64) {
 	t.Helper()
 	d := wire.NewDecoder(frame.Segments[0])
-	msgr.DecodeAddresses(d)
+	ceph.DecodeAddresses(d)
 	id = d.U64()
 	d.U64() // global sequence
 	supported, required, flags = d.U64(), d.U64(), d.U64()
@@ -115,9 +116,9 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	}
 	// Types outside the client operation traffic are delivered raw: even a
 	// MOSDMap front that would not decode leaves the session up.
-	client.send(t, 1, msgr.OSDMapMessage, []byte{9, 9, 9})
+	client.send(t, 1, ceph.OSDMapMessage, []byte{9, 9, 9})
 	in, err := server.Next(bounded(t))
-	if err != nil || in.Peer != entityTypeClient || in.Type != msgr.OSDMapMessage || string(in.Front) != "\x09\x09\x09" || in.OSDMap != nil || in.Generation != id.Generation {
+	if err != nil || in.Peer != entityTypeClient || in.Type != ceph.OSDMapMessage || string(in.Front) != "\x09\x09\x09" || in.OSDMap != nil || in.Generation != id.Generation {
 		t.Fatal("raw delivery", in, err)
 	}
 	select {

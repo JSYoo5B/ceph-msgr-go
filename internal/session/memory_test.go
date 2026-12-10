@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -10,8 +12,6 @@ import (
 	"testing"
 	"time"
 	"weak"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type bulkAllocation [1 << 20]byte
@@ -23,7 +23,7 @@ func queueBulk(s *Session, ctx context.Context) (weak.Pointer[bulkAllocation], <
 	finished := make(chan error, 1)
 	callCtx := context.WithValue(ctx, bulkContextKey{}, payload)
 	go func(data []byte, callCtx context.Context) {
-		_, err := s.Call(callCtx, message.Message{Type: msgr.MonCommandMessage, Data: data})
+		_, err := s.Call(callCtx, message.Message{Type: ceph.MonCommandMessage, Data: data})
 		finished <- err
 		close(finished)
 	}(payload[:], callCtx)
@@ -38,12 +38,12 @@ func TestCompletedQueuedCallsReleaseBulkMemory(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			client, peer := net.Pipe()
-			s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: time.Minute}, nil, nil)
+			s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{WriteTimeout: time.Minute}, nil, nil)
 			t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 			s.Start()
 			first := make(chan error, 1)
 			go func() {
-				_, err := s.Call(context.Background(), message.Message{Type: msgr.MonCommandMessage})
+				_, err := s.Call(context.Background(), message.Message{Type: ceph.MonCommandMessage})
 				first <- err
 			}()
 			peer.SetReadDeadline(time.Now().Add(3 * time.Second))

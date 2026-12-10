@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -15,7 +18,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -128,7 +130,7 @@ func (p *logTestPeer) serve(early bool) {
 		return
 	}
 	type incoming struct {
-		frame msgr.Frame
+		frame transport.Frame
 		err   error
 	}
 	frames := make(chan incoming)
@@ -153,7 +155,7 @@ func (p *logTestPeer) serve(early bool) {
 	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(msgr.MessageFrame(m))
+		return w.Write(transport.MessageFrame(m))
 	}
 	if early {
 		// A recovering candidate must not decode logs before MonMap admission.
@@ -162,8 +164,8 @@ func (p *logTestPeer) serve(early bool) {
 		}
 	}
 	for _, m := range []message.Message{
-		{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.MonMap(p.release, [16]byte{1})},
-		{Type: msgr.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
+		{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.MonMap(p.release, [16]byte{1})},
+		{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 	} {
 		if send(m) != nil {
 			return
@@ -181,14 +183,14 @@ func (p *logTestPeer) serve(early bool) {
 			if got.err != nil {
 				return
 			}
-			if got.frame.Tag != msgr.Message {
+			if got.frame.Tag != transport.Message {
 				continue
 			}
-			m, err := msgr.DecodeMessage(got.frame)
+			m, err := transport.DecodeMessage(got.frame)
 			if err != nil {
 				return
 			}
-			if m.Type == msgr.SubscribeMessage {
+			if m.Type == ceph.SubscribeMessage {
 				d := wire.NewDecoder(m.Front)
 				count := d.U32()
 				if count > 8 || m.Version != 3 || m.CompatVersion != 1 {
@@ -213,7 +215,7 @@ func (p *logTestPeer) serve(early bool) {
 				}
 				continue
 			}
-			if m.Type != msgr.MonCommandMessage {
+			if m.Type != ceph.MonCommandMessage {
 				return
 			}
 			p.commands <- m
@@ -221,11 +223,11 @@ func (p *logTestPeer) serve(early bool) {
 				continue
 			}
 			e := wire.Encoder{}
-			msgr.Paxos(&e)
+			codec.PaxosPrefix(&e, 0)
 			e.U32(0)
 			e.String("log-side status")
 			e.U32(0)
-			if send(message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
+			if send(message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: m.Transaction, Front: e.Data, Data: []byte(`{"logs":true}`)}) != nil {
 				return
 			}
 		}

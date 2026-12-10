@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -41,7 +41,7 @@ func TestMonitorAdmissionPreservesProtocolFailureWhenContextAlsoEnds(t *testing.
 	for _, end := range []string{"canceled", "deadline"} {
 		t.Run(end, func(t *testing.T) {
 			s := admissionTerminationSession(t)
-			protocol := fmt.Errorf("%w: invalid MGR map: %w", msgr.ErrFrame, io.ErrUnexpectedEOF)
+			protocol := fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, io.ErrUnexpectedEOF)
 			s.Fail(protocol)
 			var ctx context.Context
 			var cancel context.CancelFunc
@@ -56,7 +56,7 @@ func TestMonitorAdmissionPreservesProtocolFailureWhenContextAlsoEnds(t *testing.
 			// Both terminal events are ready before admission resumes. The
 			// result must retain the established cause whichever select wins.
 			for i := 0; i < 64; i++ {
-				if err := WaitMonitorAdmission(ctx, s, ready); err != protocol || !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
+				if err := WaitMonitorAdmission(ctx, s, ready); err != protocol || !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
 					t.Fatal("admission replaced its established protocol failure", i, err)
 				}
 			}
@@ -74,7 +74,7 @@ func TestMonitorAdmissionContextTerminationPrecedesLaterProtocolFailure(t *testi
 	}
 	// A reader may finish decoding just after cancellation wins admission.
 	// It must not establish a different session cause in that interval.
-	s.Fail(fmt.Errorf("%w: invalid MGR map: %w", msgr.ErrFrame, io.ErrUnexpectedEOF))
+	s.Fail(fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, io.ErrUnexpectedEOF))
 	if s.Err() != err || !errors.Is(s.Err(), context.Canceled) {
 		t.Fatal("late protocol failure replaced admission cancellation", s.Err(), err)
 	}

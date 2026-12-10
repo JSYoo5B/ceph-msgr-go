@@ -5,12 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -28,8 +29,8 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 			var mode atomic.Uint32
 			f := newTellFixture(t, [16]byte{1}, func(m *message.Message) {
 				e := wire.Encoder{}
-				if m.Type == msgr.MonCommandReplyMessage {
-					msgr.Paxos(&e)
+				if m.Type == ceph.MonCommandReplyMessage {
+					codec.PaxosPrefix(&e, 0)
 				}
 				code := int32(0)
 				if mode.Load() == 1 {
@@ -37,7 +38,7 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 				}
 				e.U32(uint32(code))
 				e.String("catalog status")
-				if m.Type == msgr.MonCommandReplyMessage {
+				if m.Type == ceph.MonCommandReplyMessage {
 					e.U32(0)
 				}
 				m.Front = e.Data
@@ -53,9 +54,9 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Close()
-			call, role, typ := c.MonCommand, uint8(1), msgr.MonCommandMessage
+			call, role, typ := c.MonCommand, uint8(1), ceph.MonCommandMessage
 			if mgr {
-				call, role, typ = c.MgrCommand, 16, msgr.MgrCommandMessage
+				call, role, typ = c.MgrCommand, 16, ceph.MgrCommandMessage
 			}
 			command := Command{JSON: []byte(`{"prefix":"get_command_descriptions","format":"json"}`)}
 			for step := uint32(0); step < 4; step++ {

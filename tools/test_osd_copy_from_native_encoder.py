@@ -10,7 +10,7 @@ import osd_copy_from_native_encoder as oracle
 
 class CopyFromCollectorTests(unittest.TestCase):
     def setUp(self):
-        proof = Path(__file__).resolve().parents[1] / "internal/osd/testdata/copy-from-native.json"
+        proof = Path(__file__).resolve().parents[1] / "internal/proto/osd/testdata/copy-from-native.json"
         self.fixtures = json.loads(proof.read_bytes())["fixtures"]
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

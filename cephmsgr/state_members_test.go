@@ -2,13 +2,13 @@ package cephmsgr
 
 import (
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"reflect"
 	"sync"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -17,12 +17,12 @@ func memberStateMap(epoch uint32, members []namedTestMember) message.Message {
 	// The independent wire fixture puts the epoch after bufferlist U32,
 	// envelope U8/U8/U32 and FSID16. No product map encoder is used.
 	binary.LittleEndian.PutUint32(front[4+6+16:], epoch)
-	return message.Message{Type: msgr.MonMapMessage, Version: 1, Front: front}
+	return message.Message{Type: ceph.MonMapMessage, Version: 1, Front: front}
 }
 
 func TestSnapshotMonitorMembersDiscoveryOwnershipAndClose(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
-	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
+	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	want := []MonitorMember{{Name: "a", Rank: 0}, {Name: "b", Rank: 1}, {Name: "c", Rank: 2}}
 	state := f.c.Snapshot()
 	if !reflect.DeepEqual(state.Monitor.Members, want) || !state.Monitor.Ready || state.Manager.Ready {
@@ -60,8 +60,8 @@ func TestSnapshotMonitorMembersFollowPrimaryMap(t *testing.T) {
 	// Keep the same authenticated peer while renaming a, removing b and
 	// moving c from rank 2 to rank 0. Map membership does not imply a dial.
 	members := []namedTestMember{
-		{"c", []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.3:3302")}}},
-		{"replacement-a", []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
+		{"c", []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.3:3302")}}},
+		{"replacement-a", []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
 	}
 	f.primary.send(t, f.ctx, memberStateMap(2, members))
 	// A reply from the same ordered reader proves that it processed the map.
@@ -82,15 +82,15 @@ func TestSnapshotMonitorMembersIgnoreRejectedAndStaleMaps(t *testing.T) {
 	f.c.core.Mu.Lock()
 	current := f.c.core.Mon
 	f.c.core.Mu.Unlock()
-	members := []namedTestMember{{"unpublished", []msgr.Address{namedTestAddressB()}}}
+	members := []namedTestMember{{"unpublished", []ceph.Address{namedTestAddressB()}}}
 	for _, invalid := range []struct {
 		name    string
 		message message.Message
 	}{
-		{"unsupported release", message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 19, members)}},
-		{"different FSID", message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{2}, 20, members)}},
-		{"unsupported header", message.Message{Type: msgr.MonMapMessage, Version: 1, CompatVersion: 2, Front: namedTestMap([16]byte{1}, 20, members)}},
-		{"truncated map", message.Message{Type: msgr.MonMapMessage, Version: 1, Front: []byte{1}}},
+		{"unsupported release", message.Message{Type: ceph.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 19, members)}},
+		{"different FSID", message.Message{Type: ceph.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{2}, 20, members)}},
+		{"unsupported header", message.Message{Type: ceph.MonMapMessage, Version: 1, CompatVersion: 2, Front: namedTestMap([16]byte{1}, 20, members)}},
+		{"truncated map", message.Message{Type: ceph.MonMapMessage, Version: 1, Front: []byte{1}}},
 	} {
 		t.Run(invalid.name, func(t *testing.T) {
 			accepted, err := f.c.core.HandleMap(current, invalid.message)
@@ -116,8 +116,8 @@ func TestSnapshotMonitorMembersIgnorePrivateTellMap(t *testing.T) {
 		// An independently admitted map keeps the requested b binding while
 		// giving it rank 0 and replacing all other members.
 		p.mapMessage = memberStateMap(7, []namedTestMember{
-			{"b", []msgr.Address{address}},
-			{"private-only", []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
+			{"b", []ceph.Address{address}},
+			{"private-only", []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
 		})
 	})
 	before := f.c.Snapshot().Monitor
@@ -126,8 +126,8 @@ func TestSnapshotMonitorMembersIgnorePrivateTellMap(t *testing.T) {
 		t.Fatal("independent target admission failed", result, err)
 	}
 	p := namedTestTarget(t, f)
-	p.next(t, f.ctx, msgr.MonGetMapMessage)
-	p.next(t, f.ctx, msgr.TellCommandMessage)
+	p.next(t, f.ctx, ceph.MonGetMapMessage)
+	p.next(t, f.ctx, ceph.TellCommandMessage)
 	if got := f.c.Snapshot().Monitor; !reflect.DeepEqual(got, before) || p.tellCount.Load() != 1 || f.monDials.Load() != 1 || f.namedDials.Load() != 1 || f.mgrDials.Load() != 0 {
 		t.Fatal("private target map became public discovery state", before, got)
 	}
@@ -158,7 +158,7 @@ func TestSnapshotMonitorMembersConcurrentUpdateAndClose(t *testing.T) {
 		}()
 	}
 	t.Cleanup(func() { f.c.Close(); readers.Wait() })
-	f.primary.send(t, f.ctx, memberStateMap(2, []namedTestMember{{"renamed", []msgr.Address{namedTestAddressB()}}}))
+	f.primary.send(t, f.ctx, memberStateMap(2, []namedTestMember{{"renamed", []ceph.Address{namedTestAddressB()}}}))
 	ctx := &namedTestSnapshotContext{Context: f.ctx, client: f.c}
 	if _, err := f.c.MonCommand(ctx, Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal(err)

@@ -3,6 +3,8 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync/atomic"
@@ -11,13 +13,12 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 type osdTestPeer struct {
 	conn     net.Conn
-	writer   *msgr.Writer
+	writer   *transport.Writer
 	requests chan message.Message
 	done     chan struct{}
 	seq      uint64
@@ -31,7 +32,7 @@ func (p *osdTestPeer) serve() {
 	defer close(p.done)
 	defer p.conn.Close()
 	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 4,
-		ClientAddresses: func(addresses []msgr.Address) {
+		ClientAddresses: func(addresses []ceph.Address) {
 			if len(addresses) == 1 {
 				p.nonce = addresses[0].Nonce
 			}
@@ -46,10 +47,10 @@ func (p *osdTestPeer) serve() {
 		if err != nil {
 			return
 		}
-		if f.Tag != msgr.Message {
+		if f.Tag != transport.Message {
 			continue
 		}
-		m, err := msgr.DecodeMessage(f)
+		m, err := transport.DecodeMessage(f)
 		if err != nil {
 			return
 		}
@@ -121,9 +122,9 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	e.U64(0)
 	e.U64(0)
 	p.seq++
-	m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2,
+	m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2,
 		Transaction: request.Transaction, Sequence: p.seq, Front: e.Data, Data: []byte{42}}
-	if err := p.writer.Write(msgr.MessageFrame(m)); err != nil {
+	if err := p.writer.Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 }

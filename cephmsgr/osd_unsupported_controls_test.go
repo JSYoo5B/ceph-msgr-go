@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -78,7 +78,7 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 				// Receiving the operation proves transmission started before
 				// any unsolicited frame; no timeout guesses establish this.
 				request := peer.next(t)
-				if request.Type != msgr.OSDOpMessage || request.Transaction == 0 {
+				if request.Type != ceph.OSDOpMessage || request.Transaction == 0 {
 					t.Fatal("mutation was not sent", request)
 				}
 				control := unsupportedOSDControl(typ)

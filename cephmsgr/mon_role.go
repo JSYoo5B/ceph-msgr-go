@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -12,7 +13,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -472,7 +472,7 @@ func (e *MonEndpoint) monPeerAuth() (session.Authenticator, error) {
 	return session.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, nil
 }
 
-func (e *MonEndpoint) dialAddress(ctx context.Context, a msgr.Address) (net.Conn, error) {
+func (e *MonEndpoint) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
 	return e.options.Dial(ctx, "tcp", a.Endpoint.String())
 }
 

@@ -2,12 +2,14 @@ package cephmsgr
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -47,14 +49,14 @@ func (c *Client) monWatches() *monWatchState {
 			}
 		}
 		return w, client.Hooks{
-			MonTypes: []uint16{msgr.MgrDigestMessage, msgr.ServiceMapMessage, msgr.ConfigMessage, msgr.LogMessage},
+			MonTypes: []uint16{mgr.MgrDigestMessage, mgr.ServiceMapMessage, mon.ConfigMessage, mon.LogMessage},
 			HandleMon: func(source *session.Session, m message.Message) error {
 				switch m.Type {
-				case msgr.MgrDigestMessage:
+				case mgr.MgrDigestMessage:
 					return c.handleDigest(source, m)
-				case msgr.ServiceMapMessage:
+				case mgr.ServiceMapMessage:
 					return c.handleServiceMap(source, m)
-				case msgr.ConfigMessage:
+				case mon.ConfigMessage:
 					return c.handleConfig(source, m)
 				default:
 					return c.handleLog(source, m)
@@ -88,7 +90,7 @@ func (c *Client) osdMaps() *osdMapWatchState {
 	return osdMapWatchKind.Of(c.core, func() (*osdMapWatchState, client.Hooks) {
 		w := &osdMapWatchState{}
 		return w, client.Hooks{
-			MonTypes:     []uint16{msgr.OSDMapMessage},
+			MonTypes:     []uint16{ceph.OSDMapMessage},
 			HandleMon:    c.handleMonOSDMap,
 			SourceFailed: c.stopOSDMapForFailedSession,
 			ResetSourcesLocked: func() {
@@ -219,7 +221,7 @@ type mdsConnectionState struct {
 	next  atomic.Uint64 // last issued MDS transaction ID; not guarded by the core lock
 	// unresolved holds exact MDS addresses whose CephFS session ended
 	// without a confirmed CLOSE/REJECT; sessionGeneration counts sessions.
-	unresolved        map[msgr.Address]bool
+	unresolved        map[ceph.Address]bool
 	sessionGeneration uint64
 }
 

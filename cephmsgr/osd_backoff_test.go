@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -92,12 +92,12 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 	o.generation--
 	conflicting := block
 	conflicting.PG.Seed++
-	if err := b.accept(o, conflicting, 11, 7); !errors.Is(err, msgr.ErrFrame) {
+	if err := b.accept(o, conflicting, 11, 7); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("reused id with different PG admitted", err)
 	}
 	conflicting = block
 	conflicting.MapEpoch++
-	if err := b.accept(o, conflicting, 11, 7); !errors.Is(err, msgr.ErrFrame) {
+	if err := b.accept(o, conflicting, 11, 7); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("reused id with changed block epoch admitted", err)
 	}
 	unblock := block
@@ -146,7 +146,7 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 	if err != nil || got.Matched {
 		t.Fatal("unknown unblock lost", got, err)
 	}
-	if err := b.accept(o, backoffUnitControl(t, 2, osd.BackoffAckBlock), 11, 7); !errors.Is(err, msgr.ErrFrame) {
+	if err := b.accept(o, backoffUnitControl(t, 2, osd.BackoffAckBlock), 11, 7); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("server ACK direction accepted", err)
 	}
 }
@@ -241,7 +241,7 @@ func TestOSDBackoffReleasedReceiptCannotAliasReusedID(t *testing.T) {
 	if err := b.accept(o, unblock, 11, 7); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.accept(o, block, 11, 7); !errors.Is(err, msgr.ErrFrame) {
+	if err := b.accept(o, block, 11, 7); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("BLOCK reused a pending released receipt", err)
 	}
 	if err := o.AckBackoff(context.Background(), original); err != nil {

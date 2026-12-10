@@ -35,7 +35,7 @@ import (
 // and rados listsnaps. A clone id at the head is refused before submission.
 // Sources: ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc (do_osd_ops
 // COPY_FROM, _copy_some, do_op, find_object_context). Not verified: the
-// FLUSH and RWORDERED copy flags (refused, see internal/osd/copyfrom.go), a
+// FLUSH and RWORDERED copy flags (refused, see internal/proto/osd/copyfrom.go), a
 // missing or degraded clone, an erasure-coded pool and other profiles.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-replicated-pg-reply-v8.t-osdcopyfromcloneid key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=replicated-pg-reply-v8

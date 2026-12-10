@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -647,7 +647,7 @@ type osdClientResult struct {
 // rewrites a shard; a peer without SERVER_TENTACLE gets the shard as sent),
 // tiered pools (OSD_CACHEPOOL is not advertised), and MOSDOp 8 from a live
 // peer (Tentacle peers negotiate SERVER_SQUID; MOSDOp 8 is native-vector
-// evidence in internal/osd server_native_test.go).
+// evidence in internal/proto/osd server_native_test.go).
 //
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/osd/OSD.cc (ms_fast_dispatch,
 // handle_command), ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc

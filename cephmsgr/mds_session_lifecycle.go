@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // OpenSession sends one REQUEST_OPEN on this connection and waits for OPEN.
@@ -267,7 +267,7 @@ func (s *MDSSession) finish(state MDSSessionState, err error, unresolved bool) {
 	}
 	if unresolved {
 		if c.mdsConns().unresolved == nil {
-			c.mdsConns().unresolved = make(map[msgr.Address]bool)
+			c.mdsConns().unresolved = make(map[ceph.Address]bool)
 		}
 		c.mdsConns().unresolved[m.address] = true
 	}

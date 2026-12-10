@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
@@ -13,8 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -172,20 +172,20 @@ func TestLogWatchMalformedPayloadFailsStartedCommand(t *testing.T) {
 			if mode == "wrong FSID" {
 				fsid = [16]byte{2}
 			}
-			message := logTestMessage(fsid, 7, entry)
+			msg := logTestMessage(fsid, 7, entry)
 			if mode == "truncated" {
-				message.Front = message.Front[:len(message.Front)-1]
+				msg.Front = msg.Front[:len(msg.Front)-1]
 			} else if mode == "unsupported compatibility" {
-				message.Version, message.CompatVersion = 2, 2
+				msg.Version, msg.CompatVersion = 2, 2
 			} else if mode == "unsupported entry compatibility" {
 				// Paxos(18), FSID(16), count(4), then the entry's envelope.
-				message.Front[38], message.Front[39] = 6, 6
+				msg.Front[38], msg.Front[39] = 6, 6
 			}
-			p.send(t, ctx, message)
+			p.send(t, ctx, msg)
 			select {
 			case err := <-result:
 				var unknown *OutcomeUnknownError
-				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, msgr.ErrFrame) {
+				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, message.ErrFrame) {
 					t.Fatal("malformed current MON log hid started command uncertainty/provenance", err)
 				}
 			case <-ctx.Done():
@@ -342,7 +342,7 @@ func TestLogWatchSubscribeAckDoesNotEstablishPermission(t *testing.T) {
 	front := logTestU32(nil, 30)
 	fsid := [16]byte{1}
 	front = append(front, fsid[:]...)
-	p.send(t, ctx, message.Message{Type: msgr.SubscribeAckMessage, Version: 1, Front: front})
+	p.send(t, ctx, message.Message{Type: ceph.SubscribeAckMessage, Version: 1, Front: front})
 	logTestBarrier(t, ctx, c)
 	wait, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()

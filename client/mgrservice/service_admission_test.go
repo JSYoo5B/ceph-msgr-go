@@ -2,11 +2,11 @@ package mgrservice
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // The setup admission of dialService ends when the dial returns, and the
@@ -36,8 +36,8 @@ func reservedMgrServices(c *cephmsgr.Client) int {
 }
 
 func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
-	mgr := &serviceMGR{ack: true}
-	c, svc := dialedMgrService(t, mgr, "shutdown-wins")
+	peerMGR := &serviceMGR{ack: true}
+	c, svc := dialedMgrService(t, peerMGR, "shutdown-wins")
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -56,14 +56,14 @@ func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
 	if n := reservedMgrServices(c); n != 0 {
 		t.Fatal("the refused open kept its reserved identity:", n)
 	}
-	if opens := mgr.messages(msgr.MgrOpenMessage); len(opens) != 0 {
+	if opens := peerMGR.messages(mgr.MgrOpenMessage); len(opens) != 0 {
 		t.Fatal("a registration reached the MGR:", len(opens))
 	}
 }
 
 func TestMgrServiceWorkersAdmittedBeforeCloseEndWithIt(t *testing.T) {
-	mgr := &serviceMGR{ack: true}
-	c, svc := dialedMgrService(t, mgr, "admission-wins")
+	peerMGR := &serviceMGR{ack: true}
+	c, svc := dialedMgrService(t, peerMGR, "admission-wins")
 	if err := startServiceWorkers(client.Of(c), svc); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestMgrServiceWorkersAdmittedBeforeCloseEndWithIt(t *testing.T) {
 	if n := reservedMgrServices(c); n != 0 {
 		t.Fatal("the closed client kept a reserved identity:", n)
 	}
-	if opens := mgr.messages(msgr.MgrOpenMessage); len(opens) != 0 {
+	if opens := peerMGR.messages(mgr.MgrOpenMessage); len(opens) != 0 {
 		t.Fatal("a registration reached the MGR:", len(opens))
 	}
 }

@@ -3,14 +3,15 @@ package cephmsgr
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -31,11 +32,11 @@ func nativeReplyV8Connection(profile OSDProfile) *OSDConnection {
 func nativeReplyV8Message(t *testing.T, name string) message.Message {
 	t.Helper()
 	header := nativeAllocHintFixture(t, name, "header")
-	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, nativeAllocHintFixture(t, name, "front"), nil, nativeAllocHintFixture(t, name, "data")}})
+	m, err := transport.DecodeMessage(transport.Frame{Tag: transport.Message, Segments: [][]byte{header, nativeAllocHintFixture(t, name, "front"), nil, nativeAllocHintFixture(t, name, "data")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Type != msgr.OSDOpReplyMessage || m.CompatVersion != 2 || m.Transaction != 77 || m.Priority != 127 || m.Sequence != 1 || m.AckSequence != 3 || !bytes.Equal(msgr.MessageFrame(m).Segments[0], header) {
+	if m.Type != ceph.OSDOpReplyMessage || m.CompatVersion != 2 || m.Transaction != 77 || m.Priority != 127 || m.Sequence != 1 || m.AckSequence != 3 || !bytes.Equal(transport.MessageFrame(m).Segments[0], header) {
 		t.Fatal("fresh native reply envelope changed", m)
 	}
 	return m

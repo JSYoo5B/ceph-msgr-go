@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestPeerKeepaliveEchoPreservesSecureCommandSequences(t *testing.T) {
@@ -36,9 +36,9 @@ func TestPeerKeepaliveEchoPreservesSecureCommandSequences(t *testing.T) {
 		t.Helper()
 		finished := make(chan error, 1)
 		go func() {
-			response, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
+			response, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage})
 			if err == nil && !bytes.Equal(response.Front, []byte{0, 255, 7}) {
-				err = msgr.ErrFrame
+				err = message.ErrFrame
 			}
 			finished <- err
 		}()
@@ -46,12 +46,12 @@ func TestPeerKeepaliveEchoPreservesSecureCommandSequences(t *testing.T) {
 		if request.Sequence != sequence || request.AckSequence != sequence-1 {
 			t.Fatal("keepalive changed command sequence or acknowledged a message", request.Sequence, request.AckSequence)
 		}
-		response := message.Message{Type: msgr.MonCommandReplyMessage, Transaction: request.Transaction, Sequence: sequence, AckSequence: sequence, Front: []byte{0, 255, 7}}
-		if err := writer.Write(msgr.MessageFrame(response)); err != nil {
+		response := message.Message{Type: ceph.MonCommandReplyMessage, Transaction: request.Transaction, Sequence: sequence, AckSequence: sequence, Front: []byte{0, 255, 7}}
+		if err := writer.Write(transport.MessageFrame(response)); err != nil {
 			t.Fatal(err)
 		}
 		ack, err := reader.Read()
-		if err != nil || ack.Tag != msgr.Ack || len(ack.Segments) != 1 || len(ack.Segments[0]) != 8 || binary.LittleEndian.Uint64(ack.Segments[0]) != sequence {
+		if err != nil || ack.Tag != transport.Ack || len(ack.Segments) != 1 || len(ack.Segments[0]) != 8 || binary.LittleEndian.Uint64(ack.Segments[0]) != sequence {
 			t.Fatal("command response lost its transport acknowledgement", ack.Tag, err)
 		}
 		select {
@@ -75,11 +75,11 @@ func TestPeerKeepaliveEchoPreservesSecureCommandSequences(t *testing.T) {
 		previous := time.Now().Add(-time.Minute)
 		s.lastReceive.Store(&previous)
 		beforeWrite := time.Now()
-		if err := writer.Write(msgr.Frame{Tag: msgr.Keepalive, Segments: [][]byte{timestamp}}); err != nil {
+		if err := writer.Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{timestamp}}); err != nil {
 			t.Fatal(err)
 		}
 		ack, err := reader.Read()
-		if err != nil || ack.Tag != msgr.KeepaliveAck || len(ack.Segments) != 1 || !bytes.Equal(ack.Segments[0], timestamp) {
+		if err != nil || ack.Tag != transport.KeepaliveAck || len(ack.Segments) != 1 || !bytes.Equal(ack.Segments[0], timestamp) {
 			t.Fatal("peer timestamp was not echoed exactly", ack.Tag, ack.Segments, err)
 		}
 		afterRead, receivedAt := time.Now(), *s.lastReceive.Load()

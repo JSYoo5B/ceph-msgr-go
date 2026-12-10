@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // PingMonitor sends one MPing to the exact bare name in the admitted MonMap
@@ -68,7 +68,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	if err != nil {
 		return nil, c.namedMonitorError(err)
 	}
-	var address msgr.Address
+	var address ceph.Address
 	for _, candidate := range addresses {
 		if candidate.Type == 2 && candidate.Endpoint.IsValid() {
 			address = candidate
@@ -84,9 +84,9 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 		if !armed.Load() {
 			return nil
 		}
-		raw, err := msgr.PingReply(m, c.options.MaxFrameSize)
+		raw, err := mon.PingReply(m, c.options.MaxFrameSize)
 		if err != nil {
-			return fmt.Errorf("%w: invalid MON ping reply: %w", msgr.ErrFrame, err)
+			return fmt.Errorf("%w: invalid MON ping reply: %w", message.ErrFrame, err)
 		}
 		select {
 		case response <- raw:
@@ -99,7 +99,7 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	}
 	defer func() { s.Fail(ErrClosed); s.Wait() }()
 	armed.Store(true)
-	if err := s.Send(operation, msgr.Ping()); err != nil {
+	if err := s.Send(operation, mon.Ping()); err != nil {
 		return nil, c.namedMonitorError(err)
 	}
 	select {

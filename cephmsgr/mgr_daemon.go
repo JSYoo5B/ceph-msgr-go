@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -14,8 +17,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -631,7 +633,7 @@ func (d *MgrDaemon) nextGlobalSeq() uint64 { return d.globalSeq.Add(1) }
 
 func (d *MgrDaemon) targets() []connect.MonTarget {
 	d.mu.Lock()
-	learned := append([]msgr.Address(nil), d.monMap.Addresses...)
+	learned := append([]ceph.Address(nil), d.monMap.Addresses...)
 	previous := d.monEndpoint
 	d.mu.Unlock()
 	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonTarget{}, false)
@@ -762,15 +764,15 @@ func (d *MgrDaemon) attempt(ctx context.Context, target connect.MonTarget) error
 	if old != nil {
 		old.Fail(errors.New("ceph: MGR daemon MON session replaced"))
 	}
-	subscribe := msgr.Subscribe(0, 0, d.options.Hostname)
+	subscribe := mon.Subscribe(0, 0, d.options.Hostname)
 	if d.options.SubscribeDigest {
-		subscribe = msgr.DigestSubscribe(d.options.Hostname)
+		subscribe = mon.DigestSubscribe(d.options.Hostname)
 	}
 	if d.daemonRole != nil {
 		// A daemon role's daemon holds only the MonMap; the consumer
 		// subscribes to everything else (OSDMonitorSession.Subscribe,
 		// MDSMonitorSession.Subscribe).
-		if subscribe, err = msgr.SubscribeItems([]msgr.SubscribeItem{{What: "monmap"}}, d.options.Hostname, d.options.MaxFrameSize); err != nil {
+		if subscribe, err = mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, d.options.Hostname, d.options.MaxFrameSize); err != nil {
 			s.Fail(err)
 			return err
 		}
@@ -937,13 +939,13 @@ func (d *MgrDaemon) maintain(s *session.Session) {
 		if payload, err := d.auth.RenewalRequest(); err == nil {
 			d.pending = append(d.pending, mgrAuthRequest{deadline: deadline, generation: d.monGeneration, authEpoch: d.monMap.AuthEpoch, invalidations: d.invalidations})
 			d.lastRenewal = now
-			messages = append(messages, msgr.AuthMessageRequest(payload, d.monMap.Epoch))
+			messages = append(messages, mon.AuthMessageRequest(payload, d.monMap.Epoch))
 		}
 	}
 	if !outstanding(true) && now.Sub(d.lastRotating) >= time.Second && d.ring.NeedsRefresh(now, d.options.ServiceTicketTTL) {
 		d.pending = append(d.pending, mgrAuthRequest{rotating: true, deadline: deadline, generation: d.monGeneration, authEpoch: d.monMap.AuthEpoch, invalidations: d.invalidations})
 		d.lastRotating = now
-		messages = append(messages, msgr.AuthMessageRequest(cephx.RotatingRequest(), d.monMap.Epoch))
+		messages = append(messages, mon.AuthMessageRequest(cephx.RotatingRequest(), d.monMap.Epoch))
 	}
 	d.mu.Unlock()
 	for _, m := range messages {
@@ -996,11 +998,11 @@ func (h *mgrDaemonSession) release() {
 
 func (h *mgrDaemonSession) handle(m message.Message) error {
 	d := h.daemon
-	if h.deliver != nil && m.Type != msgr.MonMapMessage && m.Type != msgr.AuthReplyMessage {
+	if h.deliver != nil && m.Type != ceph.MonMapMessage && m.Type != ceph.AuthReplyMessage {
 		return h.deliver(m)
 	}
 	switch m.Type {
-	case msgr.MonMapMessage:
+	case ceph.MonMapMessage:
 		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
@@ -1009,7 +1011,7 @@ func (h *mgrDaemonSession) handle(m message.Message) error {
 			if errors.Is(err, maps.ErrRelease) {
 				return err
 			}
-			return &mgrDaemonTerminal{fmt.Errorf("%w: invalid MON map: %w", msgr.ErrFrame, err)}
+			return &mgrDaemonTerminal{fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)}
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -1038,13 +1040,13 @@ func (h *mgrDaemonSession) handle(m message.Message) error {
 			close(h.admitted)
 		}
 		d.signal()
-	case msgr.MgrMapMessage:
+	case ceph.MgrMapMessage:
 		if err := connect.ValidateMapMessageHeader(m); err != nil {
 			return err
 		}
 		mgr, err := maps.DecodeMgr(m.Front)
 		if err != nil {
-			return &mgrDaemonTerminal{fmt.Errorf("%w: invalid MGR map: %w", msgr.ErrFrame, err)}
+			return &mgrDaemonTerminal{fmt.Errorf("%w: invalid MGR map: %w", message.ErrFrame, err)}
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -1058,8 +1060,8 @@ func (h *mgrDaemonSession) handle(m message.Message) error {
 			return nil
 		}
 		return d.acceptMgrMapLocked(mgr, h.generation)
-	case msgr.MgrDigestMessage:
-		digest, err := msgr.DecodeDigest(m, d.options.MaxFrameSize)
+	case mgr.MgrDigestMessage:
+		digest, err := mgr.DecodeDigest(m, d.options.MaxFrameSize)
 		if err != nil {
 			return err
 		}
@@ -1069,7 +1071,7 @@ func (h *mgrDaemonSession) handle(m message.Message) error {
 			d.signal()
 		}
 		d.mu.Unlock()
-	case msgr.AuthReplyMessage:
+	case ceph.AuthReplyMessage:
 		return h.authReply(m)
 	}
 	return nil
@@ -1111,7 +1113,7 @@ func (d *MgrDaemon) acceptMgrMapLocked(m maps.Mgr, generation uint64) error {
 
 func (h *mgrDaemonSession) authReply(m message.Message) error {
 	d := h.daemon
-	reply, err := msgr.DecodeAuthReply(m, d.options.MaxFrameSize)
+	reply, err := mon.DecodeAuthReply(m, d.options.MaxFrameSize)
 	if err != nil {
 		return err
 	}
@@ -1122,7 +1124,7 @@ func (h *mgrDaemonSession) authReply(m message.Message) error {
 	}
 	if len(d.pending) == 0 {
 		d.mu.Unlock()
-		return fmt.Errorf("%w: unsolicited auth reply", msgr.ErrFrame)
+		return fmt.Errorf("%w: unsolicited auth reply", message.ErrFrame)
 	}
 	request := d.pending[0]
 	d.pending = d.pending[1:]
@@ -1140,7 +1142,7 @@ func (h *mgrDaemonSession) authReply(m message.Message) error {
 	}
 	kind, err := cephx.ResponseType(reply.ResultBL)
 	if err != nil || (kind == 0x0400) != request.rotating {
-		return fmt.Errorf("%w: auth reply does not answer the oldest request", msgr.ErrFrame)
+		return fmt.Errorf("%w: auth reply does not answer the oldest request", message.ErrFrame)
 	}
 	if !request.rotating {
 		if err := auth.FinishRenewal(reply.ResultBL); err != nil {
@@ -1391,7 +1393,7 @@ func (d *MgrDaemon) SendBeacon(ctx context.Context, beacon MgrBeacon) error {
 }
 
 // managerAddressSize is the encoded size of one entity_addr_t
-// (msgr.Address.Encode): marker, 1/1 envelope, type, nonce and the sockaddr
+// (ceph.Address.Encode): marker, 1/1 envelope, type, nonce and the sockaddr
 // bufferlist, empty for an address without an endpoint, 16 bytes for IPv4
 // and 28 for IPv6. Its minimum is 19 bytes.
 func managerAddressSize(a ManagerAddress) uint64 {
@@ -1518,18 +1520,18 @@ func (d *MgrDaemon) Close() error {
 	return nil
 }
 
-func wireAddresses(addresses []ManagerAddress) []msgr.Address {
+func wireAddresses(addresses []ManagerAddress) []ceph.Address {
 	if addresses == nil {
 		return nil
 	}
-	out := make([]msgr.Address, len(addresses))
+	out := make([]ceph.Address, len(addresses))
 	for i, a := range addresses {
-		out[i] = msgr.Address{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID}
+		out[i] = ceph.Address{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID}
 	}
 	return out
 }
 
-func managerAddresses(addresses []msgr.Address) []ManagerAddress {
+func managerAddresses(addresses []ceph.Address) []ManagerAddress {
 	if len(addresses) == 0 {
 		return nil
 	}

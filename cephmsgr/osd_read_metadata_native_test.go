@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // These synthetic peers send independently generated native envelopes: the
-// mapext-native-* and checksum-native-* vectors of internal/osd/testdata
+// mapext-native-* and checksum-native-* vectors of internal/proto/osd/testdata
 // (regenerate with `encode-osd-mapext` and `encode-osd-checksum`, see
 // runNativeEncoder in integration/fixture). The checksum suite has one request
 // and four logical replies for each of CRC32C, xxHash32 and xxHash64, with

@@ -1,21 +1,21 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func mockMgrMapWithStandbys(active maps.Mgr, epoch uint32, standbys []StandbyManager) message.Message {
 	e := wire.Encoder{}
 	e.U32(epoch)
-	msgr.EncodeAddresses(&e, active.Addresses)
+	ceph.EncodeAddresses(&e, active.Addresses)
 	e.U64(active.GlobalID)
 	e.U8(1)
 	e.String(active.Name)
@@ -36,11 +36,11 @@ func mockMgrMapWithStandbys(active maps.Mgr, epoch uint32, standbys []StandbyMan
 	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
-	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
+	return message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerStandbysFollowAuthenticatedMap(t *testing.T) {
-	blob, err := os.ReadFile("../internal/maps/testdata/mgrmap-ipv6-v20.2.4.bin")
+	blob, err := os.ReadFile("../internal/proto/maps/testdata/mgrmap-ipv6-v20.2.4.bin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,10 +49,10 @@ func TestSnapshotManagerStandbysFollowAuthenticatedMap(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
-	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
+	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	// This daemon-generated fixture follows the same authenticated MON reader
 	// as live maps. The independently decoded standby is a with global ID 4114.
-	f.primary.send(t, f.ctx, message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: blob})
+	f.primary.send(t, f.ctx, message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: blob})
 	waitClientState(t, f.c, f.ctx, func(s State) bool { return s.Manager.MapEpoch == 4 })
 	want := []StandbyManager{{Name: "a", GlobalID: 4114}}
 	before := f.c.Snapshot()

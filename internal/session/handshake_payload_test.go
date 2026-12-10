@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -11,35 +14,34 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestCompleteMalformedHandshakePayloadIsProtocolFailure(t *testing.T) {
 	for _, test := range []struct {
 		name string
-		tag  msgr.Tag
+		tag  transport.Tag
 	}{
-		{"HELLO", msgr.Hello},
-		{"AUTH_REPLY_MORE", msgr.AuthReplyMore},
-		{"AUTH_BAD_METHOD", msgr.AuthBadMethod},
-		{"AUTH_DONE", msgr.AuthDone},
-		{"COMPRESSION_DONE", msgr.CompressionDone},
-		{"IDENT_MISSING_FEATURES", msgr.IdentMissingFeatures},
-		{"SERVER_IDENT", msgr.ServerIdent},
+		{"HELLO", transport.Hello},
+		{"AUTH_REPLY_MORE", transport.AuthReplyMore},
+		{"AUTH_BAD_METHOD", transport.AuthBadMethod},
+		{"AUTH_DONE", transport.AuthDone},
+		{"COMPRESSION_DONE", transport.CompressionDone},
+		{"IDENT_MISSING_FEATURES", transport.IdentMissingFeatures},
+		{"SERVER_IDENT", transport.ServerIdent},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client, peer := net.Pipe()
 			auth := fixtureAuthData()
 			mode := uint32(2)
-			if test.tag == msgr.AuthBadMethod {
+			if test.tag == transport.AuthBadMethod {
 				mode = 0
 			}
 			peerDone := make(chan error, 1)
 			go func() {
 				peerDone <- handshakePeer(peer, auth, handshakePeerConfig{mode: mode, serverFlags: 1, malformedTag: test.tag})
 			}()
-			_, err := Handshake(context.Background(), client, msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, auth, SecureMode, 4096, time.Second)
-			if !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
+			_, err := Handshake(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, auth, SecureMode, 4096, time.Second)
+			if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
 				t.Errorf("complete malformed payload was classified as transport loss: %v", err)
 			}
 			if err := <-peerDone; err != nil {
@@ -62,8 +64,8 @@ func TestCompleteMalformedCephXPayloadIsProtocolFailure(t *testing.T) {
 			go func() {
 				peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{mode: 2, serverFlags: 1, authMore: more})
 			}()
-			_, err = Handshake(context.Background(), client, msgr.Address{Type: 2}, 1, 0, MonAuth{Client: auth}, SecureMode, 4096, time.Second)
-			if !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
+			_, err = Handshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, MonAuth{Client: auth}, SecureMode, 4096, time.Second)
+			if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
 				t.Errorf("complete nested CephX payload was classified as transport loss: %v", err)
 			}
 			// A peer sending empty AUTH_DONE cannot complete this handshake.
@@ -94,8 +96,8 @@ func TestCompleteEncryptedMgrChallengeRetainsDecodeFailure(t *testing.T) {
 	go func() {
 		peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{mode: 2, serverFlags: 1, authMore: true, authMorePayload: challenge, peerRole: 16})
 	}()
-	_, err = Handshake(context.Background(), client, msgr.Address{Type: 2}, 16, 0, ServiceAuth{Authorizer: authorizer}, SecureMode, 4096, time.Second)
-	if !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
+	_, err = Handshake(context.Background(), client, ceph.Address{Type: 2}, 16, 0, ServiceAuth{Authorizer: authorizer}, SecureMode, 4096, time.Second)
+	if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal("complete authenticated MGR challenge was classified as network truncation", err)
 	}
 	if err := <-peerDone; err != nil {
@@ -127,8 +129,8 @@ func TestAuthenticatorNonEncodingFailuresRetainTheirClasses(t *testing.T) {
 				go func() {
 					peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{mode: 2, serverFlags: 1, authMore: more})
 				}()
-				_, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 1, 0, failedProofAuth{fixtureAuth: fixture, cause: cause}, SecureMode, 4096, time.Second)
-				if !errors.Is(err, cause) || errors.Is(err, msgr.ErrFrame) {
+				_, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, failedProofAuth{fixtureAuth: fixture, cause: cause}, SecureMode, 4096, time.Second)
+				if !errors.Is(err, cause) || errors.Is(err, message.ErrFrame) {
 					t.Errorf("non-encoding authenticator failure was relabeled as malformed data: %v", err)
 				}
 				var rejection *cephx.AuthenticationError

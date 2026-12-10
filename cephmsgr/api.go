@@ -52,6 +52,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -60,7 +61,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -75,7 +75,7 @@ var ErrManagerChanged = errors.New("ceph: active manager changed")
 // A complete malformed payload may also wrap io.ErrUnexpectedEOF from decoding;
 // check this marker before treating that cause as a transient connection loss.
 // Started commands still have an OutcomeUnknownError and are never replayed.
-var ErrMalformedMessage = msgr.ErrFrame
+var ErrMalformedMessage = message.ErrFrame
 
 // ErrLimitExceeded identifies a command or MON control message rejected by its
 // size preflight, or wire data rejected by a frame, byte-length,
@@ -367,7 +367,7 @@ func (c *Client) MgrTell(ctx context.Context, command Command) (Result, error) {
 	return c.command(ctx, command, managerTell, "")
 }
 
-func (c *Client) command(ctx context.Context, command Command, operation commandOperation, managerName string) (Result, error) {
+func (c *Client) command(ctx context.Context, raw Command, operation commandOperation, managerName string) (Result, error) {
 	mgr := operation == managerCommand || operation == managerTell
 	tell := operation == monitorTell || operation == managerTell
 	var result Result
@@ -377,7 +377,7 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 	if c.core.Ctx.Err() != nil {
 		return result, ErrClosed
 	}
-	if uint64(len(command.JSON))+uint64(len(command.Input))+256 > uint64(c.options.MaxFrameSize) {
+	if uint64(len(raw.JSON))+uint64(len(raw.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", ErrLimitExceeded)
 	}
 	select {
@@ -399,11 +399,11 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 	var object struct {
 		Prefix string `json:"prefix"`
 	}
-	if err := json.Unmarshal(command.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
+	if err := json.Unmarshal(raw.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
 		return result, errors.New("ceph: command JSON requires a string prefix")
 	}
-	jsonCommand := string(command.JSON)
-	input := append([]byte(nil), command.Input...)
+	jsonCommand := string(raw.JSON)
+	input := append([]byte(nil), raw.Input...)
 	var s *session.Session
 	var err error
 	c.core.Mu.Lock()
@@ -416,9 +416,9 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 		if fsid == [16]byte{} {
 			return result, errors.New("ceph: tell requires an authenticated cluster FSID")
 		}
-		request = msgr.TellCommand(fsid, []string{jsonCommand}, input)
+		request = command.TellCommand(fsid, []string{jsonCommand}, input)
 	} else {
-		request = msgr.CommandMessage(mgr, fsid, []string{jsonCommand}, input)
+		request = command.CommandMessage(mgr, fsid, []string{jsonCommand}, input)
 	}
 	var reply message.Message
 	var binding *client.ManagerBinding
@@ -456,18 +456,18 @@ func (c *Client) command(ctx context.Context, command Command, operation command
 		}
 		return result, err
 	}
-	code, message, err := msgr.CommandReply(reply, c.options.MaxFrameSize)
+	code, msg, err := command.CommandReply(reply, c.options.MaxFrameSize)
 	if err != nil {
 		// A received but undecodable reply does not establish whether the
 		// command succeeded. Keep raw output and retire the invalid session.
 		result.Data = append([]byte(nil), reply.Data...)
-		cause := fmt.Errorf("%w: invalid command reply: %w", msgr.ErrFrame, err)
+		cause := fmt.Errorf("%w: invalid command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &OutcomeUnknownError{Cause: cause}
 	}
-	result = Result{Data: append([]byte(nil), reply.Data...), Message: message, Code: code}
+	result = Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
 	if code < 0 {
-		return result, &CommandError{Code: code, Message: message}
+		return result, &CommandError{Code: code, Message: msg}
 	}
 	return result, nil
 }

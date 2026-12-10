@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -171,7 +171,7 @@ func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testin
 		change func(*message.Message)
 		raw    bool
 	}{
-		{"wrong type", func(m *message.Message) { m.Type = msgr.MonCommandReplyMessage }, false},
+		{"wrong type", func(m *message.Message) { m.Type = ceph.MonCommandReplyMessage }, false},
 		{"zero version", func(m *message.Message) { m.Version = 0 }, false},
 		{"new version", func(m *message.Message) { m.Version = 2 }, true},
 		{"zero compatibility", func(m *message.Message) { m.CompatVersion = 0 }, true},
@@ -193,7 +193,7 @@ func TestMDSCommandMalformedRepliesPreserveUnknownOutcomeWithoutReplay(t *testin
 			got := mdsCommandReceive(t, ctx, done)
 			var unknown *OutcomeUnknownError
 			var server *CommandError
-			if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) || errors.As(got.err, &server) || got.result.Submission.Transaction != request.Transaction || got.result.Submission.GlobalID != 42 || got.result.Submission.ConnectionGeneration == 0 || tc.raw && !bytes.Equal(got.result.Data, reply.Data) {
+			if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.As(got.err, &server) || got.result.Submission.Transaction != request.Transaction || got.result.Submission.GlobalID != 42 || got.result.Submission.ConnectionGeneration == 0 || tc.raw && !bytes.Equal(got.result.Data, reply.Data) {
 				t.Fatal("invalid MDS response became a known result or lost raw output/identity", got)
 			}
 			select {

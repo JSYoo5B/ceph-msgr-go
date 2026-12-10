@@ -10,8 +10,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -28,7 +27,7 @@ import (
 //
 // Identity. The OSD names an operation by the message source and the
 // client incarnation when the request carries no explicit reqid
-// (MOSDOp::get_reqid), which the v6 request of package internal/osd never
+// (MOSDOp::get_reqid), which the v6 request of package internal/proto/osd never
 // does; so an operation's osd_reqid_t is mds.<messenger name> with the
 // request's ClientIncarnation and the session's TID. A stock MDS passes its
 // MDSMap incarnation as that incarnation (MDSRankDispatcher::handle_mds_map,
@@ -293,7 +292,7 @@ func (s *MDSObjectSession) Request(ctx context.Context, request OSDRequest) (OSD
 		err = validateOSDReply(input, decoded, redirect)
 	}
 	if err != nil {
-		cause := fmt.Errorf("%w: invalid OSD reply: %w", msgr.ErrFrame, err)
+		cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)
 		s.session.Fail(cause)
 		return result, &OutcomeUnknownError{Cause: cause}
 	}

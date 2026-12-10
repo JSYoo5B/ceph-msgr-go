@@ -17,7 +17,7 @@ import (
 // a wire oracle in Go.
 func mdsSessionEncoderReceipt(t *testing.T) (map[string]any, string) {
 	t.Helper()
-	base := "../../internal/mds/testdata/"
+	base := "../../internal/proto/mds/testdata/"
 	raw, err := os.ReadFile(base + "mds-session-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)

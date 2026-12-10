@@ -3,20 +3,21 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
 // CLIENT sessions of the MDS messenger (internal/mdsrole part 4;
 // mds_messenger.go states the session policy). The client-traffic codecs
-// are internal/mds server_messages.go, whose comments name the pinned
+// are internal/proto/mds server_messages.go, whose comments name the pinned
 // encoders, the header versions each session's features admit and what
 // stays raw. A client's messages are decoded with the features its current
 // session negotiated; session state, capabilities, leases, locking and
@@ -30,14 +31,14 @@ import (
 // the consumer sends, for the session generation it is sent in, before it
 // is queued (and drops the record if the send is refused), and refuses, on
 // receipt, a reconnect of the same generation whose header version is not
-// the one they select (internal/mds CheckReconnectVersion): the session
+// the one they select (internal/proto/mds CheckReconnectVersion): the session
 // ends with an error wrapping ErrMalformedMessage. A reconnect in any
 // other generation, or before the consumer sent an OPEN, is not checked:
 // after an MDS failover a stock client reconnects to the new instance with
 // the features the previous instance sent it, which this session never
 // saw.
 
-// Client-traffic content at an accepting MDS (internal/mds). The other
+// Client-traffic content at an accepting MDS (internal/proto/mds). The other
 // shared types (MDSCaps, MDSLease, MDSSnap, MDSQuota, MDSCapItem,
 // MDSCapReconnect, MDSRealmReconnect, MDSTime) are those of the CLIENT side.
 type (
@@ -82,7 +83,7 @@ type mdsReconnectRecord struct {
 // mdsClientDecoded is a received client message's decoded form.
 type mdsClientDecoded struct {
 	inbound *mds.ClientInbound
-	command *msgr.MgrCommandRequest
+	command *command.MgrCommandRequest
 }
 
 // decodeClient decodes a client's message on receipt, before it is
@@ -92,8 +93,8 @@ type mdsClientDecoded struct {
 // are delivered raw (nil).
 func (n *MDSMessenger) decodeClient(l *session.Link, id session.LinkIdentity, m message.Message) (any, error) {
 	limit := n.options.MaxFrameSize
-	if m.Type == msgr.TellCommandMessage {
-		c, err := msgr.DecodeMgrCommandRequest(m, limit)
+	if m.Type == ceph.TellCommandMessage {
+		c, err := command.DecodeMgrCommandRequest(m, limit)
 		if err != nil {
 			return nil, malformed(err)
 		}
@@ -353,7 +354,7 @@ func (c *MDSClientCommand) Reply(ctx context.Context, result int32, status strin
 	if h == nil {
 		return nil, notSent(errors.New("ceph: not a received command"))
 	}
-	m, err := msgr.CommandReplyFor(msgr.TellCommandMessage, c.transaction, result, status, output, h.session.messenger.options.MaxFrameSize)
+	m, err := command.CommandReplyFor(ceph.TellCommandMessage, c.transaction, result, status, output, h.session.messenger.options.MaxFrameSize)
 	if err != nil {
 		return nil, notSent(err)
 	}

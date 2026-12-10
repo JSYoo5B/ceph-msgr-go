@@ -3,13 +3,13 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -163,7 +163,7 @@ func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	if _, _, err := m.ReconnectSession(ctx, lost, huge, MDSSessionOptions{RenewInterval: time.Hour}); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatal("oversized capability admitted", err)
 	}
-	_ = msgr.ErrFrame
+	_ = message.ErrFrame
 }
 
 // cephfsTestInode encodes a minimal REPLY_ENCODING InodeStat v8 for ino.

@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"bytes"
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -15,7 +16,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type renewalAttempt struct {
@@ -277,7 +277,7 @@ func TestAlreadyDueTicketRenewalDoesNotSpin(t *testing.T) {
 	var expiredSetups atomic.Int32
 	options, _, attempts := renewalDeadlineOptions(t, func(_ int32, cfg *clienttest.Peer) {
 		cfg.AuthTTL, cfg.MgrTTL = time.Nanosecond, time.Nanosecond
-		cfg.Ident = func(msgr.Address) {
+		cfg.Ident = func(ceph.Address) {
 			// CLIENT_IDENT follows Finish, so this clock sample is no earlier
 			// than either ticket's receipt time. Wait for the clock itself to
 			// pass sample+TTL before sending SERVER_IDENT: a 1ns wire TTL alone

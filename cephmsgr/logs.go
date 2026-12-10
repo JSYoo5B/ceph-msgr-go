@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -234,7 +235,7 @@ func (s *LogStream) Next(ctx context.Context) (LogBatch, error) {
 
 func fatalLogSessionError(err error) bool {
 	var rejection *AuthenticationError
-	return errors.As(err, &rejection) || errors.Is(err, msgr.ErrFrame) || errors.Is(err, msgr.ErrCRC) || errors.Is(err, msgr.ErrAuthentication) || errors.Is(err, msgr.ErrNonce) || errors.Is(err, wire.ErrVersion) || errors.Is(err, wire.ErrLimit) || errors.Is(err, cephx.ErrIntegrity)
+	return errors.As(err, &rejection) || errors.Is(err, message.ErrFrame) || errors.Is(err, transport.ErrCRC) || errors.Is(err, transport.ErrAuthentication) || errors.Is(err, transport.ErrNonce) || errors.Is(err, wire.ErrVersion) || errors.Is(err, wire.ErrLimit) || errors.Is(err, cephx.ErrIntegrity)
 }
 
 // Preserve a registered source's terminal protocol error before a replacement
@@ -283,9 +284,9 @@ func (s *LogStream) run() {
 		c := s.client
 		c.core.Mu.Lock()
 		terminal, closed, authErr := s.terminal, c.core.Closed, c.core.AuthErr
-		mon, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
+		monSession, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
 		previous := s.observed
-		if mon != previous || !ready {
+		if monSession != previous || !ready {
 			s.source = nil
 		}
 		c.core.Mu.Unlock()
@@ -300,31 +301,31 @@ func (s *LogStream) run() {
 			s.stop(authErr)
 			return
 		}
-		if previous != nil && previous == mon && fatalLogSessionError(previous.Err()) {
+		if previous != nil && previous == monSession && fatalLogSessionError(previous.Err()) {
 			if s.failCurrent(previous, previous.Err()) {
 				return
 			}
 			continue
 		}
-		if mon != nil && ready && mon.Err() == nil {
+		if monSession != nil && ready && monSession.Err() == nil {
 			c.core.Mu.Lock()
-			register := s.terminal == nil && c.core.Mon == mon && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && s.source != mon
+			register := s.terminal == nil && c.core.Mon == monSession && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && s.source != monSession
 			next := s.startVersion
 			if register {
 				if s.hasVersion {
 					next = s.lastVersion + 1 // MaxUint64 is rejected before acceptance.
 				}
-				s.source, s.observed = mon, mon
+				s.source, s.observed = monSession, monSession
 			}
 			c.core.Mu.Unlock()
 			if register {
-				if err := mon.Send(s.ctx, msgr.LogSubscribe(s.level, next, c.options.Hostname)); err != nil {
+				if err := monSession.Send(s.ctx, mon.LogSubscribe(s.level, next, c.options.Hostname)); err != nil {
 					if watchErr := s.ctx.Err(); watchErr != nil {
 						s.stop(watchErr)
 						return
 					}
 					if fatalLogSessionError(err) {
-						if s.failCurrent(mon, err) {
+						if s.failCurrent(monSession, err) {
 							return
 						}
 						continue
@@ -334,16 +335,16 @@ func (s *LogStream) run() {
 			}
 		}
 		var monDone <-chan struct{}
-		if mon != nil {
-			monDone = mon.Done()
+		if monSession != nil {
+			monDone = monSession.Done()
 		}
 		select {
 		case <-changed:
 		case <-monDone:
 			// onClose publishes changed after the session becomes terminal.
 			// Wait on changed below rather than spinning on a closed Done.
-			if (ready || previous == mon) && fatalLogSessionError(mon.Err()) {
-				if s.failCurrent(mon, mon.Err()) {
+			if (ready || previous == monSession) && fatalLogSessionError(monSession.Err()) {
+				if s.failCurrent(monSession, monSession.Err()) {
 					return
 				}
 			}
@@ -366,7 +367,7 @@ func (c *Client) handleLog(source *session.Session, m message.Message) error {
 	if !accept {
 		return nil
 	}
-	decoded, err := msgr.DecodeLog(m, c.options.MaxFrameSize)
+	decoded, err := mon.DecodeLog(m, c.options.MaxFrameSize)
 	if err != nil {
 		c.core.Mu.Lock()
 		current := c.monWatches().log == s && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
@@ -396,7 +397,7 @@ func (c *Client) handleLog(source *session.Session, m message.Message) error {
 		return nil
 	}
 	if decoded.FSID != c.core.FSID {
-		err = fmt.Errorf("%w: log FSID mismatch", msgr.ErrFrame)
+		err = fmt.Errorf("%w: log FSID mismatch", message.ErrFrame)
 	} else if decoded.Version == math.MaxUint64 {
 		err = ErrLogCursorOverflow
 	} else if decoded.Version < s.startVersion {
@@ -412,7 +413,7 @@ func (c *Client) handleLog(source *session.Session, m message.Message) error {
 		s.stopLocked(err)
 		c.core.Mu.Unlock()
 		s.cancel()
-		if errors.Is(err, msgr.ErrFrame) {
+		if errors.Is(err, message.ErrFrame) {
 			return err
 		}
 		return nil

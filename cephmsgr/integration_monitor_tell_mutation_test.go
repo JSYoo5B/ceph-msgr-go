@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"net"
 	"os"
 	"sync"
@@ -12,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -155,7 +156,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		identified := &monOutcomeConn{Conn: stalled, record: probe, connection: connectionID.Add(1), peer: peer}
 		// Only the first Tell command written to the exact target MON arms its
 		// connection; later fresh sessions to that MON are never withheld.
-		identified.gate = &monOutcomeGate{Peer: role, Type: msgr.TellCommandMessage, FallbackBytes: fallback, Arm: func() {
+		identified.gate = &monOutcomeGate{Peer: role, Type: ceph.TellCommandMessage, FallbackBytes: fallback, Arm: func() {
 			armOnce.Do(func() {
 				mu.Lock()
 				subject = stalled
@@ -192,7 +193,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		}
 	}
 	commandA := monTellSetCommand(a, 40<<10)
-	frontA := msgr.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front
+	frontA := command.TellCommand(fsid, []string{string(commandA.JSON)}, nil).Front
 	var originalResult Result
 	finished := make(chan error, 1)
 	go func() {
@@ -220,7 +221,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	var submitted monOutcomeWrite
 	if options.ConnectionMode == CRCMode {
 		submitted = requireMonOutcomeWrite(t, probe, frontA, nil)
-		if submitted.Type != msgr.TellCommandMessage || submitted.Peer != role {
+		if submitted.Type != ceph.TellCommandMessage || submitted.Peer != role {
 			t.Fatal("original CRC command is not the exact-target Tell frame", submitted.Type, submitted.Peer)
 		}
 		identity.Submitted = &submitted
@@ -315,9 +316,9 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		if after := requireMonOutcomeWrite(t, probe, frontA, nil); after != submitted {
 			t.Fatal("original Tell identity changed after the subject connection ended")
 		}
-		readFront := msgr.TellCommand(fsid, []string{string(monTellGetCommand().JSON)}, nil).Front
+		readFront := command.TellCommand(fsid, []string{string(monTellGetCommand().JSON)}, nil).Front
 		observed := requireMonOutcomeWrite(t, probe, readFront, nil)
-		if observed.Type != msgr.TellCommandMessage || observed.Connection == submitted.Connection || observed.Peer != role {
+		if observed.Type != ceph.TellCommandMessage || observed.Connection == submitted.Connection || observed.Peer != role {
 			t.Fatal("fresh read did not use another exact-target Tell connection", observed.Type, observed.Connection, observed.Peer)
 		}
 		identity.Recovery, identity.RecoveryPrimaryGlobalID = &observed, c.core.SnapshotAuth().GlobalID

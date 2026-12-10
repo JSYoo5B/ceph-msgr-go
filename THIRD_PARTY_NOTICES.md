@@ -11,7 +11,7 @@ source form via the Go module system; its source is not copied into this repo.
 Primary license: BSD-3-Clause. Its LICENSE file (reproduced verbatim below)
 also bundles Apache-2.0, MIT and Snappy-Go BSD texts covering vendored
 subpackages. Used for the snappy and zstd message-compression codecs
-(internal/msgr). It is the only third-party dependency and pulls in no
+(internal/transport). It is the only third-party dependency and pulls in no
 transitive modules.
 
 ```

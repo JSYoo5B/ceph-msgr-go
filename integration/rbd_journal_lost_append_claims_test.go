@@ -1,12 +1,12 @@
 package integration_test
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -58,7 +58,7 @@ func rbdJournalLostAppendSample(mode string) *rbdJournalLostAppendRecord {
 		ExpectedHeadBefore: hash("a"), ExpectedHeadAfter: hash("b"), ExpectedCommitAfter: slices.Clone(replay.ImageCommit)}
 	if mode == "crc" {
 		r.Gate.Decoded, r.Gate.Transaction, r.Gate.Sequence, r.Gate.MarkedRequests, r.Gate.MarkedConnections = true, u(9), u(12), n(1), []int{1}
-		r.Gate.Held = &testcluster.OSDHeldReply{Connection: 1, Type: msgr.OSDOpReplyMessage, Transaction: 9, Sequence: 11, FrameBytes: 180}
+		r.Gate.Held = &testcluster.OSDHeldReply{Connection: 1, Type: ceph.OSDOpReplyMessage, Transaction: 9, Sequence: 11, FrameBytes: 180}
 		r.Barrier = "held reply"
 	} else {
 		r.Gate.WithheldBytesSeen, r.WithheldBeforeCancel, r.Barrier, r.BarrierPolls = flag(true), flag(true), "polled object size", n(2)
@@ -205,7 +205,7 @@ func TestRBDJournalLostAppendClaims(t *testing.T) {
 		"marked request never written":      func(r *rbdJournalLostAppendRecord) { r.Gate.MarkedRequests, r.Gate.MarkedConnections = n(0), nil },
 		"no reply held":                     func(r *rbdJournalLostAppendRecord) { r.Gate.Held = nil },
 		"held reply of another transaction": func(r *rbdJournalLostAppendRecord) { r.Gate.Held.Transaction = 8 },
-		"held frame is not an OSD reply":    func(r *rbdJournalLostAppendRecord) { r.Gate.Held.Type = msgr.OSDOpMessage },
+		"held frame is not an OSD reply":    func(r *rbdJournalLostAppendRecord) { r.Gate.Held.Type = ceph.OSDOpMessage },
 		"bound to another transaction":      func(r *rbdJournalLostAppendRecord) { r.Gate.Transaction = u(8) },
 		"barrier was a poll":                func(r *rbdJournalLostAppendRecord) { r.Barrier, r.BarrierPolls = "polled object size", n(1) },
 		"claims an undecoded withheld flag": func(r *rbdJournalLostAppendRecord) { r.WithheldBeforeCancel = flag(true) },
@@ -213,7 +213,7 @@ func TestRBDJournalLostAppendClaims(t *testing.T) {
 	undecoded := map[string]change{
 		"claims a transaction": func(r *rbdJournalLostAppendRecord) { r.Gate.Transaction = u(9) },
 		"claims a held frame": func(r *rbdJournalLostAppendRecord) {
-			r.Gate.Held = &testcluster.OSDHeldReply{Connection: 1, Type: msgr.OSDOpReplyMessage, Transaction: 9, Sequence: 1, FrameBytes: 1}
+			r.Gate.Held = &testcluster.OSDHeldReply{Connection: 1, Type: ceph.OSDOpReplyMessage, Transaction: 9, Sequence: 1, FrameBytes: 1}
 		},
 		"claims a marked-request count": func(r *rbdJournalLostAppendRecord) { r.Gate.MarkedRequests = n(1) },
 		"no barrier poll":               func(r *rbdJournalLostAppendRecord) { r.BarrierPolls = nil },

@@ -8,8 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -107,7 +106,7 @@ func backoffSameIdentity(a, b osd.Backoff) bool {
 
 func (b *osdBackoffState) accept(o *OSDConnection, decoded osd.Backoff, generation, globalID uint64) error {
 	if decoded.Op != osd.BackoffBlock && decoded.Op != osd.BackoffUnblock {
-		return fmt.Errorf("%w: daemon sent a backoff ACK", msgr.ErrFrame)
+		return fmt.Errorf("%w: daemon sent a backoff ACK", message.ErrFrame)
 	}
 	size := uint64(512 + len(decoded.RawFront) + len(decoded.Begin.Raw) + len(decoded.End.Raw))
 	b.mu.Lock()
@@ -120,13 +119,13 @@ func (b *osdBackoffState) accept(o *OSDConnection, decoded osd.Backoff, generati
 	}
 	previous := b.active[decoded.ID]
 	if previous != nil && !backoffSameIdentity(previous.receipt.block, decoded) {
-		return fmt.Errorf("%w: backoff ID reused with different PG or range", msgr.ErrFrame)
+		return fmt.Errorf("%w: backoff ID reused with different PG or range", message.ErrFrame)
 	}
 	if decoded.Op == osd.BackoffBlock && previous != nil && previous.unblocked {
-		return fmt.Errorf("%w: backoff ID reused before its released receipt was acknowledged", msgr.ErrFrame)
+		return fmt.Errorf("%w: backoff ID reused before its released receipt was acknowledged", message.ErrFrame)
 	}
 	if decoded.Op == osd.BackoffBlock && previous != nil && previous.receipt.block.MapEpoch != decoded.MapEpoch {
-		return fmt.Errorf("%w: backoff ID reused at a different epoch", msgr.ErrFrame)
+		return fmt.Errorf("%w: backoff ID reused at a different epoch", message.ErrFrame)
 	}
 	matched := false
 	var receipt *osdBackoffReceipt
@@ -183,7 +182,7 @@ func (o *OSDConnection) handleBackoff(source *session.Session, m message.Message
 	}
 	decoded, err := osd.DecodeBackoff(m, c.options.MaxFrameSize)
 	if err != nil {
-		return fmt.Errorf("%w: invalid OSD backoff: %w", msgr.ErrFrame, err)
+		return fmt.Errorf("%w: invalid OSD backoff: %w", message.ErrFrame, err)
 	}
 	return o.publishBackoff(source, decoded)
 }
@@ -329,9 +328,9 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 	}
 	current.acking = true
 	b.mu.Unlock()
-	message, err := osd.EncodeBackoffAck(receipt.block, c.options.MaxFrameSize)
+	msg, err := osd.EncodeBackoffAck(receipt.block, c.options.MaxFrameSize)
 	if err == nil {
-		err = s.SendControl(ctx, message)
+		err = s.SendControl(ctx, msg)
 	}
 	b.mu.Lock()
 	current.acking = false
@@ -346,16 +345,16 @@ func (o *OSDConnection) AckBackoff(ctx context.Context, event OSDBackoffEvent) e
 // single-writer pre-start hook can use this safely: an object already started
 // before BLOCK must be written before a subsequent queued ACK. Refusal is a
 // local unsent outcome; it never executes or replays a request after UNBLOCK.
-func (o *OSDConnection) beforeWriteBackoff(message message.Message) error {
-	if message.Type != osd.RequestMessage && message.Type != osd.BackoffMessage {
+func (o *OSDConnection) beforeWriteBackoff(msg message.Message) error {
+	if msg.Type != osd.RequestMessage && msg.Type != osd.BackoffMessage {
 		return nil
 	}
 	var ack osd.Backoff
-	if message.Type == osd.BackoffMessage {
+	if msg.Type == osd.BackoffMessage {
 		var err error
-		ack, err = osd.DecodeBackoff(message, o.client.options.MaxFrameSize)
-		if err != nil || ack.Op != osd.BackoffAckBlock || message.Transaction != 0 {
-			return fmt.Errorf("%w: invalid queued backoff ACK", msgr.ErrFrame)
+		ack, err = osd.DecodeBackoff(msg, o.client.options.MaxFrameSize)
+		if err != nil || ack.Op != osd.BackoffAckBlock || msg.Transaction != 0 {
+			return fmt.Errorf("%w: invalid queued backoff ACK", message.ErrFrame)
 		}
 	}
 	o.client.core.Mu.Lock()
@@ -372,7 +371,7 @@ func (o *OSDConnection) beforeWriteBackoff(message message.Message) error {
 	if b.terminal != nil {
 		return b.terminal
 	}
-	if message.Type == osd.BackoffMessage {
+	if msg.Type == osd.BackoffMessage {
 		current := b.active[ack.ID]
 		if current == nil || (!current.acking && !current.acked) || !backoffSameIdentity(current.receipt.block, ack) || current.receipt.block.MapEpoch != ack.MapEpoch {
 			return ErrOSDBackoffIdentity
@@ -391,9 +390,9 @@ func (o *OSDConnection) beforeWriteBackoff(message message.Message) error {
 		return nil
 	}
 	if len(b.active) != 0 {
-		target, err := o.decodeRequestAdmissionTarget(message)
+		target, err := o.decodeRequestAdmissionTarget(msg)
 		if err != nil {
-			return fmt.Errorf("%w: invalid outgoing OSD admission target: %w", msgr.ErrFrame, err)
+			return fmt.Errorf("%w: invalid outgoing OSD admission target: %w", message.ErrFrame, err)
 		}
 		for _, entry := range b.active {
 			block := entry.receipt.block

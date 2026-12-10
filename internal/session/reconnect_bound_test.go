@@ -3,28 +3,30 @@ package session
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // reconnectAgainst runs reconnect against pre-written peer answers and
 // returns its result and the number of SESSION_RECONNECT frames sent.
-func reconnectAgainst(t *testing.T, state ResumeState, answers ...msgr.Frame) (ResumeState, error, int) {
+func reconnectAgainst(t *testing.T, state ResumeState, answers ...transport.Frame) (ResumeState, error, int) {
 	t.Helper()
 	var peer bytes.Buffer
-	w := msgr.NewWriter(&peer, 0)
+	w := transport.NewWriter(&peer, 0)
 	for _, f := range answers {
 		if err := w.Write(f); err != nil {
 			t.Fatal(err)
 		}
 	}
 	sent := 0
-	got, _, err := reconnect(msgr.NewReader(&peer, 0), func(tag msgr.Tag, _ []byte) error {
-		if tag != msgr.SessionReconnect {
+	got, _, err := reconnect(transport.NewReader(&peer, 0), func(tag transport.Tag, _ []byte) error {
+		if tag != transport.SessionReconnect {
 			t.Fatalf("reconnect sent tag %d", tag)
 		}
 		sent++
@@ -35,25 +37,25 @@ func reconnectAgainst(t *testing.T, state ResumeState, answers ...msgr.Frame) (R
 
 func reconnectState() ResumeState {
 	return ResumeState{
-		Addresses:    []msgr.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}},
+		Addresses:    []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}},
 		ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, InSeq: 9,
 		instance: testInstance(77, 100),
 	}
 }
 
-func u64Frame(tag msgr.Tag, v uint64) msgr.Frame {
+func u64Frame(tag transport.Tag, v uint64) transport.Frame {
 	e := wire.Encoder{}
 	e.U64(v)
-	return msgr.Frame{Tag: tag, Segments: [][]byte{e.Data}}
+	return transport.Frame{Tag: tag, Segments: [][]byte{e.Data}}
 }
 
 // A peer that keeps answering RETRY cannot hold the client in the resume loop:
 // after eight SESSION_RECONNECT attempts the resume fails, and a ninth is never
 // sent.
 func TestReconnectRetriesAreBounded(t *testing.T) {
-	var answers []msgr.Frame
+	var answers []transport.Frame
 	for i := range 9 {
-		answers = append(answers, u64Frame(msgr.SessionRetry, uint64(10+i)))
+		answers = append(answers, u64Frame(transport.SessionRetry, uint64(10+i)))
 	}
 	_, err, sent := reconnectAgainst(t, reconnectState(), answers...)
 	if err == nil || !strings.Contains(err.Error(), "retries exhausted") {
@@ -69,21 +71,21 @@ func TestReconnectRetriesAreBounded(t *testing.T) {
 func TestReconnectRefusesMalformedAnswersAndExhaustedSequences(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		answer msgr.Frame
+		answer transport.Frame
 	}{
-		{"RETRY at the last connect sequence", u64Frame(msgr.SessionRetry, ^uint64(0))},
-		{"RETRY short", msgr.Frame{Tag: msgr.SessionRetry, Segments: [][]byte{{1, 2, 3}}}},
-		{"RETRY long", msgr.Frame{Tag: msgr.SessionRetry, Segments: [][]byte{make([]byte, 9)}}},
-		{"RETRY_GLOBAL at the last global sequence", u64Frame(msgr.SessionRetryGlobal, ^uint64(0))},
-		{"RETRY_GLOBAL short", msgr.Frame{Tag: msgr.SessionRetryGlobal, Segments: [][]byte{{1}}}},
-		{"RECONNECT_OK short", msgr.Frame{Tag: msgr.SessionReconnectOK, Segments: [][]byte{{1}}}},
-		{"RESET trailing bytes", msgr.Frame{Tag: msgr.SessionReset, Segments: [][]byte{{1, 0}}}},
-		{"two segments", msgr.Frame{Tag: msgr.SessionReconnectOK, Segments: [][]byte{make([]byte, 8), {1}}}},
-		{"unexpected tag", u64Frame(msgr.ServerIdent, 1)},
+		{"RETRY at the last connect sequence", u64Frame(transport.SessionRetry, ^uint64(0))},
+		{"RETRY short", transport.Frame{Tag: transport.SessionRetry, Segments: [][]byte{{1, 2, 3}}}},
+		{"RETRY long", transport.Frame{Tag: transport.SessionRetry, Segments: [][]byte{make([]byte, 9)}}},
+		{"RETRY_GLOBAL at the last global sequence", u64Frame(transport.SessionRetryGlobal, ^uint64(0))},
+		{"RETRY_GLOBAL short", transport.Frame{Tag: transport.SessionRetryGlobal, Segments: [][]byte{{1}}}},
+		{"RECONNECT_OK short", transport.Frame{Tag: transport.SessionReconnectOK, Segments: [][]byte{{1}}}},
+		{"RESET trailing bytes", transport.Frame{Tag: transport.SessionReset, Segments: [][]byte{{1, 0}}}},
+		{"two segments", transport.Frame{Tag: transport.SessionReconnectOK, Segments: [][]byte{make([]byte, 8), {1}}}},
+		{"unexpected tag", u64Frame(transport.ServerIdent, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err, _ := reconnectAgainst(t, reconnectState(), tc.answer); !errors.Is(err, msgr.ErrFrame) {
-				t.Fatalf("got %v, want msgr.ErrFrame", err)
+			if _, err, _ := reconnectAgainst(t, reconnectState(), tc.answer); !errors.Is(err, message.ErrFrame) {
+				t.Fatalf("got %v, want message.ErrFrame", err)
 			}
 		})
 	}

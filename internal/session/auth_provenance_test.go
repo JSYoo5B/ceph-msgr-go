@@ -3,27 +3,27 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type observedFixtureAuth struct {
 	fixtureAuth
 	writes []struct {
-		tag      msgr.Tag
+		tag      transport.Tag
 		bytes    int
 		complete bool
 	}
 }
 
-func (a *observedFixtureAuth) AuthWriteObserved(tag msgr.Tag, n int, complete bool) {
+func (a *observedFixtureAuth) AuthWriteObserved(tag transport.Tag, n int, complete bool) {
 	a.writes = append(a.writes, struct {
-		tag      msgr.Tag
+		tag      transport.Tag
 		bytes    int
 		complete bool
 	}{tag, n, complete})
@@ -65,7 +65,7 @@ func TestAuthProvenanceReportsActualCompletePartialAndZeroWrites(t *testing.T) {
 			if mode != "complete" {
 				conn = &authWriteFaultConn{Conn: client, partial: mode == "partial"}
 			}
-			tr, err := Handshake(context.Background(), conn, msgr.Address{Type: 2}, 16, 77, auth, SecureMode, 4096, time.Second)
+			tr, err := Handshake(context.Background(), conn, ceph.Address{Type: 2}, 16, 77, auth, SecureMode, 4096, time.Second)
 			if mode == "complete" {
 				if err != nil {
 					t.Fatal(err)
@@ -85,7 +85,7 @@ func TestAuthProvenanceReportsActualCompletePartialAndZeroWrites(t *testing.T) {
 			if mode == "zero" {
 				wantBytes = 0
 			}
-			if got.tag != msgr.AuthRequest || got.bytes != wantBytes || got.complete != (mode == "complete") {
+			if got.tag != transport.AuthRequest || got.bytes != wantBytes || got.complete != (mode == "complete") {
 				t.Fatal("observer did not report actual local protocol write", got)
 			}
 			select {
@@ -113,7 +113,7 @@ func TestAuthProvenanceCompletedWriteDoesNotImplyCanceledHandshakeAcceptance(t *
 	defer cancel()
 	returned := make(chan error, 1)
 	go func() {
-		_, err := Handshake(ctx, held, msgr.Address{Type: 2}, 16, 77, auth, SecureMode, 4096, 30*time.Second)
+		_, err := Handshake(ctx, held, ceph.Address{Type: 2}, 16, 77, auth, SecureMode, 4096, 30*time.Second)
 		returned <- err
 	}()
 	select {

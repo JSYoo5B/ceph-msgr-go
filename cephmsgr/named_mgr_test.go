@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"net"
 	"strings"
@@ -13,8 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -24,7 +24,7 @@ func namedMgrMap(t *testing.T, c *Client, mutate func(*maps.Mgr)) {
 	t.Helper()
 	c.core.Mu.Lock()
 	m, source := c.core.MgrMap, c.core.Mon
-	m.Addresses = append([]msgr.Address(nil), m.Addresses...)
+	m.Addresses = append([]ceph.Address(nil), m.Addresses...)
 	c.core.Mu.Unlock()
 	mutate(&m)
 	if _, err := c.core.HandleMap(source, mockMgrMapWithStandbys(m, m.Epoch+1, []StandbyManager{{Name: "standby", GlobalID: 101}})); err != nil {
@@ -124,7 +124,7 @@ func TestNamedMgrSelectedBindingSurvivesNoChangesAndRejectsEveryIdentityChange(t
 			}
 			c.core.Mu.Lock()
 			s, b := c.core.Mgr, client.BindManager(c.core.MgrMap, c.core.Auth.GlobalID)
-			original := append([]msgr.Address(nil), c.core.MgrMap.Addresses...)
+			original := append([]ceph.Address(nil), c.core.MgrMap.Addresses...)
 			switch field {
 			case "name":
 				c.core.MgrMap.Name = "renamed"

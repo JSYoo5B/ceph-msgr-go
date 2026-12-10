@@ -6,6 +6,8 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -18,7 +20,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -51,9 +52,9 @@ func (c *recordingConn) Write(p []byte) (int, error) {
 
 type testOSD struct {
 	conn   net.Conn
-	r      *msgr.Reader
-	w      *msgr.Writer
-	server msgr.Frame
+	r      *transport.Reader
+	w      *transport.Writer
+	server transport.Frame
 	gid    uint64
 }
 
@@ -63,7 +64,7 @@ type testOSDConfig struct {
 	globalID uint64
 	secretID uint64
 	ringKey  cephx.Key
-	target   msgr.Address
+	target   ceph.Address
 	// stopAfter ends the handshake early: "hello" stops before HELLO.
 	stopAfter string
 	// client makes the peer client.test (entity type CLIENT) whose
@@ -121,15 +122,17 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	conn := &recordingConn{Conn: raw, enabled: true}
 	fail := func(err error) (*testOSD, error) { raw.Close(); return nil, err }
-	local := msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}
-	if err := msgr.WriteFull(conn, local.Encode()); err != nil {
+	local := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}
+	if err := transport.WriteFull(conn, local.Encode()); err != nil {
 		return fail(err)
 	}
-	if _, err := msgr.ReadBanner(conn, local); err != nil {
+	if _, err := transport.ReadBanner(conn, local); err != nil {
 		return fail(err)
 	}
-	r, w := msgr.NewReader(conn, 1<<20), msgr.NewWriter(conn, 1<<20)
-	write := func(tag msgr.Tag, p []byte) error { return w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{p}}) }
+	r, w := transport.NewReader(conn, 1<<20), transport.NewWriter(conn, 1<<20)
+	write := func(tag transport.Tag, p []byte) error {
+		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
+	}
 	hello := wire.Encoder{}
 	if c.peerType != 0 {
 		hello.U8(c.peerType)
@@ -139,10 +142,10 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		hello.U8(4)
 	}
 	c.target.Encode(&hello)
-	if err := write(msgr.Hello, hello.Data); err != nil {
+	if err := write(transport.Hello, hello.Data); err != nil {
 		return fail(err)
 	}
-	if f, err := r.Read(); err != nil || f.Tag != msgr.Hello {
+	if f, err := r.Read(); err != nil || f.Tag != transport.Hello {
 		return fail(fmt.Errorf("hello: %v", err))
 	}
 	_, sessionBytes := mockCredential()
@@ -174,7 +177,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	request.U32(1)
 	request.U32(uint32(c.mode.sessionMode()))
 	request.Bytes(payload)
-	if err := write(msgr.AuthRequest, request.Data); err != nil {
+	if err := write(transport.AuthRequest, request.Data); err != nil {
 		return fail(err)
 	}
 	var secret []byte
@@ -186,24 +189,24 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 		}
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
-		case msgr.AuthReplyMore:
+		case transport.AuthReplyMore:
 			proof, err := authorizer.Payload(d.Bytes())
 			if err != nil {
 				return fail(err)
 			}
 			more := wire.Encoder{}
 			more.Bytes(proof)
-			if err := write(msgr.AuthRequestMore, more.Data); err != nil {
+			if err := write(transport.AuthRequestMore, more.Data); err != nil {
 				return fail(err)
 			}
-		case msgr.AuthDone:
+		case transport.AuthDone:
 			gid = d.U64()
 			d.U32()
 			if secret, err = authorizer.Finish(d.Bytes(), c.mode == SecureMode); err != nil {
 				return fail(err)
 			}
 			done = true
-		case msgr.AuthBadMethod:
+		case transport.AuthBadMethod:
 			return fail(&cephx.AuthenticationError{Method: d.U32(), Code: int32(d.U32())})
 		default:
 			return fail(fmt.Errorf("tag %d", f.Tag))
@@ -215,14 +218,14 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	sig, expected := session.value.Signature(conn.rx.Bytes()), session.value.Signature(conn.tx.Bytes())
 	conn.enabled = false
-	if err := write(msgr.AuthSignature, sig); err != nil {
+	if err := write(transport.AuthSignature, sig); err != nil {
 		return fail(err)
 	}
-	if f, err := r.Read(); err != nil || f.Tag != msgr.AuthSignature || !hmac.Equal(f.Segments[0], expected) {
+	if f, err := r.Read(); err != nil || f.Tag != transport.AuthSignature || !hmac.Equal(f.Segments[0], expected) {
 		return fail(fmt.Errorf("server signature: %v", err))
 	}
 	ident := wire.Encoder{}
-	msgr.EncodeAddresses(&ident, []msgr.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}})
+	ceph.EncodeAddresses(&ident, []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}})
 	c.target.Encode(&ident)
 	switch {
 	case c.peerType != 0:
@@ -247,14 +250,14 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 	}
 	ident.U64(1)
 	ident.U64(0)
-	if err := write(msgr.ClientIdent, ident.Data); err != nil {
+	if err := write(transport.ClientIdent, ident.Data); err != nil {
 		return fail(err)
 	}
 	server, err := r.Read()
 	if err != nil {
 		return fail(err)
 	}
-	if server.Tag != msgr.ServerIdent {
+	if server.Tag != transport.ServerIdent {
 		return fail(fmt.Errorf("server ident tag %d", server.Tag))
 	}
 	raw.SetDeadline(time.Time{})
@@ -263,7 +266,7 @@ func dialTestOSD(t *testing.T, address string, c testOSDConfig) (*testOSD, error
 
 func (o *testOSD) send(t *testing.T, seq uint64, typ uint16, front []byte) {
 	t.Helper()
-	if err := o.w.Write(msgr.MessageFrame(message.Message{Sequence: seq, Type: typ, Version: 1, CompatVersion: 1, Front: front})); err != nil {
+	if err := o.w.Write(transport.MessageFrame(message.Message{Sequence: seq, Type: typ, Version: 1, CompatVersion: 1, Front: front})); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -272,7 +275,7 @@ type listenerFixture struct {
 	mon      *fakeMgrMon
 	daemon   *MgrDaemon
 	listener *MgrListener
-	address  msgr.Address
+	address  ceph.Address
 	ring     cephx.Key
 }
 
@@ -297,7 +300,7 @@ func newListenerFixture(t *testing.T, options MgrListenerOptions) *listenerFixtu
 		t.Fatal(err)
 	}
 	endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
-	f.address = msgr.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
+	f.address = ceph.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
 	options.Listener = bound
 	if options.Addresses == nil {
 		options.Addresses = []ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}}
@@ -322,7 +325,7 @@ func (f *listenerFixture) osd(t *testing.T, c testOSDConfig) (*testOSD, error) {
 	if c.ringKey.Type() == 0 {
 		c.ringKey = f.ring
 	}
-	if c.target == (msgr.Address{}) {
+	if c.target == (ceph.Address{}) {
 		c.target = f.address
 	}
 	return dialTestOSD(t, f.listener.State().Bound.String(), c)
@@ -365,7 +368,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 			t.Fatal("AUTH_DONE global ID", osd.gid)
 		}
 		d := wire.NewDecoder(osd.server.Segments[0])
-		addresses := msgr.DecodeAddresses(d)
+		addresses := ceph.DecodeAddresses(d)
 		if len(addresses) != 1 || addresses[0] != f.address || d.U64() != 4242 || d.U64() != 1 {
 			t.Fatal("SERVER_IDENT identity", addresses)
 		}
@@ -403,8 +406,8 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		}
 		// A type the initiating side matches to its requests (here a MGR
 		// command reply) is delivered like any other message.
-		osd.send(t, 3, msgr.MgrCommandReplyMessage, []byte("reply"))
-		if m, err := peer.Next(ctx); err != nil || m.Type != msgr.MgrCommandReplyMessage || string(m.Front) != "reply" {
+		osd.send(t, 3, ceph.MgrCommandReplyMessage, []byte("reply"))
+		if m, err := peer.Next(ctx); err != nil || m.Type != ceph.MgrCommandReplyMessage || string(m.Front) != "reply" {
 			t.Fatal("reply-typed message", m, err)
 		}
 		// The peer's loss ends the session, after which a reconnection is a
@@ -626,7 +629,7 @@ func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 func TestMgrDaemonFatalMonCauseClosesItsListeners(t *testing.T) {
 	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
 	mon := f.mon.next(t)
-	if err := mon.push(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
+	if err := mon.push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	state := waitDaemon(t, f.daemon, func(s MgrDaemonState) bool { return s.Err != nil })

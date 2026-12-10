@@ -14,7 +14,7 @@ import (
 )
 
 // osdServiceExchange is one OSD-service exchange of
-// internal/msgr/testdata/osd-role-native-provenance.json: a native
+// internal/proto/osd/testdata/osd-role-native-provenance.json: a native
 // CephXTicketHandler authorizer for osd.3 under OSD service secret 7, the
 // native cephx_verify_authorizer's rounds in both modes, its first-round
 // refusals, and tickets it admits that a stock OSD judges afterwards.
@@ -30,7 +30,7 @@ type osdServiceExchange struct {
 }
 
 // osdServiceVectors loads the OSD-role provenance (written by
-// tools/osd_role_native_encoder.py, see internal/msgr) and checks its
+// tools/osd_role_native_encoder.py, see internal/proto/osd) and checks its
 // producers.
 func osdServiceVectors(t *testing.T) map[string]osdServiceExchange {
 	t.Helper()
@@ -45,7 +45,7 @@ func osdServiceVectors(t *testing.T) map[string]osdServiceExchange {
 		Loader       bool                       `json:"matching_native_loader_verified"`
 		Fixtures     map[string]json.RawMessage `json:"fixtures"`
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "msgr", "testdata", "osd-role-native-provenance.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "proto", "osd", "testdata", "osd-role-native-provenance.json"))
 	if err != nil || json.Unmarshal(raw, &proof) != nil {
 		t.Fatal("native provenance", err)
 	}

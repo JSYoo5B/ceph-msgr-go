@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync/atomic"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -88,7 +89,7 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 			response := make(chan OSDMapBatch, 1)
 			var armed atomic.Bool
 			s, err := c.openPrivateMonitor(operation, member.Name, fsid, address, func(m message.Message) error {
-				if m.Type != msgr.OSDMapMessage || !armed.Load() {
+				if m.Type != ceph.OSDMapMessage || !armed.Load() {
 					return nil
 				}
 				decoded, err := maps.DecodeOSDMessage(m, c.options.MaxFrameSize)
@@ -96,7 +97,7 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 					err = errors.New("MON OSD map belongs to a different cluster")
 				}
 				if err != nil {
-					return fmt.Errorf("%w: invalid requested OSD map: %w", msgr.ErrFrame, err)
+					return fmt.Errorf("%w: invalid requested OSD map: %w", message.ErrFrame, err)
 				}
 				select {
 				case response <- publicOSDMapBatch(m, decoded):
@@ -112,9 +113,9 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 				continue
 			}
 			defer func() { s.Fail(ErrClosed); s.Wait() }()
-			message := msgr.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast)
+			message := mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast)
 			if request == (OSDMapRequest{}) {
-				message = msgr.OSDMapSubscribe(0, true, c.options.Hostname)
+				message = mon.OSDMapSubscribe(0, true, c.options.Hostname)
 			}
 			armed.Store(true)
 			if err := s.Send(operation, message); err != nil {

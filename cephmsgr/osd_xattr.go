@@ -1,6 +1,6 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 
 const (
 	OSDGetXattr     OSDOpcode = OSDOpcode(osd.GetXattr)

@@ -3,11 +3,10 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestRetirementRejectsLateAdmissionAndDrainsAcceptedRequest(t *testing.T) {
@@ -17,12 +16,12 @@ func TestRetirementRejectsLateAdmissionAndDrainsAcceptedRequest(t *testing.T) {
 	defer cancel()
 	accepted := make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
+		_, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage})
 		accepted <- err
 	}()
 	request := readRequest(t, reader)
 	s.Retire()
-	_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
+	_, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage})
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, ErrRetired) || errors.As(err, &unknown) {
 		t.Fatal("late admission was not rejected before transmission", err)
@@ -42,7 +41,7 @@ func TestRetirementRejectsLateAdmissionAndDrainsAcceptedRequest(t *testing.T) {
 		t.Fatal("retirement did not drain", err)
 	}
 	s.Fail(ErrRetired)
-	_, err = s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
+	_, err = s.Call(ctx, message.Message{Type: ceph.MonCommandMessage})
 	if !errors.Is(err, ErrRetired) || errors.As(err, &unknown) {
 		t.Fatal("retired session lost its admission rejection", err)
 	}

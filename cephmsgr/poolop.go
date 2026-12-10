@@ -5,12 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -22,14 +22,14 @@ type PoolOpKind uint32
 const (
 	// PoolSnapshotCreate and PoolSnapshotRemove name a pool snapshot; they
 	// fail with EINVAL on a pool in self-managed snapshot mode.
-	PoolSnapshotCreate PoolOpKind = PoolOpKind(msgr.PoolOpCreateSnap)
-	PoolSnapshotRemove PoolOpKind = PoolOpKind(msgr.PoolOpDeleteSnap)
+	PoolSnapshotCreate PoolOpKind = PoolOpKind(mon.PoolOpCreateSnap)
+	PoolSnapshotRemove PoolOpKind = PoolOpKind(mon.PoolOpDeleteSnap)
 	// SelfManagedSnapshotCreate allocates the next self-managed snapshot id
 	// and returns it in the reply data; SelfManagedSnapshotRemove deletes
 	// the id in PoolOpRequest.Snapshot. Both fail with EINVAL on a pool in
 	// pool-snapshot mode.
-	SelfManagedSnapshotCreate PoolOpKind = PoolOpKind(msgr.PoolOpCreateUnmanagedSnap)
-	SelfManagedSnapshotRemove PoolOpKind = PoolOpKind(msgr.PoolOpDeleteUnmanagedSnap)
+	SelfManagedSnapshotCreate PoolOpKind = PoolOpKind(mon.PoolOpCreateUnmanagedSnap)
+	SelfManagedSnapshotRemove PoolOpKind = PoolOpKind(mon.PoolOpDeleteUnmanagedSnap)
 )
 
 // MaxPoolSnapshotName bounds a pool snapshot name sent by PoolOp.
@@ -133,7 +133,7 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
-	msg := msgr.PoolOp(fsid, request.Pool, uint32(request.Op), request.Snapshot, request.Name)
+	msg := mon.PoolOp(fsid, request.Pool, uint32(request.Op), request.Snapshot, request.Name)
 	var s *session.Session
 	var reply message.Message
 	var err error
@@ -151,9 +151,9 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 	if err != nil {
 		return result, err
 	}
-	decoded, err := msgr.DecodePoolOpReply(reply, c.options.MaxFrameSize)
+	decoded, err := mon.DecodePoolOpReply(reply, c.options.MaxFrameSize)
 	if err != nil {
-		cause := fmt.Errorf("%w: invalid pool op reply: %w", msgr.ErrFrame, err)
+		cause := fmt.Errorf("%w: invalid pool op reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &OutcomeUnknownError{Cause: cause}
 	}

@@ -23,7 +23,7 @@ import (
 // statfs projection its native encoder recorded (PGMapDigest::get_statfs
 // without a pool). The native test binary runs away from the source tree,
 // so it embeds testdata/mgr-report-native-digests.json, a copy of digests a
-// and b of internal/msgr/testdata/mgr-report-native-provenance.json that
+// and b of internal/proto/mgr/testdata/mgr-report-native-provenance.json that
 // TestMgrReportDigestsMatchNativeProvenance keeps equal to it.
 type nativeReportDigest struct {
 	Bytes  []byte
@@ -71,7 +71,7 @@ func loadNativeDigests(t *testing.T, names ...string) map[string]nativeReportDig
 // TestMgrReportDigestsMatchNativeProvenance keeps the embedded digests equal
 // to the native provenance they were copied from.
 func TestMgrReportDigestsMatchNativeProvenance(t *testing.T) {
-	raw, err := os.ReadFile("../internal/msgr/testdata/mgr-report-native-provenance.json")
+	raw, err := os.ReadFile("../internal/proto/mgr/testdata/mgr-report-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func ignoredReports(t *testing.T, ctx context.Context, control, label, mon strin
 // nonzero GID, both kept beaconing. Native MgrMap reads bracket every
 // observation window and must show A active and B standby throughout.
 // Reports carry natively encoded PGMapDigests
-// (internal/msgr/testdata/mgr-report-native-provenance.json, digests a and
+// (internal/proto/mgr/testdata/mgr-report-native-provenance.json, digests a and
 // b with distinct values) and a fixture-specific health check per report.
 //
 //  1. Accepted report: A sends digest a with marker check A. The Go admin

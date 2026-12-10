@@ -1,6 +1,6 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 
 // OSDSparseRead reads allocated ranges and their bytes from an explicitly
 // targeted replicated-pool object: the head, or at ReadSnapshot the clone (or

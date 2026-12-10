@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func pipeSession(t *testing.T) (*Session, net.Conn) {
@@ -22,7 +21,7 @@ func pipeSessionWith(t *testing.T, config Config) (*Session, net.Conn) {
 	t.Helper()
 	client, peer := net.Pipe()
 	peer.SetDeadline(time.Now().Add(5 * time.Second))
-	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, config, nil, nil)
+	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, config, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
 	return s, peer
@@ -60,7 +59,7 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 	}
 	third := make(chan error, 1)
 	go func() { third <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("third")}) }()
-	reader := msgr.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
+	reader := transport.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
 	if m := readRequest(t, reader); string(m.Front) != "first" {
 		t.Fatal("first frame", m)
 	}
@@ -130,7 +129,7 @@ func TestDeliverCanceledBeforeWriterAdmissionIsNeverWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel()
-	reader := msgr.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
+	reader := transport.NewReader(io.MultiReader(bytes.NewReader(prefix), peer), 0)
 	if m := readRequest(t, reader); string(m.Front) != "held" {
 		t.Fatal("held frame", m)
 	}
@@ -171,7 +170,7 @@ func TestDeliverCanceledDuringBeforeWriteIsNeverStarted(t *testing.T) {
 	}
 	next := make(chan error, 1)
 	go func() { next <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("next")}) }()
-	if m := readRequest(t, msgr.NewReader(peer, 0)); string(m.Front) != "next" || m.Sequence != 1 {
+	if m := readRequest(t, transport.NewReader(peer, 0)); string(m.Front) != "next" || m.Sequence != 1 {
 		t.Fatal("the canceled request was written, or consumed a sequence", m)
 	}
 	if err := <-next; err != nil {
@@ -210,7 +209,7 @@ func TestDeliverCanceledWhileWriterWaitsForLockIsNeverStarted(t *testing.T) {
 	}
 	next := make(chan error, 1)
 	go func() { next <- s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("next")}) }()
-	if m := readRequest(t, msgr.NewReader(peer, 0)); string(m.Front) != "next" || m.Sequence != 1 {
+	if m := readRequest(t, transport.NewReader(peer, 0)); string(m.Front) != "next" || m.Sequence != 1 {
 		t.Fatal("the canceled request was written, or consumed a sequence", m)
 	}
 	if err := <-next; err != nil {

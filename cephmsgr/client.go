@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -12,7 +13,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -185,7 +185,7 @@ func (c *Client) monAuthenticator(auth *cephx.Client) session.Authenticator {
 	return session.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()}
 }
 
-func (c *Client) openFreshMDS(ctx context.Context, address msgr.Address, rank int32, auth session.Authenticator) (*session.Transport, error) {
+func (c *Client) openFreshMDS(ctx context.Context, address ceph.Address, rank int32, auth session.Authenticator) (*session.Transport, error) {
 	conn, address, err := c.core.DialPeer(ctx, connect.DialAddress(address), address)
 	if err != nil {
 		return nil, err
@@ -201,7 +201,7 @@ func (c *Client) openFreshMDS(ctx context.Context, address msgr.Address, rank in
 
 // resumeCephFS dials the same MDS address and resumes a stateful CephFS
 // Messenger session with SESSION_RECONNECT.
-func (c *Client) resumeCephFS(ctx context.Context, address msgr.Address, rank int32, auth session.Authenticator, state session.ResumeState) (*session.Transport, error) {
+func (c *Client) resumeCephFS(ctx context.Context, address ceph.Address, rank int32, auth session.Authenticator, state session.ResumeState) (*session.Transport, error) {
 	conn, err := c.core.Config.DialContext(ctx, "tcp", connect.DialAddress(address))
 	if err != nil {
 		return nil, err

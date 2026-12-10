@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -92,7 +94,7 @@ type MDSManagerSession struct {
 	// reports serializes SendReport and guards counters, the counter
 	// declarations of this session as the MGR has been sent them.
 	reports  sync.Mutex
-	counters msgr.MgrCounterSchema
+	counters mgr.MgrCounterSchema
 }
 
 // DialManager connects to the MGR whose global ID is globalID at one of
@@ -123,7 +125,7 @@ func (m *MDSDaemon) DialManager(ctx context.Context, globalID uint64, addresses 
 	return nil, errors.Join(failures...)
 }
 
-func (m *MDSDaemon) dialManager(ctx context.Context, address msgr.Address, globalID uint64) (*mdsPeer, error) {
+func (m *MDSDaemon) dialManager(ctx context.Context, address ceph.Address, globalID uint64) (*mdsPeer, error) {
 	d := m.core
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -198,23 +200,23 @@ func (s *MDSManagerSession) Close() error {
 // daemon's <name>, no service, with the consumer's config and
 // config-defaults blobs.
 func (s *MDSManagerSession) SendOpen(ctx context.Context, config, configDefaults []byte) error {
-	message, err := msgr.EncodeMgrDaemonOpen(s.peer.daemon.Identity().Name, config, configDefaults, s.peer.limit)
+	message, err := mgr.EncodeMgrDaemonOpen(s.peer.daemon.Identity().Name, config, configDefaults, s.peer.limit)
 	return s.peer.send(ctx, message, err)
 }
 
 // SendReport sends MMgrReport 9/1 with r as given (a stock MDS carries its
-// metric report as the MDS metric payload; see msgr.EncodeMgrDaemonReport
+// metric report as the MDS metric payload; see mgr.EncodeMgrDaemonReport
 // for the complete encodings it requires).
 //
 // The packed counters are checked first against this session's counter
-// declarations, as the MGR will read them (msgr.MgrCounterSchema, which
+// declarations, as the MGR will read them (mgr.MgrCounterSchema, which
 // follows ceph/ceph/blob/v20.2.4/src/mgr/DaemonState.cc
 // DaemonPerfCounters::update): r's declarations are added and its
 // withdrawals removed, and Packed must be one 1/1 structure holding exactly
 // the values of the resulting paths in ascending order. A stock MGR decodes
 // that buffer in its dispatcher without catching a decode error, so a
 // report that fails there, an empty Packed included, aborts the MGR; such a
-// report is refused here with an error wrapping msgr.ErrDaemonClientContent
+// report is refused here with an error wrapping codec.ErrDaemonClientContent
 // and nothing is sent. A report the encoder refuses (a frame over the
 // limit, an invalid metric payload) is refused the same way. The session's
 // declarations advance only when the report's frame was written (nil) or
@@ -226,9 +228,9 @@ func (s *MDSManagerSession) SendReport(ctx context.Context, r MgrDaemonReport) e
 	defer s.reports.Unlock()
 	next := s.counters.Clone()
 	if _, err := next.Apply(r); err != nil {
-		return fmt.Errorf("%w: %w", msgr.ErrDaemonClientContent, err)
+		return fmt.Errorf("%w: %w", codec.ErrDaemonClientContent, err)
 	}
-	message, err := msgr.EncodeMgrDaemonReport(r, s.peer.limit)
+	message, err := mgr.EncodeMgrDaemonReport(r, s.peer.limit)
 	if err != nil {
 		return err
 	}

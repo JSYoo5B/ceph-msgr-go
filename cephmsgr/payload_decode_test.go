@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -15,8 +17,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -24,11 +25,11 @@ import (
 func TestBootstrapRejectsCompleteMalformedPayloadWithoutRetry(t *testing.T) {
 	for _, test := range []struct {
 		name   string
-		tag    msgr.Tag
+		tag    transport.Tag
 		monMap bool
 	}{
-		{name: "HELLO", tag: msgr.Hello},
-		{name: "SERVER_IDENT", tag: msgr.ServerIdent},
+		{name: "HELLO", tag: transport.Hello},
+		{name: "SERVER_IDENT", tag: transport.ServerIdent},
 		{name: "MonMap", monMap: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -41,7 +42,7 @@ func TestBootstrapRejectsCompleteMalformedPayloadWithoutRetry(t *testing.T) {
 					if test.monMap {
 						cfg.MonMap = []byte{0} // Complete message; missing the blob length.
 					} else {
-						cfg.Payload = func(tag msgr.Tag, payload []byte) []byte {
+						cfg.Payload = func(tag transport.Tag, payload []byte) []byte {
 							if tag == test.tag {
 								return payload[:len(payload)-1]
 							}
@@ -58,7 +59,7 @@ func TestBootstrapRejectsCompleteMalformedPayloadWithoutRetry(t *testing.T) {
 			if c != nil {
 				c.Close()
 			}
-			if !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) || attempts.Load() != 1 {
+			if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) || attempts.Load() != 1 {
 				t.Fatal("malformed complete payload was retried as transport loss", attempts.Load(), err)
 			}
 		})
@@ -87,8 +88,8 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 		client, peer := net.Pipe()
 		held := &detachedHandshakeCleanupConn{Conn: client, closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
 		started <- setup{ctx: ctx, conn: held}
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Payload: func(tag msgr.Tag, payload []byte) []byte {
-			if tag == msgr.Hello {
+		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Payload: func(tag transport.Tag, payload []byte) []byte {
+			if tag == transport.Hello {
 				return payload[:len(payload)-1]
 			}
 			return payload
@@ -157,7 +158,7 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 		if result.client != nil {
 			result.client.Close()
 		}
-		if result.client != nil || !errors.Is(result.err, msgr.ErrFrame) || !errors.Is(result.err, io.ErrUnexpectedEOF) || attempts.Load() != 1 {
+		if result.client != nil || !errors.Is(result.err, message.ErrFrame) || !errors.Is(result.err, io.ErrUnexpectedEOF) || attempts.Load() != 1 {
 			t.Fatal("malformed complete HELLO became a retryable timeout", attempts.Load(), result.err)
 		}
 		select {
@@ -171,10 +172,10 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 }
 
 func TestCompleteMalformedMapsRetainProtocolAndDecodeCauses(t *testing.T) {
-	for _, typ := range []uint16{msgr.MonMapMessage, msgr.MgrMapMessage} {
+	for _, typ := range []uint16{ceph.MonMapMessage, ceph.MgrMapMessage} {
 		c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(session.Session)}}
 		_, err := c.core.HandleMap(c.core.Mon, message.Message{Type: typ, Front: []byte{0}})
-		if !errors.Is(err, msgr.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
+		if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) {
 			t.Errorf("map %d decoder truncation was classified as transport loss: %v", typ, err)
 		}
 	}
@@ -182,8 +183,8 @@ func TestCompleteMalformedMapsRetainProtocolAndDecodeCauses(t *testing.T) {
 
 func TestUnsupportedMonitorReleaseRemainsPolicyFailure(t *testing.T) {
 	c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(session.Session)}}
-	_, err := c.core.HandleMap(c.core.Mon, message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})})
-	if !errors.Is(err, maps.ErrRelease) || errors.Is(err, msgr.ErrFrame) || retryableSetup(err) {
+	_, err := c.core.HandleMap(c.core.Mon, message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})})
+	if !errors.Is(err, maps.ErrRelease) || errors.Is(err, message.ErrFrame) || retryableSetup(err) {
 		t.Fatal("valid older-release map was relabeled as corruption or transient loss", err)
 	}
 }
@@ -201,30 +202,30 @@ func TestBootstrapRetriesPartiallyTransmittedHandshakeFrame(t *testing.T) {
 		go func() {
 			defer peer.Close()
 			peer.SetDeadline(time.Now().Add(2 * time.Second))
-			banner := msgr.Banner{Supported: 3, Required: 1}
-			if _, err := msgr.ReadBanner(peer, banner); err != nil {
+			banner := transport.Banner{Supported: 3, Required: 1}
+			if _, err := transport.ReadBanner(peer, banner); err != nil {
 				peerDone <- err
 				return
 			}
-			if err := msgr.WriteFull(peer, banner.Encode()); err != nil {
+			if err := transport.WriteFull(peer, banner.Encode()); err != nil {
 				peerDone <- err
 				return
 			}
-			if _, err := msgr.NewReader(peer, 0).Read(); err != nil {
+			if _, err := transport.NewReader(peer, 0).Read(); err != nil {
 				peerDone <- err
 				return
 			}
 			hello := wire.Encoder{}
 			hello.U8(1)
-			msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+			ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
 			var frame bytes.Buffer
-			if err := msgr.NewWriter(&frame, 0).Write(msgr.Frame{Tag: msgr.Hello, Segments: [][]byte{hello.Data}}); err != nil {
+			if err := transport.NewWriter(&frame, 0).Write(transport.Frame{Tag: transport.Hello, Segments: [][]byte{hello.Data}}); err != nil {
 				peerDone <- err
 				return
 			}
 			// Preserve the valid declared length; close before the last byte of
 			// the frame arrives. This is a real network read truncation.
-			peerDone <- msgr.WriteFull(peer, frame.Bytes()[:frame.Len()-1])
+			peerDone <- transport.WriteFull(peer, frame.Bytes()[:frame.Len()-1])
 		}()
 		return client, nil
 	}

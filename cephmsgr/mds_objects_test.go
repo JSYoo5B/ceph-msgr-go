@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"reflect"
@@ -14,7 +16,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -39,7 +40,7 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 	var ident fakeClientIdent
 	cfg := clienttest.Peer{Role: entityOSDPeer, ClientID: 50, ID: osdID, ServerFeatures: session.MDSOSDFeatures,
 		HelloEntity:     func(e uint8) { o.mu.Lock(); o.hello = append(o.hello, e); o.mu.Unlock() },
-		ClientAddresses: func(a []msgr.Address) { ident.addresses = a },
+		ClientAddresses: func(a []ceph.Address) { ident.addresses = a },
 		ClientGlobalSeq: func(g uint64) { o.mu.Lock(); o.seqs = append(o.seqs, g); o.mu.Unlock() },
 		ClientName:      func(n, s, r uint64) { ident.name, ident.supported, ident.required = n, s, r }}
 	r, w, err := clienttest.Authenticate(conn, cfg)
@@ -56,17 +57,17 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 		defer wmu.Unlock()
 		sequence++
 		m.Sequence = sequence
-		return w.Write(msgr.MessageFrame(m))
+		return w.Write(transport.MessageFrame(m))
 	}}
 	for {
 		frame, err := r.Read()
 		if err != nil {
 			return
 		}
-		if frame.Tag != msgr.Message {
+		if frame.Tag != transport.Message {
 			continue
 		}
-		m, err := msgr.DecodeMessage(frame)
+		m, err := transport.DecodeMessage(frame)
 		if err != nil {
 			return
 		}
@@ -157,14 +158,14 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("no request")
 	}
-	if request.Type != msgr.OSDOpMessage || request.Version != 6 || request.Transaction != 1 {
+	if request.Type != ceph.OSDOpMessage || request.Version != 6 || request.Transaction != 1 {
 		t.Fatal("request envelope", request.Type, request.Version, request.Transaction)
 	}
 	// An unsolicited OSDMap is delivered raw, before the reply.
-	if err := peer.send(message.Message{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 3, Front: []byte{1, 2, 3}}); err != nil {
+	if err := peer.send(message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 3, Front: []byte{1, 2, 3}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.send(message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}); err != nil {
+	if err := peer.send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}); err != nil {
 		t.Fatal(err)
 	}
 	got := <-finished
@@ -174,7 +175,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		t.Fatal("native reply", got.reply, got.err)
 	}
 	unsolicited, err := s.Next(ctx)
-	if err != nil || unsolicited.Peer != entityOSDPeer || unsolicited.Type != msgr.OSDMapMessage || !bytes.Equal(unsolicited.Front, []byte{1, 2, 3}) || unsolicited.Generation != 1 {
+	if err != nil || unsolicited.Peer != entityOSDPeer || unsolicited.Type != ceph.OSDMapMessage || !bytes.Equal(unsolicited.Front, []byte{1, 2, 3}) || unsolicited.Generation != 1 {
 		t.Fatal("unsolicited delivery", unsolicited, err)
 	}
 
@@ -233,7 +234,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		finished <- response{r, err}
 	}()
 	request = <-fake.requests
-	if err := peer.send(message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: refusalFront}); err != nil {
+	if err := peer.send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: refusalFront}); err != nil {
 		t.Fatal(err)
 	}
 	got = <-finished
@@ -321,7 +322,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	third := start(ctx)
 	notSent()
 	front, data := nativeCallFixture(t, "call-native-reply-v6-read-output", "front"), nativeCallFixture(t, "call-native-reply-v6-read-output", "data")
-	if err := peer.send(message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: firstSent.Transaction, Front: front, Data: data}); err != nil {
+	if err := peer.send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: firstSent.Transaction, Front: front, Data: data}); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-first; got.err != nil {
@@ -398,7 +399,7 @@ func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
 	}
 	peer := <-fake.conns
 	for range 2 {
-		if err := peer.send(message.Message{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 3, Front: make([]byte, 1000)}); err != nil {
+		if err := peer.send(message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 3, Front: make([]byte, 1000)}); err != nil {
 			break
 		}
 	}

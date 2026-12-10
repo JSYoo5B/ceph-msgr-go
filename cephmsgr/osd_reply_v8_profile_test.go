@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync/atomic"
@@ -13,8 +15,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -44,7 +45,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cac
 		}
 		client, server := net.Pipe()
 		if endpoint != "192.0.2.1:6804" {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD, Payload: func(tag msgr.Tag, p []byte) []byte {
+			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceMgr | cephx.ServiceOSD, Payload: func(tag transport.Tag, p []byte) []byte {
 				features := uint64(0)
 				if profile.replicatedPG() {
 					features |= 1 << 30
@@ -62,7 +63,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cac
 		go func() {
 			defer close(peer.done)
 			defer server.Close()
-			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag msgr.Tag, p []byte) []byte {
+			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag transport.Tag, p []byte) []byte {
 				features := uint64(1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57 | 1<<58)
 				if !profile.replicatedPG() {
 					features = 0
@@ -85,10 +86,10 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cac
 				if err != nil {
 					return
 				}
-				if frame.Tag != msgr.Message {
+				if frame.Tag != transport.Message {
 					continue
 				}
-				m, err := msgr.DecodeMessage(frame)
+				m, err := transport.DecodeMessage(frame)
 				if err != nil {
 					return
 				}
@@ -178,7 +179,7 @@ func replyV8ProfileMessage(input OSDRequest, outputs [][]byte, results []int32, 
 	e.U64(11)
 	e.U64(22)
 	e.U64(33)
-	return message.Message{Type: msgr.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: e.Data, Data: data}
+	return message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: e.Data, Data: data}
 }
 
 func TestOSDReplyV8ProfilePlacementAdmission(t *testing.T) {

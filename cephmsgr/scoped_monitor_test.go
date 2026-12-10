@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"sync/atomic"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
@@ -36,16 +36,16 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 			if endpoint == "" {
 				endpoint = "[fe80::1]:3300"
 			}
-			address := msgr.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort(endpoint), ScopeID: test.scope, FlowInfo: test.flow}
-			learned := []msgr.Address{address}
+			address := ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort(endpoint), ScopeID: test.scope, FlowInfo: test.flow}
+			learned := []ceph.Address{address}
 			if test.staleFlow {
 				stale := address
 				stale.FlowInfo--
-				learned = append([]msgr.Address{stale}, learned...)
+				learned = append([]ceph.Address{stale}, learned...)
 			}
 			fsid := [16]byte{1}
 			options := mockOptions(t, 20, fsid)
-			identified := make(chan msgr.Address, len(learned))
+			identified := make(chan ceph.Address, len(learned))
 			var seedDials, learnedDials atomic.Int32
 			options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 				if err := ctx.Err(); err != nil {
@@ -58,8 +58,8 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 					}
 				} else if endpoint == connect.DialAddress(address) {
 					learnedDials.Add(1)
-					cfg.Addresses = []msgr.Address{address}
-					cfg.Ident = func(target msgr.Address) {
+					cfg.Addresses = []ceph.Address{address}
+					cfg.Ident = func(target ceph.Address) {
 						select {
 						case identified <- target:
 						default:

@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -14,7 +17,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -42,7 +44,7 @@ func syntheticMgr(t *testing.T, secret Key) (ManagerAddress, <-chan *session.Tra
 			return
 		}
 		tr, _, err := session.Accept(context.Background(), conn, session.AcceptPolicy{
-			Self: uint8(cephx.ServiceMgr), ServerID: 4100, Addresses: []msgr.Address{target},
+			Self: uint8(cephx.ServiceMgr), ServerID: 4100, Addresses: []ceph.Address{target},
 			Peers: map[uint8]session.AcceptPeerFeatures{1: {Supported: session.MgrClientPeerFeatures, Required: session.RequiredFeatures | 1 | 1<<9}},
 			Mode:  session.SecureMode, Service: cephx.ServiceMgr,
 			Keys:           func(id uint64) (cephx.Key, bool) { return secret.value, id == 12 },
@@ -92,8 +94,8 @@ func nextTransportMessage(t *testing.T, tr *session.Transport) message.Message {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f.Tag == msgr.Message {
-			m, err := msgr.DecodeMessage(f)
+		if f.Tag == transport.Message {
+			m, err := transport.DecodeMessage(f)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -323,8 +325,8 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	b := newMonRoleFixtureWith(t, 1, secret, keys, admitMonPeer, small)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	big := MonOutboundMessage{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 1024-41+1)}
-	fits := MonOutboundMessage{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
+	big := MonOutboundMessage{Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 1024-41+1)}
+	fits := MonOutboundMessage{Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
 	refused := func(what string, err error) {
 		t.Helper()
 		if !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrLimitExceeded) {
@@ -419,8 +421,8 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 	}
 	tr := mgrTransport(t, mgrAccepted)
 	for seq := uint64(1); seq <= 2; seq++ {
-		m := message.Message{Sequence: seq, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{byte(seq)}}
-		if err := tr.Writer.Write(msgr.MessageFrame(m)); err != nil {
+		m := message.Message{Sequence: seq, Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{byte(seq)}}
+		if err := tr.Writer.Write(transport.MessageFrame(m)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -440,7 +442,7 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	const frame = 64 << 10
 	largest := func() message.Message {
-		m := message.Message{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{7}, frame-41)}
+		m := message.Message{Sequence: 1, Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{7}, frame-41)}
 		if m.FrameSize() != frame {
 			t.Fatalf("frame size %d", m.FrameSize())
 		}
@@ -468,7 +470,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		}
 		defer tr.Conn.Close()
 		p := accepted(t, f.listener)
-		if err := tr.Writer.Write(msgr.MessageFrame(largest())); err != nil {
+		if err := tr.Writer.Write(transport.MessageFrame(largest())); err != nil {
 			t.Fatal(err)
 		}
 		in, err := p.Next(ctx)
@@ -485,7 +487,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		tr := mgrTransport(t, mgrAccepted)
-		if err := tr.Writer.Write(msgr.MessageFrame(largest())); err != nil {
+		if err := tr.Writer.Write(transport.MessageFrame(largest())); err != nil {
 			t.Fatal(err)
 		}
 		in, err := mgr.Next(ctx)
@@ -673,7 +675,7 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 	if r.err != nil || r.p == nil {
 		t.Fatalf("the superseded dial ended the crossed session: %v", r.err)
 	}
-	s, err := pb.Send(ctx, pb.Identity().Generation, MonOutboundMessage{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}})
+	s, err := pb.Send(ctx, pb.Identity().Generation, MonOutboundMessage{Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -700,8 +702,8 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := mgrTransport(t, mgrAccepted)
-	m := message.Message{Sequence: 1, Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
-	if err := tr.Writer.Write(msgr.MessageFrame(m)); err != nil {
+	m := message.Message{Sequence: 1, Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
+	if err := tr.Writer.Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -774,7 +776,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := mgrTransport(t, mgrAccepted)
-	big := MonOutboundMessage{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
+	big := MonOutboundMessage{Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
 	const refused = 8
 	refuse := func(stage string, send func() error) {
 		t.Helper()

@@ -3,7 +3,7 @@ package cephmsgr
 import (
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // A read the OSD proxies to a manifest redirect target echoes the requested

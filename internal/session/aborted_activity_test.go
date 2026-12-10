@@ -4,15 +4,15 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/binary"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"io"
 	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // Signal the read after a whole frame has been consumed. The session has
@@ -38,19 +38,19 @@ func (r *completedFrameReader) Read(p []byte) (int, error) {
 func abortedActivityFrame(t *testing.T, secure bool, key, nonce []byte) []byte {
 	t.Helper()
 	preamble := make([]byte, 32)
-	preamble[0], preamble[1] = byte(msgr.Message), 2
+	preamble[0], preamble[1] = byte(transport.Message), 2
 	binary.LittleEndian.PutUint32(preamble[2:], 41)
 	binary.LittleEndian.PutUint16(preamble[6:], 8)
 	binary.LittleEndian.PutUint32(preamble[8:], 1)
 	binary.LittleEndian.PutUint16(preamble[12:], 8)
-	binary.LittleEndian.PutUint32(preamble[28:], msgr.CRC(0, preamble[:28]))
+	binary.LittleEndian.PutUint32(preamble[28:], wire.CRC(0, preamble[:28]))
 	header, front := make([]byte, 41), []byte{0xff}
 	if !secure {
 		frame := append(preamble, header...)
-		frame = binary.LittleEndian.AppendUint32(frame, msgr.CRC(^uint32(0), header))
+		frame = binary.LittleEndian.AppendUint32(frame, wire.CRC(^uint32(0), header))
 		frame = append(frame, front...)
 		frame = append(frame, 1) // FRAME_LATE_STATUS_ABORTED
-		frame = binary.LittleEndian.AppendUint32(frame, msgr.CRC(^uint32(0), front))
+		frame = binary.LittleEndian.AppendUint32(frame, wire.CRC(^uint32(0), front))
 		return append(frame, make([]byte, 8)...)
 	}
 	block, err := aes.NewCipher(key)
@@ -80,8 +80,8 @@ func TestAbortedFrameCountsAsActivityWithoutDispatch(t *testing.T) {
 	}{
 		{"CRC", false, false, nil},
 		{"secure", true, false, nil},
-		{"invalid authentication tag", true, true, msgr.ErrAuthentication},
-		{"invalid tail CRC", false, true, msgr.ErrCRC},
+		{"invalid authentication tag", true, true, transport.ErrAuthentication},
+		{"invalid tail CRC", false, true, transport.ErrCRC},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client, peer := net.Pipe()
@@ -96,14 +96,14 @@ func TestAbortedFrameCountsAsActivityWithoutDispatch(t *testing.T) {
 				}
 			}
 			input := &completedFrameReader{input: client, remaining: len(frame), processed: make(chan struct{})}
-			reader := msgr.NewReader(input, 0)
+			reader := transport.NewReader(input, 0)
 			if test.secure {
 				if err := reader.EnableSecure(key, nonce); err != nil {
 					t.Fatal(err)
 				}
 			}
 			var dispatched atomic.Int32
-			s := New(&Transport{Conn: client, Reader: reader, Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: time.Second, KeepaliveInterval: time.Hour, KeepaliveTimeout: 2 * time.Hour}, func(message.Message) error {
+			s := New(&Transport{Conn: client, Reader: reader, Writer: transport.NewWriter(client, 0)}, Config{WriteTimeout: time.Second, KeepaliveInterval: time.Hour, KeepaliveTimeout: 2 * time.Hour}, func(message.Message) error {
 				dispatched.Add(1)
 				return nil
 			}, nil)
@@ -111,7 +111,7 @@ func TestAbortedFrameCountsAsActivityWithoutDispatch(t *testing.T) {
 			s.Start()
 			previous := time.Now().Add(-time.Minute)
 			s.lastReceive.Store(&previous)
-			if err := msgr.WriteFull(peer, frame); err != nil {
+			if err := transport.WriteFull(peer, frame); err != nil {
 				t.Fatal(err)
 			}
 			if test.corrupt {

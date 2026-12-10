@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync/atomic"
@@ -12,8 +15,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func TestOSDCachePoolOptionRequiresOSD(t *testing.T) {
@@ -131,7 +133,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 					if primary {
 						services |= cephx.ServiceOSD
 					}
-					cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: services, Payload: func(tag msgr.Tag, p []byte) []byte {
+					cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: services, Payload: func(tag transport.Tag, p []byte) []byte {
 						mask := osd.FeatureCachePool
 						if profile.replicatedPG() {
 							mask |= 1 << 30
@@ -154,18 +156,18 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 								if err != nil {
 									return
 								}
-								if frame.Tag != msgr.Message {
+								if frame.Tag != transport.Message {
 									continue
 								}
-								msg, err := msgr.DecodeMessage(frame)
+								msg, err := transport.DecodeMessage(frame)
 								if err != nil {
 									return
 								}
-								if msg.Type != msgr.GetMonMap().Type {
+								if msg.Type != mon.GetMonMap().Type {
 									continue
 								}
-								mapReply := message.Message{Type: msgr.MonMapMessage, Version: 1, Priority: 127, Sequence: 1, Front: clienttest.MonMap(20, [16]byte{1})}
-								if err := w.Write(msgr.MessageFrame(mapReply)); err != nil {
+								mapReply := message.Message{Type: ceph.MonMapMessage, Version: 1, Priority: 127, Sequence: 1, Front: clienttest.MonMap(20, [16]byte{1})}
+								if err := w.Write(transport.MessageFrame(mapReply)); err != nil {
 									return
 								}
 							}
@@ -180,7 +182,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 				go func() {
 					defer close(peer.done)
 					defer server.Close()
-					r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: uint64(osdID), Payload: func(tag msgr.Tag, p []byte) []byte {
+					r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: uint64(osdID), Payload: func(tag transport.Tag, p []byte) []byte {
 						mask := osd.FeatureCachePool
 						if profile.replicatedPG() {
 							mask |= 1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57
@@ -202,10 +204,10 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 						if err != nil {
 							return
 						}
-						if frame.Tag != msgr.Message {
+						if frame.Tag != transport.Message {
 							continue
 						}
-						m, err := msgr.DecodeMessage(frame)
+						m, err := transport.DecodeMessage(frame)
 						if err != nil {
 							return
 						}

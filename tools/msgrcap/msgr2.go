@@ -13,7 +13,7 @@ import (
 )
 
 // A deliberately small msgr2.1 (rev1) frame walker. It is written separately
-// from internal/msgr so that capture interpretation does not merely replay the
+// from internal/transport so that capture interpretation does not merely replay the
 // product codec, and it never emits segment payload bytes in reports.
 
 const (

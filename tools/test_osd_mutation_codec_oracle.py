@@ -7,7 +7,7 @@ import osd_mutation_codec_oracle as oracle
 
 class NativeMutationInputs(unittest.TestCase):
     def test_independent_inputs_match_native_accepted_static_bytes(self):
-        root = pathlib.Path(__file__).resolve().parents[1] / "internal/osd/testdata"
+        root = pathlib.Path(__file__).resolve().parents[1] / "internal/proto/osd/testdata"
         for name, (_, front, data) in oracle.vectors().items():
             with self.subTest(vector=name):
                 self.assertEqual(front, bytes.fromhex((root / (name + ".front.hex")).read_text()))

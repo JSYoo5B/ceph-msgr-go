@@ -4,19 +4,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // MON-role messages: the MON-to-MON quorum and synchronization messages
 // and the client and daemon service messages of an accepting MON. Each
 // type's fields, header version and refusals are stated beside its codec in
-// internal/msgr (mon_quorum.go, mon_service.go, mon_service_osd.go,
-// mon_service_mgr.go), internal/maps (mgr_beacon_decode.go,
-// osd_message_encode.go) and internal/mds (daemon_control.go).
+// internal/proto (mon_quorum.go, mon_service.go, mon_service_osd.go,
+// mon_service_mgr.go), internal/proto/maps (mgr_beacon_decode.go,
+// osd_message_encode.go) and internal/proto/mds (daemon_control.go).
 //
 // Versions. Every decoder admits exactly the header version and compat a
 // pinned Tentacle encoder of that message writes for the session's
@@ -59,66 +64,66 @@ var (
 	// ErrMonMessageVersion refuses a header version other than the one a
 	// pinned encoder writes for the session (an older version inside the
 	// compat range included).
-	ErrMonMessageVersion = msgr.ErrMonMessageVersion
+	ErrMonMessageVersion = codec.ErrMonMessageVersion
 	// ErrMonMessageContent refuses content a pinned encoder cannot produce
 	// (unsorted sets, keys out of order, inconsistent nested lengths).
-	ErrMonMessageContent = msgr.ErrMonMessageContent
+	ErrMonMessageContent = codec.ErrMonMessageContent
 	// ErrMonMessageFeature refuses an encoding the session's negotiated
 	// features do not select.
-	ErrMonMessageFeature = msgr.ErrMonMessageFeature
+	ErrMonMessageFeature = codec.ErrMonMessageFeature
 	// ErrMonMessageType marks a delivered message whose type this role does
 	// not decode, and refuses SendMessage of a value it does not encode.
 	ErrMonMessageType = errors.New("ceph: not a MON-role message type")
 )
 
-// MON-to-MON messages (internal/msgr mon_quorum.go).
+// MON-to-MON messages (internal/proto/mon mon_quorum.go).
 type (
-	MonEntityInst        = msgr.EntityInst
-	MonEntityName        = msgr.EntityName
-	MonProbe             = msgr.MonProbe
-	MonSync              = msgr.MonSync
-	MonElection          = msgr.MonElection
-	MonPing              = msgr.MonPing
-	MonPaxos             = msgr.MonPaxos
-	MonPaxosValue        = msgr.MonPaxosValue
-	MonJoin              = msgr.MonJoin
-	MonNestedMessage     = msgr.MonNestedMessage
-	MonForward           = msgr.MonForward
-	MonRoute             = msgr.MonRoute
-	MonTimeCheck2        = msgr.MonTimeCheck2
-	MonTimeValue         = msgr.MonTimeValue
-	MonScrub             = msgr.MonScrub
-	MonScrubCRC          = msgr.MonScrubCRC
-	MonScrubKeys         = msgr.MonScrubKeys
-	MonGlobalID          = msgr.MonGlobalID
-	MonCryptoKey         = msgr.CryptoKey
-	MonUsedPendingKey    = msgr.MonUsedPendingKey
-	MonUsedPendingKeys   = msgr.MonUsedPendingKeys
-	MonHealthChecks      = msgr.MonHealthChecks
-	MonLogAck            = msgr.LogAck
-	MonLogBatch          = msgr.LogBatch
-	MonLogEntry          = msgr.LogEntry
-	MonAuthRequest       = msgr.MonAuth
-	MonAuthReply         = msgr.MonAuthReply
-	MonGetOSDMap         = msgr.MonGetOSDMap
-	MonSubscribeRequest  = msgr.MonSubscribe
-	MonSubscription      = msgr.MonSubscription
-	MonSubscribeAck      = msgr.MonSubscribeAck
-	MonCommandRequest    = msgr.MonCommandRequest
-	MonCommandAck        = msgr.MonCommandAck
-	MonTellCommand       = msgr.MgrCommandRequest
-	MonStatfsRequest     = msgr.MonStatfs
-	MonStatfsReply       = msgr.StatfsReplyResult
-	MonPoolOpRequest     = msgr.MonPoolOp
-	MonPoolOpReply       = msgr.MonPoolOpReply
-	MonGetPoolStats      = msgr.MonGetPoolStats
-	MonGetPoolStatsReply = msgr.MonGetPoolStatsReply
-	MonGetConfigRequest  = msgr.MonGetConfig
-	MonGetVersion        = msgr.MonGetVersionRequest
-	MonMDSMap            = msgr.MonMDSMap
-	MonNVMeofGwBeacon    = msgr.NVMeofGwBeacon
-	MonMgrReport         = msgr.MonMgrReport
-	MonLoadTargets       = msgr.MonLoadTargets
+	MonEntityInst        = mon.EntityInst
+	MonEntityName        = mon.EntityName
+	MonProbe             = mon.MonProbe
+	MonSync              = mon.MonSync
+	MonElection          = mon.MonElection
+	MonPing              = mon.MonPing
+	MonPaxos             = mon.MonPaxos
+	MonPaxosValue        = mon.MonPaxosValue
+	MonJoin              = mon.MonJoin
+	MonNestedMessage     = mon.MonNestedMessage
+	MonForward           = mon.MonForward
+	MonRoute             = mon.MonRoute
+	MonTimeCheck2        = mon.MonTimeCheck2
+	MonTimeValue         = mon.MonTimeValue
+	MonScrub             = mon.MonScrub
+	MonScrubCRC          = mon.MonScrubCRC
+	MonScrubKeys         = mon.MonScrubKeys
+	MonGlobalID          = mon.MonGlobalID
+	MonCryptoKey         = mon.CryptoKey
+	MonUsedPendingKey    = mon.MonUsedPendingKey
+	MonUsedPendingKeys   = mon.MonUsedPendingKeys
+	MonHealthChecks      = mon.MonHealthChecks
+	MonLogAck            = mon.LogAck
+	MonLogBatch          = mon.LogBatch
+	MonLogEntry          = mon.LogEntry
+	MonAuthRequest       = mon.MonAuth
+	MonAuthReply         = mon.MonAuthReply
+	MonGetOSDMap         = mon.MonGetOSDMap
+	MonSubscribeRequest  = mon.MonSubscribe
+	MonSubscription      = mon.MonSubscription
+	MonSubscribeAck      = mon.MonSubscribeAck
+	MonCommandRequest    = mon.MonCommandRequest
+	MonCommandAck        = mon.MonCommandAck
+	MonTellCommand       = command.MgrCommandRequest
+	MonStatfsRequest     = mon.MonStatfs
+	MonStatfsReply       = mon.StatfsReplyResult
+	MonPoolOpRequest     = mon.MonPoolOp
+	MonPoolOpReply       = mon.MonPoolOpReply
+	MonGetPoolStats      = mon.MonGetPoolStats
+	MonGetPoolStatsReply = mon.MonGetPoolStatsReply
+	MonGetConfigRequest  = mon.MonGetConfig
+	MonGetVersion        = mon.MonGetVersionRequest
+	MonMDSMap            = mon.MonMDSMap
+	MonNVMeofGwBeacon    = mon.NVMeofGwBeacon
+	MonMgrReport         = mgr.MonMgrReport
+	MonLoadTargets       = mon.MonLoadTargets
 	MonOSDMap            = maps.OSDMessage
 	MonOSDMapBlob        = maps.OSDBlob
 	MonMgrBeaconContent  = maps.MgrBeacon
@@ -201,94 +206,94 @@ type MonLogPush struct{ Batch MonLogBatch }
 // decode is reported with ErrMonMessageType; the envelope stays usable.
 func decodeMonMessage(m message.Message, limit uint32) (any, error) {
 	switch m.Type {
-	case msgr.MonProbeMessage:
-		return msgr.DecodeMonProbe(m, limit)
-	case msgr.MonSyncMessage:
-		return msgr.DecodeMonSync(m, limit)
-	case msgr.MonElectionMessage:
-		return msgr.DecodeMonElection(m, limit)
-	case msgr.MonPingMessage:
-		return msgr.DecodeMonPing(m, limit)
-	case msgr.MonPaxosMessage:
-		return msgr.DecodeMonPaxos(m, limit)
-	case msgr.MonJoinMessage:
-		return msgr.DecodeMonJoin(m, limit)
-	case msgr.MonForwardMessage:
-		return msgr.DecodeMonForward(m, limit)
-	case msgr.MonRouteMessage:
-		return msgr.DecodeMonRoute(m, limit)
-	case msgr.MonTimeCheck2Message:
-		return msgr.DecodeMonTimeCheck2(m, limit)
-	case msgr.MonScrubMessage:
-		return msgr.DecodeMonScrub(m, limit)
-	case msgr.MonGlobalIDMessage:
-		return msgr.DecodeMonGlobalID(m, limit)
-	case msgr.MonUsedPendingKeysMessage:
-		return msgr.DecodeMonUsedPendingKeys(m, limit)
-	case msgr.MonHealthChecksMessage:
-		return msgr.DecodeMonHealthChecks(m, limit)
-	case msgr.LogAckMessage:
-		return msgr.DecodeLogAck(m, limit)
-	case msgr.AuthMessage:
-		return msgr.DecodeMonAuth(m, limit)
-	case msgr.PingMessage:
-		return MonPingRequest{}, msgr.DecodeMonPingRequest(m, limit)
-	case msgr.MonGetMapMessage:
-		return MonGetMapRequest{}, msgr.DecodeMonGetMap(m, limit)
-	case msgr.MonGetOSDMapMessage:
-		return msgr.DecodeMonGetOSDMap(m, limit)
-	case msgr.SubscribeMessage:
-		return msgr.DecodeMonSubscribe(m, limit)
-	case msgr.MonCommandMessage:
-		return msgr.DecodeMonCommandRequest(m, limit)
-	case msgr.TellCommandMessage:
-		return msgr.DecodeMonTellCommand(m, limit)
-	case msgr.StatfsMessage:
-		return msgr.DecodeMonStatfs(m, limit)
-	case msgr.PoolOpMessage:
-		return msgr.DecodeMonPoolOp(m, limit)
-	case msgr.GetPoolStatsMessage:
-		return msgr.DecodeMonGetPoolStats(m, limit)
-	case msgr.LogMessage:
-		return msgr.DecodeMonLog(m, limit)
-	case msgr.GetConfigMessage:
-		return msgr.DecodeMonGetConfig(m, limit)
-	case msgr.MonGetVersionMessage:
-		return msgr.DecodeMonGetVersion(m, limit)
-	case msgr.NVMeofGwBeaconMessage:
-		return msgr.DecodeNVMeofGwBeacon(m, limit)
-	case msgr.MonMgrReportMessage:
-		return msgr.DecodeMonMgrReport(m, limit)
-	case msgr.MDSLoadTargetsMessage:
-		return msgr.DecodeMonLoadTargets(m, limit)
-	case msgr.OSDBootMessage:
-		return msgr.DecodeOSDBoot(m, limit)
-	case msgr.OSDAliveMessage:
-		return msgr.DecodeOSDAlive(m, limit)
-	case msgr.OSDFailureMessage:
-		return msgr.DecodeOSDFailure(m, limit)
-	case msgr.OSDMarkMeDownMessage:
-		return msgr.DecodeMonOSDMarkMeDown(m, limit)
-	case msgr.OSDMarkMeDeadMessage:
-		return msgr.DecodeOSDMarkMeDead(m, limit)
-	case msgr.OSDFullMessage:
-		return msgr.DecodeOSDFull(m, limit)
-	case msgr.OSDBeaconMessage:
-		return msgr.DecodeOSDBeacon(m, limit)
-	case msgr.OSDPGTempMessage:
-		return msgr.DecodeOSDPGTemp(m, limit)
-	case msgr.OSDPGCreatedMessage:
-		return msgr.DecodeOSDPGCreated(m, limit)
-	case msgr.OSDPGReadyToMergeMessage:
-		return msgr.DecodeOSDPGReadyToMerge(m, limit)
-	case msgr.MonGetPurgedSnapsMessage:
-		return msgr.DecodeMonGetPurgedSnaps(m, limit)
-	case msgr.RemoveSnapsMessage:
+	case mon.MonProbeMessage:
+		return mon.DecodeMonProbe(m, limit)
+	case mon.MonSyncMessage:
+		return mon.DecodeMonSync(m, limit)
+	case mon.MonElectionMessage:
+		return mon.DecodeMonElection(m, limit)
+	case mon.MonPingMessage:
+		return mon.DecodeMonPing(m, limit)
+	case mon.MonPaxosMessage:
+		return mon.DecodeMonPaxos(m, limit)
+	case mon.MonJoinMessage:
+		return mon.DecodeMonJoin(m, limit)
+	case mon.MonForwardMessage:
+		return mon.DecodeMonForward(m, limit)
+	case mon.MonRouteMessage:
+		return mon.DecodeMonRoute(m, limit)
+	case mon.MonTimeCheck2Message:
+		return mon.DecodeMonTimeCheck2(m, limit)
+	case mon.MonScrubMessage:
+		return mon.DecodeMonScrub(m, limit)
+	case mon.MonGlobalIDMessage:
+		return mon.DecodeMonGlobalID(m, limit)
+	case mon.MonUsedPendingKeysMessage:
+		return mon.DecodeMonUsedPendingKeys(m, limit)
+	case mon.MonHealthChecksMessage:
+		return mon.DecodeMonHealthChecks(m, limit)
+	case mon.LogAckMessage:
+		return mon.DecodeLogAck(m, limit)
+	case ceph.AuthMessage:
+		return mon.DecodeMonAuth(m, limit)
+	case mon.PingMessage:
+		return MonPingRequest{}, mon.DecodeMonPingRequest(m, limit)
+	case ceph.MonGetMapMessage:
+		return MonGetMapRequest{}, mon.DecodeMonGetMap(m, limit)
+	case ceph.MonGetOSDMapMessage:
+		return mon.DecodeMonGetOSDMap(m, limit)
+	case ceph.SubscribeMessage:
+		return mon.DecodeMonSubscribe(m, limit)
+	case ceph.MonCommandMessage:
+		return mon.DecodeMonCommandRequest(m, limit)
+	case ceph.TellCommandMessage:
+		return mon.DecodeMonTellCommand(m, limit)
+	case mon.StatfsMessage:
+		return mon.DecodeMonStatfs(m, limit)
+	case mon.PoolOpMessage:
+		return mon.DecodeMonPoolOp(m, limit)
+	case mon.GetPoolStatsMessage:
+		return mon.DecodeMonGetPoolStats(m, limit)
+	case mon.LogMessage:
+		return mon.DecodeMonLog(m, limit)
+	case mon.GetConfigMessage:
+		return mon.DecodeMonGetConfig(m, limit)
+	case mon.MonGetVersionMessage:
+		return mon.DecodeMonGetVersion(m, limit)
+	case mon.NVMeofGwBeaconMessage:
+		return mon.DecodeNVMeofGwBeacon(m, limit)
+	case mgr.MonMgrReportMessage:
+		return mgr.DecodeMonMgrReport(m, limit)
+	case mon.MDSLoadTargetsMessage:
+		return mon.DecodeMonLoadTargets(m, limit)
+	case osd.OSDBootMessage:
+		return osd.DecodeOSDBoot(m, limit)
+	case osd.OSDAliveMessage:
+		return osd.DecodeOSDAlive(m, limit)
+	case osd.OSDFailureMessage:
+		return osd.DecodeOSDFailure(m, limit)
+	case osd.OSDMarkMeDownMessage:
+		return osd.DecodeMonOSDMarkMeDown(m, limit)
+	case osd.OSDMarkMeDeadMessage:
+		return osd.DecodeOSDMarkMeDead(m, limit)
+	case osd.OSDFullMessage:
+		return osd.DecodeOSDFull(m, limit)
+	case osd.OSDBeaconMessage:
+		return osd.DecodeOSDBeacon(m, limit)
+	case osd.OSDPGTempMessage:
+		return osd.DecodeOSDPGTemp(m, limit)
+	case osd.OSDPGCreatedMessage:
+		return osd.DecodeOSDPGCreated(m, limit)
+	case osd.OSDPGReadyToMergeMessage:
+		return osd.DecodeOSDPGReadyToMerge(m, limit)
+	case osd.MonGetPurgedSnapsMessage:
+		return osd.DecodeMonGetPurgedSnaps(m, limit)
+	case mon.RemoveSnapsMessage:
 		snaps, version, err := mds.DecodeRemoveSnaps(m, limit)
 		return MonRemoveSnaps{PaxosVersion: version, Snaps: snaps}, err
 	case mds.MDSBeaconMessage:
 		return mds.DecodeBeacon(m, limit)
-	case msgr.MgrBeaconMessage:
+	case ceph.MgrBeaconMessage:
 		beacon, version, err := maps.DecodeMgrBeacon(m, limit)
 		return MonMgrBeacon{PaxosVersion: version, Beacon: beacon}, err
 	}
@@ -299,77 +304,77 @@ func decodeMonMessage(m message.Message, limit uint32) (any, error) {
 func encodeMonMessage(v any, features uint64, limit uint32) (message.Message, error) {
 	switch m := v.(type) {
 	case MonProbe:
-		return msgr.EncodeMonProbe(m, features, limit)
+		return mon.EncodeMonProbe(m, features, limit)
 	case MonSync:
-		return msgr.EncodeMonSync(m, limit)
+		return mon.EncodeMonSync(m, limit)
 	case MonElection:
-		return msgr.EncodeMonElection(m, limit)
+		return mon.EncodeMonElection(m, limit)
 	case MonPing:
-		return msgr.EncodeMonPing(m, limit)
+		return mon.EncodeMonPing(m, limit)
 	case MonPaxos:
-		return msgr.EncodeMonPaxos(m, limit)
+		return mon.EncodeMonPaxos(m, limit)
 	case MonJoin:
-		return msgr.EncodeMonJoin(m, features, limit)
+		return mon.EncodeMonJoin(m, features, limit)
 	case MonForward:
-		return msgr.EncodeMonForward(m, features, limit)
+		return mon.EncodeMonForward(m, features, limit)
 	case MonRoute:
-		return msgr.EncodeMonRoute(m, limit)
+		return mon.EncodeMonRoute(m, limit)
 	case MonTimeCheck2:
-		return msgr.EncodeMonTimeCheck2(m, limit)
+		return mon.EncodeMonTimeCheck2(m, limit)
 	case MonScrub:
-		return msgr.EncodeMonScrub(m, limit)
+		return mon.EncodeMonScrub(m, limit)
 	case MonGlobalID:
-		return msgr.EncodeMonGlobalID(m, limit)
+		return mon.EncodeMonGlobalID(m, limit)
 	case MonUsedPendingKeys:
-		return msgr.EncodeMonUsedPendingKeys(m, limit)
+		return mon.EncodeMonUsedPendingKeys(m, limit)
 	case MonHealthChecks:
-		return msgr.EncodeMonHealthChecks(m, limit)
+		return mon.EncodeMonHealthChecks(m, limit)
 	case MonLogAck:
-		return msgr.EncodeLogAck(m, limit)
+		return mon.EncodeLogAck(m, limit)
 	case MonAuthReply:
-		return msgr.EncodeMonAuthReply(m, limit)
+		return mon.EncodeMonAuthReply(m, limit)
 	case MonPingReply:
-		return msgr.EncodeMonPingReply(m.Payload, limit)
+		return mon.EncodeMonPingReply(m.Payload, limit)
 	case MonSubscribeAck:
-		return msgr.EncodeMonSubscribeAck(m, limit)
+		return mon.EncodeMonSubscribeAck(m, limit)
 	case MonCommandAck:
-		return msgr.EncodeMonCommandAck(m, limit)
+		return mon.EncodeMonCommandAck(m, limit)
 	case MonTellCommandReply:
-		return msgr.EncodeMonCommandReply(m.Result, m.Status, m.Output, limit)
+		return mon.EncodeMonCommandReply(m.Result, m.Status, m.Output, limit)
 	case MonStatfsReply:
-		return msgr.EncodeMonStatfsReply(m, limit)
+		return mon.EncodeMonStatfsReply(m, limit)
 	case MonPoolOpReply:
-		return msgr.EncodeMonPoolOpReply(m, limit)
+		return mon.EncodeMonPoolOpReply(m, limit)
 	case MonGetPoolStatsReply:
-		return msgr.EncodeMonGetPoolStatsReply(m, limit)
+		return mon.EncodeMonGetPoolStatsReply(m, limit)
 	case MonLogPush:
-		return msgr.EncodeMonLog(m.Batch, limit)
+		return mon.EncodeMonLog(m.Batch, limit)
 	case MonConfig:
-		return msgr.EncodeMonConfig(m.Config, limit)
+		return mon.EncodeMonConfig(m.Config, limit)
 	case MonGetVersionReply:
-		return msgr.EncodeMonGetVersionReply(m.Handle, m.Version, m.OldestVersion, limit)
+		return mon.EncodeMonGetVersionReply(m.Handle, m.Version, m.OldestVersion, limit)
 	case MonMapPush:
-		return msgr.EncodeMonMap(m.MonMap, features, limit)
+		return mon.EncodeMonMap(m.MonMap, features, limit)
 	case MonOSDMap:
-		return msgr.EncodeMonOSDMap(func(limit uint32) (message.Message, error) { return maps.EncodeOSDMessage(m, limit) }, features, limit)
+		return mon.EncodeMonOSDMap(func(limit uint32) (message.Message, error) { return maps.EncodeOSDMessage(m, limit) }, features, limit)
 	case MonMDSMap:
-		return msgr.EncodeMonMDSMap(m, features, limit)
+		return mon.EncodeMonMDSMap(m, features, limit)
 	case MonFSMap:
-		return msgr.EncodeMonFSMap(m.User, m.Epoch, m.Map, limit)
+		return mon.EncodeMonFSMap(m.User, m.Epoch, m.Map, limit)
 	case MonMgrMap:
-		return msgr.EncodeMonMapStructure(msgr.MgrMapMessage, m.Map, limit)
+		return mon.EncodeMonMapStructure(ceph.MgrMapMessage, m.Map, limit)
 	case MonServiceMap:
-		return msgr.EncodeMonMapStructure(msgr.ServiceMapMessage, m.Map, limit)
+		return mon.EncodeMonMapStructure(mgr.ServiceMapMessage, m.Map, limit)
 	case MonMgrDigest:
-		return msgr.EncodeMonMgrDigest(m.MonStatus, m.Health, limit)
+		return mgr.EncodeMonMgrDigest(m.MonStatus, m.Health, limit)
 	case MonNVMeofGwMap:
-		return msgr.EncodeMonNVMeofGwMap(m.Epoch, m.Map, limit)
+		return mon.EncodeMonNVMeofGwMap(m.Epoch, m.Map, limit)
 	case MonGetPurgedSnapsReply:
-		return msgr.EncodeMonGetPurgedSnapsReply(m, limit)
+		return osd.EncodeMonGetPurgedSnapsReply(m, limit)
 	case OSDPGCreate2:
-		return msgr.EncodeOSDPGCreate2(m, limit)
+		return osd.EncodeOSDPGCreate2(m, limit)
 	case OSDMarkMeDown:
-		return msgr.EncodeOSDMarkMeDown(m, limit)
+		return osd.EncodeOSDMarkMeDown(m, limit)
 	case MDSBeacon:
 		return mds.EncodeBeacon(m, limit)
 	case MDSRemoveSnaps:

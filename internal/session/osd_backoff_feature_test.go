@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // RADOS_BACKOFF shares bit 21/incarnation 2 with RESEND_ON_SPLIT,
@@ -31,7 +31,7 @@ func TestOSDHandshakeRejectsCombinedBackoffRequirementBeforeApplication(t *testi
 				advertised <- bits
 				return nil
 			},
-			afterIdent: func(_ net.Conn, r *msgr.Reader, _ *msgr.Writer) error {
+			afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 				f, err := r.Read()
 				if err == nil {
 					return fmt.Errorf("client sent frame %d after unsupported OSD feature requirement", f.Tag)
@@ -45,12 +45,12 @@ func TestOSDHandshakeRejectsCombinedBackoffRequirementBeforeApplication(t *testi
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	tr, err := Handshake(ctx, client, msgr.Address{Type: 2}, 4, 0, auth, SecureMode, 4096, time.Second)
+	tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, SecureMode, 4096, time.Second)
 	if tr != nil {
 		tr.Conn.Close()
 		t.Fatal("unsupported backoff feature produced a usable OSD transport")
 	}
-	if !errors.Is(err, msgr.ErrFeatures) {
+	if !errors.Is(err, transport.ErrFeatures) {
 		t.Fatal("combined backoff requirement did not fail feature admission", err)
 	}
 	select {

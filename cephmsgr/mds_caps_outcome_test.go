@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Synthetic peers pin the SendCaps outcome classes: an error is returned only

@@ -5,19 +5,19 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func osdValidationFixture(t *testing.T, name string) message.Message {
 	t.Helper()
 	read := func(suffix string) []byte {
-		p, err := os.ReadFile("../internal/osd/testdata/" + name + suffix + ".hex")
+		p, err := os.ReadFile("../internal/proto/osd/testdata/" + name + suffix + ".hex")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -27,7 +27,7 @@ func osdValidationFixture(t *testing.T, name string) message.Message {
 		}
 		return p
 	}
-	m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: read(".front")}
+	m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: read(".front")}
 	if name == "reply-v6-success" {
 		m.Data = read(".data")
 	}
@@ -105,7 +105,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 			}
 			peer.seq++
 			m.Sequence, m.Transaction = peer.seq, request.Transaction
-			if err := peer.writer.Write(msgr.MessageFrame(m)); err != nil {
+			if err := peer.writer.Write(transport.MessageFrame(m)); err != nil {
 				t.Fatal(err)
 			}
 			got := <-resultCh
@@ -114,7 +114,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 			}
 			if tc.invalid {
 				var unknown *OutcomeUnknownError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) || errors.Is(got.err, ErrOSDRedirect) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.Is(got.err, ErrOSDRedirect) {
 					t.Fatal("invalid reply accepted as completed result", got.err)
 				}
 				if o.session.Err() == nil {

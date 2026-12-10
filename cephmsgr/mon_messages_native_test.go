@@ -7,6 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"os"
@@ -16,12 +22,11 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
 // monServiceVector is one fixture of
-// ../internal/msgr/testdata/mon-service-native-provenance.json.
+// ../internal/proto/mon/testdata/mon-service-native-provenance.json.
 type monServiceVector struct {
 	Type      uint16 `json:"type"`
 	Version   uint16 `json:"version"`
@@ -72,7 +77,7 @@ func monServiceVectors(t *testing.T) map[string]monServiceVector {
 		Features     map[string]string           `json:"session_features"`
 		Fixtures     map[string]monServiceVector `json:"fixtures"`
 	}
-	raw, err := os.ReadFile("../internal/msgr/testdata/mon-service-native-provenance.json")
+	raw, err := os.ReadFile("../internal/proto/mon/testdata/mon-service-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +145,7 @@ func monServiceMessage(t *testing.T, vectors map[string]monServiceVector, name s
 	if !ok {
 		t.Fatal("missing native vector", name)
 	}
-	m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{monHex(t, v.Header)}})
+	m, err := transport.DecodeMessage(transport.Frame{Tag: transport.Message, Segments: [][]byte{monHex(t, v.Header)}})
 	if err != nil || m.Type != v.Type || m.Version != v.Version || m.CompatVersion != v.Compat {
 		t.Fatal("native envelope", name, m, err)
 	}
@@ -169,9 +174,9 @@ func monSameMessage(t *testing.T, name string, got, want message.Message) {
 
 var monNativeFSID = [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
 
-func monNativeAddrs(port uint16) []msgr.Address {
+func monNativeAddrs(port uint16) []ceph.Address {
 	ip := netip.MustParseAddr("192.0.2.50")
-	return []msgr.Address{{Type: 2, Endpoint: netip.AddrPortFrom(ip, port)}, {Type: 1, Endpoint: netip.AddrPortFrom(ip, port+1)}}
+	return []ceph.Address{{Type: 2, Endpoint: netip.AddrPortFrom(ip, port)}, {Type: 1, Endpoint: netip.AddrPortFrom(ip, port+1)}}
 }
 
 // monInboundNames are the vectors an accepting MON decodes: every quorum
@@ -249,27 +254,27 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 	t.Helper()
 	pool := int64(3)
 	want := map[string]any{
-		"auth":       msgr.MonAuth{Protocol: 2, Payload: []byte("\x01\x00cephx-request"), MonMapEpoch: 3},
-		"get-osdmap": msgr.MonGetOSDMap{FullFirst: 10, FullLast: 12, IncrementalFirst: 13, IncrementalLast: 20},
-		"subscribe": msgr.MonSubscribe{Hostname: "go-client", Entries: []msgr.MonSubscription{
+		"auth":       mon.MonAuth{Protocol: 2, Payload: []byte("\x01\x00cephx-request"), MonMapEpoch: 3},
+		"get-osdmap": mon.MonGetOSDMap{FullFirst: 10, FullLast: 12, IncrementalFirst: 13, IncrementalLast: 20},
+		"subscribe": mon.MonSubscribe{Hostname: "go-client", Entries: []mon.MonSubscription{
 			{Topic: "mdsmap.1"}, {Topic: "monmap", Start: 4, Flags: 1}, {Topic: "osdmap", Start: 41}}},
-		"mon-command": msgr.MonCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "status", "format": "json"}`},
+		"mon-command": mon.MonCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "status", "format": "json"}`},
 			Input: []byte("input")},
-		"command":        msgr.MgrCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "version"}`}},
-		"statfs":         msgr.MonStatfs{FSID: monNativeFSID},
-		"statfs-pool":    msgr.MonStatfs{PaxosVersion: 17, FSID: monNativeFSID, DataPool: &pool},
-		"pool-op":        msgr.MonPoolOp{PaxosVersion: 21, FSID: monNativeFSID, Pool: 3, Op: 0x11, SnapID: 7, Name: "rbd", CrushRule: 1},
-		"get-pool-stats": msgr.MonGetPoolStats{PaxosVersion: 22, FSID: monNativeFSID, Pools: []string{"rbd", ".mgr"}},
-		"get-config": msgr.MonGetConfig{Entity: msgr.EntityName{Type: 4, ID: "3"}, Host: "go-host",
+		"command":        command.MgrCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "version"}`}},
+		"statfs":         mon.MonStatfs{FSID: monNativeFSID},
+		"statfs-pool":    mon.MonStatfs{PaxosVersion: 17, FSID: monNativeFSID, DataPool: &pool},
+		"pool-op":        mon.MonPoolOp{PaxosVersion: 21, FSID: monNativeFSID, Pool: 3, Op: 0x11, SnapID: 7, Name: "rbd", CrushRule: 1},
+		"get-pool-stats": mon.MonGetPoolStats{PaxosVersion: 22, FSID: monNativeFSID, Pools: []string{"rbd", ".mgr"}},
+		"get-config": mon.MonGetConfig{Entity: mon.EntityName{Type: 4, ID: "3"}, Host: "go-host",
 			DeviceClass: "ssd"},
-		"get-version":      msgr.MonGetVersionRequest{Handle: 37, What: "osdmap"},
-		"mds-load-targets": msgr.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
+		"get-version":      mon.MonGetVersionRequest{Handle: 37, What: "osdmap"},
+		"mds-load-targets": mon.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
 		"remove-snaps":     MonRemoveSnaps{Snaps: MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
-		"osd-beacon": msgr.OSDBeacon{PaxosVersion: 44, PGs: []msgr.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
-			LastPurgedSnapsScrub: msgr.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
-		"osd-pg-temp": msgr.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
-			PGTemp: []msgr.PGTempEntry{{PG: msgr.PGID{Pool: 2, Seed: 1}, OSDs: []int32{3, 4}}}},
-		"osd-mark-me-down": msgr.OSDMarkMeDown{PaxosVersion: 45, FSID: monNativeFSID, TargetOSD: 7,
+		"osd-beacon": osd.OSDBeacon{PaxosVersion: 44, PGs: []osd.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
+			LastPurgedSnapsScrub: codec.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
+		"osd-pg-temp": osd.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
+			PGTemp: []osd.PGTempEntry{{PG: osd.PGID{Pool: 2, Seed: 1}, OSDs: []int32{3, 4}}}},
+		"osd-mark-me-down": osd.OSDMarkMeDown{PaxosVersion: 45, FSID: monNativeFSID, TargetOSD: 7,
 			TargetAddrs: monNativeAddrs(6800), Epoch: 45, RequestAck: true},
 	}[name]
 	switch name {
@@ -305,7 +310,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 func TestMonMessagesEncodeNative(t *testing.T) {
 	vectors := monServiceVectors(t)
 	structure := func(name string) []byte { return monHex(t, vectors[name].Structure) }
-	entry := msgr.LogEntry{NameType: 1, NameID: "a", RankType: 1, Addresses: monNativeAddrs(3300),
+	entry := mon.LogEntry{NameType: 1, NameID: "a", RankType: 1, Addresses: monNativeAddrs(3300),
 		Seconds: 1700000031, Nanoseconds: 10, Sequence: 6, Priority: 1, Message: "mon.a calling monitor election",
 		Channel: "cluster"}
 	cases := []struct {
@@ -327,7 +332,7 @@ func TestMonMessagesEncodeNative(t *testing.T) {
 			Epoch: 25, Response: []byte("snap")}},
 		{"get-pool-stats-reply", session.MonClientPeerFeatures, MonGetPoolStatsReply{PaxosVersion: 27, FSID: monNativeFSID,
 			PoolStats: structure("get-pool-stats-reply"), PerPool: true}},
-		{"log-push", session.MonClientPeerFeatures, MonLogPush{Batch: MonLogBatch{FSID: monNativeFSID, Entries: []msgr.LogEntry{entry}}}},
+		{"log-push", session.MonClientPeerFeatures, MonLogPush{Batch: MonLogBatch{FSID: monNativeFSID, Entries: []mon.LogEntry{entry}}}},
 		{"config", session.MonClientPeerFeatures, MonConfig{Config: map[string]string{"debug_ms": "1", "osd_pool_default_size": "1"}}},
 		{"get-version-reply", session.MonClientPeerFeatures, MonGetVersionReply{Handle: 37, Version: 45, OldestVersion: 1}},
 		{"monmap", session.MonClientPeerFeatures, MonMapPush{MonMap: structure("monmap")}},

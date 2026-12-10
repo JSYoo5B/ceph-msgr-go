@@ -4,19 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // Fresh native SDK objects encoded these payloads independently of Go: the five
 // omap-cmp-native-* vectors (regenerate with `encode-osd-omap-cmp`, see
 // runNativeEncoder in integration/fixture; provenance in
-// internal/osd/testdata/omap-cmp-native-provenance.json). The wrapper passes each
+// internal/proto/osd/testdata/omap-cmp-native-provenance.json). The wrapper passes each
 // assertion set as a native std::map, so native byte order is the reference for
 // Go's sorting. Refusal shapes follow ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc:
 // a failed write vector takes update_log_only and gets ACK|ONDISK, a read-only
@@ -59,7 +59,7 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {
-				p, err := os.ReadFile("../internal/osd/testdata/" + name + "." + segment + ".hex")
+				p, err := os.ReadFile("../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -94,7 +94,7 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 					t.Fatal("public OMAP comparison request differs from fresh native front/data")
 				}
 			}
-			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {

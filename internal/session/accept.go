@@ -5,6 +5,9 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
@@ -12,7 +15,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -73,7 +75,7 @@ type AcceptPolicy struct {
 	// CLIENT_IDENT target must belong to and SERVER_IDENT carries.
 	Self                  uint8
 	ServerID, ServerEpoch uint64
-	Addresses             []msgr.Address
+	Addresses             []ceph.Address
 	// Peers maps each admitted peer entity type to the SERVER_IDENT feature
 	// masks of its policy; every required mask must include MSG_ADDR2 and
 	// lie within its supported mask.
@@ -146,13 +148,13 @@ type AcceptPeerFeatures struct{ Supported, Required uint64 }
 type AcceptedPeer struct {
 	PeerType uint8
 	// SeenAs is this endpoint's address as the peer's HELLO reported it.
-	SeenAs msgr.Address
+	SeenAs ceph.Address
 	Mode   ConnectionMode
 	Ticket cephx.PeerTicket
 	// Addresses, Target, PeerID, PeerGlobalSeq, PeerSupported,
 	// PeerRequired, PeerFlags and PeerCookie are the CLIENT_IDENT fields.
-	Addresses                   []msgr.Address
-	Target                      msgr.Address
+	Addresses                   []ceph.Address
+	Target                      ceph.Address
 	PeerID, PeerGlobalSeq       uint64
 	PeerSupported, PeerRequired uint64
 	PeerFlags, PeerCookie       uint64
@@ -271,11 +273,11 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 	}
 	a := &acceptor{policy: policy, rx: &recordingReader{Reader: conn, active: true}}
 	a.tx = &recordingWriter{Writer: conn, active: true}
-	a.r, a.w = msgr.NewReader(a.rx, policy.HandshakeLimit), msgr.NewWriter(a.tx, policy.HandshakeLimit)
+	a.r, a.w = transport.NewReader(a.rx, policy.HandshakeLimit), transport.NewWriter(a.tx, policy.HandshakeLimit)
 	a.peer.Mode = policy.Mode
 	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 		endpoint := tcp.AddrPort()
-		a.socketPeer = msgr.Address{Type: 2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
+		a.socketPeer = ceph.Address{Type: 2, Endpoint: netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())}
 	}
 	defer func() {
 		// A claimed lossless session that this connection did not complete
@@ -316,9 +318,9 @@ type acceptor struct {
 	masks      AcceptPeerFeatures // the admitted peer type's
 	rx         *recordingReader
 	tx         *recordingWriter
-	r          *msgr.Reader
-	w          *msgr.Writer
-	socketPeer msgr.Address
+	r          *transport.Reader
+	w          *transport.Writer
+	socketPeer ceph.Address
 	peer       AcceptedPeer
 	compress   bool
 	verifier   serviceVerifier
@@ -327,18 +329,18 @@ type acceptor struct {
 	claim *linkClaim
 }
 
-func (a *acceptor) write(tag msgr.Tag, p []byte) error {
-	return a.w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{p}})
+func (a *acceptor) write(tag transport.Tag, p []byte) error {
+	return a.w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
 }
 
 // read returns the next single-segment control frame.
-func (a *acceptor) read() (msgr.Frame, error) {
+func (a *acceptor) read() (transport.Frame, error) {
 	f, err := a.r.Read()
 	if err != nil {
 		return f, err
 	}
 	if len(f.Segments) != 1 {
-		return f, msgr.ErrFrame
+		return f, message.ErrFrame
 	}
 	return f, nil
 }
@@ -352,31 +354,31 @@ func (a *acceptor) awaitClose(refusal error) error {
 }
 
 func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) error {
-	local := msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1}
-	if err := msgr.WriteFull(a.tx, local.Encode()); err != nil {
+	local := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
+	if err := transport.WriteFull(a.tx, local.Encode()); err != nil {
 		return err
 	}
-	banner, err := msgr.ReadBanner(a.rx, local)
+	banner, err := transport.ReadBanner(a.rx, local)
 	if err != nil {
 		return err
 	}
-	a.compress = banner.Supported&msgr.Compression != 0
+	a.compress = banner.Supported&transport.Compression != 0
 	*stage = AcceptHello
-	if err := a.write(msgr.Hello, a.helloPayload()); err != nil {
+	if err := a.write(transport.Hello, a.helloPayload()); err != nil {
 		return err
 	}
 	f, err := a.read()
 	if err != nil {
 		return err
 	}
-	if f.Tag != msgr.Hello {
-		return fmt.Errorf("%w: expected hello, got tag %d", msgr.ErrFrame, f.Tag)
+	if f.Tag != transport.Hello {
+		return fmt.Errorf("%w: expected hello, got tag %d", message.ErrFrame, f.Tag)
 	}
 	d := wire.NewDecoder(f.Segments[0])
 	a.peer.PeerType = d.U8()
-	a.peer.SeenAs = msgr.DecodeAddress(d)
+	a.peer.SeenAs = ceph.DecodeAddress(d)
 	if err := d.Done(); err != nil {
-		return fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		return fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
 	masks, admitted := a.policy.Peers[a.peer.PeerType]
 	if !admitted {
@@ -404,12 +406,12 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	if a.claim != nil {
 		// A resumed lossless session: no new session, no authorization.
-		return a.write(msgr.SessionReconnectOK, u64Payload(a.claim.inSeq))
+		return a.write(transport.SessionReconnectOK, u64Payload(a.claim.inSeq))
 	}
 	lossless := a.lossless()
 	if lossless && (a.peer.PeerFlags&sessionFlagLossy != 0 || a.peer.PeerCookie == 0) {
 		*refused = true
-		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", msgr.ErrFeatures)
+		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", transport.ErrFeatures)
 	}
 	*stage = AcceptAuthorization
 	if err := a.policy.Authorize(ctx, a.peer); err != nil {
@@ -419,7 +421,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	*stage = AcceptIdentification
 	if !lossless {
 		a.peer.ServerGlobalSeq = a.policy.GlobalSeq()
-		return a.write(msgr.ServerIdent, a.serverIdentPayload())
+		return a.write(transport.ServerIdent, a.serverIdentPayload())
 	}
 	claim, answer, err := a.registry().clientIdent(a.peer)
 	if err != nil {
@@ -436,7 +438,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	a.claim = claim
 	a.peer.ServerGlobalSeq = claim.globalSeq
-	return a.write(msgr.ServerIdent, a.serverIdentPayload())
+	return a.write(transport.ServerIdent, a.serverIdentPayload())
 }
 
 // lossless reports whether the admitted peer type has lossless sessions.
@@ -474,7 +476,7 @@ func (a *acceptor) helloPayload() []byte {
 
 func (a *acceptor) serverIdentPayload() []byte {
 	e := wire.Encoder{}
-	msgr.EncodeAddresses(&e, a.policy.Addresses)
+	ceph.EncodeAddresses(&e, a.policy.Addresses)
 	e.U64(a.policy.ServerID)
 	e.U64(a.peer.ServerGlobalSeq)
 	e.U64(a.masks.Supported)
@@ -529,7 +531,7 @@ func sessionResetPayload() []byte { return []byte{1} }
 func compressionDonePayload() []byte { return []byte{0, 0, 0, 0, 0} }
 
 func (a *acceptor) badMethod(method uint32, code int32) error {
-	return a.write(msgr.AuthBadMethod, a.badMethodPayload(method, code))
+	return a.write(transport.AuthBadMethod, a.badMethodPayload(method, code))
 }
 
 // authenticate runs the CephX authorizer exchange through AUTH_DONE.
@@ -559,7 +561,7 @@ func (a *acceptor) authenticate(refused *bool) error {
 		d := wire.NewDecoder(f.Segments[0])
 		var payload []byte
 		switch {
-		case round == 0 && f.Tag == msgr.AuthRequest:
+		case round == 0 && f.Tag == transport.AuthRequest:
 			method := d.U32()
 			n := d.Count(4, 32)
 			modes := make([]uint32, 0, n)
@@ -568,7 +570,7 @@ func (a *acceptor) authenticate(refused *bool) error {
 			}
 			payload = d.Bytes()
 			if err := d.Done(); err != nil {
-				return fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+				return fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
 			if method != 2 || !slices.Contains(modes, uint32(a.policy.Mode)) {
 				*refused = true
@@ -577,13 +579,13 @@ func (a *acceptor) authenticate(refused *bool) error {
 				}
 				return a.awaitClose(fmt.Errorf("%w: method %d, modes %v", ErrModeRefused, method, modes))
 			}
-		case round == 1 && f.Tag == msgr.AuthRequestMore:
+		case round == 1 && f.Tag == transport.AuthRequestMore:
 			payload = d.Bytes()
 			if err := d.Done(); err != nil {
-				return fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+				return fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
 		default:
-			return fmt.Errorf("%w: tag %d during authentication", msgr.ErrFrame, f.Tag)
+			return fmt.Errorf("%w: tag %d during authentication", message.ErrFrame, f.Tag)
 		}
 		reply, done, err := a.verifier.Verify(payload)
 		if err != nil {
@@ -604,19 +606,19 @@ func (a *acceptor) authenticate(refused *bool) error {
 			return a.awaitClose(err)
 		}
 		if !done {
-			if err := a.write(msgr.AuthReplyMore, authReplyMorePayload(reply)); err != nil {
+			if err := a.write(transport.AuthReplyMore, authReplyMorePayload(reply)); err != nil {
 				return err
 			}
 			continue
 		}
 		ticket, _ := a.verifier.Ticket()
-		if err := a.write(msgr.AuthDone, authDonePayload(ticket.GlobalID, a.policy.Mode, reply)); err != nil {
+		if err := a.write(transport.AuthDone, authDonePayload(ticket.GlobalID, a.policy.Mode, reply)); err != nil {
 			return err
 		}
 		a.peer.Ticket = ticket
 		return nil
 	}
-	return fmt.Errorf("%w: authentication did not complete", msgr.ErrFrame)
+	return fmt.Errorf("%w: authentication did not complete", message.ErrFrame)
 }
 
 // verifyTranscripts installs the selected mode in the accepting direction
@@ -640,15 +642,15 @@ func (a *acceptor) verifyTranscripts() error {
 	a.rx.active, a.tx.active = false, false
 	a.rx.data.Reset()
 	a.tx.data.Reset()
-	if err := a.write(msgr.AuthSignature, sig); err != nil {
+	if err := a.write(transport.AuthSignature, sig); err != nil {
 		return err
 	}
 	f, err := a.read()
 	if err != nil {
 		return err
 	}
-	if f.Tag != msgr.AuthSignature || !hmac.Equal(expected, f.Segments[0]) {
-		return msgr.ErrAuthentication
+	if f.Tag != transport.AuthSignature || !hmac.Equal(expected, f.Segments[0]) {
+		return transport.ErrAuthentication
 	}
 	return nil
 }
@@ -658,8 +660,8 @@ func (a *acceptor) declineCompression() error {
 	if err != nil {
 		return err
 	}
-	if f.Tag != msgr.CompressionRequest {
-		return fmt.Errorf("%w: expected compression request, got tag %d", msgr.ErrFrame, f.Tag)
+	if f.Tag != transport.CompressionRequest {
+		return fmt.Errorf("%w: expected compression request, got tag %d", message.ErrFrame, f.Tag)
 	}
 	d := wire.NewDecoder(f.Segments[0])
 	d.Bool()
@@ -668,9 +670,9 @@ func (a *acceptor) declineCompression() error {
 		d.U32()
 	}
 	if err := d.Done(); err != nil {
-		return fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+		return fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
-	return a.write(msgr.CompressionDone, compressionDonePayload())
+	return a.write(transport.CompressionDone, compressionDonePayload())
 }
 
 // identify reads CLIENT_IDENT, answering SESSION_RECONNECT with a full
@@ -688,7 +690,7 @@ func (a *acceptor) identify(refused *bool) error {
 		}
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
-		case msgr.SessionReconnect:
+		case transport.SessionReconnect:
 			if a.lossless() {
 				resumed, err := a.reconnectLossless(d, refused)
 				if err != nil || resumed {
@@ -696,35 +698,35 @@ func (a *acceptor) identify(refused *bool) error {
 				}
 				continue
 			}
-			msgr.DecodeAddresses(d)
+			ceph.DecodeAddresses(d)
 			for range 5 {
 				d.U64() // client and server cookies, global, connect and message sequences
 			}
 			if err := d.Done(); err != nil {
-				return fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+				return fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
-			if err := a.write(msgr.SessionReset, sessionResetPayload()); err != nil {
+			if err := a.write(transport.SessionReset, sessionResetPayload()); err != nil {
 				return err
 			}
 			continue
-		case msgr.ClientIdent:
+		case transport.ClientIdent:
 		default:
 			if refusal != nil {
 				return refusal
 			}
-			return fmt.Errorf("%w: tag %d during identification", msgr.ErrFrame, f.Tag)
+			return fmt.Errorf("%w: tag %d during identification", message.ErrFrame, f.Tag)
 		}
 		p := &a.peer
-		p.Addresses = msgr.DecodeAddresses(d)
-		p.Target = msgr.DecodeAddress(d)
+		p.Addresses = ceph.DecodeAddresses(d)
+		p.Target = ceph.DecodeAddress(d)
 		p.PeerID, p.PeerGlobalSeq = d.U64(), d.U64()
 		p.PeerSupported, p.PeerRequired = d.U64(), d.U64()
 		p.PeerFlags, p.PeerCookie = d.U64(), d.U64()
 		if err := d.Done(); err != nil {
-			return fmt.Errorf("%w: %w", msgr.ErrFrame, err)
+			return fmt.Errorf("%w: %w", message.ErrFrame, err)
 		}
-		if len(p.Addresses) == 0 || p.Addresses[0] == (msgr.Address{}) {
-			return fmt.Errorf("%w: client identification has no address", msgr.ErrFrame)
+		if len(p.Addresses) == 0 || p.Addresses[0] == (ceph.Address{}) {
+			return fmt.Errorf("%w: client identification has no address", message.ErrFrame)
 		}
 		if !slices.Contains(a.policy.Addresses, p.Target) {
 			*refused = true
@@ -732,15 +734,15 @@ func (a *acceptor) identify(refused *bool) error {
 		}
 		if missing := a.masks.Required &^ p.PeerSupported; missing != 0 {
 			*refused = true
-			refusal = fmt.Errorf("%w: peer lacks 0x%016x", msgr.ErrFeatures, missing)
-			if err := a.write(msgr.IdentMissingFeatures, identMissingFeaturesPayload(missing)); err != nil {
+			refusal = fmt.Errorf("%w: peer lacks 0x%016x", transport.ErrFeatures, missing)
+			if err := a.write(transport.IdentMissingFeatures, identMissingFeaturesPayload(missing)); err != nil {
 				return err
 			}
 			continue
 		}
 		if unsupported := p.PeerRequired &^ a.masks.Supported; unsupported != 0 {
 			*refused = true
-			return fmt.Errorf("%w: peer requires unsupported 0x%016x", msgr.ErrFeatures, unsupported)
+			return fmt.Errorf("%w: peer requires unsupported 0x%016x", transport.ErrFeatures, unsupported)
 		}
 		check := a.checkIdentity
 		if a.policy.CheckIdentity != nil {
@@ -756,7 +758,7 @@ func (a *acceptor) identify(refused *bool) error {
 	if refusal != nil {
 		return refusal
 	}
-	return fmt.Errorf("%w: identification did not complete", msgr.ErrFrame)
+	return fmt.Errorf("%w: identification did not complete", message.ErrFrame)
 }
 
 // checkIdentity binds the HELLO entity type, the authenticated ticket and
@@ -799,7 +801,7 @@ const entityClient = 0x08
 // and the three bits a stock OSD requires of its MGR (src/ceph_osd.cc
 // osd_required: UID 0, PGID64 9, OSDENC 13). OSDENC and PGID64 make the OSD
 // encode its MGR messages in their current form, the only form a decoder of
-// this repository reads (internal/msgr pgstats.go); UID carries no field of
+// this repository reads (internal/proto/mgr pgstats.go); UID carries no field of
 // its own. Native MGR
 // advertises CEPH_FEATURES_ALL; promising every daemon encoding is not done
 // here.

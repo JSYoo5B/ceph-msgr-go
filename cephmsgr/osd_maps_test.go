@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -14,7 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -50,7 +50,7 @@ func osdMapsMessage(version uint16, fsid [16]byte, incremental, full []OSDMapBlo
 func osdMapsWrite(peer *osdTestPeer, message message.Message) error {
 	peer.seq++
 	message.Sequence = peer.seq
-	return peer.writer.Write(msgr.MessageFrame(message))
+	return peer.writer.Write(transport.MessageFrame(message))
 }
 
 func osdMapsOpen(t *testing.T, limit uint32) (*Client, *OSDConnection, *osdTestPeer, context.Context) {

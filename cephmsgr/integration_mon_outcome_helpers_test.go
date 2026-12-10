@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"net"
 	"os"
 	"path/filepath"
@@ -17,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -191,15 +193,15 @@ type monOutcomeConn struct {
 }
 
 func (c *monOutcomeConn) Write(p []byte) (int, error) {
-	framed := len(p) >= 32 && p[0] == byte(msgr.Message) && msgr.CRC(0, p[:28]) == binary.LittleEndian.Uint32(p[28:32])
+	framed := len(p) >= 32 && p[0] == byte(transport.Message) && wire.CRC(0, p[:28]) == binary.LittleEndian.Uint32(p[28:32])
 	var message message.Message
 	var parseErr error
 	var remaining int
 	if framed {
 		reader := bytes.NewReader(p)
-		var frame msgr.Frame
-		if frame, parseErr = msgr.NewReader(reader, 128<<10).Read(); parseErr == nil {
-			message, parseErr = msgr.DecodeMessage(frame)
+		var frame transport.Frame
+		if frame, parseErr = transport.NewReader(reader, 128<<10).Read(); parseErr == nil {
+			message, parseErr = transport.DecodeMessage(frame)
 		}
 		remaining = reader.Len()
 	}
@@ -221,7 +223,7 @@ func (c *monOutcomeConn) Write(p []byte) (int, error) {
 		c.record.publish()
 		return n, err
 	}
-	if message.Type == msgr.MonCommandMessage || message.Type == msgr.MgrCommandMessage || message.Type == msgr.TellCommandMessage {
+	if message.Type == ceph.MonCommandMessage || message.Type == ceph.MgrCommandMessage || message.Type == ceph.TellCommandMessage {
 		c.record.writes = append(c.record.writes, monOutcomeWrite{
 			Type: message.Type, Connection: c.connection, Peer: c.peer, Transaction: message.Transaction,
 			Sequence: message.Sequence, FrontSHA256: sha256.Sum256(message.Front),

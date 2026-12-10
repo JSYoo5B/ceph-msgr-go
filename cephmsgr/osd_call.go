@@ -1,6 +1,6 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 
 // OSDCall invokes a RADOS object class method. The class name, method name and
 // input bytes are raw caller inputs; this layer adds no class-specific schema.

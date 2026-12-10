@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // MDSReclaimReply is the MDS's answer to Reclaim. Result is the signed code

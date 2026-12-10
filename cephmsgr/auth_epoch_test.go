@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type epochFixture struct {
@@ -121,7 +121,7 @@ func TestAuthEpochInvalidatesNewAuthorizersAndPreservesEstablishedManager(t *tes
 			c.core.Mu.Lock()
 			mon, mgr := c.core.Mon, c.core.Mgr
 			c.core.Mu.Unlock()
-			if accepted, err := c.core.HandleMap(mon, message.Message{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 7)}); accepted == nil || err != nil {
+			if accepted, err := c.core.HandleMap(mon, message.Message{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 7)}); accepted == nil || err != nil {
 				t.Fatal("valid auth-epoch notification was rejected", accepted, err)
 			}
 			invalidated := c.core.SnapshotAuth()
@@ -224,7 +224,7 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 			firstMonitor := c.core.Mon
 			c.core.Mu.Unlock()
 			if lagging {
-				if _, err := c.core.HandleMap(firstMonitor, message.Message{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 8)}); err != nil {
+				if _, err := c.core.HandleMap(firstMonitor, message.Message{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(2, 8)}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -265,7 +265,7 @@ func TestAuthEpochCandidateCannotRestoreInvalidTickets(t *testing.T) {
 			c.core.Mu.Lock()
 			auth := c.core.Auth
 			c.core.Mu.Unlock()
-			if accepted, err := c.core.HandleMap(firstMonitor, message.Message{Type: msgr.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(99, 99)}); accepted != nil || err != nil {
+			if accepted, err := c.core.HandleMap(firstMonitor, message.Message{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.EpochMonMap(99, 99)}); accepted != nil || err != nil {
 				t.Fatal("superseded MON could invalidate current tickets", accepted, err)
 			}
 			c.core.Mu.Lock()

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"os"
 	"path/filepath"
@@ -22,7 +23,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -599,7 +599,7 @@ func rbdJournalGateClaims(r *rbdJournalLostAppendRecord, g *testcluster.OSDReply
 		fail("transmission: gate mode does not match connection mode %q", r.ConnectionMode)
 	case g.Decoded:
 		if g.MarkedRequests == nil || *g.MarkedRequests != len(marked) || !slices.Equal(g.MarkedConnections, marked) || g.Transaction == nil || *g.Transaction != o.Submission.Transaction ||
-			g.Held == nil || g.Held.Connection != bound || g.Held.Type != msgr.OSDOpReplyMessage || g.Held.Transaction != o.Submission.Transaction || g.Held.Sequence == 0 || g.Held.FrameBytes <= 0 ||
+			g.Held == nil || g.Held.Connection != bound || g.Held.Type != ceph.OSDOpReplyMessage || g.Held.Transaction != o.Submission.Transaction || g.Held.Sequence == 0 || g.Held.FrameBytes <= 0 ||
 			g.WithheldBytesSeen != nil || r.WithheldBeforeCancel != nil || r.Barrier != "held reply" || r.BarrierPolls != nil {
 			fail("transmission: the decoded gate did not see the marked request on connection(s) %v and hold the reply of its transaction %d: gate %s", marked, o.Submission.Transaction, text(g))
 		}

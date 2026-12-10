@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"net/netip"
@@ -23,7 +24,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -111,7 +111,7 @@ func (c *secureIdentConn) findSessionKey() error {
 	}
 	for len(c.inbound) > 0 {
 		input := bytes.NewReader(c.inbound)
-		frame, err := msgr.NewReader(input, secureIdentBound).Read()
+		frame, err := transport.NewReader(input, secureIdentBound).Read()
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil
 		}
@@ -119,7 +119,7 @@ func (c *secureIdentConn) findSessionKey() error {
 			return fmt.Errorf("secure SERVER_IDENT rewrite: inbound frame: %w", err)
 		}
 		c.inbound = c.inbound[len(c.inbound)-input.Len():]
-		if frame.Tag != msgr.AuthRequest {
+		if frame.Tag != transport.AuthRequest {
 			continue
 		}
 		key, err := authorizerSessionKey(frame.Segments[0], c.listener.keys)
@@ -214,7 +214,7 @@ func (c *secureIdentConn) forward() error {
 		if len(c.pending) < n {
 			return nil
 		}
-		if err := msgr.WriteFull(c.Conn, c.pending[:n]); err != nil {
+		if err := transport.WriteFull(c.Conn, c.pending[:n]); err != nil {
 			return err
 		}
 		c.pending, c.outBanner = c.pending[n:], true
@@ -222,7 +222,7 @@ func (c *secureIdentConn) forward() error {
 	for len(c.pending) > 0 && !c.passthrough {
 		if c.aead == nil {
 			input := bytes.NewReader(c.pending)
-			frame, err := msgr.NewReader(input, secureIdentBound).Read()
+			frame, err := transport.NewReader(input, secureIdentBound).Read()
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return nil
 			}
@@ -230,12 +230,12 @@ func (c *secureIdentConn) forward() error {
 				return fmt.Errorf("secure SERVER_IDENT rewrite: %w", err)
 			}
 			consumed := len(c.pending) - input.Len()
-			if frame.Tag == msgr.AuthDone {
+			if frame.Tag == transport.AuthDone {
 				if err := c.enableSecure(frame.Segments[0]); err != nil {
 					return err
 				}
 			}
-			if err := msgr.WriteFull(c.Conn, c.pending[:consumed]); err != nil {
+			if err := transport.WriteFull(c.Conn, c.pending[:consumed]); err != nil {
 				return err
 			}
 			c.pending = c.pending[consumed:]
@@ -246,7 +246,7 @@ func (c *secureIdentConn) forward() error {
 			return err
 		}
 		out := c.pending[:total]
-		if tag == msgr.ServerIdent {
+		if tag == transport.ServerIdent {
 			c.passthrough = true
 			if c.listener.claimed.CompareAndSwap(false, true) {
 				if out, err = c.rewriteServerIdent(out); err != nil {
@@ -255,14 +255,14 @@ func (c *secureIdentConn) forward() error {
 				c.listener.rewritten.Store(true)
 			}
 		}
-		if err := msgr.WriteFull(c.Conn, out); err != nil {
+		if err := transport.WriteFull(c.Conn, out); err != nil {
 			return err
 		}
 		c.pending = c.pending[total:]
 		binary.LittleEndian.PutUint64(c.nonce[4:], binary.LittleEndian.Uint64(c.nonce[4:])+uint64(chunks))
 	}
 	if c.passthrough && len(c.pending) > 0 {
-		if err := msgr.WriteFull(c.Conn, c.pending); err != nil {
+		if err := transport.WriteFull(c.Conn, c.pending); err != nil {
 			return err
 		}
 		c.pending = nil
@@ -310,10 +310,10 @@ func (c *secureIdentConn) enableSecure(payload []byte) error {
 
 // secureFrameShape reads the pending secure frame's preamble without
 // consuming a nonce and returns its total length, its number of sealed
-// chunks and its tag, or ok false while it is incomplete (msgr.Reader
+// chunks and its tag, or ok false while it is incomplete (transport.Reader
 // readSecure: an 80-byte first chunk with the 32-byte preamble, the rest of
 // segment 0 beyond 48 bytes, and the other segments with the epilogue).
-func (c *secureIdentConn) secureFrameShape() (total, chunks int, tag msgr.Tag, ok bool, err error) {
+func (c *secureIdentConn) secureFrameShape() (total, chunks int, tag transport.Tag, ok bool, err error) {
 	if len(c.pending) < 96 {
 		return 0, 0, 0, false, nil
 	}
@@ -341,14 +341,14 @@ func (c *secureIdentConn) secureFrameShape() (total, chunks int, tag msgr.Tag, o
 	if len(c.pending) < total {
 		return 0, 0, 0, false, nil
 	}
-	return total, chunks, msgr.Tag(first[0]), true, nil
+	return total, chunks, transport.Tag(first[0]), true, nil
 }
 
 // rewriteServerIdent decrypts one complete SERVER_IDENT at the current
 // nonce, clears its lossy flag, sets the listener's cookie and encrypts it
 // again at the same nonce.
 func (c *secureIdentConn) rewriteServerIdent(frameBytes []byte) ([]byte, error) {
-	r := msgr.NewReader(bytes.NewReader(frameBytes), secureIdentBound)
+	r := transport.NewReader(bytes.NewReader(frameBytes), secureIdentBound)
 	if err := r.EnableSecure(c.key, c.nonce[:]); err != nil {
 		return nil, err
 	}
@@ -360,11 +360,11 @@ func (c *secureIdentConn) rewriteServerIdent(frameBytes []byte) ([]byte, error) 
 	binary.LittleEndian.PutUint64(seg[len(seg)-16:], 0) // flags: not CEPH_MSG_CONNECT_LOSSY
 	binary.LittleEndian.PutUint64(seg[len(seg)-8:], c.listener.cookie)
 	var out bytes.Buffer
-	w := msgr.NewWriter(&out, secureIdentBound)
+	w := transport.NewWriter(&out, secureIdentBound)
 	if err := w.EnableSecure(c.key, c.nonce[:]); err != nil {
 		return nil, err
 	}
-	if err := w.Write(msgr.Frame{Tag: frame.Tag, Segments: [][]byte{seg}, Alignment: frame.Alignment}); err != nil {
+	if err := w.Write(transport.Frame{Tag: frame.Tag, Segments: [][]byte{seg}, Alignment: frame.Alignment}); err != nil {
 		return nil, err
 	}
 	if out.Len() != len(frameBytes) {
@@ -804,9 +804,9 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	request.U32(2)
 	request.Bytes(authorizer.Data)
 	var inbound bytes.Buffer
-	inbound.Write(msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode())
-	in := msgr.NewWriter(&inbound, 1<<20)
-	for _, f := range []msgr.Frame{{Tag: msgr.Hello, Segments: [][]byte{{1, 2, 3}}}, {Tag: msgr.AuthRequest, Segments: [][]byte{request.Data}}} {
+	inbound.Write(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode())
+	in := transport.NewWriter(&inbound, 1<<20)
+	for _, f := range []transport.Frame{{Tag: transport.Hello, Segments: [][]byte{{1, 2, 3}}}, {Tag: transport.AuthRequest, Segments: [][]byte{request.Data}}} {
 		if err := in.Write(f); err != nil {
 			t.Fatal(err)
 		}
@@ -833,9 +833,9 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	ident := make([]byte, 70)
 	binary.LittleEndian.PutUint64(ident[54:], 1) // lossy
 	var stream bytes.Buffer
-	stream.Write(msgr.Banner{Supported: msgr.Revision1, Required: msgr.Revision1}.Encode())
-	w := msgr.NewWriter(&stream, 1<<20)
-	for _, f := range []msgr.Frame{{Tag: msgr.Hello, Segments: [][]byte{{4, 5}}}, {Tag: msgr.AuthReplyMore, Segments: [][]byte{{6}}}, {Tag: msgr.AuthDone, Segments: [][]byte{done.Data}}} {
+	stream.Write(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode())
+	w := transport.NewWriter(&stream, 1<<20)
+	for _, f := range []transport.Frame{{Tag: transport.Hello, Segments: [][]byte{{4, 5}}}, {Tag: transport.AuthReplyMore, Segments: [][]byte{{6}}}, {Tag: transport.AuthDone, Segments: [][]byte{done.Data}}} {
 		if err := w.Write(f); err != nil {
 			t.Fatal(err)
 		}
@@ -844,7 +844,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	if err := w.EnableSecure(secret[:16], secret[16:28]); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []msgr.Frame{{Tag: msgr.AuthSignature, Segments: [][]byte{bytes.Repeat([]byte{9}, 32)}}, {Tag: msgr.ServerIdent, Segments: [][]byte{ident}}, {Tag: msgr.Message, Segments: [][]byte{{9}, {8, 8}, {7, 7, 7}}}} {
+	for _, f := range []transport.Frame{{Tag: transport.AuthSignature, Segments: [][]byte{bytes.Repeat([]byte{9}, 32)}}, {Tag: transport.ServerIdent, Segments: [][]byte{ident}}, {Tag: transport.Message, Segments: [][]byte{{9}, {8, 8}, {7, 7, 7}}}} {
 		if err := w.Write(f); err != nil {
 			t.Fatal(err)
 		}
@@ -876,14 +876,14 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	if err != nil || !listener.rewritten.Load() || len(first) != len(original) || !bytes.Equal(first[:plainLength], original[:plainLength]) {
 		t.Fatal("first SERVER_IDENT not rewritten in place", len(first), len(original), err)
 	}
-	r := msgr.NewReader(bytes.NewReader(first[plainLength:]), 1<<20)
+	r := transport.NewReader(bytes.NewReader(first[plainLength:]), 1<<20)
 	if err := r.EnableSecure(secret[:16], secret[16:28]); err != nil {
 		t.Fatal(err)
 	}
 	signature, _ := r.Read()
 	server, err := r.Read()
 	message, merr := r.Read()
-	if err != nil || merr != nil || signature.Tag != msgr.AuthSignature || server.Tag != msgr.ServerIdent || message.Tag != msgr.Message || len(message.Segments) != 3 || !bytes.Equal(message.Segments[2], []byte{7, 7, 7}) {
+	if err != nil || merr != nil || signature.Tag != transport.AuthSignature || server.Tag != transport.ServerIdent || message.Tag != transport.Message || len(message.Segments) != 3 || !bytes.Equal(message.Segments[2], []byte{7, 7, 7}) {
 		t.Fatal("rewritten secure stream", signature.Tag, server.Tag, message.Tag, err, merr)
 	}
 	seg := server.Segments[0]

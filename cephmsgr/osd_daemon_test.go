@@ -3,6 +3,11 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -11,7 +16,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -20,7 +24,7 @@ import (
 // role's MgrListener as the MGR and another OSDDaemon as the heartbeat
 // peer. They share the Go codecs and CephX implementation, so these tests
 // check identity, routing, lifetime and cleanup, not wire compatibility;
-// the native vectors in internal/msgr and the native integration tests
+// the native vectors in internal/proto/osd and the native integration tests
 // cover that.
 
 const fakeMonEndpoint = "192.0.2.1:3300"
@@ -146,7 +150,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	if err := m.SendFull(bounded(t), OSDFull{PaxosVersion: 41, MapEpoch: 41, State: 2}); err != nil {
 		t.Fatal(err)
 	}
-	want, _ := msgr.EncodeOSDMarkMeDown(down, 1<<20)
+	want, _ := osd.EncodeOSDMarkMeDown(down, 1<<20)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		f.mu.Lock()
@@ -154,16 +158,16 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 		f.mu.Unlock()
 		var types []uint16
 		for _, m := range got {
-			if m.Type != msgr.SubscribeMessage {
+			if m.Type != ceph.SubscribeMessage {
 				types = append(types, m.Type)
 			}
 		}
 		if len(types) == 2 {
-			if types[0] != msgr.OSDMarkMeDownMessage || types[1] != msgr.OSDFullMessage {
+			if types[0] != osd.OSDMarkMeDownMessage || types[1] != osd.OSDFullMessage {
 				t.Fatal("sent types", types)
 			}
 			for _, m := range got {
-				if m.Type == msgr.OSDMarkMeDownMessage && (string(m.Front) != string(want.Front) || m.Version != 4 || m.CompatVersion != 3) {
+				if m.Type == osd.OSDMarkMeDownMessage && (string(m.Front) != string(want.Front) || m.Version != 4 || m.CompatVersion != 3) {
 					t.Fatal("MOSDMarkMeDown differs from the encoder")
 				}
 			}
@@ -191,7 +195,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	}
 	// A malformed message of a decoded type ends the session; the handle
 	// then reports the end and refuses sends without writing.
-	if err := conn.push(message.Message{Type: msgr.OSDScrub2Message, Version: 1, CompatVersion: 1, Front: []byte{1}}); err != nil {
+	if err := conn.push(message.Message{Type: osd.OSDScrub2Message, Version: 1, CompatVersion: 1, Front: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Next(bounded(t)); !errors.Is(err, ErrOSDMonitorExpired) {
@@ -288,7 +292,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	// A report the encoder refuses, or one never written, leaves the
 	// declarations as they were: the value of a path the MGR never saw
 	// declared is still refused, and the corrected report declares it.
-	badMetric := MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &msgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
+	badMetric := MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &mgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
 	if err := s.SendReport(bounded(t), badMetric); !errors.Is(err, ErrMgrReportContent) {
 		t.Fatal("encoder refusal", err)
 	}
@@ -390,9 +394,9 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 	if cid.Accepted || cid.PeerID != 3 || cid.IdentityBound || cid.Remote != p.address.Endpoint || cid.Features != sid.Features {
 		t.Fatal("dialed identity", cid)
 	}
-	delta := msgr.SpanOf(-2500 * time.Microsecond)
+	delta := osd.SpanOf(-2500 * time.Microsecond)
 	ping := OSDPing{FSID: [16]byte{1}, MapEpoch: 9, Op: OSDPingOpPing, PingStamp: UTime{Seconds: 5, Nanoseconds: 6}, UpFrom: 8,
-		MonoPingStamp: msgr.SpanOf(time.Second), MonoSendStamp: msgr.SpanOf(2 * time.Second), DeltaUB: &delta, Padding: OSDHeartbeatPadding(2000)}
+		MonoPingStamp: osd.SpanOf(time.Second), MonoSendStamp: osd.SpanOf(2 * time.Second), DeltaUB: &delta, Padding: OSDHeartbeatPadding(2000)}
 	if err := client.SendPing(bounded(t), ping); err != nil {
 		t.Fatal(err)
 	}
@@ -498,11 +502,11 @@ func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
 	if err := osdContent(nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := msgr.SubscribeItems([]msgr.SubscribeItem{{What: "osdmap"}, {What: "osdmap"}}, "", 0)
-	if err := osdContent(err); !errors.Is(err, ErrOSDControlContent) || !errors.Is(err, msgr.ErrDaemonClientContent) {
+	_, err := mon.SubscribeItems([]mon.SubscribeItem{{What: "osdmap"}, {What: "osdmap"}}, "", 0)
+	if err := osdContent(err); !errors.Is(err, ErrOSDControlContent) || !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("subscribe refusal", err)
 	}
-	_, err = msgr.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)
+	_, err = mgr.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)
 	if err := osdContent(err); !errors.Is(err, ErrOSDControlContent) {
 		t.Fatal("open refusal", err)
 	}

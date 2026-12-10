@@ -4,20 +4,20 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // Fresh native SDK objects encoded these payloads independently of Go: the five
 // omap-write-native-* vectors (GETHEADER plus SETVALS, SETHEADER, RMKEYS and a
 // FAILOK CLEAR; regenerate with `encode-osd-omap-writes`, see runNativeEncoder in
 // integration/fixture; provenance in
-// internal/osd/testdata/omap-write-native-provenance.json). The SETVALS map and
+// internal/proto/osd/testdata/omap-write-native-provenance.json). The SETVALS map and
 // RMKEYS set are native std::map/std::set members, so native byte order is the
 // reference for Go's sorting. The synthetic peer verifies public submission,
 // ONDISK acceptance, FAILOK and known-refusal conversion with raw outputs. It
@@ -58,7 +58,7 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {
-				p, err := os.ReadFile("../internal/osd/testdata/" + name + "." + segment + ".hex")
+				p, err := os.ReadFile("../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -90,7 +90,7 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 					t.Fatal("public OMAP header/write request differs from fresh native front/data")
 				}
 			}
-			m := message.Message{Type: msgr.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
+			m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: request.Transaction, Front: front, Data: data}
 			_ = osdMapsWrite(peer, m)
 			var got response
 			select {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"os"
@@ -20,7 +21,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -378,7 +378,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		}()
 		return peer
 	}
-	target := msgr.Address{Type: 2, Nonce: advertised[0].Nonce, Endpoint: advertised[0].Endpoint}
+	target := ceph.Address{Type: 2, Nonce: advertised[0].Nonce, Endpoint: advertised[0].Endpoint}
 	// present opens a CLIENT session to the Go listener with authorizer and
 	// returns the listener's record of it: the admitted identity, or the
 	// refusal of the connection from the returned local address with the

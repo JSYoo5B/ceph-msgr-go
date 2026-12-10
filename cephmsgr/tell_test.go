@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -15,7 +16,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -72,9 +72,9 @@ func nextTellRequest(t *testing.T, ctx context.Context, f *tellFixture) tellRequ
 
 func tellCalls(c *Client, mgr bool) (func(context.Context, Command) (Result, error), func(context.Context, Command) (Result, error), uint8, uint16) {
 	if mgr {
-		return c.MgrTell, c.MgrCommand, 16, msgr.MgrCommandMessage
+		return c.MgrTell, c.MgrCommand, 16, ceph.MgrCommandMessage
 	}
-	return c.MonTell, c.MonCommand, 1, msgr.MonCommandMessage
+	return c.MonTell, c.MonCommand, 1, ceph.MonCommandMessage
 }
 
 func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
@@ -156,7 +156,7 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 				var corrupt atomic.Bool
 				corrupt.Store(true)
 				f := newTellFixture(t, [16]byte{1}, func(m *message.Message) {
-					if m.Type == msgr.TellCommandReplyMessage && corrupt.Swap(false) {
+					if m.Type == ceph.TellCommandReplyMessage && corrupt.Swap(false) {
 						if malformed == "truncated" {
 							m.Front = m.Front[:len(m.Front)-1]
 						} else {

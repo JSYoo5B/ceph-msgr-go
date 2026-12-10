@@ -411,7 +411,7 @@
 // CEPH_MSG_AUTH, CEPH_MSG_MON_GET_MAP or CEPH_MSG_PING, and diverts the others
 // as stated in the first section. The repository already handles the client
 // side of several of these (MMonMap, MOSDMap, MMonCommandAck and MConfig in
-// internal/msgr), and the MGR role already carries MMgrBeacon and
+// internal/proto/mon), and the MGR role already carries MMgrBeacon and
 // MMonMgrReport towards a MON. The accepting MON needs the opposite direction
 // of each: decoding the requests and encoding the replies, with every reply,
 // map selection, subscription continuation and command result supplied by the
@@ -577,12 +577,12 @@
 // # Part 2: MON-to-MON quorum and store synchronization
 //
 // Implemented. The contract of each message is in the doc comments of its
-// code: the codecs in internal/msgr (mon_role_codec.go and mon_quorum.go), the
+// code: the codecs in internal/proto/codec (codec.go) and internal/proto/mon (mon_quorum.go), the
 // public types, decoding of MonInboundMessage and MonPeer.SendMessage in
 // cephmsgr (mon_messages.go). The evidence is TestMonCodecsRoundTripAndRefuse
-// and TestMonNestedMessageBounds (internal/msgr), TestMonMessagesDecodeNative
+// and TestMonNestedMessageBounds (internal/proto/mon), TestMonMessagesDecodeNative
 // and TestMonMessagesRefuseNative (cephmsgr, native vectors of
-// internal/msgr/testdata/mon-service-native-provenance.json) and
+// internal/proto/mon/testdata/mon-service-native-provenance.json) and
 // TestCephMonRoleIntegration (integration). The scope below is the
 // requirement those satisfy.
 //
@@ -716,14 +716,14 @@
 // # Part 3: client and daemon service traffic
 //
 // Implemented. The contract of each message is in the doc comments of its
-// code: the codecs in internal/msgr (mon_service.go, mon_service_osd.go,
-// mon_service_mgr.go), internal/maps (mgr_beacon_decode.go) and internal/mds,
+// code: the codecs in internal/proto/mon (mon_service.go), internal/proto/osd
+// (mon_service_osd.go), internal/proto/mgr (mon_service_mgr.go), internal/proto/maps (mgr_beacon_decode.go) and internal/proto/mds,
 // the client, OSD, MDS and MGR session masks in internal/session
 // (mon_role.go), and the public types and MonPeer.SendMessage in cephmsgr
 // (mon_messages.go). The evidence is TestMonMessagesDecodeNative,
 // TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (cephmsgr),
 // TestMonServiceOSDControlMatchesNative and TestMonServicePingMatchesNative
-// (internal/msgr, over the existing OSD-role and MPing native vectors) and
+// (internal/proto/mon and internal/proto/osd, over the existing OSD-role and MPing native vectors) and
 // TestCephMonRoleIntegration (integration). The scope below is the
 // requirement those satisfy.
 //

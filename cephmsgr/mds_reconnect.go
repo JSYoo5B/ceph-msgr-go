@@ -8,7 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Reconnect state supplied by the caller's capability cache.

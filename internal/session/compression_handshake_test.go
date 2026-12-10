@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // When a CRC-mode peer selects an offered codec in COMPRESSION_DONE, the
@@ -18,12 +18,12 @@ import (
 // goes onwire flagged compressed, and the client decodes the peer's compressed
 // frame and a small uncompressed frame that follows on the same connection.
 // This is the negotiation path against a test peer; live daemons decline
-// compression toward clients (internal/msgr/compression.go).
+// compression toward clients (internal/transport/compression.go).
 func TestCRCHandshakePublishesAndUsesTheSelectedCompression(t *testing.T) {
-	large := msgr.Frame{Tag: msgr.Message, Segments: [][]byte{bytes.Repeat([]byte("compressible "), 200)}}
-	small := msgr.Frame{Tag: msgr.Message, Segments: [][]byte{[]byte("small")}}
-	for _, method := range msgr.SupportedCompressionMethods {
-		t.Run(map[msgr.CompressionAlgorithm]string{msgr.CompAlgZstd: "zstd", msgr.CompAlgSnappy: "snappy"}[method], func(t *testing.T) {
+	large := transport.Frame{Tag: transport.Message, Segments: [][]byte{bytes.Repeat([]byte("compressible "), 200)}}
+	small := transport.Frame{Tag: transport.Message, Segments: [][]byte{[]byte("small")}}
+	for _, method := range transport.SupportedCompressionMethods {
+		t.Run(map[transport.CompressionAlgorithm]string{transport.CompAlgZstd: "zstd", transport.CompAlgSnappy: "snappy"}[method], func(t *testing.T) {
 			client, peer := net.Pipe()
 			fixture := fixtureAuthData()
 			fixture.secret = nil
@@ -31,15 +31,15 @@ func TestCRCHandshakePublishesAndUsesTheSelectedCompression(t *testing.T) {
 			go func() {
 				peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{
 					mode: 1, offeredMode: CRCMode, serverFlags: 1, acceptedCompression: method,
-					afterIdent: func(conn net.Conn, _ *msgr.Reader, w *msgr.Writer) error {
+					afterIdent: func(conn net.Conn, _ *transport.Reader, w *transport.Writer) error {
 						preamble := make([]byte, 32)
 						if _, err := io.ReadFull(conn, preamble); err != nil {
 							return err
 						}
-						if preamble[26]&msgr.FrameEarlyDataCompressed == 0 {
+						if preamble[26]&transport.FrameEarlyDataCompressed == 0 {
 							return errors.New("client sent a large frame uncompressed")
 						}
-						r := msgr.NewReader(io.MultiReader(bytes.NewReader(preamble), conn), 0)
+						r := transport.NewReader(io.MultiReader(bytes.NewReader(preamble), conn), 0)
 						if err := r.EnableCompression(method); err != nil {
 							return err
 						}
@@ -54,7 +54,7 @@ func TestCRCHandshakePublishesAndUsesTheSelectedCompression(t *testing.T) {
 					},
 				})
 			}()
-			tr, err := Handshake(context.Background(), client, msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, fixture, CRCMode, 1<<20, time.Second)
+			tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, fixture, CRCMode, 1<<20, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,7 +65,7 @@ func TestCRCHandshakePublishesAndUsesTheSelectedCompression(t *testing.T) {
 			if err := tr.Writer.Write(large); err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []msgr.Frame{large, small} {
+			for _, want := range []transport.Frame{large, small} {
 				f, err := tr.Reader.Read()
 				if err != nil || !bytes.Equal(f.Segments[0], want.Segments[0]) {
 					t.Fatalf("peer frame of %d bytes: %v", len(want.Segments[0]), err)
@@ -91,14 +91,14 @@ func TestHandshakeSkipsCompressionWhenPeerBannerLacksIt(t *testing.T) {
 		peerDone := make(chan error, 1)
 		go func() {
 			peerDone <- handshakePeer(peer, fixture, handshakePeerConfig{
-				mode: uint32(mode), offeredMode: mode, serverFlags: 1, bannerSupported: uint64(msgr.Revision1),
+				mode: uint32(mode), offeredMode: mode, serverFlags: 1, bannerSupported: uint64(transport.Revision1),
 			})
 		}()
-		tr, err := Handshake(context.Background(), client, msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, fixture, mode, 4096, time.Second)
+		tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, fixture, mode, 4096, time.Second)
 		if err != nil {
 			t.Fatalf("mode %d: %v", mode, err)
 		}
-		if tr.Compression != msgr.CompAlgNone {
+		if tr.Compression != transport.CompAlgNone {
 			t.Fatalf("mode %d published compression %d", mode, tr.Compression)
 		}
 		tr.Conn.Close()

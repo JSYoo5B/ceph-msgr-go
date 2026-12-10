@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -14,7 +17,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -57,7 +59,7 @@ type monEndpoint struct {
 	rank     uint64
 	key      cephx.Key
 	listener net.Listener
-	addr     msgr.Address
+	addr     ceph.Address
 	mu       sync.Mutex
 	reg      *Lossless
 	links    chan *Link
@@ -73,16 +75,16 @@ func newMonEndpoint(t *testing.T, rank uint64, key cephx.Key, tune func(*Lossles
 		t.Fatal(err)
 	}
 	e := &monEndpoint{t: t, rank: rank, key: key, listener: listener, links: make(chan *Link, 8), refused: make(chan error, 8)}
-	e.addr = msgr.Address{Type: 2, Endpoint: listener.Addr().(*net.TCPAddr).AddrPort()}
+	e.addr = ceph.Address{Type: 2, Endpoint: listener.Addr().(*net.TCPAddr).AddrPort()}
 	e.config = LosslessConfig{
-		Self: 1, PeerType: 1, Name: rank, Addresses: []msgr.Address{e.addr},
+		Self: 1, PeerType: 1, Name: rank, Addresses: []ceph.Address{e.addr},
 		Supported: MonPeerFeatures, Required: MonPeerRequiredFeatures, Mode: CRCMode,
 		HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
 		Authenticator: func() (Authenticator, error) {
 			a, err := cephx.NewMonPeerAuthorizer(e.key, cephx.AuthorizerTicket{AllowAll: true, TTL: time.Hour})
 			return MonRoleAuth{Authorizer: a, Rank: rank}, err
 		},
-		Dial: func(ctx context.Context, a msgr.Address) (net.Conn, error) {
+		Dial: func(ctx context.Context, a ceph.Address) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "tcp", a.Endpoint.String())
 		},
@@ -131,7 +133,7 @@ func (e *monEndpoint) serve() {
 			defer e.wg.Done()
 			reg := e.registry()
 			policy := AcceptPolicy{
-				Self: 1, ServerID: e.rank, Addresses: []msgr.Address{e.addr},
+				Self: 1, ServerID: e.rank, Addresses: []ceph.Address{e.addr},
 				Peers: map[uint8]AcceptPeerFeatures{1: {MonPeerFeatures, MonPeerRequiredFeatures}},
 				Mode:  CRCMode, MonSecret: func() (cephx.Key, bool) { return e.key, true }, MonKeys: noMonKeys{},
 				HandshakeLimit: 64 << 10, MessageLimit: 1 << 20, GlobalSeq: reg.NextGlobalSeq,
@@ -160,7 +162,7 @@ func (e *monEndpoint) dial(t *testing.T, peer *monEndpoint) *Link {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	l, err := e.registry().Dial(ctx, []msgr.Address{peer.addr}, nil)
+	l, err := e.registry().Dial(ctx, []ceph.Address{peer.addr}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +183,7 @@ func (e *monEndpoint) published(t *testing.T) *Link {
 }
 
 func ping(n byte) message.Message {
-	return message.Message{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}}
+	return message.Message{Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{n}}
 }
 
 func sendAcked(t *testing.T, l *Link, m message.Message) *Outbound {
@@ -453,13 +455,13 @@ func TestLosslessClosedLinkFinishesQueuedAsNotSent(t *testing.T) {
 // TestLosslessDecisions drives the accepting decisions of handle_reconnect
 // and handle_existing_connection on constructed session states.
 func TestLosslessDecisions(t *testing.T) {
-	low := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}
-	high := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:3300")}
+	low := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}
+	high := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:3300")}
 	if !addrLess(low, high) || addrLess(high, low) {
 		t.Fatal("address order")
 	}
-	newReg := func(self msgr.Address) *Lossless {
-		r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []msgr.Address{self}, Supported: MonPeerFeatures,
+	newReg := func(self ceph.Address) *Lossless {
+		r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{self}, Supported: MonPeerFeatures,
 			Required: MonPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
 		if err != nil {
 			t.Fatal(err)
@@ -467,9 +469,9 @@ func TestLosslessDecisions(t *testing.T) {
 		t.Cleanup(r.Close)
 		return r
 	}
-	link := func(r *Lossless, peer msgr.Address, state linkState, cc, sc, cs, pgs uint64) *Link {
+	link := func(r *Lossless, peer ceph.Address, state linkState, cc, sc, cs, pgs uint64) *Link {
 		r.mu.Lock()
-		l := r.newLinkLocked([]msgr.Address{peer})
+		l := r.newLinkLocked([]ceph.Address{peer})
 		r.mu.Unlock()
 		l.state, l.clientCookie, l.serverCookie, l.connectSeq, l.peerGlobalSeq = state, cc, sc, cs, pgs
 		l.identity.Generation, l.established = 1, true
@@ -477,29 +479,29 @@ func TestLosslessDecisions(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name            string
-		self, peer      msgr.Address
+		self, peer      ceph.Address
 		state           linkState
 		replacing       bool
 		cc, sc, cs, pgs uint64
 		rc              reconnectRequest
-		tag             msgr.Tag
+		tag             transport.Tag
 		payload         []byte
 		claimed         bool
 	}{
-		{"no session", low, high, linkClosed, false, 1, 2, 1, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, msgr.SessionReset, []byte{1}, false},
-		{"replacing", low, high, linkReady, true, 1, 2, 1, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, msgr.SessionRetryGlobal, u64Payload(5), false},
-		{"cookie", low, high, linkReady, false, 1, 2, 1, 5, reconnectRequest{clientCookie: 3, globalSeq: 6, connectSeq: 2}, msgr.SessionReset, []byte{1}, false},
-		{"partial", low, high, linkReady, false, 1, 0, 1, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, msgr.SessionReset, []byte{0}, false},
-		{"stale global", low, high, linkReady, false, 1, 2, 1, 7, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, msgr.SessionRetryGlobal, u64Payload(7), false},
-		{"stale connect", low, high, linkReady, false, 1, 2, 4, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, msgr.SessionRetry, u64Payload(4), false},
-		{"race lost", low, high, linkConnecting, false, 1, 2, 2, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, msgr.Wait, nil, false},
+		{"no session", low, high, linkClosed, false, 1, 2, 1, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, transport.SessionReset, []byte{1}, false},
+		{"replacing", low, high, linkReady, true, 1, 2, 1, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, transport.SessionRetryGlobal, u64Payload(5), false},
+		{"cookie", low, high, linkReady, false, 1, 2, 1, 5, reconnectRequest{clientCookie: 3, globalSeq: 6, connectSeq: 2}, transport.SessionReset, []byte{1}, false},
+		{"partial", low, high, linkReady, false, 1, 0, 1, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, transport.SessionReset, []byte{0}, false},
+		{"stale global", low, high, linkReady, false, 1, 2, 1, 7, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, transport.SessionRetryGlobal, u64Payload(7), false},
+		{"stale connect", low, high, linkReady, false, 1, 2, 4, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, transport.SessionRetry, u64Payload(4), false},
+		{"race lost", low, high, linkConnecting, false, 1, 2, 2, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, transport.Wait, nil, false},
 		{"race won", high, low, linkConnecting, false, 1, 2, 2, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, 0, nil, true},
 		{"resume", low, high, linkStandby, false, 1, 2, 1, 5, reconnectRequest{clientCookie: 1, globalSeq: 6, connectSeq: 2}, 0, nil, true},
 	} {
 		r := newReg(c.self)
 		l := link(r, c.peer, c.state, c.cc, c.sc, c.cs, c.pgs)
 		l.replacing = c.replacing
-		c.rc.addresses = []msgr.Address{c.peer}
+		c.rc.addresses = []ceph.Address{c.peer}
 		claim, answer, err := r.reconnect(c.rc, cephx.PeerTicket{})
 		if err != nil || (claim != nil) != c.claimed || answer.tag != c.tag || string(answer.payload) != string(c.payload) {
 			t.Errorf("%s: claim %v answer %+v err %v", c.name, claim != nil, answer, err)
@@ -510,27 +512,27 @@ func TestLosslessDecisions(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name        string
-		self, peer  msgr.Address
+		self, peer  ceph.Address
 		state       linkState
 		replacing   bool
 		cc, sc, pgs uint64
 		cookie, gs  uint64
-		tag         msgr.Tag
+		tag         transport.Tag
 		claimed     bool
 		resets      uint64
 	}{
-		{"replacing", low, high, linkReady, true, 1, 2, 5, 1, 6, msgr.Wait, false, 0},
+		{"replacing", low, high, linkReady, true, 1, 2, 5, 1, 6, transport.Wait, false, 0},
 		{"stale", low, high, linkReady, false, 1, 2, 7, 1, 6, 0, false, 0},
 		{"restarted", low, high, linkReady, false, 1, 2, 5, 3, 6, 0, true, 1},
 		{"continue", low, high, linkConnecting, false, 1, 0, 5, 1, 6, 0, true, 0},
-		{"race lost", low, high, linkConnecting, false, 4, 0, 5, 3, 6, msgr.Wait, false, 0},
+		{"race lost", low, high, linkConnecting, false, 4, 0, 5, 3, 6, transport.Wait, false, 0},
 		{"race won", high, low, linkConnecting, false, 4, 0, 5, 3, 6, 0, true, 0},
 		{"restart while connecting", low, high, linkConnecting, false, 4, 2, 7, 3, 6, 0, true, 1},
 	} {
 		r := newReg(c.self)
 		l := link(r, c.peer, c.state, c.cc, c.sc, 0, c.pgs)
 		l.replacing = c.replacing
-		claim, answer, err := r.clientIdent(AcceptedPeer{Addresses: []msgr.Address{c.peer}, PeerCookie: c.cookie, PeerGlobalSeq: c.gs})
+		claim, answer, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{c.peer}, PeerCookie: c.cookie, PeerGlobalSeq: c.gs})
 		if (claim != nil) != c.claimed || answer.tag != c.tag || (c.name == "stale") != (err != nil) || l.resets != c.resets {
 			t.Errorf("%s: claim %v answer %+v err %v resets %d", c.name, claim != nil, answer, err, l.resets)
 		}
@@ -559,7 +561,7 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) {
 		c.MaxQueued = 1
 		dial := c.Dial
-		c.Dial = func(ctx context.Context, addr msgr.Address) (net.Conn, error) {
+		c.Dial = func(ctx context.Context, addr ceph.Address) (net.Conn, error) {
 			if unreachable.Load() {
 				return nil, errors.New("synthetic unreachable peer")
 			}
@@ -571,7 +573,7 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 	lb := b.published(t)
 	unreachable.Store(true)
 	la.Break()
-	big := message.Message{Type: msgr.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
+	big := message.Message{Type: mon.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
 	big.Front[0] = 1
 	generation := la.Identity().Generation
 	queued, err := la.Send(context.Background(), generation, big)
@@ -647,7 +649,7 @@ func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
 		lb.mu.Unlock()
 		t.Fatal("the message was not written")
 	}
-	if err := lb.transport.Writer.Write(msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{u64Payload(written + 1)}}); err != nil {
+	if err := lb.transport.Writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{u64Payload(written + 1)}}); err != nil {
 		lb.mu.Unlock()
 		t.Fatal(err)
 	}
@@ -683,16 +685,16 @@ func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
 // A SESSION_RECONNECT or RECONNECT_OK acknowledging a sequence this side
 // never wrote is refused before any session state changes.
 func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
-	self := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:3300")}
-	peer := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}
-	r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []msgr.Address{self}, Supported: MonPeerFeatures,
+	self := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:3300")}
+	peer := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}
+	r, err := NewLossless(LosslessConfig{Self: 1, PeerType: 1, Addresses: []ceph.Address{self}, Supported: MonPeerFeatures,
 		Required: MonPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(r.Close)
 	r.mu.Lock()
-	l := r.newLinkLocked([]msgr.Address{peer})
+	l := r.newLinkLocked([]ceph.Address{peer})
 	r.mu.Unlock()
 	// Written up to 3: 2 acknowledged, 3 requeued at the front of the queue.
 	requeued := &Outbound{link: l, done: make(chan struct{}), seq: 3, written: true}
@@ -701,8 +703,8 @@ func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
 	l.identity.Generation, l.established = 1, true
 	l.outSeq, l.queue = 2, []*Outbound{requeued}
 	l.mu.Unlock()
-	rc := reconnectRequest{addresses: []msgr.Address{peer}, clientCookie: 1, globalSeq: 6, connectSeq: 2, messageSeq: 4}
-	if claim, _, err := r.reconnect(rc, cephx.PeerTicket{}); claim != nil || !errors.Is(err, msgr.ErrFrame) {
+	rc := reconnectRequest{addresses: []ceph.Address{peer}, clientCookie: 1, globalSeq: 6, connectSeq: 2, messageSeq: 4}
+	if claim, _, err := r.reconnect(rc, cephx.PeerTicket{}); claim != nil || !errors.Is(err, message.ErrFrame) {
 		t.Fatalf("reconnect acknowledging 4: claim %v, %v", claim != nil, err)
 	}
 	l.mu.Lock()
@@ -719,8 +721,8 @@ func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
 	l.mu.Lock()
 	l.state, l.attempt = linkConnecting, 7
 	l.mu.Unlock()
-	_, tr, err := l.answer(7, msgr.Frame{Tag: msgr.SessionReconnectOK, Segments: [][]byte{u64Payload(4)}}, &authenticatedChannel{})
-	if tr != nil || !errors.Is(err, msgr.ErrFrame) {
+	_, tr, err := l.answer(7, transport.Frame{Tag: transport.SessionReconnectOK, Segments: [][]byte{u64Payload(4)}}, &authenticatedChannel{})
+	if tr != nil || !errors.Is(err, message.ErrFrame) {
 		t.Fatalf("RECONNECT_OK acknowledging 4: transport %v, %v", tr != nil, err)
 	}
 	l.mu.Lock()
@@ -729,7 +731,7 @@ func TestLosslessReconnectRefusesUnwrittenSequences(t *testing.T) {
 	if pending.resume {
 		t.Fatal("a refused RECONNECT_OK recorded a resumption")
 	}
-	if _, tr, err := l.answer(7, msgr.Frame{Tag: msgr.SessionReconnectOK, Segments: [][]byte{u64Payload(3)}}, &authenticatedChannel{}); tr == nil || err != nil {
+	if _, tr, err := l.answer(7, transport.Frame{Tag: transport.SessionReconnectOK, Segments: [][]byte{u64Payload(3)}}, &authenticatedChannel{}); tr == nil || err != nil {
 		t.Fatalf("RECONNECT_OK acknowledging 3: transport %v, %v", tr != nil, err)
 	}
 }

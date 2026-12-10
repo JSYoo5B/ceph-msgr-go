@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 var (

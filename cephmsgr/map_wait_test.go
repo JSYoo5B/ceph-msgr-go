@@ -2,14 +2,14 @@ package cephmsgr
 
 import (
 	"context"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sync"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -33,7 +33,7 @@ type mapWaitTestResult struct {
 func mapWaitTestFixture(t *testing.T) *namedTestFixture {
 	t.Helper()
 	f := namedTestFixtureFor(t, namedTestAddressB(), func(o *Options, _ []namedTestMember) { o.MaxInFlight = 1 }, nil)
-	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
+	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	waitClientState(t, f.c, f.ctx, func(s State) bool { return s.Manager.MapEpoch == 1 })
 	return f
 }
@@ -102,7 +102,7 @@ func mapWaitTestManagerMessage(t *testing.T, active maps.Mgr, epoch uint32) mess
 	body.Raw(schema.Front[availableOffset:])
 	front := wire.Encoder{}
 	front.Struct(14, 6, body.Data)
-	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: front.Data}
+	return message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: front.Data}
 }
 
 func TestWaitMapInitialAndConcurrentMetadataUpdates(t *testing.T) {
@@ -138,7 +138,7 @@ func TestWaitMapInitialAndConcurrentMetadataUpdates(t *testing.T) {
 		}
 		managers = append(managers, got.mgr)
 	}
-	members := []namedTestMember{{"replacement", mapWaitTestPrimaryAddresses(f)}, {"b", []msgr.Address{namedTestAddressB()}}}
+	members := []namedTestMember{{"replacement", mapWaitTestPrimaryAddresses(f)}, {"b", []ceph.Address{namedTestAddressB()}}}
 	f.primary.send(t, f.ctx, memberStateMap(2, members))
 	var monitors []MonitorState
 	for _, result := range monitorResults {
@@ -164,8 +164,8 @@ func TestWaitMapInitialAndConcurrentMetadataUpdates(t *testing.T) {
 	mapWaitTestLocalOnly(t, f, 1)
 }
 
-func mapWaitTestPrimaryAddresses(f *namedTestFixture) []msgr.Address {
+func mapWaitTestPrimaryAddresses(f *namedTestFixture) []ceph.Address {
 	f.c.core.Mu.Lock()
 	defer f.c.core.Mu.Unlock()
-	return append([]msgr.Address(nil), f.c.core.MonMap.Members[0].Addresses...)
+	return append([]ceph.Address(nil), f.c.core.MonMap.Members[0].Addresses...)
 }

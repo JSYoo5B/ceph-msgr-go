@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"slices"
@@ -10,14 +11,13 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func daemonSelf(id uint64) DaemonIdentity {
 	return DaemonIdentity{
 		EntityType: 4,
 		ID:         id,
-		Addresses: []msgr.Address{
+		Addresses: []ceph.Address{
 			{Type: 2, Nonce: 91, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")},
 			{Type: 1, Nonce: 91, Endpoint: netip.MustParseAddrPort("192.0.2.30:6803")},
 		},
@@ -98,7 +98,7 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 		self := valid
 		mutate(&self)
 		client, server := net.Pipe()
-		_, err := HandshakeDaemon(context.Background(), client, msgr.Address{}, 4, 3, ServiceAuth{}, self, CRCMode, 1<<20, time.Second)
+		_, err := HandshakeDaemon(context.Background(), client, ceph.Address{}, 4, 3, ServiceAuth{}, self, CRCMode, 1<<20, time.Second)
 		if err == nil {
 			t.Fatalf("%s: admitted", name)
 		}

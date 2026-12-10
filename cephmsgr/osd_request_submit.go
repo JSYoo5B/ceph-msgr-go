@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func setChunkWireInput(op OSDOperation) osd.SetChunkInput {
@@ -188,7 +187,7 @@ func (o *OSDConnection) request(ctx context.Context, request OSDRequest, owner *
 		err = validateOSDReply(input, decoded, redirect)
 	}
 	if err != nil {
-		cause := fmt.Errorf("%w: invalid OSD reply: %w", msgr.ErrFrame, err)
+		cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &OutcomeUnknownError{Cause: cause}
 	}

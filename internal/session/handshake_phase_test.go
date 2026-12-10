@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"strings"
@@ -12,7 +15,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -72,20 +74,20 @@ func TestHandshakeAuthenticatedChannelPhaseFailuresPublishNothing(t *testing.T) 
 		cause       error
 		text        string
 	}{
-		{"CRC bad signature", CRCMode, handshakePeerConfig{mode: 1, badSignature: true}, false, "signature", msgr.ErrAuthentication, ""},
-		{"secure bad signature", SecureMode, handshakePeerConfig{mode: 2, badSignature: true}, false, "signature", msgr.ErrAuthentication, ""},
-		{"CRC short signature", CRCMode, handshakePeerConfig{mode: 1, shortSignature: true}, false, "signature", msgr.ErrAuthentication, ""},
-		{"secure short signature", SecureMode, handshakePeerConfig{mode: 2, shortSignature: true}, false, "signature", msgr.ErrAuthentication, ""},
+		{"CRC bad signature", CRCMode, handshakePeerConfig{mode: 1, badSignature: true}, false, "signature", transport.ErrAuthentication, ""},
+		{"secure bad signature", SecureMode, handshakePeerConfig{mode: 2, badSignature: true}, false, "signature", transport.ErrAuthentication, ""},
+		{"CRC short signature", CRCMode, handshakePeerConfig{mode: 1, shortSignature: true}, false, "signature", transport.ErrAuthentication, ""},
+		{"secure short signature", SecureMode, handshakePeerConfig{mode: 2, shortSignature: true}, false, "signature", transport.ErrAuthentication, ""},
 		{"CRC refuses secure selection", CRCMode, handshakePeerConfig{mode: 2}, false, "authentication", nil, "server selected connection mode 2, requested 1"},
 		{"secure refuses CRC selection", SecureMode, handshakePeerConfig{mode: 1}, false, "authentication", nil, "server selected connection mode 1, requested 2"},
 		{"CRC rejected method", CRCMode, handshakePeerConfig{}, false, "authentication", nil, ""},
 		{"secure short connection secret", SecureMode, handshakePeerConfig{mode: 2}, true, "authentication", nil, "incomplete authentication"},
-		{"CRC truncated AUTH_DONE", CRCMode, handshakePeerConfig{mode: 1, malformedTag: msgr.AuthDone}, false, "authentication", msgr.ErrFrame, ""},
-		{"secure truncated AUTH_DONE", SecureMode, handshakePeerConfig{mode: 2, malformedTag: msgr.AuthDone}, false, "authentication", msgr.ErrFrame, ""},
-		{"CRC truncated COMPRESSION_DONE", CRCMode, handshakePeerConfig{mode: 1, malformedTag: msgr.CompressionDone}, false, "compression negotiation", msgr.ErrFrame, ""},
-		{"secure unoffered compression", SecureMode, handshakePeerConfig{mode: 2, selectedCompression: msgr.CompAlgZstd}, false, "compression negotiation", nil, "unsupported compression method"},
-		{"CRC missing features", CRCMode, handshakePeerConfig{mode: 1, missingFeatures: &missing}, false, "session identification", msgr.ErrFeatures, "peer requires 0x4000000000000000"},
-		{"secure truncated SERVER_IDENT", SecureMode, handshakePeerConfig{mode: 2, malformedTag: msgr.ServerIdent}, false, "session identification", msgr.ErrFrame, ""},
+		{"CRC truncated AUTH_DONE", CRCMode, handshakePeerConfig{mode: 1, malformedTag: transport.AuthDone}, false, "authentication", message.ErrFrame, ""},
+		{"secure truncated AUTH_DONE", SecureMode, handshakePeerConfig{mode: 2, malformedTag: transport.AuthDone}, false, "authentication", message.ErrFrame, ""},
+		{"CRC truncated COMPRESSION_DONE", CRCMode, handshakePeerConfig{mode: 1, malformedTag: transport.CompressionDone}, false, "compression negotiation", message.ErrFrame, ""},
+		{"secure unoffered compression", SecureMode, handshakePeerConfig{mode: 2, selectedCompression: transport.CompAlgZstd}, false, "compression negotiation", nil, "unsupported compression method"},
+		{"CRC missing features", CRCMode, handshakePeerConfig{mode: 1, missingFeatures: &missing}, false, "session identification", transport.ErrFeatures, "peer requires 0x4000000000000000"},
+		{"secure truncated SERVER_IDENT", SecureMode, handshakePeerConfig{mode: 2, malformedTag: transport.ServerIdent}, false, "session identification", message.ErrFrame, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client, peer := net.Pipe()
@@ -101,7 +103,7 @@ func TestHandshakeAuthenticatedChannelPhaseFailuresPublishNothing(t *testing.T) 
 			go func() { done <- handshakePeer(peer, fixture, cfg) }()
 			conn := &closeRecordingConn{Conn: client}
 			transport, err := Handshake(context.Background(), conn,
-				msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
+				ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
 				1, 0, auth, test.requested, 4096, time.Second)
 			requireUnpublishedFailure(t, conn, transport, err, test.stage, test.cause, test.text)
 			var rejected *cephx.AuthenticationError
@@ -129,7 +131,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				t.Cleanup(func() { client.Close(); peer.Close() })
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, freshMDSPeerDefaults()) }()
-				tr, err := HandshakeFreshMDS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
+				tr, err := HandshakeFreshMDS(context.Background(), client, ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -153,8 +155,8 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 				conn := &closeRecordingConn{Conn: client}
-				tr, err := HandshakeFreshMDS(context.Background(), conn, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
-				requireUnpublishedFailure(t, conn, tr, err, "signature", msgr.ErrAuthentication, "")
+				tr, err := HandshakeFreshMDS(context.Background(), conn, ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
+				requireUnpublishedFailure(t, conn, tr, err, "signature", transport.ErrAuthentication, "")
 				if err := <-done; err != nil {
 					t.Fatal("bad signature led to further client traffic", err)
 				}
@@ -167,7 +169,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				client, peer := net.Pipe()
 				t.Cleanup(func() { client.Close(); peer.Close() })
 				cfg := freshMDSPeerDefaults()
-				cfg.reconnect = func(f msgr.Frame, r *msgr.Reader, w *msgr.Writer) error {
+				cfg.reconnect = func(f transport.Frame, r *transport.Reader, w *transport.Writer) error {
 					got, err := decodeReconnect(f)
 					if err != nil {
 						return err
@@ -177,16 +179,16 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 					}
 					e := wire.Encoder{}
 					e.U64(4)
-					if err := w.Write(msgr.Frame{Tag: msgr.SessionReconnectOK, Segments: [][]byte{e.Data}}); err != nil {
+					if err := w.Write(transport.Frame{Tag: transport.SessionReconnectOK, Segments: [][]byte{e.Data}}); err != nil {
 						return err
 					}
 					r.Read()
 					return nil
 				}
-				state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, InSeq: 9, Features: Features, GlobalID: 42, instance: testInstance(77, 100)}
+				state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, InSeq: 9, Features: Features, GlobalID: 42, instance: testInstance(77, 100)}
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
-				tr, err := HandshakeResumeCephFS(context.Background(), client, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, state)
+				tr, err := HandshakeResumeCephFS(context.Background(), client, ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, state)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -201,13 +203,13 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 			for _, test := range []struct {
 				name     string
 				globalID uint64
-				answer   msgr.Tag
+				answer   transport.Tag
 				cause    error
 				text     string
 			}{
-				{"resume with another identity", 43, 0, msgr.ErrAuthentication, "different client identity"},
-				{"resume reset", 42, msgr.SessionReset, ErrSessionReset, ""},
-				{"resume wait", 42, msgr.Wait, msgr.ErrFrame, "wait"},
+				{"resume with another identity", 43, 0, transport.ErrAuthentication, "different client identity"},
+				{"resume reset", 42, transport.SessionReset, ErrSessionReset, ""},
+				{"resume wait", 42, transport.Wait, message.ErrFrame, "wait"},
 			} {
 				t.Run(name+"/"+test.name, func(t *testing.T) {
 					auth, fixture, err := freshMDSAuthorizer(kind, mode)
@@ -218,28 +220,28 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 					t.Cleanup(func() { client.Close(); peer.Close() })
 					cfg := freshMDSPeerDefaults()
 					reconnected := false
-					cfg.reconnect = func(f msgr.Frame, r *msgr.Reader, w *msgr.Writer) error {
+					cfg.reconnect = func(f transport.Frame, r *transport.Reader, w *transport.Writer) error {
 						if _, err := decodeReconnect(f); err != nil {
 							return err
 						}
 						reconnected = true
 						payload := []byte(nil)
 						switch test.answer {
-						case msgr.SessionReset:
+						case transport.SessionReset:
 							payload = []byte{1}
-						case msgr.Wait:
+						case transport.Wait:
 							payload = nativeWait.Segments[0]
 						}
-						if err := w.Write(msgr.Frame{Tag: test.answer, Segments: [][]byte{payload}}); err != nil {
+						if err := w.Write(transport.Frame{Tag: test.answer, Segments: [][]byte{payload}}); err != nil {
 							return err
 						}
 						return freshMDSNoTraffic(r)
 					}
-					state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, Features: Features, GlobalID: test.globalID, instance: testInstance(77, 100)}
+					state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, Features: Features, GlobalID: test.globalID, instance: testInstance(77, 100)}
 					done := make(chan error, 1)
 					go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 					conn := &closeRecordingConn{Conn: client}
-					tr, err := HandshakeResumeCephFS(context.Background(), conn, msgr.Address{Type: 2}, 0, auth, mode, 4096, time.Second, state)
+					tr, err := HandshakeResumeCephFS(context.Background(), conn, ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, state)
 					requireUnpublishedFailure(t, conn, tr, err, "session reconnect", test.cause, test.text)
 					peerErr := <-done
 					if test.answer == 0 {

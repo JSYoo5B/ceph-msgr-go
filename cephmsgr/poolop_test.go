@@ -3,12 +3,12 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func TestPoolOpSelfManagedAndPoolSnapshots(t *testing.T) {
@@ -97,7 +97,7 @@ func TestPoolOpWireAndRefusalsAndUnknownOutcome(t *testing.T) {
 }
 
 func TestPoolOpEncodingMatchesTheNativeLayout(t *testing.T) {
-	m := msgr.PoolOp([16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, 0x01020304, msgr.PoolOpDeleteUnmanagedSnap, 0x1112131415161718, "né")
+	m := mon.PoolOp([16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, 0x01020304, mon.PoolOpDeleteUnmanagedSnap, 0x1112131415161718, "né")
 	want := []byte{0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0} // paxos version, session -1, tid
 	want = append(want, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) // fsid
 	want = append(want, 4, 3, 2, 1)                                            // pool

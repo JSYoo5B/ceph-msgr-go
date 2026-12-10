@@ -3,12 +3,12 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -49,7 +49,7 @@ func watcherTestData() []byte {
 	item.U64(77)
 	item.U64(123)
 	item.U32(37)
-	msgr.Address{Type: 2, Nonce: 456}.Encode(&item)
+	ceph.Address{Type: 2, Nonce: 456}.Encode(&item)
 	body := wire.Encoder{}
 	body.U32(1)
 	body.Struct(2, 1, item.Data)
@@ -115,7 +115,7 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 				}
 			default:
 				var unknown *OutcomeUnknownError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, msgr.ErrFrame) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) {
 					t.Fatal("invalid listing completed", got.err)
 				}
 			}
@@ -136,7 +136,7 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 // five watchers-native-* vectors (IPv4/IPv6 entries, maximum cookie, empty list
 // and EACCES/ENOENT; regenerate with `encode-osd-watchers`, see runNativeEncoder
 // in integration/fixture; provenance in
-// internal/osd/testdata/watchers-native-provenance.json). The native watcher-list
+// internal/proto/osd/testdata/watchers-native-provenance.json). The native watcher-list
 // encoder produced the output; Go supplies only logical inputs. The refusals are
 // logical inputs, not daemon permission evidence, and this peer is synthetic.
 func TestOSDWatcherPublicWireMatchesFreshNative(t *testing.T) {

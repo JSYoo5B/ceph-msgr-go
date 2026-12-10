@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 func publicNativeMDSFront(t *testing.T, name string) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../internal/mds/testdata/mds-map-native-" + name + ".front.hex")
+	data, err := os.ReadFile("../internal/proto/mds/testdata/mds-map-native-" + name + ".front.hex")
 	if err != nil {
 		t.Fatal(err)
 	}

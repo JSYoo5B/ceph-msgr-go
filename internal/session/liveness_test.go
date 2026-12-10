@@ -3,37 +3,37 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestKeepaliveAcknowledgmentsKeepAnIdleSessionAlive(t *testing.T) {
 	client, peer := net.Pipe()
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
 	config := Config{WriteTimeout: time.Second, KeepaliveInterval: 20 * time.Millisecond, KeepaliveTimeout: 200 * time.Millisecond}
-	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, config, nil, nil)
+	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, config, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
-	r, w := msgr.NewReader(peer, 0), msgr.NewWriter(peer, 0)
+	r, w := transport.NewReader(peer, 0), transport.NewWriter(peer, 0)
 	started := time.Now()
 	for time.Since(started) < 3*config.KeepaliveTimeout {
 		f, err := r.Read()
-		if err != nil || f.Tag != msgr.Keepalive {
+		if err != nil || f.Tag != transport.Keepalive {
 			t.Fatal("idle connection did not send a valid probe", f.Tag, err)
 		}
-		if err := w.Write(msgr.Frame{Tag: msgr.KeepaliveAck, Segments: f.Segments}); err != nil {
+		if err := w.Write(transport.Frame{Tag: transport.KeepaliveAck, Segments: f.Segments}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	finished := make(chan error, 1)
-	go func() { _, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage}); finished <- err }()
+	go func() { _, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage}); finished <- err }()
 	readRequest(t, r)
 	// Consume outgoing probes without acknowledging them. TCP stays open
 	// until the Messenger liveness detector terminates the silent session.
@@ -57,20 +57,20 @@ func TestKeepaliveAcknowledgmentsKeepAnIdleSessionAlive(t *testing.T) {
 func TestWriteStallSeparatesStartedAndQueuedOutcomes(t *testing.T) {
 	client, peer := net.Pipe()
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
-	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0)}, Config{WriteTimeout: 200 * time.Millisecond}, nil, nil)
+	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{WriteTimeout: 200 * time.Millisecond}, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	finished := make(chan error, 1)
-	go func() { _, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage}); finished <- err }()
+	go func() { _, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage}); finished <- err }()
 	if _, err := io.ReadFull(peer, make([]byte, 16)); err != nil {
 		t.Fatal(err)
 	}
 	// The rest of the first frame blocks. A second request has no opportunity
 	// to start transmission, so its local deadline has a known outcome.
 	queued, stop := context.WithTimeout(ctx, 30*time.Millisecond)
-	_, err := s.Call(queued, message.Message{Type: msgr.MonCommandMessage})
+	_, err := s.Call(queued, message.Message{Type: ceph.MonCommandMessage})
 	stop()
 	var unknown *OutcomeUnknownError
 	if !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) {

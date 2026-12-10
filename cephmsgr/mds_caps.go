@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // Capability, lease, snapshot-realm and quota wire messages. The caller owns
@@ -128,11 +128,11 @@ func encodeMDSCaps(caps MDSCaps, flushTID uint64, limit uint32) (message.Message
 // ReleaseCaps sends one MClientCapRelease batch. osdEpochBarrier is the
 // caller's OSD map barrier for the released capabilities.
 func (s *MDSSession) ReleaseCaps(ctx context.Context, items []MDSCapItem, osdEpochBarrier uint32) error {
-	message, err := mds.EncodeCapRelease(slices.Clone(items), osdEpochBarrier)
+	msg, err := mds.EncodeCapRelease(slices.Clone(items), osdEpochBarrier)
 	if err != nil {
 		return fmt.Errorf("ceph: MDS capability release: %w", ErrLimitExceeded)
 	}
-	return s.sendMessage(ctx, message)
+	return s.sendMessage(ctx, msg)
 }
 
 // SendLease sends a client MClientLease (RELEASE or RENEW).
@@ -145,13 +145,13 @@ func (s *MDSSession) SendLease(ctx context.Context, lease MDSLease) error {
 
 // decodePush decodes one counted MDS push into an event. Only server-side
 // operations are accepted.
-func decodePush(message message.Message, limit uint32) (MDSSessionEvent, error) {
-	event := MDSSessionEvent{Type: message.Type, Transaction: message.Transaction}
+func decodePush(msg message.Message, limit uint32) (MDSSessionEvent, error) {
+	event := MDSSessionEvent{Type: msg.Type, Transaction: msg.Transaction}
 	var err error
-	switch message.Type {
+	switch msg.Type {
 	case mds.ClientCapsMessage:
 		var caps mds.Caps
-		caps, err = mds.DecodeCaps(message, limit)
+		caps, err = mds.DecodeCaps(msg, limit)
 		switch caps.Op {
 		case mds.CapOpGrant, mds.CapOpRevoke, mds.CapOpTrunc, mds.CapOpExport, mds.CapOpImport, mds.CapOpFlushAck, mds.CapOpFlushSnapAck:
 		default:
@@ -162,24 +162,24 @@ func decodePush(message message.Message, limit uint32) (MDSSessionEvent, error) 
 		event.Caps = &caps
 	case mds.ClientLeaseMessage:
 		var lease mds.Lease
-		lease, err = mds.DecodeLease(message, limit)
+		lease, err = mds.DecodeLease(msg, limit)
 		if err == nil && lease.Action != mds.LeaseRevoke && lease.Action != mds.LeaseRenew {
 			err = fmt.Errorf("client lease action %d from MDS", lease.Action)
 		}
 		event.Lease = &lease
 	case mds.ClientSnapMessage:
 		var snap mds.Snap
-		snap, err = mds.DecodeSnap(message, limit)
+		snap, err = mds.DecodeSnap(msg, limit)
 		event.Snap = &snap
 	case mds.ClientQuotaMessage:
 		var quota mds.Quota
-		quota, err = mds.DecodeQuota(message, limit)
+		quota, err = mds.DecodeQuota(msg, limit)
 		event.Quota = &quota
 	default:
-		return event, fmt.Errorf("%w: unsupported MDS message %d", msgr.ErrFeatures, message.Type)
+		return event, fmt.Errorf("%w: unsupported MDS message %d", transport.ErrFeatures, msg.Type)
 	}
 	if err != nil {
-		return MDSSessionEvent{}, fmt.Errorf("%w: invalid MDS push: %w", msgr.ErrFrame, err)
+		return MDSSessionEvent{}, fmt.Errorf("%w: invalid MDS push: %w", message.ErrFrame, err)
 	}
 	return event, nil
 }

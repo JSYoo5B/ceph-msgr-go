@@ -1,14 +1,14 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sort"
 	"sync"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -17,7 +17,7 @@ import (
 func modulePolicyStateMap(active maps.Mgr, epoch uint32, always map[uint32][]string, disabled []string) message.Message {
 	e := wire.Encoder{}
 	e.U32(epoch)
-	msgr.EncodeAddresses(&e, active.Addresses)
+	ceph.EncodeAddresses(&e, active.Addresses)
 	e.U64(active.GlobalID)
 	e.U8(1)
 	e.String(active.Name)
@@ -53,12 +53,12 @@ func modulePolicyStateMap(active maps.Mgr, epoch uint32, always map[uint32][]str
 	strings(disabled)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
-	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
+	return message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerModulePolicyOwnershipReplacementAndClose(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
-	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
+	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	initial := waitClientState(t, f.c, f.ctx, func(s State) bool { return s.Manager.MapEpoch == 1 })
 	if initial.Manager.AlwaysOnModules != nil || initial.Manager.ForceDisabledModules != nil {
 		t.Fatal("absent policy is not nil", initial.Manager)
@@ -147,7 +147,7 @@ func TestSnapshotManagerModulePolicyOwnershipReplacementAndClose(t *testing.T) {
 
 func TestSnapshotManagerModulePolicyEmptyReplacement(t *testing.T) {
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
-	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
+	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	waitClientState(t, f.c, f.ctx, func(s State) bool { return s.Manager.MapEpoch == 1 })
 	f.c.core.Mu.Lock()
 	active := f.c.core.MgrMap

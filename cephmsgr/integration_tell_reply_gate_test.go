@@ -5,13 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"io"
 	"net"
 	"sync"
 	"sync/atomic"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -95,7 +97,7 @@ func (g *tellReplyGate) closeHeld() error {
 func (g *tellReplyGate) bind(c *tellReplyGateConn, message message.Message) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if !g.armed || g.bound || message.Type != msgr.TellCommandMessage ||
+	if !g.armed || g.bound || message.Type != ceph.TellCommandMessage ||
 		sha256.Sum256(message.Front) != g.front || sha256.Sum256(message.Data) != g.data {
 		return
 	}
@@ -105,7 +107,7 @@ func (g *tellReplyGate) bind(c *tellReplyGateConn, message message.Message) {
 func (g *tellReplyGate) withholds(c *tellReplyGateConn, message message.Message, frameBytes int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if !g.bound || g.holder != c || message.Type != msgr.TellCommandReplyMessage || message.Transaction != g.transaction {
+	if !g.bound || g.holder != c || message.Type != ceph.TellCommandReplyMessage || message.Transaction != g.transaction {
 		return false
 	}
 	g.reply = tellHeldReply{c.connection, message.Type, message.Transaction, message.Sequence, frameBytes}
@@ -139,10 +141,10 @@ func newTellReplyGateConn(conn net.Conn, gate *tellReplyGate, connection uint64)
 func (c *tellReplyGateConn) Write(p []byte) (int, error) {
 	// Bind before the bytes leave, so the reply cannot arrive ahead of the
 	// binding. The session writes one complete frame per Write call.
-	if len(p) >= 32 && p[0] == byte(msgr.Message) && msgr.CRC(0, p[:28]) == binary.LittleEndian.Uint32(p[28:32]) {
+	if len(p) >= 32 && p[0] == byte(transport.Message) && wire.CRC(0, p[:28]) == binary.LittleEndian.Uint32(p[28:32]) {
 		reader := bytes.NewReader(p)
-		if frame, err := msgr.NewReader(reader, tellReplyGateFrameLimit).Read(); err == nil && reader.Len() == 0 {
-			if message, err := msgr.DecodeMessage(frame); err == nil {
+		if frame, err := transport.NewReader(reader, tellReplyGateFrameLimit).Read(); err == nil && reader.Len() == 0 {
+			if message, err := transport.DecodeMessage(frame); err == nil {
 				c.gate.bind(c, message)
 			}
 		}
@@ -207,14 +209,14 @@ func (c *tellReplyGateConn) Read(p []byte) (int, error) {
 func (c *tellReplyGateConn) parse() (progressed, withheld bool) {
 	for len(c.pending) > 0 {
 		if !c.bannerDone {
-			if len(c.pending) < len(msgr.BannerPrefix)+2 {
+			if len(c.pending) < len(transport.BannerPrefix)+2 {
 				return progressed, false
 			}
-			if !bytes.HasPrefix(c.pending, []byte(msgr.BannerPrefix)) {
+			if !bytes.HasPrefix(c.pending, []byte(transport.BannerPrefix)) {
 				c.abandon(errors.New("gated stream does not start with a msgr2 banner"))
 				return true, false
 			}
-			size := len(msgr.BannerPrefix) + 2 + int(binary.LittleEndian.Uint16(c.pending[len(msgr.BannerPrefix):]))
+			size := len(transport.BannerPrefix) + 2 + int(binary.LittleEndian.Uint16(c.pending[len(transport.BannerPrefix):]))
 			if len(c.pending) < size {
 				return progressed, false
 			}
@@ -223,7 +225,7 @@ func (c *tellReplyGateConn) parse() (progressed, withheld bool) {
 			continue
 		}
 		input := bytes.NewReader(c.pending)
-		frame, err := msgr.NewReader(input, tellReplyGateFrameLimit).Read()
+		frame, err := transport.NewReader(input, tellReplyGateFrameLimit).Read()
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return progressed, false
 		}
@@ -232,8 +234,8 @@ func (c *tellReplyGateConn) parse() (progressed, withheld bool) {
 			return true, false
 		}
 		consumed := len(c.pending) - input.Len()
-		if frame.Tag == msgr.Message {
-			message, err := msgr.DecodeMessage(frame)
+		if frame.Tag == transport.Message {
+			message, err := transport.DecodeMessage(frame)
 			if err != nil {
 				c.abandon(err)
 				return true, false

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"strings"
@@ -11,7 +13,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // These synthetic peers exercise negotiated wire policy and authenticated
@@ -76,7 +77,7 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 						mode: uint32(mode), offeredMode: mode, peerRole: 4, serverFlags: 1,
 						serverSupported: full &^ (uint64(1) << missing), serverRequired: RequiredFeatures,
 						identFeatures: func(bits uint64) error { advertised <- bits; return nil },
-						afterIdent: func(_ net.Conn, r *msgr.Reader, _ *msgr.Writer) error {
+						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							frame, err := r.Read()
 							if err == nil {
 								return fmt.Errorf("missing profile bit%d permitted application/control frame%d", missing, frame.Tag)
@@ -90,12 +91,12 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				transport, err := Handshake(ctx, client, msgr.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
-				if transport != nil {
-					transport.Conn.Close()
+				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				if peerTransport != nil {
+					peerTransport.Conn.Close()
 					t.Fatal("missing required profile capability produced a transport")
 				}
-				if !errors.Is(err, msgr.ErrFeatures) {
+				if !errors.Is(err, transport.ErrFeatures) {
 					t.Fatal("profile silently downgraded", err)
 				}
 				if got := <-advertised; got != full|crushV2AdmissionFeature {
@@ -131,7 +132,7 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 							}
 							return nil
 						},
-						afterIdent: func(_ net.Conn, r *msgr.Reader, _ *msgr.Writer) error {
+						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							_, err := r.Read()
 							if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 								return nil
@@ -143,18 +144,18 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 						},
 					})
 				}()
-				transport, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
 				if peerRequired == RequiredFeatures|profile {
-					if err != nil || transport == nil {
+					if err != nil || peerTransport == nil {
 						t.Fatal("fixed profile failed negotiation", err)
 					}
-					if transport.Features != Features|profile {
-						t.Fatal("unsupported server features entered negotiated set", transport.Features)
+					if peerTransport.Features != Features|profile {
+						t.Fatal("unsupported server features entered negotiated set", peerTransport.Features)
 					}
-					transport.Conn.Close()
-				} else if transport != nil || !errors.Is(err, msgr.ErrFeatures) {
-					if transport != nil {
-						transport.Conn.Close()
+					peerTransport.Conn.Close()
+				} else if peerTransport != nil || !errors.Is(err, transport.ErrFeatures) {
+					if peerTransport != nil {
+						peerTransport.Conn.Close()
 					}
 					t.Fatal("unsupported peer requirement accepted", err)
 				}
@@ -176,7 +177,7 @@ func TestReplicatedPGV8HandshakeDoesNotDowngradeSecureMode(t *testing.T) {
 			identFeatures: func(uint64) error { return errors.New("security mismatch reached feature identification") },
 		})
 	}()
-	transport, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 4, 0, auth, SecureMode, 4096, time.Second)
+	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, SecureMode, 4096, time.Second)
 	if transport != nil {
 		transport.Conn.Close()
 		t.Fatal("secure profile silently downgraded")

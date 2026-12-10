@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -14,7 +15,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -119,9 +119,9 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 			}}
 			queued := make(chan error, 1)
 			go func() {
-				typ := msgr.MonCommandMessage
+				typ := ceph.MonCommandMessage
 				if mgr {
-					typ = msgr.MgrCommandMessage
+					typ = ceph.MgrCommandMessage
 				}
 				_, err := s.Call(queuedContext, message.Message{Type: typ})
 				queued <- err

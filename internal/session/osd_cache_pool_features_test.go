@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestOSDCachePoolFeaturesAreOptInAndRoleIsolated(t *testing.T) {
@@ -87,13 +87,13 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					}()
 					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 					defer cancel()
-					tr, err := Handshake(ctx, client, msgr.Address{Type: 2}, role, 0, auth, mode, 4096, time.Second)
+					tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, role, 0, auth, mode, 4096, time.Second)
 					if tc.wantError {
 						if tr != nil {
 							tr.Conn.Close()
 							t.Fatal("unsupported cache capability admitted")
 						}
-						if !errors.Is(err, msgr.ErrFeatures) {
+						if !errors.Is(err, transport.ErrFeatures) {
 							t.Fatal("feature refusal changed", err)
 						}
 					} else {

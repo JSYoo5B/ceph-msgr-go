@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -406,9 +406,9 @@ func (s *monMDSMapWatch) run() {
 				return
 			}
 			if register {
-				message := msgr.FSMapUserSubscribe(next, c.options.Hostname)
+				message := maps.FSMapUserSubscribe(next, c.options.Hostname)
 				if s.isMDS {
-					message = msgr.MDSMapSubscribe(s.filesystemID, next, c.options.Hostname)
+					message = maps.MDSMapSubscribe(s.filesystemID, next, c.options.Hostname)
 				}
 				if err := mon.Send(s.ctx, message); err != nil {
 					if watchErr := s.ctx.Err(); watchErr != nil {
@@ -485,7 +485,7 @@ func (c *Client) handleMonMDSMap(source *session.Session, m message.Message) err
 		}
 	}
 	if err != nil {
-		err = fmt.Errorf("%w: invalid MON filesystem map: %w", msgr.ErrFrame, err)
+		err = fmt.Errorf("%w: invalid MON filesystem map: %w", message.ErrFrame, err)
 	}
 	if previous := source.Err(); previous != nil {
 		c.stopMDSMapsForFailedSession(source, previous)

@@ -3,6 +3,7 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestManagerSetupFailureUsesRenewedTicketWithoutChangingManager(t *testing.T) {
@@ -129,7 +129,7 @@ func TestManagerSuccessfulObsoleteSetupDiscardsEarlierEndpointFailures(t *testin
 	for {
 		c.core.Mu.Lock()
 		if c.core.MgrMap.Available {
-			c.core.MgrMap.Addresses = append([]msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6799")}}, c.core.MgrMap.Addresses...)
+			c.core.MgrMap.Addresses = append([]ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6799")}}, c.core.MgrMap.Addresses...)
 			c.core.Mu.Unlock()
 			break
 		}

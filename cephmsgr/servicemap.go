@@ -3,9 +3,10 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -56,7 +57,7 @@ type ServiceEntry struct {
 	Summary string
 }
 
-func publicServiceMap(m msgr.ServiceMap) ServiceMap {
+func publicServiceMap(m mgr.ServiceMap) ServiceMap {
 	out := ServiceMap{Epoch: m.Epoch, Modified: MDSMapTime{Seconds: m.ModifiedSec, Nanoseconds: m.ModifiedNs}, Services: make(map[string]ServiceEntry, len(m.Services)), Raw: m.Raw}
 	for name, s := range m.Services {
 		entry := ServiceEntry{Summary: s.Summary, Daemons: make(map[string]ServiceDaemon, len(s.Daemons))}
@@ -108,8 +109,8 @@ func newServiceMapStream(c *Client, ctx context.Context, cancel context.CancelFu
 
 // registerSource subscribes from epoch 0 so an admitted MON session sends its
 // current full service map, then each later epoch.
-func (s *ServiceMapStream) registerSource(ctx context.Context, mon *session.Session, _ string) error {
-	return mon.Send(ctx, msgr.ServiceMapSubscribe(0, s.watch.client.options.Hostname))
+func (s *ServiceMapStream) registerSource(ctx context.Context, monSession *session.Session, _ string) error {
+	return monSession.Send(ctx, mon.ServiceMapSubscribe(0, s.watch.client.options.Hostname))
 }
 
 // WatchServiceMap registers the client's single active service map watch.
@@ -182,7 +183,7 @@ func (c *Client) handleServiceMap(source *session.Session, m message.Message) er
 	if !accept {
 		return nil
 	}
-	decoded, err := msgr.DecodeServiceMap(m, c.options.MaxFrameSize)
+	decoded, err := mgr.DecodeServiceMap(m, c.options.MaxFrameSize)
 	bytes := uint64(512) + uint64(len(decoded.Raw))
 	c.core.Mu.Lock()
 	if !s.watch.acceptsLocked(source) {

@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -10,7 +12,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // The stateful_server policy (LosslessConfig.ServerOnly), which an MDS gives
@@ -114,15 +115,15 @@ func TestLosslessServerOnlyWaitsForThePeerToResume(t *testing.T) {
 }
 
 func TestLosslessServerOnlyDecisions(t *testing.T) {
-	low := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
-	high := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}
-	config := LosslessConfig{Self: 2, PeerType: 8, Addresses: []msgr.Address{low}, Supported: Features,
+	low := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
+	high := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}
+	config := LosslessConfig{Self: 2, PeerType: 8, Addresses: []ceph.Address{low}, Supported: Features,
 		Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, ServerOnly: true}
 	// Validation: a server-only registry neither dials nor drops the reset
 	// check, and has one decoder.
 	for name, edit := range map[string]func(*LosslessConfig){
 		"dial": func(c *LosslessConfig) {
-			c.Dial = func(context.Context, msgr.Address) (net.Conn, error) { return nil, nil }
+			c.Dial = func(context.Context, ceph.Address) (net.Conn, error) { return nil, nil }
 		},
 		"no reset": func(c *LosslessConfig) { c.NoResetCheck = true },
 		"decoders": func(c *LosslessConfig) {
@@ -145,14 +146,14 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 		}
 		t.Cleanup(r.Close)
 		if server {
-			if l, err := r.Dial(context.Background(), []msgr.Address{high}, nil); l != nil || err == nil {
+			if l, err := r.Dial(context.Background(), []ceph.Address{high}, nil); l != nil || err == nil {
 				t.Errorf("server-only Dial %v", err)
 			}
 		}
 		ticket := cephx.PeerTicket{EntityType: 8, EntityID: "a", GlobalID: 70}
 		link := func(state linkState) *Link {
 			r.mu.Lock()
-			l := r.newLinkLocked([]msgr.Address{high})
+			l := r.newLinkLocked([]ceph.Address{high})
 			r.mu.Unlock()
 			l.mu.Lock()
 			l.state, l.clientCookie, l.serverCookie, l.connectSeq, l.peerGlobalSeq = state, 1, 2, 1, 5
@@ -164,8 +165,8 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 		// address is greater: a peer-to-peer endpoint answers WAIT, a server
 		// resumes (native handle_reconnect tests policy.server).
 		l := link(linkReady)
-		claim, answer, err := r.reconnect(reconnectRequest{addresses: []msgr.Address{high}, clientCookie: 1, serverCookie: 2, globalSeq: 6, connectSeq: 1}, ticket)
-		if err != nil || (claim == nil) != !server || (!server && answer.tag != msgr.Wait) {
+		claim, answer, err := r.reconnect(reconnectRequest{addresses: []ceph.Address{high}, clientCookie: 1, serverCookie: 2, globalSeq: 6, connectSeq: 1}, ticket)
+		if err != nil || (claim == nil) != !server || (!server && answer.tag != transport.Wait) {
 			t.Errorf("server %v: equal connect sequence answered %+v %+v %v", server, claim, answer, err)
 		}
 		if claim != nil {
@@ -179,8 +180,8 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 		l.mu.Lock()
 		l.clientCookie = 0
 		l.mu.Unlock()
-		claim, answer, err = r.clientIdent(AcceptedPeer{Addresses: []msgr.Address{high}, Ticket: ticket, PeerCookie: 3, PeerGlobalSeq: 6})
-		if err != nil || (claim == nil) != !server || (!server && answer.tag != msgr.Wait) {
+		claim, answer, err = r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, Ticket: ticket, PeerCookie: 3, PeerGlobalSeq: 6})
+		if err != nil || (claim == nil) != !server || (!server && answer.tag != transport.Wait) {
 			t.Errorf("server %v: connection race answered %+v %+v %v", server, claim, answer, err)
 		}
 		if claim != nil {
@@ -191,10 +192,10 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 }
 
 func TestLosslessSameEntityAndMarkDown(t *testing.T) {
-	high := msgr.Address{Type: 0, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}
+	high := ceph.Address{Type: 0, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}
 	other := high
 	other.Nonce = 78
-	r, err := NewLossless(LosslessConfig{Self: 2, PeerType: 8, Addresses: []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}},
+	r, err := NewLossless(LosslessConfig{Self: 2, PeerType: 8, Addresses: []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}},
 		Supported: Features, Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16,
 		ServerOnly: true, SameEntity: true})
 	if err != nil {
@@ -203,7 +204,7 @@ func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 	defer r.Close()
 	ticket := cephx.PeerTicket{EntityType: 8, EntityID: "a", GlobalID: 70}
 	r.mu.Lock()
-	l := r.newLinkLocked([]msgr.Address{high})
+	l := r.newLinkLocked([]ceph.Address{high})
 	r.mu.Unlock()
 	o := &Outbound{link: l, done: make(chan struct{}), generation: 1}
 	l.mu.Lock()
@@ -212,30 +213,30 @@ func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 	l.mu.Unlock()
 	// Two clients presenting TYPE_ANY address vectors that differ only in
 	// the nonce are two sessions.
-	if !r.Live([]msgr.Address{high}) || r.Live([]msgr.Address{other}) {
+	if !r.Live([]ceph.Address{high}) || r.Live([]ceph.Address{other}) {
 		t.Fatal("client address vectors share a session")
 	}
 	// Another entity presenting the session's address vector is refused
 	// before any state changes, by CLIENT_IDENT and by SESSION_RECONNECT.
 	intruder := cephx.PeerTicket{EntityType: 8, EntityID: "b", GlobalID: 71}
-	if claim, _, err := r.clientIdent(AcceptedPeer{Addresses: []msgr.Address{high}, Ticket: intruder, PeerCookie: 9, PeerGlobalSeq: 6}); claim != nil || !errors.Is(err, ErrPeerIdentity) {
+	if claim, _, err := r.clientIdent(AcceptedPeer{Addresses: []ceph.Address{high}, Ticket: intruder, PeerCookie: 9, PeerGlobalSeq: 6}); claim != nil || !errors.Is(err, ErrPeerIdentity) {
 		t.Fatalf("other entity's identification %+v %v", claim, err)
 	}
-	if claim, _, err := r.reconnect(reconnectRequest{addresses: []msgr.Address{high}, clientCookie: 1, serverCookie: 2, globalSeq: 6, connectSeq: 2}, intruder); claim != nil || !errors.Is(err, ErrPeerIdentity) {
+	if claim, _, err := r.reconnect(reconnectRequest{addresses: []ceph.Address{high}, clientCookie: 1, serverCookie: 2, globalSeq: 6, connectSeq: 2}, intruder); claim != nil || !errors.Is(err, ErrPeerIdentity) {
 		t.Fatalf("other entity's reconnect %+v %v", claim, err)
 	}
 	if s := l.State(); s.Queued != 1 || s.Resets != 0 || s.Closed {
 		t.Fatalf("refused connection changed the session %+v", s)
 	}
 	// The same entity resumes.
-	claim, _, err := r.reconnect(reconnectRequest{addresses: []msgr.Address{high}, clientCookie: 1, serverCookie: 2, globalSeq: 6, connectSeq: 2}, ticket)
+	claim, _, err := r.reconnect(reconnectRequest{addresses: []ceph.Address{high}, clientCookie: 1, serverCookie: 2, globalSeq: 6, connectSeq: 2}, ticket)
 	if err != nil || claim == nil {
 		t.Fatalf("same entity's reconnect %+v %v", claim, err)
 	}
 	claim.abort(nil)
 	// MarkDown discards the session's queue with the cause given.
 	cause := errors.New("marked down")
-	if !r.MarkDown([]msgr.Address{high}, cause) || r.Live([]msgr.Address{high}) || r.MarkDown([]msgr.Address{high}, cause) {
+	if !r.MarkDown([]ceph.Address{high}, cause) || r.Live([]ceph.Address{high}) || r.MarkDown([]ceph.Address{high}, cause) {
 		t.Fatal("mark down")
 	}
 	if state, err := o.State(); state != SendNotSent || !errors.Is(err, cause) {

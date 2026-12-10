@@ -3,13 +3,13 @@ package client
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -176,13 +176,13 @@ func (c *Core) BeginManagerSetup(ctx context.Context) (func(), error) {
 type ManagerBinding struct {
 	name      string
 	gid       uint64
-	addresses []msgr.Address
+	addresses []ceph.Address
 	clientID  uint64
 }
 
 // BindManager binds the active daemon of m for the authenticated clientID.
 func BindManager(m maps.Mgr, clientID uint64) ManagerBinding {
-	return ManagerBinding{m.Name, m.GlobalID, append([]msgr.Address(nil), m.Addresses...), clientID}
+	return ManagerBinding{m.Name, m.GlobalID, append([]ceph.Address(nil), m.Addresses...), clientID}
 }
 
 // Matches reports whether m still names the bound available active daemon at

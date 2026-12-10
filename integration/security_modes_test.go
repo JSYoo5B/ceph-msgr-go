@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"os"
@@ -14,7 +16,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -81,7 +82,7 @@ func (c *securityModeConn) observe(p []byte) {
 	for len(c.pending) > 0 {
 		input := bytes.NewReader(c.pending)
 		if !c.banner {
-			_, err := msgr.ReadBanner(input, msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1})
+			_, err := transport.ReadBanner(input, transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1})
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return
 			}
@@ -91,7 +92,7 @@ func (c *securityModeConn) observe(p []byte) {
 			}
 			c.banner = true
 		} else {
-			frame, err := msgr.NewReader(input, limit).Read()
+			frame, err := transport.NewReader(input, limit).Read()
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 				return
 			}
@@ -100,10 +101,10 @@ func (c *securityModeConn) observe(p []byte) {
 				return
 			}
 			switch frame.Tag {
-			case msgr.Hello:
-			case msgr.AuthRequest:
+			case transport.Hello:
+			case transport.AuthRequest:
 				if len(frame.Segments) != 1 {
-					c.err = msgr.ErrFrame
+					c.err = message.ErrFrame
 					return
 				}
 				d := wire.NewDecoder(frame.Segments[0])
@@ -294,9 +295,9 @@ func TestSecurityModeObserver(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var output bytes.Buffer
-			output.Write((msgr.Banner{Supported: msgr.Revision1 | msgr.Compression, Required: msgr.Revision1}).Encode())
-			writer := msgr.NewWriter(&output, 4096)
-			if err := writer.Write(msgr.Frame{Tag: msgr.Hello, Segments: [][]byte{{8}}}); err != nil {
+			output.Write((transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}).Encode())
+			writer := transport.NewWriter(&output, 4096)
+			if err := writer.Write(transport.Frame{Tag: transport.Hello, Segments: [][]byte{{8}}}); err != nil {
 				t.Fatal(err)
 			}
 			for _, modes := range test.offers {
@@ -307,7 +308,7 @@ func TestSecurityModeObserver(t *testing.T) {
 					auth.U32(mode)
 				}
 				auth.Bytes([]byte("discarded fixture payload"))
-				if err := writer.Write(msgr.Frame{Tag: msgr.AuthRequest, Segments: [][]byte{auth.Data}}); err != nil {
+				if err := writer.Write(transport.Frame{Tag: transport.AuthRequest, Segments: [][]byte{auth.Data}}); err != nil {
 					t.Fatal(err)
 				}
 			}

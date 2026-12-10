@@ -5,12 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -76,7 +77,7 @@ const (
 	osdMapEnvelopeFeatures  = featurePGID64 | featurePGPool3 | featureOSDEnc
 	osdOpReplyFeatures      = featurePGID64 | featureNewOSDOpReply
 	osdOpRequestV8Features  = 1<<8 | featurePGID64 | featureRadosBackoff | featureNewOSDOpEncoding
-	tellCommandMessage      = msgr.TellCommandMessage
+	tellCommandMessage      = ceph.TellCommandMessage
 )
 
 // OSDBackoffAckBlock is a client's acknowledgement of a BLOCK.
@@ -343,7 +344,7 @@ func (c *OSDClientCommand) Reply(ctx context.Context, result int32, status strin
 	h := c.handle
 	// CommandReplyFor refuses a reply whose whole message (header included)
 	// exceeds the frame limit before anything is built.
-	m, err := msgr.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.limit)
+	m, err := command.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.limit)
 	if err != nil {
 		return encodeError(err)
 	}
@@ -419,7 +420,7 @@ func (s *OSDPeerSession) SendOSDMap(ctx context.Context, share OSDMapShare) erro
 		return ErrOSDPeerFeature
 	}
 	if len(share.IncrementalMaps)+len(share.FullMaps) > maps.MaxOSDMapBlobs {
-		return notSent(fmt.Errorf("%w: more than %d maps", msgr.ErrFrame, maps.MaxOSDMapBlobs))
+		return notSent(fmt.Errorf("%w: more than %d maps", message.ErrFrame, maps.MaxOSDMapBlobs))
 	}
 	message := maps.OSDMessage{FSID: share.FSID, OldestMap: share.OldestMap, NewestMap: share.NewestMap}
 	for _, b := range share.IncrementalMaps {
@@ -471,7 +472,7 @@ func (p *osdPeer) decodeOSDPublic(m message.Message) (OSDControlMessage, error) 
 		out.Backoff = &OSDClientBackoff{Generation: p.generation, PG: OSDPG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard,
 			MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID, Begin: backoffCursor(b.Begin), End: backoffCursor(b.End)}
 	case tellCommandMessage:
-		c, err := msgr.DecodeMgrCommandRequest(m, p.limit)
+		c, err := command.DecodeMgrCommandRequest(m, p.limit)
 		if err != nil {
 			return out, err
 		}

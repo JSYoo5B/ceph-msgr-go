@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestReplicatedPGReplyV8FeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
@@ -96,7 +96,7 @@ func TestReplicatedPGReplyV8HandshakeAdmission(t *testing.T) {
 							}
 							return nil
 						},
-						afterIdent: func(_ net.Conn, r *msgr.Reader, _ *msgr.Writer) error {
+						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							frame, err := r.Read()
 							if err == nil {
 								return fmt.Errorf("unexpected application/control traffic: %d", frame.Tag)
@@ -110,18 +110,18 @@ func TestReplicatedPGReplyV8HandshakeAdmission(t *testing.T) {
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				transport, err := Handshake(ctx, client, msgr.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
-				if transport != nil {
-					transport.Conn.Close()
+				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				if peerTransport != nil {
+					peerTransport.Conn.Close()
 				}
 				if tc.accept {
-					if err != nil || transport == nil {
+					if err != nil || peerTransport == nil {
 						t.Fatal("implemented profile refused", err)
 					}
-					if transport.Features != advertised&tc.supported {
-						t.Fatal("negotiated features differ from intersection", transport.Features)
+					if peerTransport.Features != advertised&tc.supported {
+						t.Fatal("negotiated features differ from intersection", peerTransport.Features)
 					}
-				} else if transport != nil || !errors.Is(err, msgr.ErrFeatures) {
+				} else if peerTransport != nil || !errors.Is(err, transport.ErrFeatures) {
 					t.Fatal("unsupported or missing capability permitted downgrade", err)
 				}
 				if err := <-done; err != nil {
@@ -142,7 +142,7 @@ func TestReplicatedPGReplyV8HandshakeDoesNotDowngradeSecurity(t *testing.T) {
 			identFeatures: func(uint64) error { return errors.New("security mismatch reached identification") },
 		})
 	}()
-	transport, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 4, 0, auth, SecureMode, 4096, time.Second)
+	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, SecureMode, 4096, time.Second)
 	if transport != nil {
 		transport.Conn.Close()
 		t.Fatal("secure reply profile silently downgraded")
@@ -183,7 +183,7 @@ func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *test
 							}
 							return nil
 						},
-						afterIdent: func(_ net.Conn, r *msgr.Reader, _ *msgr.Writer) error {
+						afterIdent: func(_ net.Conn, r *transport.Reader, _ *transport.Writer) error {
 							if _, err := r.Read(); errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 								return nil
 							} else if err != nil {
@@ -193,11 +193,11 @@ func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *test
 						},
 					})
 				}()
-				transport, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, role, 0, auth, mode, 4096, time.Second)
-				if transport != nil {
-					transport.Conn.Close()
+				peerTransport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, role, 0, auth, mode, 4096, time.Second)
+				if peerTransport != nil {
+					peerTransport.Conn.Close()
 				}
-				if transport != nil || !errors.Is(err, msgr.ErrFeatures) {
+				if peerTransport != nil || !errors.Is(err, transport.ErrFeatures) {
 					t.Fatal("OSD reply selector enabled a different daemon role", err)
 				}
 				if err := <-done; err != nil {

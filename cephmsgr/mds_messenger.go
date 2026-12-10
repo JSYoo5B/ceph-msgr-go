@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"slices"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -208,7 +208,7 @@ type MDSMessengerState struct {
 // peer's link shares that peer's one slot.
 type mdsSlots struct {
 	max, maxPending int
-	reserved        map[msgr.Address]int
+	reserved        map[ceph.Address]int
 }
 
 // MDSMessenger is this daemon's MDS messenger. Its methods are safe for
@@ -216,7 +216,7 @@ type mdsSlots struct {
 type MDSMessenger struct {
 	daemon    *MDSDaemon
 	options   MDSMessengerOptions
-	addresses []msgr.Address
+	addresses []ceph.Address
 	peerLinks *session.Lossless
 	clients   *session.Lossless
 	commands  *MgrListener
@@ -325,8 +325,8 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 	addresses := m.role.addresses
 	n := &MDSMessenger{daemon: m, options: options, addresses: addresses, changed: make(chan struct{}),
 		reconnect:   make(map[*session.Link]mdsReconnectRecord),
-		peerSlots:   mdsSlots{max: options.MaxPeers, maxPending: options.MaxPendingPeers, reserved: make(map[msgr.Address]int)},
-		clientSlots: mdsSlots{max: options.MaxClients, maxPending: options.MaxPendingClients, reserved: make(map[msgr.Address]int)},
+		peerSlots:   mdsSlots{max: options.MaxPeers, maxPending: options.MaxPendingPeers, reserved: make(map[ceph.Address]int)},
+		clientSlots: mdsSlots{max: options.MaxClients, maxPending: options.MaxPendingClients, reserved: make(map[ceph.Address]int)},
 		peers:       make(map[*session.Link]*MDSPeer), sessions: make(map[*session.Link]*MDSClientSession)}
 	handshakeLimit := min(64<<10, options.MaxFrameSize)
 	clientSupported := session.MDSClientFeatures
@@ -426,7 +426,7 @@ func (m *MDSDaemon) peerAuthenticator() (session.Authenticator, error) {
 	return session.MDSRoleAuth{Authorizer: a}, nil
 }
 
-func (n *MDSMessenger) dialAddress(ctx context.Context, a msgr.Address) (net.Conn, error) {
+func (n *MDSMessenger) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
 	return n.daemon.core.options.DialContext(ctx, "tcp", connect.DialAddress(a))
 }
 
@@ -523,7 +523,7 @@ func (n *MDSMessenger) serve() {
 // reserveLocked takes the slot of s for the peer whose link key is key, a
 // session that may begin (mu held): pending for an accepted one. Callers
 // for a key already holding a slot share it.
-func (n *MDSMessenger) reserveLocked(s *mdsSlots, open, pending int, accepted bool, key msgr.Address) error {
+func (n *MDSMessenger) reserveLocked(s *mdsSlots, open, pending int, accepted bool, key ceph.Address) error {
 	if n.closed {
 		return ErrClosed
 	}
@@ -537,7 +537,7 @@ func (n *MDSMessenger) reserveLocked(s *mdsSlots, open, pending int, accepted bo
 }
 
 // release returns one reservation of key (mu held).
-func (s *mdsSlots) release(key msgr.Address) {
+func (s *mdsSlots) release(key ceph.Address) {
 	if s.reserved[key]--; s.reserved[key] <= 0 {
 		delete(s.reserved, key)
 	}
@@ -549,7 +549,7 @@ func (s *mdsSlots) release(key msgr.Address) {
 // session published without a slot (its address vector had a live session
 // when it was authorized or dialed, and that session ended before this one
 // was published) is checked again at publication.
-func (s *mdsSlots) full(open, pending int, accepted bool, key msgr.Address) error {
+func (s *mdsSlots) full(open, pending int, accepted bool, key ceph.Address) error {
 	others := len(s.reserved)
 	if s.reserved[key] > 0 {
 		others--
@@ -569,7 +569,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	policy := n.policy
 	policy.ServerID, policy.ServerEpoch = n.daemon.role.nameOf()
 	var peerReserved, clientReserved, commandReserved bool
-	var key msgr.Address
+	var key ceph.Address
 	policy.Authorize = func(ctx context.Context, peer session.AcceptedPeer) error {
 		switch peer.PeerType {
 		case entityMGR:

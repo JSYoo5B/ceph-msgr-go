@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
@@ -14,7 +15,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -46,7 +46,7 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 			go func() {
 				defer close(p.done)
 				defer p.conn.Close()
-				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag msgr.Tag, p []byte) []byte {
+				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
 					if profile.requestV9() {
 						return backoffTransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
 					}
@@ -61,10 +61,10 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 					if err != nil {
 						return
 					}
-					if f.Tag != msgr.Message {
+					if f.Tag != transport.Message {
 						continue
 					}
-					m, err := msgr.DecodeMessage(f)
+					m, err := transport.DecodeMessage(f)
 					if err != nil {
 						return
 					}
@@ -72,7 +72,7 @@ func reconnectProfileTestClient(t *testing.T, profile OSDProfile) (*Client, <-ch
 				}
 			}()
 		} else {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceOSD | cephx.ServiceMgr, Payload: func(tag msgr.Tag, p []byte) []byte {
+			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: cephx.ServiceAuth | cephx.ServiceOSD | cephx.ServiceMgr, Payload: func(tag transport.Tag, p []byte) []byte {
 				if profile.replicatedPG() {
 					return backoffTransportFeatures(tag, p, 1<<30)
 				}

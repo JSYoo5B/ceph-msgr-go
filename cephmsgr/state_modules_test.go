@@ -1,13 +1,13 @@
 package cephmsgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -37,7 +37,7 @@ func moduleStateMap(active maps.Mgr, epoch uint32, standbys []StandbyManager, en
 	clienttest.MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)
-	return message.Message{Type: msgr.MgrMapMessage, Version: 1, Front: out.Data}
+	return message.Message{Type: ceph.MgrMapMessage, Version: 1, Front: out.Data}
 }
 
 func TestSnapshotManagerModulesOwnershipReplacementAndClose(t *testing.T) {
@@ -46,7 +46,7 @@ func TestSnapshotManagerModulesOwnershipReplacementAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
-	f.primary.next(t, f.ctx, msgr.SubscribeMessage)
+	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	standbys := []StandbyManager{{Name: "b", GlobalID: 100}}
 	enabled := []string{"balancer", "custom"}
 	available := []ManagerModule{{Name: "custom", CanRun: false, ErrorString: "  missing dependency\n诊断  "}, {Name: "balancer", CanRun: true}}

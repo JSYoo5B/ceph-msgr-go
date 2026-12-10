@@ -6,6 +6,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -16,33 +19,32 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // This independent synthetic peer exercises public service selection and a
 // fresh stateful MDS handshake. It is not native interoperability evidence.
-func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msgr.Writer, error) {
+func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*transport.Reader, *transport.Writer, error) {
 	if cfg.ClientID == 0 {
 		cfg.ClientID = 42
 	}
 	rx := &clienttest.TraceReader{Reader: conn, Active: true}
 	tx := &clienttest.TraceWriter{Writer: conn, Active: true}
-	if _, err := msgr.ReadBanner(rx, msgr.Banner{Supported: 3, Required: 1}); err != nil {
+	if _, err := transport.ReadBanner(rx, transport.Banner{Supported: 3, Required: 1}); err != nil {
 		return nil, nil, err
 	}
-	if err := msgr.WriteFull(tx, (msgr.Banner{Supported: 3, Required: 1}).Encode()); err != nil {
+	if err := transport.WriteFull(tx, (transport.Banner{Supported: 3, Required: 1}).Encode()); err != nil {
 		return nil, nil, err
 	}
-	r, w := msgr.NewReader(rx, 0), msgr.NewWriter(tx, 0)
-	write := func(tag msgr.Tag, p []byte) error {
+	r, w := transport.NewReader(rx, 0), transport.NewWriter(tx, 0)
+	write := func(tag transport.Tag, p []byte) error {
 		if cfg.Payload != nil {
 			p = cfg.Payload(tag, p)
 		}
-		return w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{p}})
+		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
 	}
-	read := func(tag msgr.Tag) ([]byte, error) {
+	read := func(tag transport.Tag) ([]byte, error) {
 		f, err := r.Read()
 		if err != nil {
 			return nil, err
@@ -52,16 +54,16 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msg
 		}
 		return f.Segments[0], nil
 	}
-	if _, err := read(msgr.Hello); err != nil {
+	if _, err := read(transport.Hello); err != nil {
 		return nil, nil, err
 	}
 	hello := wire.Encoder{}
 	hello.U8(cfg.Role)
-	msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
-	if err := write(msgr.Hello, hello.Data); err != nil {
+	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+	if err := write(transport.Hello, hello.Data); err != nil {
 		return nil, nil, err
 	}
-	p, err := read(msgr.AuthRequest)
+	p, err := read(transport.AuthRequest)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -97,10 +99,10 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msg
 		challenge.U64(0x1234)
 		more := wire.Encoder{}
 		more.Bytes(challenge.Data)
-		if err := write(msgr.AuthReplyMore, more.Data); err != nil {
+		if err := write(transport.AuthReplyMore, more.Data); err != nil {
 			return nil, nil, err
 		}
-		p, err := read(msgr.AuthRequestMore)
+		p, err := read(transport.AuthRequestMore)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -210,10 +212,10 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msg
 		}
 		more := wire.Encoder{}
 		more.Bytes(encrypted)
-		if err := write(msgr.AuthReplyMore, more.Data); err != nil {
+		if err := write(transport.AuthReplyMore, more.Data); err != nil {
 			return nil, nil, err
 		}
-		p, err := read(msgr.AuthRequestMore)
+		p, err := read(transport.AuthRequestMore)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -238,7 +240,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msg
 	done.U64(cfg.ClientID)
 	done.U32(mode)
 	done.Bytes(final)
-	if err := write(msgr.AuthDone, done.Data); err != nil {
+	if err := write(transport.AuthDone, done.Data); err != nil {
 		return nil, nil, err
 	}
 	sig := key.value.Signature(rx.Data.Bytes())
@@ -248,39 +250,39 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msg
 		r.EnableSecure(secret[:16], secret[28:40])
 		w.EnableSecure(secret[:16], secret[16:28])
 	}
-	p, err = read(msgr.AuthSignature)
+	p, err = read(transport.AuthSignature)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !hmac.Equal(p, expected) {
 		return nil, nil, errors.New("transcript")
 	}
-	if err := write(msgr.AuthSignature, sig); err != nil {
+	if err := write(transport.AuthSignature, sig); err != nil {
 		return nil, nil, err
 	}
-	if _, err := read(msgr.CompressionRequest); err != nil {
+	if _, err := read(transport.CompressionRequest); err != nil {
 		return nil, nil, err
 	}
 	noCompression := wire.Encoder{}
 	noCompression.U8(0)
 	noCompression.U32(0)
-	if err := write(msgr.CompressionDone, noCompression.Data); err != nil {
+	if err := write(transport.CompressionDone, noCompression.Data); err != nil {
 		return nil, nil, err
 	}
 	f, err := r.Read()
 	if err != nil {
 		return nil, nil, err
 	}
-	for f.Tag == msgr.SessionReconnect && cfg.Reconnect != nil {
+	for f.Tag == transport.SessionReconnect && cfg.Reconnect != nil {
 		tag, payload := cfg.Reconnect(f)
 		if err := write(tag, payload); err != nil {
 			return nil, nil, err
 		}
-		if tag == msgr.SessionReconnectOK {
+		if tag == transport.SessionReconnectOK {
 			conn.SetDeadline(time.Time{})
 			return r, w, nil
 		}
-		if tag != msgr.SessionRetry && tag != msgr.SessionRetryGlobal {
+		if tag != transport.SessionRetry && tag != transport.SessionRetryGlobal {
 			return nil, nil, errMockSessionNotResumed
 		}
 		// A retry answer expects another SESSION_RECONNECT.
@@ -288,13 +290,13 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msg
 			return nil, nil, err
 		}
 	}
-	if f.Tag != msgr.ClientIdent || len(f.Segments) != 1 {
-		return nil, nil, fmt.Errorf("expected tag %d, got %d", msgr.ClientIdent, f.Tag)
+	if f.Tag != transport.ClientIdent || len(f.Segments) != 1 {
+		return nil, nil, fmt.Errorf("expected tag %d, got %d", transport.ClientIdent, f.Tag)
 	}
 	p = f.Segments[0]
 	clientIdent := wire.NewDecoder(p)
-	clientAddresses := msgr.DecodeAddresses(clientIdent)
-	target := msgr.DecodeAddress(clientIdent)
+	clientAddresses := ceph.DecodeAddresses(clientIdent)
+	target := ceph.DecodeAddress(clientIdent)
 	if cfg.ClientAddresses != nil {
 		cfg.ClientAddresses(clientAddresses)
 	}
@@ -322,10 +324,10 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msg
 	}
 	addresses := cfg.Addresses
 	if addresses == nil {
-		addresses = []msgr.Address{target}
+		addresses = []ceph.Address{target}
 	}
 	ident := wire.Encoder{}
-	msgr.EncodeAddresses(&ident, addresses)
+	ceph.EncodeAddresses(&ident, addresses)
 	ident.U64(cfg.ID)
 	ident.U64(1)
 	features := session.Features
@@ -347,7 +349,7 @@ func mdsMockAuthenticate(conn net.Conn, cfg clienttest.Peer) (*msgr.Reader, *msg
 		ident.U64(1)
 		ident.U64(0)
 	}
-	if err := write(msgr.ServerIdent, ident.Data); err != nil {
+	if err := write(transport.ServerIdent, ident.Data); err != nil {
 		return nil, nil, err
 	}
 	conn.SetDeadline(time.Time{})
@@ -358,7 +360,7 @@ var errMockSessionNotResumed = errors.New("mock MDS answered SESSION_RECONNECT w
 
 type mdsTestPeer struct {
 	conn     net.Conn
-	writer   *msgr.Writer
+	writer   *transport.Writer
 	requests chan message.Message
 	done     chan struct{}
 	errors   chan error
@@ -379,9 +381,9 @@ type mdsTestPeer struct {
 	// rank is the active rank reported in ServerIdent.
 	rank uint64
 	// reconnect answers SESSION_RECONNECT (see peerConfig.reconnect).
-	reconnect func(msgr.Frame) (msgr.Tag, []byte)
+	reconnect func(transport.Frame) (transport.Tag, []byte)
 	// clientAddresses and clientGlobalSeq observe a fresh ClientIdent.
-	clientAddresses func([]msgr.Address)
+	clientAddresses func([]ceph.Address)
 	clientGlobalSeq func(uint64)
 }
 
@@ -450,16 +452,16 @@ func (p *mdsTestPeer) serve() {
 		if err != nil {
 			return
 		}
-		if frame.Tag == msgr.Keepalive {
+		if frame.Tag == transport.Keepalive {
 			p.mu.Lock()
-			err = w.Write(msgr.Frame{Tag: msgr.KeepaliveAck, Segments: frame.Segments})
+			err = w.Write(transport.Frame{Tag: transport.KeepaliveAck, Segments: frame.Segments})
 			p.mu.Unlock()
 			if err != nil {
 				return
 			}
 			continue
 		}
-		if frame.Tag == msgr.Ack {
+		if frame.Tag == transport.Ack {
 			if len(frame.Segments) != 1 || len(frame.Segments[0]) != 8 {
 				p.errors <- errors.New("MDS peer received malformed ACK")
 				return
@@ -473,10 +475,10 @@ func (p *mdsTestPeer) serve() {
 			p.mu.Unlock()
 			continue
 		}
-		if frame.Tag != msgr.Message {
+		if frame.Tag != transport.Message {
 			continue
 		}
-		m, err := msgr.DecodeMessage(frame)
+		m, err := transport.DecodeMessage(frame)
 		if err != nil {
 			p.errors <- err
 			return
@@ -484,7 +486,7 @@ func (p *mdsTestPeer) serve() {
 		// D2 opens no filesystem client session. Session OPEN, map selection
 		// or any other MDS message would violate the command-only contract.
 		cephfsType := m.Type == 23 || m.Type == 24 || m.Type == 0x310 || m.Type == 0x311 || m.Type == 0x313
-		if m.Type != msgr.TellCommandMessage && !((m.Type == 22 || m.Type == 27) && p.sessions.Load()) && !(cephfsType && p.cephfs) {
+		if m.Type != ceph.TellCommandMessage && !((m.Type == 22 || m.Type == 27) && p.sessions.Load()) && !(cephfsType && p.cephfs) {
 			p.errors <- fmt.Errorf("MDS command transport unexpectedly sent message %d", m.Type)
 			return
 		}
@@ -523,7 +525,7 @@ func (p *mdsTestPeer) send(t *testing.T, m message.Message) {
 	p.seq++
 	m.Sequence = p.seq
 	m.Priority = 127
-	if err := p.writer.Write(msgr.MessageFrame(m)); err != nil {
+	if err := p.writer.Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal("MDS peer could not send reply", err)
 	}
 }
@@ -533,7 +535,7 @@ func (p *mdsTestPeer) reply(t *testing.T, request message.Message, code int32, t
 	e := wire.Encoder{}
 	e.U32(uint32(code))
 	e.String(text)
-	p.send(t, message.Message{Type: msgr.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data, Data: data})
+	p.send(t, message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: request.Transaction, Front: e.Data, Data: data})
 }
 
 func mdsMockMonitor(conn net.Conn) error {
@@ -560,12 +562,12 @@ func mdsMockMonitorConfig(conn net.Conn, cfg clienttest.Peer) error {
 	send := func(m message.Message) error {
 		seq++
 		m.Sequence, m.Priority, m.Version, m.CompatVersion = seq, 127, 1, 1
-		return w.Write(msgr.MessageFrame(m))
+		return w.Write(transport.MessageFrame(m))
 	}
-	if err := send(message.Message{Type: msgr.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
+	if err := send(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
 		return err
 	}
-	if err := send(message.Message{Type: msgr.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
+	if err := send(message.Message{Type: ceph.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
 		return err
 	}
 	for {
@@ -573,31 +575,31 @@ func mdsMockMonitorConfig(conn net.Conn, cfg clienttest.Peer) error {
 		if err != nil {
 			return err
 		}
-		if frame.Tag == msgr.Keepalive {
-			if err := w.Write(msgr.Frame{Tag: msgr.KeepaliveAck, Segments: frame.Segments}); err != nil {
+		if frame.Tag == transport.Keepalive {
+			if err := w.Write(transport.Frame{Tag: transport.KeepaliveAck, Segments: frame.Segments}); err != nil {
 				return err
 			}
 			continue
 		}
-		if frame.Tag != msgr.Message {
+		if frame.Tag != transport.Message {
 			continue
 		}
-		m, err := msgr.DecodeMessage(frame)
+		m, err := transport.DecodeMessage(frame)
 		if err != nil {
 			return err
 		}
-		if m.Type == msgr.SubscribeMessage {
+		if m.Type == ceph.SubscribeMessage {
 			continue
 		}
-		if m.Type != msgr.MonCommandMessage {
+		if m.Type != ceph.MonCommandMessage {
 			return fmt.Errorf("unexpected MON message %d", m.Type)
 		}
 		e := wire.Encoder{}
-		msgr.Paxos(&e)
+		codec.PaxosPrefix(&e, 0)
 		e.U32(0)
 		e.String("MON barrier")
 		e.U32(0)
-		if err := send(message.Message{Type: msgr.MonCommandReplyMessage, Transaction: m.Transaction, Front: e.Data}); err != nil {
+		if err := send(message.Message{Type: ceph.MonCommandReplyMessage, Transaction: m.Transaction, Front: e.Data}); err != nil {
 			return err
 		}
 	}

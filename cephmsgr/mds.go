@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -65,7 +66,7 @@ type mdsTargetKey struct{ filesystemID, rank int32 }
 type MDSConnection struct {
 	client    *Client
 	target    MDSTarget
-	address   msgr.Address
+	address   ceph.Address
 	ctx       context.Context
 	cancel    context.CancelFunc
 	setupDone chan struct{}
@@ -228,7 +229,7 @@ func (m *MDSConnection) open(ctx context.Context) error {
 		}
 		if tr.GlobalID != auth.GlobalID {
 			tr.Conn.Close()
-			return fmt.Errorf("%w: MDS authenticated a different client identity", msgr.ErrAuthentication)
+			return fmt.Errorf("%w: MDS authenticated a different client identity", transport.ErrAuthentication)
 		}
 		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextMDSTransaction
@@ -323,7 +324,7 @@ func (m *MDSConnection) resumeTransport(ctx context.Context, state session.Resum
 			return nil, ErrClosed
 		}
 		if auth.GlobalID != state.GlobalID {
-			return nil, fmt.Errorf("%w: %w", msgr.ErrAuthentication, ErrMDSIdentityChanged)
+			return nil, fmt.Errorf("%w: %w", transport.ErrAuthentication, ErrMDSIdentityChanged)
 		}
 		authorizer, err := auth.Authorizer(cephx.ServiceMDS)
 		if errors.Is(err, cephx.ErrTicket) {
@@ -336,7 +337,7 @@ func (m *MDSConnection) resumeTransport(ctx context.Context, state session.Resum
 			}
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w: %w", msgr.ErrAuthentication, err)
+			return nil, fmt.Errorf("%w: %w", transport.ErrAuthentication, err)
 		}
 		linked, release := c.core.LinkedContext(ctx)
 		t, err := c.resumeCephFS(linked, m.address, m.target.Rank, session.ServiceAuth{Authorizer: authorizer}, state)

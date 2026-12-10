@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strconv"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -36,7 +36,7 @@ func serviceMapTestMessage(epoch uint32) message.Message {
 	body.U32(0)
 	body.U32(0)
 	front.Struct(1, 1, body.Data)
-	return message.Message{Type: msgr.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
+	return message.Message{Type: mgr.ServiceMapMessage, Version: 1, CompatVersion: 1, Front: front.Data}
 }
 
 func serviceMapTestRegistration(t *testing.T, ctx context.Context, p *configTestPeer) {
@@ -129,7 +129,7 @@ func TestMonSnapshotWatchesShareTerminalTransition(t *testing.T) {
 			c.core.Mu.Lock()
 			current := c.core.Mon
 			c.core.Mu.Unlock()
-			fatal := fmt.Errorf("unit fatal source: %w", msgr.ErrFrame)
+			fatal := fmt.Errorf("unit fatal source: %w", message.ErrFrame)
 			c.stopMonSnapshotsForFailedSession(new(session.Session), fatal)
 			if err := first.close(); err != nil {
 				t.Fatal(err)

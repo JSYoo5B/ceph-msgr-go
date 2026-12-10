@@ -234,7 +234,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.MgrPeer, vari
 func TestMgrPerfMetricProjection(t *testing.T) {
 	// Calibrate the projection against the independently native-produced report
 	// (one OPS descriptor, client.4242=17), then refuse every truncated prefix.
-	raw, err := os.ReadFile("../internal/msgr/testdata/mgr-messages-native-provenance.json")
+	raw, err := os.ReadFile("../internal/proto/mgr/testdata/mgr-messages-native-provenance.json")
 	if err != nil {
 		t.Fatal(err)
 	}

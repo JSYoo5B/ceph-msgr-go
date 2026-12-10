@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -15,7 +16,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -207,7 +207,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	if err != nil || endpoint.Port() == 0 || endpoint.Addr().Zone() != "" {
 		t.Fatal("MDS oracle requires a numeric unscoped endpoint")
 	}
-	target := msgr.Address{Type: 2, Nonce: oracle.MDS.Nonce, Endpoint: endpoint}
+	target := ceph.Address{Type: 2, Nonce: oracle.MDS.Nonce, Endpoint: endpoint}
 	keyBytes, err := os.ReadFile(os.Getenv("CEPH_MSGR_MDS_FRESH_KEY_FILE"))
 	if err != nil {
 		t.Fatal("read dedicated MDS fresh credential", err)
@@ -230,7 +230,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial fixture MON", err)
 	}
-	mon, err := session.Handshake(ctx, monConn, msgr.Address{Type: 2, Endpoint: monAddress}, 1, 0, session.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
+	mon, err := session.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, session.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
 	if err != nil {
 		t.Fatal("authenticate dedicated identity with MON", err)
 	}

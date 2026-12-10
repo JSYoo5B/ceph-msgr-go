@@ -8,8 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // CephFS wire structures shared with the internal codecs. They are raw wire
@@ -379,13 +378,13 @@ func (s *MDSSession) submit(ctx context.Context, request MDSRequest, features []
 		Op: request.Op, CallerUID: request.CallerUID, CallerGID: request.CallerGID, Ino: request.ino, Args: request.Args, OwnerUID: request.OwnerUID, OwnerGID: request.OwnerGID,
 		Path: request.Path, Path2: request.Path2, Releases: request.Releases, Stamp: request.Stamp, GIDs: request.GIDs,
 		AlternateName: request.AlternateName, FscryptAuth: request.FscryptAuth, FscryptFile: request.FscryptFile, Data: request.Data}
-	message, err := mds.EncodeClientRequest(wire, features)
-	if err == nil && uint64(len(message.Front))+uint64(len(message.Data))+41 > uint64(c.options.MaxFrameSize) {
+	msg, err := mds.EncodeClientRequest(wire, features)
+	if err == nil && uint64(len(msg.Front))+uint64(len(msg.Data))+41 > uint64(c.options.MaxFrameSize) {
 		err = fmt.Errorf("ceph: MDS request exceeds frame limit: %w", ErrLimitExceeded)
 	}
 	if err == nil {
-		message.Transaction = transaction
-		err = m.session.SendControl(ctx, message)
+		msg.Transaction = transaction
+		err = m.session.SendControl(ctx, msg)
 	}
 	if err != nil {
 		s.mu.Lock()
@@ -516,32 +515,32 @@ func convertedCompletedReply(request MDSRequest, op uint32) bool {
 	return op == mds.OpGetattr
 }
 
-func (s *MDSSession) dispatchReplyLocked(message message.Message, received time.Time) error {
-	call := s.requests[message.Transaction]
+func (s *MDSSession) dispatchReplyLocked(msg message.Message, received time.Time) error {
+	call := s.requests[msg.Transaction]
 	if call == nil {
 		// Calls stay tracked until their safe reply or forward, after which the
 		// MDS sends nothing more for that TID on this connection. Any other
 		// reply (including one for a raw command TID) is a protocol error.
-		return fmt.Errorf("%w: MDS reply for an untracked request", msgr.ErrFrame)
+		return fmt.Errorf("%w: MDS reply for an untracked request", message.ErrFrame)
 	}
-	if message.Type == mds.ClientRequestForwardMessage {
-		forward, err := mds.DecodeRequestForward(message, s.conn.client.options.MaxFrameSize)
+	if msg.Type == mds.ClientRequestForwardMessage {
+		forward, err := mds.DecodeRequestForward(msg, s.conn.client.options.MaxFrameSize)
 		if err != nil {
-			return fmt.Errorf("%w: invalid MDS request forward: %w", msgr.ErrFrame, err)
+			return fmt.Errorf("%w: invalid MDS request forward: %w", message.ErrFrame, err)
 		}
 		if call.first != nil {
-			return fmt.Errorf("%w: MDS forwarded a request after replying", msgr.ErrFrame)
+			return fmt.Errorf("%w: MDS forwarded a request after replying", message.ErrFrame)
 		}
 		s.arrival++
 		s.resolveLocked(call, &MDSRequestForwardedError{Arrival: s.arrival, Transaction: call.transaction, DestinationMDS: forward.DestinationMDS, Forward: forward.Forward, MustResend: forward.MustResend})
 		return nil
 	}
-	decoded, err := mds.DecodeClientReply(message, s.conn.client.options.MaxFrameSize)
+	decoded, err := mds.DecodeClientReply(msg, s.conn.client.options.MaxFrameSize)
 	if err != nil {
-		return fmt.Errorf("%w: invalid MDS reply: %w", msgr.ErrFrame, err)
+		return fmt.Errorf("%w: invalid MDS reply: %w", message.ErrFrame, err)
 	}
 	if decoded.Op != call.op && !convertedCompletedReply(call.request, decoded.Op) {
-		return fmt.Errorf("%w: MDS reply operation differs from its request", msgr.ErrFrame)
+		return fmt.Errorf("%w: MDS reply operation differs from its request", message.ErrFrame)
 	}
 	s.arrival++
 	reply := &MDSReply{Arrival: s.arrival, Transaction: call.transaction, Op: decoded.Op, Result: decoded.Result, MDSMapEpoch: decoded.MDSMapEpoch, Safe: decoded.Safe,
@@ -551,7 +550,7 @@ func (s *MDSSession) dispatchReplyLocked(message message.Message, received time.
 		call.first = reply
 	case !call.first.Safe && reply.Safe:
 	default:
-		return fmt.Errorf("%w: duplicate MDS reply", msgr.ErrFrame)
+		return fmt.Errorf("%w: duplicate MDS reply", message.ErrFrame)
 	}
 	if reply.Safe {
 		call.safe = reply

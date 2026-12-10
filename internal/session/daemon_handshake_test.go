@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -21,7 +22,7 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 	self := DaemonIdentity{
 		EntityType: 2,
 		ID:         ^uint64(0),
-		Addresses: []msgr.Address{
+		Addresses: []ceph.Address{
 			{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")},
 			{Type: 1, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6801")},
 		},
@@ -42,8 +43,8 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 			},
 			clientIdent: func(p []byte) error {
 				d := wire.NewDecoder(p)
-				addresses := msgr.DecodeAddresses(d)
-				msgr.DecodeAddress(d)
+				addresses := ceph.DecodeAddresses(d)
+				ceph.DecodeAddress(d)
 				name := d.U64()
 				d.U64()
 				supported, required := d.U64(), d.U64()
@@ -58,7 +59,7 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 			},
 		})
 	}()
-	tr, err := HandshakeDaemon(context.Background(), client, msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, a, self, SecureMode, 4096, time.Second)
+	tr, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, a, self, SecureMode, 4096, time.Second)
 	if err != nil {
 		t.Fatal(err, <-peerDone)
 	}
@@ -66,7 +67,7 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 		t.Errorf("negotiated %#x", tr.Features)
 	}
 	defer tr.Conn.Close()
-	if err := tr.Writer.Write(msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
+	if err := tr.Writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-peerDone; err != nil {
@@ -78,7 +79,7 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 // checks the local refusals and that a peer lacking a feature the daemon
 // requires is refused after SERVER_IDENT.
 func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *testing.T) {
-	good := DaemonIdentity{EntityType: 2, Addresses: []msgr.Address{{Type: 2, Nonce: 1}}, Supported: MDSMonFeatures, Required: MDSMonRequiredFeatures}
+	good := DaemonIdentity{EntityType: 2, Addresses: []ceph.Address{{Type: 2, Nonce: 1}}, Supported: MDSMonFeatures, Required: MDSMonRequiredFeatures}
 	for name, mutate := range map[string]func(*DaemonIdentity){
 		"no entity type":        func(d *DaemonIdentity) { d.EntityType = 0 },
 		"no address":            func(d *DaemonIdentity) { d.Addresses = nil },
@@ -88,7 +89,7 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 		self := good
 		mutate(&self)
 		client, server := net.Pipe()
-		if _, err := HandshakeDaemon(context.Background(), client, msgr.Address{Type: 2}, 1, 0, fixtureAuthData(), self, SecureMode, 4096, time.Second); err == nil {
+		if _, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), self, SecureMode, 4096, time.Second); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		server.Close()
@@ -100,8 +101,8 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 	go func() {
 		peerDone <- handshakePeer(server, a, handshakePeerConfig{mode: 2, serverFlags: 1, serverSupported: MDSMonFeatures &^ (1 << 29)})
 	}()
-	_, err := HandshakeDaemon(context.Background(), client, msgr.Address{Type: 2}, 1, 0, a, good, SecureMode, 4096, time.Second)
-	if !errors.Is(err, msgr.ErrFeatures) {
+	_, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, a, good, SecureMode, 4096, time.Second)
+	if !errors.Is(err, transport.ErrFeatures) {
 		t.Fatalf("missing MDSENC: %v", err)
 	}
 	<-peerDone

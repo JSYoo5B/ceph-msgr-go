@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -16,7 +18,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 )
 
@@ -44,11 +45,11 @@ func (p *monPingPeer) serve() {
 	p.conn.SetDeadline(time.Now().Add(4 * time.Second))
 	trace := &namedTestTraceConn{Conn: p.conn, active: true}
 	cfg := clienttest.Peer{Role: 1, ID: 1, ClientID: 84}
-	cfg.Payload = func(tag msgr.Tag, raw []byte) []byte {
-		if tag != msgr.ServerIdent {
+	cfg.Payload = func(tag transport.Tag, raw []byte) []byte {
+		if tag != transport.ServerIdent {
 			return raw
 		}
-		out := namedTestAddresses([]msgr.Address{namedTestAddressB()})
+		out := namedTestAddresses([]ceph.Address{namedTestAddressB()})
 		for _, value := range []uint64{1, 1, session.Features, session.RequiredFeatures, 1, 0} {
 			out = binary.LittleEndian.AppendUint64(out, value)
 		}
@@ -72,7 +73,7 @@ func (p *monPingPeer) serve() {
 	}
 	p.initial <- [2]uint64{initial, clientID}
 	type incoming struct {
-		frame msgr.Frame
+		frame transport.Frame
 		err   error
 	}
 	frames, abort, drained := make(chan incoming), make(chan struct{}), make(chan struct{})
@@ -95,7 +96,7 @@ func (p *monPingPeer) serve() {
 	send := func(m message.Message) error {
 		sequence++
 		m.Sequence, m.Priority = sequence, 127
-		return w.Write(msgr.MessageFrame(m))
+		return w.Write(transport.MessageFrame(m))
 	}
 	for {
 		select {
@@ -109,10 +110,10 @@ func (p *monPingPeer) serve() {
 			if got.err != nil {
 				return
 			}
-			if got.frame.Tag != msgr.Message {
+			if got.frame.Tag != transport.Message {
 				continue
 			}
-			m, err := msgr.DecodeMessage(got.frame)
+			m, err := transport.DecodeMessage(got.frame)
 			if err != nil {
 				p.errors <- err
 				return
@@ -184,8 +185,8 @@ func monPingFixtureFor(t *testing.T, maxInFlight int, configure func(*monPingPee
 	t.Helper()
 	f := &monPingFixture{namedTestFixture: &namedTestFixture{}, pingTargets: make(chan *monPingPeer, 16)}
 	members := []namedTestMember{
-		{"a", []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
-		{"b", []msgr.Address{namedTestAddressB()}},
+		{"a", []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
+		{"b", []ceph.Address{namedTestAddressB()}},
 	}
 	options := mockOptions(t, 20, [16]byte{1})
 	options.MaxInFlight = maxInFlight
@@ -201,7 +202,7 @@ func monPingFixtureFor(t *testing.T, maxInFlight int, configure func(*monPingPee
 		case "192.0.2.1:3300":
 			f.monDials.Add(1)
 			p := &namedTestPeer{conn: peer, client: client, initial: true, globalID: 42,
-				mapMessage: message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)},
+				mapMessage: message.Message{Type: ceph.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)},
 				requests:   make(chan message.Message, 32), sends: make(chan namedTestSend), done: make(chan struct{}), initialID: make(chan uint64, 1), errors: make(chan error, 2)}
 			f.primary = p
 			go p.serve()
@@ -209,7 +210,7 @@ func monPingFixtureFor(t *testing.T, maxInFlight int, configure func(*monPingPee
 			f.namedDials.Add(1)
 			p := &monPingPeer{conn: peer, requests: make(chan message.Message, 16), sends: make(chan namedTestSend),
 				done: make(chan struct{}), errors: make(chan error, 2), initial: make(chan [2]uint64, 1),
-				mapReply: message.Message{Type: msgr.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)}}
+				mapReply: message.Message{Type: ceph.MonMapMessage, Version: 1, Front: namedTestMap([16]byte{1}, 20, members)}}
 			if configure != nil {
 				configure(p)
 			}
@@ -290,7 +291,7 @@ func TestMonPingRawReplyAndPrimaryIsolation(t *testing.T) {
 	f.c.core.Mu.Unlock()
 	before := f.c.Snapshot()
 	namedTestPrimaryHealthy(t, f.namedTestFixture)
-	first := f.primary.next(t, f.ctx, msgr.MonCommandMessage)
+	first := f.primary.next(t, f.ctx, ceph.MonCommandMessage)
 	for range 2 {
 		got, err := f.c.PingMonitor(f.ctx, "b")
 		if err != nil || !bytes.Equal(got, raw) {
@@ -312,7 +313,7 @@ func TestMonPingRawReplyAndPrimaryIsolation(t *testing.T) {
 		monPingWaitDone(t, f.ctx, p.done)
 	}
 	namedTestPrimaryHealthy(t, f.namedTestFixture)
-	last := f.primary.next(t, f.ctx, msgr.MonCommandMessage)
+	last := f.primary.next(t, f.ctx, ceph.MonCommandMessage)
 	f.c.core.Mu.Lock()
 	preserved := f.c.core.Mon == primary && f.c.core.Mgr == mgr && f.c.core.Auth == auth
 	f.c.core.Mu.Unlock()
@@ -346,7 +347,7 @@ func TestMonPingRejectsMalformedReply(t *testing.T) {
 			})
 			_, err := f.c.PingMonitor(f.ctx, "b")
 			var unknown *OutcomeUnknownError
-			if !errors.As(err, &unknown) || !errors.Is(err, msgr.ErrFrame) || f.namedDials.Load() != 1 {
+			if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || f.namedDials.Load() != 1 {
 				t.Fatal("invalid ping reply was accepted or retried", err, f.namedDials.Load())
 			}
 			namedTestPrimaryHealthy(t, f.namedTestFixture)
@@ -473,7 +474,7 @@ func TestMonPingRefusesMissingOrChangedTargetBeforeSend(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("changed=%v", changed), func(t *testing.T) {
 			f := monPingFixtureFor(t, 1, func(p *monPingPeer) {
-				p.mapReply.Front = namedTestMap([16]byte{2}, 20, []namedTestMember{{"b", []msgr.Address{namedTestAddressB()}}})
+				p.mapReply.Front = namedTestMap([16]byte{2}, 20, []namedTestMember{{"b", []ceph.Address{namedTestAddressB()}}})
 			})
 			name := "mon.b"
 			if changed {
@@ -481,7 +482,7 @@ func TestMonPingRefusesMissingOrChangedTargetBeforeSend(t *testing.T) {
 			}
 			_, err := f.c.PingMonitor(f.ctx, name)
 			var unknown *OutcomeUnknownError
-			if err == nil || errors.As(err, &unknown) || changed && !errors.Is(err, msgr.ErrAuthentication) || !changed && !errors.Is(err, ErrMonitorNotFound) {
+			if err == nil || errors.As(err, &unknown) || changed && !errors.Is(err, transport.ErrAuthentication) || !changed && !errors.Is(err, ErrMonitorNotFound) {
 				t.Fatal("ping accepted an unadmitted target", err)
 			}
 			if changed {

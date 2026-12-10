@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
 func mockCredential() (Key, []byte) {

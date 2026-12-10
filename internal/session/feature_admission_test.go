@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type featureAdmissionProfile struct {
@@ -92,7 +92,7 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode C
 				}
 				return nil
 			},
-			afterIdent: func(_ net.Conn, reader *msgr.Reader, _ *msgr.Writer) error {
+			afterIdent: func(_ net.Conn, reader *transport.Reader, _ *transport.Writer) error {
 				frame, err := reader.Read()
 				if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 					return nil
@@ -106,20 +106,20 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode C
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	transport, err := handshake(ctx, client, msgr.Address{Type: 2}, profile.role, 0,
+	peerTransport, err := handshake(ctx, client, ceph.Address{Type: 2}, profile.role, 0,
 		auth, mode, 4096, time.Second, profile.policy, nil, nil)
-	if transport != nil {
-		transport.Conn.Close()
+	if peerTransport != nil {
+		peerTransport.Conn.Close()
 	}
 	if accept {
-		if err != nil || transport == nil {
-			t.Fatalf("supported feature refused: transport=%v err=%v", transport != nil, err)
+		if err != nil || peerTransport == nil {
+			t.Fatalf("supported feature refused: transport=%v err=%v", peerTransport != nil, err)
 		}
-		if got := transport.Features; got != supported&profile.supported {
+		if got := peerTransport.Features; got != supported&profile.supported {
 			t.Fatalf("negotiation inherited unimplemented peer bits: %#x", got)
 		}
-	} else if transport != nil || !errors.Is(err, msgr.ErrFeatures) {
-		t.Fatalf("missing/unsupported requirement: transport=%v err=%v", transport != nil, err)
+	} else if peerTransport != nil || !errors.Is(err, transport.ErrFeatures) {
+		t.Fatalf("missing/unsupported requirement: transport=%v err=%v", peerTransport != nil, err)
 	}
 	if err := <-done; err != nil {
 		t.Fatal("peer did not complete the feature-admission transcript:", err)

@@ -13,7 +13,7 @@ import (
 // Synthetic, source-shaped checks of the MGR daemon identity. The request
 // layouts follow ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.h and
 // CephxClientHandler.cc; native encodings of the rotating reply are checked
-// in internal/msgr against mgr-daemon-native-provenance.json.
+// in internal/proto/mgr against mgr-daemon-native-provenance.json.
 
 func TestMgrDaemonIdentityNamesTheMgrEntity(t *testing.T) {
 	key := rfcKey(t)

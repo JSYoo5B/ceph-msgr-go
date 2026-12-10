@@ -6,6 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
@@ -17,16 +20,15 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The MDS daemon role against synthetic peers. They share the Go frame
 // codec and CephX implementation, so these tests check identity, routing,
-// ordering and refusals; the native vectors in internal/mds and
-// internal/msgr and the native integration test cover wire compatibility.
+// ordering and refusals; the native vectors in internal/proto/mds and
+// internal/proto/mgr and the native integration test cover wire compatibility.
 
 var testMDSAddresses = []ManagerAddress{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
 
@@ -63,7 +65,7 @@ func dialTestMDS(t *testing.T, f *fakeMgrMon, edit func(*MDSDaemonOptions)) *MDS
 // FSID and epoch.
 func testMDSMap(t *testing.T, epoch uint32) message.Message {
 	t.Helper()
-	raw, err := os.ReadFile("../internal/mds/testdata/mds-map-native-mdsmap-populated.front.hex")
+	raw, err := os.ReadFile("../internal/proto/mds/testdata/mds-map-native-mdsmap-populated.front.hex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +103,7 @@ func testMonCommandReply(transaction uint64, result int32, status string, output
 	e.U32(uint32(result))
 	e.String(status)
 	e.U32(0)
-	return message.Message{Type: msgr.MonCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: output}
+	return message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: output}
 }
 
 func nextMDS(t *testing.T, next func(context.Context) (MDSControlMessage, error)) MDSControlMessage {
@@ -170,8 +172,8 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 		t.Fatal("rotating MDS secrets", keys, err)
 	}
 	// The daemon itself subscribes to the MonMap alone.
-	subscribe := receivedOf(t, &f.mu, &f.received, msgr.SubscribeMessage, 1)[0]
-	if want, _ := msgr.SubscribeItems([]msgr.SubscribeItem{{What: "monmap"}}, "", 0); string(subscribe.Front) != string(want.Front) {
+	subscribe := receivedOf(t, &f.mu, &f.received, ceph.SubscribeMessage, 1)[0]
+	if want, _ := mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, "", 0); string(subscribe.Front) != string(want.Front) {
 		t.Fatalf("daemon subscription %x, want %x", subscribe.Front, want.Front)
 	}
 }
@@ -223,8 +225,8 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if got, err := mds.DecodeBeacon(beacons[0], 0); err != nil || !reflect.DeepEqual(got, boot) {
 		t.Fatalf("beacon %#v, want %#v: %v", got, boot, err)
 	}
-	subscriptions := receivedOf(t, &f.mu, &f.received, msgr.SubscribeMessage, 2)
-	if want, _ := msgr.SubscribeItems([]msgr.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}, "", 0); string(subscriptions[1].Front) != string(want.Front) {
+	subscriptions := receivedOf(t, &f.mu, &f.received, ceph.SubscribeMessage, 2)
+	if want, _ := mon.SubscribeItems([]mon.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}, "", 0); string(subscriptions[1].Front) != string(want.Front) {
 		t.Fatal("consumer subscription")
 	}
 	targets := receivedOf(t, &f.mu, &f.received, mds.MDSLoadTargetsMessage, 1)[0]
@@ -235,7 +237,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if got, _, err := mds.DecodeRemoveSnaps(snaps, 0); err != nil || !reflect.DeepEqual(got.Snaps, map[int32][]uint64{2: {5, 4}}) {
 		t.Fatal("remove snaps", got, err)
 	}
-	command := receivedOf(t, &f.mu, &f.received, msgr.MonCommandMessage, 1)[0]
+	command := receivedOf(t, &f.mu, &f.received, ceph.MonCommandMessage, 1)[0]
 	if command.Transaction != 9 || string(command.Data) != "in" || !strings.Contains(string(command.Front), "osd blocklist") {
 		t.Fatalf("command %+v", command)
 	}
@@ -249,8 +251,8 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	}
 	snapReply, _ := mds.EncodeRemoveSnaps(mds.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
 	null := testMDSMap(t, math.MaxUint32)
-	osdMap := message.Message{Type: msgr.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
-	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), testMgrMap(4, 99, true, []msgr.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
+	osdMap := message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
+	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), testMgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
 		if err := c.push(m); err != nil {
 			t.Fatal(err, h.session.Err())
 		}
@@ -278,7 +280,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 		t.Fatalf("MgrMap %+v", m)
 	}
 	m = nextMDS(t, h.Next)
-	if m.Type != msgr.OSDMapMessage || m.Version != 4 || string(m.Front) != "\x01\x02\x03" || string(m.Middle) != "\x04" || string(m.Data) != "\x05" ||
+	if m.Type != ceph.OSDMapMessage || m.Version != 4 || string(m.Front) != "\x01\x02\x03" || string(m.Middle) != "\x04" || string(m.Data) != "\x05" ||
 		m.MDSMap != nil || m.BeaconReply != nil || m.MgrMap != nil {
 		t.Fatalf("raw OSDMap %+v", m)
 	}
@@ -348,7 +350,7 @@ func TestMDSDaemonInboundOverflowEndsTheDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 4 {
-		if c.push(message.Message{Type: msgr.OSDMapMessage, Front: make([]byte, 1000)}) != nil {
+		if c.push(message.Message{Type: ceph.OSDMapMessage, Front: make([]byte, 1000)}) != nil {
 			break
 		}
 	}
@@ -362,7 +364,7 @@ func TestMDSDaemonInboundOverflowEndsTheDaemon(t *testing.T) {
 	}
 	// What was queued before the overflow still drains, then the handle
 	// expires.
-	if m := nextMDS(t, h.Next); m.Type != msgr.OSDMapMessage {
+	if m := nextMDS(t, h.Next); m.Type != ceph.OSDMapMessage {
 		t.Fatal("queued message", m.Type)
 	}
 	for {
@@ -411,8 +413,8 @@ func TestMDSDaemonValidatesItsOptions(t *testing.T) {
 
 // TestMDSDaemonDeliversNativeNullAndStandbyMaps hands the native null
 // MDSMap and the native null map holding only a standby's own entry
-// (internal/mds testdata/mds-role-native-provenance.json, which
-// internal/mds checks against its producers) to the MON session's
+// (internal/proto/mds testdata/mds-role-native-provenance.json, which
+// internal/proto/mds checks against its producers) to the MON session's
 // delivery: the first is marked NullEpoch without an own entry, the second
 // carries the daemon's standby entry and no NullEpoch, and another GID's
 // daemon finds no entry in it.
@@ -423,14 +425,14 @@ func TestMDSDaemonDeliversNativeNullAndStandbyMaps(t *testing.T) {
 			Front  string `json:"front_hex"`
 		} `json:"fixtures"`
 	}
-	raw, err := os.ReadFile("../internal/mds/testdata/mds-role-native-provenance.json")
+	raw, err := os.ReadFile("../internal/proto/mds/testdata/mds-role-native-provenance.json")
 	if err != nil || json.Unmarshal(raw, &proof) != nil {
 		t.Fatal("native provenance", err)
 	}
 	native := func(name string) message.Message {
 		header, err1 := hex.DecodeString(proof.Fixtures[name].Header)
 		front, err2 := hex.DecodeString(proof.Fixtures[name].Front)
-		m, err := msgr.DecodeMessage(msgr.Frame{Tag: msgr.Message, Segments: [][]byte{header, front, nil, nil}})
+		m, err := transport.DecodeMessage(transport.Frame{Tag: transport.Message, Segments: [][]byte{header, front, nil, nil}})
 		if err1 != nil || err2 != nil || err != nil {
 			t.Fatal("native vector", name, err1, err2, err)
 		}

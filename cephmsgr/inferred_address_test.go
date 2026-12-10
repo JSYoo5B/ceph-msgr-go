@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net"
 	"net/netip"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 type monitorPeerAddressConn struct {
@@ -42,10 +42,10 @@ func TestMonitorTargetInferenceUsesTCPAddressFamily(t *testing.T) {
 		{"authoritative mapped literal", "v2:[::ffff:192.0.2.1]:3300/7", "[::ffff:192.0.2.1]:3300", "[::ffff:192.0.2.1]:3300", &net.TCPAddr{IP: net.ParseIP("192.0.2.1"), Port: 3300}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			want := msgr.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort(tc.target)}
+			want := ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort(tc.target)}
 			options := mockOptions(t, 20, [16]byte{1})
 			options.Monitors = []string{tc.seed}
-			identified := make(chan msgr.Address, 1)
+			identified := make(chan ceph.Address, 1)
 			options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 				if network != "tcp" || endpoint != tc.endpoint {
 					return nil, errors.New("monitor seed routing changed")
@@ -65,7 +65,7 @@ func TestMonitorTargetInferenceUsesTCPAddressFamily(t *testing.T) {
 					}
 				})
 				go func() {
-					finished <- clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Addresses: []msgr.Address{want}, MonMap: clienttest.MonMapAddresses(20, [16]byte{1}, []msgr.Address{want}), Ident: func(target msgr.Address) {
+					finished <- clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Addresses: []ceph.Address{want}, MonMap: clienttest.MonMapAddresses(20, [16]byte{1}, []ceph.Address{want}), Ident: func(target ceph.Address) {
 						select {
 						case identified <- target:
 						default:

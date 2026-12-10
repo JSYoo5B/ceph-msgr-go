@@ -3,12 +3,11 @@ package cephmsgr
 import (
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"reflect"
 	"testing"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T) {
@@ -30,8 +29,8 @@ func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T)
 				finished <- err
 			}()
 			p := namedTestTarget(t, f)
-			p.next(t, f.ctx, msgr.MonGetMapMessage)
-			request := p.next(t, f.ctx, msgr.TellCommandMessage)
+			p.next(t, f.ctx, ceph.MonGetMapMessage)
+			request := p.next(t, f.ctx, ceph.TellCommandMessage)
 			if request.Transaction == 0 {
 				t.Fatal("private peer did not receive a transactional Tell")
 			}
@@ -39,9 +38,9 @@ func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T)
 			// transmission. The peer holds its reply, so this map is the first
 			// terminal event for an already-started, still-pending command.
 			members := []namedTestMember{
-				{"a", []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
-				{"b", []msgr.Address{address}},
-				{"c", []msgr.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.3:3302")}}},
+				{"a", []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}},
+				{"b", []ceph.Address{address}},
+				{"c", []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.3:3302")}}},
 			}
 			switch change {
 			case "removed":
@@ -55,7 +54,7 @@ func TestNamedMonitorBindingChangeAfterTellPreservesUnknownOutcome(t *testing.T)
 			// Independent fixture layout: bufferlist U32 + envelope U8/U8/U32
 			// + raw FSID16 precede the MonMap epoch. Advance it from 1 to 2.
 			binary.LittleEndian.PutUint32(front[4+6+16:], 2)
-			p.send(t, f.ctx, message.Message{Type: msgr.MonMapMessage, Version: 1, Front: front})
+			p.send(t, f.ctx, message.Message{Type: ceph.MonMapMessage, Version: 1, Front: front})
 			err := admissionResult(t, f.ctx, finished)
 			var unknown *OutcomeUnknownError
 			if !errors.As(err, &unknown) || !errors.Is(err, ErrMonitorTargetChanged) || !errors.Is(unknown.Cause, ErrMonitorTargetChanged) {

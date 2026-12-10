@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 func TestHandshakeMissingFeaturesPreservesPeerMask(t *testing.T) {
@@ -18,7 +18,7 @@ func TestHandshakeMissingFeaturesPreservesPeerMask(t *testing.T) {
 		t.Run(fmt.Sprintf("mode-%d", mode), func(t *testing.T) {
 			missing := uint64(0x8002000000000000)
 			err := completeHandshakeRefusal(t, mode, handshakePeerConfig{missingFeatures: &missing})
-			if !errors.Is(err, msgr.ErrFeatures) || !strings.Contains(err.Error(), "peer requires 0x8002000000000000") {
+			if !errors.Is(err, transport.ErrFeatures) || !strings.Contains(err.Error(), "peer requires 0x8002000000000000") {
 				t.Fatalf("complete peer refusal lost feature cause or full mask: %v", err)
 			}
 		})
@@ -29,10 +29,10 @@ func TestHandshakeRejectsUnofferedCompressionSelection(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		mode   ConnectionMode
-		method msgr.CompressionAlgorithm
+		method transport.CompressionAlgorithm
 	}{
-		{"CRC-zlib", CRCMode, msgr.CompAlgZlib},
-		{"secure-zstd", SecureMode, msgr.CompAlgZstd},
+		{"CRC-zlib", CRCMode, transport.CompAlgZlib},
+		{"secure-zstd", SecureMode, transport.CompAlgZstd},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := completeHandshakeRefusal(t, test.mode, handshakePeerConfig{selectedCompression: test.method})
@@ -55,7 +55,7 @@ func completeHandshakeRefusal(t *testing.T, mode ConnectionMode, cfg handshakePe
 	done := make(chan error, 1)
 	go func() { done <- handshakePeer(peer, auth, cfg) }()
 	transport, err := Handshake(context.Background(), client,
-		msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
+		ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
 		1, 0, auth, mode, 4096, time.Second)
 	if transport != nil {
 		transport.Conn.Close()

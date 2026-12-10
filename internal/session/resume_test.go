@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
@@ -12,7 +14,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -22,43 +23,43 @@ import (
 // native Ceph v20.2.4 assembles (nativeWaitFrame).
 
 type reconnectFields struct {
-	addresses                                []msgr.Address
+	addresses                                []ceph.Address
 	client, server, global, connect, message uint64
 }
 
-func decodeReconnect(f msgr.Frame) (reconnectFields, error) {
-	if f.Tag != msgr.SessionReconnect || len(f.Segments) != 1 {
+func decodeReconnect(f transport.Frame) (reconnectFields, error) {
+	if f.Tag != transport.SessionReconnect || len(f.Segments) != 1 {
 		return reconnectFields{}, errors.New("expected SESSION_RECONNECT")
 	}
 	d := wire.NewDecoder(f.Segments[0])
-	r := reconnectFields{addresses: msgr.DecodeAddresses(d), client: d.U64(), server: d.U64(), global: d.U64(), connect: d.U64(), message: d.U64()}
+	r := reconnectFields{addresses: ceph.DecodeAddresses(d), client: d.U64(), server: d.U64(), global: d.U64(), connect: d.U64(), message: d.U64()}
 	return r, d.Done()
 }
 
 func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
-	state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, ConnectSeq: 0, InSeq: 9, Features: Features, GlobalID: 42}
+	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, ConnectSeq: 0, InSeq: 9, Features: Features, GlobalID: 42}
 	nativeWait := nativeWaitFrame(t)
 	for name, tc := range map[string]struct {
-		answers []func(reconnectFields) (msgr.Tag, []byte)
+		answers []func(reconnectFields) (transport.Tag, []byte)
 		check   func(*testing.T, []reconnectFields)
 		err     error
 		peer    uint64
 	}{
-		"ok after retries": {answers: []func(reconnectFields) (msgr.Tag, []byte){
-			func(reconnectFields) (msgr.Tag, []byte) {
+		"ok after retries": {answers: []func(reconnectFields) (transport.Tag, []byte){
+			func(reconnectFields) (transport.Tag, []byte) {
 				e := wire.Encoder{}
 				e.U64(5)
-				return msgr.SessionRetry, e.Data
+				return transport.SessionRetry, e.Data
 			},
-			func(reconnectFields) (msgr.Tag, []byte) {
+			func(reconnectFields) (transport.Tag, []byte) {
 				e := wire.Encoder{}
 				e.U64(500)
-				return msgr.SessionRetryGlobal, e.Data
+				return transport.SessionRetryGlobal, e.Data
 			},
-			func(reconnectFields) (msgr.Tag, []byte) {
+			func(reconnectFields) (transport.Tag, []byte) {
 				e := wire.Encoder{}
 				e.U64(3)
-				return msgr.SessionReconnectOK, e.Data
+				return transport.SessionReconnectOK, e.Data
 			},
 		}, peer: 3, check: func(t *testing.T, got []reconnectFields) {
 			if len(got) != 3 || !reflect.DeepEqual(got[0].addresses, state.Addresses) || got[0].client != 5 || got[0].server != 17 || got[0].global != 101 || got[0].connect != 1 || got[0].message != 9 {
@@ -68,12 +69,12 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 				t.Fatal("retry sequences", got)
 			}
 		}},
-		"reset": {answers: []func(reconnectFields) (msgr.Tag, []byte){
-			func(reconnectFields) (msgr.Tag, []byte) { return msgr.SessionReset, []byte{1} },
+		"reset": {answers: []func(reconnectFields) (transport.Tag, []byte){
+			func(reconnectFields) (transport.Tag, []byte) { return transport.SessionReset, []byte{1} },
 		}, err: ErrSessionReset},
-		"wait": {answers: []func(reconnectFields) (msgr.Tag, []byte){
-			func(reconnectFields) (msgr.Tag, []byte) { return nativeWait.Tag, nativeWait.Segments[0] },
-		}, err: msgr.ErrFrame},
+		"wait": {answers: []func(reconnectFields) (transport.Tag, []byte){
+			func(reconnectFields) (transport.Tag, []byte) { return nativeWait.Tag, nativeWait.Segments[0] },
+		}, err: message.ErrFrame},
 	} {
 		t.Run(name, func(t *testing.T) {
 			state := state
@@ -86,7 +87,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 			t.Cleanup(func() { client.Close(); peer.Close() })
 			cfg := freshMDSPeerDefaults()
 			var seen []reconnectFields
-			cfg.reconnect = func(f msgr.Frame, r *msgr.Reader, w *msgr.Writer) error {
+			cfg.reconnect = func(f transport.Frame, r *transport.Reader, w *transport.Writer) error {
 				for i, answer := range tc.answers {
 					if i > 0 {
 						var err error
@@ -100,7 +101,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 					}
 					seen = append(seen, got)
 					tag, payload := answer(got)
-					if err := w.Write(msgr.Frame{Tag: tag, Segments: [][]byte{payload}}); err != nil {
+					if err := w.Write(transport.Frame{Tag: tag, Segments: [][]byte{payload}}); err != nil {
 						return err
 					}
 				}
@@ -111,7 +112,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() { done <- freshMDSPeer(peer, fixture, SecureMode, cfg) }()
-			tr, err := HandshakeResumeCephFS(context.Background(), client, msgr.Address{Type: 2}, 0, mixedFreshMDSAuth{auth}, SecureMode, 4096, time.Second, state)
+			tr, err := HandshakeResumeCephFS(context.Background(), client, ceph.Address{Type: 2}, 0, mixedFreshMDSAuth{auth}, SecureMode, 4096, time.Second, state)
 			if tc.err != nil {
 				if !errors.Is(err, tc.err) {
 					t.Fatal("resume error", err)
@@ -138,31 +139,31 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 			}
 		})
 	}
-	if _, err := HandshakeResumeCephFS(context.Background(), &net.TCPConn{}, msgr.Address{}, 0, nil, SecureMode, 4096, time.Second, ResumeState{}); err == nil {
+	if _, err := HandshakeResumeCephFS(context.Background(), &net.TCPConn{}, ceph.Address{}, 0, nil, SecureMode, 4096, time.Second, ResumeState{}); err == nil {
 		t.Fatal("incomplete resume state accepted")
 	}
 	// A state without the identifying instance could not advance its
 	// sequence, so it is refused before any frame.
 	client, server := net.Pipe()
 	defer server.Close()
-	if _, err := HandshakeResumeCephFS(context.Background(), client, msgr.Address{Type: 2}, 0, nil, SecureMode, 4096, time.Second, state); err == nil {
+	if _, err := HandshakeResumeCephFS(context.Background(), client, ceph.Address{Type: 2}, 0, nil, SecureMode, 4096, time.Second, state); err == nil {
 		t.Fatal("resume state without a client instance accepted")
 	}
 }
 
 type resumablePeer struct {
-	r *msgr.Reader
-	w *msgr.Writer
+	r *transport.Reader
+	w *transport.Writer
 	c net.Conn
 }
 
 func newResumableSession(t *testing.T, resume func(context.Context, ResumeState) (*Transport, error), maxUnacked int) (*Session, resumablePeer) {
 	t.Helper()
 	client, peer := net.Pipe()
-	state := ResumeState{Addresses: []msgr.Address{{Type: 2, Nonce: 1}}, ClientCookie: 1, ServerCookie: 2, GlobalSeq: 3, GlobalID: 42}
-	s := New(&Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0), Resume: state}, Config{WriteTimeout: time.Second, Resume: resume, ResumeTimeout: 2 * time.Second, MaxUnacked: maxUnacked}, nil, nil)
+	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 1}}, ClientCookie: 1, ServerCookie: 2, GlobalSeq: 3, GlobalID: 42}
+	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0), Resume: state}, Config{WriteTimeout: time.Second, Resume: resume, ResumeTimeout: 2 * time.Second, MaxUnacked: maxUnacked}, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
-	return s, resumablePeer{r: msgr.NewReader(peer, 0), w: msgr.NewWriter(peer, 0), c: peer}
+	return s, resumablePeer{r: transport.NewReader(peer, 0), w: transport.NewWriter(peer, 0), c: peer}
 }
 
 func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
@@ -171,10 +172,10 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 	resume := func(ctx context.Context, state ResumeState) (*Transport, error) {
 		states = append(states, state)
 		client, peer := net.Pipe()
-		next <- resumablePeer{r: msgr.NewReader(peer, 0), w: msgr.NewWriter(peer, 0), c: peer}
+		next <- resumablePeer{r: transport.NewReader(peer, 0), w: transport.NewWriter(peer, 0), c: peer}
 		resumed := state
 		resumed.ConnectSeq++
-		return &Transport{Conn: client, Reader: msgr.NewReader(client, 0), Writer: msgr.NewWriter(client, 0), Resume: resumed, PeerSequence: 1}, nil
+		return &Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0), Resume: resumed, PeerSequence: 1}, nil
 	}
 	s, first := newResumableSession(t, resume, 0)
 	s.Start()
@@ -182,7 +183,7 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		reply, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage, Front: []byte{1}})
+		reply, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage, Front: []byte{1}})
 		if err == nil && reply.Front[0] != 9 {
 			err = errors.New("wrong reply")
 		}
@@ -197,7 +198,7 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 		t.Fatal("initial sequences", call.Sequence, send.Sequence)
 	}
 	// The peer delivers one message to the client, then the TCP stream dies.
-	if err := first.w.Write(msgr.MessageFrame(message.Message{Sequence: 1, Type: 22, Front: []byte{7}})); err != nil {
+	if err := first.w.Write(transport.MessageFrame(message.Message{Sequence: 1, Type: 22, Front: []byte{7}})); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
@@ -214,10 +215,10 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 	}
 	// A duplicate of an already received message is dropped; the reply
 	// continues the gapless stream.
-	if err := second.w.Write(msgr.MessageFrame(message.Message{Sequence: 1, Type: 22, Front: []byte{7}})); err != nil {
+	if err := second.w.Write(transport.MessageFrame(message.Message{Sequence: 1, Type: 22, Front: []byte{7}})); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.w.Write(msgr.MessageFrame(message.Message{Sequence: 2, Type: msgr.MonCommandReplyMessage, Transaction: call.Transaction, Front: []byte{9}})); err != nil {
+	if err := second.w.Write(transport.MessageFrame(message.Message{Sequence: 2, Type: ceph.MonCommandReplyMessage, Transaction: call.Transaction, Front: []byte{9}})); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-result; err != nil {
@@ -233,11 +234,11 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 		t.Fatal("resume accounting", s.Resumes(), s.Err())
 	}
 	// A sequence gap is terminal for a stateful stream.
-	if err := second.w.Write(msgr.MessageFrame(message.Message{Sequence: 4, Type: 22})); err != nil {
+	if err := second.w.Write(transport.MessageFrame(message.Message{Sequence: 4, Type: 22})); err != nil {
 		t.Fatal(err)
 	}
 	<-s.Done()
-	if !errors.Is(s.Err(), msgr.ErrFrame) {
+	if !errors.Is(s.Err(), message.ErrFrame) {
 		t.Fatal("gap accepted", s.Err())
 	}
 }
@@ -254,7 +255,7 @@ func TestStatefulSessionTerminalResumeOutcomes(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := s.Call(ctx, message.Message{Type: msgr.MonCommandMessage})
+		_, err := s.Call(ctx, message.Message{Type: ceph.MonCommandMessage})
 		result <- err
 	}()
 	readRequest(t, peer.r)
@@ -290,11 +291,11 @@ func TestStatefulSessionTerminalResumeOutcomes(t *testing.T) {
 	}
 	s3, peer3 := newResumableSession(t, never, 0)
 	s3.Start()
-	if err := peer3.w.Write(msgr.Frame{Tag: msgr.Ack, Segments: [][]byte{{1}}}); err != nil {
+	if err := peer3.w.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{{1}}}); err != nil {
 		t.Fatal(err)
 	}
 	<-s3.Done()
-	if called.Load() || !errors.Is(s3.Err(), msgr.ErrFrame) {
+	if called.Load() || !errors.Is(s3.Err(), message.ErrFrame) {
 		t.Fatal("protocol error resumed", s3.Err())
 	}
 

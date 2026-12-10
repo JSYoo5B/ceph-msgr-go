@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"os"
@@ -18,7 +21,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/session"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -129,7 +131,7 @@ type monPong struct {
 // pingMon sends CEPH_MSG_PING in generation and returns the stock answer.
 func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generation uint64) (cephmsgr.MonInboundMessage, monPong) {
 	t.Helper()
-	sent, err := peer.Send(ctx, generation, cephmsgr.MonOutboundMessage{Type: msgr.PingMessage, Version: 1, CompatVersion: 1})
+	sent, err := peer.Send(ctx, generation, cephmsgr.MonOutboundMessage{Type: mon.PingMessage, Version: 1, CompatVersion: 1})
 	if err != nil {
 		t.Fatal("send MPing", err)
 	}
@@ -137,7 +139,7 @@ func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generati
 	if err != nil {
 		t.Fatal("MPing answer", err)
 	}
-	if reply.Type != msgr.PingMessage {
+	if reply.Type != mon.PingMessage {
 		t.Fatalf("answer type %d, want MPing", reply.Type)
 	}
 	d := wire.NewDecoder(reply.Front)
@@ -159,7 +161,7 @@ func pingMon(t *testing.T, ctx context.Context, peer *cephmsgr.MonPeer, generati
 // returns the MGR service secret the MON's KeyServer currently seals MGR
 // tickets with: the second-oldest of the rotating set
 // (KeyServerData::get_service_secret).
-func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), mon cephmsgr.ManagerAddress, entity, encoded string, mode cephmsgr.ConnectionMode) cephx.RotatingKey {
+func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), monSession cephmsgr.ManagerAddress, entity, encoded string, mode cephmsgr.ConnectionMode) cephx.RotatingKey {
 	t.Helper()
 	key, err := cephx.ParseKey(encoded)
 	if err != nil {
@@ -169,7 +171,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := dial(ctx, "tcp", mon.Endpoint.String())
+	conn, err := dial(ctx, "tcp", monSession.Endpoint.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,14 +179,14 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 	if mode == cephmsgr.CRCMode {
 		sessionMode = session.CRCMode
 	}
-	tr, err := session.Handshake(ctx, conn, msgr.Address{Type: 2, Nonce: mon.Nonce, Endpoint: mon.Endpoint}, 1, 0, session.MonAuth{Client: auth}, sessionMode, 16<<20, 10*time.Second)
+	tr, err := session.Handshake(ctx, conn, ceph.Address{Type: 2, Nonce: monSession.Nonce, Endpoint: monSession.Endpoint}, 1, 0, session.MonAuth{Client: auth}, sessionMode, 16<<20, 10*time.Second)
 	if err != nil {
 		t.Fatal("scoped MGR authentication", err)
 	}
 	defer tr.Conn.Close()
-	request := msgr.AuthMessageRequest(cephx.RotatingRequest(), 0)
+	request := mon.AuthMessageRequest(cephx.RotatingRequest(), 0)
 	request.Sequence = 1
-	if err := tr.Writer.Write(msgr.MessageFrame(request)); err != nil {
+	if err := tr.Writer.Write(transport.MessageFrame(request)); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Conn.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
@@ -195,17 +197,17 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 		if err != nil {
 			t.Fatal("rotating MGR secrets", err)
 		}
-		if f.Tag != msgr.Message {
+		if f.Tag != transport.Message {
 			continue
 		}
-		m, err := msgr.DecodeMessage(f)
+		m, err := transport.DecodeMessage(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.Type != msgr.AuthReplyMessage {
+		if m.Type != ceph.AuthReplyMessage {
 			continue
 		}
-		reply, err := msgr.DecodeAuthReply(m, 16<<20)
+		reply, err := mon.DecodeAuthReply(m, 16<<20)
 		if err != nil || reply.Result != 0 {
 			t.Fatalf("rotating MGR secrets: result %d %v", reply.Result, err)
 		}

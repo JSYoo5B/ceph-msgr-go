@@ -35,7 +35,7 @@ type frameTagDecl struct{ name, doc string }
 // of a newly added tag.
 func sourceFrameTags(t *testing.T) map[uint64]frameTagDecl {
 	t.Helper()
-	paths, err := filepath.Glob("../msgr/*.go")
+	paths, err := filepath.Glob("../transport/*.go")
 	if err != nil || len(paths) == 0 {
 		t.Fatal("frame source inventory unavailable", err)
 	}

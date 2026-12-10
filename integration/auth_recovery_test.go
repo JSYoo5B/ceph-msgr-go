@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -50,7 +50,7 @@ func (authOracleNetError) Temporary() bool { return true }
 
 func TestAuthenticationRejectionOracle(t *testing.T) {
 	rejection := func() error { return &cephmsgr.AuthenticationError{Method: 2, Code: -13} }
-	transport := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
+	resetErr := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
 	for _, test := range []struct {
 		name string
 		err  error
@@ -62,19 +62,19 @@ func TestAuthenticationRejectionOracle(t *testing.T) {
 		{"nested inflight endpoint rejection", fmt.Errorf("MON read: %w", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), fmt.Errorf("next endpoint: %w", rejection()))}), true},
 		{"endpoint EOF and explicit rejection", errors.Join(io.EOF, rejection()), true},
 		{"endpoint deadline and explicit rejection", errors.Join(context.DeadlineExceeded, rejection()), true},
-		{"nested inflight auth and transport", fmt.Errorf("MON read: %w", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), errors.Join(io.EOF, transport, context.DeadlineExceeded))}), true},
+		{"nested inflight auth and transport", fmt.Errorf("MON read: %w", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(fmt.Errorf("first endpoint: %w", rejection()), errors.Join(io.EOF, resetErr, context.DeadlineExceeded))}), true},
 		{"nil", nil, false},
 		{"no auth rejection", io.EOF, false},
-		{"transport only", errors.Join(io.EOF, transport, context.DeadlineExceeded), false},
+		{"transport only", errors.Join(io.EOF, resetErr, context.DeadlineExceeded), false},
 		{"missing cause", &cephmsgr.OutcomeUnknownError{}, false},
 		{"different code", errors.Join(rejection(), &cephmsgr.AuthenticationError{Method: 2, Code: -1}), false},
 		{"different method", errors.Join(rejection(), &cephmsgr.AuthenticationError{Method: 1, Code: -13}), false},
 		{"joined protocol failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), cephmsgr.ErrMalformedMessage)}, false},
-		{"joined crypto failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), msgr.ErrAuthentication)}, false},
+		{"joined crypto failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), transport.ErrAuthentication)}, false},
 		{"joined unknown failure", &cephmsgr.OutcomeUnknownError{Cause: errors.Join(rejection(), errors.New("unrecognized failure"))}, false},
-		{"transport cannot mask protocol", errors.Join(rejection(), transport, cephmsgr.ErrMalformedMessage), false},
+		{"transport cannot mask protocol", errors.Join(rejection(), resetErr, cephmsgr.ErrMalformedMessage), false},
 		{"net operation wraps unknown", errors.Join(rejection(), &net.OpError{Err: errors.New("unrecognized failure")}), false},
-		{"net operation wraps crypto", errors.Join(rejection(), &net.OpError{Err: msgr.ErrAuthentication}), false},
+		{"net operation wraps crypto", errors.Join(rejection(), &net.OpError{Err: transport.ErrAuthentication}), false},
 		{"net error spoof", errors.Join(rejection(), authOracleNetError{}), false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

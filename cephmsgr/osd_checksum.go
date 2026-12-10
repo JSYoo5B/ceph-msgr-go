@@ -1,6 +1,6 @@
 package cephmsgr
 
-import "github.com/JSYoo5B/ceph-msgr-go/internal/osd"
+import "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 
 // OSDChecksum reads CRC32C, xxHash32, or xxHash64 checksums from an explicitly
 // targeted object at ReadSnapshot (zero selects the head). It must be the sole

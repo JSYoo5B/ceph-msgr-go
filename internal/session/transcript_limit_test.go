@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -143,23 +144,23 @@ func TestOversizedHelloTranscriptStopsBeforeAuthentication(t *testing.T) {
 	go func() {
 		defer peer.Close()
 		peer.SetDeadline(time.Now().Add(2 * time.Second))
-		banner := msgr.Banner{Supported: 3, Required: 1}
-		if _, err := msgr.ReadBanner(peer, banner); err != nil {
+		banner := transport.Banner{Supported: 3, Required: 1}
+		if _, err := transport.ReadBanner(peer, banner); err != nil {
 			peerDone <- false
 			return
 		}
-		if err := msgr.WriteFull(peer, banner.Encode()); err != nil {
+		if err := transport.WriteFull(peer, banner.Encode()); err != nil {
 			peerDone <- false
 			return
 		}
-		r := msgr.NewReader(peer, 2<<20)
+		r := transport.NewReader(peer, 2<<20)
 		if _, err := r.Read(); err != nil {
 			peerDone <- false
 			return
 		}
 		hello := wire.Encoder{}
 		hello.U8(1)
-		msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+		ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
 		// Extend the length-delimited address envelope with ignored fields.
 		// The framing and fields used by HELLO remain valid; the transcript
 		// limit must reject it before any authentication payload is sent.
@@ -167,14 +168,14 @@ func TestOversizedHelloTranscriptStopsBeforeAuthentication(t *testing.T) {
 		size := binary.LittleEndian.Uint32(hello.Data[4:8])
 		binary.LittleEndian.PutUint32(hello.Data[4:8], size+uint32(len(extra)))
 		hello.Raw(extra)
-		if err := msgr.NewWriter(peer, 2<<20).Write(msgr.Frame{Tag: msgr.Hello, Segments: [][]byte{hello.Data}}); err != nil {
+		if err := transport.NewWriter(peer, 2<<20).Write(transport.Frame{Tag: transport.Hello, Segments: [][]byte{hello.Data}}); err != nil {
 			peerDone <- false
 			return
 		}
 		f, err := r.Read()
-		peerDone <- err == nil && f.Tag == msgr.AuthRequest
+		peerDone <- err == nil && f.Tag == transport.AuthRequest
 	}()
-	_, err := Handshake(context.Background(), client, msgr.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 2<<20, time.Second)
+	_, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 2<<20, time.Second)
 	authSent := <-peerDone
 	if !errors.Is(err, wire.ErrLimit) || authSent {
 		t.Fatal("oversized HELLO advanced past the transcript limit", err, authSent)

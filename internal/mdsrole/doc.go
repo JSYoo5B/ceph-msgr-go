@@ -7,9 +7,9 @@
 // it lands: part 1 is implemented by cephmsgr/mds_daemon.go and
 // cephmsgr/mds_manager.go, part 3 by cephmsgr/mds_objects.go, and the
 // sessions of parts 2 and 4 by cephmsgr/mds_messenger.go, mds_peer.go and
-// mds_client_session.go over the internal/mds codecs, whose doc comments are
+// mds_client_session.go over the internal/proto/mds codecs, whose doc comments are
 // their contract; part 5 is not implemented. The CLIENT side of CephFS is
-// package internal/mds and cephmsgr/mds_session.go; a CLIENT session, its
+// package internal/proto/mds and cephmsgr/mds_session.go; a CLIENT session, its
 // requests and its capabilities do not establish any part of this role.
 //
 // The contract has five implementation parts: MON/MGR control and rank
@@ -276,7 +276,7 @@
 // Bits that select an encoding the role decodes are deferred to the part that
 // decodes it: PGID64 (9) and MDSENC (29) select the nested MDSMap form of
 // MMDSMap (messages/MMDSMap.h lines 72-75; part 1 on the MON session, part 2
-// between ranks); the bits of the reused internal/osd codecs are stated by
+// between ranks); the bits of the reused internal/proto/osd codecs are stated by
 // part 3; and on CLIENT sessions FLOCK (3) and EXPORT_PEER (37) select
 // MClientCaps' header and MDSENC the MClientReconnect fallback (below), while
 // stock MDS code chooses reply and capability encodings by the client
@@ -395,11 +395,11 @@
 // -EACCES unless the session caps are allow * (MDSDaemon::handle_command).
 //
 // Existing low-level codecs that part 1 reuses: the MMDSMap decoder
-// (internal/msgr/mds_map.go), the MON session and subscription machinery, the
+// (internal/proto/maps/mds_map.go), the MON session and subscription machinery, the
 // raw MON command path, the MGR close encoder and MMgrConfigure decoder
-// (internal/msgr/mgr_service.go), and the daemon MGR open and report and
-// MMonSubscribe encoders the OSD role shares (internal/msgr
-// mgr_daemon_client.go). They carry no CLIENT identity in their payloads;
+// (internal/proto/mgr/mgr_service.go), and the daemon MGR open and report and
+// MMonSubscribe encoders the OSD role shares (internal/proto/mgr
+// mgr_daemon_client.go and internal/proto/mon mon_command.go). They carry no CLIENT identity in their payloads;
 // what part 1 changes is the identity around them: an mds.<name> CephX
 // principal (internal/cephx NewMDSDaemon, after NewMgrDaemon), HELLO type MDS,
 // and the rank or MDS_RANK_NONE as CLIENT_IDENT gid instead of the global ID a
@@ -413,8 +413,8 @@
 // tools/mds_role_native_encoder.cc (MMDSBeacon at boot and as a standby, the
 // MON's beacon reply, MMDSLoadTargets, MRemoveSnaps in both directions, the
 // null MDSMap and one carrying only the daemon's standby entry), checked by
-// internal/mds/daemon_control_native_test.go; the MGR messages and MCommand
-// reuse encoders already checked against the native MGR vectors (internal/msgr
+// internal/proto/mds/daemon_control_native_test.go; the MGR messages and MCommand
+// reuse encoders already checked against the native MGR vectors (internal/proto/mgr
 // testdata), and MMonSubscribe and MMonCommand the client's; and the stock
 // MON, MGR and libcephfs observation of integration/mds_role_control_test.go
 // on a disposable filesystem, with a daemon name no stock MDS has, because a
@@ -578,7 +578,7 @@
 // pools; and removal of purged file objects in data pools. No class call
 // (exec) is issued by src/mds at the pinned tag.
 //
-// Reuse: the targeted OSD codecs of package internal/osd (MOSDOp v6, v8 and v9
+// Reuse: the targeted OSD codecs of package internal/proto/osd (MOSDOp v6, v8 and v9
 // request encoders, the MOSDOpReply decoders) carry no CLIENT identity in the
 // payload: the v6 default reqid lets the OSD derive it from the session, and
 // ClientInc is a caller field. They are reused unchanged with the incarnation
@@ -604,7 +604,7 @@
 // Required scope: the MDS-principal OSD authentication and session path; the
 // bounded operation subset above, carrying caller-supplied object, locator,
 // map epoch and payload, with request identity, completion and uncertainty
-// semantics of internal/osd; no automatic placement, retry or journal replay.
+// semantics of internal/proto/osd; no automatic placement, retry or journal replay.
 // Finite fixtures: native vectors comparing Go and native MOSDOp for an MDS
 // source (name, incarnation, TID); on a disposable filesystem the Go role
 // writes and reads journal-like and omap objects in a scratch namespace of the
@@ -620,7 +620,7 @@
 // the MDS role's OSD mask, each decoded natively with source mds.1 into the
 // request identity mds.1.<incarnation>:<TID>), checked against the requests
 // the session writes by cephmsgr/mds_objects_native_test.go; the reply
-// decoders' existing native vectors (internal/osd testdata); and the stock
+// decoders' existing native vectors (internal/proto/osd testdata); and the stock
 // OSD and librados observation of integration/mds_role_objects_test.go on a
 // disposable filesystem: the operation subset written and read back through
 // the python rados binding in a scratch namespace of the metadata pool, the
@@ -642,7 +642,7 @@
 // (MetricsHandler::ms_dispatch2). Outbound to clients: MClientSession,
 // MClientReply, MClientRequestForward, MClientCaps, MClientLease, MClientSnap,
 // MClientQuota and MClientReclaimReply. The repository holds the CLIENT side
-// of each envelope in package internal/mds; the accepting MDS needs the
+// of each envelope in package internal/proto/mds; the accepting MDS needs the
 // opposite direction of each, the server side of the stateful session with its
 // resumption, and the session's client identity delivered beside every
 // message. Session state, capabilities, leases, locking and every reply's
@@ -692,7 +692,7 @@
 //     request as itself to the authority of a dentry (StrayManager.cc
 //     migrate_stray and reintegrate_stray), and the authority answers with
 //     MClientReply, which Server::dispatch accepts from an MDS source. The
-//     internal/mds request encoder and reply decoder are reusable for these
+//     internal/proto/mds request encoder and reply decoder are reusable for these
 //     only with the part-1 MDS identity; no CLIENT session is opened.
 //
 // A Go rank in a multi-active filesystem with a stock rank 0 receives
@@ -723,7 +723,7 @@
 //
 // Everything above but parts 1 and 3 and the native evidence of parts 2 and
 // 4 is source-derived from the pinned files; no native run was made for it.
-// Parts 2 and 4 have native codec vectors (internal/mds), their sessions are
+// Parts 2 and 4 have native codec vectors (internal/proto/mds), their sessions are
 // unit-tested between Go peers (cephmsgr mds_messenger_test.go,
 // internal/session lossless_server_test.go), and only the stock exchanges
 // named in their native evidence were observed; frame vectors and

@@ -3,6 +3,8 @@ package cephmsgr
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"sync"
@@ -11,8 +13,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -36,7 +37,7 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 		clientPipe, server := net.Pipe()
 		var seen clientIdent
 		seen.endpoint = endpoint
-		addresses := func(a []msgr.Address) {
+		addresses := func(a []ceph.Address) {
 			if len(a) == 1 {
 				seen.nonce = a[0].Nonce
 			}
@@ -256,7 +257,7 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			}
 			c, peers, ctx := cephfsTestClientWith(t, func(peer *mdsTestPeer, dial int) {
 				var nonce uint32
-				peer.clientAddresses = func(a []msgr.Address) {
+				peer.clientAddresses = func(a []ceph.Address) {
 					if len(a) == 1 {
 						nonce = a[0].Nonce
 					}
@@ -266,9 +267,9 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 					return
 				}
 				retried := false
-				peer.reconnect = func(f msgr.Frame) (msgr.Tag, []byte) {
+				peer.reconnect = func(f transport.Frame) (transport.Tag, []byte) {
 					d := wire.NewDecoder(f.Segments[0])
-					addresses := msgr.DecodeAddresses(d)
+					addresses := ceph.DecodeAddresses(d)
 					d.U64()
 					d.U64()
 					globalSeq := d.U64()
@@ -286,10 +287,10 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 						retryValue = globalSeq + 1000
 						e.U64(retryValue)
 						mu.Unlock()
-						return msgr.SessionRetryGlobal, e.Data
+						return transport.SessionRetryGlobal, e.Data
 					}
 					e.U64(0)
-					return msgr.SessionReconnectOK, e.Data
+					return transport.SessionReconnectOK, e.Data
 				}
 			})
 			target := MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/msgr"
 )
 
 // This exercises the default Go TCP dialer with synthetic authenticated peers.
@@ -34,7 +34,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 				t.Fatal(err)
 			}
 			endpoint := listener.Addr().String()
-			address := msgr.Address{Type: 2, Endpoint: netip.MustParseAddrPort(endpoint)}
+			address := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort(endpoint)}
 			fsid := [16]byte{1, 2, 3}
 			accepted := make(chan net.Conn, 1)
 			peerDone := make(chan error, 1)
@@ -48,8 +48,8 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 				accepted <- conn
 				peerDone <- clienttest.Daemon(conn, clienttest.Peer{
 					FSID: fsid, Release: 20, Role: 1,
-					Addresses: []msgr.Address{address},
-					MonMap:    clienttest.MonMapAddresses(20, fsid, []msgr.Address{address}),
+					Addresses: []ceph.Address{address},
+					MonMap:    clienttest.MonMapAddresses(20, fsid, []ceph.Address{address}),
 					Command: func(m message.Message) {
 						if strings.Contains(string(m.Front), "block") {
 							commands <- m.Transaction
