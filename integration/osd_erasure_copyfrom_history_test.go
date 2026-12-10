@@ -196,8 +196,8 @@ func checkShardHistoryLost(s shardHistorySnapshot, route osdFixtureOracle, targe
 		return fmt.Errorf("shard-history receipt is incomplete: %q", s.Failures)
 	}
 	var absent []int
-	for i, osd := range route.Acting {
-		if osd == crushItemNone {
+	for i, osdID := range route.Acting {
+		if osdID == crushItemNone {
 			absent = append(absent, i)
 		}
 	}
@@ -221,25 +221,25 @@ func checkShardHistoryLost(s shardHistorySnapshot, route osdFixtureOracle, targe
 		return fmt.Errorf("receipt covers pg %s acting %v with %d shards; the requests used pg %s acting %v", s.PGID, s.Acting, len(s.Shards), route.PGID, route.Acting)
 	}
 	for i, shard := range s.Shards {
-		osd := route.Acting[i]
-		if shard.Absent != (osd == crushItemNone) || shard.Lost != (osd == crushItemNone && lost >= 0) {
-			return fmt.Errorf("shard %d of osd.%d is reported absent %t, lost %t", i, osd, shard.Absent, shard.Lost)
+		osdID := route.Acting[i]
+		if shard.Absent != (osdID == crushItemNone) || shard.Lost != (osdID == crushItemNone && lost >= 0) {
+			return fmt.Errorf("shard %d of osd.%d is reported absent %t, lost %t", i, osdID, shard.Absent, shard.Lost)
 		}
 		if shard.Absent && !shard.Lost {
-			if !shard.Complete || len(shard.Failures) != 0 || shard.Index != i || shard.OSD != osd || shard.SPG != route.PGID+"s"+strconv.Itoa(i) ||
+			if !shard.Complete || len(shard.Failures) != 0 || shard.Index != i || shard.OSD != osdID || shard.SPG != route.PGID+"s"+strconv.Itoa(i) ||
 				shard.Raw != "" || shard.Whoami != "" || len(shard.Targets) != 0 {
 				return fmt.Errorf("the empty position %d has a capture: %+v", i, shard)
 			}
 			continue
 		}
 		if shard.Lost {
-			osd = lost
+			osdID = lost
 		}
 		if !shard.Complete || len(shard.Failures) != 0 {
 			return fmt.Errorf("shard %d is incomplete: %q", i, shard.Failures)
 		}
-		if shard.Index != i || shard.OSD != osd || shard.SPG != route.PGID+"s"+strconv.Itoa(i) || shard.Whoami != strconv.Itoa(int(osd)) {
-			return fmt.Errorf("shard %d is attributed to index %d, osd.%d, %s, whoami %q; want osd.%d", i, shard.Index, shard.OSD, shard.SPG, shard.Whoami, osd)
+		if shard.Index != i || shard.OSD != osdID || shard.SPG != route.PGID+"s"+strconv.Itoa(i) || shard.Whoami != strconv.Itoa(int(osdID)) {
+			return fmt.Errorf("shard %d is attributed to index %d, osd.%d, %s, whoami %q; want osd.%d", i, shard.Index, shard.OSD, shard.SPG, shard.Whoami, osdID)
 		}
 		if shard.MissingEntries != 0 || shard.LastUpdate != shard.Head || shard.LastComplete != shard.Head || shard.Head == "" {
 			return fmt.Errorf("shard %d is not complete at its head: head %s last_update %s last_complete %s, %d missing", i, shard.Head, shard.LastUpdate, shard.LastComplete, shard.MissingEntries)
@@ -684,8 +684,8 @@ func TestCheckShardHistory(t *testing.T) {
 		s := shardHistorySnapshot{Complete: true, Before: route, After: route, PGID: route.PGID, Acting: slices.Clone(route.Acting), AllActingShards: true}
 		s.Before.Up, s.Before.Acting = slices.Clone(route.Up), slices.Clone(route.Acting)
 		s.After.Up, s.After.Acting = slices.Clone(route.Up), slices.Clone(route.Acting)
-		for i, osd := range route.Acting {
-			shard := shardHistoryShard{Index: i, OSD: osd, SPG: "4.2s" + strconv.Itoa(i), Whoami: strconv.Itoa(int(osd)), Complete: true,
+		for i, osdID := range route.Acting {
+			shard := shardHistoryShard{Index: i, OSD: osdID, SPG: "4.2s" + strconv.Itoa(i), Whoami: strconv.Itoa(int(osdID)), Complete: true,
 				Bytes: len(raw), LimitBytes: 64 << 10, SHA256: hex.EncodeToString(digest[:]), Raw: base64.StdEncoding.EncodeToString(raw),
 				Head: "28'3", Tail: "0'0", LastUpdate: "28'3", LastComplete: "28'3", LastEntry: "28'3", LogEntries: 1, ExtraReqidEntries: 1}
 			for j, target := range targets {
@@ -931,8 +931,8 @@ func TestShardHistoryAttributed(t *testing.T) {
 		return r
 	}
 	s := shardHistorySnapshot{Complete: true, Before: at(30), After: at(30), PGID: route.PGID, Acting: slices.Clone(route.Acting), AllActingShards: true}
-	for i, osd := range route.Acting {
-		s.Shards = append(s.Shards, shardHistoryShard{Index: i, OSD: osd, SPG: "4.2s" + strconv.Itoa(i), Whoami: strconv.Itoa(int(osd)), Complete: true,
+	for i, osdID := range route.Acting {
+		s.Shards = append(s.Shards, shardHistoryShard{Index: i, OSD: osdID, SPG: "4.2s" + strconv.Itoa(i), Whoami: strconv.Itoa(int(osdID)), Complete: true,
 			Bytes: len(raw), LimitBytes: 64 << 10, SHA256: hex.EncodeToString(digest[:]), Raw: base64.StdEncoding.EncodeToString(raw),
 			Head: "28'3", Tail: "0'0", LastUpdate: "28'3", LastComplete: "28'3", LastEntry: "28'3", LogEntries: 1,
 			Targets: []struct {

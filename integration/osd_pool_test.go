@@ -294,11 +294,11 @@ func poolPlace(t *testing.T, ctx context.Context, slot int, object, namespace st
 }
 
 // poolPlaceOn routes to an explicit acting-set member (a replica read target).
-func poolPlaceOn(t *testing.T, ctx context.Context, slot int, object, namespace string, osd *int32) osdFixtureOracle {
+func poolPlaceOn(t *testing.T, ctx context.Context, slot int, object, namespace string, osdID *int32) osdFixtureOracle {
 	t.Helper()
 	in := map[string]any{"slot": slot, "object": object, "namespace": namespace}
-	if osd != nil {
-		in["osd"] = *osd
+	if osdID != nil {
+		in["osd"] = *osdID
 	}
 	r := nativePool(t, ctx, "place", in).Placement
 	if r.Name != object || r.Namespace != namespace || r.ID < 0 || r.Address == "" {

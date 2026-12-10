@@ -211,11 +211,11 @@ const copyHeldBlockerIncarnation = 35
 // OSD and the shard it holds.
 func copyErasureLostShard(dst, src osdFixtureOracle) (int32, int, error) {
 	pick := -1
-	for shard, osd := range dst.Acting {
-		if osd == dst.ID || osd == src.ID || osd == crushItemNone {
+	for shard, osdID := range dst.Acting {
+		if osdID == dst.ID || osdID == src.ID || osdID == crushItemNone {
 			continue
 		}
-		if pick < 0 || slices.Contains(src.Acting, dst.Acting[pick]) && !slices.Contains(src.Acting, osd) {
+		if pick < 0 || slices.Contains(src.Acting, dst.Acting[pick]) && !slices.Contains(src.Acting, osdID) {
 			pick = shard
 		}
 	}
@@ -371,11 +371,11 @@ func copyErasureChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, r
 	}
 	// The restarted OSD cleared every temporary object when it started; the
 	// others removed theirs at the interval change or the final rename.
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 }
 
@@ -406,16 +406,16 @@ func TestCopyFromErasureSourceJudgements(t *testing.T) {
 		{osdFixtureOracle{Acting: []int32{2, 3, 0}, ID: 2}, 0, 1},
 		{osdFixtureOracle{Acting: []int32{0, 3, 2}, ID: 0}, 2, 2},
 	} {
-		osd, shard, err := copyErasureLostShard(dst, c.src)
-		if err != nil || osd != c.osd || shard != c.shard {
-			t.Errorf("lost shard for source %v: osd.%d shard %d (%v); want osd.%d shard %d", c.src.Acting, osd, shard, err, c.osd, c.shard)
+		osdID, shard, err := copyErasureLostShard(dst, c.src)
+		if err != nil || osdID != c.osd || shard != c.shard {
+			t.Errorf("lost shard for source %v: osd.%d shard %d (%v); want osd.%d shard %d", c.src.Acting, osdID, shard, err, c.osd, c.shard)
 		}
 	}
 	if _, _, err := copyErasureLostShard(osdFixtureOracle{Acting: []int32{1, 0}, ID: 1}, osdFixtureOracle{ID: 0}); err == nil {
 		t.Error("a shard was picked where only the two primaries hold the PG")
 	}
-	if osd, _, err := copyErasureLostShard(osdFixtureOracle{Acting: []int32{1, crushItemNone, 2}, ID: 1}, osdFixtureOracle{ID: 0}); err != nil || osd != 2 {
-		t.Error("an empty position was picked", osd, err)
+	if osdID, _, err := copyErasureLostShard(osdFixtureOracle{Acting: []int32{1, crushItemNone, 2}, ID: 1}, osdFixtureOracle{ID: 0}); err != nil || osdID != 2 {
+		t.Error("an empty position was picked", osdID, err)
 	}
 
 	// The held final transaction: the source read is complete, the client op
@@ -759,11 +759,11 @@ func copyErasureHeldCommitLoss(t *testing.T, ctx context.Context, pools ownedPoo
 	if !sameNative(after, e.blockerSeed) {
 		t.Fatalf("the held blocker write reached the blocker: %s; seed %s", nativeDigest(after), nativeDigest(e.blockerSeed))
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	return r, h, e.want
 }

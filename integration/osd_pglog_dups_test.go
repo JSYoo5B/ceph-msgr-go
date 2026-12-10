@@ -569,9 +569,9 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 	if !set.Bounds.Lowered || len(set.Bounds.Failures) != 0 || len(set.Bounds.Effective) < route.Replicas {
 		t.Fatalf("PG-log bounds were not lowered: %q", set.Bounds.Failures)
 	}
-	for osd, values := range set.Bounds.Effective {
+	for osdName, values := range set.Bounds.Effective {
 		if !maps.Equal(values, dupHistoryBounds) {
-			t.Fatalf("osd.%s applies %v; want %v", osd, values, dupHistoryBounds)
+			t.Fatalf("osd.%s applies %v; want %v", osdName, values, dupHistoryBounds)
 		}
 	}
 	t.Logf("PG-log bounds %v applied on osd %v (prior central entries %v)", dupHistoryBounds, slices.Sorted(maps.Keys(set.Bounds.Effective)), set.Bounds.Prior)

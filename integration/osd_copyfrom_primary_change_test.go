@@ -93,10 +93,10 @@ type objecterRequestsSnapshot struct {
 
 // copySnapshotInput names the observed object and which OSD a bracketed
 // snapshot asks: nil is the object's primary, anything else that OSD.
-func copySnapshotInput(slot int, object string, osd *int32) map[string]any {
+func copySnapshotInput(slot int, object string, osdID *int32) map[string]any {
 	in := map[string]any{"slot": slot, "object": object}
-	if osd != nil {
-		in["osd"] = *osd
+	if osdID != nil {
+		in["osd"] = *osdID
 	}
 	return in
 }
@@ -104,9 +104,9 @@ func copySnapshotInput(slot int, object string, osd *int32) map[string]any {
 // copyObjecterRequests takes one bracketed snapshot of the internal Objecter
 // of the destination's primary (or of osd) and rechecks a complete receipt's
 // raw bytes. An incomplete receipt is returned for the caller to judge.
-func copyObjecterRequests(t *testing.T, ctx context.Context, slot int, object string, osd *int32, sourcePool int64, source string) objecterRequestsSnapshot {
+func copyObjecterRequests(t *testing.T, ctx context.Context, slot int, object string, osdID *int32, sourcePool int64, source string) objecterRequestsSnapshot {
 	t.Helper()
-	in := copySnapshotInput(slot, object, osd)
+	in := copySnapshotInput(slot, object, osdID)
 	in["source"] = map[string]any{"pool": sourcePool, "name": source}
 	s := nativePool(t, ctx, "objecterrequests", in).ObjecterRequests
 	if s.Complete {
@@ -124,9 +124,9 @@ func copyObjecterRequests(t *testing.T, ctx context.Context, slot int, object st
 
 // copyOpsInFlight is the same for the op tracker of that OSD and one client
 // entity and incarnation.
-func copyOpsInFlight(t *testing.T, ctx context.Context, slot int, object string, osd *int32, gid uint64, incarnation int32) opsInFlightSnapshot {
+func copyOpsInFlight(t *testing.T, ctx context.Context, slot int, object string, osdID *int32, gid uint64, incarnation int32) opsInFlightSnapshot {
 	t.Helper()
-	in := copySnapshotInput(slot, object, osd)
+	in := copySnapshotInput(slot, object, osdID)
 	in["entity"] = map[string]any{"type": "client", "num": gid, "inc": incarnation}
 	s := nativePool(t, ctx, "opsinflight", in).OpsInFlight
 	if s.Complete {
@@ -321,11 +321,11 @@ func copyMonCommand(ctx context.Context, c *control.Client, command string) erro
 	return err
 }
 
-func (r *copyPrimaryRecovery) markOut(t *testing.T, ctx context.Context, osd int32) {
+func (r *copyPrimaryRecovery) markOut(t *testing.T, ctx context.Context, osdID int32) {
 	t.Helper()
 	// Recorded before the command: an unknown outcome may still have applied.
-	r.out[osd] = true
-	if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd out","ids":["%d"]}`, osd)); err != nil {
+	r.out[osdID] = true
+	if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd out","ids":["%d"]}`, osdID)); err != nil {
 		t.Fatal("mark the destination primary out", err)
 	}
 }
@@ -335,16 +335,16 @@ func (r *copyPrimaryRecovery) markOut(t *testing.T, ctx context.Context, osd int
 // recorded before the pause is published, so an uncertain pause is still
 // ended and the OSD restarted (restore); the fixture resumes it at the
 // deadline even while an observation of the paused cluster is outstanding.
-func (r *copyPrimaryRecovery) freeze(t *testing.T, ctx context.Context, osd int32, deadline time.Time) {
+func (r *copyPrimaryRecovery) freeze(t *testing.T, ctx context.Context, osdID int32, deadline time.Time) {
 	t.Helper()
-	r.frozen[osd] = true
+	r.frozen[osdID] = true
 	if r.leases == nil {
 		r.leases = map[int32]*testcluster.DaemonLease{}
 	}
-	lease := leaseDaemon(t, r.dir, "osd", strconv.Itoa(int(osd)), deadline)
-	r.leases[osd] = lease
+	lease := leaseDaemon(t, r.dir, "osd", strconv.Itoa(int(osdID)), deadline)
+	r.leases[osdID] = lease
 	if _, err := lease.Pause(ctx); err != nil {
-		t.Fatal("pause", osd, err)
+		t.Fatal("pause", osdID, err)
 	}
 }
 
@@ -352,15 +352,15 @@ func (r *copyPrimaryRecovery) freeze(t *testing.T, ctx context.Context, osd int3
 // inside its heartbeat grace. It fails unless this resume ended the lease
 // before its deadline; the OSD then stays recorded as frozen, so restore
 // restarts it.
-func (r *copyPrimaryRecovery) thaw(osd int32) error {
-	lease := r.leases[osd]
+func (r *copyPrimaryRecovery) thaw(osdID int32) error {
+	lease := r.leases[osdID]
 	if lease == nil {
-		return fmt.Errorf("osd.%d has no pause lease", osd)
+		return fmt.Errorf("osd.%d has no pause lease", osdID)
 	}
 	if _, err := resumeDaemon(context.Background(), lease); err != nil {
 		return err
 	}
-	delete(r.frozen, osd)
+	delete(r.frozen, osdID)
 	return nil
 }
 
@@ -368,28 +368,28 @@ func (r *copyPrimaryRecovery) thaw(osd int32) error {
 // for the fixture's ended acknowledgement before it kills the OSD, so no
 // pause of that lease can run after the kill. A thaw that was not
 // acknowledged may already have resumed it.
-func (r *copyPrimaryRecovery) recoverFrozen(ctx context.Context, osd int32) error {
-	name := strconv.Itoa(int(osd))
-	if lease := r.leases[osd]; lease != nil {
+func (r *copyPrimaryRecovery) recoverFrozen(ctx context.Context, osdID int32) error {
+	name := strconv.Itoa(int(osdID))
+	if lease := r.leases[osdID]; lease != nil {
 		if err := endDaemonLease(ctx, lease); err != nil {
 			return err
 		}
 	}
-	delete(r.frozen, osd)
-	r.killed[osd] = true
+	delete(r.frozen, osdID)
+	r.killed[osdID] = true
 	if err := testcluster.ControlDaemon(ctx, r.dir, "kill", "osd", name); err != nil {
-		return fmt.Errorf("kill thawed osd.%d: %w", osd, err)
+		return fmt.Errorf("kill thawed osd.%d: %w", osdID, err)
 	}
 	return nil
 }
 
 // kill SIGKILLs one OSD and returns the fixture's receipt of its exit code,
 // which must be 137 and not an orderly shutdown or OOM.
-func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osd int32) int {
+func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osdID int32) int {
 	t.Helper()
-	r.killed[osd] = true
-	if err := testcluster.ControlDaemon(ctx, r.dir, "kill", "osd", strconv.Itoa(int(osd))); err != nil {
-		t.Fatal("kill", osd, err)
+	r.killed[osdID] = true
+	if err := testcluster.ControlDaemon(ctx, r.dir, "kill", "osd", strconv.Itoa(int(osdID))); err != nil {
+		t.Fatal("kill", osdID, err)
 	}
 	var crash struct {
 		Daemon    string `json:"daemon"`
@@ -400,8 +400,8 @@ func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osd int32)
 	if err == nil {
 		err = json.Unmarshal(data, &crash)
 	}
-	if err != nil || crash.Daemon != fmt.Sprintf("osd.%d", osd) || crash.ExitCode == nil || *crash.ExitCode != 137 || crash.OOMKilled == nil || *crash.OOMKilled {
-		t.Fatalf("expected SIGKILL evidence for osd.%d: %+v %v", osd, crash, err)
+	if err != nil || crash.Daemon != fmt.Sprintf("osd.%d", osdID) || crash.ExitCode == nil || *crash.ExitCode != 137 || crash.OOMKilled == nil || *crash.OOMKilled {
+		t.Fatalf("expected SIGKILL evidence for osd.%d: %+v %v", osdID, crash, err)
 	}
 	return *crash.ExitCode
 }
@@ -409,29 +409,29 @@ func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osd int32)
 // killFrozen SIGKILLs a frozen OSD while it is still paused: its lease ends
 // with kill (integration/fixture/daemon_lease.go), so the OSD runs none of
 // its own code again until restore starts it. It returns the exit code.
-func (r *copyPrimaryRecovery) killFrozen(t *testing.T, ctx context.Context, osd int32) int {
+func (r *copyPrimaryRecovery) killFrozen(t *testing.T, ctx context.Context, osdID int32) int {
 	t.Helper()
-	lease := r.leases[osd]
-	if lease == nil || !r.frozen[osd] {
-		t.Fatalf("osd.%d is not frozen under a lease", osd)
+	lease := r.leases[osdID]
+	if lease == nil || !r.frozen[osdID] {
+		t.Fatalf("osd.%d is not frozen under a lease", osdID)
 	}
 	// Recorded before the request: an uncertain kill still gets a start.
-	r.killed[osd] = true
+	r.killed[osdID] = true
 	end, stop := context.WithDeadline(ctx, lease.Deadline)
 	defer stop()
 	record, err := lease.End(end, "kill")
 	if err != nil || record.Reason != testcluster.DaemonLeaseKilled || record.ExitCode == nil || *record.ExitCode != 137 {
-		t.Fatalf("SIGKILL the frozen osd.%d under its lease: %+v %v", osd, record, err)
+		t.Fatalf("SIGKILL the frozen osd.%d under its lease: %+v %v", osdID, record, err)
 	}
-	delete(r.frozen, osd)
+	delete(r.frozen, osdID)
 	return *record.ExitCode
 }
 
 // markDown marks a killed OSD down instead of waiting for failure reports.
 // Starting the OSD again brings it back up; nothing else undoes it.
-func (r *copyPrimaryRecovery) markDown(t *testing.T, ctx context.Context, osd int32) {
+func (r *copyPrimaryRecovery) markDown(t *testing.T, ctx context.Context, osdID int32) {
 	t.Helper()
-	if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd down","ids":["%d"]}`, osd)); err != nil {
+	if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd down","ids":["%d"]}`, osdID)); err != nil {
 		t.Fatal("mark the killed OSD down", err)
 	}
 }
@@ -464,8 +464,8 @@ func (r *copyPrimaryRecovery) clearPauseReads(t *testing.T, ctx context.Context)
 
 func sortedOSDs(set map[int32]bool) []int32 {
 	return slices.Sorted(func(yield func(int32) bool) {
-		for osd := range set {
-			if !yield(osd) {
+		for osdID := range set {
+			if !yield(osdID) {
 				return
 			}
 		}
@@ -483,16 +483,16 @@ func (r *copyPrimaryRecovery) restore(t *testing.T) {
 	// An OSD still paused here may have been frozen past its heartbeat grace
 	// (a test failed before thawing it), so it is restarted rather than
 	// thawed in place, as in the source failover test.
-	for _, osd := range sortedOSDs(r.frozen) {
-		if err := r.recoverFrozen(ctx, osd); err != nil {
+	for _, osdID := range sortedOSDs(r.frozen) {
+		if err := r.recoverFrozen(ctx, osdID); err != nil {
 			failed = append(failed, err)
 		}
 	}
-	for _, osd := range sortedOSDs(r.killed) {
-		if err := testcluster.ControlDaemon(ctx, r.dir, "start", "osd", strconv.Itoa(int(osd))); err != nil {
-			failed = append(failed, fmt.Errorf("start osd.%d: %w", osd, err))
+	for _, osdID := range sortedOSDs(r.killed) {
+		if err := testcluster.ControlDaemon(ctx, r.dir, "start", "osd", strconv.Itoa(int(osdID))); err != nil {
+			failed = append(failed, fmt.Errorf("start osd.%d: %w", osdID, err))
 		} else {
-			delete(r.killed, osd)
+			delete(r.killed, osdID)
 			r.restarted = true
 		}
 	}
@@ -503,11 +503,11 @@ func (r *copyPrimaryRecovery) restore(t *testing.T) {
 			r.pauserd = false
 		}
 	}
-	for _, osd := range sortedOSDs(r.out) {
-		if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd in","ids":["%d"]}`, osd)); err != nil {
-			failed = append(failed, fmt.Errorf("osd in %d: %w", osd, err))
+	for _, osdID := range sortedOSDs(r.out) {
+		if err := copyMonCommand(ctx, r.c, fmt.Sprintf(`{"prefix":"osd in","ids":["%d"]}`, osdID)); err != nil {
+			failed = append(failed, fmt.Errorf("osd in %d: %w", osdID, err))
 		} else {
-			delete(r.out, osd)
+			delete(r.out, osdID)
 		}
 	}
 	if len(failed) != 0 {

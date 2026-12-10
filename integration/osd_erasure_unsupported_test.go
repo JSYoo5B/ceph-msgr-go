@@ -464,9 +464,9 @@ func erasureOSDUpFrom(t *testing.T, ctx context.Context, c *control.Client) map[
 		t.Fatal("authenticated osd dump lists no OSDs", err)
 	}
 	result := map[int32]uint32{}
-	for _, osd := range osdMap.OSDs {
-		if osd.Up == 1 && osd.In == 1 {
-			result[osd.ID] = osd.UpFrom
+	for _, entry := range osdMap.OSDs {
+		if entry.Up == 1 && entry.In == 1 {
+			result[entry.ID] = entry.UpFrom
 		}
 	}
 	return result

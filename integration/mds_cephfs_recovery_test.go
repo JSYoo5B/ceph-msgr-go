@@ -305,8 +305,8 @@ type recoveryDials struct {
 	holding  chan struct{}
 }
 
-func newRecoveryDials(osd bool, endpoints ...string) *recoveryDials {
-	d := &recoveryDials{osd: osd, mds: map[string]bool{}}
+func newRecoveryDials(withOSD bool, endpoints ...string) *recoveryDials {
+	d := &recoveryDials{osd: withOSD, mds: map[string]bool{}}
 	for _, e := range endpoints {
 		d.mds[e] = true
 	}

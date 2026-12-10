@@ -167,9 +167,9 @@ func (r *copyPrimaryChangeRun) settleChunkCopy(h *copyChunkHold, reply osd.Reply
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	route := h.route
-	for _, osd := range route.Acting {
-		r.waitTempRemoved(osd, route)
-		receipt.TempRemoved = append(receipt.TempRemoved, osd)
+	for _, osdID := range route.Acting {
+		r.waitTempRemoved(osdID, route)
+		receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 	}
 	copiedOK := reply.Code == 0
 	want := seeded

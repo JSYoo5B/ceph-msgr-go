@@ -174,10 +174,10 @@ func (r *copyPrimaryChangeRun) settleLostCopy(h *copyChunkHold, seeded nativeXat
 	if moved.PGTemp && h.route.Shard >= 0 {
 		listing = h.route
 	}
-	for _, osd := range h.route.Acting {
-		if osd != primary {
-			r.waitTempRemoved(osd, listing)
-			receipt.TempRemoved = append(receipt.TempRemoved, osd)
+	for _, osdID := range h.route.Acting {
+		if osdID != primary {
+			r.waitTempRemoved(osdID, listing)
+			receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 		}
 	}
 	r.recovery.clearPauseReads(t, ctx)

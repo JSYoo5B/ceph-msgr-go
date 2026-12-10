@@ -193,9 +193,9 @@ func (r *ecEpochRun) lowerPGLogBounds() (restore func()) {
 	if !set.Bounds.Lowered || len(set.Bounds.Failures) != 0 || len(set.Bounds.Effective) < r.facts.size {
 		r.t.Fatalf("PG-log bounds were not lowered: %q", set.Bounds.Failures)
 	}
-	for osd, values := range set.Bounds.Effective {
+	for osdName, values := range set.Bounds.Effective {
 		if !maps.Equal(values, dupHistoryBounds) {
-			r.t.Fatalf("osd.%s applies %v; want %v", osd, values, dupHistoryBounds)
+			r.t.Fatalf("osd.%s applies %v; want %v", osdName, values, dupHistoryBounds)
 		}
 	}
 	r.t.Logf("PG-log bounds %v applied on osd %v", dupHistoryBounds, slices.Sorted(maps.Keys(set.Bounds.Effective)))

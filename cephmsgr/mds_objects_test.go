@@ -78,7 +78,7 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 	}
 }
 
-func dialTestMDSWithOSD(t *testing.T, osd *fakeMDSOSD, dials *atomic.Int32) *MDSDaemon {
+func dialTestMDSWithOSD(t *testing.T, fakeOSD *fakeMDSOSD, dials *atomic.Int32) *MDSDaemon {
 	t.Helper()
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, func(o *MDSDaemonOptions) {
@@ -89,7 +89,7 @@ func dialTestMDSWithOSD(t *testing.T, osd *fakeMDSOSD, dials *atomic.Int32) *MDS
 			}
 			dials.Add(1)
 			client, peer := net.Pipe()
-			go osd.serve(peer, 3)
+			go fakeOSD.serve(peer, 3)
 			return client, nil
 		}
 	})

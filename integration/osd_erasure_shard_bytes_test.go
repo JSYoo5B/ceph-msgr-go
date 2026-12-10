@@ -538,14 +538,14 @@ func shardBytesReceipt(route osdFixtureOracle, data []byte, width erasureWidth, 
 	s := shardBytesSnapshot{Complete: true, Failures: []string{}, Before: route, After: route, PGID: route.PGID, Up: route.Up, K: width.k, M: width.m,
 		StripeWidth: stripeWidth, ChunksUsedByReads: "not established"}
 	shards, _ := erasureShardContents(data, width.k, width.m, stripeWidth)
-	for i, osd := range route.Up {
-		shard := shardBytesShard{Index: i, OSD: osd, SPG: route.PGID + "s" + strconv.Itoa(i), Complete: true}
-		if osd == crushItemNone {
+	for i, osdID := range route.Up {
+		shard := shardBytesShard{Index: i, OSD: osdID, SPG: route.PGID + "s" + strconv.Itoa(i), Complete: true}
+		if osdID == crushItemNone {
 			shard.Absent = true
 		} else {
 			digest := sha256.Sum256(shards[i])
 			id := i
-			shard.Whoami, shard.ShardID, shard.Length, shard.SHA256 = strconv.Itoa(int(osd)), &id, len(shards[i]), hex.EncodeToString(digest[:])
+			shard.Whoami, shard.ShardID, shard.Length, shard.SHA256 = strconv.Itoa(int(osdID)), &id, len(shards[i]), hex.EncodeToString(digest[:])
 			shard.Raw, shard.Matches = base64.StdEncoding.EncodeToString(shards[i]), []string{"native"}
 		}
 		s.Shards = append(s.Shards, shard)

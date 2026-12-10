@@ -55,7 +55,7 @@ const readFaultSettle = 20
 // and reads it back the same way; it also runs as a cleanup, where a
 // removal that is not read back fails the test, and does nothing a second
 // time.
-func enableReadErrors(t *testing.T, ctx context.Context, osd int32) func() {
+func enableReadErrors(t *testing.T, ctx context.Context, osdID int32) func() {
 	t.Helper()
 	done := false
 	disable := func(ctx context.Context) {
@@ -63,14 +63,14 @@ func enableReadErrors(t *testing.T, ctx context.Context, osd int32) func() {
 			return
 		}
 		for i := 0; ; i++ {
-			r := readFaultRun(t, ctx, map[string]any{"action": "config", "osd": osd, "value": nil})
+			r := readFaultRun(t, ctx, map[string]any{"action": "config", "osd": osdID, "value": nil})
 			if r.Effective == "false" {
 				done = true
-				t.Logf("osd.%d bluestore_debug_inject_read_err removed and read back false", osd)
+				t.Logf("osd.%d bluestore_debug_inject_read_err removed and read back false", osdID)
 				return
 			}
 			if i == readFaultSettle {
-				t.Errorf("osd.%d still reports bluestore_debug_inject_read_err %q after its removal", osd, r.Effective)
+				t.Errorf("osd.%d still reports bluestore_debug_inject_read_err %q after its removal", osdID, r.Effective)
 				return
 			}
 			time.Sleep(500 * time.Millisecond)
@@ -82,11 +82,11 @@ func enableReadErrors(t *testing.T, ctx context.Context, osd int32) func() {
 		disable(restore)
 	})
 	for i := 0; ; i++ {
-		if r := readFaultRun(t, ctx, map[string]any{"action": "config", "osd": osd, "value": "true"}); r.Effective == "true" {
+		if r := readFaultRun(t, ctx, map[string]any{"action": "config", "osd": osdID, "value": "true"}); r.Effective == "true" {
 			return func() { disable(ctx) }
 		}
 		if i == readFaultSettle {
-			t.Fatalf("osd.%d never reported bluestore_debug_inject_read_err true", osd)
+			t.Fatalf("osd.%d never reported bluestore_debug_inject_read_err true", osdID)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -95,22 +95,22 @@ func enableReadErrors(t *testing.T, ctx context.Context, osd int32) func() {
 // injectDataError arms the pinned injectdataerr on osd for the object's
 // copy, or for its shard on an EC pool: BlueStore reads of it return -EIO
 // while the OSD has bluestore_debug_inject_read_err, until it is removed.
-func injectDataError(t *testing.T, ctx context.Context, osd int32, object string, shard int) {
+func injectDataError(t *testing.T, ctx context.Context, osdID int32, object string, shard int) {
 	t.Helper()
-	input := map[string]any{"action": "inject", "osd": osd, "command": "injectdataerr", "slot": 1, "object": object}
+	input := map[string]any{"action": "inject", "osd": osdID, "command": "injectdataerr", "slot": 1, "object": object}
 	if shard >= 0 {
 		input["shard"] = shard
 	}
 	if r := readFaultRun(t, ctx, input); r.Code != 0 || r.Output != "ok" {
-		t.Fatalf("osd.%d refused the data error inject of %s shard %d: %d %q", osd, object, shard, r.Code, r.Output)
+		t.Fatalf("osd.%d refused the data error inject of %s shard %d: %d %q", osdID, object, shard, r.Code, r.Output)
 	}
 }
 
 // ecSubreads is the number of EC sub-reads naming object's head in osd's
 // op history.
-func ecSubreads(t *testing.T, ctx context.Context, osd int32, object string) int {
+func ecSubreads(t *testing.T, ctx context.Context, osdID int32, object string) int {
 	t.Helper()
-	return len(readFaultRun(t, ctx, map[string]any{"action": "historic", "osd": osd, "object": object}).Subreads)
+	return len(readFaultRun(t, ctx, map[string]any{"action": "historic", "osd": osdID, "object": object}).Subreads)
 }
 
 // historicPublish bounds how long a completed op may take to appear in an
@@ -122,21 +122,21 @@ const historicPublish = 30 * time.Second
 // historicOp returns the one op of submission in osd's op history for
 // object. An op not yet published is read again until historicPublish
 // passes; more than one op with the request ID fails at once.
-func historicOp(t *testing.T, ctx context.Context, osd int32, object string, submission osd.Submission) readFaultOp {
+func historicOp(t *testing.T, ctx context.Context, osdID int32, object string, submission osd.Submission) readFaultOp {
 	t.Helper()
 	reqid := fmt.Sprintf("client.%d.%d:%d", submission.GlobalID, submission.ClientIncarnation, submission.Transaction)
 	deadline := time.Now().Add(historicPublish)
 	for reads := 1; ; reads++ {
-		r := readFaultRun(t, ctx, map[string]any{"action": "historic", "osd": osd, "object": object})
+		r := readFaultRun(t, ctx, map[string]any{"action": "historic", "osd": osdID, "object": object})
 		op, err := historicMatch(r.Ops, reqid)
 		if err == nil {
 			if reads > 1 {
-				t.Logf("osd.%d published %s on %s at read %d of its history", osd, reqid, object, reads)
+				t.Logf("osd.%d published %s on %s at read %d of its history", osdID, reqid, object, reads)
 			}
 			return op
 		}
 		if err != errHistoricAbsent || time.Now().After(deadline) || ctx.Err() != nil {
-			t.Fatalf("osd.%d history after %d reads: %v on %s; ops of the object: %s", osd, reads, err, object, historicSummary(r.Ops))
+			t.Fatalf("osd.%d history after %d reads: %v on %s; ops of the object: %s", osdID, reads, err, object, historicSummary(r.Ops))
 		}
 		select {
 		case <-ctx.Done():

@@ -102,10 +102,10 @@ func osdDumpAddresses(t *testing.T, ctx context.Context, c *control.Client) map[
 		t.Fatal("decode native osd dump", err)
 	}
 	addresses := map[int32]string{}
-	for _, osd := range dump.OSDs {
-		for _, addr := range osd.Public.Addrvec {
+	for _, entry := range dump.OSDs {
+		for _, addr := range entry.Public.Addrvec {
 			if addr.Type == "v2" {
-				addresses[osd.ID] = fmt.Sprintf("v2:%s/%d", addr.Addr, addr.Nonce)
+				addresses[entry.ID] = fmt.Sprintf("v2:%s/%d", addr.Addr, addr.Nonce)
 			}
 		}
 	}

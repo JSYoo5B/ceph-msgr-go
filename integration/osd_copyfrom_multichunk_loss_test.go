@@ -104,30 +104,30 @@ type copyChunkSetting struct {
 
 // copyChunkRestored requires the native effective readback, not just the
 // oracle's summary flag. A missing/failed observation cannot establish cleanup.
-func copyChunkRestored(s copyChunkSetting, osd int32) bool {
-	return s.OSD == osd && s.Action == "restore" && s.Restored && !s.Claimed && len(s.Failures) == 0 && s.Prior > multiChunkLimit && s.Value == s.Prior
+func copyChunkRestored(s copyChunkSetting, osdID int32) bool {
+	return s.OSD == osdID && s.Action == "restore" && s.Restored && !s.Claimed && len(s.Failures) == 0 && s.Prior > multiChunkLimit && s.Value == s.Prior
 }
 
 // copyStagingShard is the shard osd holds of route's PG: its index in the
 // acting set of an erasure-coded route without pg_temp, -1 for a replicated
 // route, and an error when osd holds none.
-func copyStagingShard(route osdFixtureOracle, osd int32) (int, error) {
+func copyStagingShard(route osdFixtureOracle, osdID int32) (int, error) {
 	if route.Shard < 0 {
 		return -1, nil
 	}
-	shard := slices.Index(route.Acting, osd)
+	shard := slices.Index(route.Acting, osdID)
 	if route.PGTemp || shard < 0 {
-		return -1, fmt.Errorf("osd.%d holds no shard of %s by its acting set %v (pg_temp %t)", osd, route.PGID, route.Acting, route.PGTemp)
+		return -1, fmt.Errorf("osd.%d holds no shard of %s by its acting set %v (pg_temp %t)", osdID, route.PGID, route.Acting, route.PGTemp)
 	}
 	return shard, nil
 }
 
 // copyStaging lists route's PG collection on one OSD: the collection of the
 // shard that OSD holds of an erasure-coded PG.
-func copyStaging(t *testing.T, ctx context.Context, osd int32, route osdFixtureOracle) copyStagingSnapshot {
+func copyStaging(t *testing.T, ctx context.Context, osdID int32, route osdFixtureOracle) copyStagingSnapshot {
 	t.Helper()
-	in := map[string]any{"osd": osd, "pgid": route.PGID}
-	shard, err := copyStagingShard(route, osd)
+	in := map[string]any{"osd": osdID, "pgid": route.PGID}
+	shard, err := copyStagingShard(route, osdID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,12 +142,12 @@ func copyStaging(t *testing.T, ctx context.Context, osd int32, route osdFixtureO
 }
 
 // copyChunk runs one copychunk action on one OSD.
-func copyChunk(t *testing.T, ctx context.Context, osd int32, action string) copyChunkSetting {
+func copyChunk(t *testing.T, ctx context.Context, osdID int32, action string) copyChunkSetting {
 	t.Helper()
 	var result struct {
 		Setting copyChunkSetting `json:"copy_chunk"`
 	}
-	nativePoolResult(t, ctx, "copychunk", map[string]any{"osd": osd, "action": action}, &result)
+	nativePoolResult(t, ctx, "copychunk", map[string]any{"osd": osdID, "action": action}, &result)
 	return result.Setting
 }
 
@@ -168,9 +168,9 @@ func copyTempPrefix(pool int64) string { return "#" + strconv.FormatInt(-2-pool,
 // and deep_scrub_<pg>) are not counted; every other temporary object is
 // refused. It returns the one temporary object without the shard, so the
 // listings of every shard of one PG name it alike.
-func checkCopyTemp(s copyStagingSnapshot, osd int32, route osdFixtureOracle, want int) (string, error) {
+func checkCopyTemp(s copyStagingSnapshot, osdID int32, route osdFixtureOracle, want int) (string, error) {
 	pgid, prefix, owner, own := route.PGID, copyTempPrefix(route.Pool), route.PGID, route.PGID
-	shard, err := copyStagingShard(route, osd)
+	shard, err := copyStagingShard(route, osdID)
 	if err != nil {
 		return "", err
 	}
@@ -181,8 +181,8 @@ func checkCopyTemp(s copyStagingSnapshot, osd int32, route osdFixtureOracle, wan
 		owner = fmt.Sprintf("%ss%d", pgid, route.Shard)
 		own = fmt.Sprintf("%ss%d", pgid, shard)
 	}
-	if !s.Complete || len(s.Failures) != 0 || s.OSD != osd || s.PGID != pgid || s.Shard != shard || s.Collection != collection || s.Objects == 0 || s.Objects >= s.Max {
-		return "", fmt.Errorf("the listing of %s on osd.%d is not complete: osd.%d %s shard %d %d/%d objects %q", collection, osd, s.OSD, s.Collection, s.Shard, s.Objects, s.Max, s.Failures)
+	if !s.Complete || len(s.Failures) != 0 || s.OSD != osdID || s.PGID != pgid || s.Shard != shard || s.Collection != collection || s.Objects == 0 || s.Objects >= s.Max {
+		return "", fmt.Errorf("the listing of %s on osd.%d is not complete: osd.%d %s shard %d %d/%d objects %q", collection, osdID, s.OSD, s.Collection, s.Shard, s.Objects, s.Max, s.Failures)
 	}
 	var staged []string
 	for _, entry := range s.Temp {
@@ -190,12 +190,12 @@ func checkCopyTemp(s copyStagingSnapshot, osd int32, route osdFixtureOracle, wan
 			continue
 		}
 		if !strings.HasPrefix(entry, prefix) || !strings.Contains(entry, ":::temp_"+owner+"_0_") || !strings.HasSuffix(entry, ":head#") {
-			return "", fmt.Errorf("osd.%d lists a temporary object %q that is not a copy staging object of %s", osd, entry, owner)
+			return "", fmt.Errorf("osd.%d lists a temporary object %q that is not a copy staging object of %s", osdID, entry, owner)
 		}
 		staged = append(staged, entry)
 	}
 	if len(staged) != want {
-		return "", fmt.Errorf("osd.%d lists %d temporary objects in %s (want %d): %q", osd, len(staged), pgid, want, s.Temp)
+		return "", fmt.Errorf("osd.%d lists %d temporary objects in %s (want %d): %q", osdID, len(staged), pgid, want, s.Temp)
 	}
 	if want == 0 {
 		return "", nil
@@ -491,8 +491,8 @@ func copyChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, recovery
 	if seeded.Code != 0 || seeded.Version == 0 || firstSource.Version != first.UserVersion {
 		t.Fatal("native destination seed", seeded.Code)
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("before the copy:", err)
 		}
 	}
@@ -515,11 +515,11 @@ func copyChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, recovery
 	}
 	// The restarted OSD cleared every temporary object when it started; the
 	// others removed theirs at the interval change or the final rename.
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 }
 
@@ -531,9 +531,9 @@ func (r *copyPrimaryChangeRun) separatePrimaries() (int32, int32) {
 	t.Helper()
 	primary, sourcePrimary := r.dstRoute.ID, r.separateSource()
 	var paused int32 = -1
-	for _, osd := range r.dstRoute.Acting {
-		if osd != primary && osd != sourcePrimary {
-			paused = osd
+	for _, osdID := range r.dstRoute.Acting {
+		if osdID != primary && osdID != sourcePrimary {
+			paused = osdID
 		}
 	}
 	if paused < 0 || len(r.srcRoute.Acting) != 3 || !slices.Contains(r.srcRoute.Acting, paused) || !slices.Contains(r.dstRoute.Acting, sourcePrimary) {
@@ -720,17 +720,17 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.Opcode, route, source 
 	}
 	// The chunk's write is replicated asynchronously; the hold keeps the
 	// copy from going further, so the listings converge on one object.
-	for _, osd := range route.Acting {
+	for _, osdID := range route.Acting {
 		for deadline := time.Now().Add(30 * time.Second); ; {
-			s := copyStaging(t, ctx, osd, route)
-			temp, err := checkCopyTemp(s, osd, route, 1)
+			s := copyStaging(t, ctx, osdID, route)
+			temp, err := checkCopyTemp(s, osdID, route, 1)
 			if err == nil && (h.temp == "" || temp == h.temp) {
 				h.temp = temp
 				receipt.StagingSHA256 = append(receipt.StagingSHA256, s.SHA256)
 				break
 			}
 			if err == nil {
-				err = fmt.Errorf("osd.%d lists %q, osd.%d %q", osd, temp, route.ID, h.temp)
+				err = fmt.Errorf("osd.%d lists %q, osd.%d %q", osdID, temp, route.ID, h.temp)
 			}
 			if time.Now().After(deadline) {
 				t.Fatal("the staged chunk is not listed on every OSD:", err)
@@ -758,10 +758,10 @@ func (receipt *copyChunkLossReceipt) recordReply(reply osd.Reply) {
 
 // waitTempRemoved polls one surviving OSD until its complete listing of the
 // destination PG holds no temporary object.
-func (r *copyPrimaryChangeRun) waitTempRemoved(osd int32, route osdFixtureOracle) {
+func (r *copyPrimaryChangeRun) waitTempRemoved(osdID int32, route osdFixtureOracle) {
 	r.t.Helper()
 	for deadline := time.Now().Add(60 * time.Second); ; {
-		_, err := checkCopyTemp(copyStaging(r.t, r.ctx, osd, route), osd, route, 0)
+		_, err := checkCopyTemp(copyStaging(r.t, r.ctx, osdID, route), osdID, route, 0)
 		if err == nil {
 			return
 		}
@@ -825,10 +825,10 @@ func (r *copyPrimaryChangeRun) settleDestinationLoss(h *copyChunkHold, code osd.
 	if moved.PGTemp && h.route.Shard >= 0 {
 		listing = h.route
 	}
-	for _, osd := range h.route.Acting {
-		if osd != primary {
-			r.waitTempRemoved(osd, listing)
-			receipt.TempRemoved = append(receipt.TempRemoved, osd)
+	for _, osdID := range h.route.Acting {
+		if osdID != primary {
+			r.waitTempRemoved(osdID, listing)
+			receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 		}
 	}
 	r.recovery.clearPauseReads(t, ctx)
@@ -943,13 +943,13 @@ func (r *copyPrimaryChangeRun) observeCopyRestart(h *copyChunkHold, lost int32, 
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	for _, osd := range now.Acting {
+	for _, osdID := range now.Acting {
 		// An erasure-coded PG keeps the lost shard's position empty.
-		if osd == crushItemNone {
+		if osdID == crushItemNone {
 			continue
 		}
-		r.waitTempRemoved(osd, now)
-		receipt.TempRemoved = append(receipt.TempRemoved, osd)
+		r.waitTempRemoved(osdID, now)
+		receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 	}
 	return now
 }
@@ -1058,8 +1058,8 @@ func TestCopyFromMultiChunkLossJudgements(t *testing.T) {
 		},
 	} {
 		s := listing
-		osd, want := edit(&s)
-		if _, err := checkCopyTemp(s, osd, route, want); err == nil {
+		osdID, want := edit(&s)
+		if _, err := checkCopyTemp(s, osdID, route, want); err == nil {
 			t.Error("staging accepted:", name)
 		}
 	}
@@ -1113,8 +1113,8 @@ func TestCopyFromMultiChunkLossJudgements(t *testing.T) {
 	} {
 		s, r := shardListing, ec
 		r.Acting = slices.Clone(ec.Acting)
-		osd := edit(&s, &r)
-		if _, err := checkCopyTemp(s, osd, r, 1); err == nil {
+		osdID := edit(&s, &r)
+		if _, err := checkCopyTemp(s, osdID, r, 1); err == nil {
 			t.Error("EC staging accepted:", name)
 		}
 	}

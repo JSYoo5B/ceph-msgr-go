@@ -84,7 +84,7 @@ func rbdJournalHeldSample(mode string) *rbdJournalLostAppendRecord {
 		}
 		if erasure {
 			// Each member's shard is its acting index.
-			index := func(osd int32) *int32 { i := int32(slices.Index(acting, osd)); return &i }
+			index := func(osdID int32) *int32 { i := int32(slices.Index(acting, osdID)); return &i }
 			q.Shard = index(acting[0])
 			for i := range q.Peers {
 				q.Peers[i].Shard = index(q.Peers[i].Peer)

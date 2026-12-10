@@ -645,7 +645,7 @@ func rbdJournalPrimaryChangeClaims(r *rbdJournalLostAppendRecord, moved, resolve
 		// was then marked out. After, in the same PG and a newer epoch: the
 		// two others are the up set, one of them leads, and the OSD that was
 		// marked out is the last member of the acting set.
-		rest := slices.DeleteFunc(members(b.Acting), func(osd int32) bool { return osd == n.Out })
+		rest := slices.DeleteFunc(members(b.Acting), func(osdID int32) bool { return osdID == n.Out })
 		before := b.Object == o.Object && b.Pool == r.Pool && b.PoolID == r.PoolID && b.Epoch != 0 && b.PGID != "" && distinct(b.Acting, 3) && slices.Equal(b.Up, b.Acting) &&
 			b.ActingPrimary == b.Acting[0] && b.UpPrimary == b.ActingPrimary && b.ActingPrimary == n.Out
 		after := a.Object == o.Object && a.Pool == r.Pool && a.PoolID == r.PoolID && a.PGID == b.PGID && a.Epoch > b.Epoch && distinct(a.Up, 2) && slices.Equal(members(a.Up), rest) &&
@@ -1460,10 +1460,10 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 			token: token, gid: gid, w: w, conn: first, appendInput: append(rbdLE64(1<<order), rbdJournalBL(entryBytes)...), splay: uint64(splay), locked: lockedNative,
 			route: route, request: request, keep: keep, now: now, send: send, native: native, judge: judge, done: done, released: func() { unlocked = true }},
 			mode: variant, dir: dir, observer: observer, fresh: func() (*control.Client, error) { return control.Dial(ctx, options) }, dials: &osdDials, dialOf: func(o *osd.Connection) int { return dialOf[o] }, closeAll: closeAll, connect: connect,
-			outcome: writeOutcome, unlocked: func() { unlocked = true }, address: func(osd int32) string { return addresses[osd] },
+			outcome: writeOutcome, unlocked: func() { unlocked = true }, address: func(osdID int32) string { return addresses[osdID] },
 			readdress: func(t *testing.T) {
-				for osd, address := range osdDumpAddresses(t, ctx, observer) {
-					addresses[osd] = address
+				for osdID, address := range osdDumpAddresses(t, ctx, observer) {
+					addresses[osdID] = address
 				}
 			}}
 		if rbdJournalHeldPendingMode(variant) {

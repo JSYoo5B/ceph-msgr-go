@@ -233,7 +233,7 @@ func (c *mdsRecoveryCursor) mdsMap(t *testing.T, ctx context.Context, s *mds.MDS
 // mdsRecoveryPublish sends one `fs set max_file_size` (never retried), reads
 // the resulting native maps independently and returns the watches' maps at
 // those epochs, compared with them.
-func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *control.Client, dir, name string, size uint64, fsCursor *mdsRecoveryCursor, fs *mds.FSMapUserStream, mdsCursor *mdsRecoveryCursor, mds *mds.MDSMapStream) (mds.FSMapUserUpdate, mds.MDSMapUpdate) {
+func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *control.Client, dir, name string, size uint64, fsCursor *mdsRecoveryCursor, fs *mds.FSMapUserStream, mdsCursor *mdsRecoveryCursor, mdsStream *mds.MDSMapStream) (mds.FSMapUserUpdate, mds.MDSMapUpdate) {
 	t.Helper()
 	command, err := newCommand("fs set", map[string]any{"fs_name": name, "var": "max_file_size", "val": strconv.FormatUint(size, 10)})
 	if err != nil {
@@ -255,7 +255,7 @@ func mdsRecoveryPublish(t *testing.T, ctx context.Context, admin *control.Client
 		t.Fatal("native fs get does not hold the new max_file_size", f.Map.MaxFileSize, size, err)
 	}
 	fsUpdate := fsCursor.fsMap(t, ctx, fs, native.FSMapEpoch)
-	mdsUpdate := mdsCursor.mdsMap(t, ctx, mds, native.MDSMapEpoch)
+	mdsUpdate := mdsCursor.mdsMap(t, ctx, mdsStream, native.MDSMapEpoch)
 	mdsMapsCompare(t, native, fsUpdate, mdsUpdate)
 	if mdsUpdate.Map.MaxFileSize != size {
 		t.Fatal("received MDSMap max_file_size differs from native fs get", mdsUpdate.Map.MaxFileSize, size)

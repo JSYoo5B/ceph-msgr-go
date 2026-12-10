@@ -61,7 +61,7 @@ type ecBackoffAck struct {
 // from client gid, within a bounded number of reads, and returns it. A
 // history without it after the bound fails the test: the history is
 // bounded, so that is not shown absent, only not observed.
-func (r *ecEpochRun) backoffAck(object string, osd int32, block osd.BackoffEvent, gid uint64) ecBackoffAck {
+func (r *ecEpochRun) backoffAck(object string, osdID int32, block osd.BackoffEvent, gid uint64) ecBackoffAck {
 	r.t.Helper()
 	client := "client." + strconv.FormatUint(gid, 10)
 	var seen []ecBackoffAck
@@ -73,17 +73,17 @@ func (r *ecEpochRun) backoffAck(object string, osd int32, block osd.BackoffEvent
 				Acks []ecBackoffAck `json:"acks"`
 			} `json:"backoff_acks"`
 		}
-		nativePoolResult(r.t, r.ctx, "backoffacks", map[string]any{"slot": 1, "object": object, "osd": osd}, &result)
+		nativePoolResult(r.t, r.ctx, "backoffacks", map[string]any{"slot": 1, "object": object, "osd": osdID}, &result)
 		seen = result.Acks.Acks
 		for _, a := range seen {
 			if a.ID == block.ID && a.Client == client && a.MapEpoch == block.MapEpoch && a.PGID == fmt.Sprintf("%d.%x", block.Pool, block.Seed) {
-				r.t.Logf("osd.%d op history holds the ACK: %+v (read %d)", osd, a, attempt)
+				r.t.Logf("osd.%d op history holds the ACK: %+v (read %d)", osdID, a, attempt)
 				return a
 			}
 		}
 		time.Sleep(time.Second)
 	}
-	r.t.Fatalf("osd.%d op history never held the ACK of BLOCK %d (epoch %d) from %s: %+v", osd, block.ID, block.MapEpoch, client, seen)
+	r.t.Fatalf("osd.%d op history never held the ACK of BLOCK %d (epoch %d) from %s: %+v", osdID, block.ID, block.MapEpoch, client, seen)
 	return ecBackoffAck{}
 }
 
@@ -101,8 +101,8 @@ func (o pgIntervalObservation) peeredUnder(origin osdFixtureOracle, holes []int,
 		return fmt.Errorf("%+v, with an interval since epoch %d, is not a PG led by its primary under a pg_temp", origin, since)
 	}
 	left := 0
-	for _, osd := range origin.Acting {
-		if osd != crushItemNone {
+	for _, osdID := range origin.Acting {
+		if osdID != crushItemNone {
 			left++
 		}
 	}

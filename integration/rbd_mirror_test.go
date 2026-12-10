@@ -192,7 +192,7 @@ func rbdMirrorSessionFor(sessions []rbdMirrorSession, address string, globalID u
 // address whose nonzero GlobalID a source MON session of the source peer
 // identity carries: the address alone, or a MON session of another entity
 // from that address, does not attribute a session to the daemon.
-func rbdMirrorPeerWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, address string) []rbdMirrorSession {
+func rbdMirrorPeerWitness(osdSessions []rbdMirrorSession, mons []rbdMirrorMonSession, address string) []rbdMirrorSession {
 	if address == "" {
 		return nil
 	}
@@ -203,7 +203,7 @@ func rbdMirrorPeerWitness(osd []rbdMirrorSession, mons []rbdMirrorMonSession, ad
 		}
 	}
 	var witness []rbdMirrorSession
-	fromAddress, _ := rbdMirrorSessionFor(osd, address, 0)
+	fromAddress, _ := rbdMirrorSessionFor(osdSessions, address, 0)
 	for _, session := range fromAddress {
 		if session.GlobalID != 0 && peerIDs[session.GlobalID] {
 			witness = append(witness, session)
@@ -880,12 +880,12 @@ func rbdMirrorGoSnapshots(t *testing.T, ctx context.Context, c *control.Client, 
 
 func TestRBDMirrorPeerWitnessRequiresSourceIdentity(t *testing.T) {
 	const daemon = "172.18.0.9"
-	osd := []rbdMirrorSession{
+	osdSessions := []rbdMirrorSession{
 		{PeerType: "client", GlobalID: 4410, Address: daemon, State: "READY", Connected: true},
 		{PeerType: "client", GlobalID: 4207, Address: "172.18.0.4", State: "READY", Connected: true},
 	}
 	peer := []rbdMirrorMonSession{{Entity: rbdMirrorSourcePeer, GlobalID: 4410}}
-	if witness := rbdMirrorPeerWitness(osd, peer, daemon); len(witness) != 1 || witness[0].GlobalID != 4410 {
+	if witness := rbdMirrorPeerWitness(osdSessions, peer, daemon); len(witness) != 1 || witness[0].GlobalID != 4410 {
 		t.Fatal("source peer session not attributed", witness)
 	}
 	for name, tc := range map[string]struct {
@@ -894,13 +894,13 @@ func TestRBDMirrorPeerWitnessRequiresSourceIdentity(t *testing.T) {
 		address string
 	}{
 		// The correct address and GlobalID under another CephX identity.
-		"other entity":       {osd, []rbdMirrorMonSession{{Entity: "client.admin", GlobalID: 4410}}, daemon},
-		"destination entity": {osd, []rbdMirrorMonSession{{Entity: "client.rbd-mirror.a", GlobalID: 4410}}, daemon},
+		"other entity":       {osdSessions, []rbdMirrorMonSession{{Entity: "client.admin", GlobalID: 4410}}, daemon},
+		"destination entity": {osdSessions, []rbdMirrorMonSession{{Entity: "client.rbd-mirror.a", GlobalID: 4410}}, daemon},
 		"zero GlobalID":      {[]rbdMirrorSession{{PeerType: "client", Address: daemon}}, []rbdMirrorMonSession{{Entity: rbdMirrorSourcePeer}}, daemon},
-		"other GlobalID":     {osd, []rbdMirrorMonSession{{Entity: rbdMirrorSourcePeer, GlobalID: 4207}}, daemon},
-		"other address":      {osd, peer, "172.18.0.5"},
-		"no address":         {osd, peer, ""},
-		"no MON session":     {osd, nil, daemon},
+		"other GlobalID":     {osdSessions, []rbdMirrorMonSession{{Entity: rbdMirrorSourcePeer, GlobalID: 4207}}, daemon},
+		"other address":      {osdSessions, peer, "172.18.0.5"},
+		"no address":         {osdSessions, peer, ""},
+		"no MON session":     {osdSessions, nil, daemon},
 		"not a client":       {[]rbdMirrorSession{{PeerType: "osd", GlobalID: 4410, Address: daemon}}, peer, daemon},
 	} {
 		if witness := rbdMirrorPeerWitness(tc.osd, tc.mons, tc.address); len(witness) != 0 {

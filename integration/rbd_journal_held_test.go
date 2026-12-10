@@ -289,8 +289,8 @@ var (
 	rbdJournalDeadPrimaryStages = []string{"observe-held", "observe-recorded", "replay"}
 )
 
-func rbdJournalMissingShard(osd int32) bool {
-	return osd == -1 || osd == 0x7fffffff
+func rbdJournalMissingShard(osdID int32) bool {
+	return osdID == -1 || osdID == 0x7fffffff
 }
 
 // rbdJournalECSlots checks that surviving shards retain their original slots.
@@ -298,12 +298,12 @@ func rbdJournalECSlots(before, after []int32, lost int32) bool {
 	if len(before) != len(after) {
 		return false
 	}
-	for i, osd := range before {
-		if osd == lost {
+	for i, osdID := range before {
+		if osdID == lost {
 			if !rbdJournalMissingShard(after[i]) {
 				return false
 			}
-		} else if after[i] != osd {
+		} else if after[i] != osdID {
 			return false
 		}
 	}

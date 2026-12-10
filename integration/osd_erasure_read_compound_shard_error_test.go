@@ -69,26 +69,26 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 		t.Fatal("the subject's primary is not on data shard 0 of four", route)
 	}
 	var disable []func()
-	for _, osd := range route.Acting {
-		disable = append(disable, enableReadErrors(t, ctx, osd))
+	for _, osdID := range route.Acting {
+		disable = append(disable, enableReadErrors(t, ctx, osdID))
 	}
 	parity := route.Acting[2:]
 	o := mutationConnection(t, r.c, ctx, route)
 	defer o.Close()
 
 	t.Run("data-shard-eio-decoded", func(t *testing.T) {
-		for _, osd := range parity {
-			if n := ecSubreads(t, ctx, osd, object); n != 0 {
-				t.Fatalf("parity osd.%d already holds %d sub-reads of the head", osd, n)
+		for _, osdID := range parity {
+			if n := ecSubreads(t, ctx, osdID, object); n != 0 {
+				t.Fatalf("parity osd.%d already holds %d sub-reads of the head", osdID, n)
 			}
 		}
 		injectDataError(t, ctx, route.Acting[1], object, 1)
 		ops := []readCompoundOp{rcRead(0, uint64(size/2)), rcRead(uint64(size/2), uint64(size/2))}
 		reply, err := o.Request(ctx, r.request(route, opsOf(ops)...))
 		asked := 0
-		for _, osd := range parity {
-			n := ecSubreads(t, ctx, osd, object)
-			t.Logf("parity osd.%d holds %d sub-reads of the head after the Go read", osd, n)
+		for _, osdID := range parity {
+			n := ecSubreads(t, ctx, osdID, object)
+			t.Logf("parity osd.%d holds %d sub-reads of the head after the Go read", osdID, n)
 			asked += n
 		}
 		if asked == 0 {

@@ -73,10 +73,10 @@ func (c dialChange) String() string {
 // newDials reports every endpoint the client dialed since snapshot, except
 // the endpoints it had dialed before (its MON sessions may reconnect), and
 // any further dial of the OSD endpoint, with the counts before and now.
-func newDials(snapshot, now map[string]int, osd string) []dialChange {
+func newDials(snapshot, now map[string]int, osdName string) []dialChange {
 	var found []dialChange
 	for endpoint, n := range now {
-		if before, ok := snapshot[endpoint]; !ok || endpoint == osd && n != before {
+		if before, ok := snapshot[endpoint]; !ok || endpoint == osdName && n != before {
 			found = append(found, dialChange{endpoint, before, n})
 		}
 	}
@@ -87,8 +87,8 @@ func newDials(snapshot, now map[string]int, osd string) []dialChange {
 // checkOneDial requires the dials since snapshot to be exactly one attempt at
 // endpoint at, and no attempt at any other OSD endpoint: the OSD endpoint osd
 // or one the client had not dialed before. A MON redial is allowed.
-func checkOneDial(snapshot, now map[string]int, osd, at string) error {
-	found := newDials(snapshot, now, osd)
+func checkOneDial(snapshot, now map[string]int, osdName, at string) error {
+	found := newDials(snapshot, now, osdName)
 	if len(found) != 1 || found[0].endpoint != at || found[0].now-found[0].before != 1 {
 		return fmt.Errorf("dials since the snapshot %v; want exactly one new attempt at %s (%d before) and none at another OSD", found, at, snapshot[at])
 	}

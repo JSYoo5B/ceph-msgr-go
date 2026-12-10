@@ -72,12 +72,12 @@ type copyCommitStall struct {
 	Failures []string `json:"failures"`
 }
 
-func commitStall(t *testing.T, ctx context.Context, osd int32, action string) copyCommitStall {
+func commitStall(t *testing.T, ctx context.Context, osdID int32, action string) copyCommitStall {
 	t.Helper()
 	var result struct {
 		Stall copyCommitStall `json:"commit_stall"`
 	}
-	nativePoolResult(t, ctx, "commitstall", map[string]any{"osd": osd, "action": action}, &result)
+	nativePoolResult(t, ctx, "commitstall", map[string]any{"osd": osdID, "action": action}, &result)
 	return result.Stall
 }
 
@@ -276,18 +276,18 @@ var errCopyStopNotCompleted = errors.New("the stop of the armed daemon did not c
 // clears it. A settle that fails records its error, and one that never
 // returns (t.Fatal or FailNow in a readback, runtime.Goexit, a panic) leaves
 // the attempt's mark, so every later cell is refused.
-func (r *copyPrimaryChangeRun) guardCommitStall(gate *copyStallGate, osd int32, stalled *copyStalledCommit) *copyStallGuard {
+func (r *copyPrimaryChangeRun) guardCommitStall(gate *copyStallGate, osdID int32, stalled *copyStalledCommit) *copyStallGuard {
 	t := r.t
 	t.Helper()
-	g := &copyStallGuard{r: r, gate: gate, osd: osd, stalled: stalled}
+	g := &copyStallGuard{r: r, gate: gate, osd: osdID, stalled: stalled}
 	g.restore = func() error {
 		r.recovery.restore(t)
-		if r.recovery.killed[osd] || r.recovery.restarted {
+		if r.recovery.killed[osdID] || r.recovery.restarted {
 			return errors.New("restore did not start it again and republish routing")
 		}
 		return nil
 	}
-	g.show = func(ctx context.Context) copyCommitStall { return commitStall(t, ctx, osd, "show") }
+	g.show = func(ctx context.Context) copyCommitStall { return commitStall(t, ctx, osdID, "show") }
 	t.Cleanup(g.verify)
 	return g
 }
@@ -326,12 +326,12 @@ func (g *copyStallGuard) attempt() {
 // armed daemon. It returns the time before the arm request, before which the
 // stall cannot have started.
 func (g *copyStallGuard) arm() time.Time {
-	r, t, osd, stalled := g.r, g.r.t, g.osd, g.stalled
+	r, t, osdID, stalled := g.r, g.r.t, g.osd, g.stalled
 	t.Helper()
 	g.attempt()
-	stalled.Baseline = commitStall(t, r.ctx, osd, "show")
-	if b := stalled.Baseline; b.OSD != osd || b.Crash != 0 || len(b.Failures) != 0 {
-		t.Fatalf("the commit stall of osd.%d is not unarmed before the test arms it: %+v", osd, b)
+	stalled.Baseline = commitStall(t, r.ctx, osdID, "show")
+	if b := stalled.Baseline; b.OSD != osdID || b.Crash != 0 || len(b.Failures) != 0 {
+		t.Fatalf("the commit stall of osd.%d is not unarmed before the test arms it: %+v", osdID, b)
 	}
 	t.Cleanup(func() {
 		if g.killed || g.stopped {
@@ -342,9 +342,9 @@ func (g *copyStallGuard) arm() time.Time {
 		g.stop(cleanup)
 	})
 	armed := time.Now()
-	stalled.Stall = commitStall(t, r.ctx, osd, "arm")
+	stalled.Stall = commitStall(t, r.ctx, osdID, "arm")
 	if s := stalled.Stall; !s.Armed || !s.Set || s.Crash != 1<<30 || s.Delay != int64(copyCommitStallDelay/time.Second) || len(s.Failures) != 0 {
-		t.Fatalf("the commit stall of osd.%d was not armed: %+v", osd, s)
+		t.Fatalf("the commit stall of osd.%d was not armed: %+v", osdID, s)
 	}
 	return armed
 }
@@ -568,14 +568,14 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	// The replicas applied the final transaction, which renames the
 	// temporary object over the destination. The stalled primary's own
 	// collection is not listed: a listing reads its store.
-	for _, osd := range route.Acting {
-		if osd == primary {
+	for _, osdID := range route.Acting {
+		if osdID == primary {
 			continue
 		}
-		if _, err := checkCopyTemp(copyStaging(t, work, osd, route), osd, route, 0); err != nil {
-			t.Fatalf("replica osd.%d after the final transaction: %v", osd, err)
+		if _, err := checkCopyTemp(copyStaging(t, work, osdID, route), osdID, route, 0); err != nil {
+			t.Fatalf("replica osd.%d after the final transaction: %v", osdID, err)
 		}
-		stalled.Renamed = append(stalled.Renamed, osd)
+		stalled.Renamed = append(stalled.Renamed, osdID)
 	}
 	interval := copyInterval(t, work, 2, r.dest)
 	if err := copyStalledInterval(interval, route); err != nil {
@@ -619,11 +619,11 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 	if len(now.Failures) != 0 || now.Crash != stalled.Baseline.Crash || now.Delay != stalled.Baseline.Delay {
 		t.Fatalf("the restarted osd.%d still has a commit stall option: %+v; baseline %+v", primary, now, stalled.Baseline)
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	after := poolObserve(t, ctx, 2, trigger, "", "")
 	stalled.TriggerNative = nativeDigest(after)
@@ -660,10 +660,10 @@ func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code osd.Op
 	r.restartedPrimary = true
 	moved := r.waitMoved()
 	receipt.NewPrimary, receipt.MovedEpoch = moved.ID, moved.Epoch
-	for _, osd := range h.route.Acting {
-		if osd != primary {
-			r.waitTempRemoved(osd, moved)
-			receipt.TempRemoved = append(receipt.TempRemoved, osd)
+	for _, osdID := range h.route.Acting {
+		if osdID != primary {
+			r.waitTempRemoved(osdID, moved)
+			receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 		}
 	}
 

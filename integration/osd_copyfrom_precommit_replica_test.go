@@ -98,9 +98,9 @@ func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed 
 	t, ctx := r.t, r.ctx
 	loss, stalled := receipt.Replica, &receipt.Stalled
 	loss.Source = nativeDigest(copied)
-	for _, osd := range h.route.Acting {
-		if osd != h.route.ID && osd != h.source.ID {
-			loss.OSD = osd
+	for _, osdID := range h.route.Acting {
+		if osdID != h.route.ID && osdID != h.source.ID {
+			loss.OSD = osdID
 			break
 		}
 	}
@@ -167,11 +167,11 @@ func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed 
 	}
 	r.finish(after, second.Transaction, copyKey, writeKey, binding)
 	receipt.Final = nativeDigest(after)
-	for _, osd := range route.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, route), osd, route, 0); err != nil {
+	for _, osdID := range route.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, route), osdID, route, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	triggered := poolObserve(t, ctx, 2, trigger, "", "")
 	stalled.TriggerNative = nativeDigest(triggered)

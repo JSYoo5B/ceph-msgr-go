@@ -389,11 +389,11 @@ func copyErasurePairLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	} else if after.Code != 0 || !sameCopy(dest, after, after.Version) || cell.lost != "destination" && !sameNative(after, source) {
 		t.Fatalf("native EC source/destination mismatch after recovery: source %s, destination %s", nativeDigest(after), nativeDigest(dest))
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	return r, h
 }
@@ -431,8 +431,8 @@ func checkErasureCopySourceMoved(before osdFixtureOracle, observation copyInterv
 		return copyErasureSourceMove{}, fmt.Errorf("replacement source primary does not name its shard: primary %d shard %d acting %v", now.ID, now.Shard, now.Acting)
 	}
 	want := slices.Clone(before.Acting)
-	for i, osd := range want {
-		if osd == before.ID {
+	for i, osdID := range want {
+		if osdID == before.ID {
 			want[i] = crushItemNone
 		}
 	}

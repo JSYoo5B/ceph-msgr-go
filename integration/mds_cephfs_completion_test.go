@@ -662,10 +662,10 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	}
 	var epoch uint32
 	// client dials one Go client of the owned identity through counted relays.
-	client := func(t *testing.T, role string, osd bool, endpoints ...string) (*control.Client, *recoveryDials) {
+	client := func(t *testing.T, role string, withOSD bool, endpoints ...string) (*control.Client, *recoveryDials) {
 		t.Helper()
-		dials := newRecoveryDials(osd, endpoints...)
-		c := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, osd })
+		dials := newRecoveryDials(withOSD, endpoints...)
+		c := recoveryClient(t, ctx, identity, keyFile, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = true, true, withOSD })
 		snap := c.Snapshot()
 		if snap.GlobalID == 0 || snap.AddressNonce == 0 {
 			t.Fatal("CephFS client lacks a GlobalID or shared nonce", role, snap)

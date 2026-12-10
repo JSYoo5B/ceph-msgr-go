@@ -207,13 +207,13 @@ func judgeNoRollForward(rolls []subWriteRecord, retained error) (proven bool, er
 
 // shardSubWrites reads osd's op history for the sub-writes of key to the
 // object's PG, with the test's clock around the request.
-func (r *ecEpochRun) shardSubWrites(ctx context.Context, object string, osd int32, key pgHistoryTarget) subWriteHistoryRead {
+func (r *ecEpochRun) shardSubWrites(ctx context.Context, object string, osdID int32, key pgHistoryTarget) subWriteHistoryRead {
 	r.t.Helper()
 	var result struct {
 		SubWrites *subWriteReceipt `json:"sub_writes"`
 	}
 	sent := time.Now()
-	nativePoolResult(r.t, ctx, "subwrites", map[string]any{"slot": 1, "object": object, "osd": osd, "reqid": key}, &result)
+	nativePoolResult(r.t, ctx, "subwrites", map[string]any{"slot": 1, "object": object, "osd": osdID, "reqid": key}, &result)
 	if result.SubWrites == nil {
 		r.t.Fatal("the subwrites receipt is missing")
 	}
@@ -272,9 +272,9 @@ const subWriteRollForward = "0'0"
 // and committed by the shard, complete in the history and not a backfill or
 // async-recovery write. Exactly one of them must be the write itself, with
 // a version; it returns that one and the roll-forward sub-writes after it.
-func checkSubWriteCommitted(s subWriteReceipt, route osdFixtureOracle, osd int32, shard int, key pgHistoryTarget) (subWriteRecord, []subWriteRecord, error) {
-	if s.OSD != osd || s.PGID != route.PGID || s.Reqid != key.String() || s.Epoch < route.Epoch {
-		return subWriteRecord{}, nil, fmt.Errorf("the receipt of osd.%d for %s %s at epoch %d is not osd.%d's for %s %s", s.OSD, s.PGID, s.Reqid, s.Epoch, osd, route.PGID, key)
+func checkSubWriteCommitted(s subWriteReceipt, route osdFixtureOracle, osdID int32, shard int, key pgHistoryTarget) (subWriteRecord, []subWriteRecord, error) {
+	if s.OSD != osdID || s.PGID != route.PGID || s.Reqid != key.String() || s.Epoch < route.Epoch {
+		return subWriteRecord{}, nil, fmt.Errorf("the receipt of osd.%d for %s %s at epoch %d is not osd.%d's for %s %s", s.OSD, s.PGID, s.Reqid, s.Epoch, osdID, route.PGID, key)
 	}
 	var writes, rolls []subWriteRecord
 	for _, w := range s.Writes {
@@ -283,7 +283,7 @@ func checkSubWriteCommitted(s subWriteReceipt, route osdFixtureOracle, osd int32
 		}
 		started := slices.Index(w.Events, "sub_op_started")
 		if !w.Committed || !w.Done || started < 0 || !slices.Contains(w.Events[started+1:], "sub_op_committed") || w.BackfillOrAsyncRecovery {
-			return subWriteRecord{}, nil, fmt.Errorf("sub-write of osd.%d has events %q (committed %v, backfill or async recovery %v); want it committed", osd, w.Events, w.Committed, w.BackfillOrAsyncRecovery)
+			return subWriteRecord{}, nil, fmt.Errorf("sub-write of osd.%d has events %q (committed %v, backfill or async recovery %v); want it committed", osdID, w.Events, w.Committed, w.BackfillOrAsyncRecovery)
 		}
 		if w.AtVersion == subWriteRollForward {
 			rolls = append(rolls, w)
@@ -292,11 +292,11 @@ func checkSubWriteCommitted(s subWriteReceipt, route osdFixtureOracle, osd int32
 		}
 	}
 	if len(writes) != 1 {
-		return subWriteRecord{}, nil, fmt.Errorf("osd.%d's history holds %d writes of %s for %s (want 1): %+v", osd, len(writes), key, route.PGID, s.Writes)
+		return subWriteRecord{}, nil, fmt.Errorf("osd.%d's history holds %d writes of %s for %s (want 1): %+v", osdID, len(writes), key, route.PGID, s.Writes)
 	}
 	for _, roll := range rolls {
 		if roll.TID <= writes[0].TID {
-			return subWriteRecord{}, nil, fmt.Errorf("roll-forward %+v of osd.%d does not follow the write %+v", roll, osd, writes[0])
+			return subWriteRecord{}, nil, fmt.Errorf("roll-forward %+v of osd.%d does not follow the write %+v", roll, osdID, writes[0])
 		}
 	}
 	return writes[0], rolls, nil
@@ -413,20 +413,20 @@ func (r *subWriteRun) pauseAndHold() (*heldPause, heldCall, opsInFlightOp, map[i
 	t := r.t
 	t.Helper()
 	r.baseline = map[int32]subWriteHistoryRead{}
-	for shard, osd := range r.route.Acting {
+	for shard, osdID := range r.route.Acting {
 		if shard != int(r.route.Shard) {
-			r.baseline[osd] = r.shardSubWrites(r.ctx, r.object, osd, r.seedKey())
+			r.baseline[osdID] = r.shardSubWrites(r.ctx, r.object, osdID, r.seedKey())
 		}
 	}
 	p := r.pause(r.route.Acting[r.last])
 	call := startHeldCall(r.ctx, r.o, r.held)
 	op := r.waitSubWriteHold(p, call)
 	committed := map[int]subWriteRecord{}
-	for shard, osd := range r.route.Acting {
+	for shard, osdID := range r.route.Acting {
 		if shard == int(r.route.Shard) || shard == r.last {
 			continue
 		}
-		committed[shard] = r.waitSubWriteCommitted(p, osd, shard, r.key(op.TID))
+		committed[shard] = r.waitSubWriteCommitted(p, osdID, shard, r.key(op.TID))
 	}
 	select {
 	case early := <-call.finished:
@@ -467,35 +467,35 @@ func (r *subWriteRun) waitSubWriteHold(p *heldPause, call heldCall) opsInFlightO
 // roll-forward of it fails the test; its absence is proven only when the
 // history's window is bounded (opHistoryWitness), and is logged
 // as unverified otherwise.
-func (r *subWriteRun) waitSubWriteCommitted(p *heldPause, osd int32, shard int, key pgHistoryTarget) subWriteRecord {
+func (r *subWriteRun) waitSubWriteCommitted(p *heldPause, osdID int32, shard int, key pgHistoryTarget) subWriteRecord {
 	r.t.Helper()
 	err := errors.New("no history read")
 	for attempt := 1; attempt <= 5 && p.held.Err() == nil; attempt++ {
-		s := r.shardSubWrites(p.held, r.object, osd, key)
-		r.checkHeld(p, fmt.Sprintf("op history %d of osd.%d", attempt, osd))
+		s := r.shardSubWrites(p.held, r.object, osdID, key)
+		r.checkHeld(p, fmt.Sprintf("op history %d of osd.%d", attempt, osdID))
 		var w subWriteRecord
 		var rolls []subWriteRecord
-		if w, rolls, err = checkSubWriteCommitted(s.subWriteReceipt, r.route, osd, shard, key); err == nil {
-			retained := opHistoryWitness(r.baseline[osd], s)
+		if w, rolls, err = checkSubWriteCommitted(s.subWriteReceipt, r.route, osdID, shard, key); err == nil {
+			retained := opHistoryWitness(r.baseline[osdID], s)
 			proven, err := judgeNoRollForward(rolls, retained)
 			if err != nil {
-				r.t.Fatalf("osd.%d of shard %d holds a roll-forward of %s while a shard cannot commit: %v", osd, shard, key, err)
+				r.t.Fatalf("osd.%d of shard %d holds a roll-forward of %s while a shard cannot commit: %v", osdID, shard, key, err)
 			}
-			r.t.Logf("shard %d (osd.%d) committed the sub-write: tid %d at %s, epoch %d/%d, events %q", shard, osd, w.TID, w.AtVersion, w.MapEpoch, w.MinEpoch, w.Events)
+			r.t.Logf("shard %d (osd.%d) committed the sub-write: tid %d at %s, epoch %d/%d, events %q", shard, osdID, w.TID, w.AtVersion, w.MapEpoch, w.MinEpoch, w.Events)
 			if proven {
-				r.t.Logf("shard %d (osd.%d) held no roll-forward: its history's window is bounded", shard, osd)
+				r.t.Logf("shard %d (osd.%d) held no roll-forward: its history's window is bounded", shard, osdID)
 			} else {
-				r.t.Logf("shard %d (osd.%d): the absence of a roll-forward during the hold is unverified: %v", shard, osd, retained)
+				r.t.Logf("shard %d (osd.%d): the absence of a roll-forward during the hold is unverified: %v", shard, osdID, retained)
 			}
 			return w
 		}
-		r.t.Logf("history %d of osd.%d: %v", attempt, osd, err)
+		r.t.Logf("history %d of osd.%d: %v", attempt, osdID, err)
 		select {
 		case <-p.held.Done():
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	r.t.Fatalf("osd.%d of shard %d did not show the committed sub-write of %s within the held phase: %v", osd, shard, key, err)
+	r.t.Fatalf("osd.%d of shard %d did not show the committed sub-write of %s within the held phase: %v", osdID, shard, key, err)
 	return subWriteRecord{}
 }
 
@@ -507,17 +507,17 @@ func (r *subWriteRun) waitSubWriteCommitted(p *heldPause, osd int32, shard int, 
 // history's window is not bounded (opHistoryWitness), it returns the write
 // with coverage unproven (errRollForwardUnproven) instead of failing; a
 // bounded history that shows none fails the test.
-func (r *subWriteRun) waitRolledForward(osd int32, shard int, key pgHistoryTarget) (subWriteRecord, bool, error) {
+func (r *subWriteRun) waitRolledForward(osdID int32, shard int, key pgHistoryTarget) (subWriteRecord, bool, error) {
 	r.t.Helper()
 	err := errors.New("no history read")
 	for attempt := 1; attempt <= 10; attempt++ {
-		s := r.shardSubWrites(r.ctx, r.object, osd, key)
+		s := r.shardSubWrites(r.ctx, r.object, osdID, key)
 		var w subWriteRecord
 		var rolls []subWriteRecord
-		if w, rolls, err = checkSubWriteCommitted(s.subWriteReceipt, r.route, osd, shard, key); err == nil {
+		if w, rolls, err = checkSubWriteCommitted(s.subWriteReceipt, r.route, osdID, shard, key); err == nil {
 			var exact bool
-			if exact, err = judgeRollForward(w, rolls, opHistoryWitness(r.baseline[osd], s)); err == nil {
-				r.t.Logf("shard %d (osd.%d) holds the write (tid %d at %s) and its roll-forward (tid %d, pg_committed_to %s); count exact: %v", shard, osd, w.TID, w.AtVersion, rolls[0].TID, rolls[0].PGCommittedTo, exact)
+			if exact, err = judgeRollForward(w, rolls, opHistoryWitness(r.baseline[osdID], s)); err == nil {
+				r.t.Logf("shard %d (osd.%d) holds the write (tid %d at %s) and its roll-forward (tid %d, pg_committed_to %s); count exact: %v", shard, osdID, w.TID, w.AtVersion, rolls[0].TID, rolls[0].PGCommittedTo, exact)
 				return w, exact, nil
 			}
 			if errors.Is(err, errRollForwardUnproven) && attempt == 10 {
@@ -526,7 +526,7 @@ func (r *subWriteRun) waitRolledForward(osd int32, shard int, key pgHistoryTarge
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
-	r.t.Fatalf("osd.%d of shard %d did not show the write of %s rolled forward: %v", osd, shard, key, err)
+	r.t.Fatalf("osd.%d of shard %d did not show the write of %s rolled forward: %v", osdID, shard, key, err)
 	return subWriteRecord{}, false, nil
 }
 

@@ -109,9 +109,9 @@ type copyHeldReplicaLoss struct {
 // neither the primary, the frozen OSD nor the source primary. It returns the
 // OSD and its shard.
 func copyHeldLostReplica(dst osdFixtureOracle, frozen, sourcePrimary int32) (int32, int, error) {
-	for shard, osd := range dst.Acting {
-		if osd != dst.ID && osd != frozen && osd != sourcePrimary && osd != crushItemNone {
-			return osd, shard, nil
+	for shard, osdID := range dst.Acting {
+		if osdID != dst.ID && osdID != frozen && osdID != sourcePrimary && osdID != crushItemNone {
+			return osdID, shard, nil
 		}
 	}
 	return -1, -1, fmt.Errorf("no shard of %v is neither the primary osd.%d, the frozen osd.%d nor the source primary osd.%d", dst.Acting, dst.ID, frozen, sourcePrimary)
@@ -329,11 +329,11 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 		r.finish(after, got.reply.Transaction, e.copyKey, e.writeKey, binding)
 	}
 	receipt.Final = nativeDigest(after)
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 }
 
@@ -397,9 +397,9 @@ func TestCopyHeldLostReplica(t *testing.T) {
 	} {
 		route := dst
 		route.Acting = c.acting
-		osd, shard, err := copyHeldLostReplica(route, c.frozen, c.src)
-		if (err == nil) != c.refuseOrValid || osd != c.osd || shard != c.shard {
-			t.Errorf("%s: osd.%d shard %d err %v", c.name, osd, shard, err)
+		osdID, shard, err := copyHeldLostReplica(route, c.frozen, c.src)
+		if (err == nil) != c.refuseOrValid || osdID != c.osd || shard != c.shard {
+			t.Errorf("%s: osd.%d shard %d err %v", c.name, osdID, shard, err)
 		}
 	}
 }

@@ -268,11 +268,11 @@ func copyUncommittedReplica(t *testing.T, ctx context.Context, pools ownedPools,
 	receipt.Stalled.SecondUser, receipt.Replica.SecondSource = second.UserVersion, nativeDigest(changed)
 	r.finish(after, second.Transaction, copyKey, writeKey, binding)
 	receipt.Final = nativeDigest(after)
-	for _, osd := range returned.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, returned), osd, returned, 0); err != nil {
+	for _, osdID := range returned.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, returned), osdID, returned, 0); err != nil {
 			t.Fatal(err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	triggered := poolObserve(t, ctx, 2, trigger, "", "")
 	receipt.Stalled.TriggerNative = nativeDigest(triggered)

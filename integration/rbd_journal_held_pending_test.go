@@ -917,14 +917,14 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 
 // rbdJournalHeldKillOSD has the fixture SIGKILL one OSD and returns the
 // kill's receipt.
-func rbdJournalHeldKillOSD(t *testing.T, s rbdJournalHeldSteps, osd int32) *rbdJournalHeldKill {
+func rbdJournalHeldKillOSD(t *testing.T, s rbdJournalHeldSteps, osdID int32) *rbdJournalHeldKill {
 	t.Helper()
-	k := &rbdJournalHeldKill{Daemon: fmt.Sprintf("osd.%d", osd), RequestedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
+	k := &rbdJournalHeldKill{Daemon: fmt.Sprintf("osd.%d", osdID), RequestedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
 	crash := filepath.Join(s.dir, "osd-crash-state.json")
 	if err := os.Remove(crash); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	if err := testcluster.ControlDaemon(s.ctx, s.dir, "kill", "osd", strconv.Itoa(int(osd))); err != nil {
+	if err := testcluster.ControlDaemon(s.ctx, s.dir, "kill", "osd", strconv.Itoa(int(osdID))); err != nil {
 		t.Fatal("kill", k.Daemon, err)
 	}
 	var state struct {

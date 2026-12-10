@@ -285,8 +285,8 @@ func (r *copyPrimaryChangeRun) seedDestination() nativeXattrSnapshot {
 	if seeded.Code != 0 || seeded.Version == 0 {
 		t.Fatal("native destination seed", seeded.Code)
 	}
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("before the copy:", err)
 		}
 	}
@@ -404,17 +404,17 @@ func (r *copyPrimaryChangeRun) holdAtChunk(request osd.Request, route, source os
 		// The chunk's write is replicated asynchronously; the hold keeps the
 		// copy from going further, so the listings converge on one object,
 		// the same one as after the earlier chunks.
-		for _, osd := range route.Acting {
+		for _, osdID := range route.Acting {
 			for deadline := time.Now().Add(30 * time.Second); ; {
-				s := copyStaging(t, ctx, osd, route)
-				temp, err := checkCopyTemp(s, osd, route, 1)
+				s := copyStaging(t, ctx, osdID, route)
+				temp, err := checkCopyTemp(s, osdID, route, 1)
 				if err == nil && (h.temp == "" || temp == h.temp) {
 					h.temp = temp
 					step.StagingSHA256 = append(step.StagingSHA256, s.SHA256)
 					break
 				}
 				if err == nil {
-					err = fmt.Errorf("osd.%d lists %q, not %q", osd, temp, h.temp)
+					err = fmt.Errorf("osd.%d lists %q, not %q", osdID, temp, h.temp)
 				}
 				if time.Now().After(deadline) {
 					t.Fatalf("the chunk %d staging is not listed on every OSD: %v", chunk, err)
@@ -588,11 +588,11 @@ func copyThreeChunkLoss(t *testing.T, ctx context.Context, pools ownedPools, rec
 		t.Fatalf("the destination OMAP is not the source's: header %v / %v", final.Header != nil, now.Header != nil)
 	}
 	receipt.FinalOmap = omapDigest(t, final)
-	for _, osd := range r.dstRoute.Acting {
-		if _, err := checkCopyTemp(copyStaging(t, ctx, osd, r.dstRoute), osd, r.dstRoute, 0); err != nil {
+	for _, osdID := range r.dstRoute.Acting {
+		if _, err := checkCopyTemp(copyStaging(t, ctx, osdID, r.dstRoute), osdID, r.dstRoute, 0); err != nil {
 			t.Fatal("after recovery:", err)
 		}
-		receipt.TempAfter = append(receipt.TempAfter, osd)
+		receipt.TempAfter = append(receipt.TempAfter, osdID)
 	}
 	t.Logf("destination OMAP %s equals the source's (%d entries, %d-byte header)", receipt.FinalOmap, len(entries), len(header))
 }
@@ -835,9 +835,9 @@ func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, 
 	if cell.snapshot {
 		want = copied
 	}
-	for _, osd := range route.Acting {
-		r.waitTempRemoved(osd, route)
-		receipt.TempRemoved = append(receipt.TempRemoved, osd)
+	for _, osdID := range route.Acting {
+		r.waitTempRemoved(osdID, route)
+		receipt.TempRemoved = append(receipt.TempRemoved, osdID)
 	}
 	after := poolObserve(t, ctx, 2, r.dest, "", "")
 	receipt.Final = nativeDigest(after)
