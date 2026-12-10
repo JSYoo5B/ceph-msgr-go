@@ -441,9 +441,9 @@ func PGInfoPG(info []byte) (PGID, error) {
 	return pg, nil
 }
 
-// SPG is the PG a stock receiver files the message under: the pg_t of Info
-// with the shard To (MOSDPGLog::get_spg).
-func (l OSDPGLog) SPG() (SPGID, error) {
+// PGLogSPG is the PG a stock receiver files l under: the pg_t of l.Info
+// with the shard l.To (MOSDPGLog::get_spg).
+func PGLogSPG(l OSDPGLog) (SPGID, error) {
 	pg, err := PGInfoPG(l.Info)
 	return SPGID{PG: pg, Shard: l.To}, err
 }

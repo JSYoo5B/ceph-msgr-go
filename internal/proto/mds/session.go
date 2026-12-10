@@ -70,7 +70,7 @@ var ClientFeatures = []byte{0xff, 0x05, 0, 0, 0, 0, 0, 0}
 // nor the blockdiff bit, so a caller may still send GETVXATTR and
 // FILE_BLOCKDIFF as raw requests once the MDS advertises them. A directory
 // charmap still arrives in InodeStat optional metadata
-// (InodeStat.DecodeOptionalMetadata), and the MDS answers -EPERM when this
+// (DecodeOptionalMetadata), and the MDS answers -EPERM when this
 // profile creates an entry in such a directory.
 // CHARMAP is declared only by CephFSCharmapClientFeatures.
 // Not claimed: multi-rank or failover reclaim, use or release of delegated

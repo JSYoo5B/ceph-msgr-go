@@ -112,9 +112,3 @@ func DecodeOptionalMetadata(raw []byte) (OptionalMetadata, error) {
 	}
 	return m, nil
 }
-
-// DecodeOptionalMetadata decodes s.OptionalMetadata; see the package
-// function of the same name.
-func (s *InodeStat) DecodeOptionalMetadata() (OptionalMetadata, error) {
-	return DecodeOptionalMetadata(s.OptionalMetadata)
-}

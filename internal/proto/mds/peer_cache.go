@@ -70,7 +70,7 @@ func checkSubtrees(what string, subtrees []SubtreeBounds) error {
 			return err
 		}
 	}
-	return checkAscending(what, len(subtrees), func(i int) orderKey { return subtrees[i].Root.key() })
+	return checkAscending(what, len(subtrees), func(i int) orderKey { return dirFragKey(subtrees[i].Root) })
 }
 
 func decodeSubtrees(d *wire.Decoder) []SubtreeBounds {
@@ -81,7 +81,7 @@ func decodeSubtrees(d *wire.Decoder) []SubtreeBounds {
 	out := make([]SubtreeBounds, n)
 	for i := range out {
 		out[i] = SubtreeBounds{Root: decodeDirFrag(d), Bounds: decodeDirFrags(d)}
-		if i > 0 && compareKeys(out[i].Root.key(), out[i-1].Root.key()) <= 0 {
+		if i > 0 && compareKeys(dirFragKey(out[i].Root), dirFragKey(out[i-1].Root)) <= 0 {
 			d.Fail(ErrPeerMessageContent)
 		}
 	}
@@ -171,7 +171,7 @@ func EncodeResolveAck(r ResolveAck, limit uint32) (message.Message, error) {
 	if err := peerWithinSize(limit, size+reqIDBytes*uint64(len(r.Abort))); err != nil {
 		return message.Message{}, err
 	}
-	if err := checkAscending("commits", len(r.Commit), func(i int) orderKey { return r.Commit[i].ReqID.key() }); err != nil {
+	if err := checkAscending("commits", len(r.Commit), func(i int) orderKey { return reqIDKey(r.Commit[i].ReqID) }); err != nil {
 		return message.Message{}, err
 	}
 	if err := checkCount("aborts", len(r.Abort)); err != nil {
@@ -201,7 +201,7 @@ func DecodeResolveAck(m message.Message, limit uint32) (ResolveAck, error) {
 		r.Commit = make([]ResolveCommit, n)
 		for i := range r.Commit {
 			r.Commit[i] = ResolveCommit{ReqID: decodeReqID(d), Data: orNil(d.Bytes())}
-			if i > 0 && compareKeys(r.Commit[i].ReqID.key(), r.Commit[i-1].ReqID.key()) <= 0 {
+			if i > 0 && compareKeys(reqIDKey(r.Commit[i].ReqID), reqIDKey(r.Commit[i-1].ReqID)) <= 0 {
 				d.Fail(ErrPeerMessageContent)
 			}
 		}
@@ -318,7 +318,7 @@ var (
 )
 
 // sets returns the sets of c in rejoinFields order.
-func (c *CacheRejoin) sets() []*[]byte {
+func cacheRejoinSets(c *CacheRejoin) []*[]byte {
 	return []*[]byte{&c.StrongInodes, &c.InodeBase, &c.InodeLocks, &c.InodeScatterlocks, &c.AuthpinnedInodes,
 		&c.FrozenAuthpinInodes, &c.XlockedInodes, &c.WrlockedInodes, &c.CapExports, &c.ClientMap, &c.ImportedCaps,
 		&c.StrongDirfrags, &c.DirfragBases, &c.Weak, &c.WeakDirfrags, &c.WeakInodes, &c.StrongDentries,
@@ -327,7 +327,7 @@ func (c *CacheRejoin) sets() []*[]byte {
 
 // EncodeCacheRejoin builds MMDSCacheRejoin 2/1 from c's op and raw sets.
 func EncodeCacheRejoin(c CacheRejoin, limit uint32) (message.Message, error) {
-	sets := c.sets()
+	sets := cacheRejoinSets(&c)
 	parts := make([][]byte, len(sets))
 	for i, s := range sets {
 		parts[i] = *s
@@ -362,7 +362,7 @@ func DecodeCacheRejoin(m message.Message, limit uint32) (CacheRejoin, error) {
 	if c.Op < CacheRejoinWeak || c.Op > CacheRejoinAck {
 		d.Fail(ErrPeerMessageContent)
 	}
-	for i, s := range c.sets() {
+	for i, s := range cacheRejoinSets(&c) {
 		if f := rejoinFields[i]; f.walk == nil {
 			*s = orNil(d.Bytes())
 		} else {
@@ -612,7 +612,7 @@ type CacheExpire struct {
 }
 
 func checkCacheExpire(v CacheExpire) error {
-	if err := checkAscending("realms", len(v.Realms), func(i int) orderKey { return v.Realms[i].Root.key() }); err != nil {
+	if err := checkAscending("realms", len(v.Realms), func(i int) orderKey { return dirFragKey(v.Realms[i].Root) }); err != nil {
 		return err
 	}
 	for _, r := range v.Realms {
@@ -621,10 +621,10 @@ func checkCacheExpire(v CacheExpire) error {
 		}); err != nil {
 			return err
 		}
-		if err := checkAscending("expired dirs", len(r.Dirs), func(i int) orderKey { return r.Dirs[i].DirFrag.key() }); err != nil {
+		if err := checkAscending("expired dirs", len(r.Dirs), func(i int) orderKey { return dirFragKey(r.Dirs[i].DirFrag) }); err != nil {
 			return err
 		}
-		if err := checkAscending("expired dentry dirs", len(r.Dentries), func(i int) orderKey { return r.Dentries[i].DirFrag.key() }); err != nil {
+		if err := checkAscending("expired dentry dirs", len(r.Dentries), func(i int) orderKey { return dirFragKey(r.Dentries[i].DirFrag) }); err != nil {
 			return err
 		}
 		for _, ds := range r.Dentries {

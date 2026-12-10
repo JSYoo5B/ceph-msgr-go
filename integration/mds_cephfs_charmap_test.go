@@ -331,7 +331,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != ino {
 			t.Fatal("getattr differs", name, first.Result)
 		}
-		opt, err := trace.Target.DecodeOptionalMetadata()
+		opt, err := mds.DecodeOptionalMetadata(trace.Target.OptionalMetadata)
 		if err != nil {
 			t.Fatalf("%s optional metadata %x: %v", name, trace.Target.OptionalMetadata, err)
 		}

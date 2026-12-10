@@ -51,7 +51,7 @@ func TestDecodeOptionalMetadataMatchesFreshNative(t *testing.T) {
 	var charmap []byte
 	for _, name := range []string{"mds-request-native-reply-lookup", "mds-request-native-reply-readdir"} {
 		for where, inode := range nativeReplyInodes(t, name) {
-			opt, err := inode.DecodeOptionalMetadata()
+			opt, err := DecodeOptionalMetadata(inode.OptionalMetadata)
 			if err != nil {
 				t.Fatal(name, where, err)
 			}

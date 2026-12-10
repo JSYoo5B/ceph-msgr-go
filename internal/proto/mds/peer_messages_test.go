@@ -559,7 +559,7 @@ func TestDecodedPeerFieldsDoNotShareCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sets := p.CacheRejoin.sets()
+	sets := cacheRejoinSets(p.CacheRejoin)
 	for i, s := range sets {
 		want := make([][]byte, len(sets))
 		for j, other := range sets {

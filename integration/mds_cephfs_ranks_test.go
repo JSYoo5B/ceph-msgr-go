@@ -1249,7 +1249,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		if err != nil || held.Target == nil || held.Target.Ino != cmapIno || held.Target.Cap.Caps&cephCapFileShared == 0 {
 			t.Fatalf("rank 0 did not issue Fs on the charmap directory: %+v %v", held.Target, err)
 		}
-		if opt, err := held.Target.DecodeOptionalMetadata(); err != nil || opt.Charmap == nil || *opt.Charmap != want || len(opt.Options) != 1 {
+		if opt, err := mds.DecodeOptionalMetadata(held.Target.OptionalMetadata); err != nil || opt.Charmap == nil || *opt.Charmap != want || len(opt.Options) != 1 {
 			t.Fatalf("rank 0 charmap differs: %+v %v", opt, err)
 		}
 		// A default session's MKDIR sent to rank 0 is forwarded to rank 1,
@@ -1290,7 +1290,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		if replica.Outcome != "reply" || replica.Result != 0 || trace.Target == nil || trace.Target.Ino != cmapIno || replica.historicOp(1) == nil || len(replica.Historic[0]) != 0 {
 			t.Fatalf("the replica-targeted GETATTR of the charmap directory differs: %+v", replica)
 		}
-		if opt, err := trace.Target.DecodeOptionalMetadata(); err != nil || opt.Charmap == nil || *opt.Charmap != want || len(opt.Options) != 1 {
+		if opt, err := mds.DecodeOptionalMetadata(trace.Target.OptionalMetadata); err != nil || opt.Charmap == nil || *opt.Charmap != want || len(opt.Options) != 1 {
 			t.Fatalf("rank 1 charmap differs: %+v %v", opt, err)
 		}
 		// Routing control: CEPH_STAT_RSTAT needs the authority, so rank 1
@@ -1374,7 +1374,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			t.Fatalf("the opt-in MKDIR on rank 1 differs: result %d dentry %q", first.Result, trace.DentryName)
 		}
 		subIno := trace.Target.Ino
-		if opt, err := trace.Target.DecodeOptionalMetadata(); err != nil || opt.Charmap == nil || *opt.Charmap != want {
+		if opt, err := mds.DecodeOptionalMetadata(trace.Target.OptionalMetadata); err != nil || opt.Charmap == nil || *opt.Charmap != want {
 			t.Fatal("the subdirectory created on rank 1 did not inherit the charmap", opt, err)
 		}
 		// The stock client lists the original spellings with their inodes

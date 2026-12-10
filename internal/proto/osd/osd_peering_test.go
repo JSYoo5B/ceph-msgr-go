@@ -402,10 +402,10 @@ func TestOSDPeerMalformedNested(t *testing.T) {
 // TestOSDPGLogSPG reads the PG a stock receiver files MOSDPGLog under.
 func TestOSDPGLogSPG(t *testing.T) {
 	l := OSDPGLog{Info: testPGInfo(PGID{5, 0x15}), To: 1}
-	if spg, err := l.SPG(); err != nil || spg != (SPGID{PGID{5, 0x15}, 1}) {
+	if spg, err := PGLogSPG(l); err != nil || spg != (SPGID{PGID{5, 0x15}, 1}) {
 		t.Fatal(spg, err)
 	}
-	if _, err := (OSDPGLog{Info: []byte{34, 26, 0, 0, 0, 0}}).SPG(); err == nil {
+	if _, err := PGLogSPG(OSDPGLog{Info: []byte{34, 26, 0, 0, 0, 0}}); err == nil {
 		t.Fatal("empty pg_info_t read")
 	}
 }

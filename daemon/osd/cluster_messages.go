@@ -568,3 +568,8 @@ func (m *ClusterMessage) ReplyECRead(ctx context.Context, from PGShard, mapEpoch
 			MapEpoch: mapEpoch, MinEpoch: e.MinEpoch, Op: reply, Data: data}, limit)
 	})
 }
+
+// PGLogSPG is the PG a stock receiver files l under: the pg_t of l.Info with
+// the shard l.To (MOSDPGLog::get_spg). It refuses an Info that is not one
+// complete pg_info_t.
+func PGLogSPG(l PGLog) (SPGID, error) { return osdproto.PGLogSPG(l) }

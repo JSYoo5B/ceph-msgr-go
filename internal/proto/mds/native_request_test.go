@@ -475,7 +475,7 @@ func checkNativeInode(t *testing.T, what string, got *InodeStat, n *nativeInodeR
 	if want := inodeFromReceipt(t, n); !reflect.DeepEqual(*got, want) {
 		t.Fatalf("%s differs from native decode\n got %+v\nnative %+v", what, *got, want)
 	}
-	opt, err := got.DecodeOptionalMetadata()
+	opt, err := DecodeOptionalMetadata(got.OptionalMetadata)
 	if err != nil || len(opt.Options) != int(n.OptMetadataCount) || (opt.Charmap == nil) != (n.OptCharmap == nil) {
 		t.Fatalf("%s optional metadata %+v (%v), native count %d charmap %+v", what, opt, err, n.OptMetadataCount, n.OptCharmap)
 	}

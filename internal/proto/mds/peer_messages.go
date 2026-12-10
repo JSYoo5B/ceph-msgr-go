@@ -245,7 +245,7 @@ func encodeDirFrag(e *wire.Encoder, f DirFrag) {
 
 func decodeDirFrag(d *wire.Decoder) DirFrag { return DirFrag{Ino: d.U64(), Frag: d.U32()} }
 
-func (f DirFrag) key() orderKey {
+func dirFragKey(f DirFrag) orderKey {
 	return orderKey{a: f.Ino, b: uint64(f.Frag&0xffffff)<<8 | uint64(f.Frag>>24)}
 }
 
@@ -259,7 +259,7 @@ func decodeReqID(d *wire.Decoder) MetaReqID {
 	return MetaReqID{Name: EntityName{Type: d.U8(), Num: int64(d.U64())}, TID: d.U64()}
 }
 
-func (r MetaReqID) key() orderKey {
+func reqIDKey(r MetaReqID) orderKey {
 	return orderKey{a: uint64(r.Name.Type), b: uint64(r.Name.Num) ^ 1<<63, c: r.TID}
 }
 
@@ -384,8 +384,8 @@ func readS32Key(d *wire.Decoder) orderKey { return s32Key(int32(d.U32())) }
 func readVinoKey(d *wire.Decoder) orderKey {
 	return orderKey{a: d.U64(), b: d.U64()}
 }
-func readDirFragKey(d *wire.Decoder) orderKey { return decodeDirFrag(d).key() }
-func readReqIDKey(d *wire.Decoder) orderKey   { return decodeReqID(d).key() }
+func readDirFragKey(d *wire.Decoder) orderKey { return dirFragKey(decodeDirFrag(d)) }
+func readReqIDKey(d *wire.Decoder) orderKey   { return reqIDKey(decodeReqID(d)) }
 
 // readStringSnapKey reads a string_snap_t 2/2 (name, snapid).
 func readStringSnapKey(d *wire.Decoder) orderKey {

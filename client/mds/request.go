@@ -32,7 +32,7 @@ type (
 	InodeRange     = mdsproto.InodeRange
 	CreateExtra    = mdsproto.CreateExtra
 	// OptionalMetadata is the decoded option vector of an InodeStat (see
-	// InodeStat.DecodeOptionalMetadata): every option raw in wire order and
+	// DecodeOptionalMetadata): every option raw in wire order and
 	// the typed charmap of a directory that has one.
 	OptionalMetadata       = mdsproto.OptionalMetadata
 	OptionalMetadataOption = mdsproto.OptionalMetadataOption
@@ -197,8 +197,8 @@ func (r Reply) DecodeSnapTrace() ([]SnapRealm, error) {
 // Snap.Trace or Caps.SnapTrace from a push.
 func DecodeSnapTrace(raw []byte) ([]SnapRealm, error) { return mdsproto.DecodeSnapTrace(raw) }
 
-// DecodeOptionalMetadata decodes an InodeStat optional-metadata blob, as
-// InodeStat.DecodeOptionalMetadata does.
+// DecodeOptionalMetadata decodes an InodeStat optional-metadata blob
+// (InodeStat.OptionalMetadata).
 func DecodeOptionalMetadata(raw []byte) (OptionalMetadata, error) {
 	return mdsproto.DecodeOptionalMetadata(raw)
 }

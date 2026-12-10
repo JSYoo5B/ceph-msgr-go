@@ -196,7 +196,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 				epoch uint32
 			)
 			if m.Log != nil {
-				spg, err := m.Log.SPG()
+				spg, err := osd.PGLogSPG(*m.Log)
 				if err != nil {
 					r.fail("activation log: %v", err)
 					continue
