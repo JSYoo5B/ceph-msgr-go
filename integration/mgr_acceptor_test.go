@@ -41,12 +41,12 @@ func formatAddress(a cephmsgr.ManagerAddress) string {
 // overflows, keeping the first message and a count per type.
 type peerLog struct {
 	mu     sync.Mutex
-	first  *cephmsgr.MgrInboundMessage
+	first  *cephmsgr.InboundMessage
 	counts map[uint16]int
 	done   chan struct{}
 }
 
-func drainPeer(peer *cephmsgr.MgrPeer) *peerLog {
+func drainPeer(peer *cephmsgr.Peer) *peerLog {
 	l := &peerLog{counts: map[uint16]int{}, done: make(chan struct{})}
 	go func() {
 		defer close(l.done)
@@ -66,7 +66,7 @@ func drainPeer(peer *cephmsgr.MgrPeer) *peerLog {
 	return l
 }
 
-func (l *peerLog) firstMessage(t *testing.T, ctx context.Context) cephmsgr.MgrInboundMessage {
+func (l *peerLog) firstMessage(t *testing.T, ctx context.Context) cephmsgr.InboundMessage {
 	t.Helper()
 	for {
 		l.mu.Lock()
@@ -87,7 +87,7 @@ func (l *peerLog) firstMessage(t *testing.T, ctx context.Context) cephmsgr.MgrIn
 
 // acceptOSD waits for the next published session and checks what does not
 // change between sessions of the stock osd.0.
-func acceptOSD(t *testing.T, ctx context.Context, listener *cephmsgr.MgrListener, label string, gid uint64, advertised cephmsgr.ManagerAddress, mode messenger.ConnectionMode, native []nativeMgrAddress) (*cephmsgr.MgrPeer, *peerLog) {
+func acceptOSD(t *testing.T, ctx context.Context, listener *cephmsgr.Listener, label string, gid uint64, advertised cephmsgr.ManagerAddress, mode messenger.ConnectionMode, native []nativeMgrAddress) (*cephmsgr.Peer, *peerLog) {
 	t.Helper()
 	wait, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -309,10 +309,10 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	}
 	advertised := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
 	var authorizedMu sync.Mutex
-	var authorized []cephmsgr.MgrPeerIdentity
-	listenerOptions := cephmsgr.MgrListenerOptions{
+	var authorized []cephmsgr.PeerIdentity
+	listenerOptions := cephmsgr.ListenerOptions{
 		Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
-		Authorize: func(_ context.Context, id cephmsgr.MgrPeerIdentity) error {
+		Authorize: func(_ context.Context, id cephmsgr.PeerIdentity) error {
 			authorizedMu.Lock()
 			defer authorizedMu.Unlock()
 			authorized = append(authorized, id)
@@ -375,8 +375,8 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	t.Logf("native mgr dump epoch %d: %s/%d active at %v", published.Epoch, name, gid, published.ActiveAddrs.Addrvec)
 
 	mode := base.ConnectionMode
-	var sessions []cephmsgr.MgrPeerIdentity
-	accept := func(l *cephmsgr.MgrListener, label string) (*cephmsgr.MgrPeer, *peerLog) {
+	var sessions []cephmsgr.PeerIdentity
+	accept := func(l *cephmsgr.Listener, label string) (*cephmsgr.Peer, *peerLog) {
 		peer, log := acceptOSD(t, ctx, l, label, gid, advertised[0], mode, osdAddrs)
 		id := peer.Identity()
 		if len(sessions) > 0 {
@@ -437,7 +437,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	peer, log = accept(listener, "beside-a-stalled-peer")
 	admitted := time.Now()
 	stallAddress := stall.LocalAddr().(*net.TCPAddr).AddrPort()
-	stalled := waitRefusalFrom(t, ctx, listener, before.Refused+before.Failed, func(r cephmsgr.MgrListenerRefusal) bool {
+	stalled := waitRefusalFrom(t, ctx, listener, before.Refused+before.Failed, func(r cephmsgr.ListenerRefusal) bool {
 		return r.Remote == netip.AddrPortFrom(stallAddress.Addr().Unmap(), stallAddress.Port())
 	})
 	if stalled.Refused || stalled.Stage != "banner" || !stalled.Time.After(admitted) {
@@ -572,7 +572,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 // waitRefusalFrom returns the first refusal record after after that ok
 // selects. Stock MONs also open MGR sessions (their MgrClient) and are
 // refused at HELLO; their records are skipped here and counted at the end.
-func waitRefusalFrom(t *testing.T, ctx context.Context, listener *cephmsgr.MgrListener, after uint64, ok func(cephmsgr.MgrListenerRefusal) bool) cephmsgr.MgrListenerRefusal {
+func waitRefusalFrom(t *testing.T, ctx context.Context, listener *cephmsgr.Listener, after uint64, ok func(cephmsgr.ListenerRefusal) bool) cephmsgr.ListenerRefusal {
 	t.Helper()
 	for {
 		r, err := listener.WaitRefusal(ctx, after)

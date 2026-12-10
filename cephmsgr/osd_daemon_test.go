@@ -23,7 +23,7 @@ import (
 )
 
 // The OSD role against Go peers: a synthetic MON (fakeMgrMon), the MGR
-// role's MgrListener as the MGR and another OSDDaemon as the heartbeat
+// role's Listener as the MGR and another OSDDaemon as the heartbeat
 // peer. They share the Go codecs and CephX implementation, so these tests
 // check identity, routing, lifetime and cleanup, not wire compatibility;
 // the native vectors in internal/proto/osd and the native integration tests
@@ -231,7 +231,7 @@ func TestOSDDaemonRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 }
 
 func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
-	fixture := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	fixture := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	f := newFakeOSDMon(t, "3", "3")
 	o := dialTestOSDDaemon(t, f, "3")
 	addresses := fixture.listener.State().Advertised

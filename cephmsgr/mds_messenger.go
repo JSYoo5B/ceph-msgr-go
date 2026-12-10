@@ -34,8 +34,8 @@ import (
 //     decided by the msgr2 addresses (WAIT to the loser).
 //   - CLIENT: a server-side lossless CLIENT session (MDSClientSession),
 //     which this side never dials.
-//   - MGR: a lossy command session (AcceptCommand, a MgrPeer decoding only
-//     MCommand, MgrPeerCommand.Reply answering with MCommandReply), the
+//   - MGR: a lossy command session (AcceptCommand, a Peer decoding only
+//     MCommand, PeerCommand.Reply answering with MCommandReply), the
 //     `ceph tell mds.<name>` path of a MGR.
 //
 // Other entity types are refused at HELLO. The rotating MDS secrets verify
@@ -138,7 +138,7 @@ type MDSMessengerOptions struct {
 	// consumer's.
 	AuthorizePeer    func(context.Context, MDSPeerIdentity) error
 	AuthorizeClient  func(context.Context, MDSClientIdentity) error
-	AuthorizeCommand func(context.Context, MgrPeerIdentity) error
+	AuthorizeCommand func(context.Context, PeerIdentity) error
 	// MaxHandshakes (default 16, at most 1024) bounds concurrent accepted
 	// handshakes; a connection beyond it is closed at once.
 	// HandshakeTimeout (default 10 s) bounds one handshake and one frame
@@ -182,7 +182,7 @@ type MDSMessengerOptions struct {
 
 // MDSMessengerRefusal records one accepted connection that did not begin
 // or continue a session. It carries no key material.
-type MDSMessengerRefusal = MgrListenerRefusal
+type MDSMessengerRefusal = ListenerRefusal
 
 // MDSMessengerState is a local snapshot.
 type MDSMessengerState struct {
@@ -220,7 +220,7 @@ type MDSMessenger struct {
 	addresses []ceph.Address
 	peerLinks *messenger.Lossless
 	clients   *messenger.Lossless
-	commands  *MgrListener
+	commands  *CommandListener
 	policy    messenger.AcceptPolicy
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -364,13 +364,12 @@ func (m *MDSDaemon) Serve(options MDSMessengerOptions) (*MDSMessenger, error) {
 	}
 	n.peerLinks, n.clients = peerLinks, clients
 	n.ctx, n.cancel = context.WithCancel(context.Background())
-	n.commands = &MgrListener{daemon: d, ctx: n.ctx, cancel: func() {}, changed: make(chan struct{}), peers: make(map[*MgrPeer]struct{}), commandsOnly: true,
-		options: MgrListenerOptions{
-			Addresses: managerAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
-			HandshakeTimeout: options.HandshakeTimeout, MaxPeers: options.MaxCommandPeers, MaxPendingPeers: options.MaxPendingCommandPeers,
-			MaxBufferedMessages: options.MaxBufferedMessages, MaxBufferedBytes: options.MaxBufferedBytes, MaxFrameSize: options.MaxFrameSize,
-			KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
-		}}
+	n.commands = d.CommandListener(n.ctx, ListenerOptions{
+		Addresses: managerAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
+		HandshakeTimeout: options.HandshakeTimeout, MaxPeers: options.MaxCommandPeers, MaxPendingPeers: options.MaxPendingCommandPeers,
+		MaxBufferedMessages: options.MaxBufferedMessages, MaxBufferedBytes: options.MaxBufferedBytes, MaxFrameSize: options.MaxFrameSize,
+		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
+	})
 	n.policy = messenger.AcceptPolicy{
 		Self: uint8(ceph.EntityTypeMDS), Addresses: addresses,
 		Peers: map[uint8]messenger.AcceptPeerFeatures{
@@ -469,7 +468,7 @@ func (n *MDSMessenger) shutdown(cause error) {
 	n.mu.Unlock()
 	n.cancel()
 	n.options.Listener.Close()
-	n.commands.shutdown(cause)
+	n.commands.Shutdown(cause)
 	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
 	n.wg.Add(1)
 	go func() {
@@ -485,7 +484,7 @@ func (n *MDSMessenger) shutdown(cause error) {
 func (n *MDSMessenger) Close() error {
 	n.shutdown(messenger.ErrClosed)
 	n.wg.Wait()
-	n.commands.wg.Wait()
+	n.commands.Join()
 	n.daemon.core.Remove(&n.acceptor)
 	n.daemon.messenger.CompareAndSwap(n, nil)
 	return nil
@@ -502,7 +501,7 @@ func (n *MDSMessenger) serve() {
 			}
 			n.signal()
 			n.mu.Unlock()
-			n.commands.shutdown(err)
+			n.commands.Shutdown(err)
 			return
 		}
 		n.mu.Lock()
@@ -577,7 +576,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		switch peer.PeerType {
 		case uint8(ceph.EntityTypeMgr):
-			return n.commands.authorize(ctx, peer, policy.ServerID, &commandReserved)
+			return n.commands.Authorize(ctx, peer, policy.ServerID, &commandReserved)
 		case uint8(ceph.EntityTypeMDS):
 			if !n.peerLinks.Live(peer.Addresses) {
 				key = messenger.LinkKey(peer.Addresses)
@@ -619,9 +618,7 @@ func (n *MDSMessenger) handshake(conn net.Conn) {
 	transport, peer, err := messenger.Accept(n.ctx, conn, policy, n.options.HandshakeTimeout)
 	if commandReserved || (err == nil && peer.Link == nil) {
 		// A MGR command peer: published, or refused, by the command listener.
-		n.commands.mu.Lock()
-		err = n.commands.finishLocked(transport, peer, policy.ServerID, remote, commandReserved, err)
-		n.commands.mu.Unlock()
+		err = n.commands.Finish(transport, peer, policy.ServerID, remote, commandReserved, err)
 		n.mu.Lock()
 		defer n.mu.Unlock()
 		n.handshakes--
@@ -914,11 +911,11 @@ func (n *MDSMessenger) AcceptClient(ctx context.Context) (*MDSClientSession, err
 	return popPending(n, ctx, &n.pendingClients)
 }
 
-// AcceptCommand returns the next MGR command session, as MgrListener.Accept
+// AcceptCommand returns the next MGR command session, as Listener.Accept
 // does: a lossy session on which only MCommand is decoded
-// (MgrInboundMessage.Command) and MgrPeerCommand.Reply answers it; its
+// (InboundMessage.Command) and PeerCommand.Reply answers it; its
 // MgrGlobalID is this daemon's messenger name at the handshake.
-func (n *MDSMessenger) AcceptCommand(ctx context.Context) (*MgrPeer, error) {
+func (n *MDSMessenger) AcceptCommand(ctx context.Context) (*Peer, error) {
 	return n.commands.Accept(ctx)
 }
 
@@ -1064,6 +1061,6 @@ func sendLink(ctx context.Context, l *messenger.Link, generation uint64, data me
 }
 
 // identityCaps is a verified ticket's caps.
-func identityCaps(t cephx.PeerTicket) MgrPeerCaps {
-	return MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
+func identityCaps(t cephx.PeerTicket) PeerCaps {
+	return PeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
 }

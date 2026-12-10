@@ -77,7 +77,7 @@ type mdsNode struct {
 	mu       sync.Mutex
 	peers    []MDSPeerIdentity
 	clients  []MDSClientIdentity
-	commands []MgrPeerIdentity
+	commands []PeerIdentity
 }
 
 func (n *mdsNode) authorizePeer(_ context.Context, id MDSPeerIdentity) error {
@@ -95,7 +95,7 @@ func (n *mdsNode) authorizeClient(_ context.Context, id MDSClientIdentity) error
 	return nil
 }
 
-func (n *mdsNode) authorizeCommand(_ context.Context, id MgrPeerIdentity) error {
+func (n *mdsNode) authorizeCommand(_ context.Context, id PeerIdentity) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.commands = append(n.commands, id)

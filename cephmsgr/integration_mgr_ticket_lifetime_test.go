@@ -137,7 +137,7 @@ func TestCephMgrTicketLifetimeIntegration(t *testing.T) {
 		pool = pool[1:]
 		return a
 	}
-	goPresent := func(phase string, ticket principalTicket, wantHeld bool) (MgrPeerIdentity, *MgrListenerRefusal, error) {
+	goPresent := func(phase string, ticket principalTicket, wantHeld bool) (PeerIdentity, *ListenerRefusal, error) {
 		t.Helper()
 		held, ids := lifetimeHolds(target.daemon, ticket.ticket.SecretID)
 		if held != wantHeld {

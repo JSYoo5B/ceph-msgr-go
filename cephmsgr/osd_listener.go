@@ -48,7 +48,7 @@ type OSDListenerRefusal struct {
 }
 
 // osdListenerLimits are the bounds and timeouts every OSD-role listener
-// takes, with MgrListenerOptions' meanings.
+// takes, with ListenerOptions' meanings.
 type osdListenerLimits struct {
 	MaxHandshakes, MaxPeers, MaxPendingPeers int
 	HandshakeTimeout                         time.Duration

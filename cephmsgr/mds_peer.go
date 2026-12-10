@@ -142,7 +142,7 @@ type MDSPeerIdentity struct {
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
-	Caps          MgrPeerCaps
+	Caps          PeerCaps
 	// Addresses is the peer's presented address vector.
 	Addresses     []ManagerAddress
 	PeerGlobalSeq uint64

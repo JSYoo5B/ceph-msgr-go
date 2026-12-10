@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-// Synthetic checks of the MGR daemon messages on a MgrPeer: typed delivery,
+// Synthetic checks of the MGR daemon messages on a Peer: typed delivery,
 // per-connection counter declarations, Configure and the reply handles. The
 // peers are this repository's test peers; the native vectors these tests
 // replay come from internal/proto/mgr/testdata (native codec evidence, not live
@@ -74,7 +74,7 @@ func (o *testOSD) next(t *testing.T) message.Message {
 	}
 }
 
-func acceptPeer(t *testing.T, f *listenerFixture, c testOSDConfig) (*testOSD, *MgrPeer) {
+func acceptPeer(t *testing.T, f *listenerFixture, c testOSDConfig) (*testOSD, *Peer) {
 	t.Helper()
 	o, err := f.osd(t, c)
 	if err != nil {
@@ -90,7 +90,7 @@ func acceptPeer(t *testing.T, f *listenerFixture, c testOSDConfig) (*testOSD, *M
 	return o, p
 }
 
-func nextMessage(t *testing.T, p *MgrPeer) MgrInboundMessage {
+func nextMessage(t *testing.T, p *Peer) InboundMessage {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -102,7 +102,7 @@ func nextMessage(t *testing.T, p *MgrPeer) MgrInboundMessage {
 }
 
 func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
 	o.message(t, message.Message{Sequence: 1, Type: ceph.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: nativeFront(t, "open-osd")})
 	m := nextMessage(t, p)
@@ -134,7 +134,7 @@ func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 // connection, a report that relies on declarations of an earlier one: the
 // connection ends with the counter-schema cause after the messages before it.
 func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
 	o.send(t, 1, rawOnlyType, []byte("before"))
 	o.message(t, message.Message{Sequence: 2, Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, "report-second")})
@@ -157,7 +157,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 // mgr.MaxMgrCounterSchemaPathBytes. The eight before it are delivered; the
 // ninth ends the session with messenger.ErrLimitExceeded, and nothing is sent after.
 func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
 	str := func(v string) []byte { return append(binary.LittleEndian.AppendUint32(nil, uint32(len(v))), v...) }
 	one := binary.LittleEndian.AppendUint32(nil, 1)
@@ -203,7 +203,7 @@ func commandMessage(seq, tid uint64, family uint16, input []byte) message.Messag
 // undelivered, rather than overflowing that bound on its own.
 func TestMgrPeerDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	const frame = 64 << 10
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll, MaxFrameSize: frame})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, MaxFrameSize: frame})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9002})
 	raw := message.Message{Sequence: 1, Type: rawOnlyType, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{1}, frame-41)}
 	command := commandMessage(2, 5, ceph.MgrCommandMessage, nil)
@@ -224,7 +224,7 @@ func TestMgrPeerDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 }
 
 func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9001})
 	if id := p.Identity(); id.Entity != "client.test" || id.PeerID != 9001 || id.GlobalID != 9001 {
 		t.Fatalf("client identity %+v", id)
@@ -251,7 +251,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	} else if code, status, err := command.CommandReply(r, 1<<20); err != nil || code != -22 || status != "bad input" {
 		t.Fatal("reply content", code, status, err)
 	}
-	if err := mgr.Reply(context.Background(), 0, "", nil); !errors.Is(err, ErrMgrReplyDuplicate) {
+	if err := mgr.Reply(context.Background(), 0, "", nil); !errors.Is(err, ErrReplyDuplicate) {
 		t.Fatal("second reply", err)
 	}
 	// Two racing answers through one handle: exactly one is sent.
@@ -263,7 +263,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	}
 	start.Done()
 	a, b := <-results, <-results
-	if (a == nil) == (b == nil) || !errors.Is(errors.Join(a, b), ErrMgrReplyDuplicate) {
+	if (a == nil) == (b == nil) || !errors.Is(errors.Join(a, b), ErrReplyDuplicate) {
 		t.Fatal("racing replies", a, b)
 	}
 	if r := o.next(t); r.Type != ceph.TellCommandReplyMessage || r.Transaction != 6 {
@@ -277,7 +277,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	o2, p2 := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9001})
 	o2.message(t, commandMessage(1, 7, ceph.MgrCommandMessage, nil))
 	resent := nextMessage(t, p2).Command
-	if err := held.Reply(context.Background(), 0, "late", nil); !errors.Is(err, ErrMgrReplyExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := held.Reply(context.Background(), 0, "late", nil); !errors.Is(err, ErrReplyExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("reply on an ended connection", err)
 	}
 	if resent.Transaction != 7 || resent.Generation == held.Generation {
@@ -295,7 +295,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 // and TID of a received command and of a copy sharing its handle: the
 // reply still goes out in the received family with the received TID, once.
 func TestMgrPeerCommandReplyIgnoresEditedMetadata(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9003})
 	o.message(t, commandMessage(1, 3, ceph.MgrCommandMessage, nil))
 	received := nextMessage(t, p).Command
@@ -308,7 +308,7 @@ func TestMgrPeerCommandReplyIgnoresEditedMetadata(t *testing.T) {
 	if r := o.next(t); r.Type != ceph.MgrCommandReplyMessage || r.Transaction != 3 {
 		t.Fatal("reply correlation followed edited fields", r.Type, r.Transaction)
 	}
-	if err := received.Reply(context.Background(), 0, "again", nil); !errors.Is(err, ErrMgrReplyDuplicate) {
+	if err := received.Reply(context.Background(), 0, "again", nil); !errors.Is(err, ErrReplyDuplicate) {
 		t.Fatal("the original shares the copy's spent handle", err)
 	}
 }
@@ -321,7 +321,7 @@ func TestMgrPeerCommandReplyIgnoresEditedMetadata(t *testing.T) {
 // is then the next message the client receives.
 func TestMgrPeerCommandReplyCountsTheMessageHeader(t *testing.T) {
 	const limit = 4096
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll, MaxFrameSize: limit})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, MaxFrameSize: limit})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9004})
 	status := "permission denied"
 	fits := limit - 41 - 8 - len(status)
@@ -350,7 +350,7 @@ func TestMgrPeerCommandReplyCountsTheMessageHeader(t *testing.T) {
 }
 
 func TestMgrPeerCloseAcknowledgementEchoesOnce(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{client: true, globalID: 9002})
 	front := nativeFront(t, "close")
 	o.message(t, message.Message{Sequence: 1, Type: ceph.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: front})
@@ -364,13 +364,13 @@ func TestMgrPeerCloseAcknowledgementEchoesOnce(t *testing.T) {
 	if e := o.next(t); e.Type != ceph.MgrCloseMessage || e.Version != 1 || e.CompatVersion != 1 || !bytes.Equal(e.Front, front) {
 		t.Fatal("echo on the wire", e)
 	}
-	if err := c.Acknowledge(context.Background()); !errors.Is(err, ErrMgrReplyDuplicate) {
+	if err := c.Acknowledge(context.Background()); !errors.Is(err, ErrReplyDuplicate) {
 		t.Fatal("second acknowledgement", err)
 	}
 }
 
 func TestMgrListenerBindsClientIdentToItsGlobalID(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	if _, err := f.osd(t, testOSDConfig{client: true, globalID: 9003, identWrongID: true}); err == nil {
 		t.Fatal("a client naming another global ID was admitted")
 	}
@@ -383,7 +383,7 @@ func TestMgrListenerBindsClientIdentToItsGlobalID(t *testing.T) {
 }
 
 func TestMgrPeerMalformedDaemonMessageEndsTheSession(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	o, p := acceptPeer(t, f, testOSDConfig{osd: 2})
 	front := nativeFront(t, "open-osd")
 	o.message(t, message.Message{Sequence: 1, Type: ceph.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: front[:len(front)-1]})

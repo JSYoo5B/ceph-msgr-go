@@ -154,7 +154,7 @@ service rows are refused unless their option was set at `Dial`.
 | Open a CephFS session and send metadata requests | `mds.Connection.OpenSession`, `mds.Session.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
 | Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`) | `EnableMgrService` |
 | Act as a MGR daemon toward MON | `DialMgrDaemon`, then `SendBeacon`, `NextMgrMap`, `WaitRotatingKeys`, `Monitor` and `MgrMonitorSession.SendReport` | its own `MgrDaemonOptions` |
-| Accept OSD and client sessions as that MGR | `MgrDaemon.Listen`, then `MgrListener.Accept`, `MgrPeer.Next`, `MgrPeer.Configure`, `MgrPeerCommand.Reply`, `MgrPeerClose.Acknowledge` | its own `MgrListenerOptions` with an `Authorize` hook |
+| Accept OSD and client sessions as that MGR | `MgrDaemon.Listen`, then `Listener.Accept`, `Peer.Next`, `Peer.Configure`, `PeerCommand.Reply`, `PeerClose.Acknowledge` | its own `ListenerOptions` with an `Authorize` hook |
 
 The Go documentation of each name states its exact inputs, bounds, outcomes
 and wire subset (`go doc github.com/JSYoo5B/ceph-msgr-go/client/control`,

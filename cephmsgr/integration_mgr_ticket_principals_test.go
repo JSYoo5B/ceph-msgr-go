@@ -102,7 +102,7 @@ func ringFingerprint(d *MgrDaemon, id uint64, probe []byte) ([]byte, bool) {
 type principalListener struct {
 	name       string
 	daemon     *MgrDaemon
-	listener   *MgrListener
+	listener   *Listener
 	advertised ManagerAddress
 }
 
@@ -110,7 +110,7 @@ type principalListener struct {
 // authorizer and returns the listener's record of it: the admitted
 // identity, or the refusal of the connection from the returned local
 // address with the client's own handshake error.
-func principalPresent(t *testing.T, ctx context.Context, admin *control.Client, target principalListener, label string, authorizer *cephx.Authorizer) (MgrPeerIdentity, *MgrListenerRefusal, error) {
+func principalPresent(t *testing.T, ctx context.Context, admin *control.Client, target principalListener, label string, authorizer *cephx.Authorizer) (PeerIdentity, *ListenerRefusal, error) {
 	t.Helper()
 	listener := target.listener
 	before := listener.State()
@@ -151,7 +151,7 @@ func principalPresent(t *testing.T, ctx context.Context, admin *control.Client, 
 			t.Fatalf("%s: handshake failed (%v) with no listener record: %v", label, err, werr)
 		}
 		if r.Remote == local {
-			return MgrPeerIdentity{}, &r, err
+			return PeerIdentity{}, &r, err
 		}
 		after = r.Sequence
 	}
@@ -444,9 +444,9 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 		t.Fatal(err)
 	}
 	advertised := ManagerAddress{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}
-	listener, err := daemon.Listen(MgrListenerOptions{
+	listener, err := daemon.Listen(ListenerOptions{
 		Listener: bound, Addresses: []ManagerAddress{advertised}, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
-		Authorize: func(_ context.Context, id MgrPeerIdentity) error {
+		Authorize: func(_ context.Context, id PeerIdentity) error {
 			if id.Entity != base.Identity {
 				return errors.New("unexpected peer")
 			}

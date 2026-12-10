@@ -155,7 +155,7 @@ type OSDClusterIdentity struct {
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
-	Caps          MgrPeerCaps
+	Caps          PeerCaps
 	// Addresses is the peer's presented address vector.
 	Addresses     []OSDAddress
 	PeerGlobalSeq uint64
@@ -426,7 +426,7 @@ func (c *OSDCluster) acceptedIdentity(peer messenger.AcceptedPeer, remote netip.
 	return OSDClusterIdentity{
 		PeerID: peer.PeerID, IdentityBound: policy.IdentityBound(peer),
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
-		Caps:      MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
+		Caps:      PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features,
 		ConnectionMode: connect.Mode(c.options.ConnectionMode), Remote: remote,
 	}
@@ -442,7 +442,7 @@ func (c *OSDCluster) linkIdentity(id messenger.LinkIdentity) OSDClusterIdentity 
 	if !id.Dialed {
 		t := policy.PeerTicket(id.Auth)
 		out.Entity, out.GlobalID, out.SecretID, out.TicketExpires = ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), t.GlobalID, t.SecretID, t.Expires
-		out.Caps = MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
+		out.Caps = PeerCaps{AllowAll: t.AllowAll, Text: t.Caps}
 		out.IdentityBound = t.EntityType == ceph.EntityTypeOSD && id.PeerID <= 1<<31-1 && t.EntityID == strconv.FormatUint(id.PeerID, 10)
 	}
 	return out

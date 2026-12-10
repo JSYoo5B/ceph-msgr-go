@@ -136,7 +136,7 @@ type MDSClientIdentity struct {
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
-	Caps          MgrPeerCaps
+	Caps          PeerCaps
 	// Addresses is the client's presented address vector, the key of its
 	// session: a client binds no socket, so what identifies it is the
 	// client instance's nonce.

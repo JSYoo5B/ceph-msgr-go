@@ -983,7 +983,7 @@
 //     generation reports it acknowledged by that generation only, and the
 //     outcome lists every generation it was written in.
 //
-// This is consistent with cephmsgr/mgr_peer_messages.go. Inbound, the consumer
+// This is consistent with cephmsgr/daemon_peer_messages.go. Inbound, the consumer
 // applies the PG-layer epoch checks of the peering section to every message,
 // including one a stock peer carried across a restart of the Go endpoint.
 //
@@ -998,7 +998,7 @@
 // replies are explicit consumer calls bound to the receiving session
 // (MOSDRepOpReply to a received MOSDRepOp, notify or log to a query, lease ack
 // to a lease, EC sub-op replies), with the correlation fields fixed at receipt
-// as MgrPeerCommand.Reply does.
+// as PeerCommand.Reply does.
 //
 // Finite fixtures:
 //

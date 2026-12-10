@@ -13,7 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MGR daemon messages on a MgrPeer (protocol stage 3).
+// MGR daemon messages on a Peer (protocol stage 3).
 //
 // Inbound, a peer's MMgrOpen, MMgrUpdate, MMgrReport, MPGStats, MMgrClose,
 // MMgrCommand and MCommand are decoded in arrival order by internal/proto/mgr
@@ -32,15 +32,15 @@ import (
 //
 // Outbound, only three things are sent, each when the consumer asks:
 // Configure, the acknowledgement of a received close
-// (MgrPeerClose.Acknowledge, native handle_close's echo) and the reply to a
-// received command (MgrPeerCommand.Reply, in the family it came in, with its
+// (PeerClose.Acknowledge, native handle_close's echo) and the reply to a
+// received command (PeerCommand.Reply, in the family it came in, with its
 // TID). A close or command carries a reply handle bound to the connection
 // that received it and to the message family and TID it carried, captured
 // at receipt (editing the exported fields changes nothing). A handle answers at
 // most once: a second answer, also one racing the first, is refused with
-// ErrMgrReplyDuplicate, and once its connection has ended (a replacement
-// connection of the same peer is another MgrPeer with its own handles) it
-// is refused with ErrMgrReplyExpired. Both are decided under the peer's
+// ErrReplyDuplicate, and once its connection has ended (a replacement
+// connection of the same peer is another Peer with its own handles) it
+// is refused with ErrReplyExpired. Both are decided under the peer's
 // lock before anything is queued, so an answer after the connection's
 // terminal cause never reaches the writer. Sending outcomes are distinct:
 // nil means the frame was written to the socket (not that the peer
@@ -51,12 +51,12 @@ import (
 // stock client resends its own pending commands, with the same TID, on its
 // new connection, which delivers them as new commands with new handles.
 
-// ErrMgrReplyExpired refuses an answer whose connection has ended. It also
+// ErrReplyExpired refuses an answer whose connection has ended. It also
 // wraps messenger.ErrNotSent.
-var ErrMgrReplyExpired = errors.New("ceph: MGR reply handle expired with its connection")
+var ErrReplyExpired = errors.New("ceph: MGR reply handle expired with its connection")
 
-// ErrMgrReplyDuplicate refuses a second answer through one handle.
-var ErrMgrReplyDuplicate = errors.New("ceph: MGR reply already sent or in progress")
+// ErrReplyDuplicate refuses a second answer through one handle.
+var ErrReplyDuplicate = errors.New("ceph: MGR reply already sent or in progress")
 
 // MGR daemon message types, decoded by internal/proto/mgr; see its contracts.
 type (
@@ -80,42 +80,42 @@ const (
 	TellCommandFamily = ceph.TellCommandMessage
 )
 
-// MgrPeerReport is a received MMgrReport with its packed counters read
+// PeerReport is a received MMgrReport with its packed counters read
 // against the connection's declarations, in packed (ascending path) order.
-type MgrPeerReport struct {
+type PeerReport struct {
 	MgrDaemonReport
 	Counters []MgrCounterValue
 }
 
-// MgrPeerClose is a received MMgrClose. Acknowledge sends native's echo.
-type MgrPeerClose struct {
+// PeerClose is a received MMgrClose. Acknowledge sends native's echo.
+type PeerClose struct {
 	DaemonName, ServiceName string
 	Generation              uint64
 	close                   mgr.MgrDaemonClose
-	handle                  *mgrReply
+	handle                  *peerReply
 }
 
-// MgrPeerCommand is a received MMgrCommand or MCommand: its family, TID,
+// PeerCommand is a received MMgrCommand or MCommand: its family, TID,
 // FSID field, command strings and bulk input (the data segment), on the
 // connection Generation. Executing it is the consumer's. The exported
 // fields are a report of what arrived: Reply answers with the family and
 // TID its handle captured on receipt, so editing them, on this value or on
 // a copy sharing its handle, never changes the correlation.
-type MgrPeerCommand struct {
+type PeerCommand struct {
 	Family      uint16
 	Transaction uint64
 	FSID        ceph.FSID
 	Command     []string
 	Input       []byte
 	Generation  uint64
-	handle      *mgrReply
+	handle      *peerReply
 }
 
-// mgrReply is one reply handle: its connection and, for a command, the
+// peerReply is one reply handle: its connection and, for a command, the
 // family and TID received, fixed at receipt. state is guarded by its
 // peer's mu.
-type mgrReply struct {
-	peer        *MgrPeer
+type peerReply struct {
+	peer        *Peer
 	family      uint16
 	transaction uint64
 	state       uint8
@@ -128,7 +128,7 @@ const (
 )
 
 // decode fills the decoded field of in for a MGR daemon message type.
-func (p *MgrPeer) decode(m message.Message, in *MgrInboundMessage) (bool, error) {
+func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 	limit := p.listener.options.MaxFrameSize
 	generation := p.identity.Generation
 	if p.listener.commandsOnly && m.Type != ceph.TellCommandMessage {
@@ -153,7 +153,7 @@ func (p *MgrPeer) decode(m message.Message, in *MgrInboundMessage) (bool, error)
 		if r, err = mgr.DecodeMgrDaemonReport(m, limit); err == nil {
 			var counters []MgrCounterValue
 			if counters, err = p.schema.Apply(r); err == nil {
-				in.Report = &MgrPeerReport{MgrDaemonReport: r, Counters: counters}
+				in.Report = &PeerReport{MgrDaemonReport: r, Counters: counters}
 			}
 		}
 	case ceph.PGStatsMessage:
@@ -164,13 +164,13 @@ func (p *MgrPeer) decode(m message.Message, in *MgrInboundMessage) (bool, error)
 	case ceph.MgrCloseMessage:
 		var c mgr.MgrDaemonClose
 		if c, err = mgr.DecodeMgrDaemonClose(m, limit); err == nil {
-			in.Close = &MgrPeerClose{DaemonName: c.DaemonName, ServiceName: c.ServiceName, Generation: generation, close: c, handle: &mgrReply{peer: p}}
+			in.Close = &PeerClose{DaemonName: c.DaemonName, ServiceName: c.ServiceName, Generation: generation, close: c, handle: &peerReply{peer: p}}
 		}
 	case ceph.MgrCommandMessage, ceph.TellCommandMessage:
 		var c command.MgrCommandRequest
 		if c, err = command.DecodeMgrCommandRequest(m, limit); err == nil {
-			in.Command = &MgrPeerCommand{Family: m.Type, Transaction: m.Transaction, FSID: c.FSID, Command: c.Command,
-				Input: slices.Clone(m.Data), Generation: generation, handle: &mgrReply{peer: p, family: m.Type, transaction: m.Transaction}}
+			in.Command = &PeerCommand{Family: m.Type, Transaction: m.Transaction, FSID: c.FSID, Command: c.Command,
+				Input: slices.Clone(m.Data), Generation: generation, handle: &peerReply{peer: p, family: m.Type, transaction: m.Transaction}}
 		}
 	default:
 		return false, nil
@@ -184,19 +184,19 @@ func (p *MgrPeer) decode(m message.Message, in *MgrInboundMessage) (bool, error)
 func notSent(err error) error { return fmt.Errorf("%w: %w", messenger.ErrNotSent, err) }
 
 // answer sends one reply through h, once.
-func (h *mgrReply) answer(ctx context.Context, m message.Message) error {
+func (h *peerReply) answer(ctx context.Context, m message.Message) error {
 	p := h.peer
 	done := ctx.Done()
 	p.mu.Lock()
 	switch {
 	case h.state != replyOpen:
 		p.mu.Unlock()
-		return ErrMgrReplyDuplicate
+		return ErrReplyDuplicate
 	case p.err != nil:
 		cause := p.err
 		h.state = replyDone
 		p.mu.Unlock()
-		return fmt.Errorf("%w: %w", ErrMgrReplyExpired, notSent(cause))
+		return fmt.Errorf("%w: %w", ErrReplyExpired, notSent(cause))
 	case signaled(done):
 		p.mu.Unlock()
 		return notSent(ctx.Err())
@@ -213,7 +213,7 @@ func (h *mgrReply) answer(ctx context.Context, m message.Message) error {
 	case errors.Is(err, messenger.ErrNotSent):
 		if p.err != nil || p.session.Err() != nil {
 			h.state = replyDone
-			return fmt.Errorf("%w: %w", ErrMgrReplyExpired, err)
+			return fmt.Errorf("%w: %w", ErrReplyExpired, err)
 		}
 		h.state = replyOpen
 		return err
@@ -227,7 +227,7 @@ func (h *mgrReply) answer(ctx context.Context, m message.Message) error {
 // MMgrClose, byte for byte, back on its connection. A stock MgrClient
 // waits for it (up to mgr_client_service_daemon_unregister_timeout) before
 // it shuts down. Removing the daemon from any state is the consumer's.
-func (c *MgrPeerClose) Acknowledge(ctx context.Context) error {
+func (c *PeerClose) Acknowledge(ctx context.Context) error {
 	if c == nil || c.handle == nil {
 		return errors.New("ceph: no received MGR close to acknowledge")
 	}
@@ -246,7 +246,7 @@ func (c *MgrPeerClose) Acknowledge(ctx context.Context) error {
 // included) exceeds MaxFrameSize is refused with an error wrapping
 // messenger.ErrNotSent and messenger.ErrLimitExceeded before anything is sent, and the handle
 // stays usable. Nothing is retried; see the outcomes above.
-func (c *MgrPeerCommand) Reply(ctx context.Context, result int32, status string, output []byte) error {
+func (c *PeerCommand) Reply(ctx context.Context, result int32, status string, output []byte) error {
 	if c == nil || c.handle == nil {
 		return errors.New("ceph: no received MGR command to reply to")
 	}
@@ -268,7 +268,7 @@ func (c *MgrPeerCommand) Reply(ctx context.Context, result int32, status string,
 // messenger.OutcomeUnknownError. A MGR command peer of the MDS messenger
 // (MDSMessenger.AcceptCommand) is refused before anything is sent: a stock
 // MDS sends its command peers no MMgrConfigure.
-func (p *MgrPeer) Configure(ctx context.Context, c MgrConfigure) error {
+func (p *Peer) Configure(ctx context.Context, c MgrConfigure) error {
 	if p.listener.commandsOnly {
 		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")
 	}

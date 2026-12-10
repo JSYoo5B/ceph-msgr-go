@@ -497,8 +497,8 @@
 //     global-ID refusals use the native return codes -EACCES, -EOPNOTSUPP and
 //     -EBUSY.
 //
-// Public handoff contract (Decision, modelled on MgrDaemon.Listen, MgrPeer and
-// MgrPeerIdentity in cephmsgr/mgr_listener.go):
+// Public handoff contract (Decision, modelled on MgrDaemon.Listen, Peer and
+// PeerIdentity in cephmsgr/daemon_listener.go):
 //
 //   - An accepted or dialed peer is published only after
 //     SERVER_IDENT/CLIENT_IDENT and the consumer's Authorize decision. Its
@@ -513,14 +513,14 @@
 //     decoded forms; a resumption does not deliver a message twice.
 //     Undelivered bytes are bounded per peer, and overflow ends that peer with
 //     a dedicated cause, never by dropping messages silently.
-//   - Sends report not sent (ErrNotSent, as in cephmsgr/mgr_peer_messages.go:
+//   - Sends report not sent (ErrNotSent, as in cephmsgr/daemon_peer_messages.go:
 //     known not to have started on the wire), written but unacknowledged
 //     (uncertain), or acknowledged (the peer's msgr2 ACK covers it: its
 //     messenger received it, not that its handler ran). A handle from an older
 //     generation is refused before any write.
 //   - Refusals and failures before publication are kept as records (refused
 //     versus failed, cause, peer address) without key, ticket or proof
-//     material, as MgrListenerRefusal does.
+//     material, as ListenerRefusal does.
 //   - Cancellation of a local wait never cancels a remote action. Close is
 //     idempotent and ends every handshake, session and consumer callback in
 //     progress.

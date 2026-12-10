@@ -34,7 +34,7 @@ import (
 // consumer decides availability, what the beacon advertises and what work
 // an active or standby daemon does; stock MON stays the authority that
 // selects the active daemon, publishes the map and issues keys. Listen
-// (mgr_listener.go) accepts stock OSD sessions with those secrets; the
+// (daemon_listener.go) accepts stock OSD sessions with those secrets; the
 // addresses a beacon advertises are caller input either way, and the
 // bound listener address is reported by the listener, not here.
 //
@@ -194,7 +194,7 @@ type MgrDaemonState struct {
 	StaleMgrMaps uint64
 	NullMgrMaps  uint64
 	// Advertised is the address vector of the last beacon queued; a
-	// listener's bound address is its own state (MgrListener.State).
+	// listener's bound address is its own state (Listener.State).
 	Advertised []ManagerAddress
 }
 
@@ -629,12 +629,12 @@ func mgrBeaconLowerBound(b MgrBeacon, nameBytes int) uint64 {
 }
 
 // Close is idempotent: it ends the MON session, every listener with its
-// sessions (MgrListener.Close) and the worker, and waits for them. It sends
+// sessions (Listener.Close) and the worker, and waits for them. It sends
 // no unregistering message; stock MON drops the daemon after its beacon
 // grace. A daemon that fails closes its listeners' sockets too.
 
 // Close is idempotent: it ends the MON session, every listener with its
-// sessions (MgrListener.Close) and the worker, and waits for them. It sends
+// sessions (Listener.Close) and the worker, and waits for them. It sends
 // no unregistering message; stock MON drops the daemon after its beacon
 // grace. A daemon that fails closes its listeners' sockets too.
 func (d *MgrDaemon) Close() error { return d.core.Close() }
@@ -717,4 +717,24 @@ func managerMap(m maps.Mgr) ManagerMap {
 		out.Clients = append(out.Clients, MgrBeaconClient{Name: c.Name, Addresses: managerAddresses(c.Addresses)})
 	}
 	return out
+}
+
+// Listen starts accepting OSD and client sessions on options.Listener as
+// this daemon.
+// The daemon's rotating MGR secrets verify each authorizer, so a peer can
+// be admitted only once WaitRotatingKeys has returned a set holding its
+// ticket's secret ID. Closing the daemon closes the listener and waits for
+// its workers: a Listen racing the daemon's Close or failure either returns
+// messenger.ErrClosed or a listener that the daemon has closed, never one whose
+// worker outlives the daemon's Close.
+func (d *MgrDaemon) Listen(options ListenerOptions) (*Listener, error) {
+	gid := d.core.Identity().GlobalID
+	role := ListenerRole{
+		Self: uint8(ceph.EntityTypeMgr), Service: ceph.EntityTypeMgr, ServerID: func() uint64 { return gid },
+		Peers: map[uint8]messenger.AcceptPeerFeatures{
+			uint8(ceph.EntityTypeOSD):    {Supported: policy.MgrOSDPeerFeatures, Required: policy.MgrOSDPeerRequiredFeatures},
+			uint8(ceph.EntityTypeClient): {Supported: policy.MgrClientPeerFeatures, Required: policy.MgrClientPeerRequiredFeatures},
+		},
+	}
+	return d.core.Listen(options, role)
 }

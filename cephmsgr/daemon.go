@@ -186,7 +186,7 @@ type daemonHooks struct {
 	beforeSessionClosed func(generation uint64)
 	// afterListenerPublished runs in Listen once the daemon published the
 	// listener, before Listen returns.
-	afterListenerPublished func(*MgrListener)
+	afterListenerPublished func(*Listener)
 	// closeRecorded runs in Close once the closed state is recorded, before
 	// any session is failed.
 	closeRecorded func()
@@ -231,7 +231,7 @@ type MonitorDelivery struct {
 }
 
 // DaemonAcceptor is an acceptor whose authorizers a daemon's rotating
-// secrets verify: the MGR role's MgrListener (also the MDS role's command
+// secrets verify: the MGR role's Listener (also the MDS role's command
 // acceptor), the OSD role's listeners and the MDS messenger. Start
 // launches its accept worker under the daemon's lock; Shutdown ends it
 // without blocking; Close also joins its workers and removes it

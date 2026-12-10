@@ -257,7 +257,7 @@ type osdReply struct {
 	state       uint8
 }
 
-// answer writes m once through h with the state rules of mgrReply.answer:
+// answer writes m once through h with the state rules of peerReply.answer:
 // a reply that was not written may be retried while the session lives; a
 // written or uncertain one is final.
 func (h *osdReply) answer(ctx context.Context, m message.Message) error {

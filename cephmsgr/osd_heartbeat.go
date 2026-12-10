@@ -111,7 +111,7 @@ type OSDHeartbeatIdentity struct {
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
-	Caps          MgrPeerCaps
+	Caps          PeerCaps
 	// CLIENT_IDENT fields of an accepted peer.
 	Addresses     []OSDAddress
 	Target        OSDAddress
@@ -223,7 +223,7 @@ type OSDHeartbeatListenerOptions struct {
 	Authorize func(context.Context, OSDHeartbeatIdentity) error
 	// MaxHandshakes (default 16), MaxPeers (default 256) and
 	// MaxPendingPeers (default min(16, MaxPeers)) bound concurrent work as
-	// on MgrListenerOptions. HandshakeTimeout defaults to 10s; keepalive and
+	// on ListenerOptions. HandshakeTimeout defaults to 10s; keepalive and
 	// frame limits default to the daemon's.
 	MaxHandshakes     int
 	MaxPeers          int
@@ -338,7 +338,7 @@ func (l *OSDHeartbeatListener) identity(peer messenger.AcceptedPeer, local, remo
 		Channel: l.options.Channel, Accepted: true, Generation: peer.ServerGlobalSeq,
 		PeerID: int32(peer.PeerID), IdentityBound: policy.IdentityBound(peer),
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
-		TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
+		TicketExpires: t.Expires, Caps: PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,
 		Features: peer.Features, ConnectionMode: connect.Mode(l.options.ConnectionMode), Local: local, Remote: remote,
@@ -346,7 +346,7 @@ func (l *OSDHeartbeatListener) identity(peer messenger.AcceptedPeer, local, remo
 }
 
 // Accept returns the next published session in publication order, with
-// MgrListener.Accept's cancellation and terminal semantics.
+// Listener.Accept's cancellation and terminal semantics.
 func (l *OSDHeartbeatListener) Accept(ctx context.Context) (*OSDHeartbeatSession, error) {
 	return l.accept(ctx)
 }

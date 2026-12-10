@@ -80,9 +80,9 @@ func TestOversizedReportIsRefusedBeforeCopying(t *testing.T) {
 
 // TestCallerContentIsBoundedBeforeCopying walks the field list of the
 // other caller-supplied encoders of the MGR roles: MMgrConfigure
-// (MgrPeer.Configure), the CLIENT service registration messages
+// (Peer.Configure), the CLIENT service registration messages
 // (mgrservice.Open, UpdateMetadata, Report) and the command replies
-// (MgrPeerCommand.Reply). Each collection gets far more minimal elements,
+// (PeerCommand.Reply). Each collection gets far more minimal elements,
 // and each byte field far more bytes, than its frame bound admits; every
 // row must be refused within 64 KiB of allocation per call, so a field the
 // preflight does not count fails its row. The report encoder's rows are

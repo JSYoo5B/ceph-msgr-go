@@ -242,9 +242,9 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if err := d.SetMessengerName(3); err != nil {
 		t.Fatal(err)
 	}
-	var seen []MgrPeerIdentity
+	var seen []PeerIdentity
 	var mu sync.Mutex
-	n, err := d.Serve(MDSMessengerOptions{Listener: bound, AuthorizeCommand: func(_ context.Context, id MgrPeerIdentity) error {
+	n, err := d.Serve(MDSMessengerOptions{Listener: bound, AuthorizeCommand: func(_ context.Context, id PeerIdentity) error {
 		mu.Lock()
 		seen = append(seen, id)
 		mu.Unlock()

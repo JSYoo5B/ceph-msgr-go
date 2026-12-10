@@ -276,12 +276,12 @@ func (o *testOSD) send(t *testing.T, seq uint64, typ uint16, front []byte) {
 type listenerFixture struct {
 	mon      *fakeMgrMon
 	daemon   *MgrDaemon
-	listener *MgrListener
+	listener *Listener
 	address  ceph.Address
 	ring     cephx.Key
 }
 
-func newListenerFixture(t *testing.T, options MgrListenerOptions) *listenerFixture {
+func newListenerFixture(t *testing.T, options ListenerOptions) *listenerFixture {
 	t.Helper()
 	f := &listenerFixture{mon: newFakeMgrMon(t)}
 	d, err := DialMgrDaemon(context.Background(), f.mon.options())
@@ -333,17 +333,17 @@ func (f *listenerFixture) osd(t *testing.T, c testOSDConfig) (*testOSD, error) {
 	return dialTestOSD(t, f.listener.State().Bound.String(), c)
 }
 
-func allowAll(context.Context, MgrPeerIdentity) error { return nil }
+func allowAll(context.Context, PeerIdentity) error { return nil }
 
 func TestMgrListenerRefusesEveryPeerWithoutAnAuthorizeHook(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{})
+	f := newListenerFixture(t, ListenerOptions{})
 	if _, err := f.osd(t, testOSDConfig{osd: 2}); err == nil {
 		t.Fatal("peer admitted without an Authorize hook")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	refusal, err := f.listener.WaitRefusal(ctx, 0)
-	if err != nil || !refusal.Refused || refusal.Stage != "authorization" || !errors.Is(refusal.Err, ErrMgrPeerDenied) || refusal.Entity != "osd.2" {
+	if err != nil || !refusal.Refused || refusal.Stage != "authorization" || !errors.Is(refusal.Err, ErrPeerDenied) || refusal.Entity != "osd.2" {
 		t.Fatal("refusal", refusal, err)
 	}
 	if s := f.listener.State(); s.Accepted != 0 || s.Peers != 0 || s.Refused != 1 {
@@ -353,9 +353,9 @@ func TestMgrListenerRefusesEveryPeerWithoutAnAuthorizeHook(t *testing.T) {
 
 func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.T) {
 	for _, mode := range []messenger.ConnectionMode{messenger.SecureMode, messenger.CRCMode} {
-		var seen []MgrPeerIdentity
+		var seen []PeerIdentity
 		var mu sync.Mutex
-		f := newListenerFixture(t, MgrListenerOptions{ConnectionMode: mode, Authorize: func(_ context.Context, id MgrPeerIdentity) error {
+		f := newListenerFixture(t, ListenerOptions{ConnectionMode: mode, Authorize: func(_ context.Context, id PeerIdentity) error {
 			mu.Lock()
 			seen = append(seen, id)
 			mu.Unlock()
@@ -380,7 +380,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		}
 		id := peer.Identity()
 		if id.Generation != 1 || id.Entity != "osd.2" || id.GlobalID != 777 || id.SecretID != 6 || id.MgrGlobalID != 4242 ||
-			id.PeerID != 2 || id.Caps != (MgrPeerCaps{Text: "allow profile osd"}) || id.ConnectionMode != mode ||
+			id.PeerID != 2 || id.Caps != (PeerCaps{Text: "allow profile osd"}) || id.ConnectionMode != mode ||
 			id.Features != policy.MgrOSDPeerFeatures || len(id.Addresses) != 1 || id.Remote.Addr() != netip.MustParseAddr("127.0.0.1") {
 			t.Fatalf("identity %+v", id)
 		}
@@ -437,7 +437,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 }
 
 func TestMgrListenerRefusalsAreRecordedWithoutPublication(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	other := f.address
 	other.Nonce++
 	wrong := acceptKey(0x44)
@@ -475,7 +475,7 @@ func acceptKey(fill byte) cephx.Key {
 }
 
 func TestMgrListenerBoundsHandshakesAndIsolatesSlowPeers(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll, MaxHandshakes: 2, HandshakeTimeout: 500 * time.Millisecond})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, MaxHandshakes: 2, HandshakeTimeout: 500 * time.Millisecond})
 	// Two stalled connections hold both handshake slots; a third connection
 	// is closed at once, and both stalled ones end at the deadline.
 	var stalled []*testOSD
@@ -486,11 +486,11 @@ func TestMgrListenerBoundsHandshakesAndIsolatesSlowPeers(t *testing.T) {
 		}
 		stalled = append(stalled, o)
 	}
-	waitListener(t, f.listener, func(s MgrListenerState) bool { return s.Handshakes == 2 })
+	waitListener(t, f.listener, func(s ListenerState) bool { return s.Handshakes == 2 })
 	if _, err := f.osd(t, testOSDConfig{osd: 1}); err == nil {
 		t.Fatal("handshake beyond the limit admitted")
 	}
-	s := waitListener(t, f.listener, func(s MgrListenerState) bool { return s.Handshakes == 0 && s.Failed == 2 })
+	s := waitListener(t, f.listener, func(s ListenerState) bool { return s.Handshakes == 0 && s.Failed == 2 })
 	if s.Refused != 1 || s.Recent[0].Stage != "admission" {
 		t.Fatal("handshake limit refusal", s.Recent)
 	}
@@ -508,7 +508,7 @@ func TestMgrListenerBoundsHandshakesAndIsolatesSlowPeers(t *testing.T) {
 	osd.conn.Close()
 }
 
-func waitListener(t *testing.T, l *MgrListener, ok func(MgrListenerState) bool) MgrListenerState {
+func waitListener(t *testing.T, l *Listener, ok func(ListenerState) bool) ListenerState {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -524,7 +524,7 @@ func waitListener(t *testing.T, l *MgrListener, ok func(MgrListenerState) bool) 
 }
 
 func TestMgrPeerOverflowFailsAfterDraining(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll, MaxBufferedMessages: 2})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, MaxBufferedMessages: 2})
 	osd, err := f.osd(t, testOSDConfig{osd: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -545,14 +545,14 @@ func TestMgrPeerOverflowFailsAfterDraining(t *testing.T) {
 			t.Fatal("drained message", m, err)
 		}
 	}
-	if _, err := peer.Next(ctx); !errors.Is(err, ErrMgrPeerOverflow) {
+	if _, err := peer.Next(ctx); !errors.Is(err, ErrPeerOverflow) {
 		t.Fatal("overflow cause", err)
 	}
 }
 
 func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 	before := runtime.NumGoroutine()
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll, HandshakeTimeout: 10 * time.Second})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, HandshakeTimeout: 10 * time.Second})
 	osd, err := f.osd(t, testOSDConfig{osd: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -564,7 +564,7 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending, _ := f.osd(t, testOSDConfig{osd: 2}) // published, never accepted
-	waitListener(t, f.listener, func(s MgrListenerState) bool { return s.Pending == 1 && s.Handshakes == 1 })
+	waitListener(t, f.listener, func(s ListenerState) bool { return s.Pending == 1 && s.Handshakes == 1 })
 	waits := make(chan error, 2)
 	go func() { _, err := peer.Next(ctx); waits <- err }()
 	go func() {
@@ -611,7 +611,7 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 }
 
 func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	f.daemon.Close()
 	if s := f.listener.State(); !s.Closed {
 		t.Fatal("listener survived its daemon", s)
@@ -620,7 +620,7 @@ func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 		t.Fatal("Accept after daemon Close", err)
 	}
 	bound, _ := net.Listen("tcp", "127.0.0.1:0")
-	if _, err := f.daemon.Listen(MgrListenerOptions{Listener: bound, Addresses: []ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}}); !errors.Is(err, messenger.ErrClosed) {
+	if _, err := f.daemon.Listen(ListenerOptions{Listener: bound, Addresses: []ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("Listen on a closed daemon", err)
 	}
 }
@@ -629,7 +629,7 @@ func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 // cause of its established MON session (a MonMap of another cluster): the
 // daemon's failure must close its listeners as Close does.
 func TestMgrDaemonFatalMonCauseClosesItsListeners(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	mon := f.mon.next(t)
 	if err := mon.push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(20, [16]byte{2}, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 		t.Fatal(err)
@@ -651,23 +651,23 @@ func TestMgrDaemonFatalMonCauseClosesItsListeners(t *testing.T) {
 }
 
 func TestMgrListenerValidatesItsOptions(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll})
 	endpoint := netip.MustParseAddrPort("127.0.0.1:1")
-	for name, change := range map[string]func(*MgrListenerOptions){
-		"no addresses":  func(o *MgrListenerOptions) { o.Addresses = nil },
-		"msgr1 address": func(o *MgrListenerOptions) { o.Addresses = []ManagerAddress{{Type: 1, Endpoint: endpoint}} },
-		"no endpoint":   func(o *MgrListenerOptions) { o.Addresses = []ManagerAddress{{Type: 2}} },
-		"mode":          func(o *MgrListenerOptions) { o.ConnectionMode = 9 },
-		"handshakes":    func(o *MgrListenerOptions) { o.MaxHandshakes = 2000 },
-		"pending":       func(o *MgrListenerOptions) { o.MaxPeers, o.MaxPendingPeers = 2, 3 },
-		"keepalive":     func(o *MgrListenerOptions) { o.KeepaliveInterval, o.KeepaliveTimeout = time.Second, time.Second },
-		"frame":         func(o *MgrListenerOptions) { o.MaxFrameSize = 100 },
+	for name, change := range map[string]func(*ListenerOptions){
+		"no addresses":  func(o *ListenerOptions) { o.Addresses = nil },
+		"msgr1 address": func(o *ListenerOptions) { o.Addresses = []ManagerAddress{{Type: 1, Endpoint: endpoint}} },
+		"no endpoint":   func(o *ListenerOptions) { o.Addresses = []ManagerAddress{{Type: 2}} },
+		"mode":          func(o *ListenerOptions) { o.ConnectionMode = 9 },
+		"handshakes":    func(o *ListenerOptions) { o.MaxHandshakes = 2000 },
+		"pending":       func(o *ListenerOptions) { o.MaxPeers, o.MaxPendingPeers = 2, 3 },
+		"keepalive":     func(o *ListenerOptions) { o.KeepaliveInterval, o.KeepaliveTimeout = time.Second, time.Second },
+		"frame":         func(o *ListenerOptions) { o.MaxFrameSize = 100 },
 	} {
 		bound, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
-		options := MgrListenerOptions{Listener: bound, Addresses: []ManagerAddress{{Type: 2, Endpoint: endpoint}}}
+		options := ListenerOptions{Listener: bound, Addresses: []ManagerAddress{{Type: 2, Endpoint: endpoint}}}
 		change(&options)
 		if l, err := f.daemon.Listen(options); err == nil {
 			l.Close()
@@ -677,13 +677,13 @@ func TestMgrListenerValidatesItsOptions(t *testing.T) {
 			t.Fatal(name, "left the refused listener open")
 		}
 	}
-	if _, err := f.daemon.Listen(MgrListenerOptions{}); err == nil {
+	if _, err := f.daemon.Listen(ListenerOptions{}); err == nil {
 		t.Fatal("accepted no listener")
 	}
 }
 
 func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
-	f := newListenerFixture(t, MgrListenerOptions{Authorize: allowAll, MaxPeers: 2, MaxPendingPeers: 1})
+	f := newListenerFixture(t, ListenerOptions{Authorize: allowAll, MaxPeers: 2, MaxPendingPeers: 1})
 	first, err := f.osd(t, testOSDConfig{osd: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -695,7 +695,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	refusal, err := f.listener.WaitRefusal(ctx, 0)
-	if err != nil || refusal.Stage != "authorization" || !errors.Is(refusal.Err, errMgrPeerLimit) {
+	if err != nil || refusal.Stage != "authorization" || !errors.Is(refusal.Err, errPeerLimit) {
 		t.Fatal("pending limit", refusal, err)
 	}
 	if _, err := f.listener.Accept(ctx); err != nil {
@@ -744,7 +744,7 @@ func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 	}
 	defer d.Close()
 	var closeReturned atomic.Bool
-	hooks.afterListenerPublished = func(*MgrListener) {
+	hooks.afterListenerPublished = func(*Listener) {
 		d.Close()
 		closeReturned.Store(true)
 	}
@@ -754,7 +754,7 @@ func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 	}
 	accepted := make(chan bool, 1)
 	recorder := &acceptRecorder{Listener: bound, first: func() { accepted <- closeReturned.Load() }}
-	l, err := d.Listen(MgrListenerOptions{Listener: recorder, Addresses: []ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}})
+	l, err := d.Listen(ListenerOptions{Listener: recorder, Addresses: []ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -778,9 +778,9 @@ const rawOnlyType = 0x7f0
 // TestMgrListenerCanceledWaitsConsumeNothing calls Accept with a peer
 // queued and Next with a message queued, each with a canceled context.
 func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
-	l := &MgrListener{changed: make(chan struct{}), options: MgrListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
-	p := &MgrPeer{listener: l, changed: make(chan struct{})}
-	l.pending = []*MgrPeer{p}
+	l := &Listener{changed: make(chan struct{}), options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
+	p := &Peer{listener: l, changed: make(chan struct{})}
+	l.pending = []*Peer{p}
 	if err := p.enqueue(message.Message{Type: rawOnlyType, Front: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
@@ -805,8 +805,8 @@ func TestMgrListenerCanceledWaitsConsumeNothing(t *testing.T) {
 // holding a message when the session fails does: Next must keep returning
 // the cause, with nothing delivered after it.
 func TestMgrPeerQueuesNothingAfterItsTerminalCause(t *testing.T) {
-	l := &MgrListener{options: MgrListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
-	p := &MgrPeer{listener: l, changed: make(chan struct{})}
+	l := &Listener{options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
+	p := &Peer{listener: l, changed: make(chan struct{})}
 	cause := errors.New("test transport loss")
 	p.closed(cause)
 	if _, err := p.Next(context.Background()); !errors.Is(err, cause) {
@@ -826,8 +826,8 @@ func TestMgrPeerQueuesNothingAfterItsTerminalCause(t *testing.T) {
 // existed before cancellation, so each call must return the context error
 // and leave it queued.
 func TestMgrListenerCanceledContendedWaitsConsumeNothing(t *testing.T) {
-	l := &MgrListener{changed: make(chan struct{}), options: MgrListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
-	p := &MgrPeer{listener: l, changed: make(chan struct{})}
+	l := &Listener{changed: make(chan struct{}), options: ListenerOptions{MaxBufferedMessages: 4, MaxBufferedBytes: 1 << 20}}
+	p := &Peer{listener: l, changed: make(chan struct{})}
 	err := contendedCancel(t, &l.mu, func(ctx context.Context) error {
 		_, err := l.Accept(ctx)
 		return err
@@ -842,7 +842,7 @@ func TestMgrListenerCanceledContendedWaitsConsumeNothing(t *testing.T) {
 		_, err := p.Next(ctx)
 		return err
 	}, func() {
-		p.queue = append(p.queue, MgrInboundMessage{Type: rawOnlyType, Front: []byte{1}})
+		p.queue = append(p.queue, InboundMessage{Type: rawOnlyType, Front: []byte{1}})
 		p.sizes = append(p.sizes, 1+64)
 		p.bytes += 1 + 64
 		p.signal()

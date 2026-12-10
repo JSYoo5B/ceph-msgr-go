@@ -85,7 +85,7 @@ type OSDPeerIdentity struct {
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
-	Caps          MgrPeerCaps
+	Caps          PeerCaps
 	// CLIENT_IDENT fields.
 	Addresses     []OSDAddress
 	Target        OSDAddress
@@ -259,7 +259,7 @@ func (l *OSDPeerListener) identity(peer messenger.AcceptedPeer, local, remote ne
 		Messenger: l.options.Messenger, Generation: peer.ServerGlobalSeq,
 		PeerType: peer.PeerType, PeerID: peer.PeerID, IdentityBound: policy.IdentityBound(peer),
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
-		TicketExpires: t.Expires, Caps: MgrPeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
+		TicketExpires: t.Expires, Caps: PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
 		Addresses: slices.Clone(peer.Addresses), Target: peer.Target, PeerGlobalSeq: peer.PeerGlobalSeq,
 		PeerSupported: peer.PeerSupported, PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags,
 		Features: peer.Features, ConnectionMode: l.options.ConnectionMode, Local: local, Remote: remote,
@@ -267,7 +267,7 @@ func (l *OSDPeerListener) identity(peer messenger.AcceptedPeer, local, remote ne
 }
 
 // Accept returns the next published session in publication order, with
-// MgrListener.Accept's cancellation and terminal semantics.
+// Listener.Accept's cancellation and terminal semantics.
 func (l *OSDPeerListener) Accept(ctx context.Context) (*OSDPeerSession, error) {
 	return l.accept(ctx)
 }

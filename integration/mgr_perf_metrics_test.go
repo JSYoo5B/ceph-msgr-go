@@ -91,7 +91,7 @@ func mgrPerfProjection(payload, query []byte, descriptors []uint8) (map[string]m
 
 // A separate native handle gives this phase a fresh global ID. Counts are
 // interval deltas, so accumulate reports instead of treating the last as total.
-func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.MgrPeer, variant bool) {
+func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.Peer, variant bool) {
 	t.Helper()
 	ctx, stop := context.WithTimeout(ctx, 90*time.Second)
 	defer stop()
@@ -109,7 +109,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.MgrPeer, vari
 	if err := peer.Configure(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	next := func() *cephmsgr.MgrPeerReport {
+	next := func() *cephmsgr.PeerReport {
 		call, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		for {
@@ -122,7 +122,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *cephmsgr.MgrPeer, vari
 			}
 		}
 	}
-	projection := func(r *cephmsgr.MgrPeerReport) map[string]mgrPerfCounts {
+	projection := func(r *cephmsgr.PeerReport) map[string]mgrPerfCounts {
 		if r.MetricReport == nil || r.MetricReport.Type != 0 {
 			t.Fatal("missing stock OSD metric variant")
 		}

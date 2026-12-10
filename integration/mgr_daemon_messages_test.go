@@ -77,9 +77,9 @@ type mgrClientLog struct {
 	opens    map[string]cephmsgr.MgrDaemonOpen
 	statuses map[string]map[string]string
 	closes   map[string]error // acknowledgement outcome per daemon; nil = sent
-	commands []*cephmsgr.MgrPeerCommand
+	commands []*cephmsgr.PeerCommand
 	expired  error // the reply to the command held over its connection's end
-	held     *cephmsgr.MgrPeerCommand
+	held     *cephmsgr.PeerCommand
 	failures []string
 	iso      *mgrIsolation
 }
@@ -103,7 +103,7 @@ func reversed(b []byte) []byte {
 // the reply to that handle recorded; the client's resend on its new
 // connection is answered. The stall and answer commands hand their peer to
 // the isolation step (mgrIsolation).
-func (l *mgrClientLog) serveClient(ctx context.Context, p *cephmsgr.MgrPeer, noecho string) {
+func (l *mgrClientLog) serveClient(ctx context.Context, p *cephmsgr.Peer, noecho string) {
 	for {
 		m, err := p.Next(ctx)
 		if err != nil {
@@ -174,11 +174,11 @@ func (l *mgrClientLog) serveClient(ctx context.Context, p *cephmsgr.MgrPeer, noe
 	}
 }
 
-// parkedContext is the wait-entry barrier of one MgrPeer.Next or
-// MgrListener.Accept call: Parked is closed when the call takes ctx.Done()
+// parkedContext is the wait-entry barrier of one Peer.Next or
+// Listener.Accept call: Parked is closed when the call takes ctx.Done()
 // for the second time. Both calls take it once before their lock and again
 // in the select that blocks on the peer's (listener's) change signal and
-// ctx (cephmsgr/mgr_listener.go), so for a call that dequeues nothing the
+// ctx (cephmsgr/daemon_listener.go), so for a call that dequeues nothing the
 // second Done is that select: the call is parked from then on and returns
 // only through it. A Next or Accept that took Done differently would leave
 // Parked open, and the bounded wait for it fails; it cannot report a call
@@ -225,7 +225,7 @@ type mgrWaitReceipt struct {
 	Err, PeerErr     error
 }
 
-func waitReleased(ctx *parkedContext, p *cephmsgr.MgrPeer) mgrWaitReceipt {
+func waitReleased(ctx *parkedContext, p *cephmsgr.Peer) mgrWaitReceipt {
 	_, err := p.Next(ctx)
 	return mgrWaitReceipt{Returned: time.Now(), Parked: ctx.ParkedAt(), Err: err, PeerErr: p.Err()}
 }
@@ -246,8 +246,8 @@ type mgrIsolation struct {
 // mgrIsolationRecord is what the isolation step's consumer recorded.
 // heldWait and replyWait are the barriers of the two waits left for Close.
 type mgrIsolationRecord struct {
-	held, reply         *cephmsgr.MgrPeerCommand
-	heldPeer, replyPeer cephmsgr.MgrPeerIdentity
+	held, reply         *cephmsgr.PeerCommand
+	heldPeer, replyPeer cephmsgr.PeerIdentity
 	replyErr, expired   error
 	canceledAt          time.Time
 	canceled, heldClose mgrWaitReceipt
@@ -264,7 +264,7 @@ func newMgrIsolation() *mgrIsolation {
 // once that call has parked and the other peer's answer was written; its
 // second wait ends only with the session (the concurrent listener Close).
 // The reply to c after that is recorded.
-func (s *mgrIsolation) hold(ctx context.Context, p *cephmsgr.MgrPeer, c *cephmsgr.MgrPeerCommand, l *mgrClientLog) {
+func (s *mgrIsolation) hold(ctx context.Context, p *cephmsgr.Peer, c *cephmsgr.PeerCommand, l *mgrClientLog) {
 	s.mu.Lock()
 	if s.rec.held != nil {
 		s.mu.Unlock()
@@ -305,7 +305,7 @@ func (s *mgrIsolation) hold(ctx context.Context, p *cephmsgr.MgrPeer, c *cephmsg
 // answer replies to c once the other command is held, with a status naming
 // the TID and the global ID this session authenticated, then waits on the
 // session until Close.
-func (s *mgrIsolation) answer(ctx context.Context, p *cephmsgr.MgrPeer, c *cephmsgr.MgrPeerCommand, l *mgrClientLog) {
+func (s *mgrIsolation) answer(ctx context.Context, p *cephmsgr.Peer, c *cephmsgr.PeerCommand, l *mgrClientLog) {
 	select {
 	case <-s.stalled:
 	case <-ctx.Done():
@@ -348,7 +348,7 @@ func listenerWorkers() int {
 	}
 	count := 0
 	for _, g := range strings.Split(string(buf), "\n\n") {
-		if strings.Contains(g, "cephmsgr.(*MgrListener).serve") || strings.Contains(g, "cephmsgr.(*MgrListener).handshake") {
+		if strings.Contains(g, "cephmsgr.(*Listener).serve") || strings.Contains(g, "cephmsgr.(*Listener).handshake") {
 			count++
 		}
 	}
@@ -461,8 +461,8 @@ func fsidString(f [16]byte) string {
 // must then return its cause (context.Canceled; ErrClosed) within 10 s of
 // that event's start; a caller's own record is not ordered against Close
 // returning, since Close joins the listener's workers, not its callers.
-// The two concurrent MgrListener.Close calls both return; the reply to the
-// held handle afterwards is refused as ErrMgrReplyExpired (known not
+// The two concurrent Listener.Close calls both return; the reply to the
+// held handle afterwards is refused as ErrReplyExpired (known not
 // sent), and the native tell returns ETIMEDOUT at its own
 // rados_mon_op_timeout with no output, never a reply (positive 110:
 // RadosClient::mgr_command returns C_SaferCond::wait_for's timeout value
@@ -581,9 +581,9 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	advertised := []cephmsgr.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
-	listener, err := daemon.Listen(cephmsgr.MgrListenerOptions{
+	listener, err := daemon.Listen(cephmsgr.ListenerOptions{
 		Listener: bound, Addresses: advertised, ConnectionMode: options.ConnectionMode, HandshakeTimeout: 90 * time.Second,
-		Authorize: func(_ context.Context, id cephmsgr.MgrPeerIdentity) error {
+		Authorize: func(_ context.Context, id cephmsgr.PeerIdentity) error {
 			if id.Entity != "osd.0" && id.Entity != "client.test" {
 				return errors.New("only osd.0 and the fixture's client.test are expected")
 			}
@@ -597,7 +597,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 
 	const noecho = "gomgr-noecho"
 	clients := &mgrClientLog{opens: map[string]cephmsgr.MgrDaemonOpen{}, statuses: map[string]map[string]string{}, closes: map[string]error{}, iso: newMgrIsolation()}
-	osdPeers := make(chan *cephmsgr.MgrPeer, 8)
+	osdPeers := make(chan *cephmsgr.Peer, 8)
 	serving, stopServing := context.WithCancel(ctx)
 	var served sync.WaitGroup
 	defer func() { stopServing(); listener.Close(); served.Wait() }()
@@ -675,7 +675,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		return d.ActiveGID == gid && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
 	})
 
-	nextOSD := func(label string) *cephmsgr.MgrPeer {
+	nextOSD := func(label string) *cephmsgr.Peer {
 		t.Helper()
 		select {
 		case p := <-osdPeers:
@@ -685,15 +685,15 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		}
 		return nil
 	}
-	next := func(p *cephmsgr.MgrPeer, wait time.Duration) (cephmsgr.MgrInboundMessage, error) {
+	next := func(p *cephmsgr.Peer, wait time.Duration) (cephmsgr.InboundMessage, error) {
 		w, stop := context.WithTimeout(ctx, wait)
 		defer stop()
 		return p.Next(w)
 	}
 	// until reads p's messages until ok accepts one, keeping the latest
 	// report and PG statistics seen.
-	var lastReport *cephmsgr.MgrPeerReport
-	until := func(p *cephmsgr.MgrPeer, label string, ok func(cephmsgr.MgrInboundMessage) bool) cephmsgr.MgrInboundMessage {
+	var lastReport *cephmsgr.PeerReport
+	until := func(p *cephmsgr.Peer, label string, ok func(cephmsgr.InboundMessage) bool) cephmsgr.InboundMessage {
 		t.Helper()
 		deadline := time.Now().Add(90 * time.Second)
 		for time.Now().Before(deadline) {
@@ -709,9 +709,9 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 			}
 		}
 		t.Fatal(label, "timed out")
-		return cephmsgr.MgrInboundMessage{}
+		return cephmsgr.InboundMessage{}
 	}
-	configure := func(p *cephmsgr.MgrPeer, threshold uint32) {
+	configure := func(p *cephmsgr.Peer, threshold uint32) {
 		t.Helper()
 		if err := p.Configure(ctx, cephmsgr.MgrConfigure{StatsPeriod: 1, StatsThreshold: threshold}); err != nil {
 			t.Fatal("configure", err)
@@ -720,7 +720,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 
 	// 1. Open, no report before configure, then reports.
 	first := nextOSD("first")
-	open := until(first, "open", func(m cephmsgr.MgrInboundMessage) bool { return m.Open != nil })
+	open := until(first, "open", func(m cephmsgr.InboundMessage) bool { return m.Open != nil })
 	if open.Open.DaemonName != "0" || open.Open.ServiceDaemon || open.Open.Metadata != nil {
 		t.Fatalf("stock OSD open %+v", open.Open)
 	}
@@ -734,7 +734,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		}
 	}
 	configure(first, 0)
-	report := until(first, "first report", func(m cephmsgr.MgrInboundMessage) bool { return m.Report != nil }).Report
+	report := until(first, "first report", func(m cephmsgr.InboundMessage) bool { return m.Report != nil }).Report
 	if len(report.Declare) == 0 || len(report.Declare) != len(report.Counters) || report.DaemonName != "0" {
 		t.Fatalf("first report: %d declarations, %d counters, daemon %q", len(report.Declare), len(report.Counters), report.DaemonName)
 	}
@@ -742,7 +742,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	for _, d := range report.Declare {
 		priority[d.Path] = d.Priority
 	}
-	until(first, "first PG statistics", func(m cephmsgr.MgrInboundMessage) bool { return m.PGStats != nil })
+	until(first, "first PG statistics", func(m cephmsgr.InboundMessage) bool { return m.PGStats != nil })
 	t.Logf("first session generation %d: open of daemon %q; first report after configure declares %d counters (packed %d bytes), then MPGStats",
 		first.Identity().Generation, open.Open.DaemonName, len(report.Declare), len(report.Packed))
 
@@ -755,13 +755,13 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	}
 	slices.Sort(below)
 	configure(first, 5)
-	withdrawn := until(first, "withdrawal", func(m cephmsgr.MgrInboundMessage) bool { return m.Report != nil && len(m.Report.Undeclare) > 0 }).Report
+	withdrawn := until(first, "withdrawal", func(m cephmsgr.InboundMessage) bool { return m.Report != nil && len(m.Report.Undeclare) > 0 }).Report
 	gone := slices.Sorted(slices.Values(withdrawn.Undeclare))
 	if len(below) == 0 || !slices.Equal(gone, below) {
 		t.Fatalf("threshold 5 withdrew %d paths, %d were declared below priority 5", len(gone), len(below))
 	}
 	configure(first, 0)
-	again := until(first, "redeclaration", func(m cephmsgr.MgrInboundMessage) bool { return m.Report != nil && len(m.Report.Declare) > 0 }).Report
+	again := until(first, "redeclaration", func(m cephmsgr.InboundMessage) bool { return m.Report != nil && len(m.Report.Declare) > 0 }).Report
 	var redeclared []string
 	for _, d := range again.Declare {
 		redeclared = append(redeclared, d.Path)
@@ -791,7 +791,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		}
 		return
 	}
-	stats := until(first, "owned-pool statistics", func(m cephmsgr.MgrInboundMessage) bool {
+	stats := until(first, "owned-pool statistics", func(m cephmsgr.InboundMessage) bool {
 		if m.PGStats == nil {
 			return false
 		}
@@ -808,7 +808,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		nativePoolResult(t, ctx, "mgrsample", map[string]any{"slot": 1, "object": objects[0], "counters": []string{"osd.op_w", "osd.op_w_latency"}}, &r)
 		return r.Sample
 	}
-	counterOf := func(r *cephmsgr.MgrPeerReport, path string) (cephmsgr.MgrCounterValue, bool) {
+	counterOf := func(r *cephmsgr.PeerReport, path string) (cephmsgr.MgrCounterValue, bool) {
 		i := slices.IndexFunc(r.Counters, func(c cephmsgr.MgrCounterValue) bool { return c.Path == path })
 		if i < 0 {
 			return cephmsgr.MgrCounterValue{}, false
@@ -822,8 +822,8 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 			t.Logf("attempt %d: the OSD map moved during the sample", attempt)
 			continue
 		}
-		pgStats := until(first, "statistics after the sample", func(m cephmsgr.MgrInboundMessage) bool { return m.PGStats != nil }).PGStats
-		rep := until(first, "report after the sample", func(m cephmsgr.MgrInboundMessage) bool { return m.Report != nil }).Report
+		pgStats := until(first, "statistics after the sample", func(m cephmsgr.InboundMessage) bool { return m.PGStats != nil }).PGStats
+		rep := until(first, "report after the sample", func(m cephmsgr.InboundMessage) bool { return m.Report != nil }).Report
 		after := sample()
 		var w struct {
 			AvgCount uint64 `json:"avgcount"`
@@ -876,9 +876,9 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	if second.Identity().Generation <= firstGeneration {
 		t.Fatal("reconnection generation", second.Identity().Generation, firstGeneration)
 	}
-	until(second, "reopen", func(m cephmsgr.MgrInboundMessage) bool { return m.Open != nil })
+	until(second, "reopen", func(m cephmsgr.InboundMessage) bool { return m.Open != nil })
 	configure(second, 0)
-	fresh := until(second, "first report of the new session", func(m cephmsgr.MgrInboundMessage) bool { return m.Report != nil }).Report
+	fresh := until(second, "first report of the new session", func(m cephmsgr.InboundMessage) bool { return m.Report != nil }).Report
 	var freshPaths []string
 	for _, d := range fresh.Declare {
 		freshPaths = append(freshPaths, d.Path)
@@ -963,7 +963,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		peer.Commands[1].Code != -7 || peer.Commands[1].Status != fmt.Sprintf("tell tid %d", tell.Transaction) || !bytes.Equal(peer.Commands[1].Output, []byte{0, 0xff, 0, 0xff}) {
 		t.Fatalf("MCommand %+v, native reply %+v", tell, peer.Commands[1])
 	}
-	if held != seen.held || !errors.Is(seen.expired, cephmsgr.ErrMgrReplyExpired) || !errors.Is(seen.expired, messenger.ErrNotSent) ||
+	if held != seen.held || !errors.Is(seen.expired, cephmsgr.ErrReplyExpired) || !errors.Is(seen.expired, messenger.ErrNotSent) ||
 		resent.Transaction != held.Transaction || resent.Family != held.Family || resent.Generation == held.Generation ||
 		peer.Commands[2].Code != -17 || peer.Commands[2].Status != fmt.Sprintf("replaced tid %d", resent.Transaction) || string(peer.Commands[2].Output) != "r" {
 		t.Fatalf("held %+v expired %v resent %+v, native reply %+v", held, seen.expired, resent, peer.Commands[2])
@@ -979,7 +979,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	port := bound.Addr().(*net.TCPAddr).Port
 	type closeReceipt struct {
 		ready                bool
-		before, after        cephmsgr.MgrListenerState
+		before, after        cephmsgr.ListenerState
 		socketsBefore        int
 		workersBefore        int
 		started, returned    time.Time
@@ -1143,7 +1143,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 			t.Fatalf("%s call across Close %+v (Close started %v)", label, w, shut.started)
 		}
 	}
-	if !errors.Is(h.expired, cephmsgr.ErrMgrReplyExpired) || !errors.Is(h.expired, messenger.ErrNotSent) {
+	if !errors.Is(h.expired, cephmsgr.ErrReplyExpired) || !errors.Is(h.expired, messenger.ErrNotSent) {
 		t.Fatal("reply to the held command after Close", h.expired)
 	}
 	// Close joined the listener's own workers (accept loop, handshakes and

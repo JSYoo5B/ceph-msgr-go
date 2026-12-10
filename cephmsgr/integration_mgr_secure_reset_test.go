@@ -581,9 +581,9 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	host := local
 	localMu.Unlock()
 	advertised := []ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
-	listener, err := daemon.Listen(MgrListenerOptions{
+	listener, err := daemon.Listen(ListenerOptions{
 		Listener: rewrite, Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
-		Authorize: func(_ context.Context, id MgrPeerIdentity) error {
+		Authorize: func(_ context.Context, id PeerIdentity) error {
 			if id.Entity != "osd.0" {
 				return errors.New("only osd.0 is expected")
 			}
@@ -680,7 +680,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	})
 	t.Logf("Go MGR %s/%d active at native epoch %d on %v/%d; stock %v stopped", entity, gid, active.Epoch, advertised[0].Endpoint, advertised[0].Nonce, stockNames)
 
-	accept := func(label string) *MgrPeer {
+	accept := func(label string) *Peer {
 		t.Helper()
 		wait, stop := context.WithTimeout(ctx, 90*time.Second)
 		defer stop()
