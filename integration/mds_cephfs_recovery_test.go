@@ -1074,7 +1074,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		if gidS == 0 || gidS == gidR || client.Snapshot().AddressNonce == 0 || client.Snapshot().AddressNonce == nonceR {
 			t.Fatal("the second client lacks its own GlobalID or shared nonce", client.Snapshot())
 		}
-		if connS, err = clientS.OpenMDS(ctx, mdsTarget); err != nil {
+		if connS, err = cephmsgr.OpenMDS(ctx, clientS, mdsTarget); err != nil {
 			t.Fatal("open the second client's MDS", err)
 		}
 		if sessionS, err = connS.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata("second"), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
@@ -1182,7 +1182,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			t.Fatal("CephFS client lacks a GlobalID or shared nonce", snapshot)
 		}
 		var err error
-		if connR, err = clientR.OpenMDS(ctx, mdsTarget); err != nil {
+		if connR, err = cephmsgr.OpenMDS(ctx, clientR, mdsTarget); err != nil {
 			t.Fatal("open explicit MDS target", err)
 		}
 		if sessionR, err = connR.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: metadata("recovery"), RenewInterval: 2 * time.Second, MaxEvents: 1024}); err != nil {
@@ -1301,7 +1301,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		if snapshot.AddressNonce == 0 || snapshot.AddressNonce == nonceR || snapshot.OSDTicket.Expires.IsZero() {
 			t.Fatal("fenced client lacks its own shared nonce or OSD ticket", snapshot)
 		}
-		connF, err := clientF.OpenMDS(ctx, mdsTarget)
+		connF, err := cephmsgr.OpenMDS(ctx, clientF, mdsTarget)
 		if err != nil {
 			t.Fatal("open fenced client's MDS", err)
 		}
@@ -1327,7 +1327,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			t.Fatal("data object placement names another pool", fencing.Placement)
 		}
 		fencing.OSDAddress = osdDumpAddresses(t, ctx, clientF)[fencing.Placement.Primary]
-		osd, err := clientF.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fencing.Placement.Primary, Address: fencing.OSDAddress})
+		osd, err := cephmsgr.OpenOSD(ctx, clientF, cephmsgr.OSDTarget{ID: fencing.Placement.Primary, Address: fencing.OSDAddress})
 		if err != nil {
 			t.Fatal("open primary OSD from the CephFS client", err)
 		}
@@ -1388,7 +1388,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		reader := recoveryClient(t, ctx, identity, keyFile, dialsP, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
 		fencing.ReaderGlobalID, fencing.ReaderNonce = reader.Snapshot().GlobalID, reader.Snapshot().AddressNonce
 		control.goGIDs[fencing.ReaderGlobalID] = true
-		readerOSD, err := reader.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fencing.PlacementAfter.Primary, Address: fencing.OSDAddress})
+		readerOSD, err := cephmsgr.OpenOSD(ctx, reader, cephmsgr.OSDTarget{ID: fencing.PlacementAfter.Primary, Address: fencing.OSDAddress})
 		if err != nil {
 			t.Fatal("open primary OSD from the separate client", err)
 		}
@@ -1586,7 +1586,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			defer release()
 			r.FreshGlobalID = client.Snapshot().GlobalID
 			control.goGIDs[r.FreshGlobalID] = true
-			conn, err := client.OpenMDS(rc, cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", control.mds.Endpoint, control.mds.Nonce)})
+			conn, err := cephmsgr.OpenMDS(rc, client, cephmsgr.MDSTarget{FilesystemID: fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", control.mds.Endpoint, control.mds.Nonce)})
 			if err != nil {
 				failf("open the current incarnation: %v", err)
 				return
@@ -2001,7 +2001,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		restart.ReconnectCaps, restart.ReconnectRealms = caps, realmState
 		restart.ReconnectStarted = time.Now()
 		restart.ReconnectAfterFireMicros, restart.ReconnectAfterLostMicros = afterFire(restart.ReconnectStarted), restart.ReconnectStarted.Sub(restart.LostAt).Microseconds()
-		connR2, err := clientR.OpenMDS(ctx, newTarget)
+		connR2, err := cephmsgr.OpenMDS(ctx, clientR, newTarget)
 		if err != nil {
 			t.Fatal("open the new MDS incarnation", err)
 		}
@@ -2046,7 +2046,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			}
 			blob := heldLockBlob(heldLocksOfSession(hf.Locks, recipe, true))
 			capsS[at].Flock, cell.SecondBlobHex = blob, hex.EncodeToString(blob)
-			connS2, err := clientS.OpenMDS(ctx, newTarget)
+			connS2, err := cephmsgr.OpenMDS(ctx, clientS, newTarget)
 			if err != nil {
 				t.Fatal("open the new MDS incarnation from the second client", err)
 			}

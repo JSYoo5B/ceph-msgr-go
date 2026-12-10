@@ -40,7 +40,8 @@ type OSDMapRequest struct {
 // MOSDMap replies have no request correlation ID. A fresh connection isolates
 // this request from watches and prior replies. No automatic replay occurs after
 // transmission; cancellation ends only the local wait.
-func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSDMapBatch, error) {
+func RequestOSDMaps(ctx context.Context, owner *Client, request OSDMapRequest) (OSDMapBatch, error) {
+	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return OSDMapBatch{}, err
 	}
@@ -148,7 +149,7 @@ func (c *Client) RequestOSDMaps(ctx context.Context, request OSDMapRequest) (OSD
 // Operation cancellation and source failure can become visible together while
 // private connection cleanup is still blocked. Preserve an already published
 // fatal protocol cause before mapping local cancellation to client shutdown.
-func (c *Client) requestedOSDMapError(source *messenger.Session, err error) error {
+func (c *clientRef) requestedOSDMapError(source *messenger.Session, err error) error {
 	if previous := source.Err(); client.FatalSessionError(previous) {
 		err = previous
 	}

@@ -132,7 +132,7 @@ func checkOSDMetadata(t *testing.T, reply cephmsgr.OSDReply, oracle osdFixtureOr
 //fixture:shareable reads the fixture object and opens and closes client and OSD sessions only
 func TestCephOSDIOIntegration(t *testing.T) {
 	c, ctx, oracle, data := osdFixture(t)
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal("OSD service connection", err)
 	}
@@ -210,7 +210,7 @@ func TestCephOSDIOIntegration(t *testing.T) {
 func TestCephOSDRenewalIntegration(t *testing.T) {
 	c, ctx, oracle, data := osdFixture(t)
 	target := cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address}
-	o, err := c.OpenOSD(ctx, target)
+	o, err := cephmsgr.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestCephOSDRenewalIntegration(t *testing.T) {
 	if err := o.Close(); err != nil {
 		t.Fatal(err)
 	}
-	o, err = c.OpenOSD(ctx, target)
+	o, err = cephmsgr.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal("renewed OSD authorizer", err)
 	}
@@ -260,7 +260,7 @@ func TestCephOSDUnsupportedFeaturesIntegration(t *testing.T) {
 	}()
 	target := cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address}
 	for {
-		o, err := c.OpenOSD(ctx, target)
+		o, err := cephmsgr.OpenOSD(ctx, c, target)
 		if errors.Is(err, cephmsgr.ErrUnsupportedFeatures) {
 			t.Log("native OSD rejected unsupported CRUSH requirements before object request")
 			return

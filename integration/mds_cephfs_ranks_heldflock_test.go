@@ -243,7 +243,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 
 	if !leaf("hold_flock_on_rank0", func(t *testing.T) {
 		var err error
-		if conn, err = client.OpenMDS(ctx, topo.Ranks[0].target(fresh.FSCID, 0)); err != nil {
+		if conn, err = cephmsgr.OpenMDS(ctx, client, topo.Ranks[0].target(fresh.FSCID, 0)); err != nil {
 			t.Fatal(err)
 		}
 		if session, err = conn.OpenSession(ctx, options); err != nil {
@@ -346,7 +346,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		}
 		blob := cephfsFilelockBlob(nil, []cephfsFilelock{e.Lock})
 		caps[at].Flock, e.ReconnectBlobHex, e.ReconnectCaps = blob, hex.EncodeToString(blob), caps
-		if conn, err = client.OpenMDS(ctx, e.NewRank0.target(fresh.FSCID, 0)); err != nil {
+		if conn, err = cephmsgr.OpenMDS(ctx, client, e.NewRank0.target(fresh.FSCID, 0)); err != nil {
 			t.Fatal("open the new rank-0 daemon", err)
 		}
 		reconnecting, stop := context.WithTimeout(ctx, 30*time.Second)

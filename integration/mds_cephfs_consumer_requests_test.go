@@ -259,7 +259,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	client := recoveryClient(t, ctx, identity, key, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 	snap := client.Snapshot()
 	control.goGIDs[snap.GlobalID] = true
-	declared := client.MDSClientFeatures()
+	declared := cephmsgr.MDSClientFeatures(client)
 	if !bytes.Equal(declared, cephmsgr.MDSCephFSClientFeatures()) || cephmsgr.MDSFeatureBitsetHas(declared, 17) || cephmsgr.MDSFeatureBitsetHas(declared, 23) {
 		t.Fatal("the default CephFS client declares op_getvxattr or blockdiff", declared)
 	}
@@ -392,7 +392,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	}
 
 	if !t.Run("default_session_without_the_bits", func(t *testing.T) {
-		connection, err := client.OpenMDS(ctx, target)
+		connection, err := cephmsgr.OpenMDS(ctx, client, target)
 		if err != nil {
 			t.Fatal(err)
 		}

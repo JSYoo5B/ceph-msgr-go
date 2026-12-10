@@ -99,7 +99,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}

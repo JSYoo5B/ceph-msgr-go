@@ -130,7 +130,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	if err := previous.conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}

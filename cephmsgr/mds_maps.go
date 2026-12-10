@@ -76,7 +76,7 @@ type queuedMONMDSMap struct {
 	bytes uint64
 }
 type monMDSMapWatch struct {
-	client       *Client
+	client       *clientRef
 	ctx          context.Context
 	cancel       context.CancelFunc
 	done         chan struct{}
@@ -101,7 +101,8 @@ type monMDSMapWatch struct {
 // WatchFSMapUser requires EnableMDSMaps set before Dial. Success means local
 // registration, not MON permission or map delivery. ctx owns the stream's
 // lifetime; a Next context controls only that wait. No filesystem is selected.
-func (c *Client) WatchFSMapUser(ctx context.Context, options FSMapUserOptions) (*FSMapUserStream, error) {
+func WatchFSMapUser(ctx context.Context, owner *Client, options FSMapUserOptions) (*FSMapUserStream, error) {
+	c := refOf(owner)
 	s, err := c.watchMONMDSMap(ctx, false, 0, options.StartEpoch, options.MaxBufferedBytes)
 	if err != nil {
 		return nil, err
@@ -112,7 +113,8 @@ func (c *Client) WatchFSMapUser(ctx context.Context, options FSMapUserOptions) (
 // WatchMDSMaps requires EnableMDSMaps and an explicit nonnegative filesystem
 // ID. It never resolves a name or chooses a default filesystem. Closing is a
 // local action, without a wire unsubscribe or remote cancellation guarantee.
-func (c *Client) WatchMDSMaps(ctx context.Context, filesystemID int32, options MDSMapOptions) (*MDSMapStream, error) {
+func WatchMDSMaps(ctx context.Context, owner *Client, filesystemID int32, options MDSMapOptions) (*MDSMapStream, error) {
+	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -129,7 +131,7 @@ func (c *Client) WatchMDSMaps(ctx context.Context, filesystemID int32, options M
 	return &MDSMapStream{watch: s}, nil
 }
 
-func (c *Client) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, epoch, limit uint32) (*monMDSMapWatch, error) {
+func (c *clientRef) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, epoch, limit uint32) (*monMDSMapWatch, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -295,7 +297,7 @@ func (s *monMDSMapWatch) failCurrent(source *messenger.Session, err error) bool 
 	}
 	return current
 }
-func (c *Client) stopMDSMapsForFailedSession(source *messenger.Session, err error) {
+func (c *clientRef) stopMDSMapsForFailedSession(source *messenger.Session, err error) {
 	if !client.FatalSessionError(err) {
 		return
 	}
@@ -312,14 +314,14 @@ func (c *Client) stopMDSMapsForFailedSession(source *messenger.Session, err erro
 		s.cancel()
 	}
 }
-func (c *Client) resetMDSMapSourcesLocked() {
+func (c *clientRef) resetMDSMapSourcesLocked() {
 	for _, s := range []*monMDSMapWatch{c.mdsMaps().fsMap, c.mdsMaps().mdsMap} {
 		if s != nil {
 			s.source = nil
 		}
 	}
 }
-func (c *Client) stopMDSMapWatchesLocked(err error) []*monMDSMapWatch {
+func (c *clientRef) stopMDSMapWatchesLocked(err error) []*monMDSMapWatch {
 	var stopped []*monMDSMapWatch
 	for _, s := range []*monMDSMapWatch{c.mdsMaps().fsMap, c.mdsMaps().mdsMap} {
 		if s != nil && s.stopLocked(err) {
@@ -453,7 +455,7 @@ func (s *monMDSMapWatch) acceptsLocked(source *messenger.Session) bool {
 	c := s.client
 	return s.activeLocked() && s.terminal == nil && s.source == source && c.core.Mon == source && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil
 }
-func (c *Client) handleMonMDSMap(source *messenger.Session, m message.Message) error {
+func (c *clientRef) handleMonMDSMap(source *messenger.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.mdsMaps().fsMap
 	if m.Type == ceph.MDSMapMessage {

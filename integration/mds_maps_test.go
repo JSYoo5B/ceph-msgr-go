@@ -238,7 +238,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 			t.Error("publish MDS map evidence", err)
 		}
 	}()
-	fs, err := c.WatchFSMapUser(ctx, cephmsgr.FSMapUserOptions{MaxBufferedBytes: 1 << 20})
+	fs, err := cephmsgr.WatchFSMapUser(ctx, c, cephmsgr.FSMapUserOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	}
 	mdsLife, stopMDS := context.WithCancel(ctx)
 	defer stopMDS()
-	mds, err := c.WatchMDSMaps(mdsLife, native.FSCID, cephmsgr.MDSMapOptions{MaxBufferedBytes: 1 << 20})
+	mds, err := cephmsgr.WatchMDSMaps(mdsLife, c, native.FSCID, cephmsgr.MDSMapOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		if attempts == 3 {
 			t.Fatal("MON source changed repeatedly before its MDS binding fence could be observed")
 		}
-		probe, err := c.WatchMDSMaps(ctx, native.FSCID, cephmsgr.MDSMapOptions{})
+		probe, err := cephmsgr.WatchMDSMaps(ctx, c, native.FSCID, cephmsgr.MDSMapOptions{})
 		if errors.Is(err, cephmsgr.ErrMDSMapSourceBound) {
 			break
 		}
@@ -338,7 +338,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	}
 	defer negative.Close()
 	evidence.UnknownFSCID = native.FSCID + 1
-	missing, err := negative.WatchMDSMaps(ctx, evidence.UnknownFSCID, cephmsgr.MDSMapOptions{})
+	missing, err := cephmsgr.WatchMDSMaps(ctx, negative, evidence.UnknownFSCID, cephmsgr.MDSMapOptions{})
 	if err != nil {
 		t.Fatal("unknown FSCID subscription setup", err)
 	}

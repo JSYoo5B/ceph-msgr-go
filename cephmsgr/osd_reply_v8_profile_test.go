@@ -105,7 +105,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile OSDProfile, cac
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}

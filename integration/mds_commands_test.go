@@ -264,11 +264,11 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	if fullID == 0 || readID == 0 || fullID == readID {
 		t.Fatal("independent command clients did not retain distinct authenticated identities")
 	}
-	connection, err := full.OpenMDS(ctx, target)
+	connection, err := cephmsgr.OpenMDS(ctx, full, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	roConnection, err := readonly.OpenMDS(ctx, target)
+	roConnection, err := cephmsgr.OpenMDS(ctx, readonly, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,29 +400,29 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		dials := fullDials.MDS.Load()
 		same := target
 		same.Address = strings.TrimPrefix(target.Address, "v2:")
-		cached, e := full.OpenMDS(ctx, same)
+		cached, e := cephmsgr.OpenMDS(ctx, full, same)
 		if e != nil || cached != connection {
 			t.Fatal("equivalent exact target did not reuse handle", e)
 		}
 		wrong := target
 		wrong.Address = fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce^1)
-		if _, e := full.OpenMDS(ctx, wrong); !errors.Is(e, cephmsgr.ErrMDSTargetChanged) {
+		if _, e := cephmsgr.OpenMDS(ctx, full, wrong); !errors.Is(e, cephmsgr.ErrMDSTargetChanged) {
 			t.Fatal("different target replaced cached handle", e)
 		}
 		// Every MDS connection of a client presents its one address, so a
 		// second handle at the MDS address is refused before the handle limit.
 		shared := target
 		shared.Rank++
-		if _, e := full.OpenMDS(ctx, shared); !errors.Is(e, cephmsgr.ErrMDSAddressInUse) {
+		if _, e := cephmsgr.OpenMDS(ctx, full, shared); !errors.Is(e, cephmsgr.ErrMDSAddressInUse) {
 			t.Fatal("second handle at one MDS address admitted", e)
 		}
 		limited := shared
 		limited.Address = fmt.Sprintf("v2:%s/%d", fresh.MDS.Endpoint, fresh.MDS.Nonce^2)
-		if _, e := full.OpenMDS(ctx, limited); !errors.Is(e, cephmsgr.ErrMDSConnectionLimit) {
+		if _, e := cephmsgr.OpenMDS(ctx, full, limited); !errors.Is(e, cephmsgr.ErrMDSConnectionLimit) {
 			t.Fatal("MDS handle limit not enforced", e)
 		}
 		for _, bad := range []cephmsgr.MDSTarget{{FilesystemID: -1, Rank: 0, Address: target.Address}, {FilesystemID: scope.FSCID, Rank: -1, Address: target.Address}, {FilesystemID: scope.FSCID, Rank: 0, Address: fresh.MDS.Endpoint}} {
-			if _, e := full.OpenMDS(ctx, bad); e == nil {
+			if _, e := cephmsgr.OpenMDS(ctx, full, bad); e == nil {
 				t.Fatal("malformed target admitted")
 			}
 		}
@@ -430,7 +430,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			t.Fatal("rejected target reached the network")
 		}
 		disabled, stats := mdsCommandClient(t, ctx, scope.Identity, os.Getenv("CEPH_MSGR_MDS_COMMANDS_KEY_FILE"), fresh.MDS.Endpoint, false)
-		if _, e := disabled.OpenMDS(ctx, target); !errors.Is(e, cephmsgr.ErrMDSDisabled) || stats.MDS.Load() != 0 || stats.OSD.Load() != 0 {
+		if _, e := cephmsgr.OpenMDS(ctx, disabled, target); !errors.Is(e, cephmsgr.ErrMDSDisabled) || stats.MDS.Load() != 0 || stats.OSD.Load() != 0 {
 			t.Fatal("disabled MDS admitted a network attempt", e)
 		}
 		disabled.Close()
@@ -476,7 +476,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 				t.Fatal("identity probe client did not authenticate as its own client")
 			}
 			probes[tc.name] = probe
-			handle, e := probe.OpenMDS(ctx, tc.target)
+			handle, e := cephmsgr.OpenMDS(ctx, probe, tc.target)
 			if e == nil {
 				handle.Close()
 				t.Fatalf("%s at the active MDS endpoint was admitted as %+v", tc.name, tc.target)
@@ -492,7 +492,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		// The refusal reserved no slot of the one-handle limit: the exact
 		// target opens on the same client and matches the native reply.
 		probe := probes["another incarnation"]
-		handle, e := probe.OpenMDS(ctx, target)
+		handle, e := cephmsgr.OpenMDS(ctx, probe, target)
 		if e != nil {
 			t.Fatal("the exact target did not open after the incarnation refusal", e)
 		}
@@ -545,7 +545,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		cases[len(cases)-1].After = &renewed.MDSTicket
 		connection.Close()
 		closedHandles++
-		connection, e = full.OpenMDS(ctx, target)
+		connection, e = cephmsgr.OpenMDS(ctx, full, target)
 		if e != nil {
 			t.Fatal("explicit new connection with renewed MDS ticket", e)
 		}
@@ -641,7 +641,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			if !closeHandle {
 				closedHandles++
 				var e error
-				connection, e = full.OpenMDS(ctx, target)
+				connection, e = cephmsgr.OpenMDS(ctx, full, target)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -661,7 +661,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		if !errors.Is(e, messenger.ErrClosed) || errors.As(e, &unknown) || r.Submission != (cephmsgr.MDSCommandSubmission{}) {
 			t.Fatal("closed handle submitted another command", e)
 		}
-		connection, e = full.OpenMDS(ctx, target)
+		connection, e = cephmsgr.OpenMDS(ctx, full, target)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -699,7 +699,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 				options.DialContext = hold.dialer(options.DialContext)
 				configure(options)
 			})
-			handle, err := client.OpenMDS(ctx, target)
+			handle, err := cephmsgr.OpenMDS(ctx, client, target)
 			if err != nil {
 				t.Fatal(err)
 			}

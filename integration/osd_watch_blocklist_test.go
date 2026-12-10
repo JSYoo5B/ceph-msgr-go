@@ -74,7 +74,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer watcher.Close()
-	o, err := watcher.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	o, err := cephmsgr.OpenOSD(ctx, watcher, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -56,7 +56,7 @@ func nativeAllocHintRequest(ops ...OSDOperation) OSDRequest {
 // write vector remains an uncertain outcome and is never resent.
 func TestOSDAllocHintPublicRequestMatchesFreshNativePayload(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}

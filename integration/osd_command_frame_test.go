@@ -55,7 +55,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 
 	// Just above: the output plus a small allowance for the reply's front.
 	above := dial(size + 1024)
-	o, err := above.OpenOSD(ctx, target)
+	o, err := cephmsgr.OpenOSD(ctx, above, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 
 	// Just below: the reply frame cannot fit.
 	below := dial(size - 1024)
-	o, err = below.OpenOSD(ctx, target)
+	o, err = cephmsgr.OpenOSD(ctx, below, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 		t.Fatal("the connection that failed on the frame limit silently recovered")
 	}
 	o.Close()
-	o, err = below.OpenOSD(ctx, target)
+	o, err = cephmsgr.OpenOSD(ctx, below, target)
 	if err != nil {
 		t.Fatal("reopen after the frame limit", err)
 	}

@@ -46,7 +46,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 		return nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
 	route := place()
-	old, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	old, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer notifier.Close()
-	n, err := notifier.OpenOSD(ctx, cephmsgr.OSDTarget{ID: moved.ID, Address: moved.Address})
+	n, err := cephmsgr.OpenOSD(ctx, notifier, cephmsgr.OSDTarget{ID: moved.ID, Address: moved.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 	}
 	stop()
 
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: moved.ID, Address: moved.Address})
+	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: moved.ID, Address: moved.Address})
 	if err != nil {
 		t.Fatal(err)
 	}

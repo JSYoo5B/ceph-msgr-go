@@ -219,7 +219,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer probe.Close()
-	if handle, err := probe.OpenOSD(ctx, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}); err == nil {
+	if handle, err := cephmsgr.OpenOSD(ctx, probe, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}); err == nil {
 		handle.Close()
 		t.Fatal("the target of the killed incarnation was admitted by the restarted OSD")
 	} else if !refusedBeforeSubmission(err) {
@@ -229,7 +229,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		dials, _, _ := stale.counts()
 		t.Logf("the target of the killed incarnation %s (restarted at %s, same endpoint %v, connections %d): refused: %v", base.Address, fresh.Address, sameEndpoint, dials, err)
 	}
-	if handle, err := probe.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address}); err != nil {
+	if handle, err := cephmsgr.OpenOSD(ctx, probe, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address}); err != nil {
 		t.Fatal("the restarted incarnation's target did not open after the stale refusal", err)
 	} else if result, err := handle.Command(ctx, version); err != nil || string(result.Data) != string(first.Data) {
 		t.Fatal("the restarted incarnation's target did not answer", err)

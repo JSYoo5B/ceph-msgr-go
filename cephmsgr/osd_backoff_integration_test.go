@@ -92,7 +92,7 @@ func backoffTransportOpen(t *testing.T) (*Client, *OSDConnection, *osdTestPeer, 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestOSDBackoffTransportCloseDrainsAcceptedControls(t *testing.T) {
 
 func TestOSDBackoffDefaultProfileRejectsConsumerImmediately(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}

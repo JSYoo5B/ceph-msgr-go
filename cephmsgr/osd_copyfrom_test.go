@@ -67,7 +67,7 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +154,7 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 	})
 	t.Run("sent cancellation", func(t *testing.T) {
 		c, peers, _ := osdTestClient(t)
-		o, err := c.OpenOSD(context.Background(), OSDTarget{Address: "192.0.2.1:6804"})
+		o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,7 +187,7 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 
 func TestOSDCopyFromRefusedBeforeSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,9 +206,9 @@ func TestOSDCopyFromRefusedBeforeSubmission(t *testing.T) {
 	} {
 		input := osdValidationRequest()
 		input.Operations = ops
-		before := c.osdConns().next.Load()
+		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || before != c.osdConns().next.Load() {
+		if err == nil || reply.Submission != (OSDSubmission{}) || before != refOf(c).osdConns().next.Load() {
 			t.Fatal("invalid copy allocated submission", reply, err)
 		}
 	}
@@ -224,7 +224,7 @@ func TestOSDCopyFromRefusedBeforeSubmission(t *testing.T) {
 // next TID, because the OSD itself answers it with -EINVAL.
 func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,9 +237,9 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 			in.SourceSnapshot = snap
 			input := osdValidationRequest()
 			input.Operations = []OSDOperation{{Code: code, CopyFrom: in}}
-			before := c.osdConns().next.Load()
+			before := refOf(c).osdConns().next.Load()
 			reply, err := o.Request(context.Background(), input)
-			if !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || before != c.osdConns().next.Load() {
+			if !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || before != refOf(c).osdConns().next.Load() {
 				t.Fatal("self source at a snap allocated a submission", code, snap, reply, err)
 			}
 		}
@@ -249,7 +249,7 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 		t.Fatal("self source at a snap was sent", m.Transaction)
 	default:
 	}
-	before := c.osdConns().next.Load()
+	before := refOf(c).osdConns().next.Load()
 	input := osdValidationRequest()
 	input.Operations = []OSDOperation{{Code: OSDCopyFrom2, CopyFrom: self}}
 	ctx, cancel := context.WithCancel(context.Background())

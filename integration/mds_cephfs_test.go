@@ -545,7 +545,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 
 	if !leaf("open_cephfs_session", func(t *testing.T) {
 		var err error
-		conn, err = client.OpenMDS(ctx, target)
+		conn, err = cephmsgr.OpenMDS(ctx, client, target)
 		if err != nil {
 			t.Fatal("open explicit MDS target", err)
 		}

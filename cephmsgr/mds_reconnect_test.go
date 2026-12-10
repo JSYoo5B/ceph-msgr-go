@@ -23,7 +23,7 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*Client, *MDSSession, <-c
 	if maxFrame != 0 {
 		c.options.MaxFrameSize = maxFrame
 	}
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*Client, *MDSSession, <-c
 func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 0)
 	newTarget := MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"}
-	m, err := c.OpenMDS(ctx, newTarget)
+	m, err := OpenMDS(ctx, c, newTarget)
 	if err != nil {
 		t.Fatal("new MDS incarnation refused", err)
 	}
@@ -106,7 +106,7 @@ func TestCephFSReconnectSessionAfterMDSRestart(t *testing.T) {
 
 func TestCephFSReconnectDeniedAndSplit(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 4096)
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func cephfsTestInode(e *wire.Encoder, ino uint64) {
 
 func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 	c, peers, ctx := cephfsTestClient(t)
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 	if err := m.Close(); err != nil {
 		t.Fatal(err)
 	}
-	m2, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m2, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}

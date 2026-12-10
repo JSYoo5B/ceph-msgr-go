@@ -164,7 +164,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 	stat := func(client *cephmsgr.Client) error {
 		attempt, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
-		o, err := client.OpenOSD(attempt, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address})
+		o, err := cephmsgr.OpenOSD(attempt, client, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address})
 		if err != nil {
 			return err
 		}

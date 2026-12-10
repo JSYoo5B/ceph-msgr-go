@@ -74,7 +74,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 		}
 		return result.Code
 	}
-	held, err := client.OpenOSD(ctx, target)
+	held, err := cephmsgr.OpenOSD(ctx, client, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	}
 	heldAfter := version(held)
 	held.Close()
-	reopened, err := client.OpenOSD(ctx, target)
+	reopened, err := cephmsgr.OpenOSD(ctx, client, target)
 	if err != nil {
 		t.Fatal(err)
 	}

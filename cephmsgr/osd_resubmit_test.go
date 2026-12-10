@@ -26,7 +26,7 @@ func TestOSDResubmitRepeatsTheOriginalIdentityOnTheWire(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestOSDResubmitRefusedBeforeSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +125,8 @@ func TestOSDResubmitRefusedBeforeSubmission(t *testing.T) {
 	} {
 		r := good
 		edit(&r)
-		before := c.osdConns().next.Load()
-		if reply, err := o.Request(ctx, r); err == nil || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
+		before := refOf(c).osdConns().next.Load()
+		if reply, err := o.Request(ctx, r); err == nil || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("invalid resubmission accepted", name, err)
 		}
 	}

@@ -36,7 +36,7 @@ func osdXattrOp(code OSDOpcode) OSDOperation {
 
 func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,9 +45,9 @@ func TestOSDXattrInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		t.Helper()
 		input := osdValidationRequest()
 		input.Operations = ops
-		before := c.osdConns().next.Load()
+		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
+		if err == nil || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s: invalid input reached submission: %+v %v", name, reply, err)
 		}
 		select {
@@ -236,7 +236,7 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -360,7 +360,7 @@ func TestOSDXattrPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}

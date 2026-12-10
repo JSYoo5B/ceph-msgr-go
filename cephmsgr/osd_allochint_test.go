@@ -16,7 +16,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,9 +44,9 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		{"hint on another opcode", OSDOperation{Code: OSDStat, AllocHint: OSDAllocHint{ExpectedObjectSize: 1}}, osd.ErrRequest},
 		{"exclusive hint", OSDOperation{Code: OSDSetAllocHint, Flags: OSDExclusiveCreate}, ErrUnsupportedOSDOperation},
 	} {
-		before := c.osdConns().next.Load()
+		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(ctx, request(tc.op))
-		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
+		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", tc.name, err)
 		}
 	}
@@ -68,7 +68,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		{name: "commit without ONDISK", echo: hint.AllocHint, flags: uint64(osd.FlagAck), invalid: true},
 	} {
 		c, peers, _ := osdTestClient(t)
-		o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+		o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}

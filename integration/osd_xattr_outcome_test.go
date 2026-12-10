@@ -41,7 +41,7 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 	defer func() {
 		restore, stop := context.WithTimeout(context.Background(), 15*time.Second)
 		defer stop()
-		cleanup, err := observer.OpenOSD(restore, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+		cleanup, err := cephmsgr.OpenOSD(restore, observer, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 		if err != nil {
 			t.Error("open explicitly targeted metadata outcome cleanup", err)
 			return

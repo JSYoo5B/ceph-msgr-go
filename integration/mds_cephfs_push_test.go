@@ -475,7 +475,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			agent   **cephfsCapAgent
 			open    **mdsSessionEvidence
 		}{{clientA, "push", &sessionA, &agentA, &openA}, {clientB, "push-holder", &sessionB, &agentB, &openB}} {
-			conn, err := side.client.OpenMDS(ctx, target)
+			conn, err := cephmsgr.OpenMDS(ctx, side.client, target)
 			if err != nil {
 				t.Fatal("open explicit MDS target", side.role, err)
 			}

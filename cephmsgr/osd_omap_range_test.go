@@ -17,7 +17,7 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,9 +40,9 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		{"range fields on another opcode", []OSDOperation{{Code: OSDRemoveOmapKeys, Omap: OSDOmapInput{RangeBegin: "a"}}}, osd.ErrRequest},
 		{"OMAP read after staged range removal", []OSDOperation{rmrange(0, "a", "b"), {Code: OSDGetOmapHeader, Omap: OSDOmapInput{MaxOutputBytes: 8}}}, ErrUnsupportedOSDOperation},
 	} {
-		before := c.osdConns().next.Load()
+		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(ctx, request(tc.ops...))
-		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
+		if !errors.Is(err, tc.want) || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatalf("%s reached submission or lost cause: %v", tc.name, err)
 		}
 		select {

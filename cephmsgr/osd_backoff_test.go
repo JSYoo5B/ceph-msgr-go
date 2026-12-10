@@ -17,8 +17,8 @@ import (
 func backoffUnitConnection() *OSDConnection {
 	ctx := context.Background()
 	c := &Client{options: Options{MaxFrameSize: 4096, OSDProfile: OSDProfileReplicatedPG}, core: &client.Core{Ctx: ctx, Auth: &cephx.Client{GlobalID: 7}}}
-	o := &OSDConnection{client: c, ctx: ctx, target: OSDTarget{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)}
-	c.osdConns().conns.Put(3, o)
+	o := &OSDConnection{client: refOf(c), ctx: ctx, target: OSDTarget{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)}
+	refOf(c).osdConns().conns.Put(3, o)
 	o.backoffState = newOSDBackoffState(4096)
 	return o
 }

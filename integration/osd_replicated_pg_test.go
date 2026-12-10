@@ -196,7 +196,7 @@ func routePrimaryFirst(route osdFixtureOracle) *cephmsgr.OSDPrimaryFirst {
 }
 func replicatedPGConnection(t *testing.T, c *cephmsgr.Client, ctx context.Context, route osdFixtureOracle) *cephmsgr.OSDConnection {
 	t.Helper()
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal("explicit replicated-PG connection", err)
 	}

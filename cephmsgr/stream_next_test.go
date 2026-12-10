@@ -50,7 +50,7 @@ var nextStreamFixtures = map[string]func(*Client, context.Context, context.Cance
 		}
 	},
 	"OSD map": func(c *Client, ctx context.Context, cancel context.CancelFunc) nextStreamFixture {
-		s := &OSDMapStream{client: c, ctx: ctx, cancel: cancel, changed: make(chan struct{})}
+		s := &OSDMapStream{client: refOf(c), ctx: ctx, cancel: cancel, changed: make(chan struct{})}
 		return nextStreamFixture{
 			next:   func(ctx context.Context) error { _, err := s.Next(ctx); return err },
 			accept: func() { s.queue = []queuedOSDMap{{}} }, stop: s.stop,

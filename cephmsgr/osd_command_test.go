@@ -41,7 +41,7 @@ func decodeOSDTell(t *testing.T, m message.Message) ([16]byte, []string) {
 
 func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	c, peers, dials := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			before := c.osdConns().next.Load()
+			before := refOf(c).osdConns().next.Load()
 			var result OSDCommandResult
 			var err error
 			if tc.pg != nil {
@@ -79,7 +79,7 @@ func TestOSDCommandInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 			} else {
 				result, err = o.Command(ctx, ceph.Command{JSON: []byte(tc.json), Input: tc.in})
 			}
-			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || result.Submission != (OSDCommandSubmission{}) || c.osdConns().next.Load() != before {
+			if err == nil || tc.want != nil && !errors.Is(err, tc.want) || result.Submission != (OSDCommandSubmission{}) || refOf(c).osdConns().next.Load() != before {
 				t.Fatalf("invalid OSD command reached submission: %+v %v", result, err)
 			}
 			select {
@@ -98,7 +98,7 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 	c, peers, dials := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	o, err := c.OpenOSD(ctx, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(ctx, c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := c.OpenOSD(ctx, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+			o, err := OpenOSD(ctx, c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -242,7 +242,7 @@ func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {
 
 func TestOSDCommandCancellationIsUncertainAndNeverResent(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestOSDCommandReplyTypeForObjectTIDFailsTheSession(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}

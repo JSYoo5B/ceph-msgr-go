@@ -81,7 +81,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	fault.cleanupAfterClientClose(t, c)
 	initial := c.Snapshot()
 
-	fs, err := c.WatchFSMapUser(ctx, cephmsgr.FSMapUserOptions{MaxBufferedBytes: 1 << 20})
+	fs, err := cephmsgr.WatchFSMapUser(ctx, c, cephmsgr.FSMapUserOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	}
 	fsCursor := mdsRecoveryCursor{last: empty.Epoch}
 	created := fsCursor.fsMap(t, ctx, fs, native.FSMapEpoch)
-	mds, err := c.WatchMDSMaps(ctx, native.FSCID, cephmsgr.MDSMapOptions{MaxBufferedBytes: 1 << 20})
+	mds, err := cephmsgr.WatchMDSMaps(ctx, c, native.FSCID, cephmsgr.MDSMapOptions{MaxBufferedBytes: 1 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}

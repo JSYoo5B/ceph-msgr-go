@@ -46,7 +46,7 @@ func TestMDSReplyDecodeCreateExtra(t *testing.T) {
 // ASYNC flag and never presets an inode, so no delegated inode is ever used.
 func TestCephFSDelegInoIsDecodeOnly(t *testing.T) {
 	c, _, s, peer, ctx := cephfsOpen(t)
-	if !MDSFeatureBitsetHas(c.MDSClientFeatures(), ceph.CephFSFeatureDelegIno) || MDSFeatureBitsetHas(MDSSessionClientFeatures(), ceph.CephFSFeatureDelegIno) {
+	if !MDSFeatureBitsetHas(MDSClientFeatures(c), ceph.CephFSFeatureDelegIno) || MDSFeatureBitsetHas(MDSSessionClientFeatures(), ceph.CephFSFeatureDelegIno) {
 		t.Fatal("DELEG_INO must be declared by the CephFS profile only")
 	}
 	for _, flags := range []uint32{mds.RequestFlagAsync, mds.RequestFlagAsync | MDSRequestFlagWantDentry, mds.RequestFlagAsync | mds.RequestFlagReplay} {

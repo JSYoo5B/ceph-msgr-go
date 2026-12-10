@@ -38,7 +38,7 @@ func (o *OSDConnection) Compression() string {
 }
 
 // OSDConnection is a client-owned, explicitly targeted lossy Messenger session
-// to one OSD. Client.OpenOSD creates it and requires Options.EnableOSD before
+// to one OSD. OpenOSD creates it and requires Options.EnableOSD before
 // Dial, plus an OSDTarget that the caller selected from its own cluster map.
 // The client calculates no placement, follows no redirect and resubmits no
 // request automatically; replies carry the wire placement and epoch fields
@@ -60,7 +60,7 @@ func (o *OSDConnection) Compression() string {
 // connection of the client (OSDBlocklisted), not only on the connection whose
 // address a lock record or watch listing showed.
 type OSDConnection struct {
-	client       *Client
+	client       *clientRef
 	target       OSDTarget
 	address      ceph.Address
 	ctx          context.Context
@@ -87,7 +87,8 @@ type OSDConnection struct {
 // handle's lifetime. It does not discover an address, calculate placement, or
 // advertise the MON-only CRUSH admission exception. Unsupported OSD feature
 // requirements fail with ErrUnsupportedFeatures before object transmission.
-func (c *Client) OpenOSD(ctx context.Context, target OSDTarget) (*OSDConnection, error) {
+func OpenOSD(ctx context.Context, owner *Client, target OSDTarget) (*OSDConnection, error) {
+	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -252,7 +253,7 @@ func (o *OSDConnection) open(ctx context.Context) error {
 	}
 }
 
-func (c *Client) nextOSDTransaction() (uint64, error) {
+func (c *clientRef) nextOSDTransaction() (uint64, error) {
 	for {
 		previous := c.osdConns().next.Load()
 		if previous == ^uint64(0) {

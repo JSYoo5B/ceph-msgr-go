@@ -673,7 +673,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 	}
 	open := func(t *testing.T, c *cephmsgr.Client, role string) (*cephmsgr.MDSConnection, *cephmsgr.MDSSession, *cephfsCapAgent, string) {
 		t.Helper()
-		conn, err := c.OpenMDS(ctx, target(control.mds))
+		conn, err := cephmsgr.OpenMDS(ctx, c, target(control.mds))
 		if err != nil {
 			t.Fatal("open explicit MDS target", role, err)
 		}
@@ -935,7 +935,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		t.Helper()
 		c, _ := client(t, role, false, control.mds.Endpoint)
 		gid := c.Snapshot().GlobalID
-		if !cephmsgr.MDSFeatureBitsetHas(c.MDSClientFeatures(), ceph.CephFSFeatureDelegIno) {
+		if !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(c), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("CephFS profile does not declare DELEG_INO")
 		}
 		_, s, a, _ := open(t, c, role)
@@ -1175,7 +1175,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		}
 		resubmit := []*cephmsgr.MDSRequestCall{callR, callL, callM}
 		reconnectStarted := time.Now()
-		connA, err = clientA.OpenMDS(ctx, target(*newRank))
+		connA, err = cephmsgr.OpenMDS(ctx, clientA, target(*newRank))
 		if err != nil {
 			t.Fatal("open the new MDS incarnation", err)
 		}
@@ -1324,7 +1324,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			conn2, err := clientB.OpenMDS(ctx, target(*newRank))
+			conn2, err := cephmsgr.OpenMDS(ctx, clientB, target(*newRank))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1358,7 +1358,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err := conn2.Close(); err != nil {
 				t.Fatal(err)
 			}
-			conn3, err := clientB.OpenMDS(ctx, target(control.mds))
+			conn3, err := cephmsgr.OpenMDS(ctx, clientB, target(control.mds))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1414,7 +1414,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			e.OSDAddress = osdDumpAddresses(t, ctx, clientC)[e.Placement.Primary]
-			osd, err := clientC.OpenOSD(ctx, cephmsgr.OSDTarget{ID: e.Placement.Primary, Address: e.OSDAddress})
+			osd, err := cephmsgr.OpenOSD(ctx, clientC, cephmsgr.OSDTarget{ID: e.Placement.Primary, Address: e.OSDAddress})
 			if err != nil {
 				t.Fatal("open primary OSD", err)
 			}
@@ -1464,7 +1464,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			conn2, err := clientC.OpenMDS(ctx, target(control.mds))
+			conn2, err := cephmsgr.OpenMDS(ctx, clientC, target(control.mds))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1488,7 +1488,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			}
 			reader := recoveryClient(t, ctx, identity, keyFile, newRecoveryDials(true), func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableOSD = false, false, true })
 			control.goGIDs[reader.Snapshot().GlobalID] = true
-			readerOSD, err := reader.OpenOSD(ctx, cephmsgr.OSDTarget{ID: e.PlacementAfter.Primary, Address: e.OSDAddress})
+			readerOSD, err := cephmsgr.OpenOSD(ctx, reader, cephmsgr.OSDTarget{ID: e.PlacementAfter.Primary, Address: e.OSDAddress})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1605,7 +1605,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			connE, err = clientE.OpenMDS(ctx, target(*newRank))
+			connE, err = cephmsgr.OpenMDS(ctx, clientE, target(*newRank))
 			if err != nil {
 				t.Fatal(err)
 			}

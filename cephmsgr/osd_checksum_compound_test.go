@@ -177,7 +177,7 @@ func TestOSDChecksumCompoundPublicPrefixAndSessionAllProfiles(t *testing.T) {
 				fresh.Operations = []OSDOperation{r.Operations[0], {Code: OSDRead, Length: 4}}
 				fresh.Operations[0].Offset = 0
 				after, err := call(fresh, [][]byte{checksumCompoundPayload(33, 44), {0, 255, 128, 1}}, []int32{0, 0}, 0)
-				if err != nil || after.Transaction == got.Transaction || !reflect.DeepEqual(after.Operations[0].Checksum.Values, []uint64{33, 44}) || c.osdConns().next.Load() != 2 {
+				if err != nil || after.Transaction == got.Transaction || !reflect.DeepEqual(after.Operations[0].Checksum.Values, []uint64{33, 44}) || refOf(c).osdConns().next.Load() != 2 {
 					t.Fatal("valid error poisoned session or silently replayed", after, err)
 				}
 				select {

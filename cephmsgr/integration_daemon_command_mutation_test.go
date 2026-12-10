@@ -513,7 +513,7 @@ func (f osdCommandFixture) cell(kind string) daemonCommandCell {
 		cell.target.PGID = f.pgid
 	}
 	cell.open = func(ctx context.Context, c *Client) (daemonCommandHandle, error) {
-		o, err := c.OpenOSD(ctx, f.target)
+		o, err := OpenOSD(ctx, c, f.target)
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}
@@ -676,7 +676,7 @@ func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
 		read: monTellGetCommand(), value: parseMonTellEffective,
 		mutation: func(a nativeMonTellState) ceph.Command { return monTellSetCommand(a.value, 40<<10) }}
 	cell.open = func(ctx context.Context, c *Client) (daemonCommandHandle, error) {
-		m, err := c.OpenMDS(ctx, target)
+		m, err := OpenMDS(ctx, c, target)
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}

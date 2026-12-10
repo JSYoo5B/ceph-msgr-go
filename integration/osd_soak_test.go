@@ -143,7 +143,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 			monitor.attach(w, c)
 			defer monitor.release(w)
 			open := func() *cephmsgr.OSDConnection {
-				o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+				o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 				if err != nil {
 					fail("open: %v", err)
 					return nil

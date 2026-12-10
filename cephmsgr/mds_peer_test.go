@@ -614,7 +614,7 @@ func mdsTestOpen(t *testing.T) (*Client, *MDSConnection, *mdsTestPeer, context.C
 func mdsTestOpenMode(t *testing.T, mode messenger.ConnectionMode) (*Client, *MDSConnection, *mdsTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
 	c, peers, ctx, dials := mdsTestClient(t, mode)
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		select {
 		case peer := <-peers:

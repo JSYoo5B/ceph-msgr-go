@@ -47,7 +47,7 @@ func mdsAdmissionSession(t *testing.T) (*Client, *MDSSession) {
 	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
 	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); remote.Close(); transport.Wait() })
 	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
-	m := &MDSConnection{client: c, session: transport}
+	m := &MDSConnection{client: refOf(c), session: transport}
 	s := &MDSSession{conn: m, state: MDSSessionOpen, changed: make(chan struct{}), done: make(chan struct{}),
 		open: MDSSessionOpenInfo{SupportedFeatures: MDSCephFSClientFeatures()}}
 	m.cephfs = s

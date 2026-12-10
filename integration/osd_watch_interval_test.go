@@ -53,7 +53,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 		t.Fatalf("expected a three-OSD acting set: %+v", route)
 	}
 	target := cephmsgr.OSDTarget{ID: route.ID, Address: route.Address}
-	o, err := c.OpenOSD(ctx, target)
+	o, err := cephmsgr.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	}
 
 	o.Close()
-	n, err := c.OpenOSD(ctx, target)
+	n, err := cephmsgr.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}

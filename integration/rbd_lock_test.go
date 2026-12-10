@@ -1354,7 +1354,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			t.Fatal("caller-side RBD object placement differs", r)
 		}
 		if connections[r.Primary] == nil {
-			o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: r.Primary, Address: r.Address})
+			o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: r.Primary, Address: r.Address})
 			if err != nil {
 				t.Fatal("explicit OSD connection", err)
 			}

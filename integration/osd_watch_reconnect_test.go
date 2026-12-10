@@ -223,7 +223,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 	name = seeded.Objects[0]
 	route = native(ctx, name).Placement
 	var err error
-	oldConnection, err = c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	oldConnection, err = cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 		stopHandoff()
 		t.Fatal(err)
 	}
-	newConnection, err = c.OpenOSD(handoff, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	newConnection, err = cephmsgr.OpenOSD(handoff, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		stopHandoff()
 		t.Fatal("same-client replacement OSD connection", err)

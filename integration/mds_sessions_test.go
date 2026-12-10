@@ -377,7 +377,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		t.Helper()
 		client, dials := mdsCommandClient(t, ctx, id, key, fresh.MDS.Endpoint, true, configure...)
 		dialRecords = append(dialRecords, dialRecord{name, dials})
-		conn, err := client.OpenMDS(ctx, target)
+		conn, err := cephmsgr.OpenMDS(ctx, client, target)
 		if err != nil {
 			t.Fatal("open explicit MDS target", name, err)
 		}
@@ -408,7 +408,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	if !leaf("mdsmap_selects_active_rank", func(t *testing.T) {
 		watcher, _ := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, false, func(o *cephmsgr.Options) { o.EnableMDSMaps = true })
 		defer watcher.Close()
-		stream, err := watcher.WatchMDSMaps(ctx, fresh.FSCID, cephmsgr.MDSMapOptions{})
+		stream, err := cephmsgr.WatchMDSMaps(ctx, watcher, fresh.FSCID, cephmsgr.MDSMapOptions{})
 		if err != nil {
 			t.Fatal("watch the owned filesystem's MDSMap", err)
 		}
@@ -785,7 +785,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 			want := fmt.Sprintf("missing required features '0x%016x'", uint64(1)<<w.bit)
 			for i, p := range profiles {
-				if cephmsgr.MDSFeatureBitsetHas(p.client.MDSClientFeatures(), w.bit) {
+				if cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(p.client), w.bit) {
 					t.Fatal("a Go profile declares a withheld bit", p.name, w.feature)
 				}
 				rejected := reject(t, p.name+"-"+w.feature, identity, p.conn, p.client.Snapshot().GlobalID, metadata(fmt.Sprintf("-%c-%d", 'q'+i, w.bit)))
@@ -813,7 +813,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		}
 		sessionClient, sessionConn, _ := newClient(t, "I", identity, freshKey)
 		cephfsClient, cephfsConn, _ := newClient(t, "J", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS = true })
-		if !cephmsgr.MDSFeatureBitsetHas(sessionClient.MDSClientFeatures(), ceph.CephFSFeatureReclaimClient) || !cephmsgr.MDSFeatureBitsetHas(cephfsClient.MDSClientFeatures(), ceph.CephFSFeatureReclaimClient) {
+		if !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(sessionClient), ceph.CephFSFeatureReclaimClient) || !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(cephfsClient), ceph.CephFSFeatureReclaimClient) {
 			t.Fatal("a profile does not declare RECLAIM_CLIENT")
 		}
 		sessionGID, cephfsGID := sessionClient.Snapshot().GlobalID, cephfsClient.Snapshot().GlobalID
@@ -877,7 +877,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("multi_reconnect requirement was not applied", err)
 		}
 		plain, plainConn, _ := newClient(t, "K", identity, freshKey)
-		if cephmsgr.MDSFeatureBitsetHas(plain.MDSClientFeatures(), ceph.CephFSFeatureMultiReconnect) {
+		if cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(plain), ceph.CephFSFeatureMultiReconnect) {
 			t.Fatal("session-only profile declares MULTI_RECONNECT")
 		}
 		rejected := reject(t, "K-multi-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-k"))
@@ -885,7 +885,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("session-only MULTI_RECONNECT refusal lost the native reason", rejected.Reason)
 		}
 		c, conn, _ := newClient(t, "L", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS = true })
-		if !cephmsgr.MDSFeatureBitsetHas(c.MDSClientFeatures(), ceph.CephFSFeatureMultiReconnect) {
+		if !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(c), ceph.CephFSFeatureMultiReconnect) {
 			t.Fatal("CephFS profile does not declare MULTI_RECONNECT")
 		}
 		meta, gid := metadata("-l"), c.Snapshot().GlobalID
@@ -934,7 +934,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("deleg_ino requirement was not applied", err)
 		}
 		plain, plainConn, _ := newClient(t, "M", identity, freshKey)
-		if cephmsgr.MDSFeatureBitsetHas(plain.MDSClientFeatures(), ceph.CephFSFeatureDelegIno) {
+		if cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(plain), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("session-only profile declares DELEG_INO")
 		}
 		rejected := reject(t, "M-deleg-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-m"))
@@ -942,7 +942,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("session-only DELEG_INO refusal lost the native reason", rejected.Reason)
 		}
 		c, conn, _ := newClient(t, "N", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS = true })
-		if !cephmsgr.MDSFeatureBitsetHas(c.MDSClientFeatures(), ceph.CephFSFeatureDelegIno) {
+		if !cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(c), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("CephFS profile does not declare DELEG_INO")
 		}
 		meta, gid := metadata("-n"), c.Snapshot().GlobalID
@@ -996,7 +996,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("charmap requirement was not applied", err)
 		}
 		plain, plainConn, _ := newClient(t, "O", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS = true })
-		if cephmsgr.MDSFeatureBitsetHas(plain.MDSClientFeatures(), ceph.CephFSFeatureCharmap) {
+		if cephmsgr.MDSFeatureBitsetHas(cephmsgr.MDSClientFeatures(plain), ceph.CephFSFeatureCharmap) {
 			t.Fatal("the default CephFS profile declares CHARMAP")
 		}
 		rejected := reject(t, "O-charmap-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-o"))
@@ -1004,8 +1004,8 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatal("default CephFS CHARMAP refusal lost the native reason", rejected.Reason)
 		}
 		c, conn, _ := newClient(t, "P", identity, freshKey, func(o *cephmsgr.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true })
-		if !bytes.Equal(c.MDSClientFeatures(), cephmsgr.MDSCephFSCharmapClientFeatures()) {
-			t.Fatal("the opt-in does not declare the CephFS bitset plus CHARMAP", c.MDSClientFeatures())
+		if !bytes.Equal(cephmsgr.MDSClientFeatures(c), cephmsgr.MDSCephFSCharmapClientFeatures()) {
+			t.Fatal("the opt-in does not declare the CephFS bitset plus CHARMAP", cephmsgr.MDSClientFeatures(c))
 		}
 		meta, gid := metadata("-p"), c.Snapshot().GlobalID
 		s, err := conn.OpenSession(ctx, cephmsgr.MDSSessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
@@ -1105,7 +1105,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			sessions = append(sessions, e)
 			t.Fatal("evicted MDS transport did not end")
 		}
-		_, reopenErr := client.OpenMDS(ctx, target)
+		_, reopenErr := cephmsgr.OpenMDS(ctx, client, target)
 		if reopenErr != nil {
 			e.ReopenMDSError = reopenErr.Error()
 		}
@@ -1157,7 +1157,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			}
 		})
 		dialRecords = append(dialRecords, dialRecord{"G", dials})
-		conn, err := client.OpenMDS(ctx, target)
+		conn, err := cephmsgr.OpenMDS(ctx, client, target)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -84,7 +84,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer readonly.Close()
-	ro, err := readonly.OpenOSD(ctx, target)
+	ro, err := cephmsgr.OpenOSD(ctx, readonly, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		t.Fatal("the refused WATCH left a registration", listed, err)
 	}
 
-	admin, err := c.OpenOSD(ctx, target)
+	admin, err := cephmsgr.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}

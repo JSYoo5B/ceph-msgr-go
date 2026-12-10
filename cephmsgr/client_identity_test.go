@@ -111,28 +111,28 @@ func TestClientSharesOneAddressNonceForEveryOSDAndMDSConnection(t *testing.T) {
 				t.Fatal("dialed client has no address nonce")
 			}
 			var seen []clientIdent
-			osd0, err := c.OpenOSD(ctx, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
+			osd0, err := OpenOSD(ctx, c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			seen = append(seen, nextClientIdent(t, ctx, idents, "192.0.2.1:6804"))
-			if _, err := c.OpenOSD(ctx, OSDTarget{ID: 1, Address: "192.0.2.2:6804"}); err != nil {
+			if _, err := OpenOSD(ctx, c, OSDTarget{ID: 1, Address: "192.0.2.2:6804"}); err != nil {
 				t.Fatal(err)
 			}
 			seen = append(seen, nextClientIdent(t, ctx, idents, "192.0.2.2:6804"))
-			if _, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); err != nil {
+			if _, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); err != nil {
 				t.Fatal(err)
 			}
 			seen = append(seen, nextClientIdent(t, ctx, idents, "192.0.2.1:6805"))
 			// The MDS registers stateful client connections by this one
 			// address: a second handle at the MDS address is refused.
-			if _, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 8, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, ErrMDSAddressInUse) {
+			if _, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 8, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, ErrMDSAddressInUse) {
 				t.Fatal("second handle at one MDS address", err)
 			}
 			if err := osd0.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := c.OpenOSD(ctx, OSDTarget{ID: 0, Address: "192.0.2.1:6804"}); err != nil {
+			if _, err := OpenOSD(ctx, c, OSDTarget{ID: 0, Address: "192.0.2.1:6804"}); err != nil {
 				t.Fatal(err)
 			}
 			seen = append(seen, nextClientIdent(t, ctx, idents, "192.0.2.1:6804"))
@@ -151,7 +151,7 @@ func TestClientSharesOneAddressNonceForEveryOSDAndMDSConnection(t *testing.T) {
 			if other.Snapshot().AddressNonce == 0 || other.Snapshot().AddressNonce == shared {
 				t.Fatal("a new client did not sample its own nonce", other.Snapshot().AddressNonce, shared)
 			}
-			if _, err := other.OpenOSD(ctx, OSDTarget{ID: 0, Address: "192.0.2.1:6804"}); err != nil {
+			if _, err := OpenOSD(ctx, other, OSDTarget{ID: 0, Address: "192.0.2.1:6804"}); err != nil {
 				t.Fatal(err)
 			}
 			if got := nextClientIdent(t, ctx, idents, "192.0.2.1:6804"); got.nonce != other.Snapshot().AddressNonce {
@@ -195,7 +195,7 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 		}
 		return got.reply
 	}
-	first, err := c.OpenOSD(ctx, target)
+	first, err := OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
 	}
-	second, err := c.OpenOSD(ctx, target)
+	second, err := OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 				}
 			})
 			target := MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}
-			m, err := c.OpenMDS(ctx, target)
+			m, err := OpenMDS(ctx, c, target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -342,7 +342,7 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			if err := m.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := c.OpenMDS(ctx, target); err != nil {
+			if _, err := OpenMDS(ctx, c, target); err != nil {
 				t.Fatal("reopened MDS handle at the same address", err)
 			}
 			<-peers

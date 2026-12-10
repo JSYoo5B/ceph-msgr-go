@@ -73,7 +73,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		t.Fatalf("expected a healthy three-replica placement: %+v", route)
 	}
 	globalID := c.Snapshot().GlobalID
-	old, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+	old, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address})
+	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer notifier.Close()
-	n, err := notifier.OpenOSD(ctx, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address})
+	n, err := cephmsgr.OpenOSD(ctx, notifier, cephmsgr.OSDTarget{ID: fresh.ID, Address: fresh.Address})
 	if err != nil {
 		t.Fatal(err)
 	}

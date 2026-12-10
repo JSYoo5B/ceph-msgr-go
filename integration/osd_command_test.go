@@ -257,7 +257,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			}},
 			{"another incarnation", cephmsgr.OSDTarget{ID: primary, Address: otherIncarnation(t, base.Address)}, func(error) bool { return true }},
 		} {
-			connection, err := probe.OpenOSD(ctx, tc.target)
+			connection, err := cephmsgr.OpenOSD(ctx, probe, tc.target)
 			if err == nil {
 				connection.Close()
 				t.Fatalf("%s at the primary's endpoint was admitted as %+v", tc.name, tc.target)
@@ -504,7 +504,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					}
 					redials := 1
 					if ending == "Client.Close" {
-						if _, err := subject.OpenOSD(ctx, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}); !errors.Is(err, messenger.ErrClosed) {
+						if _, err := cephmsgr.OpenOSD(ctx, subject, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address}); !errors.Is(err, messenger.ErrClosed) {
 							t.Fatal("the closed client opened an OSD connection", err)
 						}
 					} else {

@@ -42,7 +42,7 @@ func TestOSDSparseReadPublicFreshNativePayloads(t *testing.T) {
 			c, peers, _ := osdTestClient(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -85,7 +85,7 @@ func TestOSDSparseReadPublicFreshNativePayloads(t *testing.T) {
 
 func TestOSDSparseReadLocalRejectionNeverSends(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,9 +101,9 @@ func TestOSDSparseReadLocalRejectionNeverSends(t *testing.T) {
 		input.ModificationTime = OSDTime{}
 		input.Operations = []OSDOperation{{Code: OSDSparseRead, Length: 16, SparseRead: OSDSparseReadInput{MaxOutputBytes: 512}}}
 		edit(&input)
-		before := c.osdConns().next.Load()
+		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(context.Background(), input)
-		if err == nil || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
+		if err == nil || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("invalid sparse read submitted", err)
 		}
 		select {

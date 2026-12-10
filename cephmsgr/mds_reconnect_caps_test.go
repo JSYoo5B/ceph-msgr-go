@@ -75,7 +75,7 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 
 func TestCephFSReconnectPrevalidatesEveryCapFlush(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 1024)
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestCephFSReconnectPrevalidatesEveryCapFlush(t *testing.T) {
 
 func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 0)
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 
 func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 	c, lost, peers, ctx := lostCephFSSession(t, 0)
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestCephFSReconnectCapFlushRefusalPreservesTypedCauseAndUnknownFlush(t *tes
 	for _, op := range []uint32{mds.SessionClose, mds.SessionReject} {
 		t.Run(map[uint32]string{mds.SessionClose: "CLOSE", mds.SessionReject: "REJECT"}[op], func(t *testing.T) {
 			c, lost, peers, ctx := lostCephFSSession(t, 0)
-			m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+			m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
 			if err != nil {
 				t.Fatal(err)
 			}

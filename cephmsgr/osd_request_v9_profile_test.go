@@ -67,9 +67,9 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 		bad := nextRoute
 		bad.Placement = cloneOSDPlacement(nextRoute.Placement)
 		edit(&bad)
-		before := c.osdConns().next.Load()
+		before := refOf(c).osdConns().next.Load()
 		w, result, err := next.ReconnectWatch(ctx, watch.w, bad)
-		if w != nil || err == nil || result.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
+		if w != nil || err == nil || result.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 			t.Fatal("failed preflight submitted", result, err)
 		}
 		c.core.Mu.Lock()

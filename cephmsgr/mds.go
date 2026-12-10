@@ -65,7 +65,7 @@ type mdsTargetKey struct{ filesystemID, rank int32 }
 // its cached slot and waits for setup/transport cleanup. Client.Close also
 // owns its lifetime.
 type MDSConnection struct {
-	client    *Client
+	client    *clientRef
 	target    MDSTarget
 	address   ceph.Address
 	ctx       context.Context
@@ -86,7 +86,8 @@ type MDSConnection struct {
 // client shutdown or terminal transport failure. One handle is shared for each
 // (FilesystemID,Rank) and exact decoded address, preserving address family and
 // nonce. A different address requires closing the old handle first.
-func (c *Client) OpenMDS(ctx context.Context, target MDSTarget) (*MDSConnection, error) {
+func OpenMDS(ctx context.Context, owner *Client, target MDSTarget) (*MDSConnection, error) {
+	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -257,7 +258,7 @@ func (m *MDSConnection) open(ctx context.Context) error {
 	}
 }
 
-func (c *Client) nextMDSTransaction() (uint64, error) {
+func (c *clientRef) nextMDSTransaction() (uint64, error) {
 	for {
 		previous := c.mdsConns().next.Load()
 		if previous == ^uint64(0) {

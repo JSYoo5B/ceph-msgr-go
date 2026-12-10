@@ -86,7 +86,7 @@ func TestCephOSDXattrNamespacesIntegration(t *testing.T) {
 			}
 			// One independent caller-selected DELETE cleans the new object.
 			// This is not a replay of a tested SET or uncertain create outcome.
-			cleanup, err := c.OpenOSD(restore, cephmsgr.OSDTarget{ID: state.oracle.ID, Address: state.oracle.Address})
+			cleanup, err := cephmsgr.OpenOSD(restore, c, cephmsgr.OSDTarget{ID: state.oracle.ID, Address: state.oracle.Address})
 			if err != nil {
 				t.Error("open explicitly targeted namespace cleanup", err)
 				continue

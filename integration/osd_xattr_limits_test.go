@@ -84,7 +84,7 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 			return
 		}
 		_ = o.Close()
-		cleanup, err := c.OpenOSD(cleanupCtx, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+		cleanup, err := cephmsgr.OpenOSD(cleanupCtx, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 		if err != nil {
 			t.Error(err)
 			return

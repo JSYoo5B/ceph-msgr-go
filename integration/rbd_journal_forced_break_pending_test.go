@@ -756,7 +756,7 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	}
 	defer fresh.Close()
 	fp.FreshGlobalID, fp.FreshNonce = fresh.Snapshot().GlobalID, fresh.Snapshot().AddressNonce
-	freshConn, err := fresh.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route0.Primary, Address: route0.Address})
+	freshConn, err := cephmsgr.OpenOSD(ctx, fresh, cephmsgr.OSDTarget{ID: route0.Primary, Address: route0.Address})
 	if err != nil {
 		t.Fatal("the new client's connection to osd", route0.Primary, err)
 	}

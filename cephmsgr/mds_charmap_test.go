@@ -42,15 +42,15 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 		t.Fatal("the opt-in bitset is not the CephFS bitset plus CHARMAP", MDSCephFSCharmapClientFeatures())
 	}
 	c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *Options) { o.EnableCephFSCharmap = true })
-	got := c.MDSClientFeatures()
+	got := MDSClientFeatures(c)
 	if !bytes.Equal(got, mds.CephFSCharmapClientFeatures) {
 		t.Fatal("opt-in client reports another declaration", got)
 	}
 	got[2] = 0
-	if !bytes.Equal(c.MDSClientFeatures(), mds.CephFSCharmapClientFeatures) || !bytes.Equal(mds.CephFSCharmapClientFeatures, want) {
+	if !bytes.Equal(MDSClientFeatures(c), mds.CephFSCharmapClientFeatures) || !bytes.Equal(mds.CephFSCharmapClientFeatures, want) {
 		t.Fatal("the reported declaration aliases the client's own")
 	}
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}

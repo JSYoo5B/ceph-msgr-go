@@ -41,7 +41,7 @@ func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
 
 func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestOSDMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 
 func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 	c, peers, _ := osdTestClient(t)
-	o, err := c.OpenOSD(context.Background(), OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}

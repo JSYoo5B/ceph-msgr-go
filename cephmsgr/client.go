@@ -52,7 +52,7 @@ type Client struct {
 }
 
 func init() {
-	client.SetAccessor(func(c *Client) *client.Core { return c.core })
+	client.SetAccessor(func(c *Client) (*client.Core, *Options) { return c.core, &c.options })
 }
 
 // Dial establishes and authenticates a MON connection and verifies a MonMap
@@ -184,30 +184,6 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 // client: auth, with the MON admission features its options select.
 func (c *Client) monAuthenticator(auth *cephx.Client) messenger.Authenticator {
 	return policy.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.replicatedPG()}
-}
-
-func (c *Client) openFreshMDS(ctx context.Context, address ceph.Address, rank int32, auth messenger.Authenticator) (*messenger.Transport, error) {
-	conn, address, err := c.core.DialPeer(ctx, connect.DialAddress(address), address)
-	if err != nil {
-		return nil, err
-	}
-	// A fresh MDS transport identifies as the client's one instance, like
-	// every OSD transport (client.Core.OpenInstance). Only this explicit MDS
-	// entry selects fresh stateful admission; ordinary sessions stay lossy.
-	if c.options.EnableCephFS {
-		return policy.HandshakeFreshCephFS(ctx, conn, address, rank, auth, connect.Mode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
-	}
-	return policy.HandshakeFreshMDS(ctx, conn, address, rank, auth, connect.Mode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
-}
-
-// resumeCephFS dials the same MDS address and resumes a stateful CephFS
-// Messenger session with SESSION_RECONNECT.
-func (c *Client) resumeCephFS(ctx context.Context, address ceph.Address, rank int32, auth messenger.Authenticator, state messenger.ResumeState) (*messenger.Transport, error) {
-	conn, err := c.core.Config.DialContext(ctx, "tcp", connect.DialAddress(address))
-	if err != nil {
-		return nil, err
-	}
-	return policy.HandshakeResumeCephFS(ctx, conn, address, rank, auth, connect.Mode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, state)
 }
 
 // Close is idempotent and waits for all connection workers to exit. It fails

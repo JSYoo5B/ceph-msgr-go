@@ -224,8 +224,8 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	client := recoveryClient(t, ctx, identity, key, dials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS, o.EnableCephFSCharmap = true, true, true })
 	snap := client.Snapshot()
 	control.goGIDs[snap.GlobalID] = true
-	if !bytes.Equal(client.MDSClientFeatures(), cephmsgr.MDSCephFSCharmapClientFeatures()) {
-		t.Fatal("the opt-in client does not declare the charmap bitset", client.MDSClientFeatures())
+	if !bytes.Equal(cephmsgr.MDSClientFeatures(client), cephmsgr.MDSCephFSCharmapClientFeatures()) {
+		t.Fatal("the opt-in client does not declare the charmap bitset", cephmsgr.MDSClientFeatures(client))
 	}
 	metadata := func(role string) map[string]string {
 		return map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-" + role, "root": "/"}
@@ -238,7 +238,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	var dirIno, cIno, linkIno, renameIno uint64
 	inodes := map[string]uint64{}
 	realms := map[uint64]cephmsgr.MDSSnapRealm{}
-	facts := map[string]any{"global_id": snap.GlobalID, "shared_nonce": snap.AddressNonce, "declared_hex": hex.EncodeToString(client.MDSClientFeatures()), "wire_names": charmapWireNames}
+	facts := map[string]any{"global_id": snap.GlobalID, "shared_nonce": snap.AddressNonce, "declared_hex": hex.EncodeToString(cephmsgr.MDSClientFeatures(client)), "wire_names": charmapWireNames}
 	var replies []charmapReply
 	caseTimes := map[string]int64{}
 	t.Cleanup(func() {
@@ -383,7 +383,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 
 	if !leaf("opt_in_session_and_native_charmap", func(t *testing.T) {
 		var err error
-		if connection, err = client.OpenMDS(ctx, target(current.MDS)); err != nil {
+		if connection, err = cephmsgr.OpenMDS(ctx, client, target(current.MDS)); err != nil {
 			t.Fatal(err)
 		}
 		if session, err = connection.OpenSession(ctx, options); err != nil {
@@ -458,7 +458,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		plain, _ := mdsCommandClient(t, ctx, identity, key, current.MDS.Endpoint, true, func(o *cephmsgr.Options) { o.EnableCephFS = true })
 		gid := plain.Snapshot().GlobalID
 		control.goGIDs[gid] = true
-		conn, err := plain.OpenMDS(ctx, target(current.MDS))
+		conn, err := cephmsgr.OpenMDS(ctx, plain, target(current.MDS))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -704,7 +704,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		dials.allowMDS(next.Endpoint)
-		if connection, err = client.OpenMDS(ctx, target(*next)); err != nil {
+		if connection, err = cephmsgr.OpenMDS(ctx, client, target(*next)); err != nil {
 			t.Fatal(err)
 		}
 		opening, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -744,7 +744,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		plain, _ := mdsCommandClient(t, ctx, identity, key, next.Endpoint, true, func(o *cephmsgr.Options) { o.EnableCephFS = true })
 		plainGID := plain.Snapshot().GlobalID
 		control.goGIDs[plainGID] = true
-		plainConn, err := plain.OpenMDS(ctx, target(*next))
+		plainConn, err := cephmsgr.OpenMDS(ctx, plain, target(*next))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -792,7 +792,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		plain := recoveryClient(t, ctx, identity, key, plainDials, func(o *cephmsgr.Options) { o.EnableMDS, o.EnableCephFS = true, true })
 		plainSnap := plain.Snapshot()
 		control.goGIDs[plainSnap.GlobalID] = true
-		plainConn, err := plain.OpenMDS(ctx, target(before))
+		plainConn, err := cephmsgr.OpenMDS(ctx, plain, target(before))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -876,7 +876,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		dials.allowMDS(next.Endpoint)
-		if connection, err = client.OpenMDS(ctx, target(*next)); err != nil {
+		if connection, err = cephmsgr.OpenMDS(ctx, client, target(*next)); err != nil {
 			t.Fatal(err)
 		}
 		opening, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -893,7 +893,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		plainDials.allowMDS(next.Endpoint)
-		plainConn2, err := plain.OpenMDS(ctx, target(*next))
+		plainConn2, err := cephmsgr.OpenMDS(ctx, plain, target(*next))
 		if err != nil {
 			t.Fatal(err)
 		}

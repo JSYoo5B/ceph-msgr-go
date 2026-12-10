@@ -242,7 +242,7 @@ func rbdJournalFenceControlOf(t *testing.T, s rbdJournalHeldSteps, c *cephmsgr.C
 	snapshot := c.Snapshot()
 	control := &rbdJournalFenceControl{GlobalID: snapshot.GlobalID, AddressNonce: snapshot.AddressNonce}
 	for _, route := range routes {
-		o, err := c.OpenOSD(s.ctx, cephmsgr.OSDTarget{ID: route.Primary, Address: route.Address})
+		o, err := cephmsgr.OpenOSD(s.ctx, c, cephmsgr.OSDTarget{ID: route.Primary, Address: route.Address})
 		if err != nil {
 			t.Fatalf("the control client's connection to osd.%d: %v", route.Primary, err)
 		}

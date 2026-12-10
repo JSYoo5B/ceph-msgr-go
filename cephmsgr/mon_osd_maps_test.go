@@ -317,7 +317,7 @@ func monOSDMapsTestTerminal(t *testing.T, ctx context.Context, stream *OSDMapStr
 func TestMonOSDMapWatchRawFIFOOwnershipAndLocalCancellation(t *testing.T) {
 	c, ctx, peers := monOSDMapsTestFixture(t)
 	p := monOSDMapsTestNextPeer(t, ctx, peers)
-	stream, err := c.WatchOSDMaps(ctx, OSDMapOptions{StartEpoch: 5})
+	stream, err := WatchOSDMaps(ctx, c, OSDMapOptions{StartEpoch: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestMonOSDMapWatchRawFIFOOwnershipAndLocalCancellation(t *testing.T) {
 	if c.options.EnableOSD {
 		t.Fatal("MON-only map fixture unexpectedly requested OSD service tickets")
 	}
-	if _, err := c.WatchOSDMaps(ctx, OSDMapOptions{}); !errors.Is(err, ErrOSDMapWatchActive) {
+	if _, err := WatchOSDMaps(ctx, c, OSDMapOptions{}); !errors.Is(err, ErrOSDMapWatchActive) {
 		t.Fatal("a second MON map receiver was admitted", err)
 	}
 	first := osdMapsMessage(1, [16]byte{1}, []OSDMapBlob{{Epoch: 5, Data: []byte{0, 255, 7}}}, []OSDMapBlob{{Epoch: 6, Data: []byte{8}}})
@@ -365,7 +365,7 @@ func TestMonOSDMapWatchRecoveryUsesAcceptedBlobCursor(t *testing.T) {
 		t.Run("epoch-"+strconv.FormatUint(uint64(profile.start), 10), func(t *testing.T) {
 			c, ctx, peers := monOSDMapsTestFixture(t)
 			first := monOSDMapsTestNextPeer(t, ctx, peers)
-			stream, err := c.WatchOSDMaps(ctx, OSDMapOptions{StartEpoch: profile.start})
+			stream, err := WatchOSDMaps(ctx, c, OSDMapOptions{StartEpoch: profile.start})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -382,7 +382,7 @@ func TestMonOSDMapWatchRecoveryUsesAcceptedBlobCursor(t *testing.T) {
 			first.conn.Close()
 			second := monOSDMapsTestNextPeer(t, ctx, peers)
 			second.subscription(t, ctx, profile.next) // queued, not consumed; never below StartEpoch.
-			if err := c.handleMonOSDMap(previous, message.Message{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
+			if err := refOf(c).handleMonOSDMap(previous, message.Message{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
 				t.Fatal("retired MON map source was decoded", err)
 			}
 			monOSDMapsTestBatch(t, ctx, stream, accepted)
@@ -399,7 +399,7 @@ func TestMonOSDMapWatchRecoveryUsesAcceptedBlobCursor(t *testing.T) {
 func TestMonOSDMapWatchEmptyPublicationDoesNotAdvanceInitialCursor(t *testing.T) {
 	c, ctx, peers := monOSDMapsTestFixture(t)
 	first := monOSDMapsTestNextPeer(t, ctx, peers)
-	stream, err := c.WatchOSDMaps(ctx, OSDMapOptions{StartEpoch: 17})
+	stream, err := WatchOSDMaps(ctx, c, OSDMapOptions{StartEpoch: 17})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +424,7 @@ func TestMonOSDMapWatchOverflowDrainsFIFOAndPreservesSharedCommands(t *testing.T
 		t.Run(profile.name, func(t *testing.T) {
 			c, ctx, peers := monOSDMapsTestFixture(t)
 			p := monOSDMapsTestNextPeer(t, ctx, peers)
-			stream, err := c.WatchOSDMaps(ctx, OSDMapOptions{MaxBufferedBytes: profile.limit})
+			stream, err := WatchOSDMaps(ctx, c, OSDMapOptions{MaxBufferedBytes: profile.limit})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -440,7 +440,7 @@ func TestMonOSDMapWatchOverflowDrainsFIFOAndPreservesSharedCommands(t *testing.T
 			monOSDMapsTestTerminal(t, ctx, stream, ErrOSDMapWatchOverflow)
 			stream.Close()
 			monOSDMapsTestTerminal(t, ctx, stream, ErrOSDMapWatchOverflow)
-			replacement, err := c.WatchOSDMaps(ctx, OSDMapOptions{})
+			replacement, err := WatchOSDMaps(ctx, c, OSDMapOptions{})
 			if err != nil {
 				t.Fatal("overflow did not release the map watch slot", err)
 			}
@@ -456,7 +456,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 		t.Run(damage, func(t *testing.T) {
 			c, ctx, peers := monOSDMapsTestFixture(t)
 			p := monOSDMapsTestNextPeer(t, ctx, peers)
-			stream, err := c.WatchOSDMaps(ctx, OSDMapOptions{})
+			stream, err := WatchOSDMaps(ctx, c, OSDMapOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -532,7 +532,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 func TestMonOSDMapWatchConcurrentNextTransfersEachBatchOnce(t *testing.T) {
 	c, ctx, peers := monOSDMapsTestFixture(t)
 	p := monOSDMapsTestNextPeer(t, ctx, peers)
-	stream, err := c.WatchOSDMaps(ctx, OSDMapOptions{})
+	stream, err := WatchOSDMaps(ctx, c, OSDMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -574,7 +574,7 @@ func TestMonOSDMapWatchCloseAndLifetimeDrainAcceptedFIFO(t *testing.T) {
 			p := monOSDMapsTestNextPeer(t, ctx, peers)
 			lifetime, cancel := context.WithCancel(ctx)
 			defer cancel()
-			stream, err := c.WatchOSDMaps(lifetime, OSDMapOptions{})
+			stream, err := WatchOSDMaps(lifetime, c, OSDMapOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -603,7 +603,7 @@ func TestMonOSDMapWatchCloseAndLifetimeDrainAcceptedFIFO(t *testing.T) {
 			monOSDMapsTestTerminal(t, ctx, stream, want)
 			if closer != "client" {
 				monOSDMapsTestBarrier(t, ctx, c)
-				replacement, err := c.WatchOSDMaps(ctx, OSDMapOptions{})
+				replacement, err := WatchOSDMaps(ctx, c, OSDMapOptions{})
 				if err != nil {
 					t.Fatal("terminated watch did not release its slot", err)
 				}
@@ -617,7 +617,7 @@ func TestMonOSDMapWatchCloseAndLifetimeDrainAcceptedFIFO(t *testing.T) {
 func TestMonOSDMapWatchIgnoresUnadmittedAndUnregisteredSources(t *testing.T) {
 	c, ctx, peers := monOSDMapsTestFixture(t)
 	p := monOSDMapsTestNextPeer(t, ctx, peers)
-	stream, err := c.WatchOSDMaps(ctx, OSDMapOptions{})
+	stream, err := WatchOSDMaps(ctx, c, OSDMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -627,17 +627,17 @@ func TestMonOSDMapWatchIgnoresUnadmittedAndUnregisteredSources(t *testing.T) {
 	source := c.core.Mon
 	c.core.Mu.Unlock()
 	bad := message.Message{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}
-	if err := c.handleMonOSDMap(new(messenger.Session), bad); err != nil {
+	if err := refOf(c).handleMonOSDMap(new(messenger.Session), bad); err != nil {
 		t.Fatal("unregistered source decoded an OSD map", err)
 	}
 	isolated := &Client{options: c.options, core: &client.Core{Mon: source}}
-	isolated.osdMaps().watch = &OSDMapStream{client: isolated, source: source, changed: make(chan struct{}), cancel: func() {}}
-	if err := isolated.handleMonOSDMap(source, bad); err != nil {
+	refOf(isolated).osdMaps().watch = &OSDMapStream{client: refOf(isolated), source: source, changed: make(chan struct{}), cancel: func() {}}
+	if err := refOf(isolated).handleMonOSDMap(source, bad); err != nil {
 		t.Fatal("unadmitted MON decoded an OSD map", err)
 	}
 	isolated.core.MonReady = true
-	isolated.osdMaps().watch.source = new(messenger.Session)
-	if err := isolated.handleMonOSDMap(source, bad); err != nil {
+	refOf(isolated).osdMaps().watch.source = new(messenger.Session)
+	if err := refOf(isolated).handleMonOSDMap(source, bad); err != nil {
 		t.Fatal("watch registered to another session decoded an OSD map", err)
 	}
 	monOSDMapsTestBarrier(t, ctx, c)
@@ -666,7 +666,7 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 		t.Run(profile, func(t *testing.T) {
 			c, ctx, peers := monOSDMapsTestFixture(t)
 			primary := monOSDMapsTestNextPeer(t, ctx, peers)
-			stream, err := c.WatchOSDMaps(ctx, OSDMapOptions{StartEpoch: 11})
+			stream, err := WatchOSDMaps(ctx, c, OSDMapOptions{StartEpoch: 11})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -689,7 +689,7 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 				err   error
 			}
 			returned := make(chan result, 1)
-			go func() { batch, err := c.RequestOSDMaps(ctx, request); returned <- result{batch, err} }()
+			go func() { batch, err := RequestOSDMaps(ctx, c, request); returned <- result{batch, err} }()
 			private := monOSDMapsTestNextPeer(t, ctx, peers)
 			admission := private.nextRequest(t, ctx, 5)
 			if admission.Transaction != 0 || admission.Version != 1 || admission.CompatVersion != 0 || len(admission.Front) != 0 {
@@ -759,7 +759,7 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 			operation, cancelOperation := context.WithCancel(ctx)
 			defer cancelOperation()
 			result := make(chan error, 1)
-			go func() { _, err := c.RequestOSDMaps(operation, OSDMapRequest{}); result <- err }()
+			go func() { _, err := RequestOSDMaps(operation, c, OSDMapRequest{}); result <- err }()
 			private := monOSDMapsTestNextPeer(t, ctx, peers)
 			private.nextRequest(t, ctx, 5)
 			private.nextRequest(t, ctx, ceph.SubscribeMessage)
@@ -772,7 +772,7 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 			if closer == "operation" {
 				// The pending private request owns this client's sole MaxInFlight
 				// slot. Watch registration and delivery must not require that slot.
-				stream, err := c.WatchOSDMaps(ctx, OSDMapOptions{})
+				stream, err := WatchOSDMaps(ctx, c, OSDMapOptions{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -829,10 +829,10 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			watchBase, watchCancel := context.WithCancel(base)
 			gate := &logTestLoopGate{Context: watchBase, entered: make(chan struct{}), release: make(chan struct{})}
 			gate.armed.Store(true)
-			stream := &OSDMapStream{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 1024, changed: make(chan struct{})}
+			stream := &OSDMapStream{client: refOf(c), ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 1024, changed: make(chan struct{})}
 			var source *messenger.Session
-			source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { c.stopOSDMapForFailedSession(source, err) })
-			c.core.Mon, c.core.MonReady, c.osdMaps().watch = source, true, stream
+			source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { refOf(c).stopOSDMapForFailedSession(source, err) })
+			c.core.Mon, c.core.MonReady, refOf(c).osdMaps().watch = source, true, stream
 			stream.source, stream.observed = source, source
 			c.core.Sessions[source] = struct{}{}
 			c.core.WG.Add(2)
@@ -841,7 +841,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			t.Cleanup(func() { gate.unblock(); finish(); c.Close(); peer.Close(); watchCancel() })
 			awaitCleanup(t, ctx, gate.entered)
 			accepted := osdMapsMessage(1, [16]byte{1}, nil, []OSDMapBlob{{Epoch: 5, Data: []byte{9}}})
-			if err := c.handleMonOSDMap(source, accepted); err != nil {
+			if err := refOf(c).handleMonOSDMap(source, accepted); err != nil {
 				t.Fatal(err)
 			}
 			cause := &net.OpError{Op: "read", Net: "tcp", Err: transport.ErrCRC}
@@ -871,7 +871,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				if late == "malformed" {
 					message.Front = message.Front[:len(message.Front)-1]
 				}
-				err := c.handleMonOSDMap(source, message)
+				err := refOf(c).handleMonOSDMap(source, message)
 				if late == "malformed" {
 					if err != nil && !errors.Is(err, ErrMalformedMessage) {
 						t.Fatal("late callback returned an unrelated error", err)
@@ -933,7 +933,7 @@ func TestMonOSDMapRequestFirstFatalCauseSurvivesCancellationAndCleanup(t *testin
 			defer cancelOperation()
 			result := make(chan error, 1)
 			go func() {
-				_, err := c.RequestOSDMaps(operation, OSDMapRequest{FullFirst: 7, FullLast: 7})
+				_, err := RequestOSDMaps(operation, c, OSDMapRequest{FullFirst: 7, FullLast: 7})
 				result <- err
 			}()
 			private := monOSDMapsTestNextPeer(t, ctx, peers)
@@ -1025,7 +1025,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				// Exercise the actual Send/wait error arbitration with both events
 				// already published. The public join test deliberately leaves select
 				// ordering free; this checks the cancellation branch independently.
-				err := c.requestedOSDMapError(source, operation.Err())
+				err := refOf(c).requestedOSDMapError(source, operation.Err())
 				if failure == "fatal" {
 					if err != cause {
 						t.Fatal("local cancellation replaced the first fatal source cause", err, cause)

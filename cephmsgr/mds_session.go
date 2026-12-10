@@ -88,9 +88,9 @@ func MDSCephFSCharmapClientFeatures() []byte { return slices.Clone(mds.CephFSCha
 
 // MDSClientFeatures is the exact bitset this client declares in REQUEST_OPEN.
 // It is fixed by the selected profile and cannot be widened by the caller.
-func (c *Client) MDSClientFeatures() []byte { return slices.Clone(c.mdsClientFeatures()) }
+func MDSClientFeatures(owner *Client) []byte { return slices.Clone(refOf(owner).mdsClientFeatures()) }
 
-func (c *Client) mdsClientFeatures() []byte {
+func (c *clientRef) mdsClientFeatures() []byte {
 	switch {
 	case c.options.EnableCephFSCharmap:
 		return mds.CephFSCharmapClientFeatures

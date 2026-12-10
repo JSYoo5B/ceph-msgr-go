@@ -1271,7 +1271,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 			return o
 		}
 		dials := osdDials.Load()
-		o, err := subject.OpenOSD(ctx, cephmsgr.OSDTarget{ID: r.Primary, Address: r.Address})
+		o, err := cephmsgr.OpenOSD(ctx, subject, cephmsgr.OSDTarget{ID: r.Primary, Address: r.Address})
 		if err != nil {
 			t.Fatalf("subject explicit connection to osd.%d: %v", r.Primary, err)
 		}
@@ -1360,7 +1360,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 			if p, err := recoveryObjectPlacement(cleanup, observer, plan.Pool, header); err == nil && addresses[p.Primary] != "" {
 				r.Epoch, r.Primary, r.Address = p.Epoch, p.Primary, addresses[p.Primary]
 			}
-			if o, err := subject.OpenOSD(cleanup, cephmsgr.OSDTarget{ID: r.Primary, Address: r.Address}); err == nil {
+			if o, err := cephmsgr.OpenOSD(cleanup, subject, cephmsgr.OSDTarget{ID: r.Primary, Address: r.Address}); err == nil {
 				req := request(r, classOp("lock", "unlock", cephmsgr.OSDCallWrite, rbdLockUnlockInput(lockCookie)))
 				req.ModificationTime = now()
 				reply, err := o.Request(cleanup, req)
@@ -1566,7 +1566,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		// No frame can be identified. Wait on the state itself: the observer
 		// reads the object's size until it is the earlier size plus the
 		// entry. Any other size, or the end of the caller, fails at once.
-		o, err := observer.OpenOSD(ctx, cephmsgr.OSDTarget{ID: targetRoute.Primary, Address: targetRoute.Address})
+		o, err := cephmsgr.OpenOSD(ctx, observer, cephmsgr.OSDTarget{ID: targetRoute.Primary, Address: targetRoute.Address})
 		if err != nil {
 			t.Fatal("observer explicit OSD connection", err)
 		}
@@ -1725,7 +1725,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		// changes nothing the earlier stages judged.
 		ol := record.OwnerLoss
 		hr := route(t, header)
-		oc, err := observer.OpenOSD(ctx, cephmsgr.OSDTarget{ID: hr.Primary, Address: hr.Address})
+		oc, err := cephmsgr.OpenOSD(ctx, observer, cephmsgr.OSDTarget{ID: hr.Primary, Address: hr.Address})
 		if err != nil {
 			t.Fatal("observer header connection", err)
 		}

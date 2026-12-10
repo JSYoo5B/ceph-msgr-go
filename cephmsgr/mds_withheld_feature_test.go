@@ -35,7 +35,7 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 		}},
 		"cephfs": {mds.CephFSClientFeatures, func(t *testing.T) (*MDSConnection, *mdsTestPeer, context.Context) {
 			c, peers, ctx := cephfsTestClient(t)
-			m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+			m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -45,7 +45,7 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 		// withholds and declares only CHARMAP in addition.
 		"cephfs-charmap": {mds.CephFSCharmapClientFeatures, func(t *testing.T) (*MDSConnection, *mdsTestPeer, context.Context) {
 			c, peers, ctx := cephfsTestClientOptions(t, func(*mdsTestPeer, int) {}, func(o *Options) { o.EnableCephFSCharmap = true })
-			m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+			m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,8 +55,8 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 	for name, profile := range profiles {
 		t.Run(name, func(t *testing.T) {
 			m, peer, ctx := profile.open(t)
-			if !bytes.Equal(m.client.MDSClientFeatures(), profile.declared) {
-				t.Fatal("client reports a different declaration", m.client.MDSClientFeatures())
+			if !bytes.Equal(MDSClientFeatures(m.client.owner), profile.declared) {
+				t.Fatal("client reports a different declaration", MDSClientFeatures(m.client.owner))
 			}
 			expectOpen := func() {
 				t.Helper()

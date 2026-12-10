@@ -12,7 +12,7 @@ func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
 	for _, state := range []MDSSessionState{MDSSessionRejected, MDSSessionClosed, MDSSessionLost} {
 		t.Run(stateName(state), func(t *testing.T) {
 			c := &Client{core: &client.Core{}}
-			m := &MDSConnection{client: c}
+			m := &MDSConnection{client: refOf(c)}
 			s := &MDSSession{conn: m, state: MDSSessionOpening, changed: make(chan struct{}), done: make(chan struct{})}
 			m.cephfs = s
 			cause := errors.New("terminal session")
@@ -42,7 +42,7 @@ func TestMDSSessionTerminalPublicationFollowsSlotRetirement(t *testing.T) {
 			if early {
 				t.Fatal("terminal state was published before the connection slot/address was retired")
 			}
-			if m.cephfs != nil || c.mdsConns().unresolved[m.address] != unresolved {
+			if m.cephfs != nil || refOf(c).mdsConns().unresolved[m.address] != unresolved {
 				t.Fatal("incorrect retired connection slot or uncertain address")
 			}
 			if got := s.Status(); got.State != state || !errors.Is(got.Err, cause) {

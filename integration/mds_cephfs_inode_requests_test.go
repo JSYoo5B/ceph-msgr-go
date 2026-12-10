@@ -411,7 +411,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 	}
 
 	if !t.Run("open_session_and_namespace", func(t *testing.T) {
-		connection, err := client.OpenMDS(ctx, target)
+		connection, err := cephmsgr.OpenMDS(ctx, client, target)
 		if err != nil {
 			t.Fatal(err)
 		}

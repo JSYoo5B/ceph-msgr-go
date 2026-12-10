@@ -141,7 +141,7 @@ func tierTestOpen(t *testing.T, profile OSDProfile, code OSDOpcode) (*OSDConnect
 	}
 	if profile == OSDProfileObjectHash {
 		c, peers, dials := osdTestClient(t)
-		o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+		o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}

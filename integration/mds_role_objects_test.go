@@ -329,7 +329,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	// The OSD keeps only the osd_op_history_size slowest recent requests
 	// (OpHistory::cleanup), which the stock MDS's own writes fill; widen the
 	// history on osd.0 for this test and restore the default, checked.
-	adminOSD, err := admin.OpenOSD(ctx, target)
+	adminOSD, err := cephmsgr.OpenOSD(ctx, admin, target)
 	if err != nil {
 		t.Fatal(err)
 	}

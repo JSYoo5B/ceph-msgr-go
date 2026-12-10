@@ -80,7 +80,7 @@ func cephfsTestClientOptions(t *testing.T, configure func(*mdsTestPeer, int), ch
 func cephfsOpen(t *testing.T) (*Client, *MDSConnection, *MDSSession, *mdsTestPeer, context.Context) {
 	t.Helper()
 	c, peers, ctx := cephfsTestClient(t)
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, transport.ErrFeatures) {
+	if _, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, transport.ErrFeatures) {
 		t.Fatal("MDS without CephFS Messenger features admitted", err)
 	}
 	options.EnableMDS = false
@@ -363,7 +363,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	// An OPEN without the request codec features refuses requests; a request
 	// data segment travels unchanged.
 	c3, peers, ctx3 := cephfsTestClient(t)
-	m3, err := c3.OpenMDS(ctx3, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m3, err := OpenMDS(ctx3, c3, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 			}
 		}
 	})
-	m, err := c.OpenMDS(ctx, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
+	m, err := OpenMDS(ctx, c, MDSTarget{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 
 func TestCephFSFlushJournalAndArrivalOrder(t *testing.T) {
 	c, _, s, peer, ctx := cephfsOpen(t)
-	if got := c.MDSClientFeatures(); !bytes.Equal(got, mds.CephFSClientFeatures) || !bytes.Equal(MDSSessionClientFeatures(), mds.ClientFeatures) {
+	if got := MDSClientFeatures(c); !bytes.Equal(got, mds.CephFSClientFeatures) || !bytes.Equal(MDSSessionClientFeatures(), mds.ClientFeatures) {
 		t.Fatal("declared feature accessors", got)
 	}
 	if err := s.FlushJournal(ctx); err != nil {
@@ -518,7 +518,7 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 		}
 	})
 	open := func(target MDSTarget) (*MDSSession, *mdsTestPeer) {
-		m, err := c.OpenMDS(ctx, target)
+		m, err := OpenMDS(ctx, c, target)
 		if err != nil {
 			t.Fatal(err)
 		}

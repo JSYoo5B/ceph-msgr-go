@@ -234,7 +234,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			}
 			private.Fail(messenger.ErrClosed)
 			private.Wait()
-			o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+			o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -286,7 +286,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			// A sent cache flush whose connection is lost stays unknown with
 			// its identity and is neither redialed nor resent.
 			// A distinct OSD ID opens a fresh session; the lost one is not reused.
-			o, err = c.OpenOSD(ctx, OSDTarget{ID: 1, Address: "192.0.2.1:6804"})
+			o, err = OpenOSD(ctx, c, OSDTarget{ID: 1, Address: "192.0.2.1:6804"})
 			if err != nil {
 				t.Fatal(err)
 			}

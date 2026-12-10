@@ -76,7 +76,7 @@ func enforceSnapProfileOpen(t *testing.T, profile OSDProfile) (*Client, *OSDConn
 		c, peers, _ := osdTestClient(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		t.Cleanup(cancel)
-		o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+		o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,9 +155,9 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 			request.SnapContext.Snapshots = []uint64{7, 5}
 			request.Resubmit = &unknown.Submission
 			request.RetryAttempt = 1
-			issued := c.osdConns().next.Load()
+			issued := refOf(c).osdConns().next.Load()
 			again, _ := run(request)
-			if again.Transaction != enforced.Transaction || c.osdConns().next.Load() != issued || binary.LittleEndian.Uint32(again.Front[at:])&uint32(osd.FlagEnforceSnapContext|osd.FlagRetry) != uint32(osd.FlagEnforceSnapContext|osd.FlagRetry) {
+			if again.Transaction != enforced.Transaction || refOf(c).osdConns().next.Load() != issued || binary.LittleEndian.Uint32(again.Front[at:])&uint32(osd.FlagEnforceSnapContext|osd.FlagRetry) != uint32(osd.FlagEnforceSnapContext|osd.FlagRetry) {
 				t.Fatal("explicit resubmit lost original identity or flags")
 			}
 			normalizedRetry := bytes.Clone(again.Front)
@@ -265,9 +265,9 @@ func TestOSDEnforceSnapContextRejectedReconnectRetainsOldPing(t *testing.T) {
 	watch := confirmedTestWatch(t, ctx, old, oldPeer, 5)
 	request := watchTestRoute()
 	request.EnforceSnapContext = true
-	before := c.osdConns().next.Load()
+	before := refOf(c).osdConns().next.Load()
 	got, reply, err := next.ReconnectWatch(ctx, watch, request)
-	if got != nil || !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
+	if got != nil || !errors.Is(err, osd.ErrRequest) || reply.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 		t.Fatal("invalid flag reached reconnect submission", got, reply, err)
 	}
 	c.core.Mu.Lock()

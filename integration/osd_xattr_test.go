@@ -230,7 +230,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 		if err := o.Close(); err != nil {
 			t.Error("close xattr acceptance session before cleanup", err)
 		}
-		cleanup, err := c.OpenOSD(restore, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+		cleanup, err := cephmsgr.OpenOSD(restore, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 		if err != nil {
 			t.Error("open explicitly targeted xattr cleanup session", err)
 			return

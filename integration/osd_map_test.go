@@ -71,7 +71,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 		phaseName := []string{"incremental", "full"}[phase]
 		// Fresh sessions are necessary: OSD projected_epoch suppresses maps it
 		// already sent, regardless of a later request's older epoch.
-		o, err := c.OpenOSD(ctx, target)
+		o, err := cephmsgr.OpenOSD(ctx, c, target)
 		if err != nil {
 			t.Fatal(err)
 		}

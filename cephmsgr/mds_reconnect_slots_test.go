@@ -28,9 +28,9 @@ func reconnectSlotFixture(t *testing.T, count, queued int) (*Client, *MDSConnect
 		}
 	}
 	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 4096}, core: &client.Core{Ctx: context.Background(), Auth: &cephx.Client{GlobalID: 20}, Calls: make(chan struct{}, 4)}}
-	old := &MDSConnection{client: c, globalID: 20, target: MDSTarget{FilesystemID: 7, Rank: 0}, address: ceph.Address{Nonce: 1}}
+	old := &MDSConnection{client: refOf(c), globalID: 20, target: MDSTarget{FilesystemID: 7, Rank: 0}, address: ceph.Address{Nonce: 1}}
 	lost := &MDSSession{conn: old, state: MDSSessionLost, generation: 1, open: MDSSessionOpenInfo{SupportedFeatures: allMDSCephFSFeatures}}
-	m := &MDSConnection{client: c, globalID: 20, target: old.target, address: ceph.Address{Nonce: 2}, ctx: context.Background(), session: transport}
+	m := &MDSConnection{client: refOf(c), globalID: 20, target: old.target, address: ceph.Address{Nonce: 2}, ctx: context.Background(), session: transport}
 	var state MDSReconnectState
 	for i := range count {
 		state.Resubmit = append(state.Resubmit, &MDSRequestCall{session: lost, transaction: uint64(7 + i), op: MDSOpGetattr, resolved: true,

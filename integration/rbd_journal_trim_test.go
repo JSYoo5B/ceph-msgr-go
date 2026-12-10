@@ -514,7 +514,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 	}
 	// The observer reads what the takeover left: the subject is fenced.
 	hr := s.route(t, s.journalHeader)
-	oc, err := s.observer.OpenOSD(ctx, cephmsgr.OSDTarget{ID: hr.Primary, Address: hr.Address})
+	oc, err := cephmsgr.OpenOSD(ctx, s.observer, cephmsgr.OSDTarget{ID: hr.Primary, Address: hr.Address})
 	if err != nil {
 		t.Fatal("observer journal connection", err)
 	}

@@ -30,7 +30,7 @@ func mdsSubmitBlockedAtAdmission(t *testing.T) (*Client, *MDSSession, context.Ca
 		}
 	}
 	c := &Client{options: Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
-	m := &MDSConnection{client: c, session: transport}
+	m := &MDSConnection{client: refOf(c), session: transport}
 	s := &MDSSession{conn: m, state: MDSSessionOpen, generation: 1, changed: make(chan struct{}), done: make(chan struct{}),
 		open: MDSSessionOpenInfo{SupportedFeatures: MDSCephFSClientFeatures()}}
 	m.cephfs = s

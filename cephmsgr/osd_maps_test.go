@@ -61,7 +61,7 @@ func osdMapsOpen(t *testing.T, limit uint32) (*Client, *OSDConnection, *osdTestP
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	t.Cleanup(cancel)
-	o, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+	o, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,11 +319,11 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
 			c := &Client{options: Options{MaxFrameSize: wire.DefaultLimit, MaxBufferedOSDMapBytes: 1024}, core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, FSID: [16]byte{1}, Sessions: make(map[*messenger.Session]struct{})}}
 			osdBase, osdCancel := context.WithCancel(base)
-			o := &OSDConnection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
+			o := &OSDConnection{client: refOf(c), ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 			close(o.setupDone)
 			source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, o.stopMaps)
 			o.session = source
-			c.osdConns().conns.Put(0, o)
+			refOf(c).osdConns().conns.Put(0, o)
 			c.core.Sessions[source] = struct{}{}
 			// Register real cleanup ownership without protocol workers: failure
 			// publishes Err and Done before Conn.Close or onClose completes.
@@ -411,11 +411,11 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	finish := func() { releaseOnce.Do(func() { close(release) }) }
 	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{GlobalID: 42}, Sessions: make(map[*messenger.Session]struct{})}}
 	osdBase, osdCancel := context.WithCancel(base)
-	o := &OSDConnection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
+	o := &OSDConnection{client: refOf(c), ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 	close(o.setupDone)
 	source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, o.stopMaps)
 	o.session = source
-	c.osdConns().conns.Put(0, o)
+	refOf(c).osdConns().conns.Put(0, o)
 	c.core.Sessions[source] = struct{}{}
 	c.core.WG.Add(1)
 	go func() { source.Wait(); c.core.WG.Done() }()

@@ -219,7 +219,7 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 					t.Fatal("automatic replay", extra.Transaction)
 				default:
 				}
-				if c.osdConns().next.Load() != 1 {
+				if refOf(c).osdConns().next.Load() != 1 {
 					t.Fatal("unexpected transaction allocation")
 				}
 			})

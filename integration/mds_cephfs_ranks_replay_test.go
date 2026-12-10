@@ -575,7 +575,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		for _, rank := range ranks {
 			target := topo.Ranks[rank].target(fresh.FSCID, rank)
 			var err error
-			if conns[rank], err = client.OpenMDS(ctx, target); err != nil {
+			if conns[rank], err = cephmsgr.OpenMDS(ctx, client, target); err != nil {
 				t.Fatal("open explicit MDS target of rank", rank, err)
 			}
 			if sessions[rank], err = conns[rank].OpenSession(ctx, options); err != nil {
@@ -1018,7 +1018,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		takeover.ReconnectCaps, takeover.ReconnectRealms = caps, realmState
 		reconnectStarted := time.Now()
 		takeover.ReconnectAfterFireMillis = afterFire(reconnectStarted)
-		conn, err := client.OpenMDS(ctx, takeover.ReconnectTarget)
+		conn, err := cephmsgr.OpenMDS(ctx, client, takeover.ReconnectTarget)
 		if err != nil {
 			t.Fatal("open the new rank-0 daemon", err)
 		}

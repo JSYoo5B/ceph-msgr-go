@@ -62,7 +62,7 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 		route = nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 	}
 	target := cephmsgr.OSDTarget{ID: route.ID, Address: route.Address}
-	old, err := c.OpenOSD(ctx, target)
+	old, err := cephmsgr.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 		t.Fatalf("the disconnected watch was removed after %s, before its %ds timeout", expired, timeout)
 	}
 
-	o, err := c.OpenOSD(ctx, target)
+	o, err := cephmsgr.OpenOSD(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}

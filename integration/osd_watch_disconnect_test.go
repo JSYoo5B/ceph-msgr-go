@@ -81,7 +81,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 	t.Run("timeout without pings", func(t *testing.T) {
 		name := seeded.Objects[0]
 		route := place(name)
-		o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+		o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +115,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 	t.Run("object deleted by another client", func(t *testing.T) {
 		name := seeded.Objects[1]
 		route := place(name)
-		o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+		o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,7 +140,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer deleter.Close()
-		d, err := deleter.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+		d, err := cephmsgr.OpenOSD(ctx, deleter, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal(err)
 		}

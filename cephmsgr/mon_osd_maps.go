@@ -34,7 +34,7 @@ type OSDMapOptions struct {
 // History can be trimmed and batches duplicated; no complete-chain guarantee
 // is implied. Overflow ends this watch instead of dropping incremental data.
 type OSDMapStream struct {
-	client     *Client
+	client     *clientRef
 	ctx        context.Context
 	cancel     context.CancelFunc
 	done       chan struct{}
@@ -60,7 +60,8 @@ type OSDMapStream struct {
 // the epoch last consumed by Next. This is a delivery cursor, not an applied map.
 // Closing is local: no remote unsubscribe is implied. MOSDMap has no generation
 // identifier, so late batches from a prior watch on the same MON may arrive.
-func (c *Client) WatchOSDMaps(ctx context.Context, options OSDMapOptions) (*OSDMapStream, error) {
+func WatchOSDMaps(ctx context.Context, owner *Client, options OSDMapOptions) (*OSDMapStream, error) {
+	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -165,7 +166,7 @@ func (s *OSDMapStream) Next(ctx context.Context) (OSDMapBatch, error) {
 
 // Preserve a registered source's terminal protocol error before a replacement
 // can make it stale. Custom error inspection and cancellation run outside mu.
-func (c *Client) stopOSDMapForFailedSession(source *messenger.Session, err error) {
+func (c *clientRef) stopOSDMapForFailedSession(source *messenger.Session, err error) {
 	if !client.FatalSessionError(err) {
 		return
 	}
@@ -284,7 +285,7 @@ func (s *OSDMapStream) run() {
 	}
 }
 
-func (c *Client) handleMonOSDMap(source *messenger.Session, m message.Message) error {
+func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message) error {
 	c.core.Mu.Lock()
 	s := c.osdMaps().watch
 	accept := s != nil && s.acceptsLocked(source)

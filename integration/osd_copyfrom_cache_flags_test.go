@@ -219,7 +219,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 	run := func(t *testing.T, code cephmsgr.OSDOpcode, dst string, tc copyCell) {
 		t.Helper()
 		r := route(plan.Base, dst)
-		o, err := client.OpenOSD(ctx, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
+		o, err := cephmsgr.OpenOSD(ctx, client, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
 		if err != nil {
 			t.Fatal("explicit OSD", err)
 		}

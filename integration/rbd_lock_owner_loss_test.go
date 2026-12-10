@@ -1362,7 +1362,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	target := cephmsgr.OSDTarget{ID: headerRoute.Primary, Address: headerRoute.Address}
 	open := func(t *testing.T, p *party) {
 		t.Helper()
-		o, err := p.client.OpenOSD(ctx, target)
+		o, err := cephmsgr.OpenOSD(ctx, p.client, target)
 		if err != nil {
 			t.Fatal(p.role, "explicit OSD connection", err)
 		}
@@ -1701,7 +1701,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 				// opened after that one is closed releases.
 				cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
 				_ = zombie.conn.Close()
-				if o, err := zombie.client.OpenOSD(cleanup, target); err == nil {
+				if o, err := cephmsgr.OpenOSD(cleanup, zombie.client, target); err == nil {
 					zombie.conn = o
 				}
 				stop()

@@ -393,7 +393,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	}
 	subject := func(t *testing.T, c *cephmsgr.Client, which string, r cephmsgr.OSDRequest, route cachePoolPlacement) cephmsgr.OSDReply {
 		t.Helper()
-		o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
+		o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal("explicit OSD", err)
 		}

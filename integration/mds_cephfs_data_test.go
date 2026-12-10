@@ -793,7 +793,7 @@ func (d *cephfsDataIO) request(name string, objectno uint64, op string, request 
 		err = fmt.Errorf("object %s placement differs: %+v", name, p)
 	}
 	if err == nil && d.osd == nil {
-		d.osd, err = d.client.OpenOSD(d.ctx, cephmsgr.OSDTarget{ID: p.Primary, Address: d.addresses[p.Primary]})
+		d.osd, err = cephmsgr.OpenOSD(d.ctx, d.client, cephmsgr.OSDTarget{ID: p.Primary, Address: d.addresses[p.Primary]})
 		d.osdID = p.Primary
 	}
 	if err == nil && p.Primary != d.osdID {
@@ -1587,7 +1587,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 
 	if !leaf("open_data_session_and_layout", func(t *testing.T) {
 		var err error
-		connection, err = client.OpenMDS(ctx, target)
+		connection, err = cephmsgr.OpenMDS(ctx, client, target)
 		if err != nil {
 			t.Fatal("open explicit MDS target", err)
 		}
@@ -2899,7 +2899,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		gid, control.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
 		wb["fenced_client"] = map[string]any{"global_id": identityBefore.GlobalID, "cephfs_nonce": identityBefore.AddressNonce}
 		wb["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
-		connection, err = client.OpenMDS(ctx, target)
+		connection, err = cephmsgr.OpenMDS(ctx, client, target)
 		if err != nil {
 			t.Fatal("open the replacement client's MDS", err)
 		}
@@ -3226,7 +3226,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		control.writers = map[uint64]bool{identity2.GlobalID: true}
 		ox["writers"] = map[string]any{"writer1": map[string]any{"global_id": identity1.GlobalID, "cephfs_nonce": identity1.AddressNonce},
 			"writer2": map[string]any{"global_id": identity2.GlobalID, "cephfs_nonce": identity2.AddressNonce}}
-		connection2, err := client2.OpenMDS(ctx, target)
+		connection2, err := cephmsgr.OpenMDS(ctx, client2, target)
 		if err != nil {
 			t.Fatal("open writer 2's MDS", err)
 		}
@@ -3570,7 +3570,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		gid, control.goGID, osdIO.client = replacement.GlobalID, replacement.GlobalID, client
 		ev["replacement_client"] = map[string]any{"global_id": replacement.GlobalID, "cephfs_nonce": replacement.AddressNonce}
-		connection, err = client.OpenMDS(ctx, target)
+		connection, err = cephmsgr.OpenMDS(ctx, client, target)
 		if err != nil {
 			t.Fatal("open the replacement client's MDS", err)
 		}

@@ -56,7 +56,7 @@ func nativeMutation(t *testing.T, ctx context.Context, input any) mutationOracle
 
 func mutationConnection(t *testing.T, c *cephmsgr.Client, ctx context.Context, oracle osdFixtureOracle) *cephmsgr.OSDConnection {
 	t.Helper()
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal(err)
 	}

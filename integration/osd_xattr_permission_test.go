@@ -74,7 +74,7 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 		if err := writer.Close(); err != nil {
 			t.Error("close permission seed handle", err)
 		}
-		cleanup, err := admin.OpenOSD(restore, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+		cleanup, err := cephmsgr.OpenOSD(restore, admin, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 		if err != nil {
 			t.Error("open explicitly targeted permission cleanup", err)
 			return

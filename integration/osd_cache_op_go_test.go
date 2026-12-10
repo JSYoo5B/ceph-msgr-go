@@ -334,7 +334,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 		t.Helper()
 		r := route(name)
 		request := cacheOpGoRequest(r, code)
-		o, err := rw.OpenOSD(ctx, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
+		o, err := cephmsgr.OpenOSD(ctx, rw, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
 		if err != nil {
 			t.Fatal("explicit OSD", err)
 		}
@@ -529,7 +529,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			}
 			clients = append(clients, lost)
 			globalID := lost.Snapshot().GlobalID
-			o, err := lost.OpenOSD(ctx, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
+			o, err := cephmsgr.OpenOSD(ctx, lost, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
 			if err != nil {
 				t.Fatal("explicit OSD", err)
 			}
@@ -589,7 +589,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 			time.Sleep(2 * time.Second)
 			account.DialsWhileBlocked = int(targetDials.Load())
 			armed.Store(false)
-			probe, err := lost.OpenOSD(ctx, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
+			probe, err := cephmsgr.OpenOSD(ctx, lost, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
 			if err != nil {
 				t.Fatal("fresh explicit OSD", err)
 			}

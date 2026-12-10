@@ -484,7 +484,7 @@ func TestCephCephFSMirrorPathRecoveryIntegration(t *testing.T) {
 	summary["initial_sync_seconds"] = r.Initial.SyncSeconds
 
 	// The Go session to the same source OSD exists before the fault.
-	o, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
+	o, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: oracle.ID, Address: oracle.Address})
 	if err != nil {
 		t.Fatal("source OSD session", err)
 	}

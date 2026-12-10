@@ -59,7 +59,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 			break
 		}
 	}
-	r, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: replica, Address: poolPlaceOn(t, ctx, 1, first, "", &replica).Address})
+	r, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: replica, Address: poolPlaceOn(t, ctx, 1, first, "", &replica).Address})
 	if err != nil {
 		t.Fatal(err)
 	}

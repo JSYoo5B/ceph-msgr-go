@@ -153,7 +153,7 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 	}
 	dials.allowMDS(next.Endpoint)
 	target := cephmsgr.MDSTarget{FilesystemID: control.fresh.FSCID, Rank: 0, Address: fmt.Sprintf("v2:%s/%d", next.Endpoint, next.Nonce)}
-	connection, err := client.OpenMDS(ctx, target)
+	connection, err := cephmsgr.OpenMDS(ctx, client, target)
 	if err != nil {
 		t.Fatal("open cap-snap replacement MDS", err)
 	}

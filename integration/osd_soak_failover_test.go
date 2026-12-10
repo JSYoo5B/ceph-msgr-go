@@ -188,7 +188,7 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 					}
 					r, err := soakPlace(ctx, names[w])
 					if err == nil {
-						opened, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
+						opened, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: r.ID, Address: r.Address})
 						if err == nil {
 							route, o = r, opened
 							replacements.Add(1)

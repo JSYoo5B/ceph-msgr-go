@@ -71,7 +71,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	t.Log("MON status command succeeded: code=0, nonempty data, negotiated compression=none")
 
 	// The admitted OSD connection also has no compression and runs a command.
-	conn, err := c.OpenOSD(ctx, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address})
+	conn, err := cephmsgr.OpenOSD(ctx, c, cephmsgr.OSDTarget{ID: base.ID, Address: base.Address})
 	if err != nil {
 		t.Fatal(err)
 	}

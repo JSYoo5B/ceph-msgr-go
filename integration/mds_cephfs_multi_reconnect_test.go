@@ -204,7 +204,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	}
 	if !leaf("retain_real_capabilities_beyond_one_frame", func(t *testing.T) {
 		var err error
-		connection, err = client.OpenMDS(ctx, target(current.MDS))
+		connection, err = cephmsgr.OpenMDS(ctx, client, target(current.MDS))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -363,7 +363,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			// reconnect; its second large frame is refused unsent.
 			cut.arm(next.Endpoint)
 		}
-		connection, err = client.OpenMDS(ctx, target(*next))
+		connection, err = cephmsgr.OpenMDS(ctx, client, target(*next))
 		if err != nil {
 			t.Fatal(err)
 		}

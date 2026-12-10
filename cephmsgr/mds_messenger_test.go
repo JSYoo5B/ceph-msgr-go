@@ -709,7 +709,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	n, target := startMDSServer(t)
 	c := mdsMessengerClient(t, true)
 	ctx := bounded(t)
-	m, err := c.OpenMDS(ctx, target)
+	m, err := OpenMDS(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -838,7 +838,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	n, target := startMDSServer(t)
 	c := mdsMessengerClient(t, true)
 	ctx := bounded(t)
-	m, err := c.OpenMDS(ctx, target)
+	m, err := OpenMDS(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1036,7 +1036,7 @@ func TestMDSMessengerAdmission(t *testing.T) {
 	bound, addresses := listenMDS(t, 32)
 	closed := startMDSNode(t, "d", 53, addresses, bound, func(o *MDSMessengerOptions) { o.AuthorizeClient = nil })
 	closed.daemon.SetMessengerName(0)
-	if _, err := mdsMessengerClient(t, true).OpenMDS(bounded(t), MDSTarget{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/32", addresses[0].Endpoint)}); err == nil {
+	if _, err := OpenMDS(bounded(t), mdsMessengerClient(t, true), MDSTarget{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/32", addresses[0].Endpoint)}); err == nil {
 		t.Fatal("client admitted without AuthorizeClient")
 	}
 	if r, err := closed.messenger.NextRefusal(bounded(t), 0); err != nil || !r.Refused || !errors.Is(r.Err, ErrMDSPeerDenied) || r.Entity != "client.test" {
@@ -1052,7 +1052,7 @@ func TestMDSMessengerAdmission(t *testing.T) {
 	var after uint64
 	admit := func(want bool) {
 		t.Helper()
-		_, err := mdsMessengerClient(t, true).OpenMDS(bounded(t), target)
+		_, err := OpenMDS(bounded(t), mdsMessengerClient(t, true), target)
 		if want {
 			if err != nil {
 				t.Fatal(err)

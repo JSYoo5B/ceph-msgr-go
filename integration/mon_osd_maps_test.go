@@ -104,16 +104,16 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 	control := ordinaryLogFixture(t)
 	c, ctx := fixtureClient(t, 60*time.Second)
 	initial := c.Snapshot()
-	latest, err := c.RequestOSDMaps(ctx, cephmsgr.OSDMapRequest{})
+	latest, err := cephmsgr.RequestOSDMaps(ctx, c, cephmsgr.OSDMapRequest{})
 	if err != nil || latest.FSID != initial.FSID || len(latest.FullMaps) != 1 || len(latest.IncrementalMaps) != 0 {
 		t.Fatal("native latest full map", err, len(latest.FullMaps))
 	}
 	epoch := latest.FullMaps[0].Epoch
-	full, err := c.RequestOSDMaps(ctx, cephmsgr.OSDMapRequest{FullFirst: epoch, FullLast: epoch})
+	full, err := cephmsgr.RequestOSDMaps(ctx, c, cephmsgr.OSDMapRequest{FullFirst: epoch, FullLast: epoch})
 	if err != nil || len(full.FullMaps) != 1 || full.FullMaps[0].Epoch != epoch || !bytes.Equal(full.FullMaps[0].Data, latest.FullMaps[0].Data) {
 		t.Fatal("native fixed-epoch full request", err)
 	}
-	stream, err := c.WatchOSDMaps(ctx, cephmsgr.OSDMapOptions{})
+	stream, err := cephmsgr.WatchOSDMaps(ctx, c, cephmsgr.OSDMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 		changeMonMapOnce(t, restore, c, false)
 	}()
 	publication := waitMonOSDEpoch(t, ctx, stream, newEpoch)
-	incremental, err := c.RequestOSDMaps(ctx, cephmsgr.OSDMapRequest{IncrementalFirst: newEpoch, IncrementalLast: newEpoch})
+	incremental, err := cephmsgr.RequestOSDMaps(ctx, c, cephmsgr.OSDMapRequest{IncrementalFirst: newEpoch, IncrementalLast: newEpoch})
 	if err != nil || len(incremental.IncrementalMaps) != 1 || incremental.IncrementalMaps[0].Epoch != newEpoch || len(incremental.FullMaps) != 0 {
 		t.Fatal("native fixed-epoch incremental request", err)
 	}
@@ -141,7 +141,7 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 	}
 	results := make(chan received, 2)
 	for _, request := range []cephmsgr.OSDMapRequest{{FullFirst: newEpoch, FullLast: newEpoch}, {IncrementalFirst: newEpoch, IncrementalLast: newEpoch}} {
-		go func(r cephmsgr.OSDMapRequest) { b, e := c.RequestOSDMaps(ctx, r); results <- received{b, e} }(request)
+		go func(r cephmsgr.OSDMapRequest) { b, e := cephmsgr.RequestOSDMaps(ctx, c, r); results <- received{b, e} }(request)
 	}
 	var fullSeen, incSeen bool
 	for range 2 {
@@ -155,14 +155,14 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 	if !fullSeen || !incSeen {
 		t.Fatal("concurrent range replies crossed")
 	}
-	empty, err := c.RequestOSDMaps(ctx, cephmsgr.OSDMapRequest{FullFirst: math.MaxUint32, FullLast: math.MaxUint32})
+	empty, err := cephmsgr.RequestOSDMaps(ctx, c, cephmsgr.OSDMapRequest{FullFirst: math.MaxUint32, FullLast: math.MaxUint32})
 	if err != nil || len(empty.FullMaps)+len(empty.IncrementalMaps) != 0 || empty.NewestMap < newEpoch {
 		t.Fatal("future epoch did not return empty native envelope", err)
 	}
 	if empty.OldestMap > 1 {
 		// The opt-in OSD fixture has independently trimmed early history. A
 		// direct range request reports absence, unlike subscription fallback.
-		trimmed, err := c.RequestOSDMaps(ctx, cephmsgr.OSDMapRequest{FullFirst: 1, FullLast: 1})
+		trimmed, err := cephmsgr.RequestOSDMaps(ctx, c, cephmsgr.OSDMapRequest{FullFirst: 1, FullLast: 1})
 		if err != nil || len(trimmed.FullMaps)+len(trimmed.IncrementalMaps) != 0 || trimmed.OldestMap <= 1 {
 			t.Fatal("trimmed exact range manufactured a full fallback", err)
 		}
@@ -203,7 +203,7 @@ func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer admin.Close()
-	stream, err := c.WatchOSDMaps(ctx, cephmsgr.OSDMapOptions{})
+	stream, err := cephmsgr.WatchOSDMaps(ctx, c, cephmsgr.OSDMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

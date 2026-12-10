@@ -76,7 +76,7 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 		return result.Code
 	}
 	first := dial()
-	o, err := first.OpenOSD(ctx, target)
+	o, err := cephmsgr.OpenOSD(ctx, first, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,13 +87,13 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	sameSession := version(o)
 	o.Close()
-	o, err = first.OpenOSD(ctx, target)
+	o, err = cephmsgr.OpenOSD(ctx, first, target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer o.Close()
 	sameClient := version(o)
-	fresh, err := dial().OpenOSD(ctx, target)
+	fresh, err := cephmsgr.OpenOSD(ctx, dial(), target)
 	if err != nil {
 		t.Fatal(err)
 	}

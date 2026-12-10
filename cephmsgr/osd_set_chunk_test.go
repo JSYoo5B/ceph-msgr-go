@@ -117,7 +117,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			if profile == OSDProfileObjectHash {
 				c, peers, d := osdTestClient(t)
 				var err error
-				if o, err = c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"}); err != nil {
+				if o, err = OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"}); err != nil {
 					t.Fatal(err)
 				}
 				peer, dials = <-peers, d
@@ -202,7 +202,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				if profile == OSDProfileObjectHash {
 					c, peers, _ := osdTestClient(t)
 					var err error
-					if o, err = c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"}); err != nil {
+					if o, err = OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"}); err != nil {
 						t.Fatal(err)
 					}
 					peer = <-peers

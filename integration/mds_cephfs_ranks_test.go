@@ -1071,7 +1071,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		for _, rank := range []int32{0, 1} {
 			target := topo.Ranks[rank].target(fresh.FSCID, rank)
 			var err error
-			if conns[rank], err = client.OpenMDS(ctx, target); err != nil {
+			if conns[rank], err = cephmsgr.OpenMDS(ctx, client, target); err != nil {
 				t.Fatal("open explicit MDS target of rank", rank, err)
 			}
 			if sessions[rank], err = conns[rank].OpenSession(ctx, options); err != nil {
@@ -1316,7 +1316,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			o.EnableMDS, o.EnableCephFS, o.EnableCephFSCharmap, o.EnableOSD = true, true, true, false
 		})
 		optGID := optClient.Snapshot().GlobalID
-		optConn, err := optClient.OpenMDS(ctx, topo.Ranks[1].target(fresh.FSCID, 1))
+		optConn, err := cephmsgr.OpenMDS(ctx, optClient, topo.Ranks[1].target(fresh.FSCID, 1))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1522,7 +1522,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		}
 		takeover.ReconnectStarted = time.Now()
 		takeover.ReconnectAfterFireMillis = afterFire(takeover.ReconnectStarted)
-		conn, err := client.OpenMDS(ctx, takeover.ReconnectTarget)
+		conn, err := cephmsgr.OpenMDS(ctx, client, takeover.ReconnectTarget)
 		if err != nil {
 			t.Fatal("open the new rank-0 daemon", err)
 		}
@@ -1650,7 +1650,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 			target cephmsgr.MDSTarget
 			gid    uint64
 		}{{0, takeover.ReconnectTarget, takeover.Standby.GID}, {1, topo.Ranks[1].target(fresh.FSCID, 1), topo.Ranks[1].GID}} {
-			conn, err := admin.OpenMDS(ctx, tc.target)
+			conn, err := cephmsgr.OpenMDS(ctx, admin, tc.target)
 			if err != nil {
 				t.Fatal("open the rank target for a command", tc.rank, err)
 			}

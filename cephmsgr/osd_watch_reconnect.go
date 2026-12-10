@@ -23,7 +23,7 @@ var (
 // fallback. Watch.cc:connect may redeliver in-progress notifications. No native
 // implementation is copied (LGPL-2.1 source).
 type osdWatchRegistration struct {
-	client                  *Client
+	client                  *clientRef
 	globalID                uint64
 	owner                   *OSDWatchStream // guarded by client.mu, as are the following fields
 	lastSessionGeneration   uint64

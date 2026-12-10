@@ -62,7 +62,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	}
 	opened := make(chan openResult, 1)
 	go func() {
-		handle, err := c.OpenOSD(ctx, OSDTarget{Address: "192.0.2.1:6804"})
+		handle, err := OpenOSD(ctx, c, OSDTarget{Address: "192.0.2.1:6804"})
 		opened <- openResult{handle, err}
 	}()
 	select {
@@ -117,7 +117,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 		t.Fatal("Client.Close did not release OSD setup", ctx.Err())
 	}
 	c.core.Mu.Lock()
-	remaining := c.osdConns().conns.Len()
+	remaining := refOf(c).osdConns().conns.Len()
 	c.core.Mu.Unlock()
 	if remaining != 0 {
 		t.Fatal("failed OSD setup retained a connection slot", remaining)

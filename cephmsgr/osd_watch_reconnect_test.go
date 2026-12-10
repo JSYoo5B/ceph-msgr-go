@@ -98,7 +98,7 @@ func reconnectOpen(t *testing.T, c *Client, peers <-chan *osdTestPeer, id int32)
 	if id == 1 {
 		address = "192.0.2.1:6805"
 	}
-	o, err := c.OpenOSD(context.Background(), OSDTarget{ID: id, Address: address})
+	o, err := OpenOSD(context.Background(), c, OSDTarget{ID: id, Address: address})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,9 +275,9 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			route := watchTestRoute()
 			tc.edit(&route)
-			before, cookie := c.osdConns().next.Load(), watch.Cookie()
+			before, cookie := refOf(c).osdConns().next.Load(), watch.Cookie()
 			w, r, e := next.ReconnectWatch(ctx, watch, route)
-			if w != nil || e == nil || r.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before || watch.Cookie() != cookie {
+			if w != nil || e == nil || r.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before || watch.Cookie() != cookie {
 				t.Fatal("invalid handoff reached submission or changed identity", e)
 			}
 			c.core.Mu.Lock()
@@ -482,8 +482,8 @@ func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
 				}
 				watch = got.watch
 			}
-			before := c.osdConns().next.Load()
-			if w, r, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) || r.Submission != (OSDSubmission{}) || c.osdConns().next.Load() != before {
+			before := refOf(c).osdConns().next.Load()
+			if w, r, e := next.ReconnectWatch(ctx, watch, watchTestRoute()); w != nil || !errors.Is(e, ErrOSDWatchReconnect) || r.Submission != (OSDSubmission{}) || refOf(c).osdConns().next.Load() != before {
 				t.Fatal("unconfirmed or removed watch acquired reconnect authority", e)
 			}
 			select {
