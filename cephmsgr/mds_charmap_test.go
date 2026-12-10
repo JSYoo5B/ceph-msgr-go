@@ -5,6 +5,7 @@ import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 func TestCephFSCharmapOptInRequiresCephFS(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableMDS, options.EnableCephFSCharmap = true, true
 	if c, err := control.Dial(ctx, options); err == nil || err.Error() != "ceph: EnableCephFSCharmap requires EnableCephFS" {
 		if c != nil {

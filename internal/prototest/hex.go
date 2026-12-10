@@ -4,6 +4,7 @@ package prototest
 
 import (
 	"encoding/hex"
+	"os"
 	"strings"
 	"testing"
 )
@@ -17,4 +18,14 @@ func Hex(t testing.TB, text string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// HexFile reads the hexadecimal test vector at path and decodes it with Hex.
+func HexFile(t testing.TB, path string) []byte {
+	t.Helper()
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Hex(t, string(text))
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -38,7 +39,7 @@ type monMDSMapsTestSubscription struct {
 
 type monMDSMapsTestPeer struct {
 	conn          net.Conn
-	sends         chan monMapTestSend
+	sends         chan clienttest.MapSend
 	subscriptions chan monMDSMapsTestSubscription
 	commands      chan message.Message
 	requests      chan message.Message
@@ -52,7 +53,7 @@ type monMDSMapsTestPeer struct {
 func (p *monMDSMapsTestPeer) serve(early bool) {
 	defer close(p.done)
 	defer p.conn.Close()
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Payload: func(tag transport.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<29) }})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Payload: func(tag transport.Tag, p []byte) []byte { return clienttest.TransportFeatures(tag, p, 1<<29) }})
 	if err != nil {
 		p.errors <- err
 		return
@@ -110,8 +111,8 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 	for {
 		select {
 		case request := <-p.sends:
-			err := send(request.message)
-			request.result <- err
+			err := send(request.Message)
+			request.Result <- err
 			if err != nil {
 				return
 			}
@@ -195,7 +196,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 
 func (p *monMDSMapsTestPeer) send(t *testing.T, ctx context.Context, m message.Message) {
 	t.Helper()
-	request := monMapTestSend{message: m, result: make(chan error, 1)}
+	request := clienttest.MapSend{Message: m, Result: make(chan error, 1)}
 	select {
 	case p.sends <- request:
 	case err := <-p.errors:
@@ -206,7 +207,7 @@ func (p *monMDSMapsTestPeer) send(t *testing.T, ctx context.Context, m message.M
 		t.Fatal("MON MDS map send did not start", ctx.Err())
 	}
 	select {
-	case err := <-request.result:
+	case err := <-request.Result:
 		if err != nil {
 			t.Fatal("MON MDS map send failed", err)
 		}
@@ -232,7 +233,7 @@ func (p *monMDSMapsTestPeer) subscription(t *testing.T, ctx context.Context, top
 func monMDSMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (*control.Client, context.Context, <-chan *monMDSMapsTestPeer) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableMDSMaps = true
 	options.Hostname, options.MaxFrameSize, options.MaxInFlight = "map-test-host", 64<<10, 1
 	dial := options.DialContext
@@ -247,7 +248,7 @@ func monMDSMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 			return nil, err
 		}
 		client, server := net.Pipe()
-		p := &monMDSMapsTestPeer{conn: server, sends: make(chan monMapTestSend), subscriptions: make(chan monMDSMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
+		p := &monMDSMapsTestPeer{conn: server, sends: make(chan clienttest.MapSend), subscriptions: make(chan monMDSMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
 		mu.Lock()
 		index := len(all)
 		early := index != 0
@@ -621,11 +622,11 @@ func TestMonMDSMapsCancellationAndAdmissionBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	monMDSMapsTestBarrier(t, ctx, c)
-	disabled, disabledCtx, _ := monOSDMapsTestFixture(t)
-	if _, err := WatchFSMapUser(disabledCtx, disabled, FSMapUserOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	disabled := controltest.Dial(t, ctx, controltest.Options(t, 20, [16]byte{1}))
+	if _, err := WatchFSMapUser(ctx, disabled, FSMapUserOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal(err)
 	}
-	if _, err := WatchMDSMaps(disabledCtx, disabled, 0, MDSMapOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if _, err := WatchMDSMaps(ctx, disabled, 0, MDSMapOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
 		t.Fatal(err)
 	}
 }

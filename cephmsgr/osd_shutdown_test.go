@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -19,7 +20,7 @@ import (
 func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableOSD = true
 	conn, peer := net.Pipe()
 	release := make(chan struct{})

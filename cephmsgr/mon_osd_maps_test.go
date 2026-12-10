@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -26,12 +27,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// monMapTestSend is one message a MON map test peer sends and its result.
-type monMapTestSend struct {
-	message message.Message
-	result  chan error
-}
-
 type monOSDMapsTestSubscription struct {
 	next     uint64
 	flags    byte
@@ -41,7 +36,7 @@ type monOSDMapsTestSubscription struct {
 
 type monOSDMapsTestPeer struct {
 	conn          net.Conn
-	sends         chan monMapTestSend
+	sends         chan clienttest.MapSend
 	subscriptions chan monOSDMapsTestSubscription
 	commands      chan message.Message
 	requests      chan message.Message
@@ -113,8 +108,8 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 	for {
 		select {
 		case request := <-p.sends:
-			err := send(request.message)
-			request.result <- err
+			err := send(request.Message)
+			request.Result <- err
 			if err != nil {
 				return
 			}
@@ -197,7 +192,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 
 func (p *monOSDMapsTestPeer) send(t *testing.T, ctx context.Context, m message.Message) {
 	t.Helper()
-	request := monMapTestSend{message: m, result: make(chan error, 1)}
+	request := clienttest.MapSend{Message: m, Result: make(chan error, 1)}
 	select {
 	case p.sends <- request:
 	case err := <-p.errors:
@@ -208,7 +203,7 @@ func (p *monOSDMapsTestPeer) send(t *testing.T, ctx context.Context, m message.M
 		t.Fatal("MON OSD map send did not start", ctx.Err())
 	}
 	select {
-	case err := <-request.result:
+	case err := <-request.Result:
 		if err != nil {
 			t.Fatal("MON OSD map send failed", err)
 		}
@@ -234,7 +229,7 @@ func (p *monOSDMapsTestPeer) subscription(t *testing.T, ctx context.Context, nex
 func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (*control.Client, context.Context, <-chan *monOSDMapsTestPeer) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.Hostname, options.MaxFrameSize, options.MaxInFlight = "map-test-host", 64<<10, 1
 	dial := options.DialContext
 	peers := make(chan *monOSDMapsTestPeer, 16)
@@ -248,7 +243,7 @@ func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 			return nil, err
 		}
 		client, server := net.Pipe()
-		p := &monOSDMapsTestPeer{conn: server, sends: make(chan monMapTestSend), subscriptions: make(chan monOSDMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
+		p := &monOSDMapsTestPeer{conn: server, sends: make(chan clienttest.MapSend), subscriptions: make(chan monOSDMapsTestSubscription, 8), commands: make(chan message.Message, 128), requests: make(chan message.Message, 128), done: make(chan struct{}), errors: make(chan error, 8)}
 		mu.Lock()
 		index := len(all)
 		early := index != 0

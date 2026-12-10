@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -121,7 +122,7 @@ func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPG, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		t.Run(profileNameForCacheTest(profile), func(t *testing.T) {
-			options := mockOptions(t, 20, [16]byte{1})
+			options := controltest.Options(t, 20, [16]byte{1})
 			options.EnableOSD, options.EnableOSDCachePools, options.OSDProfile = true, true, profile
 			var monDials, osdDials atomic.Int32
 			peers := make(chan *osdTestPeer, 1)
@@ -142,7 +143,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 						if profile.ReplicatedPG() {
 							mask |= 1 << 30
 						}
-						return backoffTransportFeatures(tag, p, mask)
+						return clienttest.TransportFeatures(tag, p, mask)
 					}}
 					if primary {
 						go clienttest.Daemon(server, cfg)
@@ -197,7 +198,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 						if profile.RequestV9() {
 							mask |= 1 << 49
 						}
-						return backoffTransportFeatures(tag, p, mask)
+						return clienttest.TransportFeatures(tag, p, mask)
 					}})
 					if err != nil {
 						return

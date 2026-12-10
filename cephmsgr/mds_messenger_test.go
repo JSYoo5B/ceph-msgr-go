@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -672,7 +673,7 @@ func TestMDSPeerQueueIsBounded(t *testing.T) {
 // the loopback.
 func mdsMessengerClient(t *testing.T, cephfs bool) *control.Client {
 	t.Helper()
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableMDS, options.EnableCephFS, options.MaxMDSConnections, options.MaxInFlight = true, cephfs, 2, 4
 	tickets := mdsServiceTickets(t, []uint32{ceph.EntityTypeMgr, ceph.EntityTypeMDS}, ceph.EntityTypeClient, "test", 42)
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {

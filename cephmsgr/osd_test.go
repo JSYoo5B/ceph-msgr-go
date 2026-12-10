@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -132,7 +133,7 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 
 func osdTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.Uint32) {
 	t.Helper()
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableOSD, options.MaxOSDConnections = true, 1
 	peers := make(chan *osdTestPeer, 4)
 	var dials atomic.Uint32
@@ -267,8 +268,3 @@ func TestOSDDisabledAndInvalidTargetsDoNotDial(t *testing.T) {
 // mockOptions selects the synthetic MON and MGR peers of clienttest.Dialer,
 // as the tests of package control and mgrservice do with their own copies of
 // this options literal.
-func mockOptions(t *testing.T, release byte, fsid [16]byte) control.Options {
-	t.Helper()
-	key, _ := clienttest.CredentialKey()
-	return control.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
-}

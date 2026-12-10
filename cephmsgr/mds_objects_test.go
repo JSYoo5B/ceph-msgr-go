@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -98,7 +99,7 @@ func dialTestMDSWithOSD(t *testing.T, osd *fakeMDSOSD, dials *atomic.Int32) *MDS
 func mdsObjectCallRequest() OSDRequest {
 	return OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
 		Object:     OSDObject{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
-		Operations: []OSDOperation{nativeCallOperation(OSDCallRead, "say_hello", "Tester")}}
+		Operations: []OSDOperation{{Code: OSDCall, Data: []byte("Tester"), Class: OSDClassInput{Class: "hello", Method: "say_hello", Mode: OSDCallRead, MaxOutputBytes: 64}}}}
 }
 
 func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
@@ -146,7 +147,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		}
 	}
 
-	front, data := nativeCallFixture(t, "call-native-reply-v6-read-output", "front"), nativeCallFixture(t, "call-native-reply-v6-read-output", "data")
+	front, data := prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-read-output.front.hex"), prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-read-output.data.hex")
 	type response struct {
 		reply OSDReply
 		err   error
@@ -227,11 +228,11 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	}
 
 	// A negative OSD result is a known refusal with the reply.
-	refusalFront := nativeCallFixture(t, "call-native-reply-v6-eopnotsupp", "front")
+	refusalFront := prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-eopnotsupp.front.hex")
 	go func() {
 		r, err := s.Request(ctx, OSDRequest{ClientIncarnation: 1, MapEpoch: 11,
 			Object:     OSDObject{Pool: 7, Name: "call-codec", Key: "route-key", Namespace: "tenant", Hash: 0x11223344},
-			Operations: []OSDOperation{nativeCallOperation(OSDCallRead, "nope", "")}})
+			Operations: []OSDOperation{{Code: OSDCall, Data: []byte(""), Class: OSDClassInput{Class: "hello", Method: "nope", Mode: OSDCallRead, MaxOutputBytes: 64}}}})
 		finished <- response{r, err}
 	}()
 	request = <-fake.requests
@@ -322,7 +323,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	// A reply releases the first slot.
 	third := start(ctx)
 	notSent()
-	front, data := nativeCallFixture(t, "call-native-reply-v6-read-output", "front"), nativeCallFixture(t, "call-native-reply-v6-read-output", "data")
+	front, data := prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-read-output.front.hex"), prototest.HexFile(t, "../internal/proto/osd/testdata/call-native-reply-v6-read-output.data.hex")
 	if err := peer.send(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Transaction: firstSent.Transaction, Front: front, Data: data}); err != nil {
 		t.Fatal(err)
 	}

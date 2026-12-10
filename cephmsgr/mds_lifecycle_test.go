@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -383,7 +384,7 @@ func TestMDSMonotonicIdentityExhaustionAndOptionBounds(t *testing.T) {
 		t.Fatal("exhausted TID sent request", request)
 	default:
 	}
-	disabled, _, _ := monOSDMapsTestFixture(t)
+	disabled := controltest.Dial(t, ctx, controltest.Options(t, 20, [16]byte{1}))
 	if _, err := OpenMDS(ctx, disabled, MDSTarget{}); !errors.Is(err, ErrMDSDisabled) {
 		t.Fatal(err)
 	}

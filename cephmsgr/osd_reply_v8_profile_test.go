@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -32,7 +33,7 @@ func replicatedReplyV8ProfileOpen(t *testing.T, profile control.OSDProfile) (*co
 
 func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProfile, cachePools bool) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableOSD = true
 	options.EnableOSDCachePools = cachePools
 	options.OSDProfile = profile
@@ -54,7 +55,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 				if cachePools {
 					features |= osd.FeatureCachePool
 				}
-				return backoffTransportFeatures(tag, p, features)
+				return clienttest.TransportFeatures(tag, p, features)
 			}})
 			return client, nil
 		}
@@ -75,7 +76,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 				if profile.RequestV9() {
 					features |= 1 << 49
 				}
-				return backoffTransportFeatures(tag, p, features)
+				return clienttest.TransportFeatures(tag, p, features)
 			}})
 			if err != nil {
 				return

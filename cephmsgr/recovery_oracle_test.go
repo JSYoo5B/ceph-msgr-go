@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -24,7 +25,7 @@ func TestRecoveryReadOracleRejectsMalformedReply(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			fsid := [16]byte{1}
-			options := mockOptions(t, 20, fsid)
+			options := controltest.Options(t, 20, fsid)
 			var commands atomic.Uint32
 			options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 				client, peer := net.Pipe()

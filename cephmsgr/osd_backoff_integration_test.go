@@ -3,10 +3,10 @@ package cephmsgr
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -22,24 +22,10 @@ import (
 
 // These tests exercise actual Dial/OpenOSD/session callbacks with synthetic
 // peers. They prove concurrency and control policy, not native Ceph interop.
-func backoffTransportFeatures(tag transport.Tag, p []byte, mask uint64) []byte {
-	if tag != transport.ServerIdent {
-		return p
-	}
-	// Synthetic ServerIdent ends with id,global_seq,supported,required,
-	// reconnect_seq,flags. Both client admission and server requirements are
-	// explicit in this synthetic profile; live acceptance is tested separately.
-	copy := bytes.Clone(p)
-	at := len(copy) - 32
-	binary.LittleEndian.PutUint64(copy[at:at+8], binary.LittleEndian.Uint64(copy[at:at+8])|mask)
-	at += 8
-	binary.LittleEndian.PutUint64(copy[at:at+8], binary.LittleEndian.Uint64(copy[at:at+8])|mask)
-	return copy
-}
 
 func backoffTransportOpen(t *testing.T) (*control.Client, *OSDConnection, *osdTestPeer, context.Context, *atomic.Uint32) {
 	t.Helper()
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableOSD = true
 	options.OSDProfile = control.OSDProfileReplicatedPG
 	options.MaxOSDConnections = 1
@@ -52,7 +38,7 @@ func backoffTransportOpen(t *testing.T) (*control.Client, *OSDConnection, *osdTe
 		}
 		client, server := net.Pipe()
 		if endpoint != "192.0.2.1:6804" {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte { return backoffTransportFeatures(tag, p, 1<<30) }})
+			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte { return clienttest.TransportFeatures(tag, p, 1<<30) }})
 			return client, nil
 		}
 		dials.Add(1)
@@ -62,7 +48,7 @@ func backoffTransportOpen(t *testing.T) (*control.Client, *OSDConnection, *osdTe
 			defer close(peer.done)
 			defer server.Close()
 			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag transport.Tag, p []byte) []byte {
-				return backoffTransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<56|1<<57)
+				return clienttest.TransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<56|1<<57)
 			}})
 			if err != nil {
 				return

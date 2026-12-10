@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
@@ -934,7 +935,7 @@ func TestEpochTraceCallbacksRunAfterPublicationOutsideClientLockAndTolerateClose
 					installed <- struct{}{}
 				}
 			}
-			c, err := control.Dial(context.WithValue(ctx, client.AuthTraceContextKey{}, hooks), mockOptions(t, 20, [16]byte{1}))
+			c, err := control.Dial(context.WithValue(ctx, client.AuthTraceContextKey{}, hooks), controltest.Options(t, 20, [16]byte{1}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -999,7 +1000,7 @@ func TestEpochTraceManagerCallbackCanReenterSnapshot(t *testing.T) {
 		}
 		return manager(cycle, auth, target, address, underlying)
 	}
-	c, err := control.Dial(context.WithValue(ctx, client.AuthTraceContextKey{}, hooks), mockOptions(t, 20, [16]byte{1}))
+	c, err := control.Dial(context.WithValue(ctx, client.AuthTraceContextKey{}, hooks), controltest.Options(t, 20, [16]byte{1}))
 	if err != nil {
 		t.Fatal(err)
 	}

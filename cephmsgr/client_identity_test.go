@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -31,7 +32,7 @@ type clientIdent struct {
 // presents, not what a native daemon does with it.
 func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents chan<- clientIdent) *control.Client {
 	t.Helper()
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableMDS, options.EnableCephFS, options.EnableOSD = true, cephfs, true
 	options.MaxMDSConnections, options.MaxOSDConnections = 4, 4
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {

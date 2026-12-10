@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -27,7 +28,7 @@ func reconnectTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *a
 
 func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*control.Client, <-chan *osdTestPeer, *atomic.Uint32) {
 	t.Helper()
-	options := mockOptions(t, 20, [16]byte{1})
+	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableOSD = true
 	options.OSDProfile = profile
 	options.MaxOSDConnections = 2
@@ -51,7 +52,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 				defer p.conn.Close()
 				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
 					if profile.RequestV9() {
-						return backoffTransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
+						return clienttest.TransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
 					}
 					return p
 				}})
@@ -77,7 +78,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 		} else {
 			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
 				if profile.ReplicatedPG() {
-					return backoffTransportFeatures(tag, p, 1<<30)
+					return clienttest.TransportFeatures(tag, p, 1<<30)
 				}
 				return p
 			}})

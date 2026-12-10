@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
 	"testing"
 	"time"
 
@@ -27,11 +27,7 @@ import (
 // OSDService::reply_op_error keeps only the request's ONDISK bit (src/osd/OSD.cc).
 func nativeCallFixture(t *testing.T, name, segment string) []byte {
 	t.Helper()
-	p, err := os.ReadFile("../internal/proto/osd/testdata/" + name + "." + segment + ".hex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return osdOmapLiteral(t, string(p))
+	return prototest.HexFile(t, "../internal/proto/osd/testdata/"+name+"."+segment+".hex")
 }
 
 func nativeCallOperation(mode OSDCallMode, method, input string) OSDOperation {
