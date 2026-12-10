@@ -8,11 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -25,7 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -132,7 +133,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 }
 
 // TestCephMDSRoleObjectTrafficIntegration runs the MDS role's object
-// traffic (part 3, cephmsgr/mds_objects.go) against the stock OSD of the
+// traffic (part 3, daemon/mds/objects.go) against the stock OSD of the
 // one-OSD fixture, in a scratch namespace of the metadata pool of the owned
 // filesystem of mgr-peer-mds, as the internal/mdsrole contract's finite
 // fixture names.
@@ -257,8 +258,8 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	}
 	addresses := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, 6800)}}
 	var armed atomic.Bool
-	options := func(entity string) cephmsgr.MDSDaemonOptions {
-		return cephmsgr.MDSDaemonOptions{
+	options := func(entity string) mds.Options {
+		return mds.Options{
 			Monitors: base.Monitors, Identity: entity, Key: keys[entity], ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses,
 			DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -300,7 +301,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		}
 		return osd.Request{ClientIncarnation: incarnation, MapEpoch: p.Epoch, Object: osd.Object{Pool: poolID, Name: object, Namespace: namespace, Hash: p.Hash}}
 	}
-	request := func(s *cephmsgr.MDSObjectSession, object string, ops ...osd.Operation) (osd.Reply, error) {
+	request := func(s *mds.ObjectSession, object string, ops ...osd.Operation) (osd.Reply, error) {
 		r := route(object)
 		r.Operations = ops
 		for _, op := range ops {
@@ -314,7 +315,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		return s.Request(call, r)
 	}
 
-	daemon, err := cephmsgr.DialMDSDaemon(ctx, options("mds."+name))
+	daemon, err := mds.Dial(ctx, options("mds."+name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +505,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		roOptions := options("mds." + readOnly)
 		roOptions.Addresses = []presence.ManagerAddress{addresses[0]}
 		roOptions.Addresses[0].Nonce ^= 0x40000000
-		ro, err := cephmsgr.DialMDSDaemon(ctx, roOptions)
+		ro, err := mds.Dial(ctx, roOptions)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -550,7 +551,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		if errors.As(err, &server) && server.Code == osd.Blocklisted {
 			break
 		}
-		if attempt < 10 && errors.Is(err, cephmsgr.ErrMDSPeerExpired) && errors.Is(err, messenger.ErrNotSent) {
+		if attempt < 10 && errors.Is(err, mds.ErrPeerExpired) && errors.Is(err, messenger.ErrNotSent) {
 			// The session ended under the blocklist; the request was not
 			// sent. Nothing is reopened automatically: the test opens a new
 			// session, as a consumer would.
@@ -598,7 +599,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the OSD kept two sessions of one address vector")
 	}
-	if _, err := request(s, "go.400.00000003", osd.Operation{Code: osd.Stat}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, cephmsgr.ErrMDSPeerExpired) {
+	if _, err := request(s, "go.400.00000003", osd.Operation{Code: osd.Stat}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, mds.ErrPeerExpired) {
 		t.Fatal("request on the replaced session", err)
 	}
 	t.Logf("OSD session generation %d replaced by generation %d: %v", s.Generation(), lossy.Generation(), s.Err())

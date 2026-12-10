@@ -135,7 +135,7 @@ type PeerIdentity struct {
 	Caps          PeerCaps
 	// MgrGlobalID is the SERVER_IDENT numeric name this connection was
 	// sent: a MGR daemon's global ID, or an MDS daemon's messenger name at
-	// the handshake (MDSDaemon.SetMessengerName).
+	// the handshake (mds.Daemon.SetMessengerName).
 	MgrGlobalID uint64
 	// The peer's CLIENT_IDENT: its address vector, the target it dialed,
 	// numeric name (an OSD's ID, a client's global ID; either is bound to
@@ -206,7 +206,7 @@ type ListenerState struct {
 const MaxRecentRefusals = 32
 
 // Listener accepts OSD and client sessions for one daemon. The MDS
-// messenger (MDSDaemon.Serve) holds one without a socket of its own for its
+// messenger (mds.Daemon.Serve) holds one without a socket of its own for its
 // MGR command peers (CommandListener). Its methods are safe for concurrent
 // use.
 type Listener struct {
@@ -769,7 +769,7 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 // decides; this acceptor never negotiates it. The outcomes are those of a
 // reply: nil once written to the socket, messenger.ErrNotSent, or an
 // messenger.OutcomeUnknownError. A MGR command peer of the MDS messenger
-// (MDSMessenger.AcceptCommand) is refused before anything is sent: a stock
+// (mds.Messenger.AcceptCommand) is refused before anything is sent: a stock
 // MDS sends its command peers no MMgrConfigure.
 func (p *Peer) Configure(ctx context.Context, c MgrConfigure) error {
 	if p.listener.commandsOnly {

@@ -7,11 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -23,7 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -164,7 +165,7 @@ func stockRootReaddir() []byte {
 // the library delivered beside it.
 type stockClientEvent struct {
 	Daemon      string
-	Session     *cephmsgr.MDSClientSession
+	Session     *mds.ClientSession
 	Generation  uint64
 	Entity      string
 	GlobalID    uint64
@@ -175,7 +176,7 @@ type stockClientEvent struct {
 	Op          uint32
 	Path        mdsproto.FilePath
 	Retry       uint32
-	Reconnect   *cephmsgr.MDSInboundReconnect
+	Reconnect   *mds.InboundReconnect
 }
 
 // stockClientConsumer answers the stock client's CLIENT sessions of one Go
@@ -188,7 +189,7 @@ type stockClientConsumer struct {
 
 	mu       sync.Mutex
 	events   []stockClientEvent
-	sessions []*cephmsgr.MDSClientSession
+	sessions []*mds.ClientSession
 	// breakAt, when set, makes the consumer break the transport of the
 	// session that delivers the next request of that op before answering
 	// it; it is cleared then.
@@ -204,7 +205,7 @@ func (c *stockClientConsumer) fail(err error) {
 	c.failures = append(c.failures, err)
 }
 
-func (c *stockClientConsumer) serve(ctx context.Context, mdsMessenger *cephmsgr.MDSMessenger) {
+func (c *stockClientConsumer) serve(ctx context.Context, mdsMessenger *mds.Messenger) {
 	for {
 		s, err := mdsMessenger.AcceptClient(ctx)
 		if err != nil {
@@ -220,7 +221,7 @@ func (c *stockClientConsumer) serve(ctx context.Context, mdsMessenger *cephmsgr.
 	}
 }
 
-func (c *stockClientConsumer) session(ctx context.Context, s *cephmsgr.MDSClientSession) {
+func (c *stockClientConsumer) session(ctx context.Context, s *mds.ClientSession) {
 	for {
 		m, err := s.Next(ctx)
 		if err != nil {
@@ -228,29 +229,29 @@ func (c *stockClientConsumer) session(ctx context.Context, s *cephmsgr.MDSClient
 		}
 		e := stockClientEvent{Daemon: c.daemon, Session: s, Generation: m.Generation, Entity: m.Identity.Entity, GlobalID: m.Identity.GlobalID,
 			Addresses: m.Identity.Addresses, Type: m.Type, Transaction: m.Transaction}
-		var reply *cephmsgr.MDSClientOutbound
+		var reply *mds.ClientOutbound
 		switch {
 		case m.Session != nil:
 			e.What, e.Op = "session", m.Session.Op
 			switch m.Session.Op {
 			case mdsproto.SessionRequestOpen:
-				reply = &cephmsgr.MDSClientOutbound{Session: stockOpen()}
+				reply = &mds.ClientOutbound{Session: stockOpen()}
 			case mdsproto.SessionRequestRenewCaps:
-				reply = &cephmsgr.MDSClientOutbound{Session: &cephmsgr.MDSSessionMessage{Op: mdsproto.SessionRenewCaps, Sequence: m.Session.Sequence}}
+				reply = &mds.ClientOutbound{Session: &mds.SessionMessage{Op: mdsproto.SessionRenewCaps, Sequence: m.Session.Sequence}}
 			case mdsproto.SessionRequestClose:
-				reply = &cephmsgr.MDSClientOutbound{Session: &cephmsgr.MDSSessionMessage{Op: mdsproto.SessionClose}}
+				reply = &mds.ClientOutbound{Session: &mds.SessionMessage{Op: mdsproto.SessionClose}}
 			}
 		case m.Reconnect != nil:
 			e.What, e.Reconnect = "reconnect", m.Reconnect
 			if !m.Reconnect.More {
 				// Server::handle_client_reconnect answers the last
 				// reconnect message with an OPEN.
-				reply = &cephmsgr.MDSClientOutbound{Session: stockOpen()}
+				reply = &mds.ClientOutbound{Session: stockOpen()}
 			}
 		case m.Request != nil:
 			r := m.Request
 			e.What, e.Op, e.Path, e.Retry = "request", r.Op, r.Path, r.Retry
-			reply = &cephmsgr.MDSClientOutbound{TID: m.Transaction, Reply: c.answer(r)}
+			reply = &mds.ClientOutbound{TID: m.Transaction, Reply: c.answer(r)}
 		case m.Caps != nil:
 			e.What, e.Op = "caps", m.Caps.Op
 		case m.CapRelease != nil:
@@ -305,8 +306,8 @@ func (c *stockClientConsumer) session(ctx context.Context, s *cephmsgr.MDSClient
 }
 
 // answer is the consumer's reply to one request of the subset.
-func (c *stockClientConsumer) answer(r *cephmsgr.MDSInboundRequest) *cephmsgr.MDSClientReply {
-	head := cephmsgr.MDSReplyHead{Op: r.Op, MDSMapEpoch: c.epoch(), Safe: true}
+func (c *stockClientConsumer) answer(r *mds.InboundRequest) *mds.ClientReply {
+	head := mds.ReplyHead{Op: r.Op, MDSMapEpoch: c.epoch(), Safe: true}
 	root := r.Path.Ino == 1 && r.Path.Path == ""
 	c.mu.Lock()
 	c.capSeq++
@@ -315,10 +316,10 @@ func (c *stockClientConsumer) answer(r *cephmsgr.MDSInboundRequest) *cephmsgr.MD
 	switch {
 	case r.Op == stockOpGetattr && root:
 		head.IsTarget = true
-		return &cephmsgr.MDSClientReply{ReplyHead: head, Trace: stockRootStat(1, seq)}
+		return &mds.ClientReply{ReplyHead: head, Trace: stockRootStat(1, seq)}
 	case r.Op == stockOpReaddir && root:
 		head.IsTarget = true
-		return &cephmsgr.MDSClientReply{ReplyHead: head, Trace: stockRootStat(1, seq), Extra: stockRootReaddir()}
+		return &mds.ClientReply{ReplyHead: head, Trace: stockRootStat(1, seq), Extra: stockRootReaddir()}
 	case r.Op == stockOpLookup && r.Path.Ino == 1:
 		head.Result = -stockENOENT
 	case r.Op == stockOpMkdir:
@@ -326,7 +327,7 @@ func (c *stockClientConsumer) answer(r *cephmsgr.MDSInboundRequest) *cephmsgr.MD
 	default:
 		head.Result = -stockEOPNOTSUPP
 	}
-	return &cephmsgr.MDSClientReply{ReplyHead: head}
+	return &mds.ClientReply{ReplyHead: head}
 }
 
 func (c *stockClientConsumer) snapshot() ([]stockClientEvent, []error) {
@@ -370,15 +371,15 @@ func addressText(addresses []presence.ManagerAddress) string {
 // (standby, then replay for a rank) and records its own map entry.
 type mdsRankConsumer struct {
 	t      *testing.T
-	daemon *cephmsgr.MDSDaemon
+	daemon *mds.Daemon
 	base   presence.MDSBeacon
 
 	mu     sync.Mutex
-	handle *cephmsgr.MDSMonitorSession
+	handle *mds.MonitorSession
 	state  int32
 	seq    uint64
 	epoch  uint32
-	self   *mds.MapDaemon
+	self   *mdsclient.MapDaemon
 	null   bool
 	errors []error
 }
@@ -399,7 +400,7 @@ func (c *mdsRankConsumer) run(ctx context.Context) {
 		for {
 			m, err := h.Next(ctx)
 			if err != nil {
-				if !errors.Is(err, cephmsgr.ErrMDSMonitorExpired) && ctx.Err() == nil {
+				if !errors.Is(err, mds.ErrMonitorExpired) && ctx.Err() == nil {
 					c.fail(err)
 					return
 				}
@@ -472,7 +473,7 @@ func (c *mdsRankConsumer) currentEpoch() uint32 {
 }
 
 // await waits until the daemon's own map entry satisfies ok.
-func (c *mdsRankConsumer) await(t *testing.T, ctx context.Context, what string, ok func(*mds.MapDaemon, bool) bool) mds.MapDaemon {
+func (c *mdsRankConsumer) await(t *testing.T, ctx context.Context, what string, ok func(*mdsclient.MapDaemon, bool) bool) mdsclient.MapDaemon {
 	t.Helper()
 	bounded, stop := context.WithTimeout(ctx, 3*time.Minute)
 	defer stop()
@@ -485,7 +486,7 @@ func (c *mdsRankConsumer) await(t *testing.T, ctx context.Context, what string, 
 		}
 		if ok(self, null) {
 			if self == nil {
-				return mds.MapDaemon{}
+				return mdsclient.MapDaemon{}
 			}
 			return *self
 		}
@@ -502,7 +503,7 @@ func (c *mdsRankConsumer) advance(t *testing.T, ctx context.Context, states ...i
 	t.Helper()
 	for _, state := range states {
 		c.setState(state)
-		self := c.await(t, ctx, fmt.Sprintf("state %d", state), func(self *mds.MapDaemon, _ bool) bool { return self != nil && self.State == state })
+		self := c.await(t, ctx, fmt.Sprintf("state %d", state), func(self *mdsclient.MapDaemon, _ bool) bool { return self != nil && self.State == state })
 		t.Logf("%s GID %d rank %d state %d published", self.Name, self.GID, self.Rank, self.State)
 	}
 }
@@ -631,7 +632,7 @@ func countEvents(events []stockClientEvent, what string, op uint32) int {
 // TestCephMDSRoleStockClientIntegration mounts the owned filesystem of
 // mgr-peer-mds with stock ceph-fuse (fixture control mds-role-fuse) while
 // the filesystem's only active MDS is a Go MDS daemon (cephmsgr
-// DialMDSDaemon and Serve) whose consumer, this test, answers the stock
+// mds.Dial and Serve) whose consumer, this test, answers the stock
 // client's CLIENT sessions; the stock client's observed outcome is the
 // oracle.
 //
@@ -793,8 +794,8 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	// client consumer.
 	type goMDS struct {
 		name      string
-		daemon    *cephmsgr.MDSDaemon
-		messenger *cephmsgr.MDSMessenger
+		daemon    *mds.Daemon
+		messenger *mds.Messenger
 		rank      *mdsRankConsumer
 		clients   *stockClientConsumer
 		addresses []presence.ManagerAddress
@@ -829,7 +830,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		addresses := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
-		daemon, err := cephmsgr.DialMDSDaemon(ctx, cephmsgr.MDSDaemonOptions{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
+		daemon, err := mds.Dial(ctx, mds.Options{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
 		if err != nil {
 			bound.Close()
@@ -843,11 +844,11 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		g.stop = stop
 		g.rank = &mdsRankConsumer{t: t, daemon: daemon, state: mdsStateBoot}
 		g.rank.base = presence.MDSBeacon{FSID: fsidBytes, Name: name, GlobalID: daemon.Identity().GlobalID, MDSFeatures: stock.Features, FS: started.Filesystem,
-			Compat:  cephmsgr.MDSCompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
+			Compat:  mds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)", "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
 		g.clients = &stockClientConsumer{t: t, daemon: "mds." + name, epoch: g.rank.currentEpoch}
-		g.messenger, err = daemon.Serve(cephmsgr.MDSMessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
-			AuthorizeClient: func(_ context.Context, id cephmsgr.MDSClientIdentity) error {
+		g.messenger, err = daemon.Serve(mds.MessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
+			AuthorizeClient: func(_ context.Context, id mds.ClientIdentity) error {
 				if !strings.HasPrefix(id.Entity, "client.") {
 					return errors.New("only clients are expected")
 				}
@@ -862,7 +863,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		t.Cleanup(func() { stop(); daemon.Close() })
 		// The MON may promote it in the epoch after its standby entry, so
 		// a later state counts too.
-		self := g.rank.await(t, ctx, "standby", func(self *mds.MapDaemon, null bool) bool {
+		self := g.rank.await(t, ctx, "standby", func(self *mdsclient.MapDaemon, null bool) bool {
 			return self != nil && !null && (self.State == mdsStateStandby || self.Rank == 0)
 		})
 		t.Logf("mds.%s GID %d state %d at %s, join fscid %d", name, self.GID, self.State, addressText(addresses), self.JoinFSCID)
@@ -870,7 +871,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	}
 	// takeRank waits for rank 0 in up:replay and beacons it to up:active.
 	takeRank := func(g *goMDS) {
-		self := g.rank.await(t, ctx, "rank 0 in up:replay", func(self *mds.MapDaemon, _ bool) bool {
+		self := g.rank.await(t, ctx, "rank 0 in up:replay", func(self *mdsclient.MapDaemon, _ bool) bool {
 			return self != nil && self.Rank == 0 && self.State == mdsStateReplay
 		})
 		t.Logf("mds.%s GID %d: rank 0 up:replay, incarnation %d", g.name, self.GID, self.Incarnation)
@@ -982,7 +983,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("MarkDown did not end the killed instance's session")
 	}
-	if !errors.Is(killed.Err(), cephmsgr.ErrMDSMarkedDown) {
+	if !errors.Is(killed.Err(), mds.ErrMarkedDown) {
 		t.Fatal("killed instance's session ended with", killed.Err())
 	}
 	t.Logf("client restart: killed global ID %d at %s stayed in standby (%+v) until marked down (%v); the new instance global ID %d at %s began a new session of generation %d",
@@ -1086,6 +1087,6 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 // stockOpen is the consumer's MClientSession OPEN: stockClientFeatures, no
 // metric flags or cap auths, sequence 0 and the class's default
 // oldest_client_tid, as Server::_session_logged sends it.
-func stockOpen() *cephmsgr.MDSSessionMessage {
-	return &cephmsgr.MDSSessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: stockClientFeatures, OldestClientTID: mdsproto.NoOldestClientTID}
+func stockOpen() *mds.SessionMessage {
+	return &mds.SessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: stockClientFeatures, OldestClientTID: mdsproto.NoOldestClientTID}
 }

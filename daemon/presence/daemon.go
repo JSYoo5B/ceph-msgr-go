@@ -608,7 +608,7 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	delivery := d.role.MonitorInbound(admission, transport)
 	handler := &daemonSession{daemon: d, admission: admission, admitted: admitted, deliver: delivery.Deliver}
 	// A daemon role's consumer correlates its MON replies itself (the MDS
-	// role's MDSMonitorSession.SendCommand); the daemon issues no requests,
+	// role's mds.MonitorSession.SendCommand); the daemon issues no requests,
 	// so every message, MON command replies included, reaches handle.
 	config := messenger.Config{WriteTimeout: d.options.ConnectTimeout, KeepaliveInterval: d.options.KeepaliveInterval, KeepaliveTimeout: d.options.KeepaliveTimeout, Inbound: delivery.Inbound}
 	s = messenger.New(transport, config, func(m message.Message) error { return handler.handle(m) }, func(err error) {

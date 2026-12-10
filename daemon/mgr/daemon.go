@@ -151,7 +151,7 @@ type State struct {
 	StaleMgrMaps uint64
 	NullMgrMaps  uint64
 	// Advertised is the address vector of the last beacon queued; a
-	// listener's bound address is its own state (Listener.State).
+	// listener's bound address is its own state (presence.Listener.State).
 	Advertised []presence.ManagerAddress
 }
 
@@ -209,7 +209,7 @@ func (r presenceRole) MonitorInbound(admission *presence.Admission, _ *messenger
 // end the daemon instead, whether they arrive while a session is admitted or
 // while it is established, and State reports them: an explicit MON
 // rejection (ceph.AuthenticationError), a different global ID
-// (ErrIdentityChanged), a MonMap whose minimum release is earlier
+// (presence.ErrIdentityChanged), a MonMap whose minimum release is earlier
 // than Tentacle or whose FSID differs from the expected or first
 // authenticated one, a MonMap or MgrMap that does not decode, and
 // ErrMapOverflow. A cause of a session that was already replaced is
@@ -586,12 +586,12 @@ func beaconLowerBound(b Beacon, nameBytes int) uint64 {
 }
 
 // Close is idempotent: it ends the MON session, every listener with its
-// sessions (Listener.Close) and the worker, and waits for them. It sends
+// sessions (presence.Listener.Close) and the worker, and waits for them. It sends
 // no unregistering message; stock MON drops the daemon after its beacon
 // grace. A daemon that fails closes its listeners' sockets too.
 
 // Close is idempotent: it ends the MON session, every listener with its
-// sessions (Listener.Close) and the worker, and waits for them. It sends
+// sessions (presence.Listener.Close) and the worker, and waits for them. It sends
 // no unregistering message; stock MON drops the daemon after its beacon
 // grace. A daemon that fails closes its listeners' sockets too.
 func (d *Daemon) Close() error { return d.core.Close() }

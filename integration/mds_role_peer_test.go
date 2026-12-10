@@ -8,11 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -24,7 +19,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -118,9 +119,9 @@ func mdsMapManagerAddresses(addresses []control.MDSMapAddress) []presence.Manage
 
 // mdsMapRank returns the daemon holding rank in m and whether the rank is
 // up (MDSMap::is_up: present in the up set).
-func mdsMapRank(m *mds.MapMetadata, rank int32) (mds.MapDaemon, bool) {
+func mdsMapRank(m *mdsclient.MapMetadata, rank int32) (mdsclient.MapDaemon, bool) {
 	if m == nil {
-		return mds.MapDaemon{}, false
+		return mdsclient.MapDaemon{}, false
 	}
 	for _, u := range m.Up {
 		if u.Rank != rank {
@@ -132,7 +133,7 @@ func mdsMapRank(m *mds.MapMetadata, rank int32) (mds.MapDaemon, bool) {
 			}
 		}
 	}
-	return mds.MapDaemon{}, false
+	return mdsclient.MapDaemon{}, false
 }
 
 // Stale-source verdicts of mdsPeerStale.
@@ -154,7 +155,7 @@ const (
 // the current one for the rank's address vector in m. A stale MMDSMap is
 // still read, and so is a stale MCacheExpire whose source address vector is
 // the rank's current one; every other stale message is dropped.
-func mdsPeerStale(m *mds.MapMetadata, name uint64, addresses []presence.ManagerAddress, current bool, kind uint16) string {
+func mdsPeerStale(m *mdsclient.MapMetadata, name uint64, addresses []presence.ManagerAddress, current bool, kind uint16) string {
 	verdict := mdsPeerFresh
 	sameVector := false
 	if name > 1<<31-1 {
@@ -169,9 +170,9 @@ func mdsPeerStale(m *mds.MapMetadata, name uint64, addresses []presence.ManagerA
 	}
 	switch {
 	case verdict == mdsPeerFresh:
-	case kind == cephmsgr.MDSMapMessage:
+	case kind == mds.MapMessage:
 		verdict = mdsPeerReadMap
-	case kind == cephmsgr.MDSCacheExpireMessage && sameVector:
+	case kind == mds.CacheExpireMessage && sameVector:
 		verdict = mdsPeerReadExpire
 	}
 	return verdict
@@ -187,19 +188,19 @@ func mdsPeerStale(m *mds.MapMetadata, name uint64, addresses []presence.ManagerA
 // MDSRankDispatcher::handle_mds_map does.
 type mdsPeerRankConsumer struct {
 	t      *testing.T
-	daemon *cephmsgr.MDSDaemon
+	daemon *mds.Daemon
 	base   presence.MDSBeacon
 	gid    uint64
 
 	mu        sync.Mutex
-	messenger *cephmsgr.MDSMessenger
-	handle    *cephmsgr.MDSMonitorSession
+	messenger *mds.Messenger
+	handle    *mds.MonitorSession
 	state     int32
 	hold      bool
 	seq       uint64
 	epoch     uint32
-	current   *mds.MapMetadata
-	self      *mds.MapDaemon
+	current   *mdsclient.MapMetadata
+	self      *mdsclient.MapDaemon
 	notes     []string
 	markDowns []string
 	errors    []error
@@ -213,7 +214,7 @@ func (c *mdsPeerRankConsumer) note(format string, args ...any) {
 
 // adopt takes m as the newest map when its epoch is newer; source names
 // where it came from. mu held.
-func (c *mdsPeerRankConsumer) adopt(m mds.MapMetadata, source string) {
+func (c *mdsPeerRankConsumer) adopt(m mdsclient.MapMetadata, source string) {
 	if m.Epoch <= c.epoch && c.current != nil {
 		return
 	}
@@ -274,7 +275,7 @@ func (c *mdsPeerRankConsumer) run(ctx context.Context) {
 		for {
 			m, err := h.Next(ctx)
 			if err != nil {
-				if !errors.Is(err, cephmsgr.ErrMDSMonitorExpired) && ctx.Err() == nil {
+				if !errors.Is(err, mds.ErrMonitorExpired) && ctx.Err() == nil {
 					c.fail(err)
 					return
 				}
@@ -383,7 +384,7 @@ type mdsPeerEvent struct {
 	Type       uint16
 	Verdict    string
 	Summary    string
-	Content    *cephmsgr.MDSPeerContent
+	Content    *mds.PeerContent
 }
 
 // mdsPeerConsumer is the test's consumer of a Go MDS rank's peer sessions:
@@ -397,29 +398,29 @@ type mdsPeerEvent struct {
 type mdsPeerConsumer struct {
 	t         *testing.T
 	label     string
-	messenger *cephmsgr.MDSMessenger
+	messenger *mds.Messenger
 	rank      *mdsPeerRankConsumer
 
 	mu       sync.Mutex
-	sessions []*cephmsgr.MDSPeer
+	sessions []*mds.Peer
 	events   []mdsPeerEvent
 	lastSeq  map[[2]uint64]uint64
 	dups     []string
 	verdicts map[string]int
-	claims   []cephmsgr.MDSSubtreeBounds
-	bounds   map[cephmsgr.MDSDirFrag][]cephmsgr.MDSDirFrag
+	claims   []mds.SubtreeBounds
+	bounds   map[mds.DirFrag][]mds.DirFrag
 	// The consumer receives the prep and export of the directory inode
 	// breakIno (0 for none) with a transport break before it acks.
 	breakIno uint64
 	breaks   []string
-	sends    []*cephmsgr.MDSSend
+	sends    []*mds.Send
 	sendNote []string
 	errors   []error
 }
 
-func newMDSPeerConsumer(t *testing.T, label string, messenger *cephmsgr.MDSMessenger, rank *mdsPeerRankConsumer, claims []cephmsgr.MDSSubtreeBounds) *mdsPeerConsumer {
+func newMDSPeerConsumer(t *testing.T, label string, messenger *mds.Messenger, rank *mdsPeerRankConsumer, claims []mds.SubtreeBounds) *mdsPeerConsumer {
 	return &mdsPeerConsumer{t: t, label: label, messenger: messenger, rank: rank, lastSeq: map[[2]uint64]uint64{}, verdicts: map[string]int{},
-		claims: slices.Clone(claims), bounds: map[cephmsgr.MDSDirFrag][]cephmsgr.MDSDirFrag{}}
+		claims: slices.Clone(claims), bounds: map[mds.DirFrag][]mds.DirFrag{}}
 }
 
 func (c *mdsPeerConsumer) accept(ctx context.Context) {
@@ -436,7 +437,7 @@ func (c *mdsPeerConsumer) accept(ctx context.Context) {
 }
 
 // adopt starts reading p unless it is already read, and returns its index.
-func (c *mdsPeerConsumer) adopt(ctx context.Context, p *cephmsgr.MDSPeer) (int, bool) {
+func (c *mdsPeerConsumer) adopt(ctx context.Context, p *mds.Peer) (int, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if i := slices.Index(c.sessions, p); i >= 0 {
@@ -448,7 +449,7 @@ func (c *mdsPeerConsumer) adopt(ctx context.Context, p *cephmsgr.MDSPeer) (int, 
 	return index, true
 }
 
-func (c *mdsPeerConsumer) read(ctx context.Context, index int, p *cephmsgr.MDSPeer) {
+func (c *mdsPeerConsumer) read(ctx context.Context, index int, p *mds.Peer) {
 	for {
 		m, err := p.Next(ctx)
 		if err != nil {
@@ -459,7 +460,7 @@ func (c *mdsPeerConsumer) read(ctx context.Context, index int, p *cephmsgr.MDSPe
 	}
 }
 
-func summarize(m *cephmsgr.MDSPeerMessage) string {
+func summarize(m *mds.PeerMessage) string {
 	switch {
 	case m.MDSMap != nil:
 		return fmt.Sprintf("MMDSMap epoch %d", m.MDSMap.Epoch)
@@ -506,7 +507,7 @@ func summarize(m *cephmsgr.MDSPeerMessage) string {
 	return fmt.Sprintf("decoded type %#x", m.Type)
 }
 
-func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *cephmsgr.MDSPeer, m *cephmsgr.MDSPeerMessage) {
+func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *mds.Peer, m *mds.PeerMessage) {
 	// The source is the session the message arrived in, not the peer's
 	// current one; it is current while the peer is open in that
 	// generation.
@@ -559,8 +560,8 @@ func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *cephmsgr.MD
 		c.breaks = append(c.breaks, fmt.Sprintf("broke session %d after %s (resumes %d, in seq %d, out seq %d)", index, event.Summary, before.Resumes, before.InSeq, before.OutSeq))
 		c.mu.Unlock()
 	}
-	reply := func(what string, out cephmsgr.MDSPeerContent) {
-		s, err := m.Reply(ctx, cephmsgr.MDSPeerOutbound{Content: &out})
+	reply := func(what string, out mds.PeerContent) {
+		s, err := m.Reply(ctx, mds.PeerOutbound{Content: &out})
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if err != nil {
@@ -575,21 +576,21 @@ func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *cephmsgr.MD
 	switch {
 	case content.ExportDirDiscover != nil:
 		v := content.ExportDirDiscover
-		reply("MExportDirDiscoverAck", cephmsgr.MDSPeerContent{ExportDirDiscoverAck: &cephmsgr.MDSExportDirDiscoverAck{TID: v.TID, DirFrag: v.DirFrag, Success: true}})
+		reply("MExportDirDiscoverAck", mds.PeerContent{ExportDirDiscoverAck: &mds.ExportDirDiscoverAck{TID: v.TID, DirFrag: v.DirFrag, Success: true}})
 	case content.ExportDirPrep != nil:
 		v := content.ExportDirPrep
-		reply("MExportDirPrepAck", cephmsgr.MDSPeerContent{ExportDirPrepAck: &cephmsgr.MDSExportDirPrepAck{TID: v.TID, DirFrag: v.DirFrag, Success: true}})
+		reply("MExportDirPrepAck", mds.PeerContent{ExportDirPrepAck: &mds.ExportDirPrepAck{TID: v.TID, DirFrag: v.DirFrag, Success: true}})
 	case content.ExportDir != nil:
 		v := content.ExportDir
 		// Migrator::handle_export_ack decodes the imported capabilities
 		// as a std::map; this consumer imports none.
-		reply("MExportDirAck", cephmsgr.MDSPeerContent{ExportDirAck: &cephmsgr.MDSExportDirAck{TID: v.TID, DirFrag: v.DirFrag, ImportedCaps: emptyCephMap()}})
+		reply("MExportDirAck", mds.PeerContent{ExportDirAck: &mds.ExportDirAck{TID: v.TID, DirFrag: v.DirFrag, ImportedCaps: emptyCephMap()}})
 	case content.ExportDirFinish != nil && content.ExportDirFinish.Last:
 		v := content.ExportDirFinish
 		c.mu.Lock()
-		if !slices.ContainsFunc(c.claims, func(s cephmsgr.MDSSubtreeBounds) bool { return s.Root == v.DirFrag }) {
-			c.claims = append(c.claims, cephmsgr.MDSSubtreeBounds{Root: v.DirFrag, Bounds: c.bounds[v.DirFrag]})
-			slices.SortFunc(c.claims, func(a, b cephmsgr.MDSSubtreeBounds) int {
+		if !slices.ContainsFunc(c.claims, func(s mds.SubtreeBounds) bool { return s.Root == v.DirFrag }) {
+			c.claims = append(c.claims, mds.SubtreeBounds{Root: v.DirFrag, Bounds: c.bounds[v.DirFrag]})
+			slices.SortFunc(c.claims, func(a, b mds.SubtreeBounds) int {
 				return cmp.Or(cmp.Compare(a.Root.Ino, b.Root.Ino), cmp.Compare(a.Root.Frag, b.Root.Frag))
 			})
 		}
@@ -597,17 +598,17 @@ func (c *mdsPeerConsumer) receive(ctx context.Context, index int, p *cephmsgr.MD
 	case content.Resolve != nil && selfState == mdsStateActive:
 		// A survivor answers a recovering rank's resolve with its own
 		// subtree claims (MDCache::send_subtree_resolves).
-		reply("MMDSResolve", cephmsgr.MDSPeerContent{Resolve: c.resolve()})
-	case content.CacheRejoin != nil && content.CacheRejoin.Op == cephmsgr.MDSCacheRejoinWeak && selfState == mdsStateActive:
+		reply("MMDSResolve", mds.PeerContent{Resolve: c.resolve()})
+	case content.CacheRejoin != nil && content.CacheRejoin.Op == mds.CacheRejoinWeak && selfState == mdsStateActive:
 		// A survivor sends a recovering rank its strong rejoin
 		// (rejoin_send_rejoins) and acks the weak one
 		// (handle_cache_rejoin_weak); this consumer replicates nothing.
-		reply("MMDSCacheRejoin strong", cephmsgr.MDSPeerContent{CacheRejoin: &cephmsgr.MDSCacheRejoin{Op: cephmsgr.MDSCacheRejoinStrong}})
-		reply("MMDSCacheRejoin ack", cephmsgr.MDSPeerContent{CacheRejoin: &cephmsgr.MDSCacheRejoin{Op: cephmsgr.MDSCacheRejoinAck, ImportedCaps: emptyCephMap()}})
-	case content.CacheRejoin != nil && content.CacheRejoin.Op == cephmsgr.MDSCacheRejoinStrong && selfState == mdsStateRejoin:
+		reply("MMDSCacheRejoin strong", mds.PeerContent{CacheRejoin: &mds.CacheRejoin{Op: mds.CacheRejoinStrong}})
+		reply("MMDSCacheRejoin ack", mds.PeerContent{CacheRejoin: &mds.CacheRejoin{Op: mds.CacheRejoinAck, ImportedCaps: emptyCephMap()}})
+	case content.CacheRejoin != nil && content.CacheRejoin.Op == mds.CacheRejoinStrong && selfState == mdsStateRejoin:
 		// A rejoining rank acks each survivor's strong rejoin
 		// (rejoin_send_acks).
-		reply("MMDSCacheRejoin ack", cephmsgr.MDSPeerContent{CacheRejoin: &cephmsgr.MDSCacheRejoin{Op: cephmsgr.MDSCacheRejoinAck, ImportedCaps: emptyCephMap()}})
+		reply("MMDSCacheRejoin ack", mds.PeerContent{CacheRejoin: &mds.CacheRejoin{Op: mds.CacheRejoinAck, ImportedCaps: emptyCephMap()}})
 	}
 }
 
@@ -616,23 +617,23 @@ func emptyCephMap() []byte { return []byte{0, 0, 0, 0} }
 
 // resolve is the consumer's MMDSResolve: its subtree claims and, as a
 // stock rank always sends, the snap table client with no pending commit.
-func (c *mdsPeerConsumer) resolve() *cephmsgr.MDSResolve {
+func (c *mdsPeerConsumer) resolve() *mds.Resolve {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// std::list<table_client>: one entry, TABLE_SNAP (1) and an empty set.
-	return &cephmsgr.MDSResolve{Subtrees: slices.Clone(c.claims), TableClients: []byte{1, 0, 0, 0, 1, 0, 0, 0, 0}}
+	return &mds.Resolve{Subtrees: slices.Clone(c.claims), TableClients: []byte{1, 0, 0, 0, 1, 0, 0, 0, 0}}
 }
 
 // send sends out to the peer at addresses, dialing it when no session
 // exists.
-func (c *mdsPeerConsumer) send(ctx context.Context, addresses []presence.ManagerAddress, what string, out cephmsgr.MDSPeerContent) *cephmsgr.MDSSend {
+func (c *mdsPeerConsumer) send(ctx context.Context, addresses []presence.ManagerAddress, what string, out mds.PeerContent) *mds.Send {
 	c.t.Helper()
 	p, err := c.messenger.DialPeer(ctx, addresses)
 	if err != nil {
 		c.t.Fatal(what, "dial", err)
 	}
 	index, _ := c.adopt(ctx, p)
-	s, err := p.Send(ctx, p.Identity().Generation, cephmsgr.MDSPeerOutbound{Content: &out})
+	s, err := p.Send(ctx, p.Identity().Generation, mds.PeerOutbound{Content: &out})
 	if err != nil {
 		c.t.Fatal(what, err)
 	}
@@ -685,7 +686,7 @@ func (c *mdsPeerConsumer) exportEvents(ino uint64) []string {
 		if p == nil {
 			continue
 		}
-		var df cephmsgr.MDSDirFrag
+		var df mds.DirFrag
 		switch {
 		case p.ExportDirDiscover != nil:
 			df = p.ExportDirDiscover.DirFrag
@@ -712,8 +713,8 @@ func (c *mdsPeerConsumer) exportEvents(ino uint64) []string {
 // mdsRoleRank is one Go MDS daemon instance with its messenger and
 // consumers.
 type mdsRoleRank struct {
-	daemon    *cephmsgr.MDSDaemon
-	messenger *cephmsgr.MDSMessenger
+	daemon    *mds.Daemon
+	messenger *mds.Messenger
 	rank      *mdsPeerRankConsumer
 	peers     *mdsPeerConsumer
 	addresses []presence.ManagerAddress
@@ -727,7 +728,7 @@ func (r *mdsRoleRank) close() {
 }
 
 // TestCephMDSRolePeerIntegration runs a Go MDS daemon (cephmsgr
-// DialMDSDaemon and MDSDaemon.Serve) as rank 1 of the owned filesystem of
+// mds.Dial and mds.Daemon.Serve) as rank 1 of the owned filesystem of
 // mgr-peer-mds beside its stock MDS at rank 0, the test being the consumer
 // above the library, and drives the stock inter-rank exchanges against it
 // (internal/mdsrole part 2, "Finite fixtures" and "Restart oracle").
@@ -890,7 +891,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 
 	// start boots one Go MDS instance: a fresh nonce on a new port, the
 	// daemon, its MDS messenger and both consumers.
-	start := func(label string, claims []cephmsgr.MDSSubtreeBounds) *mdsRoleRank {
+	start := func(label string, claims []mds.SubtreeBounds) *mdsRoleRank {
 		localMu.Lock()
 		host := local
 		localMu.Unlock()
@@ -903,7 +904,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		addresses := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
-		daemon, err := cephmsgr.DialMDSDaemon(ctx, cephmsgr.MDSDaemonOptions{Monitors: base.Monitors, Identity: entity, Key: key,
+		daemon, err := mds.Dial(ctx, mds.Options{Monitors: base.Monitors, Identity: entity, Key: key,
 			ConnectionMode: base.ConnectionMode, ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
 		if err != nil {
 			bound.Close()
@@ -912,8 +913,8 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 			t.Fatal(label, "rotating MDS secrets", err)
 		}
-		messenger, err := daemon.Serve(cephmsgr.MDSMessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
-			AuthorizePeer: func(_ context.Context, id cephmsgr.MDSPeerIdentity) error {
+		messenger, err := daemon.Serve(mds.MessengerOptions{Listener: bound, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 10 * time.Second,
+			AuthorizePeer: func(_ context.Context, id mds.PeerIdentity) error {
 				if !id.Dialed && !strings.HasPrefix(id.Entity, "mds.") {
 					return errors.New("only MDS peers are expected")
 				}
@@ -925,7 +926,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		gid := daemon.Identity().GlobalID
 		rank := &mdsPeerRankConsumer{t: t, daemon: daemon, gid: gid, state: mdsStateBoot, messenger: messenger,
 			base: presence.MDSBeacon{FSID: fsidBytes, Name: name, GlobalID: gid, MDSFeatures: stock.Features,
-				Compat:  cephmsgr.MDSCompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
+				Compat:  mds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 				SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}}
 		peers := newMDSPeerConsumer(t, label, messenger, rank, claims)
 		run, stop := context.WithCancel(ctx)
@@ -995,9 +996,9 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	peers.until(t, ctx, "the export of /"+dirA, finishedExport(peers, inoA))
 	peers.mu.Lock()
 	sequenceA := peers.exportEvents(inoA)
-	var discover *cephmsgr.MDSExportDirDiscover
-	var prep *cephmsgr.MDSExportDirPrep
-	var export *cephmsgr.MDSExportDir
+	var discover *mds.ExportDirDiscover
+	var prep *mds.ExportDirPrep
+	var export *mds.ExportDir
 	for _, e := range peers.events {
 		if p := e.Content; p != nil && e.Verdict == mdsPeerFresh {
 			switch {
@@ -1093,7 +1094,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	peers.mu.Lock()
 	resolves := peers.count(func(e mdsPeerEvent) bool { return e.Content != nil && e.Content.Resolve != nil })
 	weak := peers.count(func(e mdsPeerEvent) bool {
-		return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == cephmsgr.MDSCacheRejoinWeak
+		return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == mds.CacheRejoinWeak
 	})
 	answered := slices.Clone(peers.sendNote)
 	peers.mu.Unlock()
@@ -1135,7 +1136,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	if !ok {
 		t.Fatal("rank 0 is not up in the new instance's map")
 	}
-	second.peers.send(ctx, stock0, "MMDSResolve", cephmsgr.MDSPeerContent{Resolve: second.peers.resolve()})
+	second.peers.send(ctx, stock0, "MMDSResolve", mds.PeerContent{Resolve: second.peers.resolve()})
 	second.peers.until(t, ctx, "rank 0's MMDSResolve", func() bool {
 		return second.peers.count(func(e mdsPeerEvent) bool { return e.Content != nil && e.Content.Resolve != nil }) != 0
 	})
@@ -1143,13 +1144,13 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	second.rank.until(t, ctx, "up:reconnect", func() bool { _, state, _ := second.rank.published(); return state == mdsStateReconnect })
 	second.rank.want(mdsStateRejoin)
 	second.rank.until(t, ctx, "up:rejoin", func() bool { _, state, _ := second.rank.published(); return state == mdsStateRejoin })
-	second.peers.send(ctx, stock0, "MMDSCacheRejoin weak", cephmsgr.MDSPeerContent{CacheRejoin: &cephmsgr.MDSCacheRejoin{Op: cephmsgr.MDSCacheRejoinWeak}})
+	second.peers.send(ctx, stock0, "MMDSCacheRejoin weak", mds.PeerContent{CacheRejoin: &mds.CacheRejoin{Op: mds.CacheRejoinWeak}})
 	second.peers.until(t, ctx, "rank 0's rejoin ack and strong rejoin", func() bool {
 		ack := second.peers.count(func(e mdsPeerEvent) bool {
-			return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == cephmsgr.MDSCacheRejoinAck
+			return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == mds.CacheRejoinAck
 		})
 		strong := second.peers.count(func(e mdsPeerEvent) bool {
-			return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == cephmsgr.MDSCacheRejoinStrong
+			return e.Content != nil && e.Content.CacheRejoin != nil && e.Content.CacheRejoin.Op == mds.CacheRejoinStrong
 		})
 		return ack != 0 && strong != 0
 	})
@@ -1220,14 +1221,14 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 func TestMDSPeerStaleSourceRule(t *testing.T) {
 	endpoint := netip.MustParseAddrPort("192.0.2.10:6800")
 	current := []control.MDSMapAddress{{Type: 2, Nonce: 7, Endpoint: endpoint}}
-	m := &mds.MapMetadata{Up: []mds.MapRankGID{{Rank: 0, GID: 41}},
-		Daemons: []mds.MapDaemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
+	m := &mdsclient.MapMetadata{Up: []mdsclient.MapRankGID{{Rank: 0, GID: 41}},
+		Daemons: []mdsclient.MapDaemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
 	same := mdsMapManagerAddresses(current)
 	old := []presence.ManagerAddress{{Type: 2, Nonce: 6, Endpoint: endpoint}}
-	resolve, expire, mdsMap := cephmsgr.MDSResolveMessage, cephmsgr.MDSCacheExpireMessage, cephmsgr.MDSMapMessage
+	resolve, expire, mdsMap := mds.ResolveMessage, mds.CacheExpireMessage, mds.MapMessage
 	for _, c := range []struct {
 		name      string
-		m         *mds.MapMetadata
+		m         *mdsclient.MapMetadata
 		rank      uint64
 		addresses []presence.ManagerAddress
 		current   bool
@@ -1244,7 +1245,7 @@ func TestMDSPeerStaleSourceRule(t *testing.T) {
 		{"expire on an ended session of the current vector", m, 0, same, false, expire, mdsPeerReadExpire},
 		{"expire from a previous instance", m, 0, old, true, expire, mdsPeerDropSession},
 		{"expire from a down rank", m, 1, same, true, expire, mdsPeerDropDown},
-		{"name past the rank range", m, cephmsgr.MDSRankNone, same, true, resolve, mdsPeerUnknownSession},
+		{"name past the rank range", m, mds.RankNone, same, true, resolve, mdsPeerUnknownSession},
 	} {
 		if got := mdsPeerStale(c.m, c.rank, c.addresses, c.current, c.kind); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)

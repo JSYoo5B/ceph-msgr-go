@@ -25,7 +25,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// Synthetic checks of the MGR daemon messages on a Peer: typed delivery,
+// Synthetic checks of the MGR daemon messages on a presence.Peer: typed delivery,
 // per-connection counter declarations, Configure and the reply handles. The
 // peers are this repository's test peers; the native vectors these tests
 // replay come from internal/proto/mgr/testdata (native codec evidence, not live

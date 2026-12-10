@@ -464,7 +464,7 @@
 // (cephx.NewMonPeerAuthorizer, cephx.NewMonMgrAuthorizer,
 // cephx.NewMonPeerVerifier), the AUTH_MODE_MON server (cephx.MonAuthServer
 // with the consumer's cephx.MonKeyServer), the mon-mgrc connector
-// (session.HandshakeMonMgrc), and the public endpoint (cephmsgr.MonEndpoint,
+// (session.HandshakeMonMgrc), and the public endpoint (mon.Endpoint,
 // its Listener, Peer and MgrSession). The evidence is
 // TestMonRoleNativeTranscript and TestMonRoleNativeRefusals (internal/cephx),
 // TestLosslessFramesMatchNativeAssembly (messenger) and
@@ -499,8 +499,8 @@
 //     global-ID refusals use the native return codes -EACCES, -EOPNOTSUPP and
 //     -EBUSY.
 //
-// Public handoff contract (Decision, modelled on mgr.Daemon.Listen, Peer and
-// PeerIdentity in cephmsgr/daemon_listener.go):
+// Public handoff contract (Decision, modelled on mgr.Daemon.Listen, presence.Peer and
+// presence.PeerIdentity in daemon/presence/listener.go):
 //
 //   - An accepted or dialed peer is published only after
 //     SERVER_IDENT/CLIENT_IDENT and the consumer's Authorize decision. Its
@@ -515,14 +515,14 @@
 //     decoded forms; a resumption does not deliver a message twice.
 //     Undelivered bytes are bounded per peer, and overflow ends that peer with
 //     a dedicated cause, never by dropping messages silently.
-//   - Sends report not sent (ErrNotSent, as in cephmsgr/daemon_peer_messages.go:
+//   - Sends report not sent (ErrNotSent, as in daemon/presence/peer_messages.go:
 //     known not to have started on the wire), written but unacknowledged
 //     (uncertain), or acknowledged (the peer's msgr2 ACK covers it: its
 //     messenger received it, not that its handler ran). A handle from an older
 //     generation is refused before any write.
 //   - Refusals and failures before publication are kept as records (refused
 //     versus failed, cause, peer address) without key, ticket or proof
-//     material, as ListenerRefusal does.
+//     material, as presence.ListenerRefusal does.
 //   - Cancellation of a local wait never cancels a remote action. Close is
 //     idempotent and ends every handshake, session and consumer callback in
 //     progress.
@@ -581,9 +581,9 @@
 // Implemented. The contract of each message is in the doc comments of its
 // code: the codecs in internal/proto/codec (codec.go) and internal/proto/mon (mon_quorum.go), the
 // public types, decoding of InboundMessage and Peer.SendMessage in
-// cephmsgr (messages.go). The evidence is TestMonCodecsRoundTripAndRefuse
+// this package (messages.go). The evidence is TestMonCodecsRoundTripAndRefuse
 // and TestMonNestedMessageBounds (internal/proto/mon), TestMonMessagesDecodeNative
-// and TestMonMessagesRefuseNative (cephmsgr, native vectors of
+// and TestMonMessagesRefuseNative (this package, native vectors of
 // internal/proto/mon/testdata/mon-service-native-provenance.json) and
 // TestCephMonRoleIntegration (integration). The scope below is the
 // requirement those satisfy.
@@ -721,9 +721,9 @@
 // code: the codecs in internal/proto/mon (mon_service.go), internal/proto/osd
 // (mon_service_osd.go), internal/proto/mgr (mon_service_mgr.go), internal/proto/maps (mgr_beacon_decode.go) and internal/proto/mds,
 // the client, OSD, MDS and MGR session masks in messenger
-// (role.go), and the public types and Peer.SendMessage in cephmsgr
+// (role.go), and the public types and Peer.SendMessage in this package
 // (messages.go). The evidence is TestMonMessagesDecodeNative,
-// TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (cephmsgr),
+// TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (this package),
 // TestMonServiceOSDControlMatchesNative and TestMonServicePingMatchesNative
 // (internal/proto/mon and internal/proto/osd, over the existing OSD-role and MPing native vectors) and
 // TestCephMonRoleIntegration (integration). The scope below is the

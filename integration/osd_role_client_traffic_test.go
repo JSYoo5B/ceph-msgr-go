@@ -8,10 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"net"
 	"net/netip"
 	"os"
@@ -23,7 +19,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/cephmsgr"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -58,7 +59,7 @@ type osdMapStore struct {
 	oldest, top uint32
 }
 
-func (s *osdMapStore) drain(ctx context.Context, daemon *cephmsgr.OSDDaemon) {
+func (s *osdMapStore) drain(ctx context.Context, daemon *osd.Daemon) {
 	for {
 		m, err := daemon.Monitor(ctx)
 		if err != nil {
@@ -118,18 +119,18 @@ func (s *osdMapStore) until(t *testing.T, bound time.Duration, what string, ok f
 
 // share builds the maps after epoch from, as OSDService::build_incremental_map_msg
 // does: incrementals where held, else the full map, at most 40 maps.
-func (s *osdMapStore) share(from uint32) (cephmsgr.OSDMapShare, bool) {
+func (s *osdMapStore) share(from uint32) (osd.MapShare, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := cephmsgr.OSDMapShare{FSID: s.fsid, OldestMap: s.oldest, NewestMap: s.top}
+	out := osd.MapShare{FSID: s.fsid, OldestMap: s.oldest, NewestMap: s.top}
 	if from >= s.top {
 		return out, false
 	}
 	for e := from + 1; e <= s.top && e-from <= 40; e++ {
 		if data, ok := s.inc[e]; ok {
-			out.IncrementalMaps = append(out.IncrementalMaps, osd.MapBlob{Epoch: e, Data: data})
+			out.IncrementalMaps = append(out.IncrementalMaps, osdclient.MapBlob{Epoch: e, Data: data})
 		} else if data, ok := s.full[e]; ok {
-			out.FullMaps = append(out.FullMaps, osd.MapBlob{Epoch: e, Data: data})
+			out.FullMaps = append(out.FullMaps, osdclient.MapBlob{Epoch: e, Data: data})
 		} else {
 			return out, false
 		}
@@ -145,17 +146,17 @@ type osdClientObject struct {
 }
 
 type osdClientWatcher struct {
-	session *cephmsgr.OSDPeerSession
+	session *osd.PeerSession
 	gid     uint64
 	cookie  uint64
 }
 
 type osdClientNotify struct {
 	object   string
-	notifier *cephmsgr.OSDPeerSession
+	notifier *osd.PeerSession
 	cookie   uint64
-	waiting  map[osd.NotifyIdentity]bool
-	replies  []osd.NotifyReply
+	waiting  map[osdclient.NotifyIdentity]bool
+	replies  []osdclient.NotifyReply
 }
 
 // osdClientRecord is one operation the consumer received.
@@ -168,7 +169,7 @@ type osdClientRecord struct {
 	Codes      []uint16
 	MapEpoch   uint32
 	Retry      int32
-	ReqID      cephmsgr.OSDReqID
+	ReqID      osd.ReqID
 	Result     int32
 	Features   uint64
 	AllowAll   bool
@@ -190,13 +191,13 @@ type osdClientConsumer struct {
 	watchers map[string][]osdClientWatcher
 	notifies map[uint64]*osdClientNotify
 	nextID   uint64
-	sessions []cephmsgr.OSDPeerIdentity
+	sessions []osd.PeerIdentity
 	records  []osdClientRecord
 	commands []string
 	failures []string
 	// Backoff state for the backoff object.
 	blocked, acked, unblocked bool
-	blockRange                cephmsgr.OSDClientBackoff
+	blockRange                osd.ClientBackoff
 	// Map shares sent, per session generation.
 	shared     map[uint64]uint32
 	shares     []string
@@ -212,7 +213,7 @@ func (c *osdClientConsumer) fail(format string, args ...any) {
 	c.mu.Unlock()
 }
 
-func (c *osdClientConsumer) serve(l *cephmsgr.OSDPeerListener) {
+func (c *osdClientConsumer) serve(l *osd.PeerListener) {
 	for {
 		s, err := l.Accept(c.ctx)
 		if err != nil {
@@ -226,7 +227,7 @@ func (c *osdClientConsumer) serve(l *cephmsgr.OSDPeerListener) {
 	}
 }
 
-func (c *osdClientConsumer) session(s *cephmsgr.OSDPeerSession) {
+func (c *osdClientConsumer) session(s *osd.PeerSession) {
 	for {
 		m, err := s.Next(c.ctx)
 		if err != nil {
@@ -254,7 +255,7 @@ func (c *osdClientConsumer) session(s *cephmsgr.OSDPeerSession) {
 	}
 }
 
-func (c *osdClientConsumer) key(op *cephmsgr.OSDClientOp) string {
+func (c *osdClientConsumer) key(op *osd.ClientOp) string {
 	return fmt.Sprintf("%d/%s/%s/%s", op.Locator.Pool, op.Locator.Namespace, op.Locator.Key, op.Object)
 }
 
@@ -294,7 +295,7 @@ func osdCopyGet(o *osdClientObject) []byte {
 
 const osdOpCopyGet uint16 = 0x121e // __CEPH_OSD_OP(RD, DATA, 30), include/rados.h
 
-func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.OSDClientOp) {
+func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 	id := s.Identity()
 	epoch := c.maps.newest()
 	// Share newer maps first, as OSDService::maybe_share_map does before
@@ -324,8 +325,8 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 	c.mu.Lock()
 	if op.Object == c.backoff && !c.blocked {
 		c.blocked = true
-		cursor := osd.PGCursor{Key: op.Locator.Key, Object: op.Object, Namespace: op.Locator.Namespace, Snapshot: osdproto.NoSnap, Hash: op.Hash, Pool: op.Locator.Pool}
-		c.blockRange = cephmsgr.OSDClientBackoff{PG: op.PG, Shard: op.Shard, MapEpoch: epoch, Op: osd.BackoffBlock, ID: 1, Begin: cursor, End: cursor}
+		cursor := osdclient.PGCursor{Key: op.Locator.Key, Object: op.Object, Namespace: op.Locator.Namespace, Snapshot: osdproto.NoSnap, Hash: op.Hash, Pool: op.Locator.Pool}
+		c.blockRange = osd.ClientBackoff{PG: op.PG, Shard: op.Shard, MapEpoch: epoch, Op: osdclient.BackoffBlock, ID: 1, Begin: cursor, End: cursor}
 		block := c.blockRange
 		record.Result = 1 // held, not answered
 		c.records = append(c.records, record)
@@ -338,12 +339,12 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 	}
 	var result int32
 	var after []func()
-	replies := make([]cephmsgr.OSDOpReplyOperation, len(op.Operations))
+	replies := make([]osd.OpReplyOperation, len(op.Operations))
 	object := c.objects[key]
 	stamp := [2]uint32{op.MTimeSeconds, op.MTimeNanoseconds}
 	wrote := false
 	for i, o := range op.Operations {
-		r := cephmsgr.OSDOpReplyOperation{Code: o.Code, Flags: o.Flags, Union: o.Union}
+		r := osd.OpReplyOperation{Code: o.Code, Flags: o.Flags, Union: o.Union}
 		offset, length := binary.LittleEndian.Uint64(o.Union[0:8]), binary.LittleEndian.Uint64(o.Union[8:16])
 		switch o.Code {
 		case ceph.OSDOpWriteFull:
@@ -420,11 +421,11 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 			}
 			c.nextID++
 			notifyID := c.nextID
-			n := &osdClientNotify{object: key, notifier: s, cookie: binary.LittleEndian.Uint64(o.Union[0:8]), waiting: map[osd.NotifyIdentity]bool{}}
+			n := &osdClientNotify{object: key, notifier: s, cookie: binary.LittleEndian.Uint64(o.Union[0:8]), waiting: map[osdclient.NotifyIdentity]bool{}}
 			c.notifies[notifyID] = n
 			watchers := slices.Clone(c.watchers[key])
 			for _, w := range watchers {
-				n.waiting[osd.NotifyIdentity{GlobalID: w.gid, Cookie: w.cookie}] = true
+				n.waiting[osdclient.NotifyIdentity{GlobalID: w.gid, Cookie: w.cookie}] = true
 			}
 			e := wire.Encoder{}
 			e.U64(notifyID)
@@ -432,7 +433,7 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 			notifier := id.GlobalID
 			after = append(after, func() {
 				for _, w := range watchers {
-					if err := w.session.SendWatchNotify(c.ctx, cephmsgr.OSDWatchNotifyMessage{Opcode: osd.WatchNotification, Cookie: w.cookie,
+					if err := w.session.SendWatchNotify(c.ctx, osd.WatchNotifyMessage{Opcode: osdclient.WatchNotification, Cookie: w.cookie,
 						Version: versionOf(object), NotifyID: notifyID, Payload: bytes.Clone(payload), NotifierGlobalID: notifier}); err != nil {
 						c.fail("notify to watcher: %v", err)
 					}
@@ -448,10 +449,10 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 				break
 			}
 			if n := c.notifies[notifyID]; n != nil {
-				who := osd.NotifyIdentity{GlobalID: id.GlobalID, Cookie: cookie}
+				who := osdclient.NotifyIdentity{GlobalID: id.GlobalID, Cookie: cookie}
 				if n.waiting[who] {
 					delete(n.waiting, who)
-					n.replies = append(n.replies, osd.NotifyReply{NotifyIdentity: who, Data: bytes.Clone(reply)})
+					n.replies = append(n.replies, osdclient.NotifyReply{NotifyIdentity: who, Data: bytes.Clone(reply)})
 					c.ackSession = id.Generation
 					after = append(after, func() { c.completeNotify(notifyID) })
 				}
@@ -479,8 +480,8 @@ func (c *osdClientConsumer) operation(s *cephmsgr.OSDPeerSession, op *cephmsgr.O
 	c.signal()
 	c.mu.Unlock()
 	flags := uint64(op.Flags)&^(osdproto.FlagAck|osdproto.FlagOnDisk|osdproto.FlagOnNVRAM) | osdproto.FlagAck | osdproto.FlagOnDisk
-	reply := cephmsgr.OSDClientOpReply{Object: op.Object, PG: op.PG, Flags: flags, Result: result, MapEpoch: epoch,
-		ReplayVersion: osd.Version{Epoch: epoch, Version: userVersion}, BadReplayVersion: osd.Version{Epoch: epoch, Version: userVersion},
+	reply := osd.ClientOpReply{Object: op.Object, PG: op.PG, Flags: flags, Result: result, MapEpoch: epoch,
+		ReplayVersion: osdclient.Version{Epoch: epoch, Version: userVersion}, BadReplayVersion: osdclient.Version{Epoch: epoch, Version: userVersion},
 		UserVersion: userVersion, RetryAttempt: op.RetryAttempt, Operations: replies}
 	if err := op.Reply(c.ctx, reply); err != nil {
 		c.fail("reply to %s %v: %v", id.Entity, record.Codes, err)
@@ -510,15 +511,15 @@ func (c *osdClientConsumer) completeNotify(id uint64) {
 	delete(c.notifies, id)
 	replies := slices.Clone(n.replies)
 	c.mu.Unlock()
-	if err := n.notifier.SendWatchNotify(c.ctx, cephmsgr.OSDWatchNotifyMessage{Opcode: osd.WatchCompletion, Cookie: n.cookie,
+	if err := n.notifier.SendWatchNotify(c.ctx, osd.WatchNotifyMessage{Opcode: osdclient.WatchCompletion, Cookie: n.cookie,
 		NotifyID: id, Replies: replies}); err != nil {
 		c.fail("notify completion: %v", err)
 	}
 }
 
-func (c *osdClientConsumer) backoffAck(s *cephmsgr.OSDPeerSession, b *cephmsgr.OSDClientBackoff) {
+func (c *osdClientConsumer) backoffAck(s *osd.PeerSession, b *osd.ClientBackoff) {
 	c.mu.Lock()
-	if !c.blocked || c.acked || b.Op != cephmsgr.OSDBackoffAckBlock || b.ID != c.blockRange.ID {
+	if !c.blocked || c.acked || b.Op != osd.BackoffAckBlock || b.ID != c.blockRange.ID {
 		c.failures = append(c.failures, fmt.Sprintf("unexpected backoff %+v", *b))
 		c.signal()
 		c.mu.Unlock()
@@ -526,7 +527,7 @@ func (c *osdClientConsumer) backoffAck(s *cephmsgr.OSDPeerSession, b *cephmsgr.O
 	}
 	c.acked = true
 	unblock := c.blockRange
-	unblock.Op = osd.BackoffUnblock
+	unblock.Op = osdclient.BackoffUnblock
 	c.signal()
 	c.mu.Unlock()
 	if err := s.SendBackoff(c.ctx, unblock); err != nil {
@@ -791,12 +792,12 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
-	bind := func(name string) (net.Listener, cephmsgr.OSDAddress) {
+	bind := func(name string) (net.Listener, osd.Address) {
 		l, err := net.Listen("tcp4", net.JoinHostPort(address.String(), "0"))
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		return l, cephmsgr.OSDAddress{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
+		return l, osd.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
 	}
 	publicListener, public := bind("public")
 	defer publicListener.Close()
@@ -808,9 +809,9 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	defer frontListener.Close()
 	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 
-	daemon, err := cephmsgr.DialOSDDaemon(ctx, cephmsgr.OSDDaemonOptions{
+	daemon, err := osd.Dial(ctx, osd.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-		ExpectedFSID: base.ExpectedFSID, Hostname: "go-osd-role", PublicAddresses: []cephmsgr.OSDAddress{public},
+		ExpectedFSID: base.ExpectedFSID, Hostname: "go-osd-role", PublicAddresses: []osd.Address{public},
 		ServiceTicketTTL: ttl, DialContext: dial,
 	})
 	if err != nil {
@@ -836,11 +837,11 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	// Heartbeat listeners answer osd.0's pings.
 	start := time.Now()
 	upFrom := func() uint32 { return 0 }
-	advertised := map[cephmsgr.OSDHeartbeatChannel]cephmsgr.OSDAddress{cephmsgr.OSDHeartbeatBack: back, cephmsgr.OSDHeartbeatFront: front}
-	for channel, bound := range map[cephmsgr.OSDHeartbeatChannel]net.Listener{cephmsgr.OSDHeartbeatBack: backListener, cephmsgr.OSDHeartbeatFront: frontListener} {
-		l, err := daemon.ListenHeartbeat(cephmsgr.OSDHeartbeatListenerOptions{
-			Listener: bound, Channel: channel, Addresses: []cephmsgr.OSDAddress{advertised[channel]}, ConnectionMode: base.ConnectionMode,
-			Authorize: func(_ context.Context, peer cephmsgr.OSDHeartbeatIdentity) error {
+	advertised := map[osd.HeartbeatChannel]osd.Address{osd.HeartbeatBack: back, osd.HeartbeatFront: front}
+	for channel, bound := range map[osd.HeartbeatChannel]net.Listener{osd.HeartbeatBack: backListener, osd.HeartbeatFront: frontListener} {
+		l, err := daemon.ListenHeartbeat(osd.HeartbeatListenerOptions{
+			Listener: bound, Channel: channel, Addresses: []osd.Address{advertised[channel]}, ConnectionMode: base.ConnectionMode,
+			Authorize: func(_ context.Context, peer osd.HeartbeatIdentity) error {
 				if peer.Entity != "osd.0" || !peer.IdentityBound {
 					return errors.New("only the stock osd.0 is expected")
 				}
@@ -859,9 +860,9 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		command: []byte(`{"version":"ceph-msgr-go OSD role test"}`), changed: make(chan struct{}),
 		objects: map[string]*osdClientObject{}, watchers: map[string][]osdClientWatcher{}, notifies: map[uint64]*osdClientNotify{},
 		shared: map[uint64]uint32{}}
-	publicPeers, err := daemon.ListenPeers(cephmsgr.OSDPeerListenerOptions{
-		Listener: publicListener, Messenger: cephmsgr.OSDMessengerPublic, Addresses: []cephmsgr.OSDAddress{public}, ConnectionMode: base.ConnectionMode,
-		Authorize: func(_ context.Context, peer cephmsgr.OSDPeerIdentity) error {
+	publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
+		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []osd.Address{public}, ConnectionMode: base.ConnectionMode,
+		Authorize: func(_ context.Context, peer osd.PeerIdentity) error {
 			if peer.Entity != "client.test" && peer.Entity != "osd.0" {
 				return errors.New("only client.test and the stock osd.0 are expected")
 			}
@@ -872,9 +873,9 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	go consumer.serve(publicPeers)
-	clusterPeers, err := daemon.Cluster(cephmsgr.OSDClusterOptions{
-		Listener: clusterListener, Addresses: []cephmsgr.OSDAddress{cluster}, ConnectionMode: base.ConnectionMode,
-		Authorize: func(context.Context, cephmsgr.OSDClusterIdentity) error {
+	clusterPeers, err := daemon.Cluster(osd.ClusterOptions{
+		Listener: clusterListener, Addresses: []osd.Address{cluster}, ConnectionMode: base.ConnectionMode,
+		Authorize: func(context.Context, osd.ClusterIdentity) error {
 			return errors.New("no cluster peer is expected")
 		},
 	})
@@ -885,8 +886,8 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 
 	// Boot.
 	held := store.newest()
-	if err := monitor.SendBoot(ctx, cephmsgr.OSDBoot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
-		HBBackAddrs: []cephmsgr.OSDAddress{back}, ClusterAddrs: []cephmsgr.OSDAddress{cluster}, HBFrontAddrs: []cephmsgr.OSDAddress{front},
+	if err := monitor.SendBoot(ctx, osd.Boot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
+		HBBackAddrs: []osd.Address{back}, ClusterAddrs: []osd.Address{cluster}, HBFrontAddrs: []osd.Address{front},
 		Metadata: map[string]string{"hostname": "go-osd-role", "osd_objectstore": "memstore"}, OSDFeatures: stockX.Features}); err != nil {
 		t.Fatal("boot", err)
 	}
@@ -1014,7 +1015,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		// OSDREPLYMUX, which a stock client requires, and SERVER_SQUID
 		// (bits 49 and 57), with which the peers wrote MOSDOp 9.
 		const want = 1<<12 | 1<<49 | 1<<57
-		if s.Messenger != cephmsgr.OSDMessengerPublic || !s.IdentityBound || s.Features&want != want {
+		if s.Messenger != osd.MessengerPublic || !s.IdentityBound || s.Features&want != want {
 			t.Fatalf("public session identity %+v", s)
 		}
 	}
