@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"net"
 	"net/netip"
 	"os"
@@ -49,13 +50,7 @@ func nativeTestDigest(t *testing.T, name string) []byte {
 	return b
 }
 
-func (f *FakeMon) ReceivedReports() []message.Message {
-	f.Mu.Lock()
-	defer f.Mu.Unlock()
-	return append([]message.Message(nil), f.Reports...)
-}
-
-func waitReports(t *testing.T, f *FakeMon, n int) []message.Message {
+func waitReports(t *testing.T, f *daemontest.FakeMon, n int) []message.Message {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if r := f.ReceivedReports(); len(r) >= n {
@@ -68,7 +63,7 @@ func waitReports(t *testing.T, f *FakeMon, n int) []message.Message {
 }
 
 func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
-	f := NewFakeMon(t)
+	f := daemontest.NewFakeMon(t)
 	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +117,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 // report is refused before anything is queued, and never appears on the
 // replacement session, which a new handle reaches.
 func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
-	f := NewFakeMon(t)
+	f := daemontest.NewFakeMon(t)
 	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +197,7 @@ func (c stallConn) Read(p []byte) (int, error) {
 // is refused. A started one ends as an messenger.OutcomeUnknownError, never nil, and
 // the MON receives neither.
 func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
-	f := NewFakeMon(t)
+	f := daemontest.NewFakeMon(t)
 	gate := &stallGate{release: make(chan struct{})}
 	defer close(gate.release)
 	f.Wrap = func(c net.Conn) net.Conn { return stallConn{Conn: c, gate: gate} }
@@ -276,7 +271,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 // TestMgrMonitorWaitsForAdmissionAndHonorsContext: Monitor returns a ctx
 // error without consuming anything when no session is admitted in time.
 func TestMgrMonitorWaitsForAdmissionAndHonorsContext(t *testing.T) {
-	f := NewFakeMon(t)
+	f := daemontest.NewFakeMon(t)
 	d, err := DialMgrDaemon(context.Background(), mgrOptions(f))
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +309,7 @@ func allocatedPerCall(f func()) uint64 {
 // limit, not by their number, and 65,536 repeats of one tag are sent as the
 // single tag at about the cost of one. Nothing refused reaches the MON.
 func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
-	f := NewFakeMon(t)
+	f := daemontest.NewFakeMon(t)
 	options := mgrOptions(f)
 	options.MaxFrameSize = 64 << 10
 	d, err := DialMgrDaemon(context.Background(), options)

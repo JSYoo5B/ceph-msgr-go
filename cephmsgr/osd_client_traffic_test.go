@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -23,14 +24,14 @@ import (
 // stock-client run (integration/osd_role_client_traffic_test.go) are the
 // independent evidence.
 
-func publicTrafficSession(t *testing.T, supported uint64) (*OSDPeer, *OSDPeerSession) {
+func publicTrafficSession(t *testing.T, supported uint64) (*daemontest.OSDPeer, *OSDPeerSession) {
 	t.Helper()
 	f := newPeerListenerFixture(t, OSDMessengerPublic, allowPeer)
-	client, err := f.dial(t, OSDPeerConfig{Client: true, GlobalID: 4100, Supported: supported})
+	client, err := f.dial(t, daemontest.OSDPeerConfig{Client: true, GlobalID: 4100, Supported: supported})
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := f.listener.Accept(Bounded(t))
+	server, err := f.listener.Accept(daemontest.Bounded(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		t.Fatalf("negotiated %#x lacks part of the public mask", id.Features)
 	}
 	client.Message(t, testRequest(t, id.Features, 0x1122))
-	in, err := server.Next(Bounded(t))
+	in, err := server.Next(daemontest.Bounded(t))
 	if err != nil || in.ClientOp == nil {
 		t.Fatal("operation", in, err)
 	}
@@ -84,10 +85,10 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		ReplayVersion: osd.Version{Epoch: 78, Version: 1234}, BadReplayVersion: osd.Version{Epoch: 78, Version: 1234}, UserVersion: 1234,
 		Operations: []OSDOpReplyOperation{{Code: op.Operations[0].Code, Union: op.Operations[0].Union},
 			{Code: op.Operations[1].Code, Union: op.Operations[1].Union, Output: []byte("0123456789abcdef")}}}
-	if err := op.Reply(Bounded(t), reply); err != nil {
+	if err := op.Reply(daemontest.Bounded(t), reply); err != nil {
 		t.Fatal(err)
 	}
-	if err := op.Reply(Bounded(t), reply); !errors.Is(err, ErrOSDReplyDone) {
+	if err := op.Reply(daemontest.Bounded(t), reply); !errors.Is(err, ErrOSDReplyDone) {
 		t.Fatal("second reply", err)
 	}
 	got := client.Next(t)
@@ -103,11 +104,11 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	cmd.U32(1)
 	cmd.String(`{"prefix": "version"}`)
 	client.Message(t, message.Message{Sequence: 2, Transaction: 0x55, Type: ceph.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data, Data: []byte("in")})
-	in, err = server.Next(Bounded(t))
+	in, err = server.Next(daemontest.Bounded(t))
 	if err != nil || in.Command == nil || in.Command.Transaction != 0x55 || len(in.Command.Command) != 1 || string(in.Command.Input) != "in" {
 		t.Fatal("command", in, err)
 	}
-	if err := in.Command.Reply(Bounded(t), -13, "permission denied", []byte("out")); err != nil {
+	if err := in.Command.Reply(daemontest.Bounded(t), -13, "permission denied", []byte("out")); err != nil {
 		t.Fatal(err)
 	}
 	if got := client.Next(t); got.Type != ceph.TellCommandReplyMessage || got.Transaction != 0x55 || string(got.Data) != "out" {
@@ -117,7 +118,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	// Backoff, both directions, and watch events and maps out.
 	block := OSDClientBackoff{PG: op.PG, Shard: -1, MapEpoch: 77, Op: osd.BackoffBlock, ID: 9,
 		Begin: osd.PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snapshot: osdproto.NoSnap}, End: osd.PGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Snapshot: osdproto.NoSnap}}
-	if err := server.SendBackoff(Bounded(t), block); err != nil {
+	if err := server.SendBackoff(daemontest.Bounded(t), block); err != nil {
 		t.Fatal(err)
 	}
 	b, err := osdproto.DecodeBackoff(client.Next(t), 0)
@@ -130,13 +131,13 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	}
 	ack.Sequence = 3
 	client.Message(t, ack)
-	if in, err = server.Next(Bounded(t)); err != nil || in.Backoff == nil || in.Backoff.Op != OSDBackoffAckBlock || in.Backoff.ID != 9 {
+	if in, err = server.Next(daemontest.Bounded(t)); err != nil || in.Backoff == nil || in.Backoff.Op != OSDBackoffAckBlock || in.Backoff.ID != 9 {
 		t.Fatal("ack", in, err)
 	}
-	if err := server.SendBackoff(Bounded(t), OSDClientBackoff{Op: OSDBackoffAckBlock}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := server.SendBackoff(daemontest.Bounded(t), OSDClientBackoff{Op: OSDBackoffAckBlock}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("an OSD does not send ACK_BLOCK", err)
 	}
-	if err := server.SendWatchNotify(Bounded(t), OSDWatchNotifyMessage{Opcode: osd.WatchCompletion, Cookie: 1, NotifyID: 2, ReturnCode: -110,
+	if err := server.SendWatchNotify(daemontest.Bounded(t), OSDWatchNotifyMessage{Opcode: osd.WatchCompletion, Cookie: 1, NotifyID: 2, ReturnCode: -110,
 		Replies: []osd.NotifyReply{{NotifyIdentity: osd.NotifyIdentity{GlobalID: 4100, Cookie: 1}, Data: []byte("pong")}},
 		Missed:  []osd.NotifyIdentity{{GlobalID: 4200, Cookie: 3}}}); err != nil {
 		t.Fatal(err)
@@ -146,19 +147,19 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		t.Fatal("watch completion", event, err)
 	}
 	share := OSDMapShare{FSID: [16]byte{1}, OldestMap: 60, NewestMap: 80, FullMaps: []osd.MapBlob{{Epoch: 80, Data: []byte("map")}}}
-	if err := server.SendOSDMap(Bounded(t), share); err != nil {
+	if err := server.SendOSDMap(daemontest.Bounded(t), share); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := maps.DecodeOSDMessage(client.Next(t), 0); err != nil || m.NewestMap != 80 || len(m.FullMaps) != 1 {
 		t.Fatal("map", m, err)
 	}
 	// Malformed content is never written.
-	if err := server.SendOSDMap(Bounded(t), OSDMapShare{}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := server.SendOSDMap(daemontest.Bounded(t), OSDMapShare{}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("a map share without FSID", err)
 	}
 	// A ping is delivered raw.
 	client.Message(t, message.Message{Sequence: 4, Type: 2, Version: 1, CompatVersion: 1})
-	if in, err = server.Next(Bounded(t)); err != nil || in.Type != 2 || in.ClientOp != nil {
+	if in, err = server.Next(daemontest.Bounded(t)); err != nil || in.Type != 2 || in.ClientOp != nil {
 		t.Fatal("ping", in, err)
 	}
 	// After the session ended a reply is not sent.
@@ -166,7 +167,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrOSDReplyDone) {
 		t.Fatal("reply after a written reply", err)
 	}
-	if err := server.SendWatchNotify(Bounded(t), OSDWatchNotifyMessage{Opcode: osd.WatchNotification}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := server.SendWatchNotify(daemontest.Bounded(t), OSDWatchNotifyMessage{Opcode: osd.WatchNotification}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 }
@@ -178,7 +179,7 @@ func TestOSDPublicSessionAdmitsTheVersionsWrittenForItsFeatures(t *testing.T) {
 	client, server := publicTrafficSession(t, noSquid)
 	m := testRequest(t, allFeatures, 1)
 	client.Message(t, m)
-	if _, err := server.Next(Bounded(t)); !errors.Is(err, osdproto.ErrRequestVersion) {
+	if _, err := server.Next(daemontest.Bounded(t)); !errors.Is(err, osdproto.ErrRequestVersion) {
 		t.Fatal("MOSDOp 9 without SERVER_SQUID", err)
 	}
 	// A reply needs NEW_OSDOPREPLY_ENCODING; maps need OSDENC.
@@ -191,14 +192,14 @@ func TestOSDPublicSessionAdmitsTheVersionsWrittenForItsFeatures(t *testing.T) {
 	}
 	v8.Sequence = 1
 	client.Message(t, v8)
-	in, err := server.Next(Bounded(t))
+	in, err := server.Next(daemontest.Bounded(t))
 	if err != nil || in.ClientOp == nil || in.ClientOp.Version != 8 || in.ClientOp.OTEL != nil {
 		t.Fatal("MOSDOp 8", in, err)
 	}
-	if err := in.ClientOp.Reply(Bounded(t), OSDClientOpReply{Object: "o"}); !errors.Is(err, ErrOSDPeerFeature) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := in.ClientOp.Reply(daemontest.Bounded(t), OSDClientOpReply{Object: "o"}); !errors.Is(err, ErrOSDPeerFeature) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("reply without NEW_OSDOPREPLY_ENCODING", err)
 	}
-	if err := server.SendOSDMap(Bounded(t), OSDMapShare{FSID: [16]byte{1}}); !errors.Is(err, ErrOSDPeerFeature) {
+	if err := server.SendOSDMap(daemontest.Bounded(t), OSDMapShare{FSID: [16]byte{1}}); !errors.Is(err, ErrOSDPeerFeature) {
 		t.Fatal("map without OSDENC", err)
 	}
 }

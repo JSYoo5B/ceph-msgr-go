@@ -6,12 +6,12 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -753,16 +753,6 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 	}
 }
 
-// allocatedBytes reports the bytes the process allocated while f ran.
-func AllocatedBytes(f func()) uint64 {
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	f()
-	runtime.ReadMemStats(&after)
-	return after.TotalAlloc - before.TotalAlloc
-}
-
 // A mon-mgrc Send copies its message only once admitted: one refused
 // because every send slot is taken (MaxQueuedMessages) or because the
 // session ended copies nothing, and a slot is free again after its Send.
@@ -781,7 +771,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	const refused = 8
 	refuse := func(stage string, send func() error) {
 		t.Helper()
-		allocated := AllocatedBytes(func() {
+		allocated := daemontest.AllocatedBytes(func() {
 			for range refused {
 				if err := send(); !errors.Is(err, messenger.ErrNotSent) {
 					t.Errorf("%s: %v", stage, err)

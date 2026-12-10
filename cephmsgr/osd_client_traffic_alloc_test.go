@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -36,7 +37,7 @@ func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {
 		"map share entries": func() error { return s.SendOSDMap(ctx, share) },
 	} {
 		var err error
-		if n := AllocatedBytes(func() { err = send() }); n > 64<<10 {
+		if n := daemontest.AllocatedBytes(func() { err = send() }); n > 64<<10 {
 			t.Fatalf("%s: %d bytes allocated before the refusal", name, n)
 		}
 		if !errors.Is(err, messenger.ErrNotSent) {
@@ -64,7 +65,7 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	cmd.U32(1)
 	cmd.String(`{"prefix": "version"}`)
 	client.Message(t, message.Message{Sequence: 1, Transaction: 0x55, Type: ceph.TellCommandMessage, Version: 1, CompatVersion: 1, Front: cmd.Data})
-	in, err := server.Next(Bounded(t))
+	in, err := server.Next(daemontest.Bounded(t))
 	if err != nil || in.Command == nil {
 		t.Fatal("command", in, err)
 	}
@@ -79,7 +80,7 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	if err != nil || m.FrameSize() != limit {
 		t.Fatal("counted size", len(m.Front), len(m.Data), err)
 	}
-	err = in.Command.Reply(Bounded(t), -13, status, make([]byte, fits+1))
+	err = in.Command.Reply(daemontest.Bounded(t), -13, status, make([]byte, fits+1))
 	if err == nil {
 		t.Fatalf("reply of %d bytes over limit %d was sent", limit+1, limit)
 	}
@@ -89,7 +90,7 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	if in.Command.handle.state != daemon.ReplyOpen {
 		t.Fatal("reply handle", in.Command.handle.state)
 	}
-	if err := in.Command.Reply(Bounded(t), -13, status, make([]byte, fits)); err != nil {
+	if err := in.Command.Reply(daemontest.Bounded(t), -13, status, make([]byte, fits)); err != nil {
 		t.Fatal("reply at the limit", err)
 	}
 	got := client.Next(t)

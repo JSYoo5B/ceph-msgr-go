@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -36,20 +37,20 @@ var testMDSAddresses = []presence.ManagerAddress{{Type: 2, Nonce: 9, Endpoint: n
 
 // newFakeMDSMon is a fake MON that admits mds.a as global ID 50, the GID
 // of the first daemon of the native populated MDSMap vector.
-func newFakeMDSMon(t *testing.T) *FakeMon {
-	f := NewFakeMon(t)
+func newFakeMDSMon(t *testing.T) *daemontest.FakeMon {
+	f := daemontest.NewFakeMon(t)
 	f.Entity, f.Name, f.Services, f.ServerFeatures = ceph.EntityTypeMDS, "a", cephx.MDSDaemonServices, policy.MDSMonFeatures
 	f.Gids = []uint64{50}
 	return f
 }
 
-func mdsTestOptions(f *FakeMon) MDSDaemonOptions {
+func mdsTestOptions(f *daemontest.FakeMon) MDSDaemonOptions {
 	o := f.Options()
 	return MDSDaemonOptions{Monitors: o.Monitors, Identity: "mds.a", Key: o.Key, Addresses: testMDSAddresses,
 		ConnectTimeout: o.ConnectTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout, DialContext: o.DialContext}
 }
 
-func dialTestMDS(t *testing.T, f *FakeMon, edit func(*MDSDaemonOptions)) *MDSDaemon {
+func dialTestMDS(t *testing.T, f *daemontest.FakeMon, edit func(*MDSDaemonOptions)) *MDSDaemon {
 	t.Helper()
 	options := mdsTestOptions(f)
 	if edit != nil {
@@ -148,12 +149,12 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 		t.Fatal("identity", id)
 	}
 	f.Mu.Lock()
-	hello, idents := append([]uint8(nil), f.Hello...), append([]ClientIdent(nil), f.Idents...)
+	hello, idents := append([]uint8(nil), f.Hello...), append([]daemontest.ClientIdent(nil), f.Idents...)
 	f.Mu.Unlock()
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) {
 		t.Fatal("HELLO entity type", hello)
 	}
-	want := ClientIdent{Addresses: presence.WireAddresses(testMDSAddresses), Name: MDSRankNone, Supported: policy.MDSMonFeatures, Required: policy.MDSMonRequiredFeatures}
+	want := daemontest.ClientIdent{Addresses: presence.WireAddresses(testMDSAddresses), Name: MDSRankNone, Supported: policy.MDSMonFeatures, Required: policy.MDSMonRequiredFeatures}
 	if len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("CLIENT_IDENT %+v, want %+v", idents, want)
 	}
@@ -254,7 +255,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	snapReply, _ := mdsproto.EncodeRemoveSnaps(mdsproto.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
 	null := testMDSMap(t, math.MaxUint32)
 	osdMap := message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
-	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), MgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
+	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), daemontest.MgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
 		if err := c.Push(m); err != nil {
 			t.Fatal(err, h.session.Err())
 		}
@@ -334,7 +335,7 @@ func TestMDSDaemonMessengerNameAppliesToLaterSessions(t *testing.T) {
 	c.Conn.Close()
 	f.Next(t)
 	f.Mu.Lock()
-	idents := append([]ClientIdent(nil), f.Idents...)
+	idents := append([]daemontest.ClientIdent(nil), f.Idents...)
 	f.Mu.Unlock()
 	if len(idents) != 2 || idents[0].Name != MDSRankNone || idents[1].Name != 0 {
 		t.Fatalf("CLIENT_IDENT names %+v", idents)

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +20,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -48,35 +48,7 @@ func nativeFront(t *testing.T, name string) []byte {
 	return front
 }
 
-func (o *OSDPeer) Message(t *testing.T, m message.Message) {
-	t.Helper()
-	if err := o.W.Write(transport.MessageFrame(m)); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// next returns the next message frame the MGR sent, skipping ACKs and
-// keepalives.
-func (o *OSDPeer) Next(t *testing.T) message.Message {
-	t.Helper()
-	o.Conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	for {
-		f, err := o.R.Read()
-		if err != nil {
-			t.Fatal("MGR frame", err)
-		}
-		if f.Tag != transport.Message {
-			continue
-		}
-		m, err := transport.DecodeMessage(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return m
-	}
-}
-
-func acceptPeer(t *testing.T, f *listenerFixture, c OSDPeerConfig) (*OSDPeer, *presence.Peer) {
+func acceptPeer(t *testing.T, f *listenerFixture, c daemontest.OSDPeerConfig) (*daemontest.OSDPeer, *presence.Peer) {
 	t.Helper()
 	o, err := f.osd(t, c)
 	if err != nil {
@@ -105,7 +77,7 @@ func nextMessage(t *testing.T, p *presence.Peer) presence.InboundMessage {
 
 func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
-	o, p := acceptPeer(t, f, OSDPeerConfig{Osd: 2})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Osd: 2})
 	o.Message(t, message.Message{Sequence: 1, Type: ceph.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: nativeFront(t, "open-osd")})
 	m := nextMessage(t, p)
 	if m.Open == nil || m.Open.DaemonName != "0" || m.Open.ServiceDaemon || m.Report != nil || len(m.Front) == 0 {
@@ -137,7 +109,7 @@ func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 // connection ends with the counter-schema cause after the messages before it.
 func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
-	o, p := acceptPeer(t, f, OSDPeerConfig{Osd: 2})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Osd: 2})
 	o.Send(t, 1, rawOnlyType, []byte("before"))
 	o.Message(t, message.Message{Sequence: 2, Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: nativeFront(t, "report-second")})
 	if m := nextMessage(t, p); string(m.Front) != "before" {
@@ -160,7 +132,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 // ninth ends the session with messenger.ErrLimitExceeded, and nothing is sent after.
 func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
-	o, p := acceptPeer(t, f, OSDPeerConfig{Osd: 2})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Osd: 2})
 	str := func(v string) []byte { return append(binary.LittleEndian.AppendUint32(nil, uint32(len(v))), v...) }
 	one := binary.LittleEndian.AppendUint32(nil, 1)
 	const length = 512<<10 - 4<<10
@@ -206,7 +178,7 @@ func commandMessage(seq, tid uint64, family uint16, input []byte) message.Messag
 func TestMgrPeerDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	const frame = 64 << 10
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll, MaxFrameSize: frame})
-	o, p := acceptPeer(t, f, OSDPeerConfig{Client: true, GlobalID: 9002})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Client: true, GlobalID: 9002})
 	raw := message.Message{Sequence: 1, Type: rawOnlyType, Version: 1, CompatVersion: 1, Front: bytes.Repeat([]byte{1}, frame-41)}
 	command := commandMessage(2, 5, ceph.MgrCommandMessage, nil)
 	command.Data = bytes.Repeat([]byte{2}, frame-41-len(command.Front))
@@ -227,7 +199,7 @@ func TestMgrPeerDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 
 func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
-	o, p := acceptPeer(t, f, OSDPeerConfig{Client: true, GlobalID: 9001})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Client: true, GlobalID: 9001})
 	if id := p.Identity(); id.Entity != "client.test" || id.PeerID != 9001 || id.GlobalID != 9001 {
 		t.Fatalf("client identity %+v", id)
 	}
@@ -276,7 +248,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	o.Message(t, commandMessage(3, 7, ceph.MgrCommandMessage, nil))
 	held := nextMessage(t, p).Command
 	p.Close()
-	o2, p2 := acceptPeer(t, f, OSDPeerConfig{Client: true, GlobalID: 9001})
+	o2, p2 := acceptPeer(t, f, daemontest.OSDPeerConfig{Client: true, GlobalID: 9001})
 	o2.Message(t, commandMessage(1, 7, ceph.MgrCommandMessage, nil))
 	resent := nextMessage(t, p2).Command
 	if err := held.Reply(context.Background(), 0, "late", nil); !errors.Is(err, presence.ErrReplyExpired) || !errors.Is(err, messenger.ErrNotSent) {
@@ -298,7 +270,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 // reply still goes out in the received family with the received TID, once.
 func TestMgrPeerCommandReplyIgnoresEditedMetadata(t *testing.T) {
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
-	o, p := acceptPeer(t, f, OSDPeerConfig{Client: true, GlobalID: 9003})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Client: true, GlobalID: 9003})
 	o.Message(t, commandMessage(1, 3, ceph.MgrCommandMessage, nil))
 	received := nextMessage(t, p).Command
 	copied := *received
@@ -324,7 +296,7 @@ func TestMgrPeerCommandReplyIgnoresEditedMetadata(t *testing.T) {
 func TestMgrPeerCommandReplyCountsTheMessageHeader(t *testing.T) {
 	const limit = 4096
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll, MaxFrameSize: limit})
-	o, p := acceptPeer(t, f, OSDPeerConfig{Client: true, GlobalID: 9004})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Client: true, GlobalID: 9004})
 	status := "permission denied"
 	fits := limit - 41 - 8 - len(status)
 	for i, family := range []uint16{ceph.MgrCommandMessage, ceph.TellCommandMessage} {
@@ -353,7 +325,7 @@ func TestMgrPeerCommandReplyCountsTheMessageHeader(t *testing.T) {
 
 func TestMgrPeerCloseAcknowledgementEchoesOnce(t *testing.T) {
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
-	o, p := acceptPeer(t, f, OSDPeerConfig{Client: true, GlobalID: 9002})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Client: true, GlobalID: 9002})
 	front := nativeFront(t, "close")
 	o.Message(t, message.Message{Sequence: 1, Type: ceph.MgrCloseMessage, Version: 1, CompatVersion: 1, Front: front})
 	c := nextMessage(t, p).Close
@@ -373,7 +345,7 @@ func TestMgrPeerCloseAcknowledgementEchoesOnce(t *testing.T) {
 
 func TestMgrListenerBindsClientIdentToItsGlobalID(t *testing.T) {
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
-	if _, err := f.osd(t, OSDPeerConfig{Client: true, GlobalID: 9003, IdentWrongID: true}); err == nil {
+	if _, err := f.osd(t, daemontest.OSDPeerConfig{Client: true, GlobalID: 9003, IdentWrongID: true}); err == nil {
 		t.Fatal("a client naming another global ID was admitted")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -386,7 +358,7 @@ func TestMgrListenerBindsClientIdentToItsGlobalID(t *testing.T) {
 
 func TestMgrPeerMalformedDaemonMessageEndsTheSession(t *testing.T) {
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
-	o, p := acceptPeer(t, f, OSDPeerConfig{Osd: 2})
+	o, p := acceptPeer(t, f, daemontest.OSDPeerConfig{Osd: 2})
 	front := nativeFront(t, "open-osd")
 	o.Message(t, message.Message{Sequence: 1, Type: ceph.MgrOpenMessage, Version: 3, CompatVersion: 1, Front: front[:len(front)-1]})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

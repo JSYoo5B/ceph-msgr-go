@@ -200,7 +200,7 @@ func stockPresent(ctx context.Context, admin *control.Client, d wipeMgrDump, add
 // daemons with their own GIDs and rotating MGR sets, and each listens on
 // its own endpoint. They never beacon, so the stock MGRs stay active. For
 // a first cohort and a cohort sealed with a newer rotating secret ID, both
-// rings hold the ticket's secret ID with an equal keyed fingerprint (the
+// Rings hold the ticket's secret ID with an equal keyed fingerprint (the
 // MON hands every mgr.* principal the same MGR service secrets), both
 // listeners admit the ticket with that secret ID and the admin's global
 // ID, and both refuse the same ticket with one bit of its blob flipped
@@ -307,7 +307,7 @@ func goCell(t *testing.T, ctx context.Context, admin *control.Client, base contr
 		retained := retainPrincipalTicket(t, ctx, admin, label, seen, ttl/2, 3*ttl)
 		id := retained.ticket.SecretID
 		seen = append(seen, id)
-		// Both rings hold the ticket's secret before it is presented.
+		// Both Rings hold the ticket's secret before it is presented.
 		var fingerprints [][]byte
 		waitFor := func() bool {
 			fingerprints = fingerprints[:0]
