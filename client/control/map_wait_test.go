@@ -82,7 +82,7 @@ func mapWaitTestLocalOnly(t *testing.T, f *namedTestFixture, occupied int) {
 
 func mapWaitTestManagerMessage(t *testing.T, active cephmaps.Mgr, epoch uint32) message.Message {
 	t.Helper()
-	options := map[string]ManagerModuleOption{"map-key": {
+	options := map[string]cephmaps.ModuleOption{"map-key": {
 		Name: "reported-name", Type: 255, Level: 254, Flags: 0x80000021,
 		DefaultValue: " 9283 ", EnumAllowed: []string{"a", "b"},
 		Tags: []string{"metrics"}, SeeAlso: []string{"other-option"},

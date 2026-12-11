@@ -15,16 +15,19 @@ type Standby struct {
 }
 
 // ModuleInfo preserves the active daemon's advertised module capability.
-// CanRun is not a running state; runtime failures are reported through health.
+// CanRun is not a running state and does not establish client readiness or
+// permission; runtime failures are reported through health. ErrorString is
+// the raw reported diagnostic.
 type ModuleInfo struct {
 	Name        string
 	CanRun      bool
 	ErrorString string
-	Options     map[string]ModuleOption
+	Options     map[string]ModuleOption // Reported schema, not current configured values.
 }
 
-// ModuleOption is the raw schema advertised by a MGR module. Numeric codes
-// and string defaults are preserved without applying configuration values.
+// ModuleOption is the raw schema advertised by a MGR module. Type, Level and
+// Flags are raw metadata codes; string defaults are preserved without
+// applying configuration values and are not evidence of client permission.
 type ModuleOption struct {
 	Name            string
 	Type            uint8

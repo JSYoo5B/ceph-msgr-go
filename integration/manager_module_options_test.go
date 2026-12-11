@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"reflect"
@@ -35,7 +36,7 @@ func TestCephManagerModuleOptionsIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	schema := func(state control.State) map[string]control.ManagerModuleOption {
+	schema := func(state control.State) map[string]cephmaps.ModuleOption {
 		for _, module := range state.Manager.AvailableModules {
 			if module.Name == "prometheus" {
 				return module.Options
@@ -53,7 +54,7 @@ func TestCephManagerModuleOptionsIntegration(t *testing.T) {
 	for i := range owned.Manager.AvailableModules {
 		module := &owned.Manager.AvailableModules[i]
 		if module.Name == "prometheus" {
-			module.Options["server_port"] = control.ManagerModuleOption{Name: "caller-owned"}
+			module.Options["server_port"] = cephmaps.ModuleOption{Name: "caller-owned"}
 			delete(module.Options, "standby_behaviour")
 		}
 	}

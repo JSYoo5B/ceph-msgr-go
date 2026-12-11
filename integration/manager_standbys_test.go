@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"net"
@@ -31,8 +32,8 @@ type managerModuleOptionOracle struct {
 	SeeAlso         []string `json:"see_also"`
 }
 
-func (o managerModuleOptionOracle) value() control.ManagerModuleOption {
-	return control.ManagerModuleOption{
+func (o managerModuleOptionOracle) value() cephmaps.ModuleOption {
+	return cephmaps.ModuleOption{
 		Name: o.Name, Type: o.Type, Level: o.Level, Flags: o.Flags,
 		DefaultValue: o.DefaultValue, Min: o.Min, Max: o.Max,
 		EnumAllowed: append([]string(nil), o.EnumAllowed...),
@@ -81,16 +82,16 @@ func nativeManagerSnapshot(t *testing.T, ctx context.Context, c *control.Client,
 		for _, standby := range oracle.Standbys {
 			expected = append(expected, control.StandbyManager{Name: standby.Name, GlobalID: standby.ID})
 		}
-		var available []control.ManagerModule
+		var available []cephmaps.ModuleInfo
 		for _, module := range oracle.AvailableModules {
-			var options map[string]control.ManagerModuleOption
+			var options map[string]cephmaps.ModuleOption
 			if len(module.Options) > 0 {
-				options = make(map[string]control.ManagerModuleOption, len(module.Options))
+				options = make(map[string]cephmaps.ModuleOption, len(module.Options))
 			}
 			for key, option := range module.Options {
 				options[key] = option.value()
 			}
-			available = append(available, control.ManagerModule{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString, Options: options})
+			available = append(available, cephmaps.ModuleInfo{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString, Options: options})
 		}
 		enabled := append([]string(nil), oracle.Modules...)
 		if state.Manager.Available != oracle.Available || state.Manager.Name != oracle.Name || state.Manager.GlobalID != oracle.ID || !reflect.DeepEqual(state.Manager.Standbys, expected) || !reflect.DeepEqual(state.Manager.EnabledModules, enabled) || !reflect.DeepEqual(state.Manager.AvailableModules, available) || !maps.Equal(state.Manager.Services, oracle.Services) || !reflect.DeepEqual(state.Manager.AlwaysOnModules, oracle.AlwaysOnModules) || !reflect.DeepEqual(state.Manager.ForceDisabledModules, append([]string(nil), oracle.ForceDisabledModules...)) {

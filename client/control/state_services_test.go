@@ -53,7 +53,7 @@ func TestSnapshotManagerServicesOwnershipReplacementAndClose(t *testing.T) {
 	f.primary.send(t, f.ctx, serviceStateMap(active, 2, want))
 	clienttest.AwaitState(t, f.ctx, f.c.Snapshot, func(s State) bool { return s.Manager.MapEpoch == 2 })
 	before := f.c.Snapshot()
-	modules := []ManagerModule{{Name: "dashboard", CanRun: true, ErrorString: "raw diagnostic"}}
+	modules := []cephmaps.ModuleInfo{{Name: "dashboard", CanRun: true, ErrorString: "raw diagnostic"}}
 	if !reflect.DeepEqual(before.Manager.Services, want) || !reflect.DeepEqual(before.Manager.EnabledModules, []string{"dashboard"}) || !reflect.DeepEqual(before.Manager.AvailableModules, modules) || before.Manager.Ready || !before.Monitor.Ready {
 		t.Fatal("same-epoch services lost raw values or module metadata", before)
 	}
