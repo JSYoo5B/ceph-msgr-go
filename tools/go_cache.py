@@ -46,9 +46,10 @@ Lifecycle:
   job with `actions: write` then deletes the family's older default-branch
   entries (`prune`), so one entry per family stays in the repository's
   bounded cache storage. Before that save, `trim <state>` deletes the build
-  cache entries the job neither used nor wrote, so an entry holds one
-  revision's work instead of every output of the last five days (Go's own
-  trim limit): restoring outputs no later build uses costs transfer time in
+  cache entries older than an hour before the job (by age, see below), so
+  an entry holds about one revision's work instead of every output of the
+  last five days (Go's own trim limit): restoring outputs no later build
+  uses costs transfer time in
   every job that reads the family and storage the other families share.
   Jobs reading a revision family run `go test` with -count=1, so a restored
   result never stands in for a test execution.
@@ -76,11 +77,16 @@ test results alike.
 `trim <state>` relies on the time `census record` noted. Go refreshes a
 build cache entry's modification time whenever a build uses it, unless it
 did so within the last hour (cmd/go/internal/cache, mtimeInterval), and a
-restore keeps the archived times. An entry older than the record by more
-than that hour was therefore neither used nor written by the job; trim
-deletes it (action records, outputs and cached executables alike, only in
-Go's two-hex-digit entry directories) and keeps everything else, the
-module cache included. A trim that fails warns and leaves the cache whole.
+restore keeps the archived times. The trim keeps every entry inside that
+age window (the record's time less the hour and a margin) and deletes the
+older ones: action records, outputs and cached executables alike, only in
+Go's two-hex-digit entry directories. Retention is by age, not by use: an
+entry the job never touched survives if a run wrote or used it within the
+window, so revisions saved less than an hour apart can carry each other's
+outputs. One exception keeps an older output: Go writes a new action
+record without touching an output file that already holds the same bytes,
+so an output a kept record names stays whatever its age. The module cache
+is kept whole. A trim that fails warns and leaves the cache whole.
 
 `probe <module directory>...` counts compiler work itself. Run with the
 toolchain that builds those modules, after the restore and before the
@@ -248,13 +254,15 @@ ENTRY_DIRECTORY = re.compile(r"[0-9a-f]{2}")
 
 def trim(build, recorded):
     """Delete the build cache entries (Go's <xx>/<hash>-a records and -d
-    outputs, files or cached-executable directories) a job that started at
-    `recorded` neither used nor wrote, and count what stays and goes."""
+    outputs, files or cached-executable directories) older than the age
+    window of a job that started at `recorded`, except an output a retained
+    record names, and count what stays and goes."""
     cutoff = recorded - USED_INTERVAL - TRIM_MARGIN
-    result = {"kept": 0, "kept_bytes": 0, "deleted": 0, "deleted_bytes": 0}
+    result = {"kept": 0, "kept_bytes": 0, "referenced": 0, "referenced_bytes": 0, "deleted": 0, "deleted_bytes": 0}
     top = Path(build)
     if not top.is_dir():
         return result
+    entries = []
     for directory in sorted(top.iterdir()):
         if not ENTRY_DIRECTORY.fullmatch(directory.name) or not directory.is_dir():
             continue
@@ -265,18 +273,37 @@ def trim(build, recorded):
                 info = entry.stat()
                 size = sum(path.stat().st_size for path in entry.rglob("*") if path.is_file()) \
                     if entry.is_dir() else info.st_size
-                if info.st_mtime >= cutoff:
-                    result["kept"] += 1
-                    result["kept_bytes"] += size
-                    continue
-                if entry.is_dir():
-                    shutil.rmtree(entry)
-                else:
-                    entry.unlink()
             except OSError:
                 continue
-            result["deleted"] += 1
-            result["deleted_bytes"] += size
+            entries.append((entry, size, info.st_mtime >= cutoff))
+    # Go writes a new action record without touching an output file whose
+    # bytes are already cached (cmd/go/internal/cache copyFile), so a
+    # retained record may name an output older than the window.
+    referenced = set()
+    for entry, _, recent in entries:
+        if recent and entry.name.endswith("-a"):
+            try:
+                fields = entry.read_text(encoding="ascii", errors="replace").split()
+            except OSError:
+                continue
+            if len(fields) >= 3 and fields[0] == "v1" and re.fullmatch(r"[0-9a-f]{64}", fields[2]):
+                referenced.add("%s/%s-d" % (fields[2][:2], fields[2]))
+    for entry, size, recent in entries:
+        name = "%s/%s" % (entry.parent.name, entry.name)
+        if recent or name in referenced:
+            kind = "kept" if recent else "referenced"
+            result[kind] += 1
+            result[kind + "_bytes"] += size
+            continue
+        try:
+            if entry.is_dir():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+        except OSError:
+            continue
+        result["deleted"] += 1
+        result["deleted_bytes"] += size
     return result
 
 
@@ -285,8 +312,11 @@ def trim_summary(result):
     return "\n".join([
         "### Go build cache trim",
         "",
-        "Kept %d entries (%s) this job used or wrote; deleted %d entries (%s) it did not use, before the save."
-        % (result["kept"], mib(result["kept_bytes"]), result["deleted"], mib(result["deleted_bytes"])),
+        "Before the save: kept %d entries (%s) used or written within the age window, which also keeps unused "
+        "entries written by runs up to an hour before this job; kept %d older outputs (%s) that a kept action "
+        "record names; deleted %d entries (%s)."
+        % (result["kept"], mib(result["kept_bytes"]), result["referenced"], mib(result["referenced_bytes"]),
+           result["deleted"], mib(result["deleted_bytes"])),
         "",
     ])
 
@@ -563,7 +593,7 @@ def main(argv=None):
     count = sub.add_parser("census", help="record the restored caches, or report what the job added to them")
     count.add_argument("action", choices=("record", "report"))
     count.add_argument("state", type=Path, help="the recorded snapshot (outside the caches)")
-    cut = sub.add_parser("trim", help="delete the build cache entries the job neither used nor wrote, before a save")
+    cut = sub.add_parser("trim", help="delete the build cache entries older than the job's age window, before a save")
     cut.add_argument("state", type=Path, help="the snapshot `census record` wrote")
     remove = sub.add_parser("prune", help="delete the entries saved revision keys supersede")
     remove.add_argument("--repository", required=True)

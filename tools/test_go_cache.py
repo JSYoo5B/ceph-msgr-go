@@ -555,11 +555,39 @@ class TrimTest(unittest.TestCase):
             os.utime(executable, (recorded - 86400, recorded - 86400))
             result = go_cache.trim(build, recorded)
             left = sorted(path.relative_to(build).as_posix() for path in build.rglob("*") if path.is_file())
-        self.assertEqual(result, {"kept": 4, "kept_bytes": 40, "deleted": 3, "deleted_bytes": 120})
+        self.assertEqual(result, {"kept": 4, "kept_bytes": 40, "referenced": 0, "referenced_bytes": 0,
+                                  "deleted": 3, "deleted_bytes": 120})
         self.assertEqual(left, ["01/hour-a", "01/hour-d", "02/new-a", "02/new-d", "README", "fuzz/corpus-a",
                                 "trim.txt"])
-        self.assertIn("deleted 3 entries (0.0 MiB) it did not use", go_cache.trim_summary(result))
+        summary = go_cache.trim_summary(result)
+        self.assertIn("kept 4 entries (0.0 MiB) used or written within the age window", summary)
+        self.assertIn("unused entries written by runs up to an hour before this job", summary)
+        self.assertIn("deleted 3 entries (0.0 MiB)", summary)
         self.assertEqual(go_cache.trim(Path(directory) / "absent", recorded)["deleted"], 0)
+
+    def test_an_older_output_a_kept_record_names_is_kept(self):
+        # Go writes a new action record without touching an output file
+        # that already holds the same bytes.
+        recorded = 1_800_000_000.0
+        shared, unnamed = "ab" + "1" * 62, "cd" + "2" * 62
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory) / "build"
+            files = {"00/new-a": ("v1 %s %s %20d %20d\n" % ("0" * 64, shared, 3, 1), -60),
+                     "01/old-a": ("v1 %s %s %20d %20d\n" % ("1" * 64, unnamed, 3, 1), 2 * 3600),
+                     "ab/%s-d" % shared: ("abc", 2 * 86400),
+                     "cd/%s-d" % unnamed: ("abc", 2 * 86400),
+                     "02/garbled-a": ("not an entry", -60)}
+            for name, (text, age) in files.items():
+                path = build / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+                os.utime(path, (recorded - age, recorded - age))
+            result = go_cache.trim(build, recorded)
+            left = sorted(path.relative_to(build).as_posix() for path in build.rglob("*") if path.is_file())
+        self.assertEqual(left, ["00/new-a", "02/garbled-a", "ab/%s-d" % shared])
+        self.assertEqual((result["kept"], result["referenced"], result["deleted"]), (2, 1, 2))
+        self.assertIn("kept 1 older outputs (0.0 MiB) that a kept action record names",
+                      go_cache.trim_summary(result))
 
     def test_record_then_trim_and_a_failed_trim_warns(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -628,6 +656,38 @@ class TrimBuildTest(unittest.TestCase):
                 gone.parent.mkdir()
                 gone.write_text(text)
                 self.assertEqual(planned(), ["example.invalid/tested/gone"])
+
+
+    def test_a_new_record_for_already_cached_output_keeps_that_output(self):
+        # Vet a package, age the cache as a restore of an older entry would
+        # keep it, then vet a differently named package with the same
+        # content: Go writes a new action record naming the existing output
+        # without refreshing it. The trimmed cache must still supply the
+        # next identical vet, as the untrimmed one does.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tested"
+            (root / "p").mkdir(parents=True)
+            (root / "go.mod").write_text("module example.invalid/tested\n\ngo 1.25\n")
+            (root / "p" / "p.go").write_text("package p\n\nconst A = 1\n")
+            cache = Path(directory) / "cache"
+            env = {"GOCACHE": str(cache), "GOFLAGS": "", "GOWORK": "off", "GOPROXY": "off"}
+            with mock.patch.dict(os.environ, env):
+                def vet_runs():
+                    run = subprocess.run(["go", "vet", "-x", "./..."], cwd=root, check=True, capture_output=True,
+                                         text=True)
+                    return run.stderr.count("vet.cfg")
+                vet_runs()
+                aged = time.time() - 2 * 86400
+                for path in cache.rglob("*"):
+                    os.utime(path, (aged, aged))
+                recorded = time.time()
+                shutil.rmtree(root / "p")
+                (root / "q").mkdir()
+                (root / "q" / "q.go").write_text("package q\n\nconst A = 1\n")
+                vet_runs()
+                result = go_cache.trim(cache, recorded)
+                self.assertGreater(result["referenced"], 0, result)
+                self.assertEqual(vet_runs(), 0)
 
 
 if __name__ == "__main__":
