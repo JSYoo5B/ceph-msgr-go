@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"testing"
 	"time"
@@ -56,7 +57,7 @@ func TestCephOSDDirtyFlagIntegration(t *testing.T) {
 	}
 	undirty := func() {
 		r := op(osd.Operation{Code: osd.Undirty})
-		if r.Flags&osd.ReplyOnDisk == 0 {
+		if r.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("UNDIRTY lacks ONDISK completion")
 		}
 	}

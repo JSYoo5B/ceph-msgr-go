@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -811,7 +812,7 @@ func (r *rbdGroupResponder) settle(ctx context.Context, ids ...uint64) ([]rbdGro
 func (r *rbdGroupResponder) handle(ctx context.Context, w *osd.Watch, epoch uint32, a rbdGroupArrival) {
 	event, received, n, allowed := a.event, a.received, a.n, a.allowed
 	defer func() { r.record(n) }()
-	if event.Opcode != osd.WatchNotification || event.Cookie != w.Cookie() {
+	if event.Opcode != cephosd.WatchEventNotify || event.Cookie != w.Cookie() {
 		n.Unexpected = true
 		r.fail(fmt.Errorf("unexpected member header watch event opcode %d cookie %d", event.Opcode, event.Cookie))
 		return
@@ -1133,7 +1134,7 @@ func TestRBDGroupCreationSettlement(t *testing.T) {
 				if notifier == 0 {
 					notifier = native
 				}
-				n := r.receive(time.Now(), started, osd.WatchEvent{Opcode: osd.WatchNotification, NotifyID: s.id, NotifierGlobalID: notifier, Cookie: 1}).n
+				n := r.receive(time.Now(), started, osd.WatchEvent{Opcode: cephosd.WatchEventNotify, NotifyID: s.id, NotifierGlobalID: notifier, Cookie: 1}).n
 				n.Op, n.AckHex, n.AckDisposition = s.op, hex.EncodeToString(s.ack), rbdAckDispositionOf(s.omit, s.ack, nil)
 				return n
 			}
@@ -1600,7 +1601,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 			t.Fatalf("Go CALL %s.%s (%s): %v", class, method, label, err)
 		}
 		checkReply(t, r, reply, 0)
-		if reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
+		if reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 			t.Fatalf("Go CALL %s.%s (%s) was not applied on disk", class, method, label)
 		}
 	}

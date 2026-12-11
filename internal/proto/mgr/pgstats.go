@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"math"
@@ -57,7 +58,7 @@ const objectStatSumSize = 36*8 + 4*4
 // PGLocationCount is one object_location_counts entry: a set of shards
 // and its count.
 type PGLocationCount struct {
-	Shards []osd.PGShard
+	Shards []cephosd.PGShard
 	Count  int32
 }
 
@@ -65,15 +66,15 @@ type PGLocationCount struct {
 // encoded halves joined). The scrub schedule fields are pg_scrubbing_status_t's.
 type PGStat struct {
 	StructVersion                  uint8
-	Version                        osd.EVersion
+	Version                        cephosd.EVersion
 	ReportedSeq                    uint64
 	ReportedEpoch                  uint32
 	State                          uint64
-	LogStart, OnDiskLogStart       osd.EVersion
+	LogStart, OnDiskLogStart       cephosd.EVersion
 	Created, LastEpochClean        uint32
-	Parent                         osd.PGID
+	Parent                         cephosd.PGID
 	ParentSplitBits                uint32
-	LastScrub                      osd.EVersion
+	LastScrub                      cephosd.EVersion
 	LastScrubStamp                 ceph.UTime
 	Sum                            ObjectStatSum
 	LogSize, OnDiskLogSize         int64
@@ -82,7 +83,7 @@ type PGStat struct {
 	LastActive, LastClean          ceph.UTime
 	LastUnstale                    ceph.UTime
 	MappingEpoch                   uint32
-	LastDeepScrub                  osd.EVersion
+	LastDeepScrub                  cephosd.EVersion
 	LastDeepScrubStamp             ceph.UTime
 	StatsInvalid                   bool
 	LastCleanScrubStamp            ceph.UTime
@@ -97,9 +98,9 @@ type PGStat struct {
 	LastPeered, LastBecamePeered   ceph.UTime
 	PinStatsInvalid                bool
 	SnapTrimQueueLen               uint32
-	PurgedSnaps                    []osd.SnapInterval
+	PurgedSnaps                    []cephosd.SnapInterval
 	ManifestStatsInvalid           bool
-	AvailNoMissing                 []osd.PGShard
+	AvailNoMissing                 []cephosd.PGShard
 	ObjectLocationCounts           []PGLocationCount
 	LastScrubDuration              int32
 	ScrubScheduledAt               ceph.UTime
@@ -170,7 +171,7 @@ type OSDStat struct {
 
 // PGStatEntry is one pg_stat map entry.
 type PGStatEntry struct {
-	PG   osd.PGID
+	PG   cephosd.PGID
 	Stat PGStat
 }
 
@@ -206,9 +207,9 @@ func decodeInt32s(d *wire.Decoder) []int32 {
 	return out
 }
 
-func decodePGShard(d *wire.Decoder) osd.PGShard {
+func decodePGShard(d *wire.Decoder) cephosd.PGShard {
 	v, p := codec.Structure(d, 1)
-	s := osd.PGShard{OSD: int32(p.U32()), Shard: int8(p.U8())}
+	s := cephosd.PGShard{OSD: int32(p.U32()), Shard: int8(p.U8())}
 	codec.End(d, v, 1, p)
 	return s
 }
@@ -312,7 +313,7 @@ func decodePGStat(d *wire.Decoder) PGStat {
 	s.State = uint64(low) | uint64(p.U32())<<32
 	n := p.Count(16, maxPGStatEntries)
 	for i := 0; i < n && p.Err() == nil; i++ {
-		s.PurgedSnaps = append(s.PurgedSnaps, osd.SnapInterval{Start: p.U64(), Length: p.U64()})
+		s.PurgedSnaps = append(s.PurgedSnaps, cephosd.SnapInterval{Start: p.U64(), Length: p.U64()})
 	}
 	s.ManifestStatsInvalid = p.Bool()
 	n = p.Count(11, maxPGStatEntries)
@@ -438,7 +439,7 @@ const (
 
 // RawPGStat is one MPGStats pg_stat entry: a complete pg_stat_t structure.
 type RawPGStat struct {
-	PG   osd.PGID
+	PG   cephosd.PGID
 	Stat []byte
 }
 
@@ -465,13 +466,13 @@ type PGStatsData struct {
 // one complete structure of its type's admitted header.
 func EncodePGStatsRaw(s PGStatsData, limit uint32) (message.Message, error) {
 	if !codec.CheckRawStructure(s.OSDStat, osdStatVersion) {
-		return message.Message{}, fmt.Errorf("%w: osd_stat is not one osd_stat_t structure", osd.ErrOSDControlContent)
+		return message.Message{}, fmt.Errorf("%w: osd_stat is not one osd_stat_t structure", cephosd.ErrOSDControlContent)
 	}
 	if len(s.PGs) > osd.MaxOSDControlEntries || !codec.Ascending(s.PGs, func(a, b RawPGStat) int { return osd.ComparePGID(a.PG, b.PG) }) {
-		return message.Message{}, fmt.Errorf("%w: pg_stat keys are not strictly ascending", osd.ErrOSDControlContent)
+		return message.Message{}, fmt.Errorf("%w: pg_stat keys are not strictly ascending", cephosd.ErrOSDControlContent)
 	}
 	if len(s.PoolStats) > osd.MaxOSDControlEntries || !codec.Ascending(s.PoolStats, func(a, b RawPoolStatfs) int { return cmp.Compare(a.Pool, b.Pool) }) {
-		return message.Message{}, fmt.Errorf("%w: pool_stat keys are not strictly ascending", osd.ErrOSDControlContent)
+		return message.Message{}, fmt.Errorf("%w: pool_stat keys are not strictly ascending", cephosd.ErrOSDControlContent)
 	}
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, s.PaxosVersion)
@@ -480,7 +481,7 @@ func EncodePGStatsRaw(s PGStatsData, limit uint32) (message.Message, error) {
 	e.U32(uint32(len(s.PGs)))
 	for _, pg := range s.PGs {
 		if !codec.CheckRawStructure(pg.Stat, osd.PGStatVersion) {
-			return message.Message{}, fmt.Errorf("%w: a pg_stat is not one pg_stat_t structure", osd.ErrOSDControlContent)
+			return message.Message{}, fmt.Errorf("%w: a pg_stat is not one pg_stat_t structure", cephosd.ErrOSDControlContent)
 		}
 		osd.EncodePGID(&e, pg.PG)
 		e.Raw(pg.Stat)
@@ -490,7 +491,7 @@ func EncodePGStatsRaw(s PGStatsData, limit uint32) (message.Message, error) {
 	e.U32(uint32(len(s.PoolStats)))
 	for _, pool := range s.PoolStats {
 		if !codec.CheckRawStructure(pool.Statfs, storeStatfsVersion) {
-			return message.Message{}, fmt.Errorf("%w: a pool_stat is not one store_statfs_t structure", osd.ErrOSDControlContent)
+			return message.Message{}, fmt.Errorf("%w: a pool_stat is not one store_statfs_t structure", cephosd.ErrOSDControlContent)
 		}
 		e.U64(uint64(pool.Pool))
 		e.Raw(pool.Statfs)

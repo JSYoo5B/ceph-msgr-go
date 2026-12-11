@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -45,13 +46,13 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 		matchNativeRequest bool
 	}{
 		{fixture: "omap-range-native-reply-v6-success", matchNativeRequest: true, ops: []Operation{binary, empty, high},
-			flags: ReplyOnDisk | write | returnVec, results: []int32{0, 0, 0}, lengths: []uint64{12, 8, 9}},
+			flags: cephosd.FlagOnDisk | write | returnVec, results: []int32{0, 0, 0}, lengths: []uint64{12, 8, 9}},
 		{fixture: "omap-range-native-reply-v6-enoent", ops: []Operation{single},
-			flags: ReplyAck | ReplyOnDisk | write | returnVec, code: -2, results: []int32{-2}, lengths: []uint64{10}},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | write | returnVec, code: -2, results: []int32{-2}, lengths: []uint64{10}},
 		{fixture: "omap-range-native-reply-v6-failok", ops: []Operation{failOKRange, set},
-			flags: ReplyOnDisk | write | returnVec, results: []int32{-2, 0}, lengths: []uint64{10, 14}},
+			flags: cephosd.FlagOnDisk | write | returnVec, results: []int32{-2, 0}, lengths: []uint64{10, 14}},
 		{fixture: "omap-range-native-reply-v6-eopnotsupp", ops: []Operation{single},
-			flags: ReplyAck | ReplyOnDisk | write | returnVec, code: -95, results: []int32{-95}, lengths: []uint64{10}},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | write | returnVec, code: -95, results: []int32{-95}, lengths: []uint64{10}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {

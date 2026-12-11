@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -23,7 +24,7 @@ func monOSD(m message.Message, typ, version, compat uint16, limit uint32) (*wire
 }
 
 // DecodeOSDBoot reads MOSDBoot 7/7.
-func DecodeOSDBoot(m message.Message, limit uint32) (b OSDBoot, err error) {
+func DecodeOSDBoot(m message.Message, limit uint32) (b cephosd.OSDBoot, err error) {
 	defer codec.MonWrap("MOSDBoot", &err)
 	d, err := monOSD(m, ceph.OSDBootMessage, 7, 7, limit)
 	if err != nil {
@@ -41,7 +42,7 @@ func DecodeOSDBoot(m message.Message, limit uint32) (b OSDBoot, err error) {
 }
 
 // DecodeOSDAlive reads MOSDAlive 1/1.
-func DecodeOSDAlive(m message.Message, limit uint32) (a OSDAlive, err error) {
+func DecodeOSDAlive(m message.Message, limit uint32) (a cephosd.OSDAlive, err error) {
 	defer codec.MonWrap("MOSDAlive", &err)
 	d, err := monOSD(m, ceph.OSDAliveMessage, 1, 1, limit)
 	if err != nil {
@@ -53,7 +54,7 @@ func DecodeOSDAlive(m message.Message, limit uint32) (a OSDAlive, err error) {
 }
 
 // DecodeOSDFailure reads MOSDFailure 4/4.
-func DecodeOSDFailure(m message.Message, limit uint32) (f OSDFailure, err error) {
+func DecodeOSDFailure(m message.Message, limit uint32) (f cephosd.OSDFailure, err error) {
 	defer codec.MonWrap("MOSDFailure", &err)
 	d, err := monOSD(m, ceph.OSDFailureMessage, 4, 4, limit)
 	if err != nil {
@@ -71,18 +72,18 @@ func DecodeOSDFailure(m message.Message, limit uint32) (f OSDFailure, err error)
 
 // DecodeMonOSDMarkMeDown reads MOSDMarkMeDown 4/3 at the MON, bounding the
 // whole message first.
-func DecodeMonOSDMarkMeDown(m message.Message, limit uint32) (OSDMarkMeDown, error) {
+func DecodeMonOSDMarkMeDown(m message.Message, limit uint32) (cephosd.OSDMarkMeDown, error) {
 	if m.FrameSize() > uint64(limit) {
-		return OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w", wire.ErrLimit)
+		return cephosd.OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w", wire.ErrLimit)
 	}
 	if m.Type == ceph.OSDMarkMeDownMessage && (m.Version != 4 || m.CompatVersion != 3) {
-		return OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w: header %d/%d, admitted 4/3", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
+		return cephosd.OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w: header %d/%d, admitted 4/3", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
 	return DecodeOSDMarkMeDown(m, limit)
 }
 
 // DecodeOSDMarkMeDead reads MOSDMarkMeDead 1/1.
-func DecodeOSDMarkMeDead(m message.Message, limit uint32) (r OSDMarkMeDead, err error) {
+func DecodeOSDMarkMeDead(m message.Message, limit uint32) (r cephosd.OSDMarkMeDead, err error) {
 	defer codec.MonWrap("MOSDMarkMeDead", &err)
 	d, err := monOSD(m, ceph.OSDMarkMeDeadMessage, 1, 1, limit)
 	if err != nil {
@@ -96,7 +97,7 @@ func DecodeOSDMarkMeDead(m message.Message, limit uint32) (r OSDMarkMeDead, err 
 }
 
 // DecodeOSDFull reads MOSDFull 1/1.
-func DecodeOSDFull(m message.Message, limit uint32) (f OSDFull, err error) {
+func DecodeOSDFull(m message.Message, limit uint32) (f cephosd.OSDFull, err error) {
 	defer codec.MonWrap("MOSDFull", &err)
 	d, err := monOSD(m, ceph.OSDFullMessage, 1, 1, limit)
 	if err != nil {
@@ -108,7 +109,7 @@ func DecodeOSDFull(m message.Message, limit uint32) (f OSDFull, err error) {
 }
 
 // DecodeOSDBeacon reads MOSDBeacon 3/1; PGs keep their encoded order.
-func DecodeOSDBeacon(m message.Message, limit uint32) (b OSDBeacon, err error) {
+func DecodeOSDBeacon(m message.Message, limit uint32) (b cephosd.OSDBeacon, err error) {
 	defer codec.MonWrap("MOSDBeacon", &err)
 	d, err := monOSD(m, ceph.OSDBeaconMessage, 3, 1, limit)
 	if err != nil {
@@ -116,7 +117,7 @@ func DecodeOSDBeacon(m message.Message, limit uint32) (b OSDBeacon, err error) {
 	}
 	b.PaxosVersion = codec.DecodePaxos(d)
 	n := d.Count(17, codec.MaxMonEntries)
-	b.PGs = make([]PGID, 0, n)
+	b.PGs = make([]cephosd.PGID, 0, n)
 	for i := 0; i < n && d.Err() == nil; i++ {
 		b.PGs = append(b.PGs, DecodePGID(d))
 	}
@@ -127,7 +128,7 @@ func DecodeOSDBeacon(m message.Message, limit uint32) (b OSDBeacon, err error) {
 }
 
 // DecodeOSDPGTemp reads MOSDPGTemp 2/1; PGs strictly ascending.
-func DecodeOSDPGTemp(m message.Message, limit uint32) (t OSDPGTemp, err error) {
+func DecodeOSDPGTemp(m message.Message, limit uint32) (t cephosd.OSDPGTemp, err error) {
 	defer codec.MonWrap("MOSDPGTemp", &err)
 	d, err := monOSD(m, ceph.OSDPGTempMessage, 2, 1, limit)
 	if err != nil {
@@ -137,14 +138,14 @@ func DecodeOSDPGTemp(m message.Message, limit uint32) (t OSDPGTemp, err error) {
 	t.MapEpoch = d.U32()
 	n := d.Count(17+4, codec.MaxMonEntries)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		entry := PGTempEntry{PG: DecodePGID(d)}
+		entry := cephosd.PGTempEntry{PG: DecodePGID(d)}
 		osds := d.Count(4, codec.MaxMonEntries)
 		for j := 0; j < osds && d.Err() == nil; j++ {
 			entry.OSDs = append(entry.OSDs, int32(d.U32()))
 		}
 		t.PGTemp = append(t.PGTemp, entry)
 	}
-	if !codec.Ascending(t.PGTemp, func(a, b PGTempEntry) int { return ComparePGID(a.PG, b.PG) }) {
+	if !codec.Ascending(t.PGTemp, func(a, b cephosd.PGTempEntry) int { return ComparePGID(a.PG, b.PG) }) {
 		d.Fail(fmt.Errorf("%w: pg_temp keys are not strictly ascending", message.ErrFrame))
 	}
 	t.Forced = d.Bool()
@@ -152,7 +153,7 @@ func DecodeOSDPGTemp(m message.Message, limit uint32) (t OSDPGTemp, err error) {
 }
 
 // DecodeOSDPGCreated reads MOSDPGCreated 1/1.
-func DecodeOSDPGCreated(m message.Message, limit uint32) (c OSDPGCreated, err error) {
+func DecodeOSDPGCreated(m message.Message, limit uint32) (c cephosd.OSDPGCreated, err error) {
 	defer codec.MonWrap("MOSDPGCreated", &err)
 	d, err := monOSD(m, ceph.OSDPGCreatedMessage, 1, 1, limit)
 	if err != nil {
@@ -164,7 +165,7 @@ func DecodeOSDPGCreated(m message.Message, limit uint32) (c OSDPGCreated, err er
 }
 
 // DecodeOSDPGReadyToMerge reads MOSDPGReadyToMerge 1/1.
-func DecodeOSDPGReadyToMerge(m message.Message, limit uint32) (r OSDPGReadyToMerge, err error) {
+func DecodeOSDPGReadyToMerge(m message.Message, limit uint32) (r cephosd.OSDPGReadyToMerge, err error) {
 	defer codec.MonWrap("MOSDPGReadyToMerge", &err)
 	d, err := monOSD(m, ceph.OSDPGReadyToMergeMessage, 1, 1, limit)
 	if err != nil {
@@ -172,15 +173,15 @@ func DecodeOSDPGReadyToMerge(m message.Message, limit uint32) (r OSDPGReadyToMer
 	}
 	r.PaxosVersion = codec.DecodePaxos(d)
 	r.PG = DecodePGID(d)
-	r.SourceVersion = EVersion{Version: d.U64(), Epoch: d.U32()}
-	r.TargetVersion = EVersion{Version: d.U64(), Epoch: d.U32()}
+	r.SourceVersion = cephosd.EVersion{Version: d.U64(), Epoch: d.U32()}
+	r.TargetVersion = cephosd.EVersion{Version: d.U64(), Epoch: d.U32()}
 	r.LastEpochStarted, r.LastEpochClean = d.U32(), d.U32()
 	r.Ready = d.Bool()
 	return r, codec.MonDone(d)
 }
 
 // DecodeMonGetPurgedSnaps reads MMonGetPurgedSnaps 1/1.
-func DecodeMonGetPurgedSnaps(m message.Message, limit uint32) (g MonGetPurgedSnaps, err error) {
+func DecodeMonGetPurgedSnaps(m message.Message, limit uint32) (g cephosd.MonGetPurgedSnaps, err error) {
 	defer codec.MonWrap("MMonGetPurgedSnaps", &err)
 	d, err := monOSD(m, ceph.MonGetPurgedSnapsMessage, 1, 1, limit)
 	if err != nil {
@@ -193,8 +194,8 @@ func DecodeMonGetPurgedSnaps(m message.Message, limit uint32) (g MonGetPurgedSna
 
 // EncodeMonGetPurgedSnapsReply builds MMonGetPurgedSnapsReply 1/1: epochs,
 // pools and intervals each strictly ascending by key, as their maps encode.
-func EncodeMonGetPurgedSnapsReply(r MonGetPurgedSnapsReply, limit uint32) (message.Message, error) {
-	if !codec.Ascending(r.Epochs, func(a, b PurgedSnapsEpoch) int { return cmp.Compare(a.Epoch, b.Epoch) }) {
+func EncodeMonGetPurgedSnapsReply(r cephosd.MonGetPurgedSnapsReply, limit uint32) (message.Message, error) {
+	if !codec.Ascending(r.Epochs, func(a, b cephosd.PurgedSnapsEpoch) int { return cmp.Compare(a.Epoch, b.Epoch) }) {
 		return message.Message{}, fmt.Errorf("%w: epochs are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
@@ -203,13 +204,13 @@ func EncodeMonGetPurgedSnapsReply(r MonGetPurgedSnapsReply, limit uint32) (messa
 	e.U32(r.Last)
 	e.U32(uint32(len(r.Epochs)))
 	for _, epoch := range r.Epochs {
-		if !codec.Ascending(epoch.Pools, func(a, b PurgedSnapsPool) int { return cmp.Compare(a.Pool, b.Pool) }) {
+		if !codec.Ascending(epoch.Pools, func(a, b cephosd.PurgedSnapsPool) int { return cmp.Compare(a.Pool, b.Pool) }) {
 			return message.Message{}, fmt.Errorf("%w: pools are not strictly ascending", ceph.ErrMonMessageContent)
 		}
 		e.U32(epoch.Epoch)
 		e.U32(uint32(len(epoch.Pools)))
 		for _, pool := range epoch.Pools {
-			if !codec.Ascending(pool.Snaps, func(a, b SnapInterval) int { return cmp.Compare(a.Start, b.Start) }) {
+			if !codec.Ascending(pool.Snaps, func(a, b cephosd.SnapInterval) int { return cmp.Compare(a.Start, b.Start) }) {
 				return message.Message{}, fmt.Errorf("%w: snapshot intervals are not strictly ascending", ceph.ErrMonMessageContent)
 			}
 			e.U64(uint64(pool.Pool))
@@ -225,14 +226,14 @@ func EncodeMonGetPurgedSnapsReply(r MonGetPurgedSnapsReply, limit uint32) (messa
 
 // EncodeOSDPGCreate2 builds MOSDPGCreate2 2/1: PGs and Extra strictly
 // ascending by spg_t, each extra a complete pg_history_t and PastIntervals.
-func EncodeOSDPGCreate2(c OSDPGCreate2, limit uint32) (message.Message, error) {
-	if !codec.Ascending(c.PGs, func(a, b PGCreate) int { return compareSPGID(a.PG, b.PG) }) ||
-		!codec.Ascending(c.Extra, func(a, b PGCreateExtra) int { return compareSPGID(a.PG, b.PG) }) {
+func EncodeOSDPGCreate2(c cephosd.OSDPGCreate2, limit uint32) (message.Message, error) {
+	if !codec.Ascending(c.PGs, func(a, b cephosd.PGCreate) int { return compareSPGID(a.PG, b.PG) }) ||
+		!codec.Ascending(c.Extra, func(a, b cephosd.PGCreateExtra) int { return compareSPGID(a.PG, b.PG) }) {
 		return message.Message{}, fmt.Errorf("%w: PGs are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U32(c.Epoch)
-	spg := func(pg SPGID) {
+	spg := func(pg cephosd.SPGID) {
 		e.Struct(1, 1, func(b *codec.MonEncoder) {
 			b.U8(1)
 			b.U64(pg.PG.Pool)

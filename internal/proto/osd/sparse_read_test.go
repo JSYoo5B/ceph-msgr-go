@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"reflect"
 	"testing"
@@ -43,7 +44,7 @@ func TestSparseReadBoundsAndIsolation(t *testing.T) {
 			t.Fatal("accepted invalid sparse read", bad)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat}}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat}}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("compound accepted", err)
 	}
 	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat, SparseRead: op.SparseRead}}, 1024); err == nil {

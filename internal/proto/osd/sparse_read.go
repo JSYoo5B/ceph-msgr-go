@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -35,7 +36,7 @@ type SparseReadResult struct {
 
 func validateSparseReadOperation(op Operation, limit uint32) error {
 	if op.Flags&^OpFadviseMask != 0 {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (ChecksumInput{}) {
 		return ErrRequest
@@ -77,7 +78,7 @@ func DecodeSparseRead(data []byte) (SparseReadResult, error) {
 
 func ValidateSparseReadReply(requested Operation, reply OperationResult, success bool) error {
 	if requested.Code != ceph.OSDOpSparseRead {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if reply.Code != ceph.OSDOpSparseRead || reply.Offset != requested.Offset || reply.Length > requested.Length || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || uint64(reply.PayloadLength) != uint64(len(reply.Data)) || reply.PayloadLength > requested.SparseRead.MaxOutputBytes {
 		return errors.New("OSD sparse read reply differs from submitted extent or budget")

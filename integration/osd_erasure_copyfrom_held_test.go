@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
@@ -262,7 +263,7 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 	receipt.recordReply(got.reply)
 	t.Logf("copy answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephosd.FlagOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
 		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != user {
 		t.Fatalf("the requeued copy was not answered once with user version %d: %+v %v", user, receipt.Reply, got.err)
 	}
@@ -275,7 +276,7 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 	b := answered.reply
 	loss.BlockerCode, loss.BlockerAttempt, loss.BlockerUser, loss.BlockerReplay = b.Code, b.RetryAttempt, b.UserVersion, replayVersion(b)
 	held.BlockerOutcome, held.BlockerSubmitTID = "answered", b.Submission.Transaction
-	if answered.err != nil || b.Code != 0 || b.Flags&osd.ReplyOnDisk == 0 || b.RetryAttempt != 0 || b.Transaction == 0 || b.Submission.Transaction != b.Transaction ||
+	if answered.err != nil || b.Code != 0 || b.Flags&cephosd.FlagOnDisk == 0 || b.RetryAttempt != 0 || b.Transaction == 0 || b.Submission.Transaction != b.Transaction ||
 		fmt.Sprintf("client.%d.%d:%d", r.gid, copyHeldBlockerIncarnation, b.Transaction) != held.BlockerReqid || len(b.Operations) != 1 || b.Operations[0].Result != 0 {
 		t.Fatalf("the requeued blocker was not answered once: code %d attempt %d tid %d (op %s) err %v", b.Code, b.RetryAttempt, b.Transaction, held.BlockerReqid, answered.err)
 	}

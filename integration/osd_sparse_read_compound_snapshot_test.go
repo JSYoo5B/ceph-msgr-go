@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
@@ -122,7 +123,7 @@ func TestCephOSDSparseReadCompoundSnapshotIntegration(t *testing.T) {
 		reply, err := send(name, func(r *osd.Request) {
 			r.ModificationTime = osd.Time{Seconds: 1700009000 + tick, Nanoseconds: tick}
 		}, op)
-		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("owned snapshot compound write", name, reply.Code, err)
 		}
 	}

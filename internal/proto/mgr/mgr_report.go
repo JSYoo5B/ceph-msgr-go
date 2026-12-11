@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -229,7 +230,7 @@ type PGMapDigestStamp struct {
 // PGMapDigestSnaps is one purged_snaps entry.
 type PGMapDigestSnaps struct {
 	Pool      int64
-	Intervals []osd.SnapInterval
+	Intervals []cephosd.SnapInterval
 }
 
 // PGMapDigestClass is one osd_sum_by_class entry.
@@ -241,7 +242,7 @@ type PGMapDigestClass struct {
 // PGMapDigestUnavailable is one pool_pg_unavailable_map entry.
 type PGMapDigestUnavailable struct {
 	Pool uint64
-	PGs  []osd.PGID
+	PGs  []cephosd.PGID
 }
 
 func decodePoolStat(d *wire.Decoder) PoolStat {
@@ -312,7 +313,7 @@ func DecodePGMapDigest(b []byte, limit uint32) (g PGMapDigest, err error) {
 		s := PGMapDigestSnaps{Pool: int64(p.U64())}
 		count := p.Count(16, maxPGStatEntries)
 		for j := 0; j < count && p.Err() == nil; j++ {
-			s.Intervals = append(s.Intervals, osd.SnapInterval{Start: p.U64(), Length: p.U64()})
+			s.Intervals = append(s.Intervals, cephosd.SnapInterval{Start: p.U64(), Length: p.U64()})
 		}
 		g.PurgedSnaps = append(g.PurgedSnaps, s)
 	}

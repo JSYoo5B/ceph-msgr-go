@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -130,7 +131,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			done := make(chan result, 1)
 			go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 			sent := peer.next(t)
-			want := uint32(osdproto.FlagRead | osdproto.FlagOnDisk | osdproto.FlagReturnVec)
+			want := uint32(osdproto.FlagRead | cephosd.FlagOnDisk | osdproto.FlagReturnVec)
 			if binary.LittleEndian.Uint32(sent.Front[offset:]) != want {
 				t.Fatalf("SET_CHUNK request flags %#x, want %#x", binary.LittleEndian.Uint32(sent.Front[offset:]), want)
 			}
@@ -144,9 +145,9 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			// live); both pass through unchanged.
 			var reply message.Message
 			if profile == control.OSDProfileObjectHash {
-				reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, ReplyOnDisk)
+				reply = osdXattrSyntheticReply(t, input.Operations, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk)
 			} else {
-				reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{-115}, -2, ReplyOnDisk, false)
+				reply = replyV8ProfileMessage(input, make([][]byte, 1), []int32{-115}, -2, cephosd.FlagOnDisk, false)
 			}
 			reply.Transaction = sent.Transaction
 			if err := osdMapsWrite(peer, reply); err != nil {
@@ -193,7 +194,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 			name  string
 			flags uint64
 			ok    bool
-		}{{"ack-only", ReplyAck, false}, {"onnvram-only", ReplyOnNVRAM, false}, {"ack-onnvram", ReplyAck | ReplyOnNVRAM, false}, {"ondisk", ReplyOnDisk, true}, {"ack-ondisk", ReplyAck | ReplyOnDisk, true}} {
+		}{{"ack-only", cephosd.FlagAck, false}, {"onnvram-only", cephosd.FlagOnNVRAM, false}, {"ack-onnvram", cephosd.FlagAck | cephosd.FlagOnNVRAM, false}, {"ondisk", cephosd.FlagOnDisk, true}, {"ack-ondisk", cephosd.FlagAck | cephosd.FlagOnDisk, true}} {
 			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
 				var o *Connection
 				var peer *osdTestPeer
@@ -232,7 +233,7 @@ func TestOSDSetChunkSuccessRequiresOnDisk(t *testing.T) {
 				}
 				var unknown *messenger.OutcomeUnknownError
 				if tc.ok {
-					if got.e != nil || got.r.Code != 0 || got.r.Flags&ReplyOnDisk == 0 {
+					if got.e != nil || got.r.Code != 0 || got.r.Flags&cephosd.FlagOnDisk == 0 {
 						t.Fatal("ONDISK SET_CHUNK success refused", got.r.Flags, got.e)
 					}
 					return

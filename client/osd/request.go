@@ -3,6 +3,7 @@ package osd
 import (
 	"context"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -91,14 +92,6 @@ const (
 	TierPromote Opcode = Opcode(ceph.OSDOpTierPromote)
 	TierFlush   Opcode = Opcode(ceph.OSDOpTierFlush)
 	TierEvict   Opcode = Opcode(ceph.OSDOpTierEvict)
-)
-
-// OSD reply completion flags are native OSD flags, not Messenger ACKs.
-// ONDISK is a server completion report whose persistence depends on its store.
-const (
-	ReplyAck     = osdproto.FlagAck
-	ReplyOnNVRAM = osdproto.FlagOnNVRAM
-	ReplyOnDisk  = osdproto.FlagOnDisk
 )
 
 // Object contains wire locator metadata prepared by the routing layer.
@@ -396,9 +389,6 @@ type Request struct {
 	RetryAttempt int32
 }
 
-// MaxRetryAttempt bounds RetryAttempt.
-const MaxRetryAttempt int32 = osdproto.MaxRetryAttempt
-
 type PG struct {
 	Pool uint64
 	// Seed is the actual PG for replicated-PG requests and ListPG; object-hash
@@ -493,22 +483,6 @@ type Reply struct {
 	Trace                        [3]uint64
 	RawFront, RawData            []byte
 }
-
-// ErrRedirect accompanies a decoded redirect reply. The routing layer may
-// inspect it; this client never follows a redirect automatically.
-var ErrRedirect = osdproto.ErrRedirect
-
-// ErrUnsupportedOperation rejects unknown opcodes, flags and unsupported
-// compound combinations before object-request transmission. In Tentacle,
-// offset-zero READ/CMPEXT after a possible full write can compare committed
-// bytes with a staged digest; these combinations are conservatively rejected.
-// A remote newer truncate sequence can shorten an offset-zero WRITE, so any
-// later positive offset-zero READ/CMPEXT is refused after that WRITE, even when
-// its requested length is smaller than the write payload.
-// OMAP and xattr reads after a staged write of the same metadata kind or a
-// DELETE, which may read committed rather than staged state, are rejected the
-// same way.
-var ErrUnsupportedOperation = osdproto.ErrOperation
 
 type Error struct{ Code int32 }
 

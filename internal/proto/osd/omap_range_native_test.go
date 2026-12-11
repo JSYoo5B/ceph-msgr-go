@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -65,13 +66,13 @@ func TestDecodeFreshNativeOmapRemoveKeyRangeReplies(t *testing.T) {
 		front   int
 	}{
 		{name: "omap-range-native-reply-v6-success", ops: omapRangeNativeOperations(),
-			flags: FlagOnDisk | FlagWrite | FlagReturnVec, results: []int32{0, 0, 0}, lengths: []uint64{12, 8, 9}, front: 291},
+			flags: cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, results: []int32{0, 0, 0}, lengths: []uint64{12, 8, 9}, front: 291},
 		{name: "omap-range-native-reply-v6-enoent", ops: single,
-			flags: FlagAck | FlagOnDisk | FlagWrite | FlagReturnVec, code: -2, results: []int32{-2}, lengths: []uint64{10}, front: 207},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, code: -2, results: []int32{-2}, lengths: []uint64{10}, front: 207},
 		{name: "omap-range-native-reply-v6-failok", ops: failOK,
-			flags: FlagOnDisk | FlagWrite | FlagReturnVec, results: []int32{-2, 0}, lengths: []uint64{10, 14}, front: 249},
+			flags: cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, results: []int32{-2, 0}, lengths: []uint64{10, 14}, front: 249},
 		{name: "omap-range-native-reply-v6-eopnotsupp", ops: single,
-			flags: FlagAck | FlagOnDisk | FlagWrite | FlagReturnVec, code: -95, results: []int32{-95}, lengths: []uint64{10}, front: 207},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, code: -95, results: []int32{-95}, lengths: []uint64{10}, front: 207},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)
@@ -94,7 +95,7 @@ func TestDecodeFreshNativeOmapRemoveKeyRangeReplies(t *testing.T) {
 			if err != nil || mode != FlagWrite || r.Flags&(FlagRead|FlagWrite) != mode {
 				t.Fatal("native reply mode bits differ from Go request admission", mode, err)
 			}
-			if r.Result >= 0 && (!r.OnDisk() || r.Flags&FlagAck != 0) {
+			if r.Result >= 0 && (!r.OnDisk() || r.Flags&cephosd.FlagAck != 0) {
 				t.Fatal("native successful range removal lacks plain ONDISK completion", r.Flags)
 			}
 			for i, op := range r.Operations {

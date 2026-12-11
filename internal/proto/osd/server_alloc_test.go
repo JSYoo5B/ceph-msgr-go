@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -58,7 +59,7 @@ func TestRedirectWireSizeIsTheEncodedSize(t *testing.T) {
 }
 
 func TestWatchCompletionBoundsMissedWatchersBeforeBuildingThem(t *testing.T) {
-	n := WatchNotifyEvent{Opcode: WatchEventComplete, Missed: make([]NotifyIdentity, 65536)}
+	n := WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Missed: make([]NotifyIdentity, 65536)}
 	for i := range n.Missed {
 		n.Missed[i] = NotifyIdentity{GlobalID: uint64(i), Cookie: 1}
 	}

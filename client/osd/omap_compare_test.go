@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
@@ -49,7 +50,7 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	for _, id := range []OmapComparison{0, 2, 4, 6, -1} {
 		op := compare
 		op.Omap.Assertions = []OmapAssertion{valid, {Key: "z", Comparison: id}}
-		check("unsupported comparison identifier", ErrUnsupportedOperation, op)
+		check("unsupported comparison identifier", cephosd.ErrOperation, op)
 	}
 	for _, edit := range []func(*Operation){
 		func(op *Operation) { op.Omap.MaxOutputBytes = 1 },
@@ -66,8 +67,8 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	}
 	check("assertions on another opcode", osdproto.ErrRequest, Operation{Code: Stat, Omap: OmapInput{Assertions: []OmapAssertion{}}})
 	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k"}}}}
-	check("comparison after staged OMAP write", ErrUnsupportedOperation, set, compare)
-	check("comparison after staged DELETE", ErrUnsupportedOperation, Operation{Code: Delete}, compare)
+	check("comparison after staged OMAP write", cephosd.ErrOperation, set, compare)
+	check("comparison after staged DELETE", cephosd.ErrOperation, Operation{Code: Delete}, compare)
 	if err := osdOmapEntryBound([]Operation{{Code: CompareOmap, Omap: OmapInput{Assertions: make([]OmapAssertion, 6)}}}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("impossible assertion count was copied before encoding", err)
 	}
@@ -82,7 +83,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 	failOK := compare
 	failOK.Flags = FailOK
 	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}}
-	ondisk := uint64(osdproto.FlagOnDisk | osdproto.FlagAck)
+	ondisk := uint64(cephosd.FlagOnDisk | cephosd.FlagAck)
 	// Source-derived literals are synthetic inputs, not native encoder proof.
 	for _, tc := range []struct {
 		name    string
@@ -133,7 +134,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			if len(tc.ops) > 1 {
 				mode |= osdproto.FlagWrite
 			}
-			if request.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(request.Front[8:12]) != uint32(mode|osdproto.FlagOnDisk|osdproto.FlagReturnVec) {
+			if request.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(request.Front[8:12]) != uint32(mode|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
 				t.Fatal("OMAP comparison request type/mode/completion flags differ")
 			}
 			if tc.input != "" && !bytes.Equal(request.Data, osdOmapLiteral(t, tc.input)) {

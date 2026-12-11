@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -60,7 +61,7 @@ func TestDecodeFreshNativeOmapReplies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.Object != "omap-codec" || r.PG != (PG{Pool: 7, Seed: 0x11223344}) || r.Result != 0 || r.MapEpoch != 11 || r.UserVersion != 19 || len(r.Operations) != len(tc.ops) || r.Flags != FlagRead|FlagAck|FlagReturnVec || !bytes.Equal(r.RawFront, m.Front) || !bytes.Equal(r.RawData, m.Data) {
+			if r.Object != "omap-codec" || r.PG != (PG{Pool: 7, Seed: 0x11223344}) || r.Result != 0 || r.MapEpoch != 11 || r.UserVersion != 19 || len(r.Operations) != len(tc.ops) || r.Flags != FlagRead|cephosd.FlagAck|FlagReturnVec || !bytes.Equal(r.RawFront, m.Front) || !bytes.Equal(r.RawData, m.Data) {
 				t.Fatal("native OMAP reply lost identity, flags, versions or raw data", r)
 			}
 			var joined []byte

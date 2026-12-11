@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -108,7 +109,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 		t.Fatal("RECONNECT to the new primary", err)
 	}
 	event, err := current.Next(ctx)
-	if err != nil || event.Opcode != osd.WatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() {
+	if err != nil || event.Opcode != cephosd.WatchEventNotify || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() {
 		t.Fatal("the notification was not redelivered after RECONNECT to the new primary", event, err)
 	}
 	if _, err := current.Acknowledge(ctx, moved.Epoch, event, ack); err != nil {

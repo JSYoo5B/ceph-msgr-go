@@ -7,6 +7,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -354,11 +355,11 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 		return mgr.EncodeMonMgrDigest(m.MonStatus, m.Health, limit)
 	case NVMeofGwMap:
 		return monproto.EncodeMonNVMeofGwMap(m.Epoch, m.Map, limit)
-	case presence.MonGetPurgedSnapsReply:
+	case cephosd.MonGetPurgedSnapsReply:
 		return osdproto.EncodeMonGetPurgedSnapsReply(m, limit)
-	case presence.OSDPGCreate2:
+	case cephosd.OSDPGCreate2:
 		return osdproto.EncodeOSDPGCreate2(m, limit)
-	case presence.OSDMarkMeDown:
+	case cephosd.OSDMarkMeDown:
 		return osdproto.EncodeOSDMarkMeDown(m, limit)
 	case presence.MDSBeacon:
 		return mdsproto.EncodeBeacon(m, limit)

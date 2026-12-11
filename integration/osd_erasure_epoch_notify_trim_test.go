@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
@@ -70,7 +71,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	timedOut, err := missed.Next(waited)
 	stop()
 	missed.Close()
-	if err != nil || timedOut.Opcode != osd.WatchCompletion || timedOut.ReturnCode != -110 || len(timedOut.Replies) != 0 ||
+	if err != nil || timedOut.Opcode != cephosd.WatchEventComplete || timedOut.ReturnCode != -110 || len(timedOut.Replies) != 0 ||
 		len(timedOut.Missed) != 1 || timedOut.Missed[0].GlobalID != gid || timedOut.Missed[0].Cookie != cookie {
 		t.Fatal("the notify to the disconnected registration did not time out naming it as missed", timedOut, err)
 	}
@@ -96,7 +97,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	delivered, stop := context.WithTimeout(r.ctx, 30*time.Second)
 	event, err := moved.Next(delivered)
 	stop()
-	if err != nil || event.Opcode != osd.WatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != cookie || event.Source.ID != fresh.ID ||
+	if err != nil || event.Opcode != cephosd.WatchEventNotify || !bytes.Equal(event.Payload, payload) || event.Cookie != cookie || event.Source.ID != fresh.ID ||
 		event.NotifierGlobalID != r.c.Snapshot().GlobalID || event.NotifyID == timedOut.NotifyID {
 		t.Fatal("the notification in progress was not delivered after the RECONNECT", event, err)
 	}
@@ -221,7 +222,7 @@ func erasureSnapTrimFailoverScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("the second snapshot id is not newer", s1, s2)
 	}
 	written := r.write("overwrite under the second snapshot through the replacement", fresh, third, 1700013002, osd.SnapContext{Sequence: s2, Snapshots: []uint64{s2, s1}})
-	both := map[uint64][]byte{s1: first, s2: second, osd.HeadSnapshot: third}
+	both := map[uint64][]byte{s1: first, s2: second, cephosd.NoSnap: third}
 	checkECClones(t, "before the removal", r.readSnaps("before the removal", object, fresh, both, written.UserVersion).list, map[uint64]int{s1: len(first), s2: len(second)}, s2)
 
 	removed, err := r.c.PoolOp(r.ctx, control.PoolOpRequest{Pool: uint32(r.facts.pool), Op: control.SelfManagedSnapshotRemove, Snapshot: s1})
@@ -244,7 +245,7 @@ func erasureSnapTrimFailoverScenario(t *testing.T, width erasureWidth) {
 		t.Fatalf("the removed snapshot is pending in %s (%s), not on the replacement's undersized PG %s", pending.PGID, pending.State, lead)
 	}
 	nativeClones("pending under the replacement", pending, s1, s2)
-	list := r.readSnaps("pending under the replacement", object, fresh, map[uint64][]byte{s2: second, osd.HeadSnapshot: third}, written.UserVersion).list
+	list := r.readSnaps("pending under the replacement", object, fresh, map[uint64][]byte{s2: second, cephosd.NoSnap: third}, written.UserVersion).list
 	checkECClones(t, "pending under the replacement", list, map[uint64]int{s1: len(first), s2: len(second)}, s2)
 	if again := trim(); copyPurgedPhase(again, s1) != "pending" || slices.Contains(pgStates(again.State), "clean") {
 		t.Fatalf("the removed snapshot is %q in %+v after the reads under the replacement", copyPurgedPhase(again, s1), again)
@@ -269,7 +270,7 @@ func erasureSnapTrimFailoverScenario(t *testing.T, width erasureWidth) {
 		t.Fatalf("the removed snapshot was trimmed in %s (%s), not on the returned primary's clean PG", trimmed.PGID, trimmed.State)
 	}
 	nativeClones("after the trim", trimmed, s2)
-	after := r.readSnaps("after the trim", object, back, map[uint64][]byte{s2: second, osd.HeadSnapshot: third}, written.UserVersion)
+	after := r.readSnaps("after the trim", object, back, map[uint64][]byte{s2: second, cephosd.NoSnap: third}, written.UserVersion)
 	checkECClones(t, "after the trim", after.list, map[uint64]int{s2: len(second)}, s2)
 	t.Logf("snapshot %d trimmed by osd.%d (%s, %s at epoch %d): purged %v, queue %v; clone %d and the head remain",
 		s1, back.ID, trimmed.PGID, copyPurgedPhase(trimmed, s1), trimmed.Epoch, trimmed.PurgedSnaps, trimmed.RemovedSnapQueue, s2)

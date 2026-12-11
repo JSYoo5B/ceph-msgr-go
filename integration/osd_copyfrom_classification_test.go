@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -183,7 +184,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 							osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "sentinel", Value: sentinel}}}})
 						seed.ModificationTime = osd.Time{Seconds: 1700030000, Nanoseconds: uint32(len(receipt.Cells) + 1)}
 						seedReply, seedErr := o.Request(ctx, seed)
-						if seedErr != nil || seedReply.Flags&osd.ReplyOnDisk == 0 {
+						if seedErr != nil || seedReply.Flags&cephosd.FlagOnDisk == 0 {
 							t.Fatal("destination sentinel setup", seedReply, seedErr)
 						}
 						before := observe(dst)
@@ -213,7 +214,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 						}
 						wantSnap := source.snap
 						if wantSnap == 0 {
-							wantSnap = osd.HeadSnapshot
+							wantSnap = cephosd.NoSnap
 						}
 						if reply.Code != version.code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Object != dst || reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || len(reply.Operations) != 1 || len(reply.RawData) != 0 {
 							t.Fatal("raw receipt", reply)
@@ -231,7 +232,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 								t.Fatal("refused copy changed populated destination")
 							}
 						} else {
-							if reply.Flags&osd.ReplyOnDisk == 0 || after.Code != 0 || after.Version != source.state.Version || reply.UserVersion != after.Version || !bytes.Equal(after.Data, source.state.Operations[1].Data) || !reflect.DeepEqual(xattrInventory(after.nativeXattrSnapshot), copyClassificationXattrs(source.state.Xattrs())) {
+							if reply.Flags&cephosd.FlagOnDisk == 0 || after.Code != 0 || after.Version != source.state.Version || reply.UserVersion != after.Version || !bytes.Equal(after.Data, source.state.Operations[1].Data) || !reflect.DeepEqual(xattrInventory(after.nativeXattrSnapshot), copyClassificationXattrs(source.state.Xattrs())) {
 								t.Fatal("native copy state", after, reply)
 							}
 							// The native pre-copy source observation and post-copy destination

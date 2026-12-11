@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -140,7 +141,7 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if reply.Code != tc.code || len(reply.Operations) != len(tc.outputs) || reply.Flags&osd.ReplyOnDisk == 0 {
+			if reply.Code != tc.code || len(reply.Operations) != len(tc.outputs) || reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatalf("compound completion: %+v", reply)
 			}
 			var joined []byte

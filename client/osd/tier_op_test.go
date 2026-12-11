@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -188,7 +189,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 				done := make(chan result, 1)
 				go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 				sent := peer.next(t)
-				want := uint32(tc.flags | osdproto.FlagOnDisk | osdproto.FlagReturnVec)
+				want := uint32(tc.flags | cephosd.FlagOnDisk | osdproto.FlagReturnVec)
 				if got := binary.LittleEndian.Uint32(sent.Front[offset:]); got != want {
 					t.Fatalf("tier request flags %#x, want %#x", got, want)
 				}
@@ -198,7 +199,7 @@ func TestOSDTierOperationPublicTransportAndUnknownOutcome(t *testing.T) {
 				if !containsPackedInputless(sent.Front, uint16(tc.code)) {
 					t.Fatal("tier operation not transmitted as one inputless packed op")
 				}
-				reply := tierTestReply(t, profile, input, tc.refusal, tc.refusal, ReplyAck|ReplyOnDisk)
+				reply := tierTestReply(t, profile, input, tc.refusal, tc.refusal, cephosd.FlagAck|cephosd.FlagOnDisk)
 				reply.Transaction = sent.Transaction
 				if err := osdMapsWrite(peer, reply); err != nil {
 					t.Fatal(err)
@@ -262,8 +263,8 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 				flags uint64
 				code  int32
 				ok    bool
-			}{{"ack-only", ReplyAck, 0, false}, {"onnvram-only", ReplyOnNVRAM, 0, false}, {"ack-onnvram", ReplyAck | ReplyOnNVRAM, 0, false},
-				{"ondisk", ReplyOnDisk, 0, true}, {"ack-ondisk", ReplyAck | ReplyOnDisk, 0, true}, {"ack-only-refusal", ReplyAck, -2, true}} {
+			}{{"ack-only", cephosd.FlagAck, 0, false}, {"onnvram-only", cephosd.FlagOnNVRAM, 0, false}, {"ack-onnvram", cephosd.FlagAck | cephosd.FlagOnNVRAM, 0, false},
+				{"ondisk", cephosd.FlagOnDisk, 0, true}, {"ack-ondisk", cephosd.FlagAck | cephosd.FlagOnDisk, 0, true}, {"ack-only-refusal", cephosd.FlagAck, -2, true}} {
 				t.Run(fmt.Sprintf("%s/%#x/%s", profileNameForCacheTest(profile), uint16(code), tc.name), func(t *testing.T) {
 					o, peer, ctx, _, input, _ := tierTestOpen(t, profile, code)
 					done := make(chan result, 1)
@@ -288,7 +289,7 @@ func TestOSDTierOperationSuccessRequiresOnDisk(t *testing.T) {
 							t.Fatal("signed tier refusal without ONDISK was not kept", got.r.Flags, got.e)
 						}
 					case tc.ok:
-						if got.e != nil || got.r.Code != 0 || got.r.Flags&ReplyOnDisk == 0 {
+						if got.e != nil || got.r.Code != 0 || got.r.Flags&cephosd.FlagOnDisk == 0 {
 							t.Fatal("ONDISK tier success refused", got.r.Flags, got.e)
 						}
 					default:
@@ -325,11 +326,11 @@ func TestOSDTierFlushDeferredSuccessKeepsItsPerOpResult(t *testing.T) {
 			flags uint64
 			ok    bool
 		}{
-			{"flush-eagain-ondisk", TierFlush, -11, ReplyOnDisk, true},
-			{"flush-eagain-ack-only", TierFlush, -11, ReplyAck, false},
-			{"flush-ebusy", TierFlush, -16, ReplyOnDisk, false},
-			{"evict-eagain", TierEvict, -11, ReplyOnDisk, false},
-			{"promote-eagain", TierPromote, -11, ReplyOnDisk, false},
+			{"flush-eagain-ondisk", TierFlush, -11, cephosd.FlagOnDisk, true},
+			{"flush-eagain-ack-only", TierFlush, -11, cephosd.FlagAck, false},
+			{"flush-ebusy", TierFlush, -16, cephosd.FlagOnDisk, false},
+			{"evict-eagain", TierEvict, -11, cephosd.FlagOnDisk, false},
+			{"promote-eagain", TierPromote, -11, cephosd.FlagOnDisk, false},
 		} {
 			t.Run(profileNameForCacheTest(profile)+"/"+tc.name, func(t *testing.T) {
 				o, peer, ctx, _, input, _ := tierTestOpen(t, profile, tc.code)

@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -42,7 +43,7 @@ func decodeWriteSameUnion(d *wire.Decoder) (offset, length, patternLength uint64
 // sequence; its modified extent is not copied into the WRITESAME reply.
 func ValidateWriteSameReply(requested Operation, reply OperationResult) error {
 	if requested.Code != ceph.OSDOpWriteSame {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if reply.Code != ceph.OSDOpWriteSame || reply.Offset != requested.Offset || reply.Length != requested.Length || reply.WriteSamePatternLength != uint64(len(requested.Data)) || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength != 0 || len(reply.Data) != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.Checksum != (ChecksumResult{}) || reply.Snap != 0 {
 		return errors.New("OSD writesame reply differs from submitted pattern or logical extent")

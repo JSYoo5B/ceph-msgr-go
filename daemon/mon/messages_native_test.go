@@ -18,10 +18,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
@@ -203,7 +203,7 @@ func monInboundNames(vectors map[string]monServiceVector) []string {
 func monEchoValue(v any) any {
 	switch v := v.(type) {
 	case Probe, Sync, Election, Ping, Paxos, Join, Forward, Route, TimeCheck2,
-		Scrub, GlobalID, UsedPendingKeys, HealthChecks, LogAck, presence.OSDMarkMeDown, presence.MDSBeacon:
+		Scrub, GlobalID, UsedPendingKeys, HealthChecks, LogAck, cephosd.OSDMarkMeDown, presence.MDSBeacon:
 		return v
 	case LogBatch:
 		return LogPush{Batch: v}
@@ -271,11 +271,11 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 		"get-version":      monproto.MonGetVersionRequest{Handle: 37, What: "osdmap"},
 		"mds-load-targets": monproto.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
 		"remove-snaps":     RemoveSnaps{Snaps: presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
-		"osd-beacon": osdproto.OSDBeacon{PaxosVersion: 44, PGs: []osdproto.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
+		"osd-beacon": cephosd.OSDBeacon{PaxosVersion: 44, PGs: []cephosd.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
 			LastPurgedSnapsScrub: ceph.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
-		"osd-pg-temp": osdproto.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
-			PGTemp: []osdproto.PGTempEntry{{PG: osdproto.PGID{Pool: 2, Seed: 1}, OSDs: []int32{3, 4}}}},
-		"osd-mark-me-down": osdproto.OSDMarkMeDown{PaxosVersion: 45, FSID: monNativeFSID, TargetOSD: 7,
+		"osd-pg-temp": cephosd.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
+			PGTemp: []cephosd.PGTempEntry{{PG: cephosd.PGID{Pool: 2, Seed: 1}, OSDs: []int32{3, 4}}}},
+		"osd-mark-me-down": cephosd.OSDMarkMeDown{PaxosVersion: 45, FSID: monNativeFSID, TargetOSD: 7,
 			TargetAddrs: monNativeAddrs(6800), Epoch: 45, RequestAck: true},
 	}[name]
 	switch name {

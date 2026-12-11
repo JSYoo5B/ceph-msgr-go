@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -1312,7 +1313,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		}
 		if reply.Code != 0 || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != id || reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) ||
 			reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 || len(reply.Operations) != len(ops) ||
-			mutation && (reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion == 0) {
+			mutation && (reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0) {
 			t.Fatalf("Go %s: OSD reply identity differs: code=%d tid=%d gid=%d", label, reply.Code, reply.Transaction, reply.GlobalID)
 		}
 		return reply
@@ -1869,7 +1870,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 		class, detail := rbdMutationOutcome(reply, err)
 		pc.Resubmission = &rbdJournalResubmission{CallerInvocations: 1, Class: class, UnknownOutcome: errors.As(err, &unknown), Error: detail, Primary: newRoute.Primary, RetryAttempt: retry.RetryAttempt,
 			Submission: reply.Submission, ReplyTransaction: reply.Transaction, ReplyCode: reply.Code, ReplyRetryAttempt: reply.RetryAttempt, ReplyMapEpoch: reply.MapEpoch,
-			OnDisk: reply.Flags&osd.ReplyOnDisk != 0, UserVersion: reply.UserVersion, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
+			OnDisk: reply.Flags&cephosd.FlagOnDisk != 0, UserVersion: reply.UserVersion, RecordedUTC: time.Now().UTC().Format(time.RFC3339Nano)}
 		if err != nil || reply.Code != 0 {
 			t.Fatal("the resubmitted append was not answered with a known 0; nothing is sent again", reply.Code, err)
 		}

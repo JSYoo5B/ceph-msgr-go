@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -69,21 +70,6 @@ func (c HeartbeatChannel) String() string {
 	}
 	return "channel" + strconv.Itoa(int(c))
 }
-
-// MOSDPing wire form and ops, shared with internal/proto/osd osd_ping.go.
-type (
-	Ping     = osdproto.OSDPing
-	PingSpan = osdproto.Span
-)
-
-const (
-	PingOpHeartbeat      = osdproto.OSDPingHeartbeat
-	PingOpStartHeartbeat = osdproto.OSDPingStartHeartbeat
-	PingOpYouDied        = osdproto.OSDPingYouDied
-	PingOpStopHeartbeat  = osdproto.OSDPingStopHeartbeat
-	PingOpPing           = osdproto.OSDPingPing
-	PingOpReply          = osdproto.OSDPingReply
-)
 
 // HeartbeatPadding is the MOSDPing padding a stock OSD writes for its
 // osd_heartbeat_min_size.
@@ -157,7 +143,7 @@ func (h *HeartbeatSession) Next(ctx context.Context) (ControlMessage, error) {
 }
 
 // SendPing sends p as MOSDPing 5/4, every field as given.
-func (h *HeartbeatSession) SendPing(ctx context.Context, p Ping) error {
+func (h *HeartbeatSession) SendPing(ctx context.Context, p cephosd.OSDPing) error {
 	message, err := osdproto.EncodeOSDPing(p, h.peer.limit)
 	return h.peer.send(ctx, message, err)
 }

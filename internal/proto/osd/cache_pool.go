@@ -1,6 +1,9 @@
 package osd
 
-import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+)
 
 // Pinned Ceph 20.2.4 include/ceph_features.h OSD_CACHEPOOL (incarnation 1)
 // and include/rados.h CEPH_OSD_FLAG_IGNORE_CACHE. These are independent of
@@ -37,7 +40,7 @@ func ValidateIgnoreCache(r Request, features uint64) error {
 	if features&FeatureCachePool == 0 {
 		return ErrFeatures
 	}
-	if len(r.Operations) != 1 || r.ReadSnap != 0 && r.ReadSnap != NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 ||
+	if len(r.Operations) != 1 || r.ReadSnap != 0 && r.ReadSnap != cephosd.NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 ||
 		r.OrderSnap || r.EnforceSnapContext || r.BalanceReads || r.LocalizeReads || r.SkipRWLocks || r.IgnoreRedirect || r.OrderReadsWrites || r.RetryAttempt != 0 {
 		return ErrRequest
 	}
@@ -49,6 +52,6 @@ func ValidateIgnoreCache(r Request, features uint64) error {
 	case ceph.OSDOpStat, ceph.OSDOpRead, ceph.OSDOpWriteFull, ceph.OSDOpDelete:
 		return nil
 	default:
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 }

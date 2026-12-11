@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -105,7 +106,7 @@ func TestOSDAllocHintPublicRequestMatchesFreshNativePayload(t *testing.T) {
 // allocation, staging, durability, older-OSD behavior or authentication.
 func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 	max := AllocHint{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: AllocHintFlags(osdproto.AllocHintFlags)}
-	committed := ReplyAck | ReplyOnDisk | uint64(osdproto.FlagWrite) | uint64(osdproto.FlagReturnVec)
+	committed := cephosd.FlagAck | cephosd.FlagOnDisk | uint64(osdproto.FlagWrite) | uint64(osdproto.FlagReturnVec)
 	for _, tc := range []struct {
 		fixture        string
 		ops            []Operation
@@ -253,7 +254,7 @@ func TestOSDAllocHintNativeRepliesRejectContradictoryRequests(t *testing.T) {
 	}
 	// A committed success without ONDISK is never a durability receipt.
 	success := decode("alloc-hint-native-reply-v6-success")
-	success.Flags &^= osdproto.FlagOnDisk
+	success.Flags &^= cephosd.FlagOnDisk
 	if err := osdproto.ValidateReply(request(failok(hint), writeFull, failok(osdproto.AllocHintInput{})), success, false); err == nil {
 		t.Fatal("SETALLOCHINT success without ONDISK accepted")
 	}

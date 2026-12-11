@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -54,7 +55,7 @@ func DecodeReply(m message.Message, limit uint32) (Reply, error) {
 		return r, fmt.Errorf("ceph osd reply operation data: %w", err)
 	}
 	if !r.Redirect.Empty() {
-		return r, ErrRedirect
+		return r, cephosd.ErrRedirect
 	}
 	return r, nil
 }

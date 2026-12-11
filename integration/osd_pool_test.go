@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -370,7 +371,7 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 				t.Fatal("copy altered the source")
 			}
 			if tc.expectCopy {
-				if err != nil || reply.Flags&osd.ReplyOnDisk == 0 || reply.Code != 0 {
+				if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 || reply.Code != 0 {
 					t.Fatal("cross-pool copy", err)
 				}
 				if after.Code != 0 || !bytes.Equal(after.Data, data) || !reflect.DeepEqual(attrNames(after), attrNames(seeded)) || reply.UserVersion != after.Version {
@@ -488,7 +489,7 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 	})
 	t.Run("rollback to the pool snapshot", func(t *testing.T) {
 		reply, err := send(nil, osd.Operation{Code: osd.Rollback, Snapshot: snap.SnapID})
-		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("rollback", err)
 		}
 		after := poolObserve(t, ctx, 1, object, "", "")

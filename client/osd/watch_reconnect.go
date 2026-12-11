@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -91,7 +92,7 @@ func (w *WatchStream) performWatchOperation(ctx context.Context, epoch uint32, o
 		return Reply{}, ErrWatchReconnect
 	}
 	reply, err := w.performRequest(ctx, epoch, op)
-	if op.Code == WatchOperation && op.Watch.Action == WatchUnwatch {
+	if op.Code == WatchOperation && op.Watch.Action == cephosd.WatchUnwatch {
 		r.client.core.Mu.Lock()
 		if err == nil {
 			r.removed = true
@@ -116,7 +117,7 @@ func (o *Connection) preflightWatchReconnect(request Request, cookie uint64) err
 		ClientInc: request.ClientIncarnation, MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,
 		MapEpoch: request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
 		Locator:    osdproto.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		Operations: []osdproto.Operation{{Code: ceph.OSDOpWatch, Watch: osdproto.WatchInput{Cookie: cookie, Action: WatchReconnect}}},
+		Operations: []osdproto.Operation{{Code: ceph.OSDOpWatch, Watch: osdproto.WatchInput{Cookie: cookie, Action: cephosd.WatchReconnect}}},
 		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots,
 	}
 	var err error
@@ -222,7 +223,7 @@ func (o *Connection) ReconnectWatch(ctx context.Context, previous *Watch, reques
 	r.owner, r.lastSessionGeneration = next, o.generation
 	o.watchState.streams[next.cookie] = next
 	c.core.Mu.Unlock()
-	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: next.cookie, Action: WatchReconnect, Generation: r.generation}}
+	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: next.cookie, Action: cephosd.WatchReconnect, Generation: r.generation}}
 	reply, err := next.performRequest(ctx, request.MapEpoch, op)
 	if err != nil {
 		next.finish(err)

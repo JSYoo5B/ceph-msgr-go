@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -118,7 +119,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	}
 	defer pending.Close()
 	event, err := watch.Next(ctx)
-	if err != nil || event.Opcode != osd.WatchNotification || string(event.Payload) != "ro" || event.NotifierGlobalID != readonly.Snapshot().GlobalID {
+	if err != nil || event.Opcode != cephosd.WatchEventNotify || string(event.Payload) != "ro" || event.NotifierGlobalID != readonly.Snapshot().GlobalID {
 		t.Fatal("read-only notification", event, err)
 	}
 	if _, err := watch.Acknowledge(ctx, route.Epoch, event, []byte("ok")); err != nil {

@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -88,7 +89,7 @@ func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, e
 	if r.IgnoreOverlay {
 		flags |= FlagIgnoreOverlay
 	}
-	if r.RetryAttempt < 0 || r.RetryAttempt > MaxRetryAttempt {
+	if r.RetryAttempt < 0 || r.RetryAttempt > cephosd.MaxRetryAttempt {
 		return message.Message{}, ErrRequest
 	}
 	if r.RetryAttempt > 0 {
@@ -107,7 +108,7 @@ func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, e
 	e := wire.Encoder{}
 	e.U32(r.ClientInc)
 	e.U32(r.MapEpoch)
-	e.U32(uint32(flags | FlagOnDisk | FlagReturnVec))
+	e.U32(uint32(flags | cephosd.FlagOnDisk | FlagReturnVec))
 	e.U32(r.MTimeSeconds)
 	e.U32(r.MTimeNanoseconds)
 	e.U64(0) // zero reassert_version.version.

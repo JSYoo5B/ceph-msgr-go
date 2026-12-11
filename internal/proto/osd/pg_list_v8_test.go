@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -57,7 +58,7 @@ func TestPGListV8ExplicitPGHashLocatorIncarnationAndRawCursor(t *testing.T) {
 	if v != 1 || spg.Done() != nil || pg != r.PG || shard != -1 || d.U32() != r.PG.Seed || d.U32() != r.MapEpoch {
 		t.Fatal("actual PG/raw hash mismatched")
 	}
-	if flags := d.U32(); uint64(flags) != FlagRead|FlagOnDisk|FlagReturnVec|flagPGOp {
+	if flags := d.U32(); uint64(flags) != FlagRead|cephosd.FlagOnDisk|FlagReturnVec|flagPGOp {
 		t.Fatal("PGOP/read flags", flags)
 	}
 	_, id := d.Struct(2)
@@ -82,7 +83,7 @@ func TestPGListV8ExplicitPGHashLocatorIncarnationAndRawCursor(t *testing.T) {
 	if d.U64() != r.Count || d.U32() != r.StartEpoch || d.U64() != 0 || d.U64() != 0 || d.U32() != uint32(len(r.Cursor)) {
 		t.Fatal("PGNLS union/input bounds")
 	}
-	if d.U64() != NoSnap || d.U64() != 0 || d.U32() != 0 || d.U32() != 0 || d.U64() != v8OracleFeatures || d.Done() != nil {
+	if d.U64() != cephosd.NoSnap || d.U64() != 0 || d.U32() != 0 || d.U32() != 0 || d.U64() != v8OracleFeatures || d.Done() != nil {
 		t.Fatal("head/attempt/features changed")
 	}
 	if !bytes.Equal(m.Data, r.Cursor) {
@@ -94,7 +95,7 @@ func TestPGListV8ExplicitPGHashLocatorIncarnationAndRawCursor(t *testing.T) {
 	}
 	// A decoded cursor's hash is continuation data; it cannot replace the
 	// explicit target PG/raw hash selected by the calling placement layer.
-	cursor := PGCursor{Pool: 7, Hash: 0x11223344, Object: "last", Key: "route", Namespace: "tenant", Snap: NoSnap}
+	cursor := cephosd.PGCursor{Pool: 7, Hash: 0x11223344, Object: "last", Key: "route", Namespace: "tenant", Snap: cephosd.NoSnap}
 	r.Cursor, err = backoffCursorBytes(cursor, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)

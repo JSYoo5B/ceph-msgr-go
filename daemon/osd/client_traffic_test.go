@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -81,7 +82,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if !bytes.Equal(in.Front, testRequest(t, id.Features, 0x1122).Front) {
 		t.Fatal("raw front differs from the written one")
 	}
-	reply := ClientOpReply{Object: "go-obj", PG: op.PG, Flags: osdproto.FlagAck | osdproto.FlagOnDisk, MapEpoch: 78,
+	reply := ClientOpReply{Object: "go-obj", PG: op.PG, Flags: cephosd.FlagAck | cephosd.FlagOnDisk, MapEpoch: 78,
 		ReplayVersion: osdclient.Version{Epoch: 78, Version: 1234}, BadReplayVersion: osdclient.Version{Epoch: 78, Version: 1234}, UserVersion: 1234,
 		Operations: []OpReplyOperation{{Code: op.Operations[0].Code, Union: op.Operations[0].Union},
 			{Code: op.Operations[1].Code, Union: op.Operations[1].Union, Output: []byte("0123456789abcdef")}}}
@@ -116,13 +117,13 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	}
 
 	// Backoff, both directions, and watch events and maps out.
-	block := ClientBackoff{PG: op.PG, Shard: -1, MapEpoch: 77, Op: osdclient.BackoffBlock, ID: 9,
-		Begin: osdclient.PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snapshot: osdproto.NoSnap}, End: osdclient.PGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Snapshot: osdproto.NoSnap}}
+	block := ClientBackoff{PG: op.PG, Shard: -1, MapEpoch: 77, Op: cephosd.BackoffBlock, ID: 9,
+		Begin: osdclient.PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snapshot: cephosd.NoSnap}, End: osdclient.PGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Snapshot: cephosd.NoSnap}}
 	if err := server.SendBackoff(daemontest.Bounded(t), block); err != nil {
 		t.Fatal(err)
 	}
 	b, err := osdproto.DecodeBackoff(client.Next(t), 0)
-	if err != nil || b.Op != osdproto.BackoffBlock || b.ID != 9 || b.Begin.Object != "a" {
+	if err != nil || b.Op != cephosd.BackoffBlock || b.ID != 9 || b.Begin.Object != "a" {
 		t.Fatal("block", b, err)
 	}
 	ack, err := osdproto.EncodeBackoffAck(b, 0)
@@ -131,19 +132,19 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	}
 	ack.Sequence = 3
 	client.Message(t, ack)
-	if in, err = server.Next(daemontest.Bounded(t)); err != nil || in.Backoff == nil || in.Backoff.Op != BackoffAckBlock || in.Backoff.ID != 9 {
+	if in, err = server.Next(daemontest.Bounded(t)); err != nil || in.Backoff == nil || in.Backoff.Op != cephosd.BackoffAckBlock || in.Backoff.ID != 9 {
 		t.Fatal("ack", in, err)
 	}
-	if err := server.SendBackoff(daemontest.Bounded(t), ClientBackoff{Op: BackoffAckBlock}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := server.SendBackoff(daemontest.Bounded(t), ClientBackoff{Op: cephosd.BackoffAckBlock}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("an OSD does not send ACK_BLOCK", err)
 	}
-	if err := server.SendWatchNotify(daemontest.Bounded(t), WatchNotifyMessage{Opcode: osdclient.WatchCompletion, Cookie: 1, NotifyID: 2, ReturnCode: -110,
+	if err := server.SendWatchNotify(daemontest.Bounded(t), WatchNotifyMessage{Opcode: cephosd.WatchEventComplete, Cookie: 1, NotifyID: 2, ReturnCode: -110,
 		Replies: []osdclient.NotifyReply{{NotifyIdentity: osdclient.NotifyIdentity{GlobalID: 4100, Cookie: 1}, Data: []byte("pong")}},
 		Missed:  []osdclient.NotifyIdentity{{GlobalID: 4200, Cookie: 3}}}); err != nil {
 		t.Fatal(err)
 	}
 	event, err := osdproto.DecodeWatchEvent(client.Next(t), 0)
-	if err != nil || event.Opcode != osdproto.WatchEventComplete || len(event.Replies) != 1 || string(event.Replies[0].Data) != "pong" || len(event.Missed) != 1 {
+	if err != nil || event.Opcode != cephosd.WatchEventComplete || len(event.Replies) != 1 || string(event.Replies[0].Data) != "pong" || len(event.Missed) != 1 {
 		t.Fatal("watch completion", event, err)
 	}
 	share := MapShare{FSID: [16]byte{1}, OldestMap: 60, NewestMap: 80, FullMaps: []osdclient.MapBlob{{Epoch: 80, Data: []byte("map")}}}
@@ -167,7 +168,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrReplyDone) {
 		t.Fatal("reply after a written reply", err)
 	}
-	if err := server.SendWatchNotify(daemontest.Bounded(t), WatchNotifyMessage{Opcode: osdclient.WatchNotification}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := server.SendWatchNotify(daemontest.Bounded(t), WatchNotifyMessage{Opcode: cephosd.WatchEventNotify}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 }

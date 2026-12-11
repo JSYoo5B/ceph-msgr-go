@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
@@ -42,20 +43,20 @@ func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
 				t.Fatal("native read-at-snapshot reply changed", r.Operations)
 			}
 		}},
-		{"snap-native-request-v6-write", "snap-native-reply-v6-eoldsnapc", ordered, OldSnapContext, func(t *testing.T, r Reply) {
-			if r.UserVersion != 0 || r.Operations[0].Result != 0 || r.Flags&uint64(osdproto.FlagAck) != 0 {
+		{"snap-native-request-v6-write", "snap-native-reply-v6-eoldsnapc", ordered, cephosd.OldSnapContext, func(t *testing.T, r Reply) {
+			if r.UserVersion != 0 || r.Operations[0].Result != 0 || r.Flags&uint64(cephosd.FlagAck) != 0 {
 				t.Fatal("native EOLDSNAPC refusal changed", r)
 			}
 		}},
 		{"snap-native-request-v6-rollback", "snap-native-reply-v6-rollback", nativeSnapWrite(nativeSnapRequest(Operation{Code: Rollback, Snapshot: 4})), 0, func(t *testing.T, r Reply) {
-			if r.Operations[0].Snapshot != 4 || r.UserVersion != 21 || r.Flags&uint64(osdproto.FlagOnDisk) == 0 {
+			if r.Operations[0].Snapshot != 4 || r.UserVersion != 21 || r.Flags&uint64(cephosd.FlagOnDisk) == 0 {
 				t.Fatal("native ROLLBACK completion changed", r)
 			}
 		}},
 		{"snap-native-request-v6-list", "snap-native-reply-v6-list", nativeSnapRequest(Operation{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: 512}}), 0, func(t *testing.T, r Reply) {
 			l := r.Operations[0].Snapshots
 			if l.Sequence != 7 || len(l.Clones) != 3 || l.Clones[1].ID != 7 || len(l.Clones[1].Overlap) != 2 || l.Clones[1].Overlap[1] != (Extent{4, 4}) ||
-				l.Clones[2].ID != HeadSnapshot || l.Clones[2].Size != 11 || len(r.Operations[0].Data) != 180 {
+				l.Clones[2].ID != cephosd.NoSnap || l.Clones[2].Size != 11 || len(r.Operations[0].Data) != 180 {
 				t.Fatalf("native listing not decoded: %+v", l)
 			}
 		}},
@@ -123,7 +124,7 @@ func TestOSDSnapshotNativeRepliesRejectContradictoryRequests(t *testing.T) {
 	if err := osdproto.ValidateReply(request(osdproto.Operation{Code: ceph.OSDOpRollback, Snap: 2}), rollback, false); err == nil {
 		t.Fatal("native ROLLBACK echo accepted for another snap id")
 	}
-	rollback.Flags &^= osdproto.FlagOnDisk
+	rollback.Flags &^= cephosd.FlagOnDisk
 	if err := osdproto.ValidateReply(request(osdproto.Operation{Code: ceph.OSDOpRollback, Snap: 4}), rollback, false); err == nil {
 		t.Fatal("ROLLBACK success without ONDISK accepted")
 	}

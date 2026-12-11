@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -94,7 +95,7 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 	seed := osdObjectRequest(oracle, osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: name}, Data: value})
 	seed.ModificationTime = osd.Time{Seconds: 1700000700, Nanoseconds: 123456789}
 	seedReply, err := writer.Request(ctx, seed)
-	if err != nil || seedReply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || seedReply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("privileged seed for permission test", err)
 	}
 	before := nativeXattrCompare(t, ctx, oracle, observation).Actual

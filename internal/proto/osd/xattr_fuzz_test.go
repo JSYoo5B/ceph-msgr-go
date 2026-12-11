@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"strings"
@@ -46,7 +47,7 @@ func FuzzXattrReplyDecode(f *testing.F) {
 	f.Fuzz(func(t *testing.T, front, data []byte) {
 		m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: front, Data: data}
 		r, err := DecodeReply(m, 4096)
-		if err != nil && !errors.Is(err, ErrRedirect) {
+		if err != nil && !errors.Is(err, cephosd.ErrRedirect) {
 			return
 		}
 		if len(r.Operations) < 1 || len(r.Operations) > MaxOperations || !bytes.Equal(r.RawFront, front) || !bytes.Equal(r.RawData, data) {

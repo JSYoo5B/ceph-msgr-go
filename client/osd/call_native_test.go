@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -107,15 +108,15 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 		replay, legacy Version
 	}{
 		{fixture: "call-native-reply-v6-read-output", op: nativeCallOperation(CallRead, "say_hello", "Tester"),
-			flags: ReplyAck | ReplyOnDisk | read | returnVec, class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | read | returnVec, class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
 			output: "Hello, Tester!", user: 19, legacy: Version{Version: 19}},
 		{fixture: "call-native-reply-v6-positive", op: nativeCallOperation(CallWrite, "write_return_data", ""), mtime: Time{Seconds: 1700000000, Nanoseconds: 5},
-			flags: ReplyAck | ReplyOnDisk | write | returnVec, code: 42, result: 42, class: ClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | write | returnVec, code: 42, result: 42, class: ClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
 			output: "you might see this", user: 20, replay: Version{Epoch: 11, Version: 20}, legacy: Version{Epoch: 11, Version: 20}},
 		{fixture: "call-native-reply-v6-eoverflow", op: nativeCallOperation(CallWrite, "write_too_much_return_data", ""), mtime: Time{Seconds: 1700000000, Nanoseconds: 5},
-			flags: ReplyAck | ReplyOnDisk | write | returnVec, code: -75, result: -75, class: ClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | write | returnVec, code: -75, result: -75, class: ClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
 		{fixture: "call-native-reply-v6-eopnotsupp", op: nativeCallOperation(CallRead, "nope", ""),
-			flags: ReplyOnDisk | read | returnVec, code: -95, class: ClassResult{ClassLength: 5, MethodLength: 4}},
+			flags: cephosd.FlagOnDisk | read | returnVec, code: -95, class: ClassResult{ClassLength: 5, MethodLength: 4}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			front, data := nativeCallFixture(t, tc.fixture, "front"), nativeCallFixture(t, tc.fixture, "data")

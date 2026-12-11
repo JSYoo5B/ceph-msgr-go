@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -335,7 +336,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 			if !errors.As(err, &remote) || remote.Code != reply.Code {
 				t.Fatal("signed server refusal lost its raw error", label, reply.Code, err)
 			}
-		} else if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		} else if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("successful reply returned an error or lacks ONDISK", label, reply.Flags, err)
 		}
 		allowed := []int32{0, reply.Code}

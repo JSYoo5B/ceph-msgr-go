@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -14,7 +15,7 @@ import (
 type RequestAdmissionTarget struct {
 	PG     PG
 	Shard  int8
-	Object PGCursor
+	Object cephosd.PGCursor
 }
 
 // DecodeRequestV8AdmissionTarget extracts routing identity from a trusted,
@@ -106,6 +107,6 @@ func decodeReplicatedAdmissionTarget(m message.Message, limit uint32, version ui
 	if err := d.Done(); err != nil {
 		return RequestAdmissionTarget{}, err
 	}
-	target.Object = PGCursor{Pool: loc.Pool, Hash: hash, Namespace: loc.Namespace, Key: loc.Key, Object: name, Snap: NoSnap}
+	target.Object = cephosd.PGCursor{Pool: loc.Pool, Hash: hash, Namespace: loc.Namespace, Key: loc.Key, Object: name, Snap: cephosd.NoSnap}
 	return target, nil
 }

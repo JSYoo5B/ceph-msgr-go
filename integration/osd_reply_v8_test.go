@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -64,7 +65,7 @@ func replyV8Summary(reply osd.Reply) string {
 }
 func checkReplyV8Vector(t *testing.T, reply osd.Reply, request osd.Request, route osdFixtureOracle, results []int32) {
 	t.Helper()
-	if reply.Transaction == 0 || reply.GlobalID == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != request.ClientIncarnation || reply.Submission.MapEpoch != request.MapEpoch || reply.Submission.Attempt != 0 || !reflect.DeepEqual(reply.Submission.Placement, request.Placement) || reply.Object != route.Name || reply.PG != request.Placement.PG || reply.MapEpoch < request.MapEpoch || reply.RetryAttempt != 0 || len(reply.RawFront) == 0 || reply.Redirect.Object != "" || reply.Redirect.Pool != -1 || reply.Flags&osd.ReplyOnDisk == 0 || len(reply.Operations) != len(request.Operations) || len(results) != len(reply.Operations) {
+	if reply.Transaction == 0 || reply.GlobalID == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != request.ClientIncarnation || reply.Submission.MapEpoch != request.MapEpoch || reply.Submission.Attempt != 0 || !reflect.DeepEqual(reply.Submission.Placement, request.Placement) || reply.Object != route.Name || reply.PG != request.Placement.PG || reply.MapEpoch < request.MapEpoch || reply.RetryAttempt != 0 || len(reply.RawFront) == 0 || reply.Redirect.Object != "" || reply.Redirect.Pool != -1 || reply.Flags&cephosd.FlagOnDisk == 0 || len(reply.Operations) != len(request.Operations) || len(results) != len(reply.Operations) {
 		t.Fatal("v8 reply completion, identity or placement differs", replyV8Summary(reply))
 	}
 	var joined []byte

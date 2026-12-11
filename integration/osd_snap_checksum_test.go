@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -112,7 +113,7 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 		name string
 		kind uint8
 		seed uint64
-	}{{"CRC32C", osd.ChecksumCRC32C, 0xffffffff}, {"XXHASH32", osd.ChecksumXXHash32, 0x12345678}, {"XXHASH64", osd.ChecksumXXHash64, 0xfedcba9812345678}} {
+	}{{"CRC32C", cephosd.ChecksumCRC32C, 0xffffffff}, {"XXHASH32", cephosd.ChecksumXXHash32, 0x12345678}, {"XXHASH64", cephosd.ChecksumXXHash64, 0xfedcba9812345678}} {
 		for _, tc := range []struct {
 			name, object         string
 			snap, offset, length uint64

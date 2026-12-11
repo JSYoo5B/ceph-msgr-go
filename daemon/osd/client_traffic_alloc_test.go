@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
@@ -27,8 +28,8 @@ func TestOSDPublicSendsBoundElementCountsBeforeConvertingThem(t *testing.T) {
 	ctx := context.Background()
 	op := &ClientOp{handle: &osdReply{peer: s.peer}}
 	reply := ClientOpReply{Object: "o", Operations: make([]OpReplyOperation, 1<<16)}
-	notify := WatchNotifyMessage{Opcode: osdclient.WatchCompletion, Replies: make([]osdclient.NotifyReply, 1<<16)}
-	missed := WatchNotifyMessage{Opcode: osdclient.WatchCompletion, Missed: make([]osdclient.NotifyIdentity, 1<<16)}
+	notify := WatchNotifyMessage{Opcode: cephosd.WatchEventComplete, Replies: make([]osdclient.NotifyReply, 1<<16)}
+	missed := WatchNotifyMessage{Opcode: cephosd.WatchEventComplete, Missed: make([]osdclient.NotifyIdentity, 1<<16)}
 	share := MapShare{FSID: [16]byte{1}, NewestMap: 1, FullMaps: make([]osdclient.MapBlob, 1<<16)}
 	for name, send := range map[string]func() error{
 		"reply operations":  func() error { return op.Reply(ctx, reply) },

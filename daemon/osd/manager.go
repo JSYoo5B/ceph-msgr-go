@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -250,7 +251,7 @@ func (m *ManagerSession) SendReport(ctx context.Context, r presence.MgrDaemonRep
 	defer m.reports.Unlock()
 	next := m.counters.Clone()
 	if _, err := next.Apply(r); err != nil {
-		return fmt.Errorf("%w: %w", ErrControlContent, err)
+		return fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, err)
 	}
 	message, err := mgr.EncodeMgrDaemonReport(r, m.peer.limit)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -113,7 +114,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 	for _, algorithm := range []struct {
 		name string
 		kind uint8
-	}{{"CRC32C", osd.ChecksumCRC32C}, {"XXHASH32", osd.ChecksumXXHash32}, {"XXHASH64", osd.ChecksumXXHash64}} {
+	}{{"CRC32C", cephosd.ChecksumCRC32C}, {"XXHASH32", cephosd.ChecksumXXHash32}, {"XXHASH64", cephosd.ChecksumXXHash64}} {
 		for _, tc := range []struct {
 			name, object   string
 			offset, length uint64
@@ -132,7 +133,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 		} {
 			t.Run(algorithm.name+"/"+tc.name, func(t *testing.T) {
 				seed := tc.seed
-				if algorithm.kind == osd.ChecksumXXHash64 && seed != 0 {
+				if algorithm.kind == cephosd.ChecksumXXHash64 && seed != 0 {
 					seed |= 0xfedcba9800000000 // Exercise bits that a uint32 projection would lose.
 				}
 				native := nativeChecksum(t, ctx, tc.object, tc.offset, tc.length, tc.chunk, seed, algorithm.kind, 0)

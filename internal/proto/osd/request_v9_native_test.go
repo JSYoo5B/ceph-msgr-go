@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -72,7 +73,7 @@ func TestRequestV9MatchesFreshNativeCanonicalEncoder(t *testing.T) {
 			if kind == "pgnls" {
 				hash, object, key = 0x44, "", ""
 			}
-			if target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != hash || target.Object.Object != object || target.Object.Key != key || target.Object.Namespace != "tenant" || target.Object.Snap != NoSnap {
+			if target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != hash || target.Object.Object != object || target.Object.Key != key || target.Object.Namespace != "tenant" || target.Object.Snap != cephosd.NoSnap {
 				t.Fatal("native actual PG/raw hash/head admission identity changed", target)
 			}
 		})

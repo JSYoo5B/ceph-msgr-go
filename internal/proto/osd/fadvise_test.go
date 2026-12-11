@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -27,7 +28,7 @@ func TestFadviseFlagsOnlyOnDataPaths(t *testing.T) {
 		{Code: ceph.OSDOpDelete, Flags: OpFadviseRandom},
 		{Code: ceph.OSDOpRead, Length: 3, Flags: 0x80},
 	} {
-		if _, _, err := ValidateOperations([]Operation{op}, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations([]Operation{op}, wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatalf("%#x with flags %#x admitted: %v", op.Code, op.Flags, err)
 		}
 	}

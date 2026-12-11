@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -104,7 +105,7 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 	reply, err := o.Request(call, r)
 	stop()
 	elapsed := time.Since(started)
-	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("copy while the source primary was frozen", elapsed, err)
 	}
 	moved := poolPlace(t, ctx, 1, source, "")

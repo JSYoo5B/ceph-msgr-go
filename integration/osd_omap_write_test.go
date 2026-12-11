@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -438,7 +439,7 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 			if reply.Code != tc.code || reply.Transaction == 0 || reply.GlobalID == 0 || reply.Submission.Transaction != reply.Transaction || reply.Object != tc.object || reply.PG.Pool != uint64(selected.Pool) || reply.PG.Seed != selected.Hash || reply.MapEpoch < selected.Epoch || reply.RetryAttempt != 0 || len(reply.Operations) != len(tc.ops) {
 				t.Fatal("OMAP write reply identity/result count differs", reply.Code, reply.Object)
 			}
-			if write && tc.code == 0 && reply.Flags&osd.ReplyOnDisk == 0 {
+			if write && tc.code == 0 && reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("successful OMAP mutation reply lacks ONDISK")
 			}
 			for i, result := range reply.Operations {

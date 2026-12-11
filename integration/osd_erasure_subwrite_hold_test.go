@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -648,7 +649,7 @@ func erasureSubWriteHoldScenario(t *testing.T, width erasureWidth) {
 	}
 	reply := done.reply
 	t.Logf("held write completed: tid %d code %d flags %#x user version %d replay %s epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.MapEpoch)
-	if done.err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
+	if done.err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
 		reply.UserVersion <= r.pre.Version || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != uint32(r.incarnation) {
 		t.Fatal("the held write's reply differs", done.err, reply.Code, reply.Flags, reply.Transaction, op.TID, reply.UserVersion)
 	}
@@ -745,7 +746,7 @@ func erasureSubWriteShardLostScenario(t *testing.T, width erasureWidth) {
 	}
 	reply := done.reply
 	t.Logf("held write answered: tid %d code %d flags %#x user version %d replay %s epoch %d attempt %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.MapEpoch, reply.RetryAttempt)
-	if done.err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
+	if done.err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.Transaction != op.TID || reply.RetryAttempt != 0 ||
 		reply.UserVersion <= r.pre.Version || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != uint32(r.incarnation) {
 		t.Fatal("the held write's answer differs", done.err, reply.Code, reply.Flags, reply.Transaction, op.TID, reply.UserVersion)
 	}
@@ -973,7 +974,7 @@ func erasureSubWriteRollbackScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("explicit resubmission to the returned primary:", err)
 	}
 	t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %s attempt %d epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.RetryAttempt, reply.MapEpoch)
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= r.pre.Version ||
+	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= r.pre.Version ||
 		reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != back.Epoch || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != uint32(r.incarnation) {
 		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}

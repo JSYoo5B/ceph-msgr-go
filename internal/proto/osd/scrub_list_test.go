@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -35,7 +36,7 @@ func TestScrubListArgumentAndEnvelope(t *testing.T) {
 			t.Fatal("invalid scrub listing admitted", err)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpScrubList}}, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpScrubList}}, wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("SCRUBLS admitted in an object vector", err)
 	}
 }

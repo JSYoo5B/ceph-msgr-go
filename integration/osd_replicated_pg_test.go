@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -323,7 +324,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 		}
 		checkReplicatedPGReply(t, reply, route)
 		after := replicatedPGNative(t, ctx, name)
-		if reply.Flags&osd.ReplyOnDisk == 0 || after.Actual.Code != 0 || !bytes.Equal(after.Actual.Data, current) || after.Actual.Version != reply.UserVersion || after.Actual.Version <= before.Actual.Version || after.Actual.Seconds != request.ModificationTime.Seconds || after.Actual.Nanos != request.ModificationTime.Nanoseconds {
+		if reply.Flags&cephosd.FlagOnDisk == 0 || after.Actual.Code != 0 || !bytes.Equal(after.Actual.Data, current) || after.Actual.Version != reply.UserVersion || after.Actual.Version <= before.Actual.Version || after.Actual.Seconds != request.ModificationTime.Seconds || after.Actual.Nanos != request.ModificationTime.Nanoseconds {
 			t.Fatal("native owned postcondition differs", reply, after)
 		}
 		read, err := o.Request(ctx, replicatedPGRequest(route, osd.Operation{Code: osd.Read, Length: uint64(len(current) + 32)}))

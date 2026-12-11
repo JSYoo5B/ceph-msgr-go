@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -17,13 +18,6 @@ const (
 	WatchOperation     Opcode = Opcode(ceph.OSDOpWatch)
 	NotifyOperation    Opcode = Opcode(ceph.OSDOpNotify)
 	NotifyAckOperation Opcode = Opcode(ceph.OSDOpNotifyAck)
-	WatchUnwatch       uint8  = osdproto.WatchUnwatch
-	WatchRegister      uint8  = osdproto.WatchRegister
-	WatchReconnect     uint8  = osdproto.WatchReconnect
-	WatchPing          uint8  = osdproto.WatchPing
-	WatchNotification  uint8  = osdproto.WatchEventNotify
-	WatchCompletion    uint8  = osdproto.WatchEventComplete
-	WatchDisconnect    uint8  = osdproto.WatchEventDisconnect
 )
 
 // WatchInput is the active input for WATCH, NOTIFY and NOTIFY_ACK.
@@ -148,7 +142,7 @@ func (o *Connection) prepareWatchStream(request Request, options WatchOptions) (
 		return request, options, err
 	}
 	request.Placement = cloneOSDPlacement(request.Placement)
-	if len(request.Operations) != 0 || request.ReadSnapshot != 0 && request.ReadSnapshot != HeadSnapshot || request.SnapContext.Sequence != 0 || len(request.SnapContext.Snapshots) != 0 || request.OrderSnapshots || request.EnforceSnapContext {
+	if len(request.Operations) != 0 || request.ReadSnapshot != 0 && request.ReadSnapshot != cephosd.NoSnap || request.SnapContext.Sequence != 0 || len(request.SnapContext.Snapshots) != 0 || request.OrderSnapshots || request.EnforceSnapContext {
 		return request, options, osdproto.ErrRequest
 	}
 	if options.MaxBufferedBytes == 0 {
@@ -178,7 +172,7 @@ func (o *Connection) WatchObject(ctx context.Context, request Request, options W
 	if err != nil {
 		return nil, Reply{}, err
 	}
-	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: WatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds}})
+	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: cephosd.WatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds}})
 	if err != nil {
 		w.finish(err)
 	} else {
@@ -252,7 +246,7 @@ func (w *WatchStream) performRequest(ctx context.Context, epoch uint32, op Opera
 // Ping explicitly renews the existing registration on this session. The caller
 // supplies its chosen current map epoch; a failed ping does not reconnect.
 func (w *Watch) Ping(ctx context.Context, epoch uint32) (Reply, error) {
-	return w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: WatchPing, Generation: w.options.RegistrationGeneration}})
+	return w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: cephosd.WatchPing, Generation: w.options.RegistrationGeneration}})
 }
 
 // Unwatch explicitly submits remote removal. Local delivery ends only after a
@@ -260,7 +254,7 @@ func (w *Watch) Ping(ctx context.Context, epoch uint32) (Reply, error) {
 // means the OSD may already have removed the watch, so the caller cannot
 // conclude that it persists; ReconnectWatch then refuses this registration.
 func (w *Watch) Unwatch(ctx context.Context, epoch uint32) (Reply, error) {
-	r, err := w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: WatchUnwatch}})
+	r, err := w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: cephosd.WatchUnwatch}})
 	if err == nil {
 		w.finish(messenger.ErrClosed)
 	}
@@ -271,7 +265,7 @@ func (w *Watch) Unwatch(ctx context.Context, epoch uint32) (Reply, error) {
 // success is the caller's decision; receiving Next never invokes this method.
 func (w *Watch) Acknowledge(ctx context.Context, epoch uint32, event WatchEvent, payload []byte) (Reply, error) {
 	o := w.connection
-	if event.Opcode != WatchNotification || event.Cookie != w.cookie || event.NotifyID == 0 || event.Source != o.target || event.GlobalID != o.globalID || event.SessionGeneration != o.generation {
+	if event.Opcode != cephosd.WatchEventNotify || event.Cookie != w.cookie || event.NotifyID == 0 || event.Source != o.target || event.GlobalID != o.globalID || event.SessionGeneration != o.generation {
 		return Reply{}, osdproto.ErrRequest
 	}
 	return w.perform(ctx, epoch, Operation{Code: NotifyAckOperation, Data: payload, Watch: WatchInput{Cookie: w.cookie, NotifyID: event.NotifyID}})
@@ -393,7 +387,7 @@ func (o *Connection) publishWatchEvent(source *messenger.Session, e osdproto.Wat
 	if w == nil {
 		return nil
 	}
-	if w.notifier != (e.Opcode == osdproto.WatchEventComplete) {
+	if w.notifier != (e.Opcode == cephosd.WatchEventComplete) {
 		return fmt.Errorf("%w: watch event does not match consumer kind", message.ErrFrame)
 	}
 	if w.notifier && (w.notifyIDKnown && w.notifyID != e.NotifyID || w.completionSeen && w.completionID != e.NotifyID) {
@@ -412,10 +406,10 @@ func (o *Connection) publishWatchEvent(source *messenger.Session, e osdproto.Wat
 	w.bytes += size
 	close(w.changed)
 	w.changed = make(chan struct{})
-	if e.Opcode == osdproto.WatchEventDisconnect {
+	if e.Opcode == cephosd.WatchEventDisconnect {
 		w.finishLocked(ErrWatchDisconnected)
 	}
-	if e.Opcode == osdproto.WatchEventComplete {
+	if e.Opcode == cephosd.WatchEventComplete {
 		w.completionSeen, w.completionID = true, e.NotifyID
 		if w.notifyIDKnown {
 			w.finishLocked(ErrNotifyComplete)

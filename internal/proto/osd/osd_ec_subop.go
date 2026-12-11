@@ -3,6 +3,7 @@ package osd
 import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -37,91 +38,6 @@ import (
 // connection without SERVER_TENTACLE (OSD::ms_fast_dispatch); the decoders
 // deliver the shard as written.
 
-// ECSubWrite is the identity of an ECSubWrite: its structure version (4 or
-// 5, above), the sending shard, the sub-operation TID the reply returns and
-// the originating request. Rest is the remainder of the structure as
-// written: object, statistics, transaction, versions, log entries, temporary
-// objects, hit-set history, pg_committed_to and the backfill flag.
-type ECSubWrite struct {
-	Version uint8
-	From    PGShard
-	TID     uint64
-	ReqID   OSDReqID
-	Rest    []byte
-}
-
-// ECSubWriteReply is an ECSubWriteReply (structure 1/1), decoded whole.
-type ECSubWriteReply struct {
-	From               PGShard
-	TID                uint64
-	LastComplete       EVersion
-	Committed, Applied bool
-}
-
-// ECSubRead is the identity of an ECSubRead: its structure version (3,
-// above), the sending shard and the TID the reply returns. Rest is the
-// remainder as written: extents to read, attributes to read and subchunks.
-type ECSubRead struct {
-	Version uint8
-	From    PGShard
-	TID     uint64
-	Rest    []byte
-}
-
-// ECSubReadReply is the identity of an ECSubReadReply: its structure version
-// (2 or 1, above), the replying shard and the TID of the read it answers.
-// Rest is the remainder as written: buffer lengths and results (version 2)
-// or buffers (version 1), attributes and errors.
-type ECSubReadReply struct {
-	Version uint8
-	From    PGShard
-	TID     uint64
-	Rest    []byte
-}
-
-// OSDECSubOpWrite is MOSDECSubOpWrite 2/1; version 1 is refused. Data is the
-// message's data segment unchanged: the transaction's write data for an
-// ECSubWrite of version 5.
-type OSDECSubOpWrite struct {
-	PG                 SPGID
-	MapEpoch, MinEpoch uint32
-	Op                 ECSubWrite
-	Trace              BlkinTrace
-	Data               []byte
-}
-
-// OSDECSubOpWriteReply is MOSDECSubOpWriteReply 2/1; version 1 is refused.
-// A stock shard sends it at CEPH_MSG_PRIO_HIGH (ECBackend::sub_write_committed
-// in ceph/ceph/blob/v20.2.4/src/osd/ECBackend.cc), which the encoder writes.
-type OSDECSubOpWriteReply struct {
-	PG                 SPGID
-	MapEpoch, MinEpoch uint32
-	Op                 ECSubWriteReply
-	Trace              BlkinTrace
-}
-
-// OSDECSubOpRead is MOSDECSubOpRead 4/1; versions 1 to 3 are refused. Cost
-// is the primary's mClock cost estimate (0 from a primary on the legacy
-// scheduler).
-type OSDECSubOpRead struct {
-	PG                 SPGID
-	MapEpoch, MinEpoch uint32
-	Op                 ECSubRead
-	Trace              BlkinTrace
-	Cost               uint64
-}
-
-// OSDECSubOpReadReply is MOSDECSubOpReadReply 2/1; version 1 is refused.
-// Data is the message's data segment unchanged: the read buffers for an
-// ECSubReadReply of version 2.
-type OSDECSubOpReadReply struct {
-	PG                 SPGID
-	MapEpoch, MinEpoch uint32
-	Op                 ECSubReadReply
-	Trace              BlkinTrace
-	Data               []byte
-}
-
 var (
 	ecWriteHeader      = osdPeerHeader{typ: ceph.OSDECSubOpWriteMessage, version: 2, compat: 1, data: true}
 	ecWriteReplyHeader = osdPeerHeader{typ: ceph.OSDECSubOpWriteReplyMessage, version: 2, compat: 1}
@@ -133,7 +49,7 @@ var (
 func ecCompat(versions map[uint8]uint8, version uint8) (uint8, error) {
 	compat, ok := versions[version]
 	if !ok {
-		return 0, fmt.Errorf("%w: structure version %d is not written by a pinned encoder", ErrOSDPeerContent, version)
+		return 0, fmt.Errorf("%w: structure version %d is not written by a pinned encoder", cephosd.ErrOSDPeerContent, version)
 	}
 	return compat, nil
 }
@@ -169,7 +85,7 @@ func rest(p *wire.Decoder) []byte {
 }
 
 // EncodeOSDECSubOpWrite builds MOSDECSubOpWrite 2/1.
-func EncodeOSDECSubOpWrite(w OSDECSubOpWrite, limit uint32) (message.Message, error) {
+func EncodeOSDECSubOpWrite(w cephosd.OSDECSubOpWrite, limit uint32) (message.Message, error) {
 	compat, err := ecCompat(ecSubWriteVersions, w.Op.Version)
 	if err != nil {
 		return message.Message{}, err
@@ -193,7 +109,7 @@ func EncodeOSDECSubOpWrite(w OSDECSubOpWrite, limit uint32) (message.Message, er
 
 // DecodeOSDECSubOpWrite reads MOSDECSubOpWrite 2/1. Data aliases the
 // message's data segment.
-func DecodeOSDECSubOpWrite(m message.Message, limit uint32) (w OSDECSubOpWrite, err error) {
+func DecodeOSDECSubOpWrite(m message.Message, limit uint32) (w cephosd.OSDECSubOpWrite, err error) {
 	defer codec.WrapDecode("EC sub-write", &err)
 	d, err := osdPeerDecoder(m, ecWriteHeader, limit)
 	if err != nil {
@@ -202,20 +118,20 @@ func DecodeOSDECSubOpWrite(m message.Message, limit uint32) (w OSDECSubOpWrite, 
 	w.PG = decodeExactSPGID(d)
 	w.MapEpoch = d.U32()
 	version, p := ecStructure(d, ecSubWriteVersions)
-	w.Op = ECSubWrite{Version: version, From: decodeExactPGShard(p), TID: p.U64(), ReqID: decodeOSDReqID(p)}
+	w.Op = cephosd.ECSubWrite{Version: version, From: decodeExactPGShard(p), TID: p.U64(), ReqID: decodeOSDReqID(p)}
 	w.Op.Rest = rest(p)
 	d.Fail(p.Err())
 	w.MinEpoch = d.U32()
 	w.Trace = decodeTrace(d)
 	if err := d.Done(); err != nil {
-		return OSDECSubOpWrite{}, err
+		return cephosd.OSDECSubOpWrite{}, err
 	}
 	w.Data = m.Data
 	return w, nil
 }
 
 // EncodeOSDECSubOpWriteReply builds MOSDECSubOpWriteReply 2/1.
-func EncodeOSDECSubOpWriteReply(r OSDECSubOpWriteReply, limit uint32) (message.Message, error) {
+func EncodeOSDECSubOpWriteReply(r cephosd.OSDECSubOpWriteReply, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	encodeSPGID(&e, r.PG)
 	e.U32(r.MapEpoch)
@@ -232,7 +148,7 @@ func EncodeOSDECSubOpWriteReply(r OSDECSubOpWriteReply, limit uint32) (message.M
 }
 
 // DecodeOSDECSubOpWriteReply reads MOSDECSubOpWriteReply 2/1.
-func DecodeOSDECSubOpWriteReply(m message.Message, limit uint32) (r OSDECSubOpWriteReply, err error) {
+func DecodeOSDECSubOpWriteReply(m message.Message, limit uint32) (r cephosd.OSDECSubOpWriteReply, err error) {
 	defer codec.WrapDecode("EC sub-write reply", &err)
 	d, err := osdPeerDecoder(m, ecWriteReplyHeader, limit)
 	if err != nil {
@@ -241,18 +157,18 @@ func DecodeOSDECSubOpWriteReply(m message.Message, limit uint32) (r OSDECSubOpWr
 	r.PG = decodeExactSPGID(d)
 	r.MapEpoch = d.U32()
 	p := exactStructure(d, 1, 1)
-	r.Op = ECSubWriteReply{From: decodeExactPGShard(p), TID: p.U64(), LastComplete: DecodeEVersion(p), Committed: p.Bool(), Applied: p.Bool()}
+	r.Op = cephosd.ECSubWriteReply{From: decodeExactPGShard(p), TID: p.U64(), LastComplete: DecodeEVersion(p), Committed: p.Bool(), Applied: p.Bool()}
 	exactEnd(d, p)
 	r.MinEpoch = d.U32()
 	r.Trace = decodeTrace(d)
 	if err := d.Done(); err != nil {
-		return OSDECSubOpWriteReply{}, err
+		return cephosd.OSDECSubOpWriteReply{}, err
 	}
 	return r, nil
 }
 
 // EncodeOSDECSubOpRead builds MOSDECSubOpRead 4/1.
-func EncodeOSDECSubOpRead(r OSDECSubOpRead, limit uint32) (message.Message, error) {
+func EncodeOSDECSubOpRead(r cephosd.OSDECSubOpRead, limit uint32) (message.Message, error) {
 	compat, err := ecCompat(ecSubReadVersions, r.Op.Version)
 	if err != nil {
 		return message.Message{}, err
@@ -276,7 +192,7 @@ func EncodeOSDECSubOpRead(r OSDECSubOpRead, limit uint32) (message.Message, erro
 
 // DecodeOSDECSubOpRead reads MOSDECSubOpRead 4/1 and refuses versions 1 to
 // 3, and a nested ECSubRead other than 3/2 (above).
-func DecodeOSDECSubOpRead(m message.Message, limit uint32) (r OSDECSubOpRead, err error) {
+func DecodeOSDECSubOpRead(m message.Message, limit uint32) (r cephosd.OSDECSubOpRead, err error) {
 	defer codec.WrapDecode("EC sub-read", &err)
 	d, err := osdPeerDecoder(m, ecReadHeader, limit)
 	if err != nil {
@@ -285,20 +201,20 @@ func DecodeOSDECSubOpRead(m message.Message, limit uint32) (r OSDECSubOpRead, er
 	r.PG = decodeExactSPGID(d)
 	r.MapEpoch = d.U32()
 	version, p := ecStructure(d, ecSubReadVersions)
-	r.Op = ECSubRead{Version: version, From: decodeExactPGShard(p), TID: p.U64()}
+	r.Op = cephosd.ECSubRead{Version: version, From: decodeExactPGShard(p), TID: p.U64()}
 	r.Op.Rest = rest(p)
 	d.Fail(p.Err())
 	r.MinEpoch = d.U32()
 	r.Trace = decodeTrace(d)
 	r.Cost = d.U64()
 	if err := d.Done(); err != nil {
-		return OSDECSubOpRead{}, err
+		return cephosd.OSDECSubOpRead{}, err
 	}
 	return r, nil
 }
 
 // EncodeOSDECSubOpReadReply builds MOSDECSubOpReadReply 2/1.
-func EncodeOSDECSubOpReadReply(r OSDECSubOpReadReply, limit uint32) (message.Message, error) {
+func EncodeOSDECSubOpReadReply(r cephosd.OSDECSubOpReadReply, limit uint32) (message.Message, error) {
 	compat, err := ecCompat(ecSubReadReplyVersions, r.Op.Version)
 	if err != nil {
 		return message.Message{}, err
@@ -321,7 +237,7 @@ func EncodeOSDECSubOpReadReply(r OSDECSubOpReadReply, limit uint32) (message.Mes
 
 // DecodeOSDECSubOpReadReply reads MOSDECSubOpReadReply 2/1. Data aliases the
 // message's data segment.
-func DecodeOSDECSubOpReadReply(m message.Message, limit uint32) (r OSDECSubOpReadReply, err error) {
+func DecodeOSDECSubOpReadReply(m message.Message, limit uint32) (r cephosd.OSDECSubOpReadReply, err error) {
 	defer codec.WrapDecode("EC sub-read reply", &err)
 	d, err := osdPeerDecoder(m, ecReadReplyHeader, limit)
 	if err != nil {
@@ -330,13 +246,13 @@ func DecodeOSDECSubOpReadReply(m message.Message, limit uint32) (r OSDECSubOpRea
 	r.PG = decodeExactSPGID(d)
 	r.MapEpoch = d.U32()
 	version, p := ecStructure(d, ecSubReadReplyVersions)
-	r.Op = ECSubReadReply{Version: version, From: decodeExactPGShard(p), TID: p.U64()}
+	r.Op = cephosd.ECSubReadReply{Version: version, From: decodeExactPGShard(p), TID: p.U64()}
 	r.Op.Rest = rest(p)
 	d.Fail(p.Err())
 	r.MinEpoch = d.U32()
 	r.Trace = decodeTrace(d)
 	if err := d.Done(); err != nil {
-		return OSDECSubOpReadReply{}, err
+		return cephosd.OSDECSubOpReadReply{}, err
 	}
 	r.Data = m.Data
 	return r, nil

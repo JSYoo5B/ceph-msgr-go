@@ -2,6 +2,7 @@ package osd
 
 import (
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -122,10 +123,10 @@ func (o *Connection) validatePlacement(request Request) error {
 		return fmt.Errorf("%w: a shard is meaningful only for erasure-coded placement", osdproto.ErrRequest)
 	}
 	if p != nil && p.Erasure && o.client.options.OSDProfile.RequestV9() {
-		return fmt.Errorf("%w: the request-v9 profile has no erasure-coded placement", ErrUnsupportedOperation)
+		return fmt.Errorf("%w: the request-v9 profile has no erasure-coded placement", cephosd.ErrOperation)
 	}
 	if p != nil && p.Erasure && (request.BalanceReads || request.LocalizeReads) {
-		return fmt.Errorf("%w: BalanceReads and LocalizeReads are refused for an erasure-coded placement", ErrUnsupportedOperation)
+		return fmt.Errorf("%w: BalanceReads and LocalizeReads are refused for an erasure-coded placement", cephosd.ErrOperation)
 	}
 	if !o.client.options.OSDProfile.ReplicatedPG() || p == nil || request.Object.Pool < 0 || p.PG.Pool != uint64(request.Object.Pool) || p.Primary != o.target.ID && !request.BalanceReads && !request.LocalizeReads {
 		return fmt.Errorf("%w: replicated request requires its explicit PG and connection primary", osdproto.ErrRequest)

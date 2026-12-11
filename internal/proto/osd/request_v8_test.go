@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -30,7 +31,7 @@ func nativeV8Request(kind string) V8Request {
 		r.Snaps = []uint64{7, 5, 2}
 		r.OrderSnap = true
 	case "checksum":
-		r.Operations = []Operation{{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, Seed: uint64(^uint32(0)), ChunkSize: 4}}}
+		r.Operations = []Operation{{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, Seed: uint64(^uint32(0)), ChunkSize: 4}}}
 	case "shard":
 		r.PG.Seed = 0x55
 		r.Hash = 0xabcdef01
@@ -109,7 +110,7 @@ func TestV8PrefixKeepsActualPGAndRawHashIndependent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want |= FlagOnDisk | FlagReturnVec
+			want |= cephosd.FlagOnDisk | FlagReturnVec
 			if r.OrderSnap {
 				want |= FlagOrderSnap
 			}

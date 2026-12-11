@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -113,7 +114,7 @@ func TestSetChunkRetainsFreshNativeRequests(t *testing.T) {
 					t.Fatal("native SET_CHUNK envelope differs", err)
 				}
 				features := setChunkFeatures[version]
-				flags := FlagOnDisk | FlagReturnVec | FlagRead
+				flags := cephosd.FlagOnDisk | FlagReturnVec | FlagRead
 				offset := 8
 				if version != 6 {
 					offset = 32
@@ -155,7 +156,7 @@ func TestSetChunkRetainsFreshNativeRequests(t *testing.T) {
 					got, err = EncodeRequestV9(V9Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, features, wire.DefaultLimit)
 				}
 				if !shape.admitted {
-					if !errors.Is(err, ErrOperation) {
+					if !errors.Is(err, cephosd.ErrOperation) {
 						t.Fatal("Go encoded a refused native SET_CHUNK shape", err)
 					}
 					return

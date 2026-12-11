@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
@@ -216,7 +217,7 @@ func checkObjectBackoff(event osd.BackoffEvent, op uint8, route osdFixtureOracle
 			event.Op, event.Pool, event.Seed, event.Shard, event.ID, event.Source.ID, event.GlobalID, op, route.PGID, route.Shard, route.ID, globalID)
 	}
 	for _, c := range []osd.PGCursor{event.Begin, event.End} {
-		if c.Max || c.Pool != route.Pool || c.Hash != route.Hash || c.Object != route.Name || c.Key != "" || c.Namespace != "" || c.Snapshot != osd.HeadSnapshot {
+		if c.Max || c.Pool != route.Pool || c.Hash != route.Hash || c.Object != route.Name || c.Key != "" || c.Namespace != "" || c.Snapshot != cephosd.NoSnap {
 			return fmt.Errorf("the range bound %+v is not the head of %s (hash %#x)", c, route.Name, route.Hash)
 		}
 	}
@@ -397,7 +398,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	}
 	call := startHeldCall(r.ctx, o, held)
 	block := call.block(t, r.ctx, o)
-	if err := checkPGBackoff(block, osd.BackoffBlock, now, r.pgNum, gid); err != nil {
+	if err := checkPGBackoff(block, cephosd.BackoffBlock, now, r.pgNum, gid); err != nil {
 		t.Fatal("native BLOCK:", err)
 	}
 	if block.MapEpoch < peered.Query.Epoch || block.Matched {
@@ -437,7 +438,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("no native UNBLOCK after the interval change", err)
 	}
-	if err := checkPGBackoff(unblock, osd.BackoffUnblock, now, r.pgNum, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
+	if err := checkPGBackoff(unblock, cephosd.BackoffUnblock, now, r.pgNum, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
 		unblock.SessionGeneration != block.SessionGeneration || unblock.MapEpoch <= block.MapEpoch ||
 		!bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatalf("native UNBLOCK %+v does not release BLOCK %d of epoch %d: %v", unblock, block.ID, block.MapEpoch, err)
@@ -494,7 +495,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("explicit resubmission on a new connection", err)
 	}
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
+	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
 		reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
 		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}
@@ -626,7 +627,7 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 	held.ModificationTime = osd.Time{Seconds: mutated}
 	call := startHeldCall(r.ctx, o, held)
 	block := call.block(t, r.ctx, o)
-	if err := checkObjectBackoff(block, osd.BackoffBlock, now, gid); err != nil {
+	if err := checkObjectBackoff(block, cephosd.BackoffBlock, now, gid); err != nil {
 		t.Fatal("native BLOCK:", err)
 	}
 	if block.MapEpoch < now.Epoch || block.Matched {
@@ -653,7 +654,7 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("no native UNBLOCK while the recovery flags are set", err)
 	}
-	if err := checkObjectBackoff(unblock, osd.BackoffUnblock, now, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
+	if err := checkObjectBackoff(unblock, cephosd.BackoffUnblock, now, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
 		unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) {
 		t.Fatalf("native UNBLOCK %+v does not release BLOCK %d: %v", unblock, block.ID, err)
 	}
@@ -675,7 +676,7 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 	retryCtx, stopRetry := context.WithTimeout(r.ctx, 30*time.Second)
 	reply, err := o.Request(retryCtx, retry)
 	stopRetry()
-	if err != nil || reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version {
+	if err != nil || reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version {
 		t.Fatal("explicit resubmission after the UNBLOCK", err, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}
 	want := append(bytes.Clone(degraded), tail...)
@@ -867,14 +868,14 @@ func TestPGDegradedOn(t *testing.T) {
 
 func TestCheckObjectBackoff(t *testing.T) {
 	_, route := pgIntervalChange()
-	head := osd.PGCursor{Object: route.Name, Snapshot: osd.HeadSnapshot, Hash: route.Hash, Pool: route.Pool, Raw: []byte{1, 2, 3}}
-	event := osd.BackoffEvent{Op: osd.BackoffBlock, Pool: uint64(route.Pool), Seed: route.PG, Shard: route.Shard, ID: 4, Begin: head, End: head,
+	head := osd.PGCursor{Object: route.Name, Snapshot: cephosd.NoSnap, Hash: route.Hash, Pool: route.Pool, Raw: []byte{1, 2, 3}}
+	event := osd.BackoffEvent{Op: cephosd.BackoffBlock, Pool: uint64(route.Pool), Seed: route.PG, Shard: route.Shard, ID: 4, Begin: head, End: head,
 		Source: osd.Target{ID: route.ID}, GlobalID: 9, SessionGeneration: 1, RawFront: []byte{1}}
-	if err := checkObjectBackoff(event, osd.BackoffBlock, route, 9); err != nil {
+	if err := checkObjectBackoff(event, cephosd.BackoffBlock, route, 9); err != nil {
 		t.Fatal("object BLOCK refused:", err)
 	}
 	for name, edit := range map[string]func(*osd.BackoffEvent){
-		"unblock":       func(e *osd.BackoffEvent) { e.Op = osd.BackoffUnblock },
+		"unblock":       func(e *osd.BackoffEvent) { e.Op = cephosd.BackoffUnblock },
 		"another shard": func(e *osd.BackoffEvent) { e.Shard = 2 },
 		"another OSD":   func(e *osd.BackoffEvent) { e.Source.ID = 1 },
 		"another name":  func(e *osd.BackoffEvent) { e.End.Object = "other" },
@@ -885,7 +886,7 @@ func TestCheckObjectBackoff(t *testing.T) {
 	} {
 		changed := event
 		edit(&changed)
-		if err := checkObjectBackoff(changed, osd.BackoffBlock, route, 9); err == nil {
+		if err := checkObjectBackoff(changed, cephosd.BackoffBlock, route, 9); err == nil {
 			t.Error("event accepted:", name)
 		}
 	}

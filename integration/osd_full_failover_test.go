@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -146,7 +147,7 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 		t.Fatal("FULL_TRY at the new primary must be a known -ENOSPC", err)
 	}
 	forced, err := send("full-failover-forced", func(r *osd.Request) { r.FullForce = true }, "forced after failover")
-	if err != nil || forced.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || forced.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("FULL_FORCE at the new primary", err)
 	}
 	if state := poolObserve(t, ctx, 1, "full-failover-forced", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("forced after failover")) || state.Version != forced.UserVersion {

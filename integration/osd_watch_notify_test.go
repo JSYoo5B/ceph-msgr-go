@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -122,7 +123,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		events = append(events, completion)
-		if completion.Opcode != osd.WatchCompletion || completion.ReturnCode != 0 || completion.NotifyID == 0 || completion.Cookie != n.Cookie() || len(completion.Replies) != 2 || len(completion.Missed) != 0 || len(completion.Payload) != 0 {
+		if completion.Opcode != cephosd.WatchEventComplete || completion.ReturnCode != 0 || completion.NotifyID == 0 || completion.Cookie != n.Cookie() || len(completion.Replies) != 2 || len(completion.Missed) != 0 || len(completion.Payload) != 0 {
 			t.Fatal("native completion differs", completion)
 		}
 		for _, r := range completion.Replies {
@@ -164,7 +165,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		events = append(events, notification)
-		if notification.Opcode != osd.WatchNotification || notification.Cookie != w.Cookie() || !bytes.Equal(notification.Payload, payload) || notification.NotifierGlobalID != reply.GlobalID {
+		if notification.Opcode != cephosd.WatchEventNotify || notification.Cookie != w.Cookie() || !bytes.Equal(notification.Payload, payload) || notification.NotifierGlobalID != reply.GlobalID {
 			t.Fatal("Go notification binary metadata lost", notification)
 		}
 		completion, err := n.Next(ctx)

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -178,7 +179,7 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 				if !errors.As(err, &server) || server.Code != tc.code || errors.As(err, &unknown) {
 					t.Fatal("native-known refusal changed to unknown/local rejection", err)
 				}
-			} else if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+			} else if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("successful server boundary lacks ONDISK", err)
 			}
 			if reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != r.ClientIncarnation || reply.Submission.MapEpoch != r.MapEpoch || reply.Submission.Attempt != 0 || reply.Code != tc.code || reply.Transaction == 0 || reply.GlobalID == 0 || reply.Object != oracle.Name || reply.MapEpoch < oracle.Epoch || reply.PG.Pool != uint64(oracle.Pool) || reply.PG.Seed != oracle.Hash || len(reply.Operations) != len(tc.ops) {

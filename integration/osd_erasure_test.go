@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -216,7 +217,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 
 	t.Run("object I/O matches the native client", func(t *testing.T) {
 		reply := must(t, "writefull", osd.Operation{Code: osd.WriteFull, Length: uint64(len(payload)), Data: payload})
-		if reply.Flags&osd.ReplyOnDisk == 0 {
+		if reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("writefull lacks ONDISK")
 		}
 		if n := native(); !bytes.Equal(n.Data, want) || n.Version != reply.UserVersion {

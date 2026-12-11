@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -101,7 +102,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 			t.Fatal("resubmission", err)
 		}
 		t.Logf("resubmitted reply: flags=%#x user=%d replay=%+v attempt=%d ops=%+v", second.Flags, second.UserVersion, second.ReplayVersion, second.RetryAttempt, second.Operations)
-		if second.Transaction != first.Transaction || second.RetryAttempt != 1 || second.UserVersion != first.UserVersion || second.Flags&osd.ReplyOnDisk == 0 {
+		if second.Transaction != first.Transaction || second.RetryAttempt != 1 || second.UserVersion != first.UserVersion || second.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("resubmitted receipt differs from the original", second.Transaction, second.UserVersion)
 		}
 		afterSecond := observe(owned.Objects[0])
@@ -199,7 +200,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("resubmission of the unknown outcome", err)
 		}
-		if resolved.Transaction != lost.reply.Submission.Transaction || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
+		if resolved.Transaction != lost.reply.Submission.Transaction || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 		}
 		time.Sleep(300 * time.Millisecond)
@@ -282,7 +283,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: resubmission was re-executed or refused: %v", tc.name, err)
 			}
-			if second.Code != first.Code || second.UserVersion != first.UserVersion || len(second.Operations) != len(first.Operations) || second.Flags&osd.ReplyOnDisk == 0 {
+			if second.Code != first.Code || second.UserVersion != first.UserVersion || len(second.Operations) != len(first.Operations) || second.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatalf("%s: resubmitted receipt differs: first=%+v second=%+v", tc.name, first, second)
 			}
 			for i := range first.Operations {

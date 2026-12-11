@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"reflect"
 	"strings"
@@ -28,7 +29,7 @@ func TestOmapSourceLiteralEncodingAndCallerKeyOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagOnDisk|FlagReturnVec) {
+	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("OMAP page changed mode/completion flags")
 	}
 	reserved := "000000000000000000000000"
@@ -84,10 +85,10 @@ func TestOmapAdmissionBoundsAndVariantIsolation(t *testing.T) {
 			op.Omap.MaxEntries = 0
 			op.Omap.Prefix = "p"
 		}, ErrRequest},
-		{"EXCL", func(op *Operation) { op.Flags = OpExclusive }, ErrOperation},
-		{"unknown flags", func(op *Operation) { op.Flags = 4 }, ErrOperation},
-		{"unsupported tmap conversion", func(op *Operation) { op.Code = 0x3222 }, ErrOperation},
-		{"unsupported opcode", func(op *Operation) { op.Code = 0xffff }, ErrOperation},
+		{"EXCL", func(op *Operation) { op.Flags = OpExclusive }, cephosd.ErrOperation},
+		{"unknown flags", func(op *Operation) { op.Flags = 4 }, cephosd.ErrOperation},
+		{"unsupported tmap conversion", func(op *Operation) { op.Code = 0x3222 }, cephosd.ErrOperation},
+		{"unsupported opcode", func(op *Operation) { op.Code = 0xffff }, cephosd.ErrOperation},
 		{"large cursor", func(op *Operation) { op.Omap.StartAfter = strings.Repeat("x", 1024) }, wire.ErrLimit},
 		{"large keyset", func(op *Operation) {
 			op.Code = ceph.OSDOpOmapGetValuesByKeys

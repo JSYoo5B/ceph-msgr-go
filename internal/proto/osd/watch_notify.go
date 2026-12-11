@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -11,15 +12,6 @@ import (
 // Independently translated from Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
 // include/rados.h, osdc/Objecter.h, messages/MWatchNotify.h and osd/Watch.cc.
 // Upstream sources are LGPL-2.1; no implementation is copied.
-const (
-	WatchUnwatch         uint8 = 0
-	WatchRegister        uint8 = 3
-	WatchReconnect       uint8 = 5
-	WatchPing            uint8 = 7
-	WatchEventNotify     uint8 = 1
-	WatchEventComplete   uint8 = 2
-	WatchEventDisconnect uint8 = 3
-)
 
 // Data carries the notification or ACK blob; this structure holds wire metadata.
 // The WATCH union is cookie u64, unused version u64 (zero), action u8,
@@ -45,10 +37,10 @@ func IsWatchOperation(code uint16) bool {
 
 func ValidateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) {
 	if !IsWatchOperation(op.Code) {
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	}
 	if op.Flags != 0 {
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	}
 	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || op.Snap != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (ChecksumInput{}) {
 		return 0, 0, ErrRequest
@@ -62,9 +54,9 @@ func ValidateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) 
 			return 0, 0, ErrRequest
 		}
 		switch w.Action {
-		case WatchRegister, WatchReconnect, WatchPing, WatchUnwatch:
+		case cephosd.WatchRegister, cephosd.WatchReconnect, cephosd.WatchPing, cephosd.WatchUnwatch:
 		default:
-			return 0, 0, ErrOperation
+			return 0, 0, cephosd.ErrOperation
 		}
 		mode = FlagWrite
 	case ceph.OSDOpNotify:
@@ -217,11 +209,11 @@ func DecodeWatchEvent(m message.Message, limit uint32) (WatchEvent, error) {
 		return event, err
 	}
 	switch event.Opcode {
-	case WatchEventNotify, WatchEventDisconnect:
+	case cephosd.WatchEventNotify, cephosd.WatchEventDisconnect:
 		if len(event.RawData) != 0 {
 			return event, message.ErrFrame
 		}
-	case WatchEventComplete:
+	case cephosd.WatchEventComplete:
 		if len(event.Payload) != 0 {
 			return event, message.ErrFrame
 		}
@@ -246,7 +238,7 @@ func DecodeWatchEvent(m message.Message, limit uint32) (WatchEvent, error) {
 			return event, err
 		}
 	default:
-		return event, ErrOperation
+		return event, cephosd.ErrOperation
 	}
 	return event, nil
 }

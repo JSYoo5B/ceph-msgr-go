@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -44,13 +45,13 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	replyWatch := func(peer *osdTestPeer, req message.Message, input Request, action uint8, generation uint32) {
 		t.Helper()
 		input.Operations = []Operation{{Code: WatchOperation, Watch: WatchInput{Cookie: cookie, Action: action, Generation: generation}}}
-		reply := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, osdproto.FlagAck|osdproto.FlagOnDisk, false)
+		reply := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
 		reply.Transaction = req.Transaction
 		if err := osdMapsWrite(peer, reply); err != nil {
 			t.Fatal(err)
 		}
 	}
-	replyWatch(oldPeer, sent, route, WatchRegister, 7)
+	replyWatch(oldPeer, sent, route, cephosd.WatchRegister, 7)
 	watch := <-initial
 	if watch.err != nil {
 		t.Fatal(watch.err)
@@ -91,7 +92,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	go func() { _, err := watch.w.Ping(ctx, route.MapEpoch); pinged <- err }()
 	ping := oldPeer.next(t)
 	assertReplicatedRequestProfile(t, refOf(c).options.OSDProfile, ping)
-	replyWatch(oldPeer, ping, route, WatchPing, 7)
+	replyWatch(oldPeer, ping, route, cephosd.WatchPing, 7)
 	if err := <-pinged; err != nil {
 		t.Fatal("old owner lost Ping", err)
 	}
@@ -102,7 +103,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	if err != nil || decoded.PG.Seed != nextRoute.Placement.PG.Seed {
 		t.Fatal("reconnect lost explicit PG", decoded, err)
 	}
-	replyWatch(nextPeer, reconnect, nextRoute, WatchReconnect, 8)
+	replyWatch(nextPeer, reconnect, nextRoute, cephosd.WatchReconnect, 8)
 	got := <-done
 	if got.err != nil || got.watch == nil || got.watch.options.RegistrationGeneration != 8 || got.reply.Submission.Transaction != reconnect.Transaction || dials.Load() != 2 {
 		t.Fatal("explicit reconnect failed", got, dials.Load())
@@ -234,8 +235,8 @@ func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 	o := backoffUnitConnection()
 	o.client.options.OSDProfile = control.OSDProfileReplicatedPGRequestV9ReplyV8
 	o.backoffState.gateInstalled = true
-	point := osdproto.PGCursor{Pool: 7, Hash: 3, Namespace: "tenant", Snap: osdproto.NoSnap}
-	block := osdproto.Backoff{PG: osdproto.PG{Pool: 7, Seed: 3}, Shard: -1, MapEpoch: 15, ID: 101, Op: osdproto.BackoffBlock, Begin: point, End: point}
+	point := cephosd.PGCursor{Pool: 7, Hash: 3, Namespace: "tenant", Snap: cephosd.NoSnap}
+	block := osdproto.Backoff{PG: osdproto.PG{Pool: 7, Seed: 3}, Shard: -1, MapEpoch: 15, ID: 101, Op: cephosd.BackoffBlock, Begin: point, End: point}
 	m, err := osdproto.EncodeBackoff(block, 4096)
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +309,7 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			result, err := o.Request(ctx, r)
-			if !errors.Is(err, ErrUnsupportedOperation) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+			if !errors.Is(err, cephosd.ErrOperation) || result.Submission.Transaction != 0 || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("v9 erasure placement passed local preflight", err, result.Submission.Transaction, o.client.osdConns().next.Load(), len(o.client.core.Calls))
 			}
 			o.client.options.OSDProfile = control.OSDProfileReplicatedPGReplyV8
@@ -326,7 +327,7 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 	r.Operations = []Operation{{Code: Stat}}
 	erasure := r
 	erasure.Placement = &Placement{PG: r.Placement.PG, Primary: r.Placement.Primary, Erasure: true, Shard: 0}
-	if result, err := o.Request(ctx, erasure); !errors.Is(err, ErrUnsupportedOperation) || result.Submission.Transaction != 0 {
+	if result, err := o.Request(ctx, erasure); !errors.Is(err, cephosd.ErrOperation) || result.Submission.Transaction != 0 {
 		t.Fatal("live v9 session sent an erasure placement", err, result.Submission)
 	}
 	pending, stop := context.WithCancel(ctx)

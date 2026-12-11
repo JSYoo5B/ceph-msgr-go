@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -111,7 +112,7 @@ func TestEnforceSnapContextRejectsIgnoredOrInvalidSnapshotInputs(t *testing.T) {
 			r.Operations = []Operation{{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}
 		},
 		"watch": func(r *V8Request) {
-			r.Operations = []Operation{{Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchRegister}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchRegister}}}
 		},
 		"notify": func(r *V8Request) {
 			r.Operations = []Operation{{Code: ceph.OSDOpNotify, Watch: WatchInput{Cookie: 1, ProtocolVersion: 1}}}

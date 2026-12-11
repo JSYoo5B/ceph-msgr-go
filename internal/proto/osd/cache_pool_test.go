@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 )
@@ -106,7 +107,7 @@ func TestCachePoolFlagsRejectUnsupportedCombinationsEveryEncoder(t *testing.T) {
 	}
 	for _, version := range []int{6, 8, 9} {
 		r := cachePoolInput(Operation{Code: ceph.OSDOpStat})
-		r.ReadSnap = NoSnap
+		r.ReadSnap = cephosd.NoSnap
 		if _, err := cachePoolEncode(version, r, true); err != nil {
 			t.Fatal("explicit head refused", version, err)
 		}

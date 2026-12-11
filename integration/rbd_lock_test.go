@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -913,7 +914,7 @@ func (r *rbdLockResponder) finish(n rbdLockNotification) {
 func (r *rbdLockResponder) handle(ctx context.Context, w *osd.Watch, epoch uint32, self rbdClientID, started time.Time, event osd.WatchEvent) {
 	n := r.begin(started, event)
 	defer func() { r.finish(n) }()
-	if event.Opcode != osd.WatchNotification || event.Cookie != w.Cookie() {
+	if event.Opcode != cephosd.WatchEventNotify || event.Cookie != w.Cookie() {
 		n.Unexpected = true
 		r.fail(fmt.Errorf("unexpected header watch event opcode %d cookie %d", event.Opcode, event.Cookie))
 		return
@@ -1035,11 +1036,11 @@ func TestRBDLockResponderSettlement(t *testing.T) {
 			r := &rbdLockResponder{changed: make(chan struct{})}
 			started := time.Now()
 			// A notification of an earlier phase, recorded before the mark.
-			r.finish(r.begin(started, osd.WatchEvent{Opcode: osd.WatchNotification, NotifyID: 1, NotifierGlobalID: nativeGID}))
+			r.finish(r.begin(started, osd.WatchEvent{Opcode: cephosd.WatchEventNotify, NotifyID: 1, NotifierGlobalID: nativeGID}))
 			mark := r.mark()
 			var later []rbdLockNotification
 			for i, s := range tc.steps {
-				n := r.begin(started, osd.WatchEvent{Opcode: osd.WatchNotification, NotifyID: uint64(20 + i), NotifierGlobalID: s.client.GID})
+				n := r.begin(started, osd.WatchEvent{Opcode: cephosd.WatchEventNotify, NotifyID: uint64(20 + i), NotifierGlobalID: s.client.GID})
 				n.Op, n.Client, n.Role, n.AckDisposition, n.AckError = s.op, s.client, "non-owner", rbdAckSubmittedEmpty, s.ackError
 				if s.ackError != "" {
 					n.AckDisposition = rbdAckSubmissionFailed
@@ -1408,7 +1409,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		t.Helper()
 		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
 			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 ||
-			mutation && code == 0 && (reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion == 0) {
+			mutation && code == 0 && (reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0) {
 			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d flags=%#x version=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch, reply.Flags, reply.UserVersion)
 		}
 	}
@@ -1910,7 +1911,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			e.Replies = append(e.Replies, rbdNotifyReplyEvidence{GlobalID: reply.GlobalID, Cookie: reply.Cookie, DataHex: hex.EncodeToString(reply.Data)})
 		}
 		evidence.GoNotifies = append(evidence.GoNotifies, e)
-		if completion.Opcode != osd.WatchCompletion || completion.NotifyID != notifyID || completion.Cookie != n.Cookie() ||
+		if completion.Opcode != cephosd.WatchEventComplete || completion.NotifyID != notifyID || completion.Cookie != n.Cookie() ||
 			strict && (completion.ReturnCode != 0 || len(completion.Missed) != 0 || len(completion.Replies) != 2 || time.Since(notifyStarted) >= rbdNotifyTimeout) {
 			t.Fatalf("%s completion differs: %+v", label, e)
 		}

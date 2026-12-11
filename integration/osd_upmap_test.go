@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -361,7 +362,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			t.Fatal("caller-targeted upmap request failed; original submission retained and never replayed", stage, proof.Unknown, r.Submission.Transaction, r.Submission.MapEpoch, e)
 		}
 		checkReplicatedPGReply(t, r, route)
-		if r.Submission.GlobalID != globalID || r.Submission.ClientIncarnation != request.ClientIncarnation || r.Flags&osd.ReplyOnDisk == 0 {
+		if r.Submission.GlobalID != globalID || r.Submission.ClientIncarnation != request.ClientIncarnation || r.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("upmap reply incarnation/completion differs", stage, r.Submission, r.Flags)
 		}
 		return r

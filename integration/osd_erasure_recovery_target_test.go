@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
 	"os"
@@ -321,7 +322,7 @@ func erasureRecoveryTargetWriteScenario(t *testing.T, width erasureWidth, kind r
 	took := time.Since(sent)
 	t.Logf("write %s: tid %d code %d flags %#x user version %d replay %s epoch %d, results %v, %v after it was sent",
 		label, reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.MapEpoch, operationResults(reply), took.Round(time.Millisecond))
-	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 0 || reply.Transaction == 0 ||
+	if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 0 || reply.Transaction == 0 ||
 		reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != incarnation ||
 		!reflect.DeepEqual(reply.Submission.Placement, request.Placement) || len(reply.Operations) != 2 || reply.Operations[0].Result != 0 || reply.Operations[1].Result != 0 {
 		t.Fatalf("the write %s: err=%v code=%d flags=%#x results %v; not resent", label, err, reply.Code, reply.Flags, operationResults(reply))

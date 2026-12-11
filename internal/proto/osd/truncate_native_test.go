@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -72,7 +73,7 @@ func TestTruncateFieldRequestsMatchFreshNativeEncoder(t *testing.T) {
 				!bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 				t.Fatalf("Go truncate-field request differs from fresh native encoding\nGo     front %x\nnative front %x", m.Front, native.Front)
 			}
-			if flags := uint64(binary.LittleEndian.Uint32(native.Front[8:12])); flags != tc.flags|FlagOnDisk|FlagReturnVec {
+			if flags := uint64(binary.LittleEndian.Uint32(native.Front[8:12])); flags != tc.flags|cephosd.FlagOnDisk|FlagReturnVec {
 				t.Fatalf("native truncate-field request flags changed: %#x", flags)
 			}
 			// Opcode, op flags 0, the extent union (offset, length,
@@ -113,9 +114,9 @@ func TestDecodeFreshNativeTruncateFieldReplies(t *testing.T) {
 		replay Version
 		user   uint64
 	}{
-		{"truncate-native-reply-v6-read-clipped", truncateNativeRead, FlagRead | FlagAck | FlagOnDisk | FlagReturnVec, 6, "ABCDEF", Version{}, 21},
-		{"truncate-native-reply-v6-write-trimmed", truncateNativeWrite, FlagWrite | FlagAck | FlagOnDisk | FlagReturnVec, 2, "", Version{Epoch: 11, Version: 22}, 22},
-		{"truncate-native-reply-v6-trunc-noop", truncateNativeTrunc, FlagWrite | FlagAck | FlagOnDisk | FlagReturnVec, 0, "", Version{Epoch: 11, Version: 23}, 23},
+		{"truncate-native-reply-v6-read-clipped", truncateNativeRead, FlagRead | cephosd.FlagAck | cephosd.FlagOnDisk | FlagReturnVec, 6, "ABCDEF", Version{}, 21},
+		{"truncate-native-reply-v6-write-trimmed", truncateNativeWrite, FlagWrite | cephosd.FlagAck | cephosd.FlagOnDisk | FlagReturnVec, 2, "", Version{Epoch: 11, Version: 22}, 22},
+		{"truncate-native-reply-v6-trunc-noop", truncateNativeTrunc, FlagWrite | cephosd.FlagAck | cephosd.FlagOnDisk | FlagReturnVec, 0, "", Version{Epoch: 11, Version: 23}, 23},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)

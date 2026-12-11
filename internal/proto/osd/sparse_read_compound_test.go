@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -70,7 +71,7 @@ func TestSparseReadCompoundStillRefusedShapes(t *testing.T) {
 		"getxattr":      {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}},
 		"cmpxattr":      {Code: ceph.OSDOpCompareXattr, Data: []byte{1}, Xattr: XattrInput{Name: "a", ComparisonOp: 1, ComparisonMode: 1}},
 		"omap-header":   {Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}},
-		"checksum":      {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C}},
+		"checksum":      {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C}},
 		"mapext":        {Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}},
 		"write":         {Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}},
 		"writefull":     {Code: ceph.OSDOpWriteFull, Length: 1, Data: []byte{1}},
@@ -97,7 +98,7 @@ func TestSparseReadCompoundStillRefusedShapes(t *testing.T) {
 	// MAPEXT has no native compound caller and stays standalone.
 	mapext := others["mapext"]
 	for _, ops := range [][]Operation{{mapext, compoundRead(0, 8)}, {compoundRead(0, 8), mapext}, {mapext, mapext}} {
-		if _, _, err := ValidateOperations(ops, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations(ops, wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("MAPEXT compound admitted", err)
 		}
 	}
@@ -105,10 +106,10 @@ func TestSparseReadCompoundStillRefusedShapes(t *testing.T) {
 		ops  []Operation
 		want error
 	}{
-		"failok-sparse":   {[]Operation{{Code: ceph.OSDOpSparseRead, Length: 8, Flags: OpFailOK, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrOperation},
-		"failok-read":     {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: OpFailOK}}, ErrOperation},
-		"unknown-flag":    {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: 0x80}}, ErrOperation},
-		"exclusive":       {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: OpExclusive}}, ErrOperation},
+		"failok-sparse":   {[]Operation{{Code: ceph.OSDOpSparseRead, Length: 8, Flags: OpFailOK, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, cephosd.ErrOperation},
+		"failok-read":     {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: OpFailOK}}, cephosd.ErrOperation},
+		"unknown-flag":    {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: 0x80}}, cephosd.ErrOperation},
+		"exclusive":       {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, Flags: OpExclusive}}, cephosd.ErrOperation},
 		"read-truncate":   {[]Operation{sparse, {Code: ceph.OSDOpRead, Length: 8, TruncateSize: 4, TruncateSequence: 2}}, ErrRequest},
 		"sparse-truncate": {[]Operation{{Code: ceph.OSDOpSparseRead, Length: 8, TruncateSize: 4, TruncateSequence: 2, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrRequest},
 		"zero-length":     {[]Operation{{Code: ceph.OSDOpSparseRead, SparseRead: SparseReadInput{MaxOutputBytes: 64}}, compoundRead(0, 8)}, ErrRequest},
@@ -194,7 +195,7 @@ func TestSparseReadCompoundRequestScope(t *testing.T) {
 		}
 	}
 	head := sparseReadCompoundRequest(ops)
-	head.ReadSnap = NoSnap
+	head.ReadSnap = cephosd.NoSnap
 	if _, err := EncodeRequest(head, oracleFeatures, wire.DefaultLimit); err != nil {
 		t.Fatal("explicit head refused", err)
 	}
@@ -227,7 +228,7 @@ func requestFlagWord(t *testing.T, version string, m message.Message) uint32 {
 // encoder beside READ, and no other bit changes.
 func TestSparseReadCompoundReplicaReadFlags(t *testing.T) {
 	for name, ops := range sparseReadCompoundAdmitted() {
-		for _, snap := range []uint64{0, NoSnap, 3, MaxSnap} {
+		for _, snap := range []uint64{0, cephosd.NoSnap, 3, cephosd.MaxSnap} {
 			plain := sparseReadCompoundRequest(ops)
 			plain.ReadSnap = snap
 			for flagName, edit := range map[string]func(*Request){
@@ -268,7 +269,7 @@ func TestSparseReadCompoundReplicaReadKeepsRefusals(t *testing.T) {
 		"mapext":      {{Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}, compoundRead(0, 8)},
 		"sparse-map":  {sparse, {Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}},
 		"stat":        {sparse, {Code: ceph.OSDOpStat}},
-		"checksum":    {sparse, {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C}}},
+		"checksum":    {sparse, {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C}}},
 		"isdirty":     {sparse, {Code: ceph.OSDOpIsdirty}},
 		"undirty":     {sparse, {Code: ceph.OSDOpUndirty}},
 		"getxattr":    {sparse, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
@@ -404,7 +405,7 @@ func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 	if err := ValidateSparseReadCompoundReply(ops, readFail); err != nil {
 		t.Fatal("bounded failing-read output rejected", err)
 	}
-	if err := ValidateSparseReadCompoundReply(ops[:1], sparseReadCompoundReply(ops[:1])); !errors.Is(err, ErrOperation) {
+	if err := ValidateSparseReadCompoundReply(ops[:1], sparseReadCompoundReply(ops[:1])); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("standalone vector routed through compound validator", err)
 	}
 }
@@ -416,7 +417,7 @@ func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 func TestSparseReadCompoundSnapshotScope(t *testing.T) {
 	for _, shape := range []string{"librbd-mixed", "read-first", "sparse-pair", "fadvise-each", "eof-layout"} {
 		ops := sparseReadCompoundAdmitted()[shape]
-		for _, snap := range []uint64{1, 3, MaxSnap} {
+		for _, snap := range []uint64{1, 3, cephosd.MaxSnap} {
 			r := sparseReadCompoundRequest(ops)
 			r.ReadSnap = snap
 			if err := ValidateSparseReadCompoundRequest(r); err != nil {
@@ -439,7 +440,7 @@ func TestSparseReadCompoundSnapshotScope(t *testing.T) {
 			}
 			// Only the eight snap bytes differ from the head request.
 			var noSnap, at [8]byte
-			binary.LittleEndian.PutUint64(noSnap[:], NoSnap)
+			binary.LittleEndian.PutUint64(noSnap[:], cephosd.NoSnap)
 			binary.LittleEndian.PutUint64(at[:], snap)
 			if len(got.Front) != len(want.Front) || bytes.Count(want.Front, noSnap[:]) != 1 || !bytes.Equal(bytes.Replace(want.Front, noSnap[:], at[:], 1), got.Front) {
 				t.Fatal("snapshot compound differs from the head request beyond its snap id", shape, snap)

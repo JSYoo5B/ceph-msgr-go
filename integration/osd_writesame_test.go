@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -277,7 +278,7 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 			if ws.Offset != tc.offset || ws.Length != tc.length || ws.WriteSamePatternLength != uint64(len(tc.pattern)) || ws.TruncateSize != 0 || ws.TruncateSequence != 0 {
 				t.Fatal("logical/pattern union lost or clipped echo fabricated", ws)
 			}
-			if aggregate >= 0 && reply.Flags&osd.ReplyOnDisk == 0 {
+			if aggregate >= 0 && reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("successful vector lacks ONDISK")
 			}
 			if !xattrSnapshotEqual(after.After, native.MirrorAfter, false) {

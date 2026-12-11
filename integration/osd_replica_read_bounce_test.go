@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -75,7 +76,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		w := pools.request(r, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 		w.ModificationTime = osd.Time{Seconds: 1700001301}
 		reply, err := o.Request(ctx, w)
-		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("subject write", err)
 		}
 		return reply

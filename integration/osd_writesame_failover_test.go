@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -76,7 +77,7 @@ func TestCephOSDWriteSameFailoverIntegration(t *testing.T) {
 	req := request(target, op)
 	req.ModificationTime = osd.Time{Seconds: 1700000400, Nanoseconds: 141421356}
 	reply, err := o.Request(ctx, req)
-	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("ONDISK writesame before primary termination", err)
 	}
 	want := bytes.Clone(baseline)

@@ -3,6 +3,7 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"strings"
@@ -77,10 +78,10 @@ func rbdLockOwnerLossSample(stage string) *rbdLockOwnerLossRecord {
 		request := note(rbdNotifyRequestLock, n.id())
 		request.NotifyID = 100 + i
 		r.Notifications = append(r.Notifications, request)
-		r.ZombieEvents = append(r.ZombieEvents, rbdLockOwnerLossEvent{Opcode: osd.WatchNotification, NotifyID: 100 + i, NotifierGlobalID: n.GlobalID, Op: rbdNotifyRequestLock, Client: n.id()})
+		r.ZombieEvents = append(r.ZombieEvents, rbdLockOwnerLossEvent{Opcode: cephosd.WatchEventNotify, NotifyID: 100 + i, NotifierGlobalID: n.GlobalID, Op: rbdNotifyRequestLock, Client: n.id()})
 	}
 	r.Notifications = append(r.Notifications, note(rbdNotifyAcquiredLock, n.id()))
-	r.ZombieEvents, r.ZombieWatchEnd = append(r.ZombieEvents, rbdLockOwnerLossEvent{Opcode: osd.WatchDisconnect}), "disconnected"
+	r.ZombieEvents, r.ZombieWatchEnd = append(r.ZombieEvents, rbdLockOwnerLossEvent{Opcode: cephosd.WatchEventDisconnect}), "disconnected"
 	r.ZombieLastTransaction = 9
 	for i, label := range rbdLockOwnerLossFenced {
 		tid := uint64(10 + i)

@@ -11,12 +11,6 @@ import (
 // bounded; implicit whole-object reads are unsupported.
 const Checksum Opcode = Opcode(ceph.OSDOpChecksum)
 
-const (
-	ChecksumXXHash32 uint8 = osdproto.ChecksumXXHash32
-	ChecksumXXHash64 uint8 = osdproto.ChecksumXXHash64
-	ChecksumCRC32C   uint8 = osdproto.ChecksumCRC32C
-)
-
 // ChecksumInput selects a checksum algorithm and its seed.
 // ChunkSize zero produces one checksum; otherwise Length must be a multiple
 // of ChunkSize. CRC32C and xxHash32 require a seed fitting uint32; xxHash64

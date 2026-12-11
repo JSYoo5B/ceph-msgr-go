@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -107,7 +108,7 @@ func TestCacheOperationsRetain21FreshNativeRequests(t *testing.T) {
 				if err != nil || msg.Type != 42 || uint16(msg.Version) != version || len(middle) != 0 || len(data) != 0 {
 					t.Fatal("native cache request envelope differs", err)
 				}
-				flags := FlagOnDisk | FlagReturnVec | shape.flags
+				flags := cephosd.FlagOnDisk | FlagReturnVec | shape.flags
 				offset := 8
 				if version != 6 {
 					offset = 32

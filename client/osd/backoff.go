@@ -8,19 +8,11 @@ import (
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-)
-
-// Backoff controls are available on the explicit replicated PG profile.
-// The default object-hash profile does not negotiate the combined feature.
-// Pinned provenance: Ceph v20.2.4 Objecter.cc:3835-3930, PG.cc:582-648,
-// messages/MOSDBackoff.h (LGPL-2.1). No upstream implementation copied.
-const (
-	BackoffBlock   uint8 = osdproto.BackoffBlock
-	BackoffUnblock uint8 = osdproto.BackoffUnblock
 )
 
 var (
@@ -99,7 +91,7 @@ func (b *osdBackoffState) stop(err error) {
 	}
 }
 
-func backoffCursor(c osdproto.PGCursor) PGCursor {
+func backoffCursor(c cephosd.PGCursor) PGCursor {
 	return PGCursor{Key: c.Key, Object: c.Object, Namespace: c.Namespace, Snapshot: c.Snap, Hash: c.Hash, Max: c.Max, Pool: c.Pool, Raw: bytes.Clone(c.Raw)}
 }
 func backoffSameIdentity(a, b osdproto.Backoff) bool {
@@ -107,7 +99,7 @@ func backoffSameIdentity(a, b osdproto.Backoff) bool {
 }
 
 func (b *osdBackoffState) accept(o *Connection, decoded osdproto.Backoff, generation, globalID uint64) error {
-	if decoded.Op != osdproto.BackoffBlock && decoded.Op != osdproto.BackoffUnblock {
+	if decoded.Op != cephosd.BackoffBlock && decoded.Op != cephosd.BackoffUnblock {
 		return fmt.Errorf("%w: daemon sent a backoff ACK", message.ErrFrame)
 	}
 	size := uint64(512 + len(decoded.RawFront) + len(decoded.Begin.Raw) + len(decoded.End.Raw))
@@ -123,15 +115,15 @@ func (b *osdBackoffState) accept(o *Connection, decoded osdproto.Backoff, genera
 	if previous != nil && !backoffSameIdentity(previous.receipt.block, decoded) {
 		return fmt.Errorf("%w: backoff ID reused with different PG or range", message.ErrFrame)
 	}
-	if decoded.Op == osdproto.BackoffBlock && previous != nil && previous.unblocked {
+	if decoded.Op == cephosd.BackoffBlock && previous != nil && previous.unblocked {
 		return fmt.Errorf("%w: backoff ID reused before its released receipt was acknowledged", message.ErrFrame)
 	}
-	if decoded.Op == osdproto.BackoffBlock && previous != nil && previous.receipt.block.MapEpoch != decoded.MapEpoch {
+	if decoded.Op == cephosd.BackoffBlock && previous != nil && previous.receipt.block.MapEpoch != decoded.MapEpoch {
 		return fmt.Errorf("%w: backoff ID reused at a different epoch", message.ErrFrame)
 	}
 	matched := false
 	var receipt *osdBackoffReceipt
-	if decoded.Op == osdproto.BackoffBlock {
+	if decoded.Op == cephosd.BackoffBlock {
 		if previous == nil {
 			if len(b.active) >= 64 || size > b.limit-b.activeBytes {
 				return ErrBackoffOverflow
@@ -298,7 +290,7 @@ func (o *Connection) AckBackoff(ctx context.Context, event BackoffEvent) error {
 		return err
 	}
 	receipt := event.receipt
-	if event.Op != BackoffBlock || receipt == nil || receipt.connection != o {
+	if event.Op != cephosd.BackoffBlock || receipt == nil || receipt.connection != o {
 		return ErrBackoffIdentity
 	}
 	c := o.client
@@ -355,7 +347,7 @@ func (o *Connection) beforeWriteBackoff(msg message.Message) error {
 	if msg.Type == ceph.OSDBackoffMessage {
 		var err error
 		ack, err = osdproto.DecodeBackoff(msg, o.client.options.MaxFrameSize)
-		if err != nil || ack.Op != osdproto.BackoffAckBlock || msg.Transaction != 0 {
+		if err != nil || ack.Op != cephosd.BackoffAckBlock || msg.Transaction != 0 {
 			return fmt.Errorf("%w: invalid queued backoff ACK", message.ErrFrame)
 		}
 	}

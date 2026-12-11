@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -110,7 +111,7 @@ func (o *Connection) validateTierOperation(request Request) error {
 	for _, op := range request.Operations {
 		if osdproto.IsTierOperation(uint16(op.Code)) {
 			if len(request.Operations) != 1 {
-				return osdproto.ErrOperation
+				return cephosd.ErrOperation
 			}
 			tier = true
 			break
@@ -130,7 +131,7 @@ func (o *Connection) validateTierOperation(request Request) error {
 		IgnoreOverlay: request.IgnoreOverlay, RetryAttempt: request.RetryAttempt}
 	op := request.Operations[0]
 	if !reflect.DeepEqual(op, Operation{Code: op.Code}) {
-		return fmt.Errorf("%w: tier operations carry no flags or input", osdproto.ErrOperation)
+		return fmt.Errorf("%w: tier operations carry no flags or input", cephosd.ErrOperation)
 	}
 	input.Operations = []osdproto.Operation{{Code: uint16(op.Code)}}
 	if err := osdproto.ValidateTierRequest(input); err != nil {
@@ -168,7 +169,7 @@ func (o *Connection) validateCacheOperation(request Request) error {
 		// A cache operation is inputless and flagless: every other field
 		// must be zero, refused here rather than after slot admission.
 		if osdproto.IsCacheOperation(uint16(op.Code)) && !reflect.DeepEqual(op, Operation{Code: op.Code}) {
-			return fmt.Errorf("%w: cache-tier operations carry no flags or input", osdproto.ErrOperation)
+			return fmt.Errorf("%w: cache-tier operations carry no flags or input", cephosd.ErrOperation)
 		}
 		input.Operations = append(input.Operations, osdproto.Operation{Code: uint16(op.Code)})
 	}
@@ -250,7 +251,7 @@ func (o *Connection) validateErasureReexecution(request Request) error {
 		ops[i] = osdproto.Operation{Code: uint16(op.Code)}
 	}
 	if osdproto.ErasureReexecutedVector(ops) {
-		return fmt.Errorf("%w: an erasure-coded primary can repeat the output of an operation beside an extent read", ErrUnsupportedOperation)
+		return fmt.Errorf("%w: an erasure-coded primary can repeat the output of an operation beside an extent read", cephosd.ErrOperation)
 	}
 	return nil
 }

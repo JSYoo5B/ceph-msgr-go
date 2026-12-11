@@ -3,7 +3,6 @@ package presence
 import (
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -11,11 +10,8 @@ import (
 // MON and the MON role receives or pushes (internal/proto/osd and
 // internal/proto/mds state each field and refusal).
 type (
-	MDSBeacon              = mdsproto.Beacon
-	MDSRemoveSnaps         = mdsproto.RemoveSnaps
-	OSDMarkMeDown          = osdproto.OSDMarkMeDown
-	MonGetPurgedSnapsReply = osdproto.MonGetPurgedSnapsReply
-	OSDPGCreate2           = osdproto.OSDPGCreate2
+	MDSBeacon      = mdsproto.Beacon
+	MDSRemoveSnaps = mdsproto.RemoveSnaps
 )
 
 // ErrStaleGeneration refuses a send for a session generation that is no

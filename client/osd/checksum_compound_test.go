@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -20,7 +21,7 @@ func checksumCompoundInput() Request {
 	r := osdValidationRequest()
 	r.ClientIncarnation = 51
 	r.Operations = []Operation{
-		{Code: Checksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}},
+		{Code: Checksum, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}},
 		{Code: AssertVersion, Version: 19},
 		{Code: Read, Length: 4},
 	}
@@ -42,7 +43,7 @@ func checksumCompoundMessage(input Request, profile control.OSDProfile, outputs 
 	if copyInput.Placement == nil {
 		copyInput.Placement = &Placement{PG: PG{Pool: uint64(input.Object.Pool), Seed: input.Object.Hash}}
 	}
-	m := replyV8ProfileMessage(copyInput, outputs, results, aggregate, osdproto.FlagAck|osdproto.FlagOnDisk, redirect)
+	m := replyV8ProfileMessage(copyInput, outputs, results, aggregate, cephosd.FlagAck|cephosd.FlagOnDisk, redirect)
 	first := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
 	for i, op := range input.Operations {
 		if op.Code == Checksum {
@@ -295,7 +296,7 @@ func TestOSDChecksumCompoundRawRedirectRemainsUnfollowed(t *testing.T) {
 	select {
 	case got := <-done:
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.Is(got.err, ErrRedirect) || errors.As(got.err, &unknown) || got.reply.Redirect.Object != "redirect-object" || got.reply.Submission.Transaction != sent.Transaction || len(got.reply.Operations[0].Checksum.Values) != 0 || dials.Load() != 1 {
+		if !errors.Is(got.err, cephosd.ErrRedirect) || errors.As(got.err, &unknown) || got.reply.Redirect.Object != "redirect-object" || got.reply.Submission.Transaction != sent.Transaction || len(got.reply.Operations[0].Checksum.Values) != 0 || dials.Load() != 1 {
 			t.Fatal("redirect was reinterpreted or followed", got)
 		}
 	case <-ctx.Done():

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
@@ -39,7 +40,7 @@ func TestXattrRequestPackedUnionAndBinaryOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagWrite|FlagOnDisk|FlagReturnVec) {
+	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("xattrs did not preserve vector request mode/completion flags")
 	}
 	const reserved = "000000000000000000000000000000000000"
@@ -85,18 +86,18 @@ func TestXattrInputValidationAndBudgets(t *testing.T) {
 		{"get-input-value", get, func(o *Operation) { o.Data = []byte{0} }, ErrRequest},
 		{"non-cmp-op", get, func(o *Operation) { o.Xattr.ComparisonOp = 1 }, ErrRequest},
 		{"non-cmp-mode", set, func(o *Operation) { o.Xattr.ComparisonMode = 1 }, ErrRequest},
-		{"unknown-mode", cmp, func(o *Operation) { o.Xattr.ComparisonMode = 3 }, ErrOperation},
-		{"unknown-cmp", cmp, func(o *Operation) { o.Xattr.ComparisonOp = 7 }, ErrOperation},
-		{"missing-cmp", cmp, func(o *Operation) { o.Xattr.ComparisonOp = 0 }, ErrOperation},
+		{"unknown-mode", cmp, func(o *Operation) { o.Xattr.ComparisonMode = 3 }, cephosd.ErrOperation},
+		{"unknown-cmp", cmp, func(o *Operation) { o.Xattr.ComparisonOp = 7 }, cephosd.ErrOperation},
+		{"missing-cmp", cmp, func(o *Operation) { o.Xattr.ComparisonOp = 0 }, cephosd.ErrOperation},
 		{"cmp-output-budget", cmp, func(o *Operation) { o.Xattr.MaxOutputBytes = 1 }, ErrRequest},
 		{"set-output-budget", set, func(o *Operation) { o.Xattr.MaxOutputBytes = 1 }, ErrRequest},
-		{"exclusive-xattr", set, func(o *Operation) { o.Flags = OpExclusive }, ErrOperation},
-		{"unknown-flags", cmp, func(o *Operation) { o.Flags = 4 }, ErrOperation},
+		{"exclusive-xattr", set, func(o *Operation) { o.Flags = OpExclusive }, cephosd.ErrOperation},
+		{"unknown-flags", cmp, func(o *Operation) { o.Flags = 4 }, cephosd.ErrOperation},
 		{"getall-name", Operation{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 16}}, func(o *Operation) { o.Xattr.Name = "a" }, ErrRequest},
 		{"remove-input-value", Operation{Code: ceph.OSDOpRemoveXattr, Xattr: XattrInput{Name: "a"}}, func(o *Operation) { o.Data = []byte{0} }, ErrRequest},
 		{"old-op-xattr-fields", Operation{Code: ceph.OSDOpStat}, func(o *Operation) { o.Xattr.Name = "a" }, ErrRequest},
-		{"bulk-set-unsupported", Operation{Code: 0x2302}, func(*Operation) {}, ErrOperation},
-		{"bulk-reset-unsupported", Operation{Code: 0x2303}, func(*Operation) {}, ErrOperation},
+		{"bulk-set-unsupported", Operation{Code: 0x2302}, func(*Operation) {}, cephosd.ErrOperation},
+		{"bulk-reset-unsupported", Operation{Code: 0x2303}, func(*Operation) {}, cephosd.ErrOperation},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.edit(&tc.op)
@@ -145,7 +146,7 @@ func TestXattrStagedReadsRemainUnsupported(t *testing.T) {
 		} {
 			r := oracleRequest()
 			r.Operations = []Operation{{Code: mutation, Flags: OpFailOK, Xattr: XattrInput{Name: "a"}}, {Code: ceph.OSDOpStat}, getter}
-			if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, ErrOperation) {
+			if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, cephosd.ErrOperation) {
 				t.Fatal("staged xattr read/guard accepted", mutation, getter.Code, err)
 			}
 			r.Operations = []Operation{getter, {Code: mutation, Xattr: XattrInput{Name: "a"}}}
@@ -156,7 +157,7 @@ func TestXattrStagedReadsRemainUnsupported(t *testing.T) {
 	}
 	r := oracleRequest()
 	r.Operations = []Operation{{Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte("new")}, {Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "a"}}, {Code: ceph.OSDOpRead, Length: 3}}
-	if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, ErrOperation) {
+	if _, err := EncodeRequest(r, oracleFeatures, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("xattr operation erased staged data digest guard", err)
 	}
 }
@@ -207,8 +208,8 @@ func TestXattrReplyRawUnionAndMalformedReservedBytes(t *testing.T) {
 		{"reserved-last", ceph.OSDOpGetXattr, func(m *message.Message) { m.Front[95] = 1 }, message.ErrFrame},
 		{"non-cmp-operator", ceph.OSDOpGetXattr, func(m *message.Message) { m.Front[76] = 1 }, message.ErrFrame},
 		{"non-cmp-mode", ceph.OSDOpGetXattr, func(m *message.Message) { m.Front[77] = 1 }, message.ErrFrame},
-		{"unknown-mode", ceph.OSDOpCompareXattr, func(m *message.Message) { m.Front[76], m.Front[77] = 1, 3 }, ErrOperation},
-		{"unknown-operator", ceph.OSDOpCompareXattr, func(m *message.Message) { m.Front[76], m.Front[77] = 7, 1 }, ErrOperation},
+		{"unknown-mode", ceph.OSDOpCompareXattr, func(m *message.Message) { m.Front[76], m.Front[77] = 1, 3 }, cephosd.ErrOperation},
+		{"unknown-operator", ceph.OSDOpCompareXattr, func(m *message.Message) { m.Front[76], m.Front[77] = 7, 1 }, cephosd.ErrOperation},
 		{"huge-payload", ceph.OSDOpGetXattr, func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[96:100], math.MaxUint32) }, wire.ErrLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

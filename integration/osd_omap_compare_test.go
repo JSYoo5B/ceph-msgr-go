@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -343,7 +344,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 				t.Fatal("native server did not refuse an unsupported OMAP comparison identifier", id, native.Vector)
 			}
 			reply, err := connection.Request(ctx, osdObjectRequest(selected, compareOp(0, assertion("s80", []byte{0x80}, osd.OmapComparison(id)))))
-			if !errors.Is(err, osd.ErrUnsupportedOperation) || reply.Submission.Transaction != 0 {
+			if !errors.Is(err, cephosd.ErrOperation) || reply.Submission.Transaction != 0 {
 				t.Fatal("Go transmitted an unsupported OMAP comparison identifier", id, err)
 			}
 			evidence.Cases = append(evidence.Cases, caseEvidence{Name: fmt.Sprintf("unsupported identifier %d", id), Native: native, Model: -22})

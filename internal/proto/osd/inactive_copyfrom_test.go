@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -12,15 +13,15 @@ import (
 
 func inactiveCopyFromOperations() map[string]Operation {
 	return map[string]Operation{
-		"watch register":  {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchRegister}},
-		"watch reconnect": {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchReconnect}},
-		"watch ping":      {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchPing}},
-		"unwatch":         {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: WatchUnwatch}},
+		"watch register":  {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchRegister}},
+		"watch reconnect": {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchReconnect}},
+		"watch ping":      {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchPing}},
+		"unwatch":         {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchUnwatch}},
 		"notify":          {Code: ceph.OSDOpNotify, Watch: WatchInput{Cookie: 1, ProtocolVersion: 1}},
 		"notify ack":      {Code: ceph.OSDOpNotifyAck, Watch: WatchInput{Cookie: 1, NotifyID: 1}},
 		"sparse read":     {Code: ceph.OSDOpSparseRead, Length: 1, SparseRead: SparseReadInput{MaxOutputBytes: 32}},
 		"mapext":          {Code: ceph.OSDOpMapExt, Length: 1, MapExt: MapExtInput{MaxOutputBytes: 32}},
-		"checksum":        {Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: ChecksumCRC32C}},
+		"checksum":        {Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C}},
 		"list watchers":   {Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 32}},
 		"rollback":        {Code: ceph.OSDOpRollback, Snap: 1},
 		"list snapshots":  {Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 32}},

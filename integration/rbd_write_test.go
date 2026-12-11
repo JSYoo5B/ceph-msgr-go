@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -482,7 +483,7 @@ func (m rbdCloneModel) listing(snapID uint64) osd.SnapshotList {
 	if m.Clone {
 		list.Clones = append(list.Clones, osd.Clone{ID: snapID, Snapshots: []uint64{snapID}, Size: m.CloneSize, Overlap: rbdSubtract(m.CloneSize, m.AfterClone)})
 	}
-	return osd.SnapshotList{Sequence: list.Sequence, Clones: append(list.Clones, osd.Clone{ID: osd.HeadSnapshot, Size: m.Size})}
+	return osd.SnapshotList{Sequence: list.Sequence, Clones: append(list.Clones, osd.Clone{ID: cephosd.NoSnap, Size: m.Size})}
 }
 
 func sameSnapshotList(got, want osd.SnapshotList) bool {
@@ -565,12 +566,12 @@ func TestRBDWriteTestOnlyEncodings(t *testing.T) {
 	m.write(0, 4<<10, 4)
 	if got := m.listing(4); !sameSnapshotList(got, osd.SnapshotList{Sequence: 4, Clones: []osd.Clone{
 		{ID: 4, Snapshots: []uint64{4}, Size: 64 << 10, Overlap: []osd.Extent{{Offset: 4 << 10, Length: 12 << 10}, {Offset: 32 << 10, Length: 32 << 10}}},
-		{ID: osd.HeadSnapshot, Size: 64 << 10}}}) {
+		{ID: cephosd.NoSnap, Size: 64 << 10}}}) {
 		t.Fatal("clone model differs", got)
 	}
 	var created rbdCloneModel
 	created.write(8<<10, 4<<10, 4)
-	if got := created.listing(4); !sameSnapshotList(got, osd.SnapshotList{Sequence: 4, Clones: []osd.Clone{{ID: osd.HeadSnapshot, Size: 12 << 10}}}) {
+	if got := created.listing(4); !sameSnapshotList(got, osd.SnapshotList{Sequence: 4, Clones: []osd.Clone{{ID: cephosd.NoSnap, Size: 12 << 10}}}) {
 		t.Fatal("created-object model differs", got)
 	}
 }
@@ -808,7 +809,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		t.Helper()
 		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
 			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 ||
-			mutation && code == 0 && (reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion == 0) {
+			mutation && code == 0 && (reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0) {
 			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d flags=%#x version=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch, reply.Flags, reply.UserVersion)
 		}
 	}
@@ -1329,7 +1330,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		evidence.Notify = notify
 		// librbd's ImageWatcher acknowledges a HeaderUpdate with
 		// ResponseMessage(0) after marking the image for refresh.
-		if completion.Opcode != osd.WatchCompletion || completion.NotifyID != notifyID || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 ||
+		if completion.Opcode != cephosd.WatchEventComplete || completion.NotifyID != notifyID || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 ||
 			len(completion.Replies) != 1 || completion.Replies[0].GlobalID != state.NativeGlobalID || completion.Replies[0].Cookie != librbd.Cookie || !bytes.Equal(completion.Replies[0].Data, rbdResponseAck) ||
 			completed >= rbdNotifyTimeout {
 			t.Fatalf("librbd acknowledgement of the Go notify differs: %+v", notify)

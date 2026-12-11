@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -66,10 +67,10 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	for _, op := range request.Operations {
 		if osdproto.IsWatchOperation(uint16(op.Code)) {
 			if owner == nil || owner.connection != o || owner.cookie != op.Watch.Cookie || owner.request.Object != request.Object || owner.request.ClientIncarnation != request.ClientIncarnation {
-				return result, ErrUnsupportedOperation
+				return result, cephosd.ErrOperation
 			}
 		} else if owner != nil {
-			return result, ErrUnsupportedOperation
+			return result, cephosd.ErrOperation
 		}
 	}
 	select {
@@ -101,7 +102,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	var fixedTID uint64
 	if request.Resubmit != nil || request.RetryAttempt != 0 {
 		prior := request.Resubmit
-		if prior == nil || owner != nil || request.RetryAttempt < 1 || request.RetryAttempt > MaxRetryAttempt ||
+		if prior == nil || owner != nil || request.RetryAttempt < 1 || request.RetryAttempt > cephosd.MaxRetryAttempt ||
 			prior.Transaction == 0 || prior.Transaction > c.osdConns().next.Load() || prior.GlobalID != globalID || prior.ClientIncarnation != request.ClientIncarnation {
 			return result, fmt.Errorf("%w: resubmission needs the earlier submission of this client identity and a positive retry attempt", osdproto.ErrRequest)
 		}
@@ -183,7 +184,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	}
 	result.Submission = submission
 	result.Transaction, result.GlobalID = reply.Transaction, o.globalID
-	redirect := errors.Is(err, osdproto.ErrRedirect)
+	redirect := errors.Is(err, cephosd.ErrRedirect)
 	if err == nil || redirect {
 		if request.Placement != nil {
 			input.Hash = request.Placement.PG.Seed
@@ -212,7 +213,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 		}
 	}
 	if redirect {
-		return result, ErrRedirect
+		return result, cephosd.ErrRedirect
 	}
 	if result.Code < 0 {
 		return result, &Error{Code: result.Code}

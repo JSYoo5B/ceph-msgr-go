@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
@@ -363,7 +364,7 @@ func (r *recoveryRun) write(name string) {
 	req := r.request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 	req.ModificationTime = osd.Time{Seconds: 1700030400}
 	reply, err := o.Request(r.ctx, req)
-	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 {
 		r.t.Fatalf("Go write of %s through osd.%d: err=%v code=%d flags=%#x; not resent", name, route.ID, err, reply.Code, reply.Flags)
 	}
 	r.contents[name] = data

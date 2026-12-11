@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -12,9 +13,9 @@ import (
 func TestRequestV9AdmissionIdentityAndEveryTruncation(t *testing.T) {
 	for i, m := range unitV9AdmissionMessages(t) {
 		got, err := DecodeRequestV9AdmissionTarget(m, 4096)
-		want := RequestAdmissionTarget{PG: PG{Pool: 7, Seed: 0x44}, Shard: -1, Object: PGCursor{Pool: 7, Hash: 0x11223344, Key: "route-key", Namespace: "tenant", Object: "v8-codec", Snap: NoSnap}}
+		want := RequestAdmissionTarget{PG: PG{Pool: 7, Seed: 0x44}, Shard: -1, Object: cephosd.PGCursor{Pool: 7, Hash: 0x11223344, Key: "route-key", Namespace: "tenant", Object: "v8-codec", Snap: cephosd.NoSnap}}
 		if i == 4 {
-			want.Object = PGCursor{Pool: 7, Hash: 0x44, Namespace: "tenant", Snap: NoSnap}
+			want.Object = cephosd.PGCursor{Pool: 7, Hash: 0x44, Namespace: "tenant", Snap: cephosd.NoSnap}
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatal("v9 backoff target differs", i, got, want, err)

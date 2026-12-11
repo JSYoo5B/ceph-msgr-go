@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -322,7 +323,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 			osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: label})
 		seedReq.ModificationTime = osd.Time{Seconds: 1700096000, Nanoseconds: seq}
 		seedReply, err := o.Request(ctx, seedReq)
-		if err != nil || seedReply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || seedReply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("destination seed", dst, seedReply, err)
 		}
 		r := request(route, osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: receipt.Pool, SourceName: src}})
@@ -335,7 +336,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 			entry.Error = err.Error()
 		}
 		t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Name, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
-		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.Transaction == 0 || reply.Object != dst ||
+		if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.Transaction == 0 || reply.Object != dst ||
 			len(reply.Operations) != 1 || reply.Operations[0].Result != 0 || reply.Operations[0].Code != code {
 			t.Fatalf("%s: copy receipt %+v %v", entry.Name, reply, err)
 		}

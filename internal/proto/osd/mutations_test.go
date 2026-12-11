@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestMutationVectorWireAndOwnership(t *testing.T) {
 	// stat/read fixture except for mode bits and explicit utime_t. Check packed
 	// op union slots and data segmentation independently, without decoding with
 	// our request encoder's matching implementation.
-	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagWrite|FlagOnDisk|FlagReturnVec) || binary.LittleEndian.Uint32(m.Front[12:16]) != r.MTimeSeconds || binary.LittleEndian.Uint32(m.Front[16:20]) != r.MTimeNanoseconds {
+	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) || binary.LittleEndian.Uint32(m.Front[12:16]) != r.MTimeSeconds || binary.LittleEndian.Uint32(m.Front[16:20]) != r.MTimeNanoseconds {
 		t.Fatal("request modes or utime_t")
 	}
 	const start = 113 // native request-v6 front: locator + pg_t + object + count.
@@ -90,7 +91,7 @@ func TestRejectFullReadAfterStagedWrite(t *testing.T) {
 	for _, code := range []uint16{ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpAppend} {
 		r := oracleRequest()
 		r.Operations = []Operation{{Code: code, Length: 3, Data: []byte{99, 0, 254}}, {Code: ceph.OSDOpRead, Length: 20}}
-		if _, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+		if _, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("unsafe native staged digest combination was sent", code, err)
 		}
 		r.Operations[1].Offset, r.Operations[1].Length = 1, 2
@@ -108,7 +109,7 @@ func TestRejectFullReadAfterStagedWrite(t *testing.T) {
 		{Code: ceph.OSDOpWriteFull, Flags: OpFailOK, Length: 10, Data: make([]byte, 10)},
 		{Code: ceph.OSDOpRead, Length: 3},
 	}
-	if _, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+	if _, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("later FAILOK write erased an earlier dangerous digest boundary", err)
 	}
 }

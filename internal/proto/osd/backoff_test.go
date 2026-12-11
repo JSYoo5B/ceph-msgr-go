@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"reflect"
@@ -13,13 +14,13 @@ import (
 )
 
 func backoffRange() Backoff {
-	return Backoff{PG: PG{Pool: 7, Seed: 0x12}, Shard: -1, MapEpoch: 11, Op: BackoffBlock, ID: math.MaxUint64,
-		Begin: PGCursor{Object: "a", Key: "k", Snap: NoSnap, Hash: 0x11223344, Pool: 7, Namespace: "tenant"},
-		End:   PGCursor{Object: "z", Key: "route", Snap: NoSnap, Hash: 0x11223344, Pool: 7, Namespace: "tenant"}}
+	return Backoff{PG: PG{Pool: 7, Seed: 0x12}, Shard: -1, MapEpoch: 11, Op: cephosd.BackoffBlock, ID: math.MaxUint64,
+		Begin: cephosd.PGCursor{Object: "a", Key: "k", Snap: cephosd.NoSnap, Hash: 0x11223344, Pool: 7, Namespace: "tenant"},
+		End:   cephosd.PGCursor{Object: "z", Key: "route", Snap: cephosd.NoSnap, Hash: 0x11223344, Pool: 7, Namespace: "tenant"}}
 }
 
 func TestBackoffCanonicalOrderAndRange(t *testing.T) {
-	ordered := []PGCursor{
+	ordered := []cephosd.PGCursor{
 		{Pool: math.MinInt64},
 		{Pool: 7, Hash: 0},
 		{Pool: 7, Hash: 0x80000000}, // bit reverse 1, before numeric hash 1
@@ -40,7 +41,7 @@ func TestBackoffCanonicalOrderAndRange(t *testing.T) {
 			}
 		}
 	}
-	empty := PGCursor{Pool: 7, Object: "object", Snap: NoSnap}
+	empty := cephosd.PGCursor{Pool: 7, Object: "object", Snap: cephosd.NoSnap}
 	explicit := empty
 	explicit.Key = "object"
 	if CompareBackoffObjects(empty, explicit) != 0 {
@@ -99,7 +100,7 @@ func TestBackoffCodecBoundsIdentityAndAck(t *testing.T) {
 		t.Fatal("ACK envelope", ack)
 	}
 	expected := bytes.Clone(m.Front)
-	expected[28] = BackoffAckBlock
+	expected[28] = cephosd.BackoffAckBlock
 	if !bytes.Equal(ack.Front, expected) {
 		t.Fatal("ACK changed original epoch/id/bounds")
 	}
@@ -128,8 +129,8 @@ func TestBackoffCodecBoundsIdentityAndAck(t *testing.T) {
 	if _, err := DecodeBackoff(fresh, exact-1); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("decode limit ignored", err)
 	}
-	b.Op = BackoffUnblock
-	if _, err := EncodeBackoffAck(b, 1024); !errors.Is(err, ErrOperation) {
+	b.Op = cephosd.BackoffUnblock
+	if _, err := EncodeBackoffAck(b, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("non-BLOCK acknowledged", err)
 	}
 }
@@ -168,11 +169,11 @@ func TestBackoffMalformedControls(t *testing.T) {
 		t.Fatal("reversed range accepted")
 	}
 	noncanonical := backoffRange()
-	noncanonical.Begin = PGCursor{Pool: -1}
+	noncanonical.Begin = cephosd.PGCursor{Pool: -1}
 	if _, err := EncodeBackoff(noncanonical, 1024); err == nil {
 		t.Fatal("old minimum alias accepted")
 	}
-	noncanonical.Begin = PGCursor{Max: true, Pool: 7}
+	noncanonical.Begin = cephosd.PGCursor{Max: true, Pool: 7}
 	if _, err := EncodeBackoff(noncanonical, 1024); err == nil {
 		t.Fatal("noncanonical maximum accepted")
 	}
@@ -185,14 +186,14 @@ func nativeBackoffCases() []struct {
 	rangeBlock := backoffRange()
 	single := rangeBlock
 	single.ID = 17
-	single.Begin = PGCursor{Object: "bin\x00\xff", Key: "route-key", Snap: NoSnap, Hash: 0x11223344, Pool: 7, Namespace: "tenant"}
+	single.Begin = cephosd.PGCursor{Object: "bin\x00\xff", Key: "route-key", Snap: cephosd.NoSnap, Hash: 0x11223344, Pool: 7, Namespace: "tenant"}
 	single.End = single.Begin
 	ack := rangeBlock
-	ack.Op = BackoffAckBlock
+	ack.Op = cephosd.BackoffAckBlock
 	unblock := rangeBlock
-	unblock.Op = BackoffUnblock
+	unblock.Op = cephosd.BackoffUnblock
 	unblock.MapEpoch = 12
-	shard := Backoff{PG: PG{Pool: 9, Seed: 2}, Shard: 3, MapEpoch: 19, Op: BackoffBlock, Begin: PGCursor{Pool: math.MinInt64}, End: PGCursor{Pool: math.MinInt64, Max: true}}
+	shard := Backoff{PG: PG{Pool: 9, Seed: 2}, Shard: 3, MapEpoch: 19, Op: cephosd.BackoffBlock, Begin: cephosd.PGCursor{Pool: math.MinInt64}, End: cephosd.PGCursor{Pool: math.MinInt64, Max: true}}
 	return []struct {
 		name  string
 		value Backoff

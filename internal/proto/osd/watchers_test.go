@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"net/netip"
 	"testing"
 
@@ -74,7 +75,7 @@ func TestWatcherOperationAdmissionAndReplyBudget(t *testing.T) {
 			t.Fatal("invalid listing admitted", op)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat}, input}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat}, input}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("compound admitted", err)
 	}
 	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpStat, ListWatchers: input.ListWatchers}}, 1024); err == nil {

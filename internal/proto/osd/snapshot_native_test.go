@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -68,7 +69,7 @@ func TestSnapshotRequestsMatchFreshNativeEncoder(t *testing.T) {
 				!bytes.Equal(m.Front, native.Front) || !bytes.Equal(m.Data, native.Data) || !bytes.Equal(m.Segments()[0], native.Segments()[0]) {
 				t.Fatalf("Go snapshot request differs from fresh native encoding\nGo     front %x\nnative front %x", m.Front, native.Front)
 			}
-			if flags := uint64(binary.LittleEndian.Uint32(native.Front[8:12])); flags != tc.flags|FlagOnDisk|FlagReturnVec {
+			if flags := uint64(binary.LittleEndian.Uint32(native.Front[8:12])); flags != tc.flags|cephosd.FlagOnDisk|FlagReturnVec {
 				t.Fatalf("native snapshot request flags changed: %#x", flags)
 			}
 		})
@@ -96,7 +97,7 @@ func TestSnapshotRequestsMatchFreshNativeEncoder(t *testing.T) {
 // They claim no live snapshot creation, clone layout, rollback or EOLDSNAPC
 // detection.
 func TestDecodeFreshNativeSnapshotReplies(t *testing.T) {
-	read := FlagRead | FlagAck | FlagOnDisk | FlagReturnVec
+	read := FlagRead | cephosd.FlagAck | cephosd.FlagOnDisk | FlagReturnVec
 	for _, tc := range []struct {
 		name    string
 		ops     []Operation
@@ -108,10 +109,10 @@ func TestDecodeFreshNativeSnapshotReplies(t *testing.T) {
 		payload []uint32
 	}{
 		{"snap-native-reply-v6-list", []Operation{snapNativeList}, 0, read, Version{Version: 20}, Version{}, 20, []uint32{180}},
-		{"snap-native-reply-v6-rollback", []Operation{snapNativeRollback}, 0, FlagWrite | FlagAck | FlagOnDisk | FlagReturnVec, Version{Epoch: 11, Version: 21}, Version{Epoch: 11, Version: 21}, 21, []uint32{0}},
+		{"snap-native-reply-v6-rollback", []Operation{snapNativeRollback}, 0, FlagWrite | cephosd.FlagAck | cephosd.FlagOnDisk | FlagReturnVec, Version{Epoch: 11, Version: 21}, Version{Epoch: 11, Version: 21}, 21, []uint32{0}},
 		// reply_op_error copies only the request's ACK/ONDISK bits; the
 		// ORDERSNAP request flag is echoed and no version is reported.
-		{"snap-native-reply-v6-eoldsnapc", []Operation{snapNativeFull}, OldSnapContext, FlagWrite | FlagOrderSnap | FlagOnDisk | FlagReturnVec, Version{}, Version{}, 0, []uint32{0}},
+		{"snap-native-reply-v6-eoldsnapc", []Operation{snapNativeFull}, cephosd.OldSnapContext, FlagWrite | FlagOrderSnap | cephosd.FlagOnDisk | FlagReturnVec, Version{}, Version{}, 0, []uint32{0}},
 		{"snap-native-reply-v6-read", snapNativeRead, 0, read, Version{Version: 3}, Version{}, 3, []uint32{4, 16}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,7 +145,7 @@ func TestDecodeFreshNativeSnapshotReplies(t *testing.T) {
 				list, err := DecodeSnapList(r.Operations[0].Data)
 				want := []Clone{{ID: 2, Snaps: []uint64{2}, Overlap: []Extent{{0, 3}}, Size: 3},
 					{ID: 7, Snaps: []uint64{4, 7}, Overlap: []Extent{{0, 2}, {4, 4}}, Size: 9},
-					{ID: NoSnap, Snaps: []uint64{}, Overlap: []Extent{}, Size: 11}}
+					{ID: cephosd.NoSnap, Snaps: []uint64{}, Overlap: []Extent{}, Size: 11}}
 				if err != nil || list.Seq != 7 || len(list.Clones) != len(want) {
 					t.Fatal("native listing decode differs", list, err)
 				}

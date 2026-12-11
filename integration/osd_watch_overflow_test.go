@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"testing"
@@ -164,7 +165,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 		t.Fatal("a canceled local wait must consume nothing", event, err)
 	}
 	event, err := watch.Next(ctx)
-	if err != nil || event.Opcode != osd.WatchNotification || event.Cookie != watch.Cookie() || event.GlobalID != globalID || event.NotifierGlobalID != firstNotify.GlobalID || event.NotifyID == 0 || event.ReturnCode != 0 || !bytes.Equal(event.Payload, first) {
+	if err != nil || event.Opcode != cephosd.WatchEventNotify || event.Cookie != watch.Cookie() || event.GlobalID != globalID || event.NotifierGlobalID != firstNotify.GlobalID || event.NotifyID == 0 || event.ReturnCode != 0 || !bytes.Equal(event.Payload, first) {
 		t.Fatal("the notification accepted before the overflow was not delivered", event, err)
 	}
 	for i := 0; i < 2; i++ {

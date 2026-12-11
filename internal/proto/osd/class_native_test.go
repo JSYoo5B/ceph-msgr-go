@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -36,7 +37,7 @@ func TestClassCallRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	// The explicit write mode plus the CMPXATTR guard select READ|WRITE;
 	// ONDISK and RETURNVEC are always requested.
-	if flags := uint64(native.Front[8]) | uint64(native.Front[9])<<8 | uint64(native.Front[10])<<16 | uint64(native.Front[11])<<24; flags != FlagRead|FlagWrite|FlagOnDisk|FlagReturnVec {
+	if flags := uint64(native.Front[8]) | uint64(native.Front[9])<<8 | uint64(native.Front[10])<<16 | uint64(native.Front[11])<<24; flags != FlagRead|FlagWrite|cephosd.FlagOnDisk|FlagReturnVec {
 		t.Fatalf("native CALL request flags changed: %#x", flags)
 	}
 	// Native add_call: u8 class_len 5, u8 method_len 17, argc 0, u32
@@ -75,15 +76,15 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 		executedWrite bool
 	}{
 		{name: "call-native-reply-v6-read-output", op: call("say_hello", "Tester", ClassRead),
-			flags: FlagAck | FlagOnDisk | FlagRead | FlagReturnVec, class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagRead | FlagReturnVec, class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
 			output: "Hello, Tester!", legacy: Version{Version: 19}, user: 19},
 		{name: "call-native-reply-v6-positive", op: call("write_return_data", "", ClassWrite),
-			flags: FlagAck | FlagOnDisk | FlagWrite | FlagReturnVec, code: 42, result: 42, class: ClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, code: 42, result: 42, class: ClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
 			output: "you might see this", replay: Version{Epoch: 11, Version: 20}, legacy: Version{Epoch: 11, Version: 20}, user: 20, executedWrite: true},
 		{name: "call-native-reply-v6-eoverflow", op: call("write_too_much_return_data", "", ClassWrite),
-			flags: FlagAck | FlagOnDisk | FlagWrite | FlagReturnVec, code: -75, result: -75, class: ClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, code: -75, result: -75, class: ClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
 		{name: "call-native-reply-v6-eopnotsupp", op: call("nope", "", ClassRead),
-			flags: FlagOnDisk | FlagRead | FlagReturnVec, code: -95, class: ClassResult{ClassLength: 5, MethodLength: 4}},
+			flags: cephosd.FlagOnDisk | FlagRead | FlagReturnVec, code: -95, class: ClassResult{ClassLength: 5, MethodLength: 4}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)

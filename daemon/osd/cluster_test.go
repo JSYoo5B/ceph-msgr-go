@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"net"
 	"net/netip"
@@ -94,11 +95,11 @@ func (p *clusterPair) connect(t *testing.T) (client, server *ClusterPeer) {
 	return client, server
 }
 
-var testClusterPG = SPGID{PG: PGID{Pool: 2, Seed: 5}, Shard: -1}
+var testClusterPG = cephosd.SPGID{PG: cephosd.PGID{Pool: 2, Seed: 5}, Shard: -1}
 
 func testLease(epoch uint32) ClusterOutbound {
-	return ClusterOutbound{Lease: &OSDPGLease{Epoch: epoch, PG: testClusterPG,
-		Lease: PGLease{ReadableUntil: PGSpan{Seconds: 9}, ReadableUntilUB: PGSpan{Seconds: 10}, Interval: PGSpan{Seconds: 8}}}}
+	return ClusterOutbound{Lease: &cephosd.OSDPGLease{Epoch: epoch, PG: testClusterPG,
+		Lease: cephosd.PGLease{ReadableUntil: cephosd.Span{Seconds: 9}, ReadableUntilUB: cephosd.Span{Seconds: 10}, Interval: cephosd.Span{Seconds: 8}}}}
 }
 
 func nextCluster(t *testing.T, p *ClusterPeer) *ClusterMessage {
@@ -161,15 +162,15 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	if got, _ := s.WrittenIn(); !slices.Equal(got, []uint64{1}) || s.AcknowledgedIn() != 1 || s.Generation() != 1 {
 		t.Fatal("lease outcome", got, s.AcknowledgedIn())
 	}
-	if _, err := in.ReplyRepOp(daemontest.Bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, FlagOnDisk, EVersion{}); !errors.Is(err, ErrClusterNotRequest) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := in.ReplyRepOp(daemontest.Bounded(t), cephosd.PGShard{OSD: 3, Shard: -1}, 0, 12, cephosd.OSDFlagOnDisk, cephosd.EVersion{}); !errors.Is(err, ErrClusterNotRequest) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("a lease answered as a repop", err)
 	}
-	ack, err := in.AckLease(daemontest.Bounded(t), 13, -1, PGLeaseAck{ReadableUntilUB: PGSpan{Seconds: 10}})
+	ack, err := in.AckLease(daemontest.Bounded(t), 13, -1, cephosd.PGLeaseAck{ReadableUntilUB: cephosd.Span{Seconds: 10}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	copied := *in
-	if _, err := copied.AckLease(daemontest.Bounded(t), 13, -1, PGLeaseAck{}); !errors.Is(err, ErrClusterReplyDuplicate) {
+	if _, err := copied.AckLease(daemontest.Bounded(t), 13, -1, cephosd.PGLeaseAck{}); !errors.Is(err, ErrClusterReplyDuplicate) {
 		t.Fatal("second lease ack", err)
 	}
 	out := nextCluster(t, client)
@@ -181,10 +182,10 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 
 	// A replication op is answered with the correlation of the request.
-	op := RepOp{TID: 41, MapEpoch: 12, MinEpoch: 11, ReqID: RequestID{NameType: 8, NameNum: 4100, TID: 3}, PG: SPGID{PG: testClusterPG.PG, Shard: -1},
-		Object: HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: FlagOnDisk, Version: EVersion{Version: 1, Epoch: 12},
+	op := cephosd.OSDRepOp{TID: 41, MapEpoch: 12, MinEpoch: 11, ReqID: cephosd.OSDReqID{NameType: 8, NameNum: 4100, TID: 3}, PG: cephosd.SPGID{PG: testClusterPG.PG, Shard: -1},
+		Object: cephosd.HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: cephosd.OSDFlagOnDisk, Version: cephosd.EVersion{Version: 1, Epoch: 12},
 		PGStats: []byte{30, 22, 0, 0, 0, 0}, NewTempObject: []byte{4, 3, 0, 0, 0, 0}, DiscardTempObject: []byte{4, 3, 0, 0, 0, 0},
-		From: PGShard{OSD: 7, Shard: -1}, Data: []byte("transaction")}
+		From: cephosd.PGShard{OSD: 7, Shard: -1}, Data: []byte("transaction")}
 	if _, err := client.Send(daemontest.Bounded(t), 1, ClusterOutbound{RepOp: &op}); err != nil {
 		t.Fatal(err)
 	}
@@ -192,21 +193,21 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	if in.RepOp == nil || in.Transaction != 41 || in.RepOp.TID != 41 || string(in.RepOp.Data) != "transaction" {
 		t.Fatalf("repop %+v", in)
 	}
-	if _, err := in.ReplyRepOp(daemontest.Bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, FlagOnDisk, EVersion{Version: 1, Epoch: 12}); err != nil {
+	if _, err := in.ReplyRepOp(daemontest.Bounded(t), cephosd.PGShard{OSD: 3, Shard: -1}, 0, 12, cephosd.OSDFlagOnDisk, cephosd.EVersion{Version: 1, Epoch: 12}); err != nil {
 		t.Fatal(err)
 	}
 	out = nextCluster(t, client)
-	if r := out.RepOpReply; r == nil || out.Transaction != 41 || r.ReqID != op.ReqID || r.PG != op.PG || r.AckType != FlagOnDisk || r.From.OSD != 3 || r.MinEpoch != 11 {
+	if r := out.RepOpReply; r == nil || out.Transaction != 41 || r.ReqID != op.ReqID || r.PG != op.PG || r.AckType != cephosd.OSDFlagOnDisk || r.From.OSD != 3 || r.MinEpoch != 11 {
 		t.Fatalf("repop reply %+v", out)
 	}
 
 	// Exactly one field.
-	if _, err := client.Send(daemontest.Bounded(t), 1, ClusterOutbound{}); !errors.Is(err, ErrPeerContent) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := client.Send(daemontest.Bounded(t), 1, ClusterOutbound{}); !errors.Is(err, cephosd.ErrOSDPeerContent) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("empty outbound", err)
 	}
 	two := testLease(1)
 	two.Raw = &presence.OutboundMessage{Type: 0x99}
-	if _, err := client.Send(daemontest.Bounded(t), 1, two); !errors.Is(err, ErrPeerContent) {
+	if _, err := client.Send(daemontest.Bounded(t), 1, two); !errors.Is(err, cephosd.ErrOSDPeerContent) {
 		t.Fatal("two fields", err)
 	}
 	// A stale generation is refused before any write.
@@ -368,7 +369,7 @@ func TestOSDClusterRefusesMalformedPeeringMessages(t *testing.T) {
 		t.Fatalf("first message %+v", in)
 	}
 	_, err = server.Next(daemontest.Bounded(t))
-	if !errors.Is(err, ErrPeerExpired) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, ErrPeerVersion) {
+	if !errors.Is(err, ErrPeerExpired) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, cephosd.ErrOSDPeerVersion) {
 		t.Fatal("refused message", err)
 	}
 	var unknown *messenger.OutcomeUnknownError
@@ -419,7 +420,7 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
 	pg := testClusterPG.PG
-	reqID := RequestID{NameType: 8, NameNum: 4100, TID: 3}
+	reqID := cephosd.OSDReqID{NameType: 8, NameNum: 4100, TID: 3}
 	for _, c := range []struct {
 		name    string
 		request ClusterOutbound
@@ -431,51 +432,51 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 		check func(out *ClusterMessage) bool
 	}{{
 		name: "repop",
-		request: ClusterOutbound{RepOp: &RepOp{TID: 41, MapEpoch: 12, MinEpoch: 11, ReqID: reqID, PG: SPGID{PG: pg, Shard: -1},
-			Object: HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: FlagOnDisk, PGStats: rawStructure(30, 22),
-			NewTempObject: rawStructure(4, 3), DiscardTempObject: rawStructure(4, 3), From: PGShard{OSD: 7, Shard: -1}}},
+		request: ClusterOutbound{RepOp: &cephosd.OSDRepOp{TID: 41, MapEpoch: 12, MinEpoch: 11, ReqID: reqID, PG: cephosd.SPGID{PG: pg, Shard: -1},
+			Object: cephosd.HObject{Name: "obj", Hash: 5, Pool: 2}, AcksWanted: cephosd.OSDFlagOnDisk, PGStats: rawStructure(30, 22),
+			NewTempObject: rawStructure(4, 3), DiscardTempObject: rawStructure(4, 3), From: cephosd.PGShard{OSD: 7, Shard: -1}}},
 		edit: func(in *ClusterMessage) {
 			in.RepOp.TID, in.RepOp.ReqID.TID, in.RepOp.MinEpoch, in.RepOp.PG.PG.Seed, in.RepOp.From.Shard = 99, 88, 1, 77, 4
 		},
 		wrong: func(in *ClusterMessage) error {
-			_, err := in.ReplyUpdateLogMissing(daemontest.Bounded(t), 0, EVersion{})
+			_, err := in.ReplyUpdateLogMissing(daemontest.Bounded(t), 0, cephosd.EVersion{})
 			return err
 		},
 		reply: func(in *ClusterMessage) error {
-			_, err := in.ReplyRepOp(daemontest.Bounded(t), PGShard{OSD: 3, Shard: -1}, 0, 12, FlagOnDisk, EVersion{Version: 1, Epoch: 12})
+			_, err := in.ReplyRepOp(daemontest.Bounded(t), cephosd.PGShard{OSD: 3, Shard: -1}, 0, 12, cephosd.OSDFlagOnDisk, cephosd.EVersion{Version: 1, Epoch: 12})
 			return err
 		},
 		check: func(out *ClusterMessage) bool {
 			r := out.RepOpReply
-			return r != nil && out.Transaction == 41 && r.TID == 41 && r.ReqID == reqID && r.MinEpoch == 11 && r.PG == SPGID{PG: pg, Shard: -1}
+			return r != nil && out.Transaction == 41 && r.TID == 41 && r.ReqID == reqID && r.MinEpoch == 11 && r.PG == cephosd.SPGID{PG: pg, Shard: -1}
 		},
 	}, {
 		name: "update-log-missing",
-		request: ClusterOutbound{UpdateLogMissing: &PGUpdateLogMissing{MapEpoch: 54, PG: SPGID{PG: pg, Shard: 1}, From: 0, RepTID: 0x55aa,
+		request: ClusterOutbound{UpdateLogMissing: &cephosd.OSDPGUpdateLogMissing{MapEpoch: 54, PG: cephosd.SPGID{PG: pg, Shard: 1}, From: 0, RepTID: 0x55aa,
 			Entries: [][]byte{rawStructure(15, 4, 1)}, MinEpoch: 52}},
 		edit: func(in *ClusterMessage) {
 			u := in.UpdateLogMissing
 			u.MapEpoch, u.From, u.RepTID, u.MinEpoch, u.PG.PG.Pool = 1, 3, 9, 1, 9
 		},
 		wrong: func(in *ClusterMessage) error {
-			_, err := in.ReplyRepOp(daemontest.Bounded(t), PGShard{}, 0, 12, FlagOnDisk, EVersion{})
+			_, err := in.ReplyRepOp(daemontest.Bounded(t), cephosd.PGShard{}, 0, 12, cephosd.OSDFlagOnDisk, cephosd.EVersion{})
 			return err
 		},
 		reply: func(in *ClusterMessage) error {
-			_, err := in.ReplyUpdateLogMissing(daemontest.Bounded(t), 1, EVersion{Version: 31, Epoch: 54})
+			_, err := in.ReplyUpdateLogMissing(daemontest.Bounded(t), 1, cephosd.EVersion{Version: 31, Epoch: 54})
 			return err
 		},
 		check: func(out *ClusterMessage) bool {
 			r := out.UpdateLogMissingReply
-			return r != nil && r.RepTID == 0x55aa && r.MapEpoch == 54 && r.MinEpoch == 52 && r.PG == SPGID{PG: pg, Shard: 0}
+			return r != nil && r.RepTID == 0x55aa && r.MapEpoch == 54 && r.MinEpoch == 52 && r.PG == cephosd.SPGID{PG: pg, Shard: 0}
 		},
 	}, {
 		name: "query-info",
-		request: ClusterOutbound{Query: &PGQuery2{PG: SPGID{PG: pg, Shard: 2},
-			Query: PGQuery{Type: PGQueryInfo, History: rawStructure(10, 4, 9, 9), EpochSent: 43, To: 2, From: 1}}},
+		request: ClusterOutbound{Query: &cephosd.OSDPGQuery2{PG: cephosd.SPGID{PG: pg, Shard: 2},
+			Query: cephosd.PGQuery{Type: cephosd.PGQueryInfo, History: rawStructure(10, 4, 9, 9), EpochSent: 43, To: 2, From: 1}}},
 		edit: func(in *ClusterMessage) {
 			q := in.Query
-			q.Query.Type, q.Query.EpochSent, q.Query.To, q.Query.From, q.PG.PG.Seed = PGQueryLog, 1, 5, 6, 77
+			q.Query.Type, q.Query.EpochSent, q.Query.To, q.Query.From, q.PG.PG.Seed = cephosd.PGQueryLog, 1, 5, 6, 77
 		},
 		// The query type was INFO on receipt: a log reply is refused.
 		wrong: func(in *ClusterMessage) error {
@@ -488,21 +489,21 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 		},
 		check: func(out *ClusterMessage) bool {
 			n := out.Notify
-			return n != nil && n.PG == SPGID{PG: pg, Shard: 1} && n.Notify.QueryEpoch == 43 && n.Notify.To == 1 && n.Notify.From == 2
+			return n != nil && n.PG == cephosd.SPGID{PG: pg, Shard: 1} && n.Notify.QueryEpoch == 43 && n.Notify.To == 1 && n.Notify.From == 2
 		},
 	}, {
 		name:    "lease",
 		request: testLease(12),
 		edit: func(in *ClusterMessage) {
 			// Replace the request with another family's.
-			in.Lease, in.RepOp = &OSDPGLease{PG: SPGID{PG: PGID{Pool: 9}}}, &RepOp{TID: 5}
+			in.Lease, in.RepOp = &cephosd.OSDPGLease{PG: cephosd.SPGID{PG: cephosd.PGID{Pool: 9}}}, &cephosd.OSDRepOp{TID: 5}
 		},
 		wrong: func(in *ClusterMessage) error {
-			_, err := in.ReplyRepOp(daemontest.Bounded(t), PGShard{}, 0, 12, FlagOnDisk, EVersion{})
+			_, err := in.ReplyRepOp(daemontest.Bounded(t), cephosd.PGShard{}, 0, 12, cephosd.OSDFlagOnDisk, cephosd.EVersion{})
 			return err
 		},
 		reply: func(in *ClusterMessage) error {
-			_, err := in.AckLease(daemontest.Bounded(t), 13, -1, PGLeaseAck{})
+			_, err := in.AckLease(daemontest.Bounded(t), 13, -1, cephosd.PGLeaseAck{})
 			return err
 		},
 		check: func(out *ClusterMessage) bool {
@@ -510,43 +511,43 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 		},
 	}, {
 		name: "ec-write",
-		request: ClusterOutbound{ECWrite: &ECSubOpWrite{PG: SPGID{PG: pg, Shard: 2}, MapEpoch: 55, MinEpoch: 53,
-			Op: ECSubWrite{Version: 5, From: PGShard{OSD: 7, Shard: 0}, TID: 0x6611, ReqID: reqID, Rest: []byte("rest")}, Data: []byte("data")}},
+		request: ClusterOutbound{ECWrite: &cephosd.OSDECSubOpWrite{PG: cephosd.SPGID{PG: pg, Shard: 2}, MapEpoch: 55, MinEpoch: 53,
+			Op: cephosd.ECSubWrite{Version: 5, From: cephosd.PGShard{OSD: 7, Shard: 0}, TID: 0x6611, ReqID: reqID, Rest: []byte("rest")}, Data: []byte("data")}},
 		edit: func(in *ClusterMessage) {
 			w := in.ECWrite
 			w.Op.TID, w.Op.From.Shard, w.MinEpoch, w.PG.PG.Seed = 1, 3, 1, 77
 		},
 		wrong: func(in *ClusterMessage) error {
-			_, err := in.ReplyECRead(daemontest.Bounded(t), PGShard{}, 55, ECSubReadReply{Version: 2}, nil)
+			_, err := in.ReplyECRead(daemontest.Bounded(t), cephosd.PGShard{}, 55, cephosd.ECSubReadReply{Version: 2}, nil)
 			return err
 		},
 		reply: func(in *ClusterMessage) error {
-			_, err := in.ReplyECWrite(daemontest.Bounded(t), PGShard{OSD: 3, Shard: 2}, 55, ECSubWriteReply{Committed: true, Applied: true})
+			_, err := in.ReplyECWrite(daemontest.Bounded(t), cephosd.PGShard{OSD: 3, Shard: 2}, 55, cephosd.ECSubWriteReply{Committed: true, Applied: true})
 			return err
 		},
 		check: func(out *ClusterMessage) bool {
 			r := out.ECWriteReply
-			return r != nil && r.Op.TID == 0x6611 && r.MinEpoch == 53 && r.PG == SPGID{PG: pg, Shard: 0}
+			return r != nil && r.Op.TID == 0x6611 && r.MinEpoch == 53 && r.PG == cephosd.SPGID{PG: pg, Shard: 0}
 		},
 	}, {
 		name: "ec-read",
-		request: ClusterOutbound{ECRead: &ECSubOpRead{PG: SPGID{PG: pg, Shard: 2}, MapEpoch: 56, MinEpoch: 53,
-			Op: ECSubRead{Version: 3, From: PGShard{OSD: 7, Shard: 0}, TID: 0x6622, Rest: []byte("extents")}, Cost: 4096}},
+		request: ClusterOutbound{ECRead: &cephosd.OSDECSubOpRead{PG: cephosd.SPGID{PG: pg, Shard: 2}, MapEpoch: 56, MinEpoch: 53,
+			Op: cephosd.ECSubRead{Version: 3, From: cephosd.PGShard{OSD: 7, Shard: 0}, TID: 0x6622, Rest: []byte("extents")}, Cost: 4096}},
 		edit: func(in *ClusterMessage) {
 			r := in.ECRead
 			r.Op.TID, r.Op.From.Shard, r.MinEpoch, r.PG.PG.Seed = 1, 3, 1, 77
 		},
 		wrong: func(in *ClusterMessage) error {
-			_, err := in.ReplyECWrite(daemontest.Bounded(t), PGShard{}, 56, ECSubWriteReply{})
+			_, err := in.ReplyECWrite(daemontest.Bounded(t), cephosd.PGShard{}, 56, cephosd.ECSubWriteReply{})
 			return err
 		},
 		reply: func(in *ClusterMessage) error {
-			_, err := in.ReplyECRead(daemontest.Bounded(t), PGShard{OSD: 3, Shard: 2}, 56, ECSubReadReply{Version: 2, Rest: []byte("lengths")}, []byte("buffers"))
+			_, err := in.ReplyECRead(daemontest.Bounded(t), cephosd.PGShard{OSD: 3, Shard: 2}, 56, cephosd.ECSubReadReply{Version: 2, Rest: []byte("lengths")}, []byte("buffers"))
 			return err
 		},
 		check: func(out *ClusterMessage) bool {
 			r := out.ECReadReply
-			return r != nil && r.Op.TID == 0x6622 && r.MinEpoch == 53 && r.PG == SPGID{PG: pg, Shard: 0}
+			return r != nil && r.Op.TID == 0x6622 && r.MinEpoch == 53 && r.PG == cephosd.SPGID{PG: pg, Shard: 0}
 		},
 	}} {
 		if _, err := client.Send(daemontest.Bounded(t), 1, c.request); err != nil {
@@ -601,7 +602,7 @@ func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
 		t.Fatalf("identity after the restart %+v", id)
 	}
 	old.Generation = 2
-	if _, err := old.AckLease(daemontest.Bounded(t), 2, -1, PGLeaseAck{}); !errors.Is(err, presence.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := old.AckLease(daemontest.Bounded(t), 2, -1, cephosd.PGLeaseAck{}); !errors.Is(err, presence.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("an old request answered in a later generation", err)
 	}
 	if _, err := server.Send(daemontest.Bounded(t), 2, testLease(6)); err != nil {

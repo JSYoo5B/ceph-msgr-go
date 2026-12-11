@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -32,14 +33,14 @@ func TestSnapshotRequestFieldsAreEncodedAfterOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap, seq, snaps := snapTail(t, m.Front, 2); snap != NoSnap || seq != 0 || len(snaps) != 0 {
+	if snap, seq, snaps := snapTail(t, m.Front, 2); snap != cephosd.NoSnap || seq != 0 || len(snaps) != 0 {
 		t.Fatal("head request changed its snapshot fields", snap, seq, snaps)
 	}
 	r.ReadSnap = 4
 	if m, err = EncodeRequest(r, oracleFeatures, 1024); err != nil {
 		t.Fatal(err)
 	}
-	if snap, _, _ := snapTail(t, m.Front, 2); snap != 4 || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagOnDisk|FlagReturnVec) {
+	if snap, _, _ := snapTail(t, m.Front, 2); snap != 4 || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("read snapshot is not transmitted as hobj.snap", snap)
 	}
 
@@ -50,8 +51,8 @@ func TestSnapshotRequestFieldsAreEncodedAfterOperations(t *testing.T) {
 	if m, err = EncodeRequest(w, oracleFeatures, 1024); err != nil {
 		t.Fatal(err)
 	}
-	if snap, seq, snaps := snapTail(t, m.Front, 1); snap != NoSnap || seq != 7 || !equalSnaps(snaps, []uint64{7, 4, 2}) ||
-		binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|FlagOrderSnap|FlagOnDisk|FlagReturnVec) {
+	if snap, seq, snaps := snapTail(t, m.Front, 1); snap != cephosd.NoSnap || seq != 7 || !equalSnaps(snaps, []uint64{7, 4, 2}) ||
+		binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|FlagOrderSnap|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("write SnapContext or ORDERSNAP differs", snap, seq, snaps)
 	}
 
@@ -62,7 +63,7 @@ func TestSnapshotRequestFieldsAreEncodedAfterOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := xattrLiteral(t, "0e22 00000000 0400000000000000 0000000000000000 0000000000000000 00000000 00000000")
-	if !bytes.Equal(m.Front[113:151], want) || len(m.Data) != 0 || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|FlagOnDisk|FlagReturnVec) {
+	if !bytes.Equal(m.Front[113:151], want) || len(m.Data) != 0 || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatalf("rollback union differs: %x", m.Front[113:151])
 	}
 
@@ -71,7 +72,7 @@ func TestSnapshotRequestFieldsAreEncodedAfterOperations(t *testing.T) {
 	if m, err = EncodeRequest(ls, oracleFeatures, 1024); err != nil {
 		t.Fatal(err)
 	}
-	if snap, _, _ := snapTail(t, m.Front, 1); snap != SnapDir || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagOnDisk|FlagReturnVec) {
+	if snap, _, _ := snapTail(t, m.Front, 1); snap != SnapDir || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("snapshot listing is not sent at SNAPDIR", snap)
 	}
 }
@@ -117,17 +118,17 @@ func TestSnapshotRequestRefusalsBeforeEncoding(t *testing.T) {
 		{"duplicate snaps", write(func(r *Request) { r.SnapSeq, r.Snaps = 7, []uint64{4, 4} }), ErrRequest},
 		{"snap above seq", write(func(r *Request) { r.SnapSeq, r.Snaps = 3, []uint64{4} }), ErrRequest},
 		{"trailing zero snap", write(func(r *Request) { r.SnapSeq, r.Snaps = 5, []uint64{5, 0} }), ErrRequest},
-		{"seq above MAXSNAP", write(func(r *Request) { r.SnapSeq = NoSnap }), ErrRequest},
-		{"rollback with another op", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpAssertVersion, Version: 1}, rollback} }), ErrOperation},
+		{"seq above MAXSNAP", write(func(r *Request) { r.SnapSeq = cephosd.NoSnap }), ErrRequest},
+		{"rollback with another op", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpAssertVersion, Version: 1}, rollback} }), cephosd.ErrOperation},
 		{"rollback to snap 0", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback}} }), ErrRequest},
-		{"rollback above MAXSNAP", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: NoSnap}} }), ErrRequest},
-		{"FAILOK rollback", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4, Flags: OpFailOK}} }), ErrOperation},
+		{"rollback above MAXSNAP", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: cephosd.NoSnap}} }), ErrRequest},
+		{"FAILOK rollback", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4, Flags: OpFailOK}} }), cephosd.ErrOperation},
 		{"rollback with data", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4, Data: []byte{1}}} }), ErrRequest},
 		{"rollback with extent", write(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4, Offset: 1}} }), ErrRequest},
 		{"rollback with listing budget", write(func(r *Request) {
 			r.Operations = []Operation{{Code: ceph.OSDOpRollback, Snap: 4, ListSnaps: ListSnapsInput{MaxOutputBytes: 1}}}
 		}), ErrRequest},
-		{"listing with another op", read(func(r *Request) { r.Operations = []Operation{list, {Code: ceph.OSDOpStat}} }), ErrOperation},
+		{"listing with another op", read(func(r *Request) { r.Operations = []Operation{list, {Code: ceph.OSDOpStat}} }), cephosd.ErrOperation},
 		{"listing at a snapshot", read(func(r *Request) { r.Operations = []Operation{list}; r.ReadSnap = 4 }), ErrRequest},
 		{"listing without budget", read(func(r *Request) { r.Operations = []Operation{{Code: ceph.OSDOpListSnaps}} }), ErrRequest},
 		{"listing budget above frame", read(func(r *Request) {
@@ -135,7 +136,7 @@ func TestSnapshotRequestRefusalsBeforeEncoding(t *testing.T) {
 		}), ErrRequest},
 		{"FAILOK listing", read(func(r *Request) {
 			r.Operations = []Operation{{Code: ceph.OSDOpListSnaps, Flags: OpFailOK, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}}
-		}), ErrOperation},
+		}), cephosd.ErrOperation},
 		{"listing with snap id", read(func(r *Request) {
 			r.Operations = []Operation{{Code: ceph.OSDOpListSnaps, Snap: 1, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}}
 		}), ErrRequest},
@@ -163,12 +164,12 @@ func TestSnapshotRequestRefusalsBeforeEncoding(t *testing.T) {
 	if _, err := EncodeRequest(ordered, oracleFeatures, 1024); err != nil {
 		t.Fatal("ORDERSNAP with an empty SnapContext refused", err)
 	}
-	head := read(func(r *Request) { r.ReadSnap = NoSnap })
+	head := read(func(r *Request) { r.ReadSnap = cephosd.NoSnap })
 	if _, err := EncodeRequest(head, oracleFeatures, 1024); err != nil {
 		t.Fatal("explicit head read refused", err)
 	}
 	classRead := read(func(r *Request) {
-		r.ReadSnap = MaxSnap
+		r.ReadSnap = cephosd.MaxSnap
 		r.Operations = []Operation{{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}
 	})
 	if _, err := EncodeRequest(classRead, oracleFeatures, 1024); err != nil {
@@ -204,12 +205,12 @@ func encodeSnapList(version, compat uint8, clones []Clone, seq uint64, extra []b
 }
 
 func TestDecodeSnapListBoundaries(t *testing.T) {
-	clones := []Clone{{ID: 2, Snaps: []uint64{2}, Overlap: []Extent{{0, 3}}, Size: 3}, {ID: NoSnap, Snaps: []uint64{}, Overlap: []Extent{}, Size: 11}}
+	clones := []Clone{{ID: 2, Snaps: []uint64{2}, Overlap: []Extent{{0, 3}}, Size: 3}, {ID: cephosd.NoSnap, Snaps: []uint64{}, Overlap: []Extent{}, Size: 11}}
 	list, err := DecodeSnapList(encodeSnapList(2, 1, clones, 7, nil))
 	if err != nil || list.Seq != 7 || len(list.Clones) != 2 || list.Clones[0].ID != 2 || list.Clones[0].Overlap[0] != (Extent{0, 3}) || list.Clones[1].Size != 11 {
 		t.Fatal("valid snapshot listing differs", list, err)
 	}
-	if list, err = DecodeSnapList(encodeSnapList(1, 1, clones, 0, nil)); err != nil || list.Seq != NoSnap {
+	if list, err = DecodeSnapList(encodeSnapList(1, 1, clones, 0, nil)); err != nil || list.Seq != cephosd.NoSnap {
 		t.Fatal("version 1 listing must report NoSnap seq", list, err)
 	}
 	if _, err = DecodeSnapList(encodeSnapList(3, 2, clones, 7, []byte{9})); err != nil {
@@ -226,7 +227,7 @@ func TestDecodeSnapListBoundaries(t *testing.T) {
 		"trailing bytes":       append(bytes.Clone(valid), 0),
 		"truncated":            valid[:len(valid)-1],
 		"head not last":        encodeSnapList(2, 1, []Clone{clones[1], clones[0]}, 7, nil),
-		"head with snaps":      encodeSnapList(2, 1, []Clone{{ID: NoSnap, Snaps: []uint64{1}}}, 7, nil),
+		"head with snaps":      encodeSnapList(2, 1, []Clone{{ID: cephosd.NoSnap, Snaps: []uint64{1}}}, 7, nil),
 		"SNAPDIR clone":        encodeSnapList(2, 1, []Clone{{ID: SnapDir}}, 7, nil),
 		"oversized count":      append(xattrLiteral(t, "0201 04000000 ffffffff"), make([]byte, 0)...),
 	} {
@@ -257,7 +258,7 @@ func TestSnapshotReplyValidation(t *testing.T) {
 	}
 
 	list := Operation{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 64}}
-	data := encodeSnapList(2, 1, []Clone{{ID: NoSnap, Size: 1}}, 0, nil)
+	data := encodeSnapList(2, 1, []Clone{{ID: cephosd.NoSnap, Size: 1}}, 0, nil)
 	if err := ValidateListSnapsReply(list, OperationResult{Code: ceph.OSDOpListSnaps, PayloadLength: uint32(len(data)), Data: data}, true); err != nil {
 		t.Fatal("listing reply rejected", err)
 	}

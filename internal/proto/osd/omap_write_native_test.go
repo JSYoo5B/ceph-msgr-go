@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -65,16 +66,16 @@ func TestDecodeFreshNativeOmapWriteReplies(t *testing.T) {
 		dataSize int
 	}{
 		{name: "omap-write-native-reply-v6-all-success", ops: omapWriteNativeOperations(),
-			flags: FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, results: []int32{0, 0, 0, 0, 0},
+			flags: cephosd.FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, results: []int32{0, 0, 0, 0, 0},
 			lengths: []uint64{0, 47, 5, 18, 0}, outputs: [][]byte{[]byte("\x00\xffH\n\x80"), nil, nil, nil, nil}, dataSize: 5},
 		{name: "omap-write-native-reply-v6-header-empty", ops: []Operation{{Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}}},
-			flags: FlagAck | FlagRead | FlagReturnVec, results: []int32{0}, lengths: []uint64{0}, outputs: [][]byte{nil}},
+			flags: cephosd.FlagAck | FlagRead | FlagReturnVec, results: []int32{0}, lengths: []uint64{0}, outputs: [][]byte{nil}},
 		{name: "omap-write-native-reply-v6-rmkeys-enoent", ops: []Operation{{Code: ceph.OSDOpOmapRemoveKeys, Omap: OmapInput{Keys: []string{"k"}}}},
 			flags: FlagWrite | FlagReturnVec, code: -2, results: []int32{-2}, lengths: []uint64{9}, outputs: [][]byte{nil}},
 		{name: "omap-write-native-reply-v6-failok-clear", ops: []Operation{
 			{Code: ceph.OSDOpOmapClear, Flags: OpFailOK},
 			{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
-		}, flags: FlagOnDisk | FlagWrite | FlagReturnVec, results: []int32{-2, 0}, lengths: []uint64{0, 14}, outputs: [][]byte{nil, nil}},
+		}, flags: cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, results: []int32{-2, 0}, lengths: []uint64{0, 14}, outputs: [][]byte{nil, nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"testing"
 )
@@ -16,7 +17,7 @@ import (
 func TestCopyFromFlagClassification(t *testing.T) {
 	for _, code := range []uint16{ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2} {
 		for flag := 0; flag < 256; flag++ {
-			for _, snap := range []uint64{5, 0, NoSnap} {
+			for _, snap := range []uint64{5, 0, cephosd.NoSnap} {
 				if snap != 5 && flag&int(CopyFromMapSnapClone) == 0 {
 					continue
 				}
@@ -41,7 +42,7 @@ func copyFromFlagCell(t *testing.T, code uint16, flag int, snap uint64) {
 		for name, encode := range inactiveCopyFromEncoders() {
 			m, err := encode(r)
 			// A clone id at the head is a refused input, not a refused flag.
-			want := ErrOperation
+			want := cephosd.ErrOperation
 			if readFlags&^0x0e == 0 && (flag&32 == 0 || code == ceph.OSDOpCopyFrom2) {
 				want = ErrRequest
 			}
@@ -64,7 +65,7 @@ func copyFromFlagCell(t *testing.T, code uint16, flag int, snap uint64) {
 // OSD. These are encoder boundaries, not daemon acceptance of extreme values.
 func TestCopyFromSnapshotVersionClassification(t *testing.T) {
 	for _, code := range []uint16{ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2} {
-		for _, snap := range []uint64{0, 1, MaxSnap, NoSnap, SnapDir} {
+		for _, snap := range []uint64{0, 1, cephosd.MaxSnap, cephosd.NoSnap, SnapDir} {
 			for _, version := range []uint64{0, 1, ^uint64(0)} {
 				op := copyFromOperation(code)
 				op.CopyFrom.Snap = snap
@@ -102,9 +103,9 @@ func TestCopyFromSelfSourceClassification(t *testing.T) {
 		refused bool
 	}{
 		{"head-zero", self(0), "", false},
-		{"head-nosnap", self(NoSnap), "", false},
+		{"head-nosnap", self(cephosd.NoSnap), "", false},
 		{"snap-one", self(1), "", true},
-		{"snap-max", self(MaxSnap), "", true},
+		{"snap-max", self(cephosd.MaxSnap), "", true},
 		{"snap-with-version", edit(5, func(in *CopyFromInput) { in.Version = ^uint64(0) }), "", true},
 		{"source-key-equals-name", edit(5, func(in *CopyFromInput) { in.Locator.Key = "destination" }), "", true},
 		{"destination-key-equals-name", self(5), "destination", true},

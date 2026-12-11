@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -83,9 +84,6 @@ const (
 	osdOpRequestV8Features  = 1<<8 | featurePGID64 | featureRadosBackoff | featureNewOSDOpEncoding
 	tellCommandMessage      = ceph.TellCommandMessage
 )
-
-// BackoffAckBlock is a client's acknowledgement of a BLOCK.
-const BackoffAckBlock uint8 = osdproto.BackoffAckBlock
 
 // Locator is an object_locator_t: the pool, the locator key, the
 // namespace and the explicit hash (-1 for none).
@@ -371,8 +369,8 @@ func (s *PeerSession) SendBackoff(ctx context.Context, b ClientBackoff) error {
 	if err := publicSession(s); err != nil {
 		return err
 	}
-	if b.Op != osdclient.BackoffBlock && b.Op != osdclient.BackoffUnblock {
-		return daemon.NotSent(fmt.Errorf("%w: an OSD sends only BLOCK and UNBLOCK", osdproto.ErrOperation))
+	if b.Op != cephosd.BackoffBlock && b.Op != cephosd.BackoffUnblock {
+		return daemon.NotSent(fmt.Errorf("%w: an OSD sends only BLOCK and UNBLOCK", cephosd.ErrOperation))
 	}
 	if !s.peer.hasFeatures(featureRadosBackoff) {
 		return ErrPeerFeature
@@ -385,8 +383,8 @@ func (s *PeerSession) SendBackoff(ctx context.Context, b ClientBackoff) error {
 	return s.peer.send(ctx, m, nil)
 }
 
-func internalCursor(c osdclient.PGCursor) osdproto.PGCursor {
-	return osdproto.PGCursor{Key: c.Key, Object: c.Object, Namespace: c.Namespace, Snap: c.Snapshot, Hash: c.Hash, Max: c.Max, Pool: c.Pool, Raw: c.Raw}
+func internalCursor(c osdclient.PGCursor) cephosd.PGCursor {
+	return cephosd.PGCursor{Key: c.Key, Object: c.Object, Namespace: c.Namespace, Snap: c.Snapshot, Hash: c.Hash, Max: c.Max, Pool: c.Pool, Raw: c.Raw}
 }
 
 // SendWatchNotify sends an MWatchNotify 3/1 on a public session.

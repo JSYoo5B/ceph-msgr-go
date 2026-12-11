@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -76,7 +77,7 @@ func TestErasureReexecutedVectorRefusedOnShardEncoders(t *testing.T) {
 			if !ErasureReexecutedVector(ops) {
 				t.Fatal("refused vector not classified", name)
 			}
-			if m, err := encode(sparseReadCompoundRequest(ops), 0); !errors.Is(err, ErrOperation) || m.Type != 0 || len(m.Front) != 0 || len(m.Data) != 0 {
+			if m, err := encode(sparseReadCompoundRequest(ops), 0); !errors.Is(err, cephosd.ErrOperation) || m.Type != 0 || len(m.Front) != 0 || len(m.Data) != 0 {
 				t.Fatal("EC re-executed vector encoded on a shard", version, name, err)
 			}
 			if m, err := encode(sparseReadCompoundRequest(ops), -1); err != nil || m.Type != ceph.OSDOpMessage {

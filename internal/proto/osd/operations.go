@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -71,7 +72,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 	var stagedXattr, stagedOmap, stagedAny, afterCall bool
 	for _, op := range ops {
 		if !SupportedOperation(op.Code) || op.Code == ceph.OSDOpPGNLS || op.Code == ceph.OSDOpPGNLSFilter || op.Code == ceph.OSDOpScrubList || op.Flags&^(OpExclusive|OpFailOK|fadviseFlags(op.Code)|referenceFlag(op.Code)) != 0 || op.Flags&OpExclusive != 0 && op.Code != ceph.OSDOpCreate {
-			return 0, 0, ErrOperation
+			return 0, 0, cephosd.ErrOperation
 		}
 		if len(op.Data) > math.MaxUint32 {
 			return 0, 0, wire.ErrLimit
@@ -95,7 +96,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		}
 		if IsWatchOperation(op.Code) {
 			if len(ops) != 1 {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			if op.SparseRead != (SparseReadInput{}) {
 				return 0, 0, ErrRequest
@@ -115,7 +116,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			// Standalone, or the reviewed SPARSE_READ/READ compound whose
 			// shape and summed budgets validateSparseReadCompoundWork checked.
 			if len(ops) != 1 && !SparseReadCompound(ops) {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			if op.MapExt != (MapExtInput{}) || op.Checksum != (ChecksumInput{}) {
 				return 0, 0, ErrRequest
@@ -131,7 +132,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		}
 		if op.Code == ceph.OSDOpMapExt || op.Code == ceph.OSDOpChecksum {
 			if op.Code == ceph.OSDOpMapExt && len(ops) != 1 {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			if op.ListWatchers != (ListWatchersInput{}) {
 				return 0, 0, ErrRequest
@@ -153,7 +154,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			// Observe committed head registrations only; compound ordering and
 			// snapshot watcher semantics are deliberately outside this subset.
 			if len(ops) != 1 {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			if err := validateListWatchersOperation(op, limit); err != nil {
 				return 0, 0, err
@@ -169,7 +170,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			// snapset, and LIST_SNAPS must be alone at SNAPDIR. Neither
 			// is combined with other operations.
 			if len(ops) != 1 {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			mode, err := validateSnapOperation(op, limit)
 			if err != nil {
@@ -195,7 +196,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		if op.Code == ceph.OSDOpUnsetManifest {
 			// Characterized only as a standalone, inputless operation.
 			if len(ops) != 1 || op.Flags != 0 || op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.CopyFrom != (CopyFromInput{}) {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			flags |= FlagWrite
 			continue
@@ -238,7 +239,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			// lead its vector and may be followed only by xattr writes, the
 			// characterized compound; SET_REDIRECT stays standalone.
 			if !copyFromVectorAllowed(ops) {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			validate := validateCopyFromOperation
 			if op.Code == ceph.OSDOpSetRedirect {
@@ -271,7 +272,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			// other staged write, and an explicit read or guard after a
 			// CALL, stay rejected.
 			if stagedAny {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			mode, inputBytes, err := validateClassOperation(op, limit)
 			if err != nil {
@@ -303,7 +304,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			return 0, 0, ErrRequest
 		}
 		if afterCall && readModeOperation(op.Code) {
-			return 0, 0, ErrOperation
+			return 0, 0, cephosd.ErrOperation
 		}
 		stagedAny = stagedAny || writeOperation(op.Code) && (op.Code != ceph.OSDOpCreate || op.Flags&OpFailOK != 0)
 		if IsOmapOperation(op.Code) {
@@ -315,7 +316,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			// the backend. Keep reads after any staged OMAP write, including
 			// FAILOK, unsupported until independently characterized.
 			if stagedOmap && mode == FlagRead {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			stagedOmap = stagedOmap || mode == FlagWrite
 			if inputBytes > uint64(limit)-total {
@@ -337,7 +338,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			// than the transaction's staged SET/RM attrs. Keep this ordering
 			// unsupported until independently characterized, including FAILOK.
 			if stagedXattr && (op.Code == ceph.OSDOpGetXattr || op.Code == ceph.OSDOpGetXattrs || op.Code == ceph.OSDOpCompareXattr) {
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 			if op.Code == ceph.OSDOpSetXattr || op.Code == ceph.OSDOpRemoveXattr {
 				stagedXattr = true
@@ -358,7 +359,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		// Keep every possible boundary across intervening FAILOK operations:
 		// callers do not supply the original size or remote execution state.
 		if (op.Code == ceph.OSDOpRead || op.Code == ceph.OSDOpCompareExtent) && stagedDigestSize > 0 && op.Offset == 0 && op.Length >= stagedDigestSize {
-			return 0, 0, ErrOperation
+			return 0, 0, cephosd.ErrOperation
 		}
 		switch op.Code {
 		case ceph.OSDOpRead:

@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -67,7 +68,7 @@ func encodeReplicatedPGList(r PGListRequest, features uint64, limit uint32, vers
 	encodeSPG(&e, r.PG, shard)
 	e.U32(r.PG.Seed)
 	e.U32(r.MapEpoch)
-	e.U32(uint32(FlagRead | FlagOnDisk | FlagReturnVec | flagPGOp))
+	e.U32(uint32(FlagRead | cephosd.FlagOnDisk | FlagReturnVec | flagPGOp))
 	identity := wire.Encoder{}
 	identity.U8(0)
 	identity.U64(0)
@@ -93,7 +94,7 @@ func encodeReplicatedPGList(r PGListRequest, features uint64, limit uint32, vers
 	e.U64(0)
 	e.U64(0)
 	e.U32(uint32(len(payload)))
-	e.U64(NoSnap)
+	e.U64(cephosd.NoSnap)
 	e.U64(0)
 	e.U32(0)
 	e.U32(0) // Attempt zero; no resend on split or unblock.

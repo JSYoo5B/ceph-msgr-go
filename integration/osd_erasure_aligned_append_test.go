@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
@@ -164,7 +165,7 @@ func erasureAlignedAppend(t *testing.T, width erasureWidth) {
 				}
 				return
 			}
-			if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+			if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatalf("Go: an admitted step was not applied ONDISK: code %d, error %v", reply.Code, err)
 			}
 			if native != 0 {

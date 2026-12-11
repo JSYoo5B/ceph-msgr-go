@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -286,7 +287,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 		}
 		r := osdObjectRequest(oracle, ops...)
 		r.ModificationTime = osd.Time{Seconds: 1700000000, Nanoseconds: 123456789}
-		if reply, err := o.Request(ctx, r); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if reply, err := o.Request(ctx, r); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("seed xattr native baseline", err)
 		}
 	}
@@ -382,7 +383,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			if reply.Code != tc.code || reply.Transaction == 0 || reply.GlobalID == 0 || reply.Object != request.Object.Name || reply.PG.Pool != uint64(oracle.Pool) || reply.PG.Seed != oracle.Hash || reply.MapEpoch < oracle.Epoch || len(reply.Operations) != len(tc.ops) {
 				t.Fatal("xattr reply routing/result identity differs", reply)
 			}
-			if tc.write && tc.code >= 0 && reply.Flags&osd.ReplyOnDisk == 0 {
+			if tc.write && tc.code >= 0 && reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("metadata mutation lacks server ONDISK completion")
 			}
 			var raw []byte

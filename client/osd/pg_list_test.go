@@ -6,12 +6,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -22,7 +22,7 @@ func pgListData() []byte {
 	c := wire.Encoder{}
 	c.String("route")
 	c.String("last")
-	c.U64(osdproto.NoSnap)
+	c.U64(cephosd.NoSnap)
 	c.U32(42)
 	c.U8(0)
 	c.String("tenant")
@@ -44,7 +44,7 @@ func pgListSyntheticReply(t *testing.T, r PGListRequest, data []byte, code int32
 	if code < 0 {
 		result = code
 	}
-	m := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{result}, code, osdproto.FlagOnDisk|osdproto.FlagAck)
+	m := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{result}, code, cephosd.FlagOnDisk|cephosd.FlagAck)
 	// This independent synthetic helper's object identity is osd-codec (9 bytes).
 	n := int(binary.LittleEndian.Uint32(m.Front))
 	m.Front = append(make([]byte, 4), m.Front[4+n:]...)

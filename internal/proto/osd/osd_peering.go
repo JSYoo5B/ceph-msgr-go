@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -73,155 +74,7 @@ const (
 	hobjectVersion       = 4
 )
 
-// ErrOSDPeerVersion reports an OSD peering or replication message whose
-// header version and compat are not the ones the pinned Tentacle encoder
-// writes, including versions inside the message's compat range.
-var ErrOSDPeerVersion = errors.New("ceph messenger: OSD peer message version not admitted")
-
-// ErrOSDPeerContent reports consumer-supplied OSD peering or replication
-// content that cannot be encoded as the pinned encoder would: a malformed raw
-// structure, a structure version the pinned encoder does not write, or a
-// message over the limit.
-var ErrOSDPeerContent = errors.New("ceph messenger: invalid OSD peer message content")
-
 const maxOSDPeerEntries = 1 << 20
-
-// BlkinTrace is the blkin_trace_info a Messenger message carries
-// (Message::encode_trace in msg/Message.cc): trace, span and parent span
-// IDs. A message without a trace carries zeros, which is the zero value.
-type BlkinTrace struct {
-	TraceID, SpanID, ParentSpanID uint64
-}
-
-// OSDReqID is an osd_reqid_t (structure 2/2): the requesting entity name
-// (type and number), its TID and its incarnation.
-type OSDReqID struct {
-	NameType uint8
-	NameNum  int64
-	TID      uint64
-	Inc      int32
-}
-
-// HObject is an hobject_t (structure 4/3, common/hobject.cc): locator key,
-// object name, snapshot, hash, the max marker, namespace and pool.
-type HObject struct {
-	Key, Name string
-	Snap      uint64
-	Hash      uint32
-	Max       bool
-	Namespace string
-	Pool      int64
-}
-
-// PGLease is a pg_lease_t (structure 1/1): readable_until, readable_until_ub
-// and interval, each a ceph::signedspan.
-type PGLease struct {
-	ReadableUntil, ReadableUntilUB, Interval Span
-}
-
-// PGLeaseAck is a pg_lease_ack_t (structure 1/1).
-type PGLeaseAck struct {
-	ReadableUntilUB Span
-}
-
-// PGNotify is a pg_notify_t (structure 4/2): the query and send epochs, the
-// target and sender shards and the sender's PG feature claim
-// (pg_feature_vec_t), carried unchanged. Info is a complete pg_info_t and
-// PastIntervals a complete PastIntervals structure.
-type PGNotify struct {
-	QueryEpoch, EpochSent uint32
-	Info                  []byte
-	To, From              int8
-	PastIntervals         []byte
-	PGFeatures            uint64
-}
-
-// Query types of pg_query_t (osd/osd_types.h).
-const (
-	PGQueryInfo    int32 = 0
-	PGQueryLog     int32 = 1
-	PGQueryMissing int32 = 4
-	PGQueryFullLog int32 = 5
-)
-
-// PGQuery is a pg_query_t (structure 3/3). Since is meaningful for a LOG
-// query. History is a complete pg_history_t structure.
-type PGQuery struct {
-	Type      int32
-	Since     EVersion
-	History   []byte
-	EpochSent uint32
-	To, From  int8
-}
-
-// OSDPGNotify2 is MOSDPGNotify2 1/1, sent at CEPH_MSG_PRIO_HIGH by its
-// constructor. Its map epoch is Notify.EpochSent and its minimum epoch
-// Notify.QueryEpoch (MOSDPGNotify2::get_map_epoch, get_min_epoch).
-type OSDPGNotify2 struct {
-	PG     SPGID
-	Notify PGNotify
-}
-
-// OSDPGQuery2 is MOSDPGQuery2 1/1, sent at CEPH_MSG_PRIO_HIGH by its
-// constructor; its map and minimum epochs are Query.EpochSent.
-type OSDPGQuery2 struct {
-	PG    SPGID
-	Query PGQuery
-}
-
-// OSDPGInfo2 is MOSDPGInfo2 1/1, sent at CEPH_MSG_PRIO_HIGH by its
-// constructor. Info is a complete pg_info_t structure; Lease and LeaseAck are
-// nil when absent.
-type OSDPGInfo2 struct {
-	PG                  SPGID
-	EpochSent, MinEpoch uint32
-	Info                []byte
-	Lease               *PGLease
-	LeaseAck            *PGLeaseAck
-}
-
-// OSDPGLog is MOSDPGLog 6/6, sent at CEPH_MSG_PRIO_HIGH by its constructor.
-// Info (pg_info_t), Log (pg_log_t), Missing (pg_missing_t) and PastIntervals
-// are complete raw structures. Missing is encoded for the session's features:
-// its pg_missing_item entries select their form by SERVER_OCTOPUS
-// (osd/osd_types.h pg_missing_item::encode), and the pinned encoder asserts
-// SERVER_NAUTILUS of the session. The PG is the pg_t inside Info with the
-// shard To (MOSDPGLog::get_spg); SPG reads it. Lease is nil when absent.
-type OSDPGLog struct {
-	Epoch, QueryEpoch  uint32
-	Info, Log, Missing []byte
-	PastIntervals      []byte
-	To, From           int8
-	Lease              *PGLease
-}
-
-// OSDPGTrim is MOSDPGTrim 2/2: trim the PG's log to TrimTo.
-type OSDPGTrim struct {
-	Epoch  uint32
-	PG     SPGID
-	TrimTo EVersion
-}
-
-// OSDPGLease is MOSDPGLease 1/1.
-type OSDPGLease struct {
-	Epoch uint32
-	PG    SPGID
-	Lease PGLease
-}
-
-// OSDPGLeaseAck is MOSDPGLeaseAck 1/1.
-type OSDPGLeaseAck struct {
-	Epoch    uint32
-	PG       SPGID
-	LeaseAck PGLeaseAck
-}
-
-// OSDPGRemove is MOSDPGRemove 3/3. PGs is a vector: order and repetition are
-// the sender's.
-type OSDPGRemove struct {
-	Epoch uint32
-	PGs   []SPGID
-}
 
 // osdPeerHeader is one message's admitted header and the segments its
 // pinned encoder may write besides the front.
@@ -238,7 +91,7 @@ func osdPeerDecoder(m message.Message, h osdPeerHeader, limit uint32) (*wire.Dec
 		return nil, message.ErrFrame
 	}
 	if m.Version != h.version || m.CompatVersion != h.compat {
-		return nil, fmt.Errorf("%w: %w: header %d/%d, admitted %d/%d", ErrOSDPeerVersion, wire.ErrVersion, m.Version, m.CompatVersion, h.version, h.compat)
+		return nil, fmt.Errorf("%w: %w: header %d/%d, admitted %d/%d", cephosd.ErrOSDPeerVersion, wire.ErrVersion, m.Version, m.CompatVersion, h.version, h.compat)
 	}
 	if osdPeerMessageHeader+uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data)) > uint64(limit) {
 		return nil, wire.ErrLimit
@@ -262,7 +115,7 @@ func osdPeerBound(limit uint32, sizes ...int) error {
 		total += uint64(n)
 	}
 	if total > uint64(limit) {
-		return fmt.Errorf("%w: %w", ErrOSDPeerContent, wire.ErrLimit)
+		return fmt.Errorf("%w: %w", cephosd.ErrOSDPeerContent, wire.ErrLimit)
 	}
 	return nil
 }
@@ -278,7 +131,7 @@ func osdPeerMessage(h osdPeerHeader, priority uint16, tid uint64, e *wire.Encode
 
 func osdPeerRaw(what string, b []byte, known uint8) error {
 	if !codec.CheckRawStructure(b, known) {
-		return fmt.Errorf("%w: %s is not one complete structure", ErrOSDPeerContent, what)
+		return fmt.Errorf("%w: %s is not one complete structure", cephosd.ErrOSDPeerContent, what)
 	}
 	return nil
 }
@@ -307,25 +160,25 @@ func encodeStructure(e *wire.Encoder, version, compat uint8, body func(*wire.Enc
 	e.Struct(version, compat, inner.Data)
 }
 
-func decodeExactSPGID(d *wire.Decoder) SPGID {
+func decodeExactSPGID(d *wire.Decoder) cephosd.SPGID {
 	p := exactStructure(d, 1, 1)
-	pg := SPGID{PG: DecodePGID(p), Shard: int8(p.U8())}
+	pg := cephosd.SPGID{PG: DecodePGID(p), Shard: int8(p.U8())}
 	exactEnd(d, p)
 	return pg
 }
 
-func encodePGShard(e *wire.Encoder, s PGShard) {
+func encodePGShard(e *wire.Encoder, s cephosd.PGShard) {
 	encodeStructure(e, 1, 1, func(e *wire.Encoder) { e.U32(uint32(s.OSD)); e.U8(uint8(s.Shard)) })
 }
 
-func decodeExactPGShard(d *wire.Decoder) PGShard {
+func decodeExactPGShard(d *wire.Decoder) cephosd.PGShard {
 	p := exactStructure(d, 1, 1)
-	s := PGShard{OSD: int32(p.U32()), Shard: int8(p.U8())}
+	s := cephosd.PGShard{OSD: int32(p.U32()), Shard: int8(p.U8())}
 	exactEnd(d, p)
 	return s
 }
 
-func encodeOSDReqID(e *wire.Encoder, r OSDReqID) {
+func encodeOSDReqID(e *wire.Encoder, r cephosd.OSDReqID) {
 	encodeStructure(e, 2, 2, func(e *wire.Encoder) {
 		e.U8(r.NameType)
 		e.U64(uint64(r.NameNum))
@@ -334,9 +187,9 @@ func encodeOSDReqID(e *wire.Encoder, r OSDReqID) {
 	})
 }
 
-func decodeOSDReqID(d *wire.Decoder) OSDReqID {
+func decodeOSDReqID(d *wire.Decoder) cephosd.OSDReqID {
 	p := exactStructure(d, 2, 2)
-	r := OSDReqID{NameType: p.U8(), NameNum: int64(p.U64()), TID: p.U64(), Inc: int32(p.U32())}
+	r := cephosd.OSDReqID{NameType: p.U8(), NameNum: int64(p.U64()), TID: p.U64(), Inc: int32(p.U32())}
 	exactEnd(d, p)
 	return r
 }
@@ -344,11 +197,11 @@ func decodeOSDReqID(d *wire.Decoder) OSDReqID {
 // hobjectWireSize is the encoded size of o as encodeHObject writes it,
 // computed without building it: the structure header and length, key,
 // name, snap, hash, max, namespace and pool.
-func hobjectWireSize(o HObject) int {
+func hobjectWireSize(o cephosd.HObject) int {
 	return 6 + 4 + len(o.Key) + 4 + len(o.Name) + 8 + 4 + 1 + 4 + len(o.Namespace) + 8
 }
 
-func encodeHObject(e *wire.Encoder, o HObject) {
+func encodeHObject(e *wire.Encoder, o cephosd.HObject) {
 	encodeStructure(e, 4, 3, func(e *wire.Encoder) {
 		e.String(o.Key)
 		e.String(o.Name)
@@ -360,23 +213,23 @@ func encodeHObject(e *wire.Encoder, o HObject) {
 	})
 }
 
-func decodeHObject(d *wire.Decoder) HObject {
+func decodeHObject(d *wire.Decoder) cephosd.HObject {
 	p := exactStructure(d, 4, 3)
-	o := HObject{Key: p.String(), Name: p.String(), Snap: p.U64(), Hash: p.U32(), Max: p.Bool(), Namespace: p.String(), Pool: int64(p.U64())}
+	o := cephosd.HObject{Key: p.String(), Name: p.String(), Snap: p.U64(), Hash: p.U32(), Max: p.Bool(), Namespace: p.String(), Pool: int64(p.U64())}
 	exactEnd(d, p)
 	return o
 }
 
-func encodeTrace(e *wire.Encoder, t BlkinTrace) {
+func encodeTrace(e *wire.Encoder, t cephosd.BlkinTrace) {
 	e.U64(t.TraceID)
 	e.U64(t.SpanID)
 	e.U64(t.ParentSpanID)
 }
-func decodeTrace(d *wire.Decoder) BlkinTrace {
-	return BlkinTrace{TraceID: d.U64(), SpanID: d.U64(), ParentSpanID: d.U64()}
+func decodeTrace(d *wire.Decoder) cephosd.BlkinTrace {
+	return cephosd.BlkinTrace{TraceID: d.U64(), SpanID: d.U64(), ParentSpanID: d.U64()}
 }
 
-func encodePGLease(e *wire.Encoder, l PGLease) {
+func encodePGLease(e *wire.Encoder, l cephosd.PGLease) {
 	encodeStructure(e, 1, 1, func(e *wire.Encoder) {
 		encodeSpan(e, l.ReadableUntil)
 		encodeSpan(e, l.ReadableUntilUB)
@@ -384,32 +237,32 @@ func encodePGLease(e *wire.Encoder, l PGLease) {
 	})
 }
 
-func decodePGLease(d *wire.Decoder) PGLease {
+func decodePGLease(d *wire.Decoder) cephosd.PGLease {
 	p := exactStructure(d, 1, 1)
-	l := PGLease{ReadableUntil: decodeSpan(p), ReadableUntilUB: decodeSpan(p), Interval: decodeSpan(p)}
+	l := cephosd.PGLease{ReadableUntil: decodeSpan(p), ReadableUntilUB: decodeSpan(p), Interval: decodeSpan(p)}
 	exactEnd(d, p)
 	return l
 }
 
-func encodePGLeaseAck(e *wire.Encoder, a PGLeaseAck) {
+func encodePGLeaseAck(e *wire.Encoder, a cephosd.PGLeaseAck) {
 	encodeStructure(e, 1, 1, func(e *wire.Encoder) { encodeSpan(e, a.ReadableUntilUB) })
 }
 
-func decodePGLeaseAck(d *wire.Decoder) PGLeaseAck {
+func decodePGLeaseAck(d *wire.Decoder) cephosd.PGLeaseAck {
 	p := exactStructure(d, 1, 1)
-	a := PGLeaseAck{ReadableUntilUB: decodeSpan(p)}
+	a := cephosd.PGLeaseAck{ReadableUntilUB: decodeSpan(p)}
 	exactEnd(d, p)
 	return a
 }
 
-func encodeOptionalLease(e *wire.Encoder, l *PGLease) {
+func encodeOptionalLease(e *wire.Encoder, l *cephosd.PGLease) {
 	encodeBool(e, l != nil)
 	if l != nil {
 		encodePGLease(e, *l)
 	}
 }
 
-func decodeOptionalLease(d *wire.Decoder) *PGLease {
+func decodeOptionalLease(d *wire.Decoder) *cephosd.PGLease {
 	if !d.Bool() || d.Err() != nil {
 		return nil
 	}
@@ -428,27 +281,27 @@ func cloneRaw(b []byte) []byte {
 
 // PGInfoPG returns the pg_t at the start of a complete pg_info_t structure
 // (pg_info_t::encode writes pgid.pgid first).
-func PGInfoPG(info []byte) (PGID, error) {
+func PGInfoPG(info []byte) (cephosd.PGID, error) {
 	d := wire.NewDecoder(info)
 	if !codec.CheckRawStructure(info, pgInfoVersion) {
-		return PGID{}, fmt.Errorf("%w: info is not one pg_info_t structure", ErrOSDPeerContent)
+		return cephosd.PGID{}, fmt.Errorf("%w: info is not one pg_info_t structure", cephosd.ErrOSDPeerContent)
 	}
 	_, p := d.Struct(pgInfoVersion)
 	pg := DecodePGID(p)
 	if err := p.Err(); err != nil {
-		return PGID{}, fmt.Errorf("%w: %w", ErrOSDPeerContent, err)
+		return cephosd.PGID{}, fmt.Errorf("%w: %w", cephosd.ErrOSDPeerContent, err)
 	}
 	return pg, nil
 }
 
 // PGLogSPG is the PG a stock receiver files l under: the pg_t of l.Info
 // with the shard l.To (MOSDPGLog::get_spg).
-func PGLogSPG(l OSDPGLog) (SPGID, error) {
+func PGLogSPG(l cephosd.OSDPGLog) (cephosd.SPGID, error) {
 	pg, err := PGInfoPG(l.Info)
-	return SPGID{PG: pg, Shard: l.To}, err
+	return cephosd.SPGID{PG: pg, Shard: l.To}, err
 }
 
-func encodePGNotify(e *wire.Encoder, n PGNotify) {
+func encodePGNotify(e *wire.Encoder, n cephosd.PGNotify) {
 	encodeStructure(e, 4, 2, func(e *wire.Encoder) {
 		e.U32(n.QueryEpoch)
 		e.U32(n.EpochSent)
@@ -460,15 +313,15 @@ func encodePGNotify(e *wire.Encoder, n PGNotify) {
 	})
 }
 
-func decodePGNotify(d *wire.Decoder) PGNotify {
+func decodePGNotify(d *wire.Decoder) cephosd.PGNotify {
 	p := exactStructure(d, 4, 2)
-	n := PGNotify{QueryEpoch: p.U32(), EpochSent: p.U32(), Info: codec.RawStructure(p, pgInfoVersion), To: int8(p.U8()), From: int8(p.U8()),
+	n := cephosd.PGNotify{QueryEpoch: p.U32(), EpochSent: p.U32(), Info: codec.RawStructure(p, pgInfoVersion), To: int8(p.U8()), From: int8(p.U8()),
 		PastIntervals: codec.RawStructure(p, pastIntervalsVersion), PGFeatures: p.U64()}
 	exactEnd(d, p)
 	return n
 }
 
-func encodePGQuery(e *wire.Encoder, q PGQuery) {
+func encodePGQuery(e *wire.Encoder, q cephosd.PGQuery) {
 	encodeStructure(e, 3, 3, func(e *wire.Encoder) {
 		e.U32(uint32(q.Type))
 		encodeEVersion(e, q.Since)
@@ -479,9 +332,9 @@ func encodePGQuery(e *wire.Encoder, q PGQuery) {
 	})
 }
 
-func decodePGQuery(d *wire.Decoder) PGQuery {
+func decodePGQuery(d *wire.Decoder) cephosd.PGQuery {
 	p := exactStructure(d, 3, 3)
-	q := PGQuery{Type: int32(p.U32()), Since: DecodeEVersion(p), History: codec.RawStructure(p, pgHistoryVersion), EpochSent: p.U32(), To: int8(p.U8()), From: int8(p.U8())}
+	q := cephosd.PGQuery{Type: int32(p.U32()), Since: DecodeEVersion(p), History: codec.RawStructure(p, pgHistoryVersion), EpochSent: p.U32(), To: int8(p.U8()), From: int8(p.U8())}
 	exactEnd(d, p)
 	return q
 }
@@ -498,7 +351,7 @@ var (
 )
 
 // EncodeOSDPGNotify2 builds MOSDPGNotify2 1/1.
-func EncodeOSDPGNotify2(n OSDPGNotify2, limit uint32) (message.Message, error) {
+func EncodeOSDPGNotify2(n cephosd.OSDPGNotify2, limit uint32) (message.Message, error) {
 	if err := errors.Join(osdPeerBound(limit, len(n.Notify.Info), len(n.Notify.PastIntervals)),
 		osdPeerRaw("info", n.Notify.Info, pgInfoVersion), osdPeerRaw("past_intervals", n.Notify.PastIntervals, pastIntervalsVersion)); err != nil {
 		return message.Message{}, err
@@ -510,7 +363,7 @@ func EncodeOSDPGNotify2(n OSDPGNotify2, limit uint32) (message.Message, error) {
 }
 
 // DecodeOSDPGNotify2 reads MOSDPGNotify2 1/1.
-func DecodeOSDPGNotify2(m message.Message, limit uint32) (n OSDPGNotify2, err error) {
+func DecodeOSDPGNotify2(m message.Message, limit uint32) (n cephosd.OSDPGNotify2, err error) {
 	defer codec.WrapDecode("PG notify", &err)
 	d, err := osdPeerDecoder(m, pgNotify2Header, limit)
 	if err != nil {
@@ -519,13 +372,13 @@ func DecodeOSDPGNotify2(m message.Message, limit uint32) (n OSDPGNotify2, err er
 	n.PG = decodeExactSPGID(d)
 	n.Notify = decodePGNotify(d)
 	if err := d.Done(); err != nil {
-		return OSDPGNotify2{}, err
+		return cephosd.OSDPGNotify2{}, err
 	}
 	return n, nil
 }
 
 // EncodeOSDPGQuery2 builds MOSDPGQuery2 1/1.
-func EncodeOSDPGQuery2(q OSDPGQuery2, limit uint32) (message.Message, error) {
+func EncodeOSDPGQuery2(q cephosd.OSDPGQuery2, limit uint32) (message.Message, error) {
 	if err := errors.Join(osdPeerBound(limit, len(q.Query.History)), osdPeerRaw("history", q.Query.History, pgHistoryVersion)); err != nil {
 		return message.Message{}, err
 	}
@@ -536,7 +389,7 @@ func EncodeOSDPGQuery2(q OSDPGQuery2, limit uint32) (message.Message, error) {
 }
 
 // DecodeOSDPGQuery2 reads MOSDPGQuery2 1/1.
-func DecodeOSDPGQuery2(m message.Message, limit uint32) (q OSDPGQuery2, err error) {
+func DecodeOSDPGQuery2(m message.Message, limit uint32) (q cephosd.OSDPGQuery2, err error) {
 	defer codec.WrapDecode("PG query", &err)
 	d, err := osdPeerDecoder(m, pgQuery2Header, limit)
 	if err != nil {
@@ -545,13 +398,13 @@ func DecodeOSDPGQuery2(m message.Message, limit uint32) (q OSDPGQuery2, err erro
 	q.PG = decodeExactSPGID(d)
 	q.Query = decodePGQuery(d)
 	if err := d.Done(); err != nil {
-		return OSDPGQuery2{}, err
+		return cephosd.OSDPGQuery2{}, err
 	}
 	return q, nil
 }
 
 // EncodeOSDPGInfo2 builds MOSDPGInfo2 1/1.
-func EncodeOSDPGInfo2(i OSDPGInfo2, limit uint32) (message.Message, error) {
+func EncodeOSDPGInfo2(i cephosd.OSDPGInfo2, limit uint32) (message.Message, error) {
 	if err := errors.Join(osdPeerBound(limit, len(i.Info)), osdPeerRaw("info", i.Info, pgInfoVersion)); err != nil {
 		return message.Message{}, err
 	}
@@ -569,7 +422,7 @@ func EncodeOSDPGInfo2(i OSDPGInfo2, limit uint32) (message.Message, error) {
 }
 
 // DecodeOSDPGInfo2 reads MOSDPGInfo2 1/1.
-func DecodeOSDPGInfo2(m message.Message, limit uint32) (i OSDPGInfo2, err error) {
+func DecodeOSDPGInfo2(m message.Message, limit uint32) (i cephosd.OSDPGInfo2, err error) {
 	defer codec.WrapDecode("PG info", &err)
 	d, err := osdPeerDecoder(m, pgInfo2Header, limit)
 	if err != nil {
@@ -584,13 +437,13 @@ func DecodeOSDPGInfo2(m message.Message, limit uint32) (i OSDPGInfo2, err error)
 		i.LeaseAck = &ack
 	}
 	if err := d.Done(); err != nil {
-		return OSDPGInfo2{}, err
+		return cephosd.OSDPGInfo2{}, err
 	}
 	return i, nil
 }
 
 // EncodeOSDPGLog builds MOSDPGLog 6/6.
-func EncodeOSDPGLog(l OSDPGLog, limit uint32) (message.Message, error) {
+func EncodeOSDPGLog(l cephosd.OSDPGLog, limit uint32) (message.Message, error) {
 	if err := errors.Join(osdPeerBound(limit, len(l.Info), len(l.Log), len(l.Missing), len(l.PastIntervals)),
 		osdPeerRaw("info", l.Info, pgInfoVersion), osdPeerRaw("log", l.Log, pgLogVersion),
 		osdPeerRaw("missing", l.Missing, pgMissingVersion), osdPeerRaw("past_intervals", l.PastIntervals, pastIntervalsVersion)); err != nil {
@@ -610,7 +463,7 @@ func EncodeOSDPGLog(l OSDPGLog, limit uint32) (message.Message, error) {
 }
 
 // DecodeOSDPGLog reads MOSDPGLog 6/6.
-func DecodeOSDPGLog(m message.Message, limit uint32) (l OSDPGLog, err error) {
+func DecodeOSDPGLog(m message.Message, limit uint32) (l cephosd.OSDPGLog, err error) {
 	defer codec.WrapDecode("PG log", &err)
 	d, err := osdPeerDecoder(m, pgLogHeader, limit)
 	if err != nil {
@@ -625,13 +478,13 @@ func DecodeOSDPGLog(m message.Message, limit uint32) (l OSDPGLog, err error) {
 	l.To, l.From = int8(d.U8()), int8(d.U8())
 	l.Lease = decodeOptionalLease(d)
 	if err := d.Done(); err != nil {
-		return OSDPGLog{}, err
+		return cephosd.OSDPGLog{}, err
 	}
 	return l, nil
 }
 
 // EncodeOSDPGTrim builds MOSDPGTrim 2/2: epoch, pg_t, trim_to, shard.
-func EncodeOSDPGTrim(t OSDPGTrim, limit uint32) (message.Message, error) {
+func EncodeOSDPGTrim(t cephosd.OSDPGTrim, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(t.Epoch)
 	EncodePGID(&e, t.PG.PG)
@@ -641,7 +494,7 @@ func EncodeOSDPGTrim(t OSDPGTrim, limit uint32) (message.Message, error) {
 }
 
 // DecodeOSDPGTrim reads MOSDPGTrim 2/2.
-func DecodeOSDPGTrim(m message.Message, limit uint32) (t OSDPGTrim, err error) {
+func DecodeOSDPGTrim(m message.Message, limit uint32) (t cephosd.OSDPGTrim, err error) {
 	defer codec.WrapDecode("PG trim", &err)
 	d, err := osdPeerDecoder(m, pgTrimHeader, limit)
 	if err != nil {
@@ -652,13 +505,13 @@ func DecodeOSDPGTrim(m message.Message, limit uint32) (t OSDPGTrim, err error) {
 	t.TrimTo = DecodeEVersion(d)
 	t.PG.Shard = int8(d.U8())
 	if err := d.Done(); err != nil {
-		return OSDPGTrim{}, err
+		return cephosd.OSDPGTrim{}, err
 	}
 	return t, nil
 }
 
 // EncodeOSDPGLease builds MOSDPGLease 1/1.
-func EncodeOSDPGLease(l OSDPGLease, limit uint32) (message.Message, error) {
+func EncodeOSDPGLease(l cephosd.OSDPGLease, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(l.Epoch)
 	encodeSPGID(&e, l.PG)
@@ -667,7 +520,7 @@ func EncodeOSDPGLease(l OSDPGLease, limit uint32) (message.Message, error) {
 }
 
 // DecodeOSDPGLease reads MOSDPGLease 1/1.
-func DecodeOSDPGLease(m message.Message, limit uint32) (l OSDPGLease, err error) {
+func DecodeOSDPGLease(m message.Message, limit uint32) (l cephosd.OSDPGLease, err error) {
 	defer codec.WrapDecode("PG lease", &err)
 	d, err := osdPeerDecoder(m, pgLeaseHeader, limit)
 	if err != nil {
@@ -677,13 +530,13 @@ func DecodeOSDPGLease(m message.Message, limit uint32) (l OSDPGLease, err error)
 	l.PG = decodeExactSPGID(d)
 	l.Lease = decodePGLease(d)
 	if err := d.Done(); err != nil {
-		return OSDPGLease{}, err
+		return cephosd.OSDPGLease{}, err
 	}
 	return l, nil
 }
 
 // EncodeOSDPGLeaseAck builds MOSDPGLeaseAck 1/1.
-func EncodeOSDPGLeaseAck(a OSDPGLeaseAck, limit uint32) (message.Message, error) {
+func EncodeOSDPGLeaseAck(a cephosd.OSDPGLeaseAck, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(a.Epoch)
 	encodeSPGID(&e, a.PG)
@@ -692,7 +545,7 @@ func EncodeOSDPGLeaseAck(a OSDPGLeaseAck, limit uint32) (message.Message, error)
 }
 
 // DecodeOSDPGLeaseAck reads MOSDPGLeaseAck 1/1.
-func DecodeOSDPGLeaseAck(m message.Message, limit uint32) (a OSDPGLeaseAck, err error) {
+func DecodeOSDPGLeaseAck(m message.Message, limit uint32) (a cephosd.OSDPGLeaseAck, err error) {
 	defer codec.WrapDecode("PG lease ack", &err)
 	d, err := osdPeerDecoder(m, pgLeaseAckHdr, limit)
 	if err != nil {
@@ -702,15 +555,15 @@ func DecodeOSDPGLeaseAck(m message.Message, limit uint32) (a OSDPGLeaseAck, err 
 	a.PG = decodeExactSPGID(d)
 	a.LeaseAck = decodePGLeaseAck(d)
 	if err := d.Done(); err != nil {
-		return OSDPGLeaseAck{}, err
+		return cephosd.OSDPGLeaseAck{}, err
 	}
 	return a, nil
 }
 
 // EncodeOSDPGRemove builds MOSDPGRemove 3/3.
-func EncodeOSDPGRemove(r OSDPGRemove, limit uint32) (message.Message, error) {
+func EncodeOSDPGRemove(r cephosd.OSDPGRemove, limit uint32) (message.Message, error) {
 	if len(r.PGs) > maxOSDPeerEntries {
-		return message.Message{}, fmt.Errorf("%w: too many PGs to remove", ErrOSDPeerContent)
+		return message.Message{}, fmt.Errorf("%w: too many PGs to remove", cephosd.ErrOSDPeerContent)
 	}
 	if err := osdPeerBound(limit, 8+24*len(r.PGs)); err != nil {
 		return message.Message{}, err
@@ -725,7 +578,7 @@ func EncodeOSDPGRemove(r OSDPGRemove, limit uint32) (message.Message, error) {
 }
 
 // DecodeOSDPGRemove reads MOSDPGRemove 3/3.
-func DecodeOSDPGRemove(m message.Message, limit uint32) (r OSDPGRemove, err error) {
+func DecodeOSDPGRemove(m message.Message, limit uint32) (r cephosd.OSDPGRemove, err error) {
 	defer codec.WrapDecode("PG remove", &err)
 	d, err := osdPeerDecoder(m, pgRemoveHeader, limit)
 	if err != nil {
@@ -733,12 +586,12 @@ func DecodeOSDPGRemove(m message.Message, limit uint32) (r OSDPGRemove, err erro
 	}
 	r.Epoch = d.U32()
 	n := d.Count(6+17+1, maxOSDPeerEntries)
-	r.PGs = make([]SPGID, 0, n)
+	r.PGs = make([]cephosd.SPGID, 0, n)
 	for i := 0; i < n && d.Err() == nil; i++ {
 		r.PGs = append(r.PGs, decodeExactSPGID(d))
 	}
 	if err := d.Done(); err != nil {
-		return OSDPGRemove{}, err
+		return cephosd.OSDPGRemove{}, err
 	}
 	return r, nil
 }

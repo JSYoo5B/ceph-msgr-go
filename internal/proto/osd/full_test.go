@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 )
 
@@ -98,7 +99,7 @@ func TestReplicaReadFlagsEncodeAndRefuseUnsafeVectors(t *testing.T) {
 			if name != "write" {
 				r.MTimeSeconds, r.MTimeNanoseconds = 0, 0
 			}
-			if _, err := flagsOf(version, r); !errors.Is(err, ErrRequest) && !errors.Is(err, ErrOperation) {
+			if _, err := flagsOf(version, r); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
 				t.Fatal("unsafe replica-read vector accepted", name, version, err)
 			}
 		}
@@ -131,7 +132,7 @@ func TestRetryAttemptSetsRetryFlagAndIsBounded(t *testing.T) {
 		if got, err := encode(retry); err != nil || got != plain|uint32(FlagRetry) {
 			t.Fatal("retry flag not set", version, got, err)
 		}
-		for _, bad := range []int32{-1, MaxRetryAttempt + 1} {
+		for _, bad := range []int32{-1, cephosd.MaxRetryAttempt + 1} {
 			retry.RetryAttempt = bad
 			if _, err := encode(retry); !errors.Is(err, ErrRequest) {
 				t.Fatal("out-of-range retry attempt accepted", bad, err)

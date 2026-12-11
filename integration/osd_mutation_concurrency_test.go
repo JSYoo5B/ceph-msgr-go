@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"slices"
 	"sync"
@@ -96,7 +97,7 @@ func TestCephOSDMutationConcurrencyIntegration(t *testing.T) {
 				}
 				reply := result.reply
 				checkOSDMetadata(t, reply, oracle)
-				if reply.Flags&osd.ReplyOnDisk == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != 37 || reply.Submission.MapEpoch != oracle.Epoch || reply.Submission.Attempt != 0 || len(reply.Operations) != 2 || reply.UserVersion <= before.UserVersion || versions[reply.UserVersion] {
+				if reply.Flags&cephosd.FlagOnDisk == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != reply.GlobalID || reply.Submission.ClientIncarnation != 37 || reply.Submission.MapEpoch != oracle.Epoch || reply.Submission.Attempt != 0 || len(reply.Operations) != 2 || reply.UserVersion <= before.UserVersion || versions[reply.UserVersion] {
 					t.Fatalf("concurrent completion %d lacks unique committed identity/version", result.id)
 				}
 				for i, op := range reply.Operations {

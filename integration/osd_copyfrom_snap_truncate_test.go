@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -134,7 +135,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 	truncate.ModificationTime = osd.Time{Seconds: 1700050000, Nanoseconds: 7}
 	truncateReply, err := sourceConn.Request(ctx, truncate)
 	receipt.SourceTruncate = truncateReply
-	if err != nil || truncateReply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || truncateReply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("source truncate", truncateReply, err)
 	}
 	t.Logf("source truncate reply ops: %+v", truncateReply.Operations)
@@ -182,9 +183,9 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 		t.Helper()
 		wantSnap := input.SourceSnapshot
 		if wantSnap == 0 {
-			wantSnap = osd.HeadSnapshot
+			wantSnap = cephosd.NoSnap
 		}
-		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction ||
+		if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction ||
 			reply.Object != dst || reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || len(reply.Operations) != 1 || len(reply.RawData) != 0 {
 			t.Fatalf("%s: copy reply %+v %v", what, reply, err)
 		}
@@ -210,7 +211,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 		mtime++
 		r.ModificationTime = osd.Time{Seconds: 1700060000, Nanoseconds: mtime}
 		reply, err := o.Request(ctx, r)
-		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("destination seed", label, reply, err)
 		}
 		return reply
@@ -283,7 +284,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 						r.SnapContext = osd.SnapContext{Sequence: s1, Snapshots: []uint64{s1, 0}}
 					}},
 					{"seq-above-maxsnap", func(r *osd.Request) {
-						r.SnapContext = osd.SnapContext{Sequence: osd.MaxSnapshot + 1}
+						r.SnapContext = osd.SnapContext{Sequence: cephosd.MaxSnap + 1}
 					}},
 				}
 				for _, refusal := range refusals {
@@ -432,7 +433,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 				headOnly(t, "stale-ordersnap before", entry.Before.List.listing(t), s2, uint64(len(label)))
 				var server *osd.Error
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(err, &server) || server.Code != osd.OldSnapContext || errors.As(err, &unknown) || entry.Reply.Code != osd.OldSnapContext || entry.Reply.UserVersion != 0 || len(entry.Reply.Operations) != 1 ||
+				if !errors.As(err, &server) || server.Code != cephosd.OldSnapContext || errors.As(err, &unknown) || entry.Reply.Code != cephosd.OldSnapContext || entry.Reply.UserVersion != 0 || len(entry.Reply.Operations) != 1 ||
 					entry.Reply.Operations[0].Result != 0 || entry.Reply.Transaction == 0 {
 					t.Fatalf("stale-ordersnap: reply %+v %s", entry.Reply, entry.Error)
 				}

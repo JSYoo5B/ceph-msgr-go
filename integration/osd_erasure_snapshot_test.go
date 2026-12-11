@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -220,7 +221,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		if err != nil {
 			t.Fatal("degraded write:", err)
 		}
-		if reply.Flags&osd.ReplyOnDisk == 0 {
+		if reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("degraded write lacks ONDISK")
 		}
 		t.Logf("degraded write at epoch %d acting %v primary osd.%d shard %d, interval held: user version %d", degraded.Epoch, degraded.Acting, degraded.ID, degraded.Shard, reply.UserVersion)

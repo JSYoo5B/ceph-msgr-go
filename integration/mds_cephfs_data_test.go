@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
@@ -2215,7 +2216,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				t.Fatal(err)
 			}
 			preLists[objno] = list
-			if len(list.Clones) != 1 || list.Clones[0].ID != osd.HeadSnapshot || list.Sequence != before.Sequence {
+			if len(list.Clones) != 1 || list.Clones[0].ID != cephosd.NoSnap || list.Sequence != before.Sequence {
 				t.Fatalf("object %d already has clones before the snapshot: %+v", objno, list)
 			}
 		}
@@ -2276,7 +2277,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			lists[cephfsObjectName(f.Ino, objno)] = list
 			newSize := max(oldSize, touched[objno])
 			if _, rewritten := touched[objno]; !rewritten {
-				if len(list.Clones) != 1 || list.Clones[0].ID != osd.HeadSnapshot {
+				if len(list.Clones) != 1 || list.Clones[0].ID != cephosd.NoSnap {
 					t.Fatalf("untouched object %d was cloned: %+v", objno, list)
 				}
 				continue
@@ -2299,7 +2300,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			}
 			clone, head := list.Clones[0], list.Clones[1]
 			if clone.ID != snapID || !slices.Equal(clone.Snapshots, []uint64{snapID}) || clone.Size != oldSize || !slices.Equal(clone.Overlap, overlap) ||
-				head.ID != osd.HeadSnapshot || head.Size != newSize {
+				head.ID != cephosd.NoSnap || head.Size != newSize {
 				t.Fatalf("object %d clone differs: %+v (want clone %d size %d overlap %+v, head size %d)", objno, list, snapID, oldSize, overlap, newSize)
 			}
 		}
@@ -2329,7 +2330,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				for _, o := range g.Overlap {
 					overlap = append(overlap, [2]uint64{o.Offset, o.Length})
 				}
-				if c.Head != (g.ID == osd.HeadSnapshot) || !c.Head && c.ID != g.ID || c.Size != g.Size || !slices.Equal(c.Snapshots, g.Snapshots) ||
+				if c.Head != (g.ID == cephosd.NoSnap) || !c.Head && c.ID != g.ID || c.Size != g.Size || !slices.Equal(c.Snapshots, g.Snapshots) ||
 					len(c.Overlaps) != len(overlap) || len(overlap) != 0 && !slices.Equal(c.Overlaps, overlap) {
 					t.Fatalf("native clone %d of object %d differs: %+v vs %+v", j, i, c, g)
 				}
@@ -2382,7 +2383,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		}
 		osdIO.mu.Lock()
 		for _, op := range osdIO.log {
-			if op.Leaf == osdIO.leaf && (op.Op != "write" || op.Code != 0 || op.ReplyFlags&osd.ReplyOnDisk == 0) {
+			if op.Leaf == osdIO.leaf && (op.Op != "write" || op.Code != 0 || op.ReplyFlags&cephosd.FlagOnDisk == 0) {
 				osdIO.mu.Unlock()
 				t.Fatal("first data generation lacks ONDISK completion", op)
 			}
@@ -2402,7 +2403,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		osdIO.mu.Unlock()
 		recoveryFacts["writeback"] = written
 		for _, op := range written {
-			if op.Code != 0 || op.ReplyFlags&osd.ReplyOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
+			if op.Code != 0 || op.ReplyFlags&cephosd.FlagOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
 				t.Fatal("data generation lacks independent ONDISK completion metadata", op)
 			}
 		}
@@ -2442,7 +2443,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		recoveryFacts["acks"] = acks
 		f.MTime = times[1]
 		closeFile(t, f, cephFileModeRDWR)
-		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[1], osd.HeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[1], cephosd.NoSnap, trunc)
 		if err != nil || len(holes) != 0 || !bytes.Equal(head, image) {
 			t.Fatal("Go head bytes differ after cap-send recovery", err, holes)
 		}
@@ -2651,7 +2652,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// 6. Independent observation: native object sizes and Go head bytes
 		// show A landed and B did not.
 		checkObjects(t, f, cephfsObjectSizes(layout, [][2]uint64{{0, plan.SharedSize}}))
-		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.SharedSize, osd.HeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.SharedSize, cephosd.NoSnap, trunc)
 		if err != nil || len(holes) != 0 || !bytes.Equal(head, imageA) {
 			t.Fatal("Go head bytes differ from the A branch", err, holes)
 		}
@@ -2921,7 +2922,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			t.Fatalf("MDS metadata after eviction differs: size %d mtime %+v", found.Size, found.MTime)
 		}
 		// The inode was never truncated: the replacement sends the same state.
-		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[0], osd.HeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, sizes[0], cephosd.NoSnap, trunc)
 		if err != nil || len(holes) != 0 || !bytes.Equal(head, genA) {
 			t.Fatal("Go head bytes after recovery differ", err, holes)
 		}
@@ -2934,7 +2935,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if revoke != nil {
 			// Neither the evicted B nor the fenced probe reached shared-file.
 			wb["revoke_native_after_recovery"] = nativeRead(t, nil, "shared-file", revoke.ImageA).Native.Read
-			head, holes, err := osdIO.read(revoke.Ino, layout, 0, uint64(len(revoke.ImageA)), osd.HeadSnapshot, revoke.Trunc)
+			head, holes, err := osdIO.read(revoke.Ino, layout, 0, uint64(len(revoke.ImageA)), cephosd.NoSnap, revoke.Trunc)
 			if err != nil || len(holes) != 0 || !bytes.Equal(head, revoke.ImageA) {
 				t.Fatal("Go head bytes of the revoke-time file differ after recovery", err, holes)
 			}
@@ -3099,7 +3100,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if found.Ino != f.Ino || found.Size != committed || found.MTime != timeC {
 			t.Fatalf("MDS metadata after the restart differs: size %d mtime %+v", found.Size, found.MTime)
 		}
-		head, holes, err := osdIO.read(f.Ino, layout, 0, m.end(), osd.HeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, m.end(), cephosd.NoSnap, trunc)
 		if err != nil || len(holes) != 1 || holes[extB.ObjectNo] != "missing" || !bytes.Equal(head[:m.A[1]], dataA) ||
 			!bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], make([]byte, m.B[1])) || !bytes.Equal(head[m.C[0]:], dataC) {
 			t.Fatal("Go head bytes differ from A, a hole at B and C", err, holes)
@@ -3401,7 +3402,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		outcomeX := cephfsWriteOutcome(ex, err)
 		w1.Writes = append(w1.Writes, cephfsWritebackWrite{Phase: "x", Spans: [][2]uint64{m.D}, Outcome: outcomeX, IO: ex})
 		var osdErr *osd.Error
-		if !errors.As(err, &osdErr) || osdErr.Code != -75 || ex.Code != -75 || ex.ReplyFlags&osd.ReplyOnDisk == 0 || outcomeX != cephfsWriteRefused {
+		if !errors.As(err, &osdErr) || osdErr.Code != -75 || ex.Code != -75 || ex.ReplyFlags&cephosd.FlagOnDisk == 0 || outcomeX != cephfsWriteRefused {
 			t.Fatal("the guarded two-operation write was not refused whole", err, ex.Code, outcomeX)
 		}
 		ox["guarded_write"] = ex
@@ -3440,7 +3441,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if found.Ino != f.Ino || found.Size != committed || found.MTime != timeP {
 			t.Fatalf("MDS metadata differs: size %d mtime %+v", found.Size, found.MTime)
 		}
-		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), osd.HeadSnapshot, trunc)
+		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), cephosd.NoSnap, trunc)
 		if err != nil || !bytes.Equal(head[:m.A[1]], dataA) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], dataB) || !bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], dataC) ||
 			!bytes.Equal(head[m.D[0]:], make([]byte, m.D[1])) {
 			t.Fatal("Go head bytes differ from A, B, C and no D", err)
@@ -3603,7 +3604,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			t.Fatalf("MDS metadata after eviction differs: size %d mtime %+v", found.Size, found.MTime)
 		}
 		nativeRead(t, f, f.Name, o.Images[0][:o.Committed])
-		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), osd.HeadSnapshot, o.Trunc)
+		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), cephosd.NoSnap, o.Trunc)
 		if err != nil || !bytes.Equal(head[:m.A[1]], o.Images[0][:m.A[1]]) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], o.Images[1]) ||
 			!bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], o.Images[0][m.A[1]:]) || !bytes.Equal(head[m.D[0]:], make([]byte, m.D[1])) {
 			t.Fatal("Go head bytes after recovery differ", err)
@@ -3882,7 +3883,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// same bytes with a request epoch at or after the OSD's new up_from.
 		osdIO.reset()
 		osdIO.addresses = osdDumpAddresses(t, ctx, client)
-		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), osd.HeadSnapshot, o.Trunc)
+		head, _, err := osdIO.read(f.Ino, layout, 0, m.end(), cephosd.NoSnap, o.Trunc)
 		if err != nil || !bytes.Equal(head[:m.A[1]], o.Images[0][:m.A[1]]) || !bytes.Equal(head[m.B[0]:m.B[0]+m.B[1]], make([]byte, m.B[1])) ||
 			!bytes.Equal(head[m.C[0]:m.C[0]+m.C[1]], o.Images[0][m.A[1]:]) || !bytes.Equal(head[m.D[0]:], o.Images[1][m.B[1]:]) {
 			t.Fatal("Go head bytes after the OSD restart differ", err)
@@ -3991,7 +3992,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			t.Fatal("expected two object writes per prepared snapshot generation", written)
 		}
 		for _, op := range written {
-			if op.Op != "write" || op.Code != 0 || op.ReplyFlags&osd.ReplyOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
+			if op.Op != "write" || op.Code != 0 || op.ReplyFlags&cephosd.FlagOnDisk == 0 || op.RequestBytes == 0 || op.RequestSHA256 == "" {
 				t.Fatal("prepared generation lacks independent ONDISK completion metadata", op)
 			}
 		}
@@ -4051,7 +4052,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				t.Fatal("two-snapshot clone list differs", objno, list, err)
 			}
 			for i, clone := range list.Clones {
-				expectedID := osd.HeadSnapshot
+				expectedID := cephosd.NoSnap
 				if i < 2 {
 					expectedID = ids[i]
 				}
@@ -4071,7 +4072,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			}
 			for i, clone := range obj.Snaps.Clones {
 				g := list.Clones[i]
-				if clone.Head != (g.ID == osd.HeadSnapshot) || !clone.Head && clone.ID != g.ID || clone.Size != g.Size || !slices.Equal(clone.Snapshots, g.Snapshots) || len(clone.Overlaps) != 0 {
+				if clone.Head != (g.ID == cephosd.NoSnap) || !clone.Head && clone.ID != g.ID || clone.Size != g.Size || !slices.Equal(clone.Snapshots, g.Snapshots) || len(clone.Overlaps) != 0 {
 					t.Fatal("native cap-snap clone differs", obj.ObjNo, i, clone, g)
 				}
 			}
@@ -4088,7 +4089,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				t.Fatal("native cap-snap metadata differs", letter, stat)
 			}
 		}
-		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.CapSnapSizes[2], osd.HeadSnapshot, trunc)
+		head, holes, err := osdIO.read(f.Ino, layout, 0, plan.CapSnapSizes[2], cephosd.NoSnap, trunc)
 		if err != nil || len(holes) != 0 || !bytes.Equal(head, images[2]) {
 			t.Fatal("Go cap-snap head differs", err, holes)
 		}

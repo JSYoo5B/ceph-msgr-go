@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
@@ -337,7 +338,7 @@ func (r *compoundCallRunner) refuse(t *testing.T, name, object string, ops ...os
 			e.GoError = refusal.Error()
 		}
 		defer func() { r.evidence = append(r.evidence, e) }()
-		if !errors.Is(refusal, osd.ErrUnsupportedOperation) || reply.Transaction != 0 || reply.Submission != (osd.Submission{}) || len(reply.Operations) != 0 {
+		if !errors.Is(refusal, cephosd.ErrOperation) || reply.Transaction != 0 || reply.Submission != (osd.Submission{}) || len(reply.Operations) != 0 {
 			t.Fatalf("CALL after a write-mode CALL was not refused locally: %v (tid %d, submission %+v)", refusal, reply.Transaction, reply.Submission)
 		}
 		probe, err := connection.Request(r.ctx, osdObjectRequest(selected, osd.Operation{Code: osd.Stat}))

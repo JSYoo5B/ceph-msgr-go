@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
 	"testing"
@@ -94,7 +95,7 @@ func TestCephOSDXattrNamespacesIntegration(t *testing.T) {
 			var absent *osd.Error
 			if err != nil && !(errors.As(err, &absent) && absent.Code == -2) {
 				t.Error("delete owned namespace object", err)
-			} else if err == nil && reply.Flags&osd.ReplyOnDisk == 0 {
+			} else if err == nil && reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Error("namespace cleanup lacks ONDISK completion")
 			}
 			if err := cleanup.Close(); err != nil {
@@ -147,7 +148,7 @@ func TestCephOSDXattrNamespacesIntegration(t *testing.T) {
 		// outcome may still create this owned object even when the wait fails.
 		state.owned = true
 		reply, err := state.connection.Request(ctx, request)
-		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("create/write xattrs in explicit namespace", err)
 		}
 		checkOSDMetadata(t, reply, state.oracle)
@@ -174,7 +175,7 @@ func TestCephOSDXattrNamespacesIntegration(t *testing.T) {
 		request := osdObjectRequest(state.oracle, set(names[0], replacement), osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: names[2]}})
 		request.ModificationTime = osd.Time{Seconds: 1700000200 + uint32(i), Nanoseconds: 13579 + uint32(i)}
 		reply, err = state.connection.Request(ctx, request)
-		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("namespaced SET/RM", err)
 		}
 		checkOSDMetadata(t, reply, state.oracle)

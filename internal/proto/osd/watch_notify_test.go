@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -24,7 +25,7 @@ func watchEventInput(opcode uint8, payload, data []byte) message.Message {
 }
 
 func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {
-	m := watchEventInput(WatchEventNotify, []byte{0, 1, 255}, nil)
+	m := watchEventInput(cephosd.WatchEventNotify, []byte{0, 1, 255}, nil)
 	e, err := DecodeWatchEvent(m, 1024)
 	if err != nil || e.Cookie != 71 || e.NotifyID != 99 || e.NotifierGlobalID != 42 || !bytes.Equal(e.Payload, []byte{0, 1, 255}) {
 		t.Fatal(e, err)
@@ -33,7 +34,7 @@ func TestWatchEventStrictEnvelopeAndOwnership(t *testing.T) {
 	if !bytes.Equal(e.Payload, []byte{0, 1, 255}) {
 		t.Fatal("decoder retained source bytes")
 	}
-	m = watchEventInput(WatchEventNotify, []byte{0, 1, 255}, nil)
+	m = watchEventInput(cephosd.WatchEventNotify, []byte{0, 1, 255}, nil)
 	for n := 0; n < len(m.Front); n++ {
 		invalid := m
 		invalid.Front = m.Front[:n]
@@ -67,7 +68,7 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 	d.U32(1)
 	d.U64(53)
 	d.U64(83)
-	m := watchEventInput(WatchEventComplete, nil, d.Data)
+	m := watchEventInput(cephosd.WatchEventComplete, nil, d.Data)
 	binary.LittleEndian.PutUint32(m.Front[len(m.Front)-12:], uint32(0xffffff92))
 	e, err := DecodeWatchEvent(m, 1024)
 	if err != nil || e.ReturnCode != -110 || len(e.Replies) != 2 || !bytes.Equal(e.Replies[0].Data, []byte{0, 255}) || len(e.Missed) != 1 || e.Missed[0] != (NotifyIdentity{GlobalID: 53, Cookie: 83}) {
@@ -95,17 +96,17 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 }
 
 func watchNativeOperation(name string) Operation {
-	op := Operation{Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 71, Generation: 7, Action: WatchRegister}}
+	op := Operation{Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 71, Generation: 7, Action: cephosd.WatchRegister}}
 	switch name {
 	case "register":
 		op.Watch.TimeoutSeconds = 37
 	case "unwatch":
-		op.Watch.Action = WatchUnwatch
+		op.Watch.Action = cephosd.WatchUnwatch
 		op.Watch.Generation = 0
 	case "ping":
-		op.Watch.Action = WatchPing
+		op.Watch.Action = cephosd.WatchPing
 	case "reconnect":
-		op.Watch.Action = WatchReconnect
+		op.Watch.Action = cephosd.WatchReconnect
 	case "notify":
 		op = Operation{Code: ceph.OSDOpNotify, Watch: WatchInput{Cookie: 71, ProtocolVersion: 1, TimeoutSeconds: 3}, Data: []byte{0, 'h', 'e', 'l', 'l', 'o', 255}}
 	case "ack":
@@ -167,7 +168,7 @@ func TestWatchEventsMatchFreshNative(t *testing.T) {
 }
 
 func FuzzDecodeWatchEvent(f *testing.F) {
-	f.Add(watchEventInput(WatchEventNotify, []byte{0, 255}, nil).Front, []byte(nil))
+	f.Add(watchEventInput(cephosd.WatchEventNotify, []byte{0, 255}, nil).Front, []byte(nil))
 	f.Fuzz(func(t *testing.T, front, data []byte) {
 		if len(front)+len(data) > 65536 {
 			t.Skip()

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
@@ -71,18 +72,18 @@ func TestOSDCallInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	}
 	failOK := valid
 	failOK.Flags = FailOK | ExclusiveCreate
-	check("FAILOK EXCL CALL", ErrUnsupportedOperation, false, failOK)
+	check("FAILOK EXCL CALL", cephosd.ErrOperation, false, failOK)
 	failOK.Flags = FailOK
-	check("CALL after a FAILOK CALL", ErrUnsupportedOperation, false, failOK, valid)
+	check("CALL after a FAILOK CALL", cephosd.ErrOperation, false, failOK, valid)
 	check("read-mode CALL with mtime", osdproto.ErrRequest, true, valid)
 	check("class variant on another opcode", osdproto.ErrRequest, false, Operation{Code: Stat, Class: ClassInput{Class: "hello"}})
 	write := Operation{Code: Write, Length: 1, Data: []byte{1}}
-	check("CALL after staged write", ErrUnsupportedOperation, true, write, valid)
-	check("read after CALL", ErrUnsupportedOperation, false, valid, Operation{Code: Stat})
-	check("CALL after FAILOK CREATE", ErrUnsupportedOperation, true, Operation{Code: Create, Flags: FailOK}, valid)
-	check("read after two CALLs", ErrUnsupportedOperation, false, valid, valid, Operation{Code: Stat})
+	check("CALL after staged write", cephosd.ErrOperation, true, write, valid)
+	check("read after CALL", cephosd.ErrOperation, false, valid, Operation{Code: Stat})
+	check("CALL after FAILOK CREATE", cephosd.ErrOperation, true, Operation{Code: Create, Flags: FailOK}, valid)
+	check("read after two CALLs", cephosd.ErrOperation, false, valid, valid, Operation{Code: Stat})
 	writeCall := osdCallOp(CallWrite, "write_return_data", nil, 64)
-	check("CALL after a write-mode CALL", ErrUnsupportedOperation, true, writeCall, valid)
+	check("CALL after a write-mode CALL", cephosd.ErrOperation, true, writeCall, valid)
 	big := valid
 	big.Data = make([]byte, refOf(c).options.MaxFrameSize)
 	check("oversized CALL input", messenger.ErrLimitExceeded, false, big)
@@ -94,7 +95,7 @@ func TestOSDCallInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 func TestOSDCallSentRepliesPreserveResultsAndOutput(t *testing.T) {
 	sayHello := osdCallOp(CallRead, "say_hello", []byte("Tester"), 64)
 	writeReturn := osdCallOp(CallWrite, "write_return_data", nil, 64)
-	ondisk := uint64(osdproto.FlagOnDisk | osdproto.FlagAck)
+	ondisk := uint64(cephosd.FlagOnDisk | cephosd.FlagAck)
 	for _, tc := range []struct {
 		name         string
 		op           Operation
@@ -110,7 +111,7 @@ func TestOSDCallSentRepliesPreserveResultsAndOutput(t *testing.T) {
 		{name: "pre-execution refusal", op: sayHello, code: -95, flags: ondisk},
 		{name: "output above the local budget", op: osdCallOp(CallRead, "say_hello", []byte("Tester"), 13), outputLength: 14, output: []byte("Hello, Tester!"), flags: ondisk, invalid: true},
 		{name: "output length differs from data", op: sayHello, outputLength: 15, output: []byte("Hello, Tester!"), flags: ondisk, invalid: true},
-		{name: "positive write without ONDISK", op: writeReturn, outputLength: 18, output: []byte("you might see this"), result: 42, code: 42, flags: uint64(osdproto.FlagAck), invalid: true},
+		{name: "positive write without ONDISK", op: writeReturn, outputLength: 18, output: []byte("you might see this"), result: 42, code: 42, flags: uint64(cephosd.FlagAck), invalid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, _ := osdTestClient(t)
@@ -137,7 +138,7 @@ func TestOSDCallSentRepliesPreserveResultsAndOutput(t *testing.T) {
 			if tc.op.Class.Mode == CallWrite {
 				mode = uint32(osdproto.FlagWrite)
 			}
-			if binary.LittleEndian.Uint32(m.Front[8:12]) != mode|uint32(osdproto.FlagOnDisk|osdproto.FlagReturnVec) || !bytes.Equal(m.Data, append([]byte("hello"+tc.op.Class.Method), tc.op.Data...)) {
+			if binary.LittleEndian.Uint32(m.Front[8:12]) != mode|uint32(cephosd.FlagOnDisk|osdproto.FlagReturnVec) || !bytes.Equal(m.Data, append([]byte("hello"+tc.op.Class.Method), tc.op.Data...)) {
 				t.Fatalf("CALL request flags/data differ: %q", m.Data)
 			}
 			reply := osdXattrSyntheticReply(t, []Operation{osdCallReplyOp(tc.op, tc.outputLength)}, [][]byte{tc.output}, []int32{tc.result}, tc.code, tc.flags)
@@ -180,7 +181,7 @@ func TestOSDCallCompoundPreservesPerOpResults(t *testing.T) {
 	guard := osdCallOp(CallRead, "say_hello", nil, 64)
 	update := osdCallOp(CallWrite, "write_return_data", []byte{1, 2}, 64)
 	create := Operation{Code: Create, Flags: ExclusiveCreate}
-	ondisk := uint64(osdproto.FlagOnDisk | osdproto.FlagAck)
+	ondisk := uint64(cephosd.FlagOnDisk | cephosd.FlagAck)
 	for _, tc := range []struct {
 		name    string
 		ops     []Operation
@@ -214,7 +215,7 @@ func TestOSDCallCompoundPreservesPerOpResults(t *testing.T) {
 			go func() { reply, err := o.Request(ctx, input); done <- response{reply, err} }()
 			m := peer.next(t)
 			var want []byte
-			flags := uint32(osdproto.FlagWrite | osdproto.FlagOnDisk | osdproto.FlagReturnVec)
+			flags := uint32(osdproto.FlagWrite | cephosd.FlagOnDisk | osdproto.FlagReturnVec)
 			for _, op := range tc.ops {
 				if op.Code == Call {
 					want = append(append(want, op.Class.Class+op.Class.Method...), op.Data...)

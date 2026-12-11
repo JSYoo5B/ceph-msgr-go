@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -39,7 +40,7 @@ func TestWriteSameV6V8PatternSnapshotAndOwnership(t *testing.T) {
 				t.Fatal("pattern bytes, packed union or logical extent", op, m.Data)
 			}
 			tail := start + opWireSize
-			if binary.LittleEndian.Uint64(m.Front[tail:]) != NoSnap || binary.LittleEndian.Uint64(m.Front[tail+8:]) != 7 || binary.LittleEndian.Uint32(m.Front[tail+16:]) != 2 || binary.LittleEndian.Uint64(m.Front[tail+20:]) != 7 || binary.LittleEndian.Uint64(m.Front[tail+28:]) != 5 || binary.LittleEndian.Uint32(m.Front[flagOffset:]) != uint32(FlagWrite|FlagOnDisk|FlagReturnVec|FlagOrderSnap) {
+			if binary.LittleEndian.Uint64(m.Front[tail:]) != cephosd.NoSnap || binary.LittleEndian.Uint64(m.Front[tail+8:]) != 7 || binary.LittleEndian.Uint32(m.Front[tail+16:]) != 2 || binary.LittleEndian.Uint64(m.Front[tail+20:]) != 7 || binary.LittleEndian.Uint64(m.Front[tail+28:]) != 5 || binary.LittleEndian.Uint32(m.Front[flagOffset:]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec|FlagOrderSnap) {
 				t.Fatal("write snapshot tail or mode")
 			}
 			r.Operations[0].Data[0] = 42
@@ -107,7 +108,7 @@ func TestWriteSameBoundsAndCompoundSafety(t *testing.T) {
 		if read == ceph.OSDOpCompareExtent {
 			ops[2].Data = make([]byte, 12)
 		}
-		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("staged full digest after FAILOK allowed", read, err)
 		}
 		ops[2].Offset = 1
@@ -130,7 +131,7 @@ func TestWriteSameBoundsAndCompoundSafety(t *testing.T) {
 					read.Data = make([]byte, 6)
 				}
 				ops = append(ops, read)
-				if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
+				if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, cephosd.ErrOperation) {
 					t.Fatal("clipped staged digest prefix accepted", code, stagedTruncate, flags, err)
 				}
 				ops[len(ops)-1].Offset = 1
@@ -142,7 +143,7 @@ func TestWriteSameBoundsAndCompoundSafety(t *testing.T) {
 	}
 	unsafe := [][]Operation{{base, {Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}, {base, {Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "a"}}, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 8}}}, {base, {Code: ceph.OSDOpOmapClear}, {Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 8}}}}
 	for _, ops := range unsafe {
-		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("existing staged class/metadata refusal lost", err)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -86,7 +87,7 @@ func TestXattrU64InputLimitsAndOrdering(t *testing.T) {
 	}
 	for _, code := range []uint16{ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr} {
 		first := Operation{Code: code, Xattr: XattrInput{Name: "a"}}
-		if _, _, err := ValidateOperations([]Operation{first, op}, 1024); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations([]Operation{first, op}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("staged xattr comparison was enabled", code, err)
 		}
 	}

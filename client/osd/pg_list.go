@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -206,7 +207,7 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 	result = publicOSDReply(decoded)
 	result.Submission = submission
 	result.Transaction, result.GlobalID = reply.Transaction, o.globalID
-	redirect := errors.Is(err, osdproto.ErrRedirect)
+	redirect := errors.Is(err, cephosd.ErrRedirect)
 	if err == nil || redirect {
 		err = validate(decoded, redirect)
 	}
@@ -216,7 +217,7 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 		return result, decoded, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	if redirect {
-		return result, decoded, ErrRedirect
+		return result, decoded, cephosd.ErrRedirect
 	}
 	if result.Code < 0 {
 		return result, decoded, &Error{Code: result.Code}

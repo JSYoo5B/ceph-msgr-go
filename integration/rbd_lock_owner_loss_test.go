@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -618,11 +619,11 @@ func rbdLockOwnerLossClaims(r *rbdLockOwnerLossRecord, stage string) []string {
 	for _, e := range notes[min(len(notes), 1):min(len(notes), 1+requests)] {
 		asked[e.NotifyID] = true
 	}
-	if len(events) < 2 || events[len(events)-1].Opcode != osd.WatchDisconnect || r.ZombieWatchEnd != "disconnected" || len(events)-1 > requests {
+	if len(events) < 2 || events[len(events)-1].Opcode != cephosd.WatchEventDisconnect || r.ZombieWatchEnd != "disconnected" || len(events)-1 > requests {
 		fail("zombie watch: not at least one native RequestLock followed by the OSD's DISCONNECT (%d events, ended %q, observer saw %d requests)", len(events), r.ZombieWatchEnd, requests)
 	}
 	for i, e := range events[:max(len(events)-1, 0)] {
-		if e.Opcode != osd.WatchNotification || e.Op != rbdNotifyRequestLock || e.Client != n.id() || e.NotifierGlobalID != n.GlobalID || e.Force || !asked[e.NotifyID] {
+		if e.Opcode != cephosd.WatchEventNotify || e.Op != rbdNotifyRequestLock || e.Client != n.id() || e.NotifierGlobalID != n.GlobalID || e.Force || !asked[e.NotifyID] {
 			fail("zombie watch: event %d is not one of the native RequestLocks the observer saw: %s", i, text(e))
 		}
 	}
@@ -1431,7 +1432,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		}
 		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != p.gid || reply.Submission.MapEpoch != r.Epoch ||
 			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 || len(reply.Operations) != len(ops) ||
-			mutating(ops) && code == 0 && (reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion == 0) {
+			mutating(ops) && code == 0 && (reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0) {
 			t.Fatalf("Go %s %s: OSD reply identity differs: code=%d tid=%d gid=%d epoch=%d flags=%#x", p.role, label, reply.Code, reply.Transaction, reply.GlobalID, reply.MapEpoch, reply.Flags)
 		}
 	}
@@ -1571,7 +1572,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 			e.Replies = append(e.Replies, rbdNotifyReplyEvidence{GlobalID: reply.GlobalID, Cookie: reply.Cookie, DataHex: hex.EncodeToString(reply.Data)})
 		}
 		record.GoNotifies = append(record.GoNotifies, e)
-		if completion.Opcode != osd.WatchCompletion || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 || len(completion.Replies) != len(from) {
+		if completion.Opcode != cephosd.WatchEventComplete || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 || len(completion.Replies) != len(from) {
 			t.Fatalf("%s %s completion differs: %+v", p.role, label, e)
 		}
 		for _, w := range from {
@@ -1759,7 +1760,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	own, stopOwn := context.WithTimeout(ctx, 20*time.Second)
 	event, err := zw.Next(own)
 	stopOwn()
-	if err != nil || event.Opcode != osd.WatchNotification || !bytes.Equal(event.Payload, payload) || event.NotifierGlobalID != zombie.gid {
+	if err != nil || event.Opcode != cephosd.WatchEventNotify || !bytes.Equal(event.Payload, payload) || event.NotifierGlobalID != zombie.gid {
 		t.Fatal("the zombie did not receive its own AcquiredLock", event.Opcode, err)
 	}
 	acknowledged, err := zw.Acknowledge(ctx, headerRoute.Epoch, event, nil)
@@ -1927,7 +1928,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 			break
 		}
 		e := rbdLockOwnerLossEvent{Opcode: event.Opcode, NotifyID: event.NotifyID, NotifierGlobalID: event.NotifierGlobalID, PayloadHex: hex.EncodeToString(event.Payload)}
-		if event.Opcode == osd.WatchNotification {
+		if event.Opcode == cephosd.WatchEventNotify {
 			m, err := decodeRBDNotifyMessage(event.Payload)
 			if err != nil {
 				t.Fatal("the zombie's queued notification does not decode", err)

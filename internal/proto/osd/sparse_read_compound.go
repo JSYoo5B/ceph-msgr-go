@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -70,12 +71,12 @@ func validateSparseReadCompoundShape(ops []Operation) error {
 		switch op.Code {
 		case ceph.OSDOpSparseRead, ceph.OSDOpRead:
 		default:
-			return ErrOperation
+			return cephosd.ErrOperation
 		}
 		// No FAILOK or mutation can make the terminal boundary ambiguous or
 		// let a read observe staged state. Only the cache hints remain.
 		if op.Flags&^OpFadviseMask != 0 {
-			return ErrOperation
+			return cephosd.ErrOperation
 		}
 		// The native composition sends no extent truncate fields; CephFS
 		// truncate semantics stay with standalone READ.
@@ -123,7 +124,7 @@ func ValidateSparseReadCompoundRequest(r Request) error {
 	if err := validateSparseReadCompoundShape(r.Operations); err != nil {
 		return err
 	}
-	if r.ReadSnap > MaxSnap && r.ReadSnap != NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext || r.RetryAttempt != 0 {
+	if r.ReadSnap > cephosd.MaxSnap && r.ReadSnap != cephosd.NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext || r.RetryAttempt != 0 {
 		return ErrRequest
 	}
 	return nil
@@ -143,7 +144,7 @@ func SparseReadCompoundPrefix(r Reply) int {
 // earlier outdata remains in the reply.
 func ValidateSparseReadCompoundReply(requested []Operation, reply Reply) error {
 	if !SparseReadCompound(requested) || len(requested) != len(reply.Operations) {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if err := validateSparseReadCompoundShape(requested); err != nil {
 		return err

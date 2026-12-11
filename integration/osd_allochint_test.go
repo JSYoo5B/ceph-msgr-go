@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"path/filepath"
@@ -111,7 +112,7 @@ func TestCephOSDAllocationHintIntegration(t *testing.T) {
 			}
 			before := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: tc.object}).State
 			reply, err := connection.Request(ctx, request)
-			if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+			if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("Go allocation hint vector", err)
 			}
 			for i, op := range reply.Operations {

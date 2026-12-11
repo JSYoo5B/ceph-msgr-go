@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -16,134 +17,6 @@ import (
 // ceph/ceph/blob/v20.2.4/src/osd/ReplicatedBackend.cc and
 // ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc.
 
-// Acknowledgement flags of MOSDRepOp.acks_wanted and MOSDRepOpReply.ack_type
-// (include/rados.h). A stock primary asks for ACK and ONDISK
-// (ReplicatedBackend::generate_subop) and advances its commit wait only on a
-// reply with ONDISK (ReplicatedBackend::do_repop_reply), which a stock
-// replica sends from its ObjectStore commit callback
-// (ReplicatedBackend::repop_commit).
-const (
-	OSDFlagAck     uint8 = 0x1
-	OSDFlagOnNVRAM uint8 = 0x2
-	OSDFlagOnDisk  uint8 = 0x4
-)
-
-// OSDRepOp is MOSDRepOp 3/1; only version 3 is admitted, the only version
-// MOSDRepOp::encode_payload writes and the minimum MOSDRepOp::finish_decode
-// asserts. Three correlation values are separate fields: TID is the
-// Messenger header TID, the replication TID the primary assigns and
-// matches the reply by (ReplicatedBackend::do_repop_reply); ReqID is the
-// originating client request; From is the primary's shard, which the reply's
-// PG carries back (Reply).
-//
-// LogEntries is the content of logbl, the primary's encoded log entries,
-// carried unchanged. PGStats is a complete pg_stat_t; NewTempObject and
-// DiscardTempObject are complete hobject_t structures (an hobject_t() means
-// none); HitSetHistory is a complete pg_hit_set_history_t or nil when absent.
-//
-// The ObjectStore::Transaction is the consumer's: Middle and Data are the
-// message's middle and data segments unchanged. A stock primary whose
-// transaction encoding yields a separate data buffer (the aligned Tentacle
-// format, selected by SERVER_TENTACLE in the peers' common features) sends
-// the transaction metadata in the middle and the bulk bytes in data;
-// otherwise, and for a peer it does not send the operation to, the whole
-// encoding in data with an empty middle (ReplicatedBackend::generate_subop).
-// A stock replica decodes from the middle when it is not empty, else from
-// data, passing data in both cases (ReplicatedBackend::do_repop). An empty
-// middle therefore does not mean an absent or malformed transaction.
-//
-// The pinned encoder asserts SERVER_OCTOPUS of the session it encodes for
-// (messages/MOSDRepOp.h) and writes version 3 regardless.
-type OSDRepOp struct {
-	TID                              uint64
-	MapEpoch, MinEpoch               uint32
-	Trace                            BlkinTrace
-	ReqID                            OSDReqID
-	PG                               SPGID
-	Object                           HObject
-	AcksWanted                       uint8
-	Version                          EVersion
-	LogEntries                       []byte
-	PGStats                          []byte
-	PGTrimTo                         EVersion
-	NewTempObject, DiscardTempObject []byte
-	From                             PGShard
-	HitSetHistory                    []byte
-	PGCommittedTo                    EVersion
-	Middle, Data                     []byte
-}
-
-// OSDRepOpReply is MOSDRepOpReply 2/1; version 1, inside the compat range
-// but never written by a pinned encoder, is refused. TID is the Messenger
-// header TID of the MOSDRepOp it answers. A stock replica sends it at
-// CEPH_MSG_PRIO_HIGH (ReplicatedBackend::repop_commit), which the encoder
-// writes.
-type OSDRepOpReply struct {
-	TID                uint64
-	MapEpoch, MinEpoch uint32
-	Trace              BlkinTrace
-	ReqID              OSDReqID
-	PG                 SPGID
-	AckType            uint8
-	Result             int32
-	LastCompleteOnDisk EVersion
-	From               PGShard
-}
-
-// Reply builds the reply to op as the MOSDRepOpReply constructor does: the
-// request ID and header TID copied from op, the PG built from op's pg_t and
-// the requesting primary's shard (op.From.Shard, not op.PG.Shard), and the
-// replying shard from. MinEpoch is op's minimum epoch, as
-// ReplicatedBackend::repop_commit passes it. AckType, Result, MapEpoch and
-// LastCompleteOnDisk are the consumer's: a stock replica replies
-// OSDFlagOnDisk once its store committed the transaction.
-func (op OSDRepOp) Reply(from PGShard, result int32, mapEpoch uint32, ackType uint8, lastCompleteOnDisk EVersion) OSDRepOpReply {
-	return OSDRepOpReply{TID: op.TID, MapEpoch: mapEpoch, MinEpoch: op.MinEpoch, ReqID: op.ReqID,
-		PG: SPGID{PG: op.PG.PG, Shard: op.From.Shard}, AckType: ackType, Result: result, LastCompleteOnDisk: lastCompleteOnDisk, From: from}
-}
-
-// OSDPGPCT is MOSDPGPCT 1/1: the primary's pg_committed_to.
-type OSDPGPCT struct {
-	MapEpoch, MinEpoch uint32
-	PG                 SPGID
-	PGCommittedTo      EVersion
-}
-
-// OSDPGUpdateLogMissing is MOSDPGUpdateLogMissing 3/1; versions 1 and 2 are
-// refused. From is the sending primary's shard and RepTID the replication
-// TID the reply returns. Entries are complete pg_log_entry_t structures in
-// list order.
-type OSDPGUpdateLogMissing struct {
-	MapEpoch                uint32
-	PG                      SPGID
-	From                    int8
-	RepTID                  uint64
-	Entries                 [][]byte
-	MinEpoch                uint32
-	PGTrimTo, PGCommittedTo EVersion
-}
-
-// OSDPGUpdateLogMissingReply is MOSDPGUpdateLogMissingReply 3/1; versions 1
-// and 2 are refused. A stock replica sends it at CEPH_MSG_PRIO_HIGH
-// (PrimaryLogPG::do_update_log_missing), which the encoder writes.
-type OSDPGUpdateLogMissingReply struct {
-	MapEpoch           uint32
-	PG                 SPGID
-	From               int8
-	RepTID             uint64
-	MinEpoch           uint32
-	LastCompleteOnDisk EVersion
-}
-
-// Reply builds the reply a stock replica sends
-// (PrimaryLogPG::do_update_log_missing): the PG with the primary's shard,
-// the request's map epoch, minimum epoch and replication TID, and the
-// replying shard from.
-func (u OSDPGUpdateLogMissing) Reply(from int8, lastCompleteOnDisk EVersion) OSDPGUpdateLogMissingReply {
-	return OSDPGUpdateLogMissingReply{MapEpoch: u.MapEpoch, PG: SPGID{PG: u.PG.PG, Shard: u.From}, From: from, RepTID: u.RepTID,
-		MinEpoch: u.MinEpoch, LastCompleteOnDisk: lastCompleteOnDisk}
-}
-
 var (
 	repOpHeader             = osdPeerHeader{typ: ceph.OSDRepOpMessage, version: 3, compat: 1, middle: true, data: true}
 	repOpReplyHeader        = osdPeerHeader{typ: ceph.OSDRepOpReplyMessage, version: 2, compat: 1}
@@ -153,7 +26,7 @@ var (
 )
 
 // EncodeOSDRepOp builds MOSDRepOp 3/1 with the header TID op.TID.
-func EncodeOSDRepOp(op OSDRepOp, limit uint32) (message.Message, error) {
+func EncodeOSDRepOp(op cephosd.OSDRepOp, limit uint32) (message.Message, error) {
 	if err := osdPeerBound(limit, hobjectWireSize(op.Object), len(op.LogEntries), len(op.PGStats), len(op.NewTempObject),
 		len(op.DiscardTempObject), len(op.HitSetHistory), len(op.Middle), len(op.Data)); err != nil {
 		return message.Message{}, err
@@ -190,7 +63,7 @@ func EncodeOSDRepOp(op OSDRepOp, limit uint32) (message.Message, error) {
 
 // DecodeOSDRepOp reads MOSDRepOp 3/1 and refuses versions 1 and 2. Middle
 // and Data alias the message's segments.
-func DecodeOSDRepOp(m message.Message, limit uint32) (op OSDRepOp, err error) {
+func DecodeOSDRepOp(m message.Message, limit uint32) (op cephosd.OSDRepOp, err error) {
 	defer codec.WrapDecode("replicated operation", &err)
 	d, err := osdPeerDecoder(m, repOpHeader, limit)
 	if err != nil {
@@ -215,14 +88,14 @@ func DecodeOSDRepOp(m message.Message, limit uint32) (op OSDRepOp, err error) {
 	}
 	op.PGCommittedTo = DecodeEVersion(d)
 	if err := d.Done(); err != nil {
-		return OSDRepOp{}, err
+		return cephosd.OSDRepOp{}, err
 	}
 	op.Middle, op.Data = m.Middle, m.Data
 	return op, nil
 }
 
 // EncodeOSDRepOpReply builds MOSDRepOpReply 2/1 with the header TID r.TID.
-func EncodeOSDRepOpReply(r OSDRepOpReply, limit uint32) (message.Message, error) {
+func EncodeOSDRepOpReply(r cephosd.OSDRepOpReply, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(r.MapEpoch)
 	e.U32(r.MinEpoch)
@@ -237,7 +110,7 @@ func EncodeOSDRepOpReply(r OSDRepOpReply, limit uint32) (message.Message, error)
 }
 
 // DecodeOSDRepOpReply reads MOSDRepOpReply 2/1 and refuses version 1.
-func DecodeOSDRepOpReply(m message.Message, limit uint32) (r OSDRepOpReply, err error) {
+func DecodeOSDRepOpReply(m message.Message, limit uint32) (r cephosd.OSDRepOpReply, err error) {
 	defer codec.WrapDecode("replicated operation reply", &err)
 	d, err := osdPeerDecoder(m, repOpReplyHeader, limit)
 	if err != nil {
@@ -253,13 +126,13 @@ func DecodeOSDRepOpReply(m message.Message, limit uint32) (r OSDRepOpReply, err 
 	r.LastCompleteOnDisk = DecodeEVersion(d)
 	r.From = decodeExactPGShard(d)
 	if err := d.Done(); err != nil {
-		return OSDRepOpReply{}, err
+		return cephosd.OSDRepOpReply{}, err
 	}
 	return r, nil
 }
 
 // EncodeOSDPGPCT builds MOSDPGPCT 1/1.
-func EncodeOSDPGPCT(p OSDPGPCT, limit uint32) (message.Message, error) {
+func EncodeOSDPGPCT(p cephosd.OSDPGPCT, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(p.MapEpoch)
 	e.U32(p.MinEpoch)
@@ -269,7 +142,7 @@ func EncodeOSDPGPCT(p OSDPGPCT, limit uint32) (message.Message, error) {
 }
 
 // DecodeOSDPGPCT reads MOSDPGPCT 1/1.
-func DecodeOSDPGPCT(m message.Message, limit uint32) (p OSDPGPCT, err error) {
+func DecodeOSDPGPCT(m message.Message, limit uint32) (p cephosd.OSDPGPCT, err error) {
 	defer codec.WrapDecode("PG committed-to update", &err)
 	d, err := osdPeerDecoder(m, pgPCTHeader, limit)
 	if err != nil {
@@ -279,15 +152,15 @@ func DecodeOSDPGPCT(m message.Message, limit uint32) (p OSDPGPCT, err error) {
 	p.PG = decodeExactSPGID(d)
 	p.PGCommittedTo = DecodeEVersion(d)
 	if err := d.Done(); err != nil {
-		return OSDPGPCT{}, err
+		return cephosd.OSDPGPCT{}, err
 	}
 	return p, nil
 }
 
 // EncodeOSDPGUpdateLogMissing builds MOSDPGUpdateLogMissing 3/1.
-func EncodeOSDPGUpdateLogMissing(u OSDPGUpdateLogMissing, limit uint32) (message.Message, error) {
+func EncodeOSDPGUpdateLogMissing(u cephosd.OSDPGUpdateLogMissing, limit uint32) (message.Message, error) {
 	if len(u.Entries) > maxOSDPeerEntries {
-		return message.Message{}, fmt.Errorf("%w: too many log entries", ErrOSDPeerContent)
+		return message.Message{}, fmt.Errorf("%w: too many log entries", cephosd.ErrOSDPeerContent)
 	}
 	sizes := make([]int, 0, len(u.Entries))
 	for _, entry := range u.Entries {
@@ -318,7 +191,7 @@ func EncodeOSDPGUpdateLogMissing(u OSDPGUpdateLogMissing, limit uint32) (message
 
 // DecodeOSDPGUpdateLogMissing reads MOSDPGUpdateLogMissing 3/1 and refuses
 // versions 1 and 2.
-func DecodeOSDPGUpdateLogMissing(m message.Message, limit uint32) (u OSDPGUpdateLogMissing, err error) {
+func DecodeOSDPGUpdateLogMissing(m message.Message, limit uint32) (u cephosd.OSDPGUpdateLogMissing, err error) {
 	defer codec.WrapDecode("log-missing update", &err)
 	d, err := osdPeerDecoder(m, updateLogMissingHeader, limit)
 	if err != nil {
@@ -336,13 +209,13 @@ func DecodeOSDPGUpdateLogMissing(m message.Message, limit uint32) (u OSDPGUpdate
 	u.MinEpoch = d.U32()
 	u.PGTrimTo, u.PGCommittedTo = DecodeEVersion(d), DecodeEVersion(d)
 	if err := d.Done(); err != nil {
-		return OSDPGUpdateLogMissing{}, err
+		return cephosd.OSDPGUpdateLogMissing{}, err
 	}
 	return u, nil
 }
 
 // EncodeOSDPGUpdateLogMissingReply builds MOSDPGUpdateLogMissingReply 3/1.
-func EncodeOSDPGUpdateLogMissingReply(r OSDPGUpdateLogMissingReply, limit uint32) (message.Message, error) {
+func EncodeOSDPGUpdateLogMissingReply(r cephosd.OSDPGUpdateLogMissingReply, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U32(r.MapEpoch)
 	encodeSPGID(&e, r.PG)
@@ -355,7 +228,7 @@ func EncodeOSDPGUpdateLogMissingReply(r OSDPGUpdateLogMissingReply, limit uint32
 
 // DecodeOSDPGUpdateLogMissingReply reads MOSDPGUpdateLogMissingReply 3/1
 // and refuses versions 1 and 2.
-func DecodeOSDPGUpdateLogMissingReply(m message.Message, limit uint32) (r OSDPGUpdateLogMissingReply, err error) {
+func DecodeOSDPGUpdateLogMissingReply(m message.Message, limit uint32) (r cephosd.OSDPGUpdateLogMissingReply, err error) {
 	defer codec.WrapDecode("log-missing update reply", &err)
 	d, err := osdPeerDecoder(m, updateLogMissingReplyHd, limit)
 	if err != nil {
@@ -368,7 +241,7 @@ func DecodeOSDPGUpdateLogMissingReply(m message.Message, limit uint32) (r OSDPGU
 	r.MinEpoch = d.U32()
 	r.LastCompleteOnDisk = DecodeEVersion(d)
 	if err := d.Done(); err != nil {
-		return OSDPGUpdateLogMissingReply{}, err
+		return cephosd.OSDPGUpdateLogMissingReply{}, err
 	}
 	return r, nil
 }

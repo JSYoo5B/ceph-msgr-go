@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
@@ -97,7 +98,7 @@ func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 	o.client.options.EnableOSDCachePools = true
 	o.features |= osdproto.FeatureCachePool
 	for _, code := range []Opcode{Stat, Read, WriteFull, Delete} {
-		r := Request{IgnoreCache: true, Operations: []Operation{{Code: code}}, ReadSnapshot: HeadSnapshot}
+		r := Request{IgnoreCache: true, Operations: []Operation{{Code: code}}, ReadSnapshot: cephosd.NoSnap}
 		if err := o.validateIgnoreCache(r); err != nil {
 			t.Fatal("supported head operation refused", code, err)
 		}

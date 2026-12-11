@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
@@ -72,7 +73,7 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		check("mutation output budget", osdproto.ErrRequest, op)
 		op = write
 		op.Flags = ExclusiveCreate
-		check("mutation exclusive flag", ErrUnsupportedOperation, op)
+		check("mutation exclusive flag", cephosd.ErrOperation, op)
 		op = write
 		op.Offset = 1
 		check("mutation caller extent", osdproto.ErrRequest, op)
@@ -93,7 +94,7 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	failOK := clear
 	failOK.Flags = FailOK
 	for _, ops := range [][]Operation{{set, header}, {setHeader, header}, {failOK, osdOmapOp(GetOmapKeys)}, {remove, {Code: Stat}, osdOmapOp(GetOmapValuesByKeys)}} {
-		check("OMAP read after staged OMAP write", ErrUnsupportedOperation, ops...)
+		check("OMAP read after staged OMAP write", cephosd.ErrOperation, ops...)
 	}
 	if o.session.Err() != nil || dials.Load() != 1 {
 		t.Fatal("local OMAP mutation rejection failed/reconnected session", o.session.Err(), dials.Load())
@@ -123,7 +124,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 	clear := Operation{Code: ClearOmap}
 	failOKClear := clear
 	failOKClear.Flags = FailOK
-	ondisk := uint64(osdproto.FlagOnDisk)
+	ondisk := uint64(cephosd.FlagOnDisk)
 	// Explicit source-derived wire literals are synthetic fault inputs, not
 	// native encoder proof or observed server behavior.
 	for _, tc := range []struct {
@@ -141,11 +142,11 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 		{name: "header then all mutations commit with ONDISK", ops: []Operation{header, set, setHeader, remove, clear}, flags: ondisk,
 			input:   "03000000 00000000 00000000 01000000 00 01000000 ff 01000000 7a 01000000 5a 00ff 02000000 01000000 00 01000000 62",
 			lengths: []uint64{0, 32, 2, 14, 0}, outputs: []string{"00ff48", "", "", "", ""}},
-		{name: "empty header read", ops: []Operation{header}, flags: uint64(osdproto.FlagAck), lengths: []uint64{0}, outputs: []string{""}},
+		{name: "empty header read", ops: []Operation{header}, flags: uint64(cephosd.FlagAck), lengths: []uint64{0}, outputs: []string{""}},
 		{name: "empty set map remains a mutation", ops: []Operation{{Code: SetOmapValues}}, flags: ondisk, input: "00000000", lengths: []uint64{4}, outputs: []string{""}},
 		{name: "known ENOENT removal", ops: []Operation{remove}, code: -2, results: []int32{-2}, lengths: []uint64{14}, outputs: []string{""}},
 		{name: "FAILOK clear refusal before committed set", ops: []Operation{failOKClear, set}, flags: ondisk, results: []int32{-2, 0}, lengths: []uint64{0, 32}, outputs: []string{"", ""}},
-		{name: "successful mutation lacks ONDISK", ops: []Operation{set}, flags: uint64(osdproto.FlagAck), lengths: []uint64{32}, outputs: []string{""}, invalid: true},
+		{name: "successful mutation lacks ONDISK", ops: []Operation{set}, flags: uint64(cephosd.FlagAck), lengths: []uint64{32}, outputs: []string{""}, invalid: true},
 		{name: "ordinary failed mutation in successful vector", ops: []Operation{setHeader}, flags: ondisk, results: []int32{-22}, lengths: []uint64{2}, outputs: []string{""}, invalid: true},
 		{name: "mutation returns data", ops: []Operation{setHeader}, flags: ondisk, lengths: []uint64{2}, outputs: []string{"00"}, invalid: true},
 		{name: "mutation reply changed input length", ops: []Operation{setHeader}, flags: ondisk, lengths: []uint64{3}, outputs: []string{""}, invalid: true},
@@ -189,7 +190,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 					mode |= osdproto.FlagRead
 				}
 			}
-			if binary.LittleEndian.Uint32(request.Front[8:12]) != uint32(mode|osdproto.FlagOnDisk|osdproto.FlagReturnVec) {
+			if binary.LittleEndian.Uint32(request.Front[8:12]) != uint32(mode|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
 				t.Fatal("OMAP mutation request mode/completion flags differ")
 			}
 			if tc.input != "" && !bytes.Equal(request.Data, osdOmapLiteral(t, tc.input)) {

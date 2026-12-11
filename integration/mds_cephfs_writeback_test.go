@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
@@ -39,7 +40,7 @@ const cephEBLOCKLISTED = -108
 func cephfsWriteOutcome(e cephfsDataObjectIO, err error) string {
 	var unknown *messenger.OutcomeUnknownError
 	switch {
-	case err == nil && e.Code == 0 && e.ReplyFlags&osd.ReplyOnDisk != 0:
+	case err == nil && e.Code == 0 && e.ReplyFlags&cephosd.FlagOnDisk != 0:
 		return cephfsWriteCompleted
 	case errors.As(err, &unknown):
 		return cephfsWriteUncertain
@@ -488,7 +489,7 @@ func (a *cephfsCapAgent) dirtyFlushesSince(ino uint64, since time.Time) []uint64
 }
 
 func TestCephFSWritebackLedgerClassifiesAndBoundsMetadata(t *testing.T) {
-	ondisk := cephfsDataObjectIO{ReplyFlags: osd.ReplyOnDisk}
+	ondisk := cephfsDataObjectIO{ReplyFlags: cephosd.FlagOnDisk}
 	for _, tc := range []struct {
 		e    cephfsDataObjectIO
 		err  error
