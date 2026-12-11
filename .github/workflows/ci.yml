@@ -154,7 +154,14 @@ jobs:
           GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
         run: python3 tools/go_cache.py census report "$RUNNER_TEMP/go-cache-census.json"
       # A revision that added no module or build output keeps the entry it
-      # restored.
+      # restored. The trim deletes build cache entries older than an hour
+      # before the job, so a saved entry holds about one revision's outputs
+      # (tools/go_cache.py trim).
+      - name: Trim old entries from the Go build cache
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'
+        env:
+          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
+        run: python3 tools/go_cache.py trim "$RUNNER_TEMP/go-cache-census.json"
       - name: Save the Go caches from the default branch
         id: go_cache_save
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'
@@ -242,6 +249,11 @@ jobs:
         env:
           GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
         run: python3 tools/go_cache.py census report "$RUNNER_TEMP/go-cache-census.json"
+      - name: Trim old entries from the Go build cache
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'
+        env:
+          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
+        run: python3 tools/go_cache.py trim "$RUNNER_TEMP/go-cache-census.json"
       - name: Save the Go caches from the default branch
         id: go_cache_save
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'

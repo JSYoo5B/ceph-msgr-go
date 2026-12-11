@@ -42,7 +42,13 @@ The layout this test requires (tools/go_cache.py):
   writes a lost entry again;
 - a revision family's key changes with the revision; its writer reports the
   key it saved (`go_cache_saved`), and a job of its workflow with
-  `actions: write` prunes the entries that key superseded. That job checks
+  `actions: write` prunes the entries that key superseded. The step right
+  before its save runs `go_cache.py trim` under the save's own condition,
+  so a saved entry holds about one revision's build outputs (entries older
+  than an hour before the job are deleted) instead of piling up every
+  output of the last five days (Basic CI 48723098638: 1.8 and 2.9 GB
+  entries whose restores took 50 and 77 seconds, to spare one compiler
+  run each). That job checks
   out only the workflow's own revision and runs only on the default branch;
   no job that restores Go caches, and no writer workflow as a whole, has
   `actions: write`;
@@ -280,6 +286,12 @@ def job_problems(name, job_name, job):
                 or not re.search(r"(?m)^      go_cache_saved: %s\s*$" % re.escape(SAVED), job_header(job))):
             result.append("%s: saves the revision family %s without reporting the saved key as go_cache_saved"
                           % (where, family))
+        before = all_steps[index - 1] if index else ""
+        if family in go_cache.REVISION_FAMILIES and (
+                not re.search(r"go_cache\.py\S*\s+trim\b", field(before, "run") or "")
+                or (field(before, "if") or "") != condition):
+            result.append("%s: saves the revision family %s without trimming old build cache entries "
+                          "right before, under the save's condition" % (where, family))
     return {"problems": result, "restored": restored, "written": written, "events": events or set()}
 
 
@@ -440,9 +452,13 @@ PRUNE = """  prune:
           KEY: ${{ needs.basic.outputs.go_cache_saved }}
         run: python3 tools/go_cache.py prune --repository "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" "$KEY"
 """
+TRIM = """      - name: Trim old entries from the Go build cache
+        if: %s
+        run: python3 tools/go_cache.py trim "$RUNNER_TEMP/go-cache-census.json"
+""" % CONDITION
 REVISION = (PUSHED + "jobs:\n  basic:\n    outputs:\n      go_cache_saved: " + SAVED + "\n    steps:\n"
             "      - uses: actions/checkout@v\n"
-            + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + TOOLS + PRODUCT + SAVE + PRUNE)
+            + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE + TOOLS + PRODUCT + TRIM + SAVE + PRUNE)
 REVISION_READER = (PUSHED.replace("  push:\n    branches: [main]\n", "") + "jobs:\n  native:\n    steps:\n"
                    "      - uses: actions/checkout@v\n" + SETUP % "1.27.x" + LOCATE % "basic" + RESTORE
                    + "      - run: go -C integration/fixture test -c -o x.test .\n")
@@ -644,6 +660,18 @@ class WorkflowGoCacheTest(unittest.TestCase):
         self.assertEqual(problems({"ci.yml": writable}), ["ci.yml basic: restores Go caches with actions: write"])
         everyone = REVISION.replace("jobs:\n", "permissions:\n  actions: write\njobs:\n", 1)
         self.assertIn("ci.yml: grants actions: write to every job", problems({"ci.yml": everyone}))
+        untrimmed = ["ci.yml basic: saves the revision family basic without trimming old build cache "
+                     "entries right before, under the save's condition"]
+        self.assertEqual(problems({"ci.yml": REVISION.replace(TRIM, "")}), untrimmed)
+        # Go work after the trim, or a trim under another condition, keeps outputs out of the entry or
+        # trims a cache that is never saved.
+        late = REVISION.replace(TRIM + SAVE, TRIM + PRODUCT + SAVE)
+        self.assertEqual(problems({"ci.yml": late}), untrimmed)
+        always = REVISION.replace("        if: %s\n        run: python3 tools/go_cache.py trim" % CONDITION,
+                                  "        if: always()\n        run: python3 tools/go_cache.py trim")
+        self.assertEqual(problems({"ci.yml": always}), untrimmed)
+        # A dependency family's entry never advances, so it needs no trim.
+        self.assertNotIn(TRIM, BASIC)
 
     def test_a_restored_revision_family_never_replaces_test_execution(self):
         cached = REVISION.replace(PRODUCT, "      - run: go test -json ./... > out.jsonl\n")
