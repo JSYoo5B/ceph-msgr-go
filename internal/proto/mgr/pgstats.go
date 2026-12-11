@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -38,163 +39,8 @@ import (
 // milliseconds. object_stat_sum_t is read only at version 20, the in-memory
 // layout native little-endian decode copies; another version is refused.
 
-// ObjectStatSum is object_stat_sum_t version 20, in its field order.
-type ObjectStatSum struct {
-	NumBytes, NumObjects, NumObjectClones, NumObjectCopies                        int64
-	NumObjectsMissingOnPrimary, NumObjectsDegraded, NumObjectsUnfound             int64
-	NumRead, NumReadKB, NumWrite, NumWriteKB, NumScrubErrors                      int64
-	NumObjectsRecovered, NumBytesRecovered, NumKeysRecovered                      int64
-	NumShallowScrubErrors, NumDeepScrubErrors, NumObjectsDirty, NumWhiteouts      int64
-	NumObjectsOmap, NumObjectsHitSetArchive, NumObjectsMisplaced                  int64
-	NumBytesHitSetArchive, NumFlush, NumFlushKB, NumEvict, NumEvictKB, NumPromote int64
-	NumFlushModeHigh, NumFlushModeLow, NumEvictModeSome, NumEvictModeFull         int32
-	NumObjectsPinned, NumObjectsMissing, NumLegacySnapsets, NumLargeOmapObjects   int64
-	NumObjectsManifest, NumOmapBytes, NumOmapKeys, NumObjectsRepaired             int64
-}
-
 // objectStatSumSize is sizeof(object_stat_sum_t): 36 int64 and 4 int32.
 const objectStatSumSize = 36*8 + 4*4
-
-// PGLocationCount is one object_location_counts entry: a set of shards
-// and its count.
-type PGLocationCount struct {
-	Shards []cephosd.PGShard
-	Count  int32
-}
-
-// PGStat is pg_stat_t version 30. State is the 64-bit state (the two
-// encoded halves joined). The scrub schedule fields are pg_scrubbing_status_t's.
-type PGStat struct {
-	StructVersion                  uint8
-	Version                        cephosd.EVersion
-	ReportedSeq                    uint64
-	ReportedEpoch                  uint32
-	State                          uint64
-	LogStart, OnDiskLogStart       cephosd.EVersion
-	Created, LastEpochClean        uint32
-	Parent                         cephosd.PGID
-	ParentSplitBits                uint32
-	LastScrub                      cephosd.EVersion
-	LastScrubStamp                 ceph.UTime
-	Sum                            ObjectStatSum
-	LogSize, OnDiskLogSize         int64
-	Up, Acting                     []int32
-	LastFresh, LastChange          ceph.UTime
-	LastActive, LastClean          ceph.UTime
-	LastUnstale                    ceph.UTime
-	MappingEpoch                   uint32
-	LastDeepScrub                  cephosd.EVersion
-	LastDeepScrubStamp             ceph.UTime
-	StatsInvalid                   bool
-	LastCleanScrubStamp            ceph.UTime
-	LastBecameActive               ceph.UTime
-	DirtyStatsInvalid              bool
-	UpPrimary, ActingPrimary       int32
-	OmapStatsInvalid               bool
-	HitSetStatsInvalid             bool
-	BlockedBy                      []int32
-	LastUndegraded, LastFullsized  ceph.UTime
-	HitSetBytesStatsInvalid        bool
-	LastPeered, LastBecamePeered   ceph.UTime
-	PinStatsInvalid                bool
-	SnapTrimQueueLen               uint32
-	PurgedSnaps                    []cephosd.SnapInterval
-	ManifestStatsInvalid           bool
-	AvailNoMissing                 []cephosd.PGShard
-	ObjectLocationCounts           []PGLocationCount
-	LastScrubDuration              int32
-	ScrubScheduledAt               ceph.UTime
-	ScrubDurationSeconds           int32
-	ScrubSchedStatus               uint16
-	ScrubActive, ScrubDeep         bool
-	ScrubPeriodic                  bool
-	ObjectsScrubbed                int64
-	ScrubDuration                  float64
-	ObjectsTrimmed                 int64
-	SnapTrimDuration               float64
-	LogDupsSize                    int64
-	ScrubOSDToRespond              uint16
-	ScrubOrdinalOfRequestedReplica uint8
-	ScrubNumToReserve              uint8
-}
-
-// StoreStatfs is store_statfs_t.
-type StoreStatfs struct {
-	Total, Available, InternallyReserved uint64
-	Allocated, DataStored                int64
-	DataCompressed                       int64
-	DataCompressedAllocated              int64
-	DataCompressedOriginal               int64
-	OmapAllocated, InternalMetadata      int64
-}
-
-// OSDAlerts is one os_alerts entry: an OSD-local index and its alert map.
-type OSDAlerts struct {
-	Index  int32
-	Alerts map[string]string
-}
-
-// OSDPingTime is one hb_pingtime entry, in microseconds as encoded.
-type OSDPingTime struct {
-	OSD                           int32
-	LastUpdate                    uint32
-	BackPing, BackMin, BackMax    [3]uint32
-	BackLast                      uint32
-	FrontPing, FrontMin, FrontMax [3]uint32
-	FrontLast                     uint32
-}
-
-// OSDStat is osd_stat_t version 14. KB, KBUsed, KBAvail, KBUsedData,
-// KBUsedOmap and KBUsedMeta are the encoded compatibility fields; Statfs
-// is the authoritative store_statfs_t. NumHBOut is the encoded legacy
-// vector (always empty from Tentacle).
-type OSDStat struct {
-	StructVersion                      uint8
-	KB, KBUsed, KBAvail                int64
-	SnapTrimQueueLen, NumSnapTrimming  int32
-	HBPeers                            []int32
-	NumHBOut                           []int32
-	OpQueueAgeHist                     []int32
-	PerfStatVersion                    uint8
-	CommitLatencyNS, ApplyLatencyNS    uint64
-	UpFrom                             uint32
-	Seq                                uint64
-	NumPGs                             uint32
-	KBUsedData, KBUsedOmap, KBUsedMeta int64
-	Statfs                             StoreStatfs
-	Alerts                             []OSDAlerts
-	NumShardsRepaired                  uint64
-	NumOSDs, NumPerPoolOSDs            uint32
-	NumPerPoolOmapOSDs                 uint32
-	PingTimes                          []OSDPingTime
-}
-
-// PGStatEntry is one pg_stat map entry.
-type PGStatEntry struct {
-	PG   cephosd.PGID
-	Stat PGStat
-}
-
-// PoolStatfs is one pool_stat map entry.
-type PoolStatfs struct {
-	Pool   int64
-	Statfs StoreStatfs
-}
-
-// PGStats is a received MPGStats. PGs and PoolStats are in the encoded
-// (ascending key) order.
-type PGStats struct {
-	Version            uint16
-	PaxosVersion       uint64
-	PaxosSessionMon    int16
-	PaxosSessionMonTID uint64
-	FSID               ceph.FSID
-	OSD                OSDStat
-	PGs                []PGStatEntry
-	Epoch              uint32
-	Stamp              ceph.UTime
-	PoolStats          []PoolStatfs
-}
 
 const maxPGStatEntries = 1 << 20
 
@@ -214,9 +60,9 @@ func decodePGShard(d *wire.Decoder) cephosd.PGShard {
 	return s
 }
 
-func decodeStoreStatfs(d *wire.Decoder) StoreStatfs {
+func decodeStoreStatfs(d *wire.Decoder) cephmgr.StoreStatfs {
 	v, p := codec.Structure(d, 1)
-	s := StoreStatfs{Total: p.U64(), Available: p.U64(), InternallyReserved: p.U64()}
+	s := cephmgr.StoreStatfs{Total: p.U64(), Available: p.U64(), InternallyReserved: p.U64()}
 	for _, f := range []*int64{&s.Allocated, &s.DataStored, &s.DataCompressed, &s.DataCompressedAllocated, &s.DataCompressedOriginal, &s.OmapAllocated, &s.InternalMetadata} {
 		*f = int64(p.U64())
 	}
@@ -231,12 +77,12 @@ func atLeast(d *wire.Decoder, what string, version, minimum uint8) {
 	}
 }
 
-func decodeObjectStatSum(d *wire.Decoder) ObjectStatSum {
+func decodeObjectStatSum(d *wire.Decoder) cephmgr.ObjectStatSum {
 	v, p := codec.Structure(d, 20)
 	if d.Err() == nil && v != 20 {
 		d.Fail(fmt.Errorf("%w: object_stat_sum_t version %d (only 20 is read)", wire.ErrVersion, v))
 	}
-	var s ObjectStatSum
+	var s cephmgr.ObjectStatSum
 	raw := p.Raw(objectStatSumSize)
 	if raw != nil {
 		i64 := func(i int) int64 { return int64(binary.LittleEndian.Uint64(raw[i*8:])) }
@@ -264,7 +110,7 @@ func decodeObjectStatSum(d *wire.Decoder) ObjectStatSum {
 	return s
 }
 
-func decodeObjectStatCollection(d *wire.Decoder) ObjectStatSum {
+func decodeObjectStatCollection(d *wire.Decoder) cephmgr.ObjectStatSum {
 	v, p := codec.Structure(d, 2)
 	atLeast(d, "object_stat_collection_t", v, 2)
 	sum := decodeObjectStatSum(p)
@@ -281,10 +127,10 @@ func decodeObjectStatCollection(d *wire.Decoder) ObjectStatSum {
 
 func f64(d *wire.Decoder) float64 { return math.Float64frombits(d.U64()) }
 
-func decodePGStat(d *wire.Decoder) PGStat {
+func decodePGStat(d *wire.Decoder) cephmgr.PGStat {
 	v, p := codec.Structure(d, 30)
 	atLeast(d, "pg_stat_t", v, 30)
-	s := PGStat{StructVersion: v}
+	s := cephmgr.PGStat{StructVersion: v}
 	s.Version = osd.DecodeEVersion(p)
 	s.ReportedSeq, s.ReportedEpoch = p.U64(), p.U32()
 	low := p.U32()
@@ -322,7 +168,7 @@ func decodePGStat(d *wire.Decoder) PGStat {
 	}
 	n = p.Count(8, maxPGStatEntries)
 	for i := 0; i < n && p.Err() == nil; i++ {
-		var c PGLocationCount
+		var c cephmgr.PGLocationCount
 		shards := p.Count(11, maxPGStatEntries)
 		for j := 0; j < shards && p.Err() == nil; j++ {
 			c.Shards = append(c.Shards, decodePGShard(p))
@@ -346,10 +192,10 @@ func decodePGStat(d *wire.Decoder) PGStat {
 	return s
 }
 
-func decodeOSDStat(d *wire.Decoder) OSDStat {
+func decodeOSDStat(d *wire.Decoder) cephmgr.OSDStat {
 	v, p := codec.Structure(d, 14)
 	atLeast(d, "osd_stat_t", v, 14)
-	s := OSDStat{StructVersion: v}
+	s := cephmgr.OSDStat{StructVersion: v}
 	s.KB, s.KBUsed, s.KBAvail = int64(p.U64()), int64(p.U64()), int64(p.U64())
 	s.SnapTrimQueueLen, s.NumSnapTrimming = int32(p.U32()), int32(p.U32())
 	s.HBPeers, s.NumHBOut = decodeInt32s(p), decodeInt32s(p)
@@ -369,7 +215,7 @@ func decodeOSDStat(d *wire.Decoder) OSDStat {
 	s.Statfs = decodeStoreStatfs(p)
 	n := p.Count(8, codec.MaxMgrMapEntries)
 	for i := 0; i < n && p.Err() == nil; i++ {
-		s.Alerts = append(s.Alerts, OSDAlerts{Index: int32(p.U32()), Alerts: codec.DecodeSortedStringMap(p)})
+		s.Alerts = append(s.Alerts, cephmgr.OSDAlerts{Index: int32(p.U32()), Alerts: codec.DecodeSortedStringMap(p)})
 	}
 	s.NumShardsRepaired = p.U64()
 	s.NumOSDs, s.NumPerPoolOSDs, s.NumPerPoolOmapOSDs = p.U32(), p.U32(), p.U32()
@@ -378,7 +224,7 @@ func decodeOSDStat(d *wire.Decoder) OSDStat {
 		p.Fail(wire.ErrLimit)
 	}
 	for i := int32(0); i < count && p.Err() == nil; i++ {
-		t := OSDPingTime{OSD: int32(p.U32()), LastUpdate: p.U32()}
+		t := cephmgr.OSDPingTime{OSD: int32(p.U32()), LastUpdate: p.U32()}
 		for _, a := range []*[3]uint32{&t.BackPing, &t.BackMin, &t.BackMax} {
 			a[0], a[1], a[2] = p.U32(), p.U32(), p.U32()
 		}
@@ -396,7 +242,7 @@ func decodeOSDStat(d *wire.Decoder) OSDStat {
 // DecodePGStats reads MPGStats header versions 1 and 2. The data segment
 // carries nothing and must be empty. A legacy OSD's zero num_osds is
 // returned as encoded (native decode raises it to 1).
-func DecodePGStats(m message.Message, limit uint32) (s PGStats, err error) {
+func DecodePGStats(m message.Message, limit uint32) (s cephmgr.PGStats, err error) {
 	defer codec.WrapDecode("PG statistics", &err)
 	d, err := codec.FrontDecoder(m, ceph.PGStatsMessage, 1, 2, limit)
 	if err != nil {
@@ -410,21 +256,21 @@ func DecodePGStats(m message.Message, limit uint32) (s PGStats, err error) {
 	copy(s.FSID[:], d.Raw(16))
 	s.OSD = decodeOSDStat(d)
 	n := d.Count(17+6, maxPGStatEntries)
-	s.PGs = make([]PGStatEntry, 0, n)
+	s.PGs = make([]cephmgr.PGStatEntry, 0, n)
 	for i := 0; i < n && d.Err() == nil; i++ {
 		pg := osd.DecodePGID(d)
-		s.PGs = append(s.PGs, PGStatEntry{PG: pg, Stat: decodePGStat(d)})
+		s.PGs = append(s.PGs, cephmgr.PGStatEntry{PG: pg, Stat: decodePGStat(d)})
 	}
 	s.Epoch = d.U32()
 	s.Stamp = codec.DecodeUTime(d)
 	if m.Version >= 2 {
 		n := d.Count(8+6, maxPGStatEntries)
 		for i := 0; i < n && d.Err() == nil; i++ {
-			s.PoolStats = append(s.PoolStats, PoolStatfs{Pool: int64(d.U64()), Statfs: decodeStoreStatfs(d)})
+			s.PoolStats = append(s.PoolStats, cephmgr.PoolStatfs{Pool: int64(d.U64()), Statfs: decodeStoreStatfs(d)})
 		}
 	}
 	if err := d.Done(); err != nil {
-		return PGStats{}, err
+		return cephmgr.PGStats{}, err
 	}
 	return s, nil
 }
@@ -437,41 +283,17 @@ const (
 	storeStatfsVersion = 1
 )
 
-// RawPGStat is one MPGStats pg_stat entry: a complete pg_stat_t structure.
-type RawPGStat struct {
-	PG   cephosd.PGID
-	Stat []byte
-}
-
-// RawPoolStatfs is one MPGStats pool_stat entry: a complete store_statfs_t.
-type RawPoolStatfs struct {
-	Pool   int64
-	Statfs []byte
-}
-
-// PGStatsData is MPGStats 2/1 built from consumer-supplied raw osd_stat_t,
-// pg_stat_t and store_statfs_t structures, encoded by the consumer for the
-// MGR session's features. PGs and PoolStats are in ascending key order.
-type PGStatsData struct {
-	PaxosVersion uint64
-	FSID         ceph.FSID
-	OSDStat      []byte
-	PGs          []RawPGStat
-	Epoch        uint32
-	PoolStats    []RawPoolStatfs
-}
-
 // EncodePGStatsRaw builds MPGStats 2/1 (messages/MPGStats.h) with the
 // encoded zero utime_t the pinned encoder writes. Each raw structure must be
 // one complete structure of its type's admitted header.
-func EncodePGStatsRaw(s PGStatsData, limit uint32) (message.Message, error) {
+func EncodePGStatsRaw(s cephmgr.PGStatsData, limit uint32) (message.Message, error) {
 	if !codec.CheckRawStructure(s.OSDStat, osdStatVersion) {
 		return message.Message{}, fmt.Errorf("%w: osd_stat is not one osd_stat_t structure", cephosd.ErrOSDControlContent)
 	}
-	if len(s.PGs) > osd.MaxOSDControlEntries || !codec.Ascending(s.PGs, func(a, b RawPGStat) int { return osd.ComparePGID(a.PG, b.PG) }) {
+	if len(s.PGs) > osd.MaxOSDControlEntries || !codec.Ascending(s.PGs, func(a, b cephmgr.RawPGStat) int { return osd.ComparePGID(a.PG, b.PG) }) {
 		return message.Message{}, fmt.Errorf("%w: pg_stat keys are not strictly ascending", cephosd.ErrOSDControlContent)
 	}
-	if len(s.PoolStats) > osd.MaxOSDControlEntries || !codec.Ascending(s.PoolStats, func(a, b RawPoolStatfs) int { return cmp.Compare(a.Pool, b.Pool) }) {
+	if len(s.PoolStats) > osd.MaxOSDControlEntries || !codec.Ascending(s.PoolStats, func(a, b cephmgr.RawPoolStatfs) int { return cmp.Compare(a.Pool, b.Pool) }) {
 		return message.Message{}, fmt.Errorf("%w: pool_stat keys are not strictly ascending", cephosd.ErrOSDControlContent)
 	}
 	e := wire.Encoder{}

@@ -3,6 +3,7 @@ package transport
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -35,7 +36,7 @@ func TestBoundedEncodersCountTheMessageHeader(t *testing.T) {
 			return command.CommandReplyFor(ceph.TellCommandMessage, 0, 0, "", nil, limit)
 		}},
 		{"MMgrConfigure", func(limit uint32) (message.Message, error) {
-			return mgr.EncodeMgrConfigure(mgr.MgrConfigureData{StatsPeriod: 5}, 0, limit)
+			return mgr.EncodeMgrConfigure(cephmgr.MgrConfigureData{StatsPeriod: 5}, 0, limit)
 		}},
 		{"MOSDPing", func(limit uint32) (message.Message, error) {
 			return osd.EncodeOSDPing(cephosd.OSDPing{Op: 1, Padding: 2000}, limit)

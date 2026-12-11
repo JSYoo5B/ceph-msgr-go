@@ -3,6 +3,7 @@ package mgr
 import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -41,15 +42,15 @@ func EncodeMgrDaemonOpen(daemon string, config, configDefaults []byte, limit uin
 // packed values are not read here; MgrCounterSchema checks them against
 // the connection's declarations. A refusal wraps ErrDaemonClientContent and,
 // being MMgrReport content, ErrMgrReportContent.
-func EncodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (message.Message, error) {
+func EncodeMgrDaemonReport(r cephmgr.MgrDaemonReport, limit uint32) (message.Message, error) {
 	m, err := encodeMgrDaemonReport(r, limit)
 	if err != nil {
-		return message.Message{}, fmt.Errorf("%w: %w", ErrMgrReportContent, err)
+		return message.Message{}, fmt.Errorf("%w: %w", cephmgr.ErrMgrReportContent, err)
 	}
 	return m, nil
 }
 
-func encodeMgrDaemonReport(r MgrDaemonReport, limit uint32) (message.Message, error) {
+func encodeMgrDaemonReport(r cephmgr.MgrDaemonReport, limit uint32) (message.Message, error) {
 	if len(r.Declare) > maxMgrCounterTypes || len(r.Undeclare) > maxMgrCounterTypes || len(r.HealthMetrics) > codec.MaxMgrMapEntries ||
 		len(r.OSDPerfMetricReports) > codec.MaxMgrMapEntries || len(r.Status) > codec.MaxMgrMapEntries || len(r.TaskStatus) > codec.MaxMgrMapEntries {
 		return message.Message{}, fmt.Errorf("%w: too many report entries", codec.ErrDaemonClientContent)

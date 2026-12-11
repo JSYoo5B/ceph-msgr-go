@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -189,7 +190,7 @@ func TestMgrDaemonMessagesDecodeNativeEncodings(t *testing.T) {
 		}
 	}
 	first, _ := DecodeMgrDaemonReport(nativeMgrMessage(t, vectors, "report-declare"), 1<<20)
-	if !reflect.DeepEqual(first.Declare, []MgrPerfCounterType{
+	if !reflect.DeepEqual(first.Declare, []cephmgr.MgrPerfCounterType{
 		{Version: 3, Path: "b", Description: "desc b", Nick: "nb", Type: 0x0a, Priority: 8, Unit: 1},
 		{Version: 3, Path: "c", Description: "desc c", Nick: "nc", Type: 0x05, Priority: 5, Unit: 0},
 	}) || first.Status != nil || first.TaskStatus != nil || first.MetricReport != nil {
@@ -204,7 +205,7 @@ func TestMgrDaemonMessagesDecodeNativeEncodings(t *testing.T) {
 	query, report := prototest.Hex(t, populatedFields.Query), prototest.Hex(t, populatedFields.Report)
 	if err != nil || full.DaemonName != "d1" || full.ServiceName != "ceph-msgr" || !reflect.DeepEqual(full.Undeclare, []string{"gone"}) ||
 		!reflect.DeepEqual(full.Status, map[string]string{"s": "ok", "t": binary}) || full.TaskStatus == nil || len(full.TaskStatus) != 0 ||
-		!reflect.DeepEqual(full.HealthMetrics, []MgrHealthMetric{{0, 7}, {1, 2<<32 | 1}}) || string(full.Config) != "cfg" ||
+		!reflect.DeepEqual(full.HealthMetrics, []cephmgr.MgrHealthMetric{{Type: 0, Value: 7}, {Type: 1, Value: 2<<32 | 1}}) || string(full.Config) != "cfg" ||
 		len(full.OSDPerfMetricReports) != 1 || !bytes.Equal(full.OSDPerfMetricReports[0].Key, query) || !bytes.Equal(full.OSDPerfMetricReports[0].Value, report) ||
 		full.MetricReport == nil || full.MetricReport.Type != MgrMetricOSD || !bytes.Equal(full.MetricReport.Payload, envelope(1, 1, prototest.LE32(1), query, report)) {
 		t.Fatalf("native populated report %+v %v", full, err)
@@ -266,7 +267,7 @@ func TestMgrDaemonMessagesEncodeNativeBytes(t *testing.T) {
 		}
 		sameMessage(t, name, got, nativeMgrMessage(t, vectors, name))
 	}
-	plain, err := EncodeMgrConfigure(MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}, 0, 1<<20)
+	plain, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}, 0, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +277,7 @@ func TestMgrDaemonMessagesEncodeNativeBytes(t *testing.T) {
 		Limits string `json:"limits_hex"`
 	}
 	decodedFields(t, vectors["configure-osd-queries"], &queryFields)
-	queries, err := EncodeMgrConfigure(MgrConfigureData{StatsPeriod: 1, OSDPerfMetricQueries: []MgrOpaqueEntry{{Key: prototest.Hex(t, queryFields.Query), Value: prototest.Hex(t, queryFields.Limits)}}}, 0, 1<<20)
+	queries, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{StatsPeriod: 1, OSDPerfMetricQueries: []cephmgr.MgrOpaqueEntry{{Key: prototest.Hex(t, queryFields.Query), Value: prototest.Hex(t, queryFields.Limits)}}}, 0, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +287,7 @@ func TestMgrDaemonMessagesEncodeNativeBytes(t *testing.T) {
 			Payload string `json:"payload_hex"`
 		}
 		decodedFields(t, vectors[name], &fields)
-		m, err := EncodeMgrConfigure(MgrConfigureData{StatsPeriod: 3, MetricConfig: &MgrMetricPayload{Type: MgrMetricMDS, Payload: prototest.Hex(t, fields.Payload)}}, features, 1<<20)
+		m, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{StatsPeriod: 3, MetricConfig: &cephmgr.MgrMetricPayload{Type: MgrMetricMDS, Payload: prototest.Hex(t, fields.Payload)}}, features, 1<<20)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -380,28 +381,28 @@ type nativePGStatsDump struct {
 // the natively decoded message.
 func TestPGStatsDecodeNativeEncodings(t *testing.T) {
 	vectors := mgrMessageVectors(t)
-	sumFields := map[string]func(ObjectStatSum) int64{
-		"num_bytes": func(s ObjectStatSum) int64 { return s.NumBytes }, "num_objects": func(s ObjectStatSum) int64 { return s.NumObjects },
-		"num_object_clones": func(s ObjectStatSum) int64 { return s.NumObjectClones }, "num_object_copies": func(s ObjectStatSum) int64 { return s.NumObjectCopies },
-		"num_objects_missing_on_primary": func(s ObjectStatSum) int64 { return s.NumObjectsMissingOnPrimary },
-		"num_objects_degraded":           func(s ObjectStatSum) int64 { return s.NumObjectsDegraded }, "num_objects_unfound": func(s ObjectStatSum) int64 { return s.NumObjectsUnfound },
-		"num_read": func(s ObjectStatSum) int64 { return s.NumRead }, "num_read_kb": func(s ObjectStatSum) int64 { return s.NumReadKB },
-		"num_write": func(s ObjectStatSum) int64 { return s.NumWrite }, "num_write_kb": func(s ObjectStatSum) int64 { return s.NumWriteKB },
-		"num_scrub_errors": func(s ObjectStatSum) int64 { return s.NumScrubErrors }, "num_objects_recovered": func(s ObjectStatSum) int64 { return s.NumObjectsRecovered },
-		"num_bytes_recovered": func(s ObjectStatSum) int64 { return s.NumBytesRecovered }, "num_keys_recovered": func(s ObjectStatSum) int64 { return s.NumKeysRecovered },
-		"num_shallow_scrub_errors": func(s ObjectStatSum) int64 { return s.NumShallowScrubErrors }, "num_deep_scrub_errors": func(s ObjectStatSum) int64 { return s.NumDeepScrubErrors },
-		"num_objects_dirty": func(s ObjectStatSum) int64 { return s.NumObjectsDirty }, "num_whiteouts": func(s ObjectStatSum) int64 { return s.NumWhiteouts },
-		"num_objects_omap": func(s ObjectStatSum) int64 { return s.NumObjectsOmap }, "num_objects_hit_set_archive": func(s ObjectStatSum) int64 { return s.NumObjectsHitSetArchive },
-		"num_objects_misplaced": func(s ObjectStatSum) int64 { return s.NumObjectsMisplaced }, "num_bytes_hit_set_archive": func(s ObjectStatSum) int64 { return s.NumBytesHitSetArchive },
-		"num_flush": func(s ObjectStatSum) int64 { return s.NumFlush }, "num_flush_kb": func(s ObjectStatSum) int64 { return s.NumFlushKB },
-		"num_evict": func(s ObjectStatSum) int64 { return s.NumEvict }, "num_evict_kb": func(s ObjectStatSum) int64 { return s.NumEvictKB },
-		"num_promote": func(s ObjectStatSum) int64 { return s.NumPromote }, "num_flush_mode_high": func(s ObjectStatSum) int64 { return int64(s.NumFlushModeHigh) },
-		"num_flush_mode_low": func(s ObjectStatSum) int64 { return int64(s.NumFlushModeLow) }, "num_evict_mode_some": func(s ObjectStatSum) int64 { return int64(s.NumEvictModeSome) },
-		"num_evict_mode_full": func(s ObjectStatSum) int64 { return int64(s.NumEvictModeFull) }, "num_objects_pinned": func(s ObjectStatSum) int64 { return s.NumObjectsPinned },
-		"num_objects_missing": func(s ObjectStatSum) int64 { return s.NumObjectsMissing }, "num_legacy_snapsets": func(s ObjectStatSum) int64 { return s.NumLegacySnapsets },
-		"num_large_omap_objects": func(s ObjectStatSum) int64 { return s.NumLargeOmapObjects }, "num_objects_manifest": func(s ObjectStatSum) int64 { return s.NumObjectsManifest },
-		"num_omap_bytes": func(s ObjectStatSum) int64 { return s.NumOmapBytes }, "num_omap_keys": func(s ObjectStatSum) int64 { return s.NumOmapKeys },
-		"num_objects_repaired": func(s ObjectStatSum) int64 { return s.NumObjectsRepaired },
+	sumFields := map[string]func(cephmgr.ObjectStatSum) int64{
+		"num_bytes": func(s cephmgr.ObjectStatSum) int64 { return s.NumBytes }, "num_objects": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjects },
+		"num_object_clones": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectClones }, "num_object_copies": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectCopies },
+		"num_objects_missing_on_primary": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsMissingOnPrimary },
+		"num_objects_degraded":           func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsDegraded }, "num_objects_unfound": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsUnfound },
+		"num_read": func(s cephmgr.ObjectStatSum) int64 { return s.NumRead }, "num_read_kb": func(s cephmgr.ObjectStatSum) int64 { return s.NumReadKB },
+		"num_write": func(s cephmgr.ObjectStatSum) int64 { return s.NumWrite }, "num_write_kb": func(s cephmgr.ObjectStatSum) int64 { return s.NumWriteKB },
+		"num_scrub_errors": func(s cephmgr.ObjectStatSum) int64 { return s.NumScrubErrors }, "num_objects_recovered": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsRecovered },
+		"num_bytes_recovered": func(s cephmgr.ObjectStatSum) int64 { return s.NumBytesRecovered }, "num_keys_recovered": func(s cephmgr.ObjectStatSum) int64 { return s.NumKeysRecovered },
+		"num_shallow_scrub_errors": func(s cephmgr.ObjectStatSum) int64 { return s.NumShallowScrubErrors }, "num_deep_scrub_errors": func(s cephmgr.ObjectStatSum) int64 { return s.NumDeepScrubErrors },
+		"num_objects_dirty": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsDirty }, "num_whiteouts": func(s cephmgr.ObjectStatSum) int64 { return s.NumWhiteouts },
+		"num_objects_omap": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsOmap }, "num_objects_hit_set_archive": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsHitSetArchive },
+		"num_objects_misplaced": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsMisplaced }, "num_bytes_hit_set_archive": func(s cephmgr.ObjectStatSum) int64 { return s.NumBytesHitSetArchive },
+		"num_flush": func(s cephmgr.ObjectStatSum) int64 { return s.NumFlush }, "num_flush_kb": func(s cephmgr.ObjectStatSum) int64 { return s.NumFlushKB },
+		"num_evict": func(s cephmgr.ObjectStatSum) int64 { return s.NumEvict }, "num_evict_kb": func(s cephmgr.ObjectStatSum) int64 { return s.NumEvictKB },
+		"num_promote": func(s cephmgr.ObjectStatSum) int64 { return s.NumPromote }, "num_flush_mode_high": func(s cephmgr.ObjectStatSum) int64 { return int64(s.NumFlushModeHigh) },
+		"num_flush_mode_low": func(s cephmgr.ObjectStatSum) int64 { return int64(s.NumFlushModeLow) }, "num_evict_mode_some": func(s cephmgr.ObjectStatSum) int64 { return int64(s.NumEvictModeSome) },
+		"num_evict_mode_full": func(s cephmgr.ObjectStatSum) int64 { return int64(s.NumEvictModeFull) }, "num_objects_pinned": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsPinned },
+		"num_objects_missing": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsMissing }, "num_legacy_snapsets": func(s cephmgr.ObjectStatSum) int64 { return s.NumLegacySnapsets },
+		"num_large_omap_objects": func(s cephmgr.ObjectStatSum) int64 { return s.NumLargeOmapObjects }, "num_objects_manifest": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsManifest },
+		"num_omap_bytes": func(s cephmgr.ObjectStatSum) int64 { return s.NumOmapBytes }, "num_omap_keys": func(s cephmgr.ObjectStatSum) int64 { return s.NumOmapKeys },
+		"num_objects_repaired": func(s cephmgr.ObjectStatSum) int64 { return s.NumObjectsRepaired },
 	}
 	stamp := func(u ceph.UTime) string { return fmt.Sprintf("%d.%06d", u.Seconds, u.Nanoseconds/1000) }
 	for name, perfVersion := range map[string]uint8{"pgstats": 1, "pgstats-acceptor": 1} {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
@@ -35,16 +36,6 @@ import (
 // ErrPeerExpired refuses a send through an OSD-role MGR or heartbeat
 // session that has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrPeerExpired = errors.New("ceph: OSD role peer session ended")
-
-// MGR statistics an OSD reports (MPGStats). The raw structures are the
-// consumer's encodings of osd_stat_t 14/2, pg_stat_t 30/22 and
-// store_statfs_t 1/1 (osd/osd_types.h); the library checks only their
-// structure envelopes, PG order and pool order.
-type (
-	PGStats       = mgr.PGStatsData
-	RawPGStat     = mgr.RawPGStat
-	RawPoolStatfs = mgr.RawPoolStatfs
-)
 
 // osdPeer is one OSD-role session the daemon opened or accepted besides its
 // MON session: a MGR session or a heartbeat session.
@@ -246,7 +237,7 @@ func (m *ManagerSession) SendOpen(ctx context.Context, config, configDefaults []
 // refusal included, nothing reached the MGR and they stay as they were.
 // A stock MGR keeps the first type declared for a path by any daemon; a
 // consumer that declares a known path with another type is not detected.
-func (m *ManagerSession) SendReport(ctx context.Context, r presence.MgrDaemonReport) error {
+func (m *ManagerSession) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error {
 	m.reports.Lock()
 	defer m.reports.Unlock()
 	next := m.counters.Clone()
@@ -267,7 +258,7 @@ func (m *ManagerSession) SendReport(ctx context.Context, r presence.MgrDaemonRep
 
 // SendPGStats sends MPGStats 2/1 with the consumer's epoch, statistics and
 // PaxosVersion preserved.
-func (m *ManagerSession) SendPGStats(ctx context.Context, s PGStats) error {
+func (m *ManagerSession) SendPGStats(ctx context.Context, s cephmgr.PGStatsData) error {
 	message, err := mgr.EncodePGStatsRaw(s, m.peer.limit)
 	return m.peer.send(ctx, message, err)
 }

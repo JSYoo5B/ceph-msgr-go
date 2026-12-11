@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
@@ -51,27 +52,6 @@ const (
 	MaxMgrCounterSchemaPathBytes = 4 << 20
 )
 
-// MgrDaemonOpen is a received MMgrOpen (header versions 1 to 3).
-// Metadata and Status are present only for a service daemon; nil means
-// absent. Config and ConfigDefaults are the raw config_bl and
-// config_defaults_bl buffers.
-type MgrDaemonOpen struct {
-	Version                 uint16
-	DaemonName, ServiceName string
-	ServiceDaemon           bool
-	Metadata, Status        map[string]string
-	Config, ConfigDefaults  []byte
-}
-
-// MgrDaemonUpdate is a received MMgrUpdate (header versions 1 and 2).
-// Metadata and Status are present only with NeedMetadataUpdate.
-type MgrDaemonUpdate struct {
-	Version                 uint16
-	DaemonName, ServiceName string
-	NeedMetadataUpdate      bool
-	Metadata, Status        map[string]string
-}
-
 // MgrDaemonClose is a received MMgrClose. Its front is kept so that the
 // acknowledgement repeats it exactly (MgrCloseEcho).
 type MgrDaemonClose struct {
@@ -79,69 +59,15 @@ type MgrDaemonClose struct {
 	front                   []byte
 }
 
-// MgrPerfCounterType is one PerfCounterType declaration (structure 3/1):
-// Type is the perfcounter_type_d bit set, Unit the unit_t byte. A version 1
-// declaration carries no priority, which then reads as native's default
-// PRIO_USEFUL (5); a version below 3 carries no unit (zero).
-type MgrPerfCounterType struct {
-	Version                 uint8
-	Path, Description, Nick string
-	Type, Priority, Unit    uint8
-}
-
 // MgrPerfCounterLongRunAvg is PERFCOUNTER_LONGRUNAVG: such a counter's
 // packed value is followed by its two average counts.
 const MgrPerfCounterLongRunAvg = 0x4
-
-// MgrHealthMetric is one DaemonHealthMetric (structure 1/1): the
-// daemon_metric type byte and its 64-bit value (two packed 32-bit halves
-// for some types, which are not split here).
-type MgrHealthMetric struct {
-	Type  uint8
-	Value uint64
-}
-
-// MgrOpaqueEntry is one entry of an OSD performance-metric map, each side
-// its complete encoding: in a report, an OSDPerfMetricQuery and an
-// OSDPerfMetricReport (each a 1/1 structure); in a configure, an
-// OSDPerfMetricQuery and its OSDPerfMetricLimits (a u32 count of 1/1
-// OSDPerfMetricLimit structures).
-type MgrOpaqueEntry struct {
-	Key, Value []byte
-}
-
-// MgrMetricPayload is a MetricReportMessage or MetricConfigMessage: the
-// variant type (0 OSD, 1 MDS) and its complete 1/1 payload structure.
-type MgrMetricPayload struct {
-	Type    uint32
-	Payload []byte
-}
 
 // Metric payload variant types (MetricReportType, MetricConfigType).
 const (
 	MgrMetricOSD uint32 = 0
 	MgrMetricMDS uint32 = 1
 )
-
-// MgrDaemonReport is a received MMgrReport (header versions 1 to 9).
-// Packed is the packed counter buffer as sent, its 1/1 envelope included;
-// it is read against the connection's declarations by MgrCounterSchema.
-// Status and TaskStatus are optional: nil means absent, a non-nil empty
-// map present and empty. MetricReport is nil when absent.
-type MgrDaemonReport struct {
-	Version              uint16
-	DaemonName           string
-	ServiceName          string
-	Declare              []MgrPerfCounterType
-	Undeclare            []string
-	Packed               []byte
-	Status               map[string]string
-	HealthMetrics        []MgrHealthMetric
-	Config               []byte
-	OSDPerfMetricReports []MgrOpaqueEntry
-	TaskStatus           map[string]string
-	MetricReport         *MgrMetricPayload
-}
 
 const (
 	maxMgrCounterTypes = 1 << 20
@@ -156,7 +82,7 @@ func decodeOptionalStringMap(d *wire.Decoder) map[string]string {
 
 // DecodeMgrDaemonOpen reads MMgrOpen versions 1 to 3 as DaemonServer
 // receives it. The data segment carries nothing and must be empty.
-func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o MgrDaemonOpen, err error) {
+func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOpen, err error) {
 	defer codec.WrapDecode("MGR open", &err)
 	d, err := codec.FrontDecoder(m, ceph.MgrOpenMessage, 1, 3, limit)
 	if err != nil {
@@ -180,13 +106,13 @@ func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o MgrDaemonOpen, err 
 		o.ConfigDefaults = slices.Clone(d.Bytes())
 	}
 	if err := d.Done(); err != nil {
-		return MgrDaemonOpen{}, err
+		return cephmgr.MgrDaemonOpen{}, err
 	}
 	return o, nil
 }
 
 // DecodeMgrDaemonUpdate reads MMgrUpdate versions 1 and 2.
-func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u MgrDaemonUpdate, err error) {
+func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemonUpdate, err error) {
 	defer codec.WrapDecode("MGR update", &err)
 	d, err := codec.FrontDecoder(m, ceph.MgrUpdateMessage, 1, 2, limit)
 	if err != nil {
@@ -206,7 +132,7 @@ func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u MgrDaemonUpdate, 
 		}
 	}
 	if err := d.Done(); err != nil {
-		return MgrDaemonUpdate{}, err
+		return cephmgr.MgrDaemonUpdate{}, err
 	}
 	return u, nil
 }
@@ -230,9 +156,9 @@ func MgrCloseEcho(c MgrDaemonClose) (message.Message, error) {
 	return message.Message{Type: ceph.MgrCloseMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: slices.Clone(c.front)}, nil
 }
 
-func decodePerfCounterType(d *wire.Decoder) MgrPerfCounterType {
+func decodePerfCounterType(d *wire.Decoder) cephmgr.MgrPerfCounterType {
 	v, p := codec.Structure(d, 3)
-	t := MgrPerfCounterType{Version: v, Priority: 5}
+	t := cephmgr.MgrPerfCounterType{Version: v, Priority: 5}
 	t.Path, t.Description, t.Nick = p.String(), p.String(), p.String()
 	t.Type = p.U8()
 	if v >= 2 {
@@ -245,9 +171,9 @@ func decodePerfCounterType(d *wire.Decoder) MgrPerfCounterType {
 	return t
 }
 
-func decodeHealthMetric(d *wire.Decoder) MgrHealthMetric {
+func decodeHealthMetric(d *wire.Decoder) cephmgr.MgrHealthMetric {
 	v, p := codec.Structure(d, 1)
-	h := MgrHealthMetric{Type: p.U8(), Value: p.U64()}
+	h := cephmgr.MgrHealthMetric{Type: p.U8(), Value: p.U64()}
 	codec.End(d, v, 1, p)
 	return h
 }
@@ -255,7 +181,7 @@ func decodeHealthMetric(d *wire.Decoder) MgrHealthMetric {
 // decodeMetricPayload reads boost::optional<Metric*Message>: a presence
 // byte, the u32 variant type and its 1/1 payload structure. Native decode
 // aborts on an unknown variant; it is refused here.
-func decodeMetricPayload(d *wire.Decoder) *MgrMetricPayload {
+func decodeMetricPayload(d *wire.Decoder) *cephmgr.MgrMetricPayload {
 	if !d.Bool() {
 		return nil
 	}
@@ -267,13 +193,13 @@ func decodeMetricPayload(d *wire.Decoder) *MgrMetricPayload {
 	if d.Err() != nil {
 		return nil
 	}
-	return &MgrMetricPayload{Type: typ, Payload: payload}
+	return &cephmgr.MgrMetricPayload{Type: typ, Payload: payload}
 }
 
 // DecodeMgrDaemonReport reads MMgrReport versions 1 to 9. Declarations,
 // withdrawals and the packed buffer are returned together and in order;
 // MgrCounterSchema reads the packed values.
-func DecodeMgrDaemonReport(m message.Message, limit uint32) (r MgrDaemonReport, err error) {
+func DecodeMgrDaemonReport(m message.Message, limit uint32) (r cephmgr.MgrDaemonReport, err error) {
 	defer codec.WrapDecode("MGR report", &err)
 	d, err := codec.FrontDecoder(m, ceph.MgrReportMessage, 1, 9, limit)
 	if err != nil {
@@ -285,7 +211,7 @@ func DecodeMgrDaemonReport(m message.Message, limit uint32) (r MgrDaemonReport, 
 	r.Version = m.Version
 	r.DaemonName = d.String()
 	n := d.Count(6+12, maxMgrCounterTypes)
-	r.Declare = make([]MgrPerfCounterType, 0, n)
+	r.Declare = make([]cephmgr.MgrPerfCounterType, 0, n)
 	for i := 0; i < n && d.Err() == nil; i++ {
 		r.Declare = append(r.Declare, decodePerfCounterType(d))
 	}
@@ -299,7 +225,7 @@ func DecodeMgrDaemonReport(m message.Message, limit uint32) (r MgrDaemonReport, 
 	}
 	if m.Version >= 5 {
 		n := d.Count(6+9, codec.MaxMgrMapEntries)
-		r.HealthMetrics = make([]MgrHealthMetric, 0, n)
+		r.HealthMetrics = make([]cephmgr.MgrHealthMetric, 0, n)
 		for i := 0; i < n && d.Err() == nil; i++ {
 			r.HealthMetrics = append(r.HealthMetrics, decodeHealthMetric(d))
 		}
@@ -309,9 +235,9 @@ func DecodeMgrDaemonReport(m message.Message, limit uint32) (r MgrDaemonReport, 
 	}
 	if m.Version >= 7 {
 		n := d.Count(12, codec.MaxMgrMapEntries)
-		r.OSDPerfMetricReports = make([]MgrOpaqueEntry, 0, n)
+		r.OSDPerfMetricReports = make([]cephmgr.MgrOpaqueEntry, 0, n)
 		for i := 0; i < n && d.Err() == nil; i++ {
-			r.OSDPerfMetricReports = append(r.OSDPerfMetricReports, MgrOpaqueEntry{Key: codec.RawStructure(d, 1), Value: codec.RawStructure(d, 1)})
+			r.OSDPerfMetricReports = append(r.OSDPerfMetricReports, cephmgr.MgrOpaqueEntry{Key: codec.RawStructure(d, 1), Value: codec.RawStructure(d, 1)})
 		}
 	}
 	if m.Version >= 8 {
@@ -321,19 +247,9 @@ func DecodeMgrDaemonReport(m message.Message, limit uint32) (r MgrDaemonReport, 
 		r.MetricReport = decodeMetricPayload(d)
 	}
 	if err := d.Done(); err != nil {
-		return MgrDaemonReport{}, err
+		return cephmgr.MgrDaemonReport{}, err
 	}
 	return r, nil
-}
-
-// MgrCounterValue is one packed counter of a report: its declared path and
-// type, its value, and for a LONGRUNAVG counter its two average counts
-// (native MgrClient writes avgcount and avgcount2; the native receiver keeps
-// only the first).
-type MgrCounterValue struct {
-	Path                       string
-	Type                       uint8
-	Value, AvgCount, AvgCount2 uint64
 }
 
 // MgrCounterSchema is the counter declaration state of one connection: a
@@ -392,7 +308,7 @@ func (s *MgrCounterSchema) Declared() []string {
 
 // Apply reads one report's packed counters and, on success, commits its
 // declarations and withdrawals.
-func (s *MgrCounterSchema) Apply(r MgrDaemonReport) ([]MgrCounterValue, error) {
+func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounterValue, error) {
 	types := s.types
 	var added map[string]uint8
 	addedBytes := 0
@@ -434,10 +350,10 @@ func (s *MgrCounterSchema) Apply(r MgrDaemonReport) ([]MgrCounterValue, error) {
 	slices.Sort(paths)
 	d := wire.NewDecoder(r.Packed)
 	version, packed := d.Struct(1)
-	values := make([]MgrCounterValue, 0, len(paths))
+	values := make([]cephmgr.MgrCounterValue, 0, len(paths))
 	for _, p := range paths {
 		t := typeOf(p)
-		v := MgrCounterValue{Path: p, Type: t, Value: packed.U64()}
+		v := cephmgr.MgrCounterValue{Path: p, Type: t, Value: packed.U64()}
 		if t&MgrPerfCounterLongRunAvg != 0 {
 			v.AvgCount, v.AvgCount2 = packed.U64(), packed.U64()
 		}
@@ -467,16 +383,6 @@ func (s *MgrCounterSchema) Apply(r MgrDaemonReport) ([]MgrCounterValue, error) {
 	return values, nil
 }
 
-// MgrConfigureData is the content of an MMgrConfigure the MGR sends:
-// statistics period (seconds; 0 stops reporting) and threshold (the lowest
-// counter priority reported), OSD perf-metric queries with their limits,
-// and an optional metric configuration variant, all the consumer's.
-type MgrConfigureData struct {
-	StatsPeriod, StatsThreshold uint32
-	OSDPerfMetricQueries        []MgrOpaqueEntry
-	MetricConfig                *MgrMetricPayload
-}
-
 // serverPacificMask is CEPH_FEATUREMASK_SERVER_PACIFIC (bit 20 with the
 // incarnation-3 bits 28 and 57).
 const serverPacificMask = 1<<20 | 1<<28 | 1<<57
@@ -495,7 +401,7 @@ func checkLimits(b []byte) bool {
 // consumer orders them as the native map orders its keys. As native
 // should_encode does, an MDS metric configuration is sent as absent to a
 // peer whose negotiated features lack SERVER_PACIFIC.
-func EncodeMgrConfigure(c MgrConfigureData, peerFeatures uint64, limit uint32) (message.Message, error) {
+func EncodeMgrConfigure(c cephmgr.MgrConfigureData, peerFeatures uint64, limit uint32) (message.Message, error) {
 	// The caller's queries and configuration are bounded before any of
 	// their bytes is copied: the front holds at least these. Each query
 	// counts at least its minimal encoding (a 6-byte structure envelope and

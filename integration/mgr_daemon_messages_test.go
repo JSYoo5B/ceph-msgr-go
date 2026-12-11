@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -76,7 +77,7 @@ type mgrPeerReceipt struct {
 // mgrClientLog is what the test's MGR consumer saw from client peers.
 type mgrClientLog struct {
 	mu       sync.Mutex
-	opens    map[string]presence.MgrDaemonOpen
+	opens    map[string]cephmgr.MgrDaemonOpen
 	statuses map[string]map[string]string
 	closes   map[string]error // acknowledgement outcome per daemon; nil = sent
 	commands []*presence.PeerCommand
@@ -119,7 +120,7 @@ func (l *mgrClientLog) serveClient(ctx context.Context, p *presence.Peer, noecho
 			l.mu.Lock()
 			l.opens[m.Open.DaemonName] = *m.Open
 			l.mu.Unlock()
-			if err := p.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1}); err != nil {
+			if err := p.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 1}); err != nil {
 				l.fail("configure %s: %v", m.Open.DaemonName, err)
 			}
 		case m.Report != nil:
@@ -598,7 +599,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	defer listener.Close()
 
 	const noecho = "gomgr-noecho"
-	clients := &mgrClientLog{opens: map[string]presence.MgrDaemonOpen{}, statuses: map[string]map[string]string{}, closes: map[string]error{}, iso: newMgrIsolation()}
+	clients := &mgrClientLog{opens: map[string]cephmgr.MgrDaemonOpen{}, statuses: map[string]map[string]string{}, closes: map[string]error{}, iso: newMgrIsolation()}
 	osdPeers := make(chan *presence.Peer, 8)
 	serving, stopServing := context.WithCancel(ctx)
 	var served sync.WaitGroup
@@ -715,7 +716,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	}
 	configure := func(p *presence.Peer, threshold uint32) {
 		t.Helper()
-		if err := p.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1, StatsThreshold: threshold}); err != nil {
+		if err := p.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 1, StatsThreshold: threshold}); err != nil {
 			t.Fatal("configure", err)
 		}
 	}
@@ -784,7 +785,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		objects = append(objects, object)
 		total += int64(len(data))
 	}
-	ownedSums := func(s *presence.MgrPGStats) (objects, bytes int64) {
+	ownedSums := func(s *cephmgr.PGStats) (objects, bytes int64) {
 		for _, e := range s.PGs {
 			if e.PG.Pool == pool {
 				objects += e.Stat.Sum.NumObjects
@@ -810,10 +811,10 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 		nativePoolResult(t, ctx, "mgrsample", map[string]any{"slot": 1, "object": objects[0], "counters": []string{"osd.op_w", "osd.op_w_latency"}}, &r)
 		return r.Sample
 	}
-	counterOf := func(r *presence.PeerReport, path string) (presence.MgrCounterValue, bool) {
-		i := slices.IndexFunc(r.Counters, func(c presence.MgrCounterValue) bool { return c.Path == path })
+	counterOf := func(r *presence.PeerReport, path string) (cephmgr.MgrCounterValue, bool) {
+		i := slices.IndexFunc(r.Counters, func(c cephmgr.MgrCounterValue) bool { return c.Path == path })
 		if i < 0 {
-			return presence.MgrCounterValue{}, false
+			return cephmgr.MgrCounterValue{}, false
 		}
 		return r.Counters[i], true
 	}
@@ -839,7 +840,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 			t.Logf("attempt %d: native counters or map moved across the report (op_w %d -> %d)", attempt, opW, opWAfter)
 			continue
 		}
-		i := slices.IndexFunc(pgStats.PGs, func(e presence.MgrPGStatsEntry) bool {
+		i := slices.IndexFunc(pgStats.PGs, func(e cephmgr.PGStatEntry) bool {
 			return fmt.Sprintf("%d.%x", e.PG.Pool, e.PG.Seed) == before.PG.PGID
 		})
 		if i < 0 {

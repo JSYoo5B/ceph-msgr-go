@@ -2,67 +2,27 @@ package mgr
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"slices"
 	"strings"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// Health check severities (health_status_t).
-const (
-	HealthError uint8 = 0
-	HealthWarn  uint8 = 1
-	HealthOK    uint8 = 2
-)
-
-// HealthCheck is one health_check_map_t entry, keyed by Code. Detail is
-// the ordered detail list.
-type HealthCheck struct {
-	Code     string
-	Severity uint8
-	Summary  string
-	Detail   []string
-	Count    int64
-}
-
-// ProgressEvent is one progress_events entry, keyed by ID.
-type ProgressEvent struct {
-	ID          string
-	Message     string
-	Progress    float32
-	AddToStatus bool // add_to_ceph_s
-}
-
-// MonMgrReport is the content of one MMonMgrReport. ServiceMap is an
-// encoded ServiceMap or empty; Digest is one encoded PGMapDigest.
-type MonMgrReport struct {
-	HealthChecks []HealthCheck
-	ServiceMap   []byte
-	Progress     []ProgressEvent
-	GlobalID     uint64
-	Digest       []byte
-}
-
-// ErrMgrReportContent refuses report content the receiving MON could not
-// decode or that a native map could not hold: a duplicate health check code
-// or progress event ID, an unknown severity, an empty or malformed digest
-// or a malformed ServiceMap.
-var ErrMgrReportContent = errors.New("ceph messenger: invalid MGR report content")
 
 // MonMgrReportFrameSize is the wire size of the MMonMgrReport frame r
 // encodes to (front, data segment and the 41-byte message header), every
 // entry counted as given. It reads only lengths and counts and allocates
 // nothing, so a caller can bound the report before copying or sorting any
 // of its lists.
-func MonMgrReportFrameSize(r MonMgrReport) uint64 {
+func MonMgrReportFrameSize(r cephmgr.MonMgrReport) uint64 {
 	n := uint64(18) + 6 + 4 // Paxos prefix; health_check_map_t envelope and count
 	for _, c := range r.HealthChecks {
 		n += 4 + uint64(len(c.Code)) + 6 + 1 + 4 + uint64(len(c.Summary)) + 4 + 8
@@ -83,25 +43,25 @@ func MonMgrReportFrameSize(r MonMgrReport) uint64 {
 // limit (wire.ErrLimit); that is checked first (MonMgrReportFrameSize),
 // before anything is copied, sorted or read, and again on the encoded
 // frame.
-func EncodeMonMgrReport(r MonMgrReport, limit uint32) (message.Message, error) {
+func EncodeMonMgrReport(r cephmgr.MonMgrReport, limit uint32) (message.Message, error) {
 	refuse := func(format string, args ...any) (message.Message, error) {
-		return message.Message{}, fmt.Errorf("%w: %s", ErrMgrReportContent, fmt.Sprintf(format, args...))
+		return message.Message{}, fmt.Errorf("%w: %s", cephmgr.ErrMgrReportContent, fmt.Sprintf(format, args...))
 	}
 	if MonMgrReportFrameSize(r) > uint64(limit) {
 		return message.Message{}, wire.ErrLimit
 	}
 	checks := slices.Clone(r.HealthChecks)
-	slices.SortFunc(checks, func(a, b HealthCheck) int { return strings.Compare(a.Code, b.Code) })
+	slices.SortFunc(checks, func(a, b cephmgr.HealthCheck) int { return strings.Compare(a.Code, b.Code) })
 	for i, c := range checks {
 		if i > 0 && checks[i-1].Code == c.Code {
 			return refuse("duplicate health check %q", c.Code)
 		}
-		if c.Severity > HealthOK {
+		if c.Severity > cephmgr.HealthOK {
 			return refuse("health check %q severity %d", c.Code, c.Severity)
 		}
 	}
 	events := slices.Clone(r.Progress)
-	slices.SortFunc(events, func(a, b ProgressEvent) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(events, func(a, b cephmgr.ProgressEvent) int { return strings.Compare(a.ID, b.ID) })
 	for i, e := range events {
 		if i > 0 && events[i-1].ID == e.ID {
 			return refuse("duplicate progress event %q", e.ID)
@@ -160,10 +120,10 @@ func EncodeMonMgrReport(r MonMgrReport, limit uint32) (message.Message, error) {
 
 // PoolStat is pool_stat_t version 7, the version a Tentacle MGR encodes.
 type PoolStat struct {
-	Sum                    ObjectStatSum
+	Sum                    cephmgr.ObjectStatSum
 	LogSize, OnDiskLogSize int64
 	Up, Acting             int32
-	Store                  StoreStatfs
+	Store                  cephmgr.StoreStatfs
 	NumStoreStats          int32
 }
 
@@ -175,7 +135,7 @@ type PGMapDigest struct {
 	NumPG, NumPGActive, NumPGUnknown, NumOSDs int64
 	PoolSums                                  []PGMapDigestPool
 	Sum                                       PoolStat
-	OSDSum                                    OSDStat
+	OSDSum                                    cephmgr.OSDStat
 	PGsByState                                []PGMapDigestState
 	PGsByOSD                                  []PGMapDigestOSD
 	PGsByPool                                 []PGMapDigestCount
@@ -236,7 +196,7 @@ type PGMapDigestSnaps struct {
 // PGMapDigestClass is one osd_sum_by_class entry.
 type PGMapDigestClass struct {
 	Class string
-	Stat  OSDStat
+	Stat  cephmgr.OSDStat
 }
 
 // PGMapDigestUnavailable is one pool_pg_unavailable_map entry.

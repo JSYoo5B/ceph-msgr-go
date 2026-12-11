@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 
@@ -289,7 +290,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if err != nil || in.Open == nil || in.Open.DaemonName != "3" || in.Open.ServiceDaemon || string(in.Open.Config) != "config" {
 		t.Fatal("open", in, err)
 	}
-	if err := peer.Configure(daemontest.Bounded(t), presence.MgrConfigure{StatsPeriod: 5, StatsThreshold: 2}); err != nil {
+	if err := peer.Configure(daemontest.Bounded(t), cephmgr.MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}); err != nil {
 		t.Fatal(err)
 	}
 	c, err := s.Next(daemontest.Bounded(t))
@@ -307,8 +308,8 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 		out.Struct(1, 1, e.Data)
 		return out.Data
 	}
-	declare := []presence.MgrPerfCounterType{{Version: 3, Path: "osd.op", Type: 2, Priority: 5}}
-	for name, r := range map[string]presence.MgrDaemonReport{
+	declare := []cephmgr.MgrPerfCounterType{{Version: 3, Path: "osd.op", Type: 2, Priority: 5}}
+	for name, r := range map[string]cephmgr.MgrDaemonReport{
 		"empty packed":         {DaemonName: "3"},
 		"missing value":        {DaemonName: "3", Declare: declare, Packed: packed()},
 		"value without a path": {DaemonName: "3", Packed: packed(1)},
@@ -320,25 +321,25 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	// A report the encoder refuses, or one never written, leaves the
 	// declarations as they were: the value of a path the MGR never saw
 	// declared is still refused, and the corrected report declares it.
-	badMetric := presence.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &mgrproto.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
-	if err := s.SendReport(daemontest.Bounded(t), badMetric); !errors.Is(err, mgrproto.ErrMgrReportContent) {
+	badMetric := cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &cephmgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
+	if err := s.SendReport(daemontest.Bounded(t), badMetric); !errors.Is(err, cephmgr.ErrMgrReportContent) {
 		t.Fatal("encoder refusal", err)
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := s.SendReport(canceled, presence.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := s.SendReport(canceled, cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), presence.MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, cephosd.ErrOSDControlContent) {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("an unsent declaration was kept", err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), presence.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); err != nil {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), presence.MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, cephosd.ErrOSDControlContent) {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("a declared path without its value", err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), presence.MgrDaemonReport{DaemonName: "3", Packed: packed(8)}); err != nil {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(8)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []uint64{7, 8} {

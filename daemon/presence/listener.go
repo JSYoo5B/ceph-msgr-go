@@ -12,6 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -164,10 +165,10 @@ type InboundMessage struct {
 	Type, Priority, Version, CompatVersion uint16
 	Front, Middle, Data                    []byte
 
-	Open    *MgrDaemonOpen
-	Update  *MgrDaemonUpdate
+	Open    *cephmgr.MgrDaemonOpen
+	Update  *cephmgr.MgrDaemonUpdate
 	Report  *PeerReport
-	PGStats *MgrPGStats
+	PGStats *cephmgr.PGStats
 	Close   *PeerClose
 	Command *PeerCommand
 }
@@ -720,25 +721,25 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 	var err error
 	switch m.Type {
 	case ceph.MgrOpenMessage:
-		var o MgrDaemonOpen
+		var o cephmgr.MgrDaemonOpen
 		if o, err = mgr.DecodeMgrDaemonOpen(m, limit); err == nil {
 			in.Open = &o
 		}
 	case ceph.MgrUpdateMessage:
-		var u MgrDaemonUpdate
+		var u cephmgr.MgrDaemonUpdate
 		if u, err = mgr.DecodeMgrDaemonUpdate(m, limit); err == nil {
 			in.Update = &u
 		}
 	case ceph.MgrReportMessage:
-		var r MgrDaemonReport
+		var r cephmgr.MgrDaemonReport
 		if r, err = mgr.DecodeMgrDaemonReport(m, limit); err == nil {
-			var counters []MgrCounterValue
+			var counters []cephmgr.MgrCounterValue
 			if counters, err = p.schema.Apply(r); err == nil {
 				in.Report = &PeerReport{MgrDaemonReport: r, Counters: counters}
 			}
 		}
 	case ceph.PGStatsMessage:
-		var s MgrPGStats
+		var s cephmgr.PGStats
 		if s, err = mgr.DecodePGStats(m, limit); err == nil {
 			in.PGStats = &s
 		}
@@ -772,7 +773,7 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 // messenger.OutcomeUnknownError. A MGR command peer of the MDS messenger
 // (mds.Messenger.AcceptCommand) is refused before anything is sent: a stock
 // MDS sends its command peers no MMgrConfigure.
-func (p *Peer) Configure(ctx context.Context, c MgrConfigure) error {
+func (p *Peer) Configure(ctx context.Context, c cephmgr.MgrConfigureData) error {
 	if p.listener.commandsOnly {
 		return errors.New("ceph: an MDS command peer is sent no MMgrConfigure")
 	}

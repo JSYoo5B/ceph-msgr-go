@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 
@@ -52,38 +53,14 @@ import (
 // session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMonitorExpired = errors.New("ceph: MGR daemon MON session handle expired")
 
-// ErrReportContent refuses report content the MON could not decode or a
-// native map could not hold: a duplicate health check code or progress
-// event ID, an unknown severity, a missing or malformed digest or a
-// malformed ServiceMap. Nothing was sent.
-var ErrReportContent = mgrproto.ErrMgrReportContent
-
-// Health check severities (health_status_t) of HealthCheck.Severity.
-const (
-	HealthError = mgrproto.HealthError
-	HealthWarn  = mgrproto.HealthWarn
-	HealthOK    = mgrproto.HealthOK
-)
-
-// HealthCheck is one health check of a report, keyed by Code, with its
-// ordered Detail lines. The MON replaces the checks of its MGR stat service
-// with the report's, so a check absent from the next accepted report is
-// cleared. ProgressEvent is one progress event, keyed by ID
-// (AddToStatus is ProgressEvent.add_to_ceph_s). Both are the encoder's own
-// types, so a report is bounded before any of its lists is copied.
-type (
-	HealthCheck   = mgrproto.HealthCheck
-	ProgressEvent = mgrproto.ProgressEvent
-)
-
 // MonReport is the consumer's content of one report. ServiceMap is an
 // encoded ServiceMap or empty: the MON keeps its current ServiceMap for an
 // empty one, and a nonempty one replaces it whatever its epoch. Digest is
 // one encoded PGMapDigest and is required.
 type MonReport struct {
-	HealthChecks   []HealthCheck
+	HealthChecks   []cephmgr.HealthCheck
 	ServiceMap     []byte
-	ProgressEvents []ProgressEvent
+	ProgressEvents []cephmgr.ProgressEvent
 	Digest         []byte
 }
 
@@ -135,7 +112,7 @@ func (m *MonitorSession) SendReport(ctx context.Context, report MonReport) error
 	d := m.daemon
 	// The caller's slices are shared, not copied: the encoder bounds the
 	// whole frame first and sorts only its own copies.
-	content := mgrproto.MonMgrReport{HealthChecks: report.HealthChecks, ServiceMap: report.ServiceMap, Progress: report.ProgressEvents, Digest: report.Digest}
+	content := cephmgr.MonMgrReport{HealthChecks: report.HealthChecks, ServiceMap: report.ServiceMap, Progress: report.ProgressEvents, Digest: report.Digest}
 	content.GlobalID = d.core.Identity().GlobalID
 	message, err := mgrproto.EncodeMonMgrReport(content, d.core.Options().MaxFrameSize)
 	if err != nil {

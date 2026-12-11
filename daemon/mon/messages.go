@@ -114,7 +114,6 @@ type (
 	GetVersion        = monproto.MonGetVersionRequest
 	MDSMap            = monproto.MonMDSMap
 	NVMeofGwBeacon    = monproto.NVMeofGwBeacon
-	MgrReport         = mgr.MonMgrReport
 	LoadTargets       = monproto.MonLoadTargets
 )
 

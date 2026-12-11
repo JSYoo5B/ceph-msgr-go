@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
@@ -1403,7 +1404,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			t.Fatal("MGR answer after boot", answer, err)
 		}
 		// No counters: the packed buffer is the empty 1/1 envelope.
-		if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: strconv.Itoa(id), Packed: []byte{1, 1, 0, 0, 0, 0}}); err != nil && !errors.Is(err, osd.ErrPeerExpired) {
+		if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: strconv.Itoa(id), Packed: []byte{1, 1, 0, 0, 0, 0}}); err != nil && !errors.Is(err, osd.ErrPeerExpired) {
 			t.Fatal(err)
 		}
 		select {
@@ -1433,7 +1434,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	for observed := false; !observed; {
 		seq++
 		stat := encodeTestOSDStat(self.UpFrom, seq, []int32{0}, total, available, allocated, commitNS, applyNS, perfNS)
-		if err := mgrSession.SendPGStats(ctx, osd.PGStats{PaxosVersion: uint64(log.epoch()), FSID: fsid, OSDStat: stat, Epoch: log.epoch()}); err != nil {
+		if err := mgrSession.SendPGStats(ctx, cephmgr.PGStatsData{PaxosVersion: uint64(log.epoch()), FSID: fsid, OSDStat: stat, Epoch: log.epoch()}); err != nil {
 			t.Fatal("MPGStats", err)
 		}
 		sleepUntil(t, ctx, time.Now().Add(3*time.Second))

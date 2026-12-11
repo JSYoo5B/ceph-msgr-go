@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
@@ -701,7 +702,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		e.Struct(1, 1, p.Data)
 		return e.Data
 	}
-	if err := mgr.SendReport(ctx, presence.MgrDaemonReport{DaemonName: name, Declare: []presence.MgrPerfCounterType{{Path: "mds.gotest", Description: "test counter", Type: 2, Priority: 5}}, Packed: packed(7)}); err != nil {
+	if err := mgr.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: name, Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.gotest", Description: "test counter", Type: 2, Priority: 5}}, Packed: packed(7)}); err != nil {
 		t.Fatal("MMgrReport", err)
 	}
 	time.Sleep(3 * time.Second)

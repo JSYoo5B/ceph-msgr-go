@@ -18,6 +18,7 @@ import (
 	"time"
 
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
@@ -80,17 +81,17 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	}
 	digest := nativeTestDigest(t, "digest-a")
 	report := MonReport{
-		HealthChecks:   []HealthCheck{{Code: "GOTEST", Severity: HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
-		ProgressEvents: []ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
+		HealthChecks:   []cephmgr.HealthCheck{{Code: "GOTEST", Severity: cephmgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		ProgressEvents: []cephmgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		Digest:         digest,
 	}
 	if err := h.SendReport(ctx, report); err != nil {
 		t.Fatal(err)
 	}
 	got := waitReports(t, f, 1)[0]
-	want, err := mgrproto.EncodeMonMgrReport(mgrproto.MonMgrReport{
-		HealthChecks: []mgrproto.HealthCheck{{Code: "GOTEST", Severity: mgrproto.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
-		Progress:     []mgrproto.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
+	want, err := mgrproto.EncodeMonMgrReport(cephmgr.MonMgrReport{
+		HealthChecks: []cephmgr.HealthCheck{{Code: "GOTEST", Severity: cephmgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		Progress:     []cephmgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		GlobalID:     4242, Digest: digest,
 	}, 1<<20)
 	if err != nil {
@@ -100,7 +101,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 		t.Fatalf("received report %+v", got)
 	}
 	// Content the MON could not decode never leaves the daemon.
-	if err := h.SendReport(ctx, MonReport{}); !errors.Is(err, ErrReportContent) {
+	if err := h.SendReport(ctx, MonReport{}); !errors.Is(err, cephmgr.ErrMgrReportContent) {
 		t.Fatal("report without a digest", err)
 	}
 	canceled, stop := context.WithCancel(context.Background())
@@ -229,7 +230,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	if h, err = d.Monitor(ctx); err != nil {
 		t.Fatal(err)
 	}
-	big := MonReport{HealthChecks: []HealthCheck{{Code: "BIG", Summary: strings.Repeat("x", 512<<10)}}, Digest: nativeTestDigest(t, "digest-empty")}
+	big := MonReport{HealthChecks: []cephmgr.HealthCheck{{Code: "BIG", Summary: strings.Repeat("x", 512<<10)}}, Digest: nativeTestDigest(t, "digest-empty")}
 	gate.stall()
 	for range 2 {
 		go func() { results <- h.SendReport(ctx, big) }()
@@ -389,12 +390,12 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		{"beacon Clients", beacon(Beacon{Clients: make([]presence.MgrBeaconClient, many)}), small},
 		{"beacon Clients[].Name", beacon(Beacon{Clients: []presence.MgrBeaconClient{{Name: big}}}), small},
 		{"beacon Clients[].Addresses", beacon(Beacon{Clients: []presence.MgrBeaconClient{{Name: "c", Addresses: addresses(ipv4)}}}), small},
-		{"report HealthChecks", report(MonReport{Digest: digest, HealthChecks: make([]HealthCheck, many)}), small},
-		{"report HealthChecks[].Summary", report(MonReport{Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Summary: big}}}), small},
-		{"report HealthChecks[].Detail", report(MonReport{Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Detail: make([]string, many)}}}), small},
-		{"report HealthChecks[].Detail line", report(MonReport{Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Detail: []string{big}}}}), small},
-		{"report ProgressEvents", report(MonReport{Digest: digest, ProgressEvents: make([]ProgressEvent, many)}), small},
-		{"report ProgressEvents[].Message", report(MonReport{Digest: digest, ProgressEvents: []ProgressEvent{{ID: "p", Message: big}}}), small},
+		{"report HealthChecks", report(MonReport{Digest: digest, HealthChecks: make([]cephmgr.HealthCheck, many)}), small},
+		{"report HealthChecks[].Summary", report(MonReport{Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Summary: big}}}), small},
+		{"report HealthChecks[].Detail", report(MonReport{Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Detail: make([]string, many)}}}), small},
+		{"report HealthChecks[].Detail line", report(MonReport{Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Detail: []string{big}}}}), small},
+		{"report ProgressEvents", report(MonReport{Digest: digest, ProgressEvents: make([]cephmgr.ProgressEvent, many)}), small},
+		{"report ProgressEvents[].Message", report(MonReport{Digest: digest, ProgressEvents: []cephmgr.ProgressEvent{{ID: "p", Message: big}}}), small},
 		{"report ServiceMap", report(MonReport{Digest: digest, ServiceMap: []byte(big)}), small},
 		{"report Digest", report(MonReport{Digest: []byte(big)}), small},
 	}

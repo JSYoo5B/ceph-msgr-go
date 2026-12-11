@@ -3,6 +3,7 @@ package mgr
 import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
@@ -15,7 +16,7 @@ import (
 // are delivered as the MGR wrote them and alias m; the library does not
 // decode them (a stock MON decodes the digest only when it applies the
 // report, which is the consumer's decision).
-func DecodeMonMgrReport(m message.Message, limit uint32) (r MonMgrReport, err error) {
+func DecodeMonMgrReport(m message.Message, limit uint32) (r cephmgr.MonMgrReport, err error) {
 	defer codec.MonWrap("MMonMgrReport", &err)
 	d, err := codec.MonDecoder(m, ceph.MonMgrReportMessage, 3, 1, false, true, limit)
 	if err != nil {
@@ -25,7 +26,7 @@ func DecodeMonMgrReport(m message.Message, limit uint32) (r MonMgrReport, err er
 	v, checks := d.Struct(1)
 	n := checks.Count(4+6, codec.MaxMonEntries)
 	for i := 0; i < n && checks.Err() == nil; i++ {
-		c := HealthCheck{Code: checks.String()}
+		c := cephmgr.HealthCheck{Code: checks.String()}
 		cv, h := checks.Struct(2)
 		c.Severity = h.U8()
 		c.Summary = h.String()
@@ -34,7 +35,7 @@ func DecodeMonMgrReport(m message.Message, limit uint32) (r MonMgrReport, err er
 			c.Count = int64(h.U64())
 		}
 		codec.End(checks, cv, 2, h)
-		if c.Severity > HealthOK || (i > 0 && c.Code <= r.HealthChecks[i-1].Code) {
+		if c.Severity > cephmgr.HealthOK || (i > 0 && c.Code <= r.HealthChecks[i-1].Code) {
 			checks.Fail(fmt.Errorf("%w: health check out of order or severity unknown", message.ErrFrame))
 		}
 		r.HealthChecks = append(r.HealthChecks, c)
@@ -43,7 +44,7 @@ func DecodeMonMgrReport(m message.Message, limit uint32) (r MonMgrReport, err er
 	r.ServiceMap = d.Bytes()
 	n = d.Count(4+6, codec.MaxMonEntries)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		p := ProgressEvent{ID: d.String()}
+		p := cephmgr.ProgressEvent{ID: d.String()}
 		pv, e := d.Struct(2)
 		p.Message = e.String()
 		p.Progress = math.Float32frombits(e.U32())
