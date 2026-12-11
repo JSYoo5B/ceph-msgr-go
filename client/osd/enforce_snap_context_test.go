@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -33,7 +34,7 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 			r.Operations = []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 128}}}
 		},
 		"watch": func(r *Request) {
-			r.Operations = []Operation{{Code: WatchOperation, Watch: WatchInput{Action: WatchRegister}}}
+			r.Operations = []Operation{{Code: WatchOperation, Watch: WatchInput{Action: cephosd.WatchRegister}}}
 		},
 		"notify": func(r *Request) {
 			r.Operations = []Operation{{Code: NotifyOperation, Watch: WatchInput{ProtocolVersion: 1}}}
@@ -281,7 +282,7 @@ func TestOSDEnforceSnapContextRejectedReconnectRetainsOldPing(t *testing.T) {
 	pinged := make(chan error, 1)
 	go func() { _, e := watch.Ping(ctx, 11); pinged <- e }()
 	ping := oldPeer.next(t)
-	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: watch.Cookie(), Action: WatchPing, Generation: 5}}
+	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchPing, Generation: 5}}
 	if err := osdMapsWrite(oldPeer, watchSyntheticReply(t, ping, op, nil)); err != nil {
 		t.Fatal(err)
 	}

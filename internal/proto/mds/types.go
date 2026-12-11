@@ -26,6 +26,7 @@ package mds
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 )
 
 const (
@@ -37,22 +38,19 @@ const (
 var ErrMap = errors.New("ceph mds: invalid current map wire data")
 
 const (
-	StateDNE           int32 = 0
-	StateStopped       int32 = -1
-	StateBoot          int32 = -4
-	StateStandby       int32 = -5
-	StateCreating      int32 = -6
-	StateStarting      int32 = -7
-	StateStandbyReplay int32 = -8
-	StateNull          int32 = -10
-	StateReplay        int32 = 8
-	StateResolve       int32 = 9
-	StateReconnect     int32 = 10
-	StateRejoin        int32 = 11
-	StateClientReplay  int32 = 12
-	StateActive        int32 = 13
-	StateStopping      int32 = 14
-	StateDamaged       int32 = 15
+	StateDNE          int32 = 0
+	StateStopped      int32 = -1
+	StateCreating     int32 = -6
+	StateStarting     int32 = -7
+	StateNull         int32 = -10
+	StateReplay       int32 = 8
+	StateResolve      int32 = 9
+	StateReconnect    int32 = 10
+	StateRejoin       int32 = 11
+	StateClientReplay int32 = 12
+	StateActive       int32 = 13
+	StateStopping     int32 = 14
+	StateDamaged      int32 = 15
 )
 
 const (
@@ -66,33 +64,14 @@ const (
 	DaemonFrozen                 uint64 = 1
 )
 
-type Time struct{ Seconds, Nanoseconds uint32 }
-type Filesystem struct {
-	ID   int32
-	Name string
-}
-
 // FSMapUser has no cluster FSID on its wire. IDs are signed fs_cluster_id_t,
 // independent of the UUID carried by an MDSMapMessage. Filesystems keep order.
 type FSMapUser struct {
 	Epoch             uint32
 	LegacyClientFSCID int32
-	Filesystems       []Filesystem
+	Filesystems       []cephmds.Filesystem
 	RawFront, RawMap  []byte
 }
-
-type NamedFeature struct {
-	ID   uint64
-	Name string
-}
-
-// FeatureSet retains the encoded mask and names, without native decoder
-// compatibility fixups or assuming any unknown feature is implemented.
-type FeatureSet struct {
-	Mask  uint64
-	Names []NamedFeature
-}
-type CompatSet struct{ Compatible, ReadOnlyCompatible, Incompatible FeatureSet }
 
 type Daemon struct {
 	GID                      uint64
@@ -100,7 +79,7 @@ type Daemon struct {
 	Rank, Incarnation, State int32
 	StateSequence            uint64
 	Addresses                []ceph.Address
-	LaggySince               Time
+	LaggySince               cephmds.Time
 	StandbyForRank           int32
 	StandbyForName           string
 	ExportTargets            []int32
@@ -108,13 +87,7 @@ type Daemon struct {
 	JoinFSCID                int32
 	StandbyReplay            bool
 	Flags                    uint64
-	Compat                   CompatSet
-}
-
-type RankIncarnation struct{ Rank, Incarnation int32 }
-type RankGID struct {
-	Rank int32
-	GID  uint64
+	Compat                   cephmds.CompatSet
 }
 
 // MDSMap retains all fields in the current v5/compat4, extension19 envelope.
@@ -130,13 +103,13 @@ type MDSMap struct {
 	Daemons                                        []Daemon
 	DataPools                                      []int64
 	CASPool                                        int64
-	Compat                                         CompatSet
+	Compat                                         cephmds.CompatSet
 	MetadataPool                                   int64
-	Created, Modified                              Time
+	Created, Modified                              cephmds.Time
 	TableServer                                    int32
 	In                                             []int32
-	Incarnations                                   []RankIncarnation
-	Up                                             []RankGID
+	Incarnations                                   []cephmds.RankIncarnation
+	Up                                             []cephmds.RankGID
 	Failed, Stopped                                []int32
 	LastFailureOSDEpoch                            uint32
 	EverAllowedFeatures, ExplicitlyAllowedFeatures uint8

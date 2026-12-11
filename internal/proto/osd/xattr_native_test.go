@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
@@ -96,7 +97,7 @@ func TestDecodeFreshNativeEncoderXattrReplies(t *testing.T) {
 		results []int32
 		outputs [][]byte
 	}{
-		{"xattr-native-reply-v6-read-mixed", 0, FlagRead | FlagReturnVec | FlagAck,
+		{"xattr-native-reply-v6-read-mixed", 0, FlagRead | FlagReturnVec | cephosd.FlagAck,
 			readOps, []int32{0, 0, 1}, [][]byte{[]byte{0, 255, 65, 10}, xattrLiteral(t, "02000000 050000005f726177ff 0400000000ff410a 05000000656d707479 00000000"), nil}},
 		{"xattr-native-reply-v6-cmp-false", -125, FlagRead | FlagReturnVec,
 			[]Operation{all[2]}, []int32{-125}, nil},

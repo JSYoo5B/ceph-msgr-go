@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -149,7 +150,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("actual native BLOCK before delayed ACK", err)
 	}
-	if block.Op != osd.BackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.MapEpoch != start.Inactive.PG.Epoch || block.ID == 0 || block.Source.ID != route.ID || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
+	if block.Op != cephosd.BackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.MapEpoch != start.Inactive.PG.Epoch || block.ID == 0 || block.Source.ID != route.ID || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
 		t.Fatal("late-ACK BLOCK identity differs", block, route)
 	}
 	cancelPending()
@@ -178,7 +179,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("native UNBLOCK before original ACK", err)
 	}
-	if unblock.Op != osd.BackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard || unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
+	if unblock.Op != cephosd.BackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard || unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatal("late-ACK native UNBLOCK identity differs", unblock, block)
 	}
 	freshNative := replicatedPGNative(t, ctx, name)
@@ -226,7 +227,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 	checkReplicatedPGReply(t, appendReply, route)
 	afterAppend = replicatedPGNative(t, ctx, name).Actual
 	want := append(bytes.Clone(before.Data), tail...)
-	if appendReply.Transaction <= blockedReply.Submission.Transaction || appendReply.Transaction <= pendingReply.Submission.Transaction || appendReply.Flags&osd.ReplyOnDisk == 0 || afterAppend.Code != 0 || !bytes.Equal(afterAppend.Data, want) || afterAppend.Version != appendReply.UserVersion || afterAppend.Version <= before.Version || afterAppend.Seconds != admitted.ModificationTime.Seconds || afterAppend.Nanos != admitted.ModificationTime.Nanoseconds {
+	if appendReply.Transaction <= blockedReply.Submission.Transaction || appendReply.Transaction <= pendingReply.Submission.Transaction || appendReply.Flags&cephosd.FlagOnDisk == 0 || afterAppend.Code != 0 || !bytes.Equal(afterAppend.Data, want) || afterAppend.Version != appendReply.UserVersion || afterAppend.Version <= before.Version || afterAppend.Seconds != admitted.ModificationTime.Seconds || afterAppend.Nanos != admitted.ModificationTime.Nanoseconds {
 		t.Fatal("late-ACK native one-append postcondition differs", appendReply, afterAppend)
 	}
 	readCtx, stopRead := context.WithTimeout(ctx, 3*time.Second)

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"math"
@@ -186,7 +187,7 @@ func TestOperationDecodingMatchesAcrossReplyVersions(t *testing.T) {
 			m.Data = oracleBytes(t, name+".data")
 		}
 		v6, err := DecodeReply(m, wire.DefaultLimit)
-		if errors.Is(err, ErrRedirect) {
+		if errors.Is(err, cephosd.ErrRedirect) {
 			continue // A redirect has no v8 equivalent produced by rewriting one field.
 		}
 		if err != nil {
@@ -249,10 +250,10 @@ func TestMalformedOperationMetadataMatchesAcrossReplyVersions(t *testing.T) {
 		want    error
 		partial int
 	}{
-		{"empty vector", func(f []byte) { binary.LittleEndian.PutUint32(f[count:], 0) }, ErrOperation, 0},
+		{"empty vector", func(f []byte) { binary.LittleEndian.PutUint32(f[count:], 0) }, cephosd.ErrOperation, 0},
 		{"vector above cap", func(f []byte) { binary.LittleEndian.PutUint32(f[count:], MaxOperations+1) }, wire.ErrLimit, 0},
-		{"first opcode unsupported", func(f []byte) { binary.LittleEndian.PutUint16(f[count+4:], 0x2302) }, ErrOperation, len(decoded.Operations)},
-		{"second opcode unsupported", func(f []byte) { binary.LittleEndian.PutUint16(f[second:], 0x2302) }, ErrOperation, len(decoded.Operations)},
+		{"first opcode unsupported", func(f []byte) { binary.LittleEndian.PutUint16(f[count+4:], 0x2302) }, cephosd.ErrOperation, len(decoded.Operations)},
+		{"second opcode unsupported", func(f []byte) { binary.LittleEndian.PutUint16(f[second:], 0x2302) }, cephosd.ErrOperation, len(decoded.Operations)},
 		{"payload length beyond limit", func(f []byte) { binary.LittleEndian.PutUint32(f[second-4:], math.MaxUint32) }, wire.ErrLimit, len(decoded.Operations)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -81,47 +83,8 @@ var ErrInboundOverflow = errors.New("ceph: OSD role inbound queue exceeded its b
 // session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired")
 
-// ErrControlContent refuses consumer content the pinned encoder could not
-// have written: a malformed raw structure, map keys out of order or
-// duplicated, or a frame over MaxFrameSize. Nothing was sent.
-var ErrControlContent = osdproto.ErrOSDControlContent
-
-// Wire types of the OSD role's control messages, shared with the encoders
-// and decoders (internal/proto/osd osd_control.go). PaxosVersion is the
-// PaxosServiceMessage version a stock OSD sets to its current OSDMap epoch;
-// a MON holds a message whose version it has not committed until it has.
-type (
-	Address           = ceph.Address
-	PGID              = osdproto.PGID
-	SPGID             = osdproto.SPGID
-	EVersion          = osdproto.EVersion
-	UTime             = codec.UTime
-	SnapInterval      = osdproto.SnapInterval
-	Boot              = osdproto.OSDBoot
-	Alive             = osdproto.OSDAlive
-	Failure           = osdproto.OSDFailure
-	MarkMeDead        = osdproto.OSDMarkMeDead
-	Full              = osdproto.OSDFull
-	Beacon            = osdproto.OSDBeacon
-	PGTemp            = osdproto.OSDPGTemp
-	PGTempEntry       = osdproto.PGTempEntry
-	PGCreated         = osdproto.OSDPGCreated
-	PGReadyToMerge    = osdproto.OSDPGReadyToMerge
-	MonGetPurgedSnaps = osdproto.MonGetPurgedSnaps
-	PurgedSnapsEpoch  = osdproto.PurgedSnapsEpoch
-	PurgedSnapsPool   = osdproto.PurgedSnapsPool
-	PGCreate          = osdproto.PGCreate
-	PGCreateExtra     = osdproto.PGCreateExtra
-	Scrub2            = osdproto.OSDScrub2
-	ForceRecovery     = osdproto.OSDForceRecovery
-)
-
-// MOSDFailure flags.
-const (
-	FailureAlive     = osdproto.OSDFailureAlive
-	FailureFailed    = osdproto.OSDFailureFailed
-	FailureImmediate = osdproto.OSDFailureImmediate
-)
+// Address is an entity_addr_t of an address vector.
+type Address = ceph.Address
 
 // Options configures Dial. Fields mean what they mean on
 // Options unless stated otherwise.
@@ -196,7 +159,7 @@ func (r *presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
 // to everything else (MonitorSession.Subscribe).
 func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
-	return mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, hostname, limit)
+	return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "monmap"}}, hostname, limit)
 }
 
 // uint8(ceph.EntityTypeOSD) and uint8(ceph.EntityTypeMon) are CEPH_ENTITY_TYPE_OSD and _MON.
@@ -333,14 +296,14 @@ type ControlMessage struct {
 
 	OSDMap        *osdclient.MapBatch
 	MgrMap        *presence.ManagerMap
-	PGCreate      *presence.OSDPGCreate2
-	PurgedSnaps   *presence.MonGetPurgedSnapsReply
-	MarkMeDown    *presence.OSDMarkMeDown
-	Scrub         *Scrub2
-	ForceRecovery *ForceRecovery
+	PGCreate      *cephosd.OSDPGCreate2
+	PurgedSnaps   *cephosd.MonGetPurgedSnapsReply
+	MarkMeDown    *cephosd.OSDMarkMeDown
+	Scrub         *cephosd.OSDScrub2
+	ForceRecovery *cephosd.OSDForceRecovery
 	MgrConfigure  *mgrservice.Configure
 	MgrClose      bool
-	Ping          *Ping
+	Ping          *cephosd.OSDPing
 	// Public sessions (client_traffic.go).
 	ClientOp *ClientOp
 	Backoff  *ClientBackoff
@@ -364,41 +327,41 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		if m.Version != 4 || m.CompatVersion != 3 {
 			return out, fmt.Errorf("%w: MOSDMap %d/%d is not written to this session", message.ErrFrame, m.Version, m.CompatVersion)
 		}
-		var decoded maps.OSDMessage
+		var decoded cephmaps.OSDMessage
 		if decoded, err = maps.DecodeOSDMessage(m, limit); err == nil {
 			batch := osdConversions.MapBatch(m, decoded)
 			out.OSDMap = &batch
 		}
 	case ceph.MgrMapMessage:
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
-			var mgr maps.Mgr
+			var mgr cephmaps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
 				mapped := presence.NewManagerMap(mgr)
 				out.MgrMap = &mapped
 			}
 		}
 	case ceph.OSDPGCreate2Message:
-		var c osdproto.OSDPGCreate2
+		var c cephosd.OSDPGCreate2
 		if c, err = osdproto.DecodeOSDPGCreate2(m, limit); err == nil {
 			out.PGCreate = &c
 		}
 	case ceph.MonGetPurgedSnapsReplyMessage:
-		var r osdproto.MonGetPurgedSnapsReply
+		var r cephosd.MonGetPurgedSnapsReply
 		if r, err = osdproto.DecodeMonGetPurgedSnapsReply(m, limit); err == nil {
 			out.PurgedSnaps = &r
 		}
 	case ceph.OSDMarkMeDownMessage:
-		var r osdproto.OSDMarkMeDown
+		var r cephosd.OSDMarkMeDown
 		if r, err = osdproto.DecodeOSDMarkMeDown(m, limit); err == nil {
 			out.MarkMeDown = &r
 		}
 	case ceph.OSDScrub2Message:
-		var r osdproto.OSDScrub2
+		var r cephosd.OSDScrub2
 		if r, err = osdproto.DecodeOSDScrub2(m, limit); err == nil {
 			out.Scrub = &r
 		}
 	case ceph.OSDForceRecoveryMessage:
-		var r osdproto.OSDForceRecovery
+		var r cephosd.OSDForceRecovery
 		if r, err = osdproto.DecodeOSDForceRecovery(m, limit); err == nil {
 			out.ForceRecovery = &r
 		}
@@ -411,7 +374,7 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		}
 	case ceph.OSDPingMessage:
 		if peer == uint8(ceph.EntityTypeOSD) {
-			var p osdproto.OSDPing
+			var p cephosd.OSDPing
 			if p, err = osdproto.DecodeOSDPing(m, limit); err == nil {
 				out.Ping = &p
 			}
@@ -510,17 +473,17 @@ func (m *MonitorSession) send(ctx context.Context, message message.Message, err 
 // to osdmap from its next epoch, osd_pg_creates and mgrmap); the MON keeps
 // the session's other subscriptions. Items the shared encoder refuses
 // (empty or repeated names, more than 64, a frame over MaxFrameSize) are
-// refused with ErrControlContent before anything is sent.
-func (m *MonitorSession) Subscribe(ctx context.Context, items []presence.SubscribeItem) error {
+// refused with cephosd.ErrOSDControlContent before anything is sent.
+func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
 	message, err := mon.SubscribeItems(items, m.daemon.core.Options().Hostname, m.limit())
 	return m.send(ctx, message, osdContent(err))
 }
 
 // osdContent marks a refusal of a daemon encoder the OSD role shares with
-// the MDS role (internal/proto/mgr mgr_daemon_client.go) as ErrControlContent.
+// the MDS role (internal/proto/mgr mgr_daemon_client.go) as cephosd.ErrOSDControlContent.
 func osdContent(err error) error {
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrControlContent, err)
+		return fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, err)
 	}
 	return nil
 }
@@ -535,70 +498,70 @@ func (m *MonitorSession) limit() uint32 { return m.daemon.core.Options().MaxFram
 // SendBoot sends MOSDBoot 7/7. OSDFeatures is the consumer's claim, carried
 // unchanged; a stock MON ignores a boot whose claim lacks the full
 // SERVER_REEF mask and logs why (OSDMonitor::preprocess_boot).
-func (m *MonitorSession) SendBoot(ctx context.Context, b Boot) error {
+func (m *MonitorSession) SendBoot(ctx context.Context, b cephosd.OSDBoot) error {
 	message, err := osdproto.EncodeOSDBoot(b, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendAlive sends MOSDAlive 1/0.
-func (m *MonitorSession) SendAlive(ctx context.Context, a Alive) error {
+func (m *MonitorSession) SendAlive(ctx context.Context, a cephosd.OSDAlive) error {
 	message, err := osdproto.EncodeOSDAlive(a, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendFailure sends MOSDFailure 4/4: a failure report, or with
-// FailureAlive the cancellation of one.
-func (m *MonitorSession) SendFailure(ctx context.Context, f Failure) error {
+// cephosd.OSDFailureAlive the cancellation of one.
+func (m *MonitorSession) SendFailure(ctx context.Context, f cephosd.OSDFailure) error {
 	message, err := osdproto.EncodeOSDFailure(f, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendMarkMeDown sends MOSDMarkMeDown 4/3. With RequestAck the MON echoes
 // it, delivered through Next.
-func (m *MonitorSession) SendMarkMeDown(ctx context.Context, r presence.OSDMarkMeDown) error {
+func (m *MonitorSession) SendMarkMeDown(ctx context.Context, r cephosd.OSDMarkMeDown) error {
 	message, err := osdproto.EncodeOSDMarkMeDown(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendMarkMeDead sends MOSDMarkMeDead 1/1.
-func (m *MonitorSession) SendMarkMeDead(ctx context.Context, r MarkMeDead) error {
+func (m *MonitorSession) SendMarkMeDead(ctx context.Context, r cephosd.OSDMarkMeDead) error {
 	message, err := osdproto.EncodeOSDMarkMeDead(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendFull sends MOSDFull 1/0.
-func (m *MonitorSession) SendFull(ctx context.Context, f Full) error {
+func (m *MonitorSession) SendFull(ctx context.Context, f cephosd.OSDFull) error {
 	message, err := osdproto.EncodeOSDFull(f, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendBeacon sends MOSDBeacon 3/1.
-func (m *MonitorSession) SendBeacon(ctx context.Context, b Beacon) error {
+func (m *MonitorSession) SendBeacon(ctx context.Context, b cephosd.OSDBeacon) error {
 	message, err := osdproto.EncodeOSDBeacon(b, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendPGTemp sends MOSDPGTemp 2/1; entries in ascending PG order.
-func (m *MonitorSession) SendPGTemp(ctx context.Context, t PGTemp) error {
+func (m *MonitorSession) SendPGTemp(ctx context.Context, t cephosd.OSDPGTemp) error {
 	message, err := osdproto.EncodeOSDPGTemp(t, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendPGCreated sends MOSDPGCreated 1/0.
-func (m *MonitorSession) SendPGCreated(ctx context.Context, c PGCreated) error {
+func (m *MonitorSession) SendPGCreated(ctx context.Context, c cephosd.OSDPGCreated) error {
 	message, err := osdproto.EncodeOSDPGCreated(c, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // SendPGReadyToMerge sends MOSDPGReadyToMerge 1/0.
-func (m *MonitorSession) SendPGReadyToMerge(ctx context.Context, r PGReadyToMerge) error {
+func (m *MonitorSession) SendPGReadyToMerge(ctx context.Context, r cephosd.OSDPGReadyToMerge) error {
 	message, err := osdproto.EncodeOSDPGReadyToMerge(r, m.limit())
 	return m.send(ctx, message, err)
 }
 
 // GetPurgedSnaps sends MMonGetPurgedSnaps 1/0; the reply arrives through
 // Next.
-func (m *MonitorSession) GetPurgedSnaps(ctx context.Context, g MonGetPurgedSnaps) error {
+func (m *MonitorSession) GetPurgedSnaps(ctx context.Context, g cephosd.MonGetPurgedSnaps) error {
 	message, err := osdproto.EncodeMonGetPurgedSnaps(g, m.limit())
 	return m.send(ctx, message, err)
 }

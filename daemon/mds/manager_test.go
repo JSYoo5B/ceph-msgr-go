@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -138,31 +139,31 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 	// A report whose packed values do not match its declarations is
 	// refused and its declarations are not recorded as sent.
-	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Declare: []presence.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(1, 2)}); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(1, 2)}); !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("mismatched report", err)
 	}
-	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Packed: packed()}); err != nil {
+	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Packed: packed()}); err != nil {
 		t.Fatal("empty schema report", err)
 	}
 	// A report the encoder refuses, or one never written, leaves the
 	// declarations as they were: a value for a path the MGR never saw
 	// declared is still refused.
-	badMetric := presence.MgrDaemonReport{DaemonName: "a", Declare: []presence.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7), MetricReport: &mgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
+	badMetric := cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7), MetricReport: &cephmgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
 	if err := s.SendReport(ctx, badMetric); !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("encoder refusal", err)
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := s.SendReport(canceled, presence.MgrDaemonReport{DaemonName: "a", Declare: []presence.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := s.SendReport(canceled, cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
-	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Packed: packed(7)}); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Packed: packed(7)}); !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("an unsent declaration was kept", err)
 	}
-	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Declare: []presence.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); err != nil {
+	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: "a", Packed: packed(8)}); err != nil {
+	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Packed: packed(8)}); err != nil {
 		t.Fatal("report against the sent declarations", err)
 	}
 	opens := receivedOf(t, &peerMGR.mu, &peerMGR.received, ceph.MgrOpenMessage, 1)
@@ -182,7 +183,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 		}
 	}
 
-	configure, err := mgr.EncodeMgrConfigure(mgr.MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}, s.Features(), 1<<20)
+	configure, err := mgr.EncodeMgrConfigure(cephmgr.MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}, s.Features(), 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +298,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if id := peer.Identity(); id.Entity != "mgr.x" || id.MgrGlobalID != 3 || id.GlobalID != 99 {
 		t.Fatalf("peer identity %+v", id)
 	}
-	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 5}); err == nil {
+	if err := peer.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 5}); err == nil {
 		t.Fatal("MMgrConfigure sent to an MDS command peer")
 	}
 	tell := command.TellCommand([16]byte{1}, []string{`{"prefix":"session ls"}`}, []byte("in"))

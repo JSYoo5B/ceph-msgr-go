@@ -97,7 +97,7 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 					if err != nil || tr == nil || tr.Features != advertised&tc.supported {
 						t.Fatal("fixed v9 admission failed", err)
 					}
-				} else if tr != nil || !errors.Is(err, transport.ErrFeatures) {
+				} else if tr != nil || !errors.Is(err, ceph.ErrFeatures) {
 					t.Fatal("v9 was silently downgraded or widened", err)
 				}
 				if err := <-done; err != nil {

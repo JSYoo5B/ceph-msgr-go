@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
@@ -303,7 +304,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
 		completion, err := n.Next(wait)
-		if err != nil || completion.Opcode != osd.WatchCompletion || completion.ReturnCode != 0 || len(completion.Missed) != 0 {
+		if err != nil || completion.Opcode != cephosd.WatchEventComplete || completion.ReturnCode != 0 || len(completion.Missed) != 0 {
 			t.Fatal("Go journal header notify completion", label, err)
 		}
 		x.Notifies = append(x.Notifies, label)

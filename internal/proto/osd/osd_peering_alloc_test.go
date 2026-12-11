@@ -5,27 +5,28 @@ import (
 	"strings"
 	"testing"
 
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestRepOpBoundsTheObjectBeforeBuildingIt(t *testing.T) {
 	big := strings.Repeat("x", 4<<20)
-	for name, o := range map[string]HObject{
+	for name, o := range map[string]cephosd.HObject{
 		"name": {Name: big}, "key": {Key: big}, "namespace": {Namespace: big},
 	} {
-		op := OSDRepOp{Object: o}
+		op := cephosd.OSDRepOp{Object: o}
 		var err error
 		if n := allocatedBytes(func() { _, err = EncodeOSDRepOp(op, 1024) }); n > 256<<10 {
 			t.Fatalf("%s: %d bytes allocated before the refusal", name, n)
 		}
-		if !errors.Is(err, wire.ErrLimit) || !errors.Is(err, ErrOSDPeerContent) {
+		if !errors.Is(err, wire.ErrLimit) || !errors.Is(err, cephosd.ErrOSDPeerContent) {
 			t.Fatal(name, err)
 		}
 	}
 }
 
 func TestHObjectWireSizeIsTheEncodedSize(t *testing.T) {
-	for _, o := range []HObject{{}, {Key: "k", Name: "obj", Snap: 3, Hash: 9, Max: true, Namespace: "ns", Pool: 5}} {
+	for _, o := range []cephosd.HObject{{}, {Key: "k", Name: "obj", Snap: 3, Hash: 9, Max: true, Namespace: "ns", Pool: 5}} {
 		e := wire.Encoder{}
 		encodeHObject(&e, o)
 		if len(e.Data) != hobjectWireSize(o) {

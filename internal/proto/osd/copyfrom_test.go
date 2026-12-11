@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -115,7 +116,7 @@ func TestCopyFromValidationBounds(t *testing.T) {
 		"flush flag":         func(o *Operation) { o.CopyFrom.Flags = copyFromFlush },
 		"rwordered flag":     func(o *Operation) { o.CopyFrom.Flags = copyFromRWOrdered },
 		"clone id at head":   func(o *Operation) { o.CopyFrom.Flags = CopyFromMapSnapClone },
-		"clone id at nosnap": func(o *Operation) { o.CopyFrom.Flags, o.CopyFrom.Snap = CopyFromMapSnapClone, NoSnap },
+		"clone id at nosnap": func(o *Operation) { o.CopyFrom.Flags, o.CopyFrom.Snap = CopyFromMapSnapClone, cephosd.NoSnap },
 		"orphan sequence":    func(o *Operation) { o.CopyFrom.TruncateSequence = 2 },
 		"orphan size":        func(o *Operation) { o.CopyFrom.TruncateSize = 2 },
 		"zero sequence":      func(o *Operation) { trunc(o); o.CopyFrom.TruncateSequence = 0 },
@@ -154,7 +155,7 @@ func TestCopyFromValidationBounds(t *testing.T) {
 		t.Fatal("stat carried copy input", err)
 	}
 	for _, ops := range [][]Operation{{{Code: ceph.OSDOpCreate}, base}, {base, {Code: ceph.OSDOpStat}}, {base, base}} {
-		if _, _, err := ValidateOperations(ops, 4096); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations(ops, 4096); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("copy composed", err)
 		}
 	}
@@ -214,12 +215,12 @@ func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
 			return DecodeReplyV8(m, 1024)
 		}
 		for _, result := range []int32{0, -34, -22} {
-			r, err := decode(copyFromReply(t, version, ceph.OSDOpCopyFrom2, union(NoSnap), 0, result))
+			r, err := decode(copyFromReply(t, version, ceph.OSDOpCopyFrom2, union(cephosd.NoSnap), 0, result))
 			if err != nil {
 				t.Fatal(version, err)
 			}
 			got := r.Operations[0]
-			if got.CopyFrom != (CopyFromResult{Snap: NoSnap, Version: op.CopyFrom.Version, Flags: CopyFromTruncateSequence}) || got.Result != result || got.Offset != 0 || got.Length != 0 {
+			if got.CopyFrom != (CopyFromResult{Snap: cephosd.NoSnap, Version: op.CopyFrom.Version, Flags: CopyFromTruncateSequence}) || got.Result != result || got.Offset != 0 || got.Length != 0 {
 				t.Fatal("union not preserved", got)
 			}
 			if err := ValidateCopyFromReply(op, got); err != nil {
@@ -244,13 +245,13 @@ func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
 				}
 			}
 		}
-		pad := copyFromReply(t, version, ceph.OSDOpCopyFrom2, union(NoSnap), 0, 0)
+		pad := copyFromReply(t, version, ceph.OSDOpCopyFrom2, union(cephosd.NoSnap), 0, 0)
 		pad.Front[62+6+8+8+1+4] = 1
 		if _, err := decode(pad); !errors.Is(err, message.ErrFrame) {
 			t.Fatal("nonzero union padding", version, err)
 		}
 	}
-	if err := ValidateCopyFromReply(Operation{Code: ceph.OSDOpStat}, OperationResult{}); !errors.Is(err, ErrOperation) {
+	if err := ValidateCopyFromReply(Operation{Code: ceph.OSDOpStat}, OperationResult{}); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal(err)
 	}
 }

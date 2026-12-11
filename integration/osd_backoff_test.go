@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -237,7 +238,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 			t.Fatal("no native BLOCK", err)
 		}
 	}
-	if block.Op != osd.BackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.MapEpoch != start.Inactive.PG.Epoch || block.ID == 0 || block.Source.ID != route.ID || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
+	if block.Op != cephosd.BackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.MapEpoch != start.Inactive.PG.Epoch || block.ID == 0 || block.Source.ID != route.ID || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
 		t.Fatal("native BLOCK identity/applied epoch differs", block, route)
 	}
 	if err := o.AckBackoff(ctx, block); err != nil {
@@ -292,7 +293,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("native UNBLOCK", err)
 	}
-	if unblock.Op != osd.BackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard || unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
+	if unblock.Op != cephosd.BackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard || unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration || !bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatal("native UNBLOCK lost matched control identity", unblock, block)
 	}
 	afterRestore := replicatedPGNative(t, ctx, name)
@@ -313,7 +314,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 	final := replicatedPGNative(t, ctx, name)
 	finalNative = final.Actual
 	want := append(bytes.Clone(before.Actual.Data), tail...)
-	if newReply.Transaction <= blockedReply.Submission.Transaction || newReply.Transaction <= pendingReply.Submission.Transaction || newReply.UserVersion != final.Actual.Version || newReply.Flags&osd.ReplyOnDisk == 0 || final.Actual.Version <= before.Actual.Version || !bytes.Equal(final.Actual.Data, want) || final.Actual.Seconds != fresh.ModificationTime.Seconds || final.Actual.Nanos != fresh.ModificationTime.Nanoseconds {
+	if newReply.Transaction <= blockedReply.Submission.Transaction || newReply.Transaction <= pendingReply.Submission.Transaction || newReply.UserVersion != final.Actual.Version || newReply.Flags&cephosd.FlagOnDisk == 0 || final.Actual.Version <= before.Actual.Version || !bytes.Equal(final.Actual.Data, want) || final.Actual.Seconds != fresh.ModificationTime.Seconds || final.Actual.Nanos != fresh.ModificationTime.Nanoseconds {
 		t.Fatal("native exactly-one append after explicit caller admission differs", newReply, final)
 	}
 	if err := o.AckBackoff(ctx, block); !errors.Is(err, osd.ErrBackoffIdentity) {

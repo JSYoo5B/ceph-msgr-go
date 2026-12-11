@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
@@ -237,7 +238,7 @@ func (r *copyPrimaryChangeRun) finishSnapshotAfterReplicaLoss(h *copyChunkHold, 
 	receipt.recordReply(got.reply)
 	t.Logf("answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephosd.FlagOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
 		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != want.clone.Version {
 		t.Fatalf("the restarted snapshot copy was not answered once with the clone: %+v %v", receipt.Reply, got.err)
 	}

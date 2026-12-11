@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -363,7 +364,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 		// Successful no-op/read and transaction-commit paths both add ONDISK.
 		// Early lookup errors instead echo requested completion bits, so ACK
 		// is not mandatory. Raw flags do not show whether a mutation occurred.
-		if reply.Code >= 0 && reply.Flags&osd.ReplyOnDisk == 0 {
+		if reply.Code >= 0 && reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("selected native cache success lacks ONDISK", label, reply.Flags)
 		}
 		if op := reply.Operations[0].Result; op != 0 && op != reply.Code {
@@ -757,7 +758,7 @@ func TestCacheOpGoLostFlushClaims(t *testing.T) {
 		t.Fatal("withheld flush outcome refused", err)
 	}
 	fabricated := identity
-	fabricated.Transaction, fabricated.Flags = 7, osd.ReplyOnDisk
+	fabricated.Transaction, fabricated.Flags = 7, cephosd.FlagOnDisk
 	lostTID := identity
 	lostTID.Submission.Transaction = 0
 	for name, c := range map[string]struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
@@ -237,7 +238,7 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 			first := <-peers
 			pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 			first.next(t)
-			first.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+			first.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 			opened := <-pending
 			if opened.err != nil {
 				t.Fatal(opened.err)

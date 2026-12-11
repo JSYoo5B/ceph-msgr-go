@@ -18,15 +18,6 @@ const (
 	// must be the only operation, with a zero ReadSnapshot and no
 	// SnapContext; the client sends CEPH_SNAPDIR itself.
 	ListSnapshots Opcode = Opcode(ceph.OSDOpListSnaps)
-
-	// HeadSnapshot is CEPH_NOSNAP: the head entry ID in a listing.
-	HeadSnapshot uint64 = osdproto.NoSnap
-	// MaxSnapshot is CEPH_MAXSNAP, the largest snap id a request names.
-	MaxSnapshot uint64 = osdproto.MaxSnap
-	// OldSnapContext is EOLDSNAPC (85) from include/rados.h, returned
-	// before execution when OrderSnapshots is set and the SnapContext
-	// sequence is older than the object's. On Linux 85 is also ERESTART.
-	OldSnapContext int32 = osdproto.OldSnapContext
 )
 
 // SnapContext is the write SnapContext of a mutation request. Snapshots
@@ -45,7 +36,7 @@ type ListSnapshotsInput struct{ MaxOutputBytes uint32 }
 
 // SnapshotList is the decoded obj_list_snap_response_t. Clones keep the
 // OSD's order; a head that is not a whiteout is the last entry with ID
-// HeadSnapshot and no snapshots or overlap. Snapshots are ascending.
+// cephosd.NoSnap and no snapshots or overlap. Snapshots are ascending.
 type SnapshotList struct {
 	Sequence uint64
 	Clones   []Clone

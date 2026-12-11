@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -129,7 +130,7 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 		t.Fatal("resubmission of the snapshotted write", err)
 	}
 	t.Logf("resubmitted snapshotted write: code=%d flags=%#x user=%d (native head version %d)", resolved.Code, resolved.Flags, resolved.UserVersion, executed.Version)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d native=%d", resolved.Transaction, resolved.UserVersion, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

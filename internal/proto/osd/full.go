@@ -1,6 +1,9 @@
 package osd
 
-import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+)
 
 // requestFullFlags validates and returns the full-pool request flags.
 // Independently translated from Ceph 20.2.4, commit
@@ -49,7 +52,7 @@ func requestReplicaFlags(r Request, flags uint64) (uint64, error) {
 		switch op.Code {
 		case ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpMapExt, ceph.OSDOpChecksum, ceph.OSDOpSparseRead:
 		default:
-			return 0, ErrOperation
+			return 0, cephosd.ErrOperation
 		}
 	}
 	var out uint64
@@ -61,9 +64,6 @@ func requestReplicaFlags(r Request, flags uint64) (uint64, error) {
 	}
 	return out, nil
 }
-
-// MaxRetryAttempt bounds an explicit resubmission count.
-const MaxRetryAttempt = 1 << 16
 
 // FlagRWOrdered and FlagIgnoreRedirect are rados.h CEPH_OSD_FLAG_RWORDERED and
 // CEPH_OSD_FLAG_IGNORE_REDIRECT (osd/PrimaryLogPG.cc maybe_handle_manifest

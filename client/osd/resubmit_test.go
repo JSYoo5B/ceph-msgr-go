@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -15,7 +16,7 @@ import (
 func resubmitReply(t *testing.T, input Request, attempt int32, tid uint64) message.Message {
 	t.Helper()
 	outputs := make([][]byte, len(input.Operations))
-	m := osdXattrSyntheticReply(t, input.Operations, outputs, make([]int32, len(input.Operations)), 0, ReplyOnDisk)
+	m := osdXattrSyntheticReply(t, input.Operations, outputs, make([]int32, len(input.Operations)), 0, cephosd.FlagOnDisk)
 	start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
 	binary.LittleEndian.PutUint32(m.Front[start+38*len(input.Operations):], uint32(attempt))
 	m.Transaction = tid
@@ -109,7 +110,7 @@ func TestOSDResubmitRefusedBeforeSubmission(t *testing.T) {
 		"attempt without a submission": func(r *Request) { r.RetryAttempt = 1 },
 		"submission without attempt":   func(r *Request) { r.Resubmit = submission(sent.Transaction) },
 		"negative attempt":             func(r *Request) { r.Resubmit, r.RetryAttempt = submission(sent.Transaction), -1 },
-		"attempt beyond bound":         func(r *Request) { r.Resubmit, r.RetryAttempt = submission(sent.Transaction), MaxRetryAttempt+1 },
+		"attempt beyond bound":         func(r *Request) { r.Resubmit, r.RetryAttempt = submission(sent.Transaction), cephosd.MaxRetryAttempt+1 },
 		"zero transaction":             func(r *Request) { r.Resubmit, r.RetryAttempt = submission(0), 1 },
 		"transaction never issued":     func(r *Request) { r.Resubmit, r.RetryAttempt = submission(sent.Transaction+1000), 1 },
 		"other client identity": func(r *Request) {

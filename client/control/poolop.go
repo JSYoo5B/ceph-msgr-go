@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
@@ -101,7 +102,7 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 			return result, osd.ErrRequest
 		}
 	case SelfManagedSnapshotRemove:
-		if request.Name != "" || request.Snapshot == 0 || request.Snapshot > osd.MaxSnap {
+		if request.Name != "" || request.Snapshot == 0 || request.Snapshot > cephosd.MaxSnap {
 			return result, osd.ErrRequest
 		}
 	default:

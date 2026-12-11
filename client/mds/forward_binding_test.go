@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -39,7 +40,7 @@ func openForwardBindingSession(t *testing.T, c *control.Client, peers <-chan *md
 	}
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	peer.next(t)
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 	var got mdsSessionOpenResult
 	select {
 	case got = <-pending:
@@ -53,10 +54,10 @@ func openForwardBindingSession(t *testing.T, c *control.Client, peers <-chan *md
 	return got.session, peer
 }
 
-func forwardBindingCall(t *testing.T, s *Session, peer *mdsTestPeer, ctx context.Context, releases []RequestRelease) (*RequestCall, message.Message, mdsproto.ClientRequest) {
+func forwardBindingCall(t *testing.T, s *Session, peer *mdsTestPeer, ctx context.Context, releases []cephmds.RequestRelease) (*RequestCall, message.Message, cephmds.ClientRequest) {
 	t.Helper()
-	request := Request{Op: OpSetxattr, Retry: 3, Path: FilePath{Ino: 1, Path: "pinned"}, Path2: FilePath{Path: "user.forwarded"},
-		Stamp: Time{Seconds: 7, Nanoseconds: 17}, Data: []byte{0, 255, 7, 0, 'x'}, Releases: releases}
+	request := Request{Op: cephmds.OpSetxattr, Retry: 3, Path: cephmds.FilePath{Ino: 1, Path: "pinned"}, Path2: cephmds.FilePath{Path: "user.forwarded"},
+		Stamp: cephmds.Time{Seconds: 7, Nanoseconds: 17}, Data: []byte{0, 255, 7, 0, 'x'}, Releases: releases}
 	request.Args[0] = 1
 	call, err := s.Submit(ctx, request)
 	if err != nil {
@@ -86,7 +87,7 @@ func TestCephFSForwardDropsSourceRankReleases(t *testing.T) {
 	// Cap ID/sequences and the dentry lease belong to rank 0. Native
 	// send_request regenerates these from destination-rank state instead
 	// (Client.cc:2306–2407,2717–2722); this transport owns no such cache.
-	releases := []RequestRelease{{Ino: 1, CapID: 0x1234, Caps: 0x21, Wanted: 0x11, Seq: 4, IssueSeq: 5, MSeq: 6, DentrySeq: 7, DentryName: "source-only"}}
+	releases := []cephmds.RequestRelease{{Ino: 1, CapID: 0x1234, Caps: 0x21, Wanted: 0x11, Seq: 4, IssueSeq: 5, MSeq: 6, DentrySeq: 7, DentryName: "source-only"}}
 	call, initialFrame, original := forwardBindingCall(t, source, p0, ctx, releases)
 	resent, err := destination.ResubmitForwarded(ctx, call)
 	if err != nil {
@@ -100,7 +101,7 @@ func TestCephFSForwardDropsSourceRankReleases(t *testing.T) {
 		t.Fatal("forward copied source releases or changed the logical wire body, TID or stamp", got, err)
 	}
 	source.mu.Lock()
-	retained := append([]RequestRelease(nil), call.request.Releases...)
+	retained := append([]cephmds.RequestRelease(nil), call.request.Releases...)
 	source.mu.Unlock()
 	if !reflect.DeepEqual(retained, original.Releases) || !reflect.DeepEqual(releases, original.Releases) {
 		t.Fatal("forward mutated the original request snapshot or caller releases", retained, releases)

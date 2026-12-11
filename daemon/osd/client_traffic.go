@@ -5,13 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -82,9 +85,6 @@ const (
 	osdOpRequestV8Features  = 1<<8 | featurePGID64 | featureRadosBackoff | featureNewOSDOpEncoding
 	tellCommandMessage      = ceph.TellCommandMessage
 )
-
-// BackoffAckBlock is a client's acknowledgement of a BLOCK.
-const BackoffAckBlock uint8 = osdproto.BackoffAckBlock
 
 // Locator is an object_locator_t: the pool, the locator key, the
 // namespace and the explicit hash (-1 for none).
@@ -199,7 +199,7 @@ type ClientBackoff struct {
 	MapEpoch   uint32
 	Op         uint8
 	ID         uint64
-	Begin, End osdclient.PGCursor
+	Begin, End cephosd.PGCursor
 }
 
 // ClientCommand is a received MCommand (messages/MCommand.h): the TID
@@ -216,10 +216,10 @@ type ClientCommand struct {
 }
 
 // WatchNotifyMessage is an MWatchNotify 3/1 an OSD sends
-// (messages/MWatchNotify.h, osd/Watch.cc): Opcode osd.WatchNotification with
-// the notifier's payload, osd.WatchCompletion with the result, the
+// (messages/MWatchNotify.h, osd/Watch.cc): Opcode cephosd.WatchEventNotify with
+// the notifier's payload, cephosd.WatchEventComplete with the result, the
 // replies (ascending by global ID, then cookie) and the missed watchers,
-// or osd.WatchDisconnect. Version is the object version and
+// or cephosd.WatchEventDisconnect. Version is the object version and
 // NotifierGlobalID the notifier's global ID, both as a stock OSD passes
 // them.
 type WatchNotifyMessage struct {
@@ -244,7 +244,7 @@ type WatchNotifyMessage struct {
 type MapShare struct {
 	FSID                      ceph.FSID
 	OldestMap, NewestMap      uint32
-	IncrementalMaps, FullMaps []osdclient.MapBlob
+	IncrementalMaps, FullMaps []cephmaps.OSDBlob
 }
 
 // osdReply is one reply handle of a received operation or command: its
@@ -370,22 +370,24 @@ func (s *PeerSession) SendBackoff(ctx context.Context, b ClientBackoff) error {
 	if err := publicSession(s); err != nil {
 		return err
 	}
-	if b.Op != osdclient.BackoffBlock && b.Op != osdclient.BackoffUnblock {
-		return daemon.NotSent(fmt.Errorf("%w: an OSD sends only BLOCK and UNBLOCK", osdproto.ErrOperation))
+	if b.Op != cephosd.BackoffBlock && b.Op != cephosd.BackoffUnblock {
+		return daemon.NotSent(fmt.Errorf("%w: an OSD sends only BLOCK and UNBLOCK", cephosd.ErrOperation))
 	}
 	if !s.peer.hasFeatures(featureRadosBackoff) {
 		return ErrPeerFeature
 	}
 	m, err := osdproto.EncodeBackoff(osdproto.Backoff{PG: osdproto.PG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard, MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID,
-		Begin: internalCursor(b.Begin), End: internalCursor(b.End)}, s.peer.limit)
+		Begin: b.Begin, End: b.End}, s.peer.limit)
 	if err != nil {
 		return encodeError(err)
 	}
 	return s.peer.send(ctx, m, nil)
 }
 
-func internalCursor(c osdclient.PGCursor) osdproto.PGCursor {
-	return osdproto.PGCursor{Key: c.Key, Object: c.Object, Namespace: c.Namespace, Snap: c.Snapshot, Hash: c.Hash, Max: c.Max, Pool: c.Pool, Raw: c.Raw}
+// ownedCursor gives a received backoff bound its own Raw bytes.
+func ownedCursor(c cephosd.PGCursor) cephosd.PGCursor {
+	c.Raw = bytes.Clone(c.Raw)
+	return c
 }
 
 // SendWatchNotify sends an MWatchNotify 3/1 on a public session.
@@ -425,13 +427,8 @@ func (s *PeerSession) SendOSDMap(ctx context.Context, share MapShare) error {
 	if len(share.IncrementalMaps)+len(share.FullMaps) > maps.MaxOSDMapBlobs {
 		return daemon.NotSent(fmt.Errorf("%w: more than %d maps", message.ErrFrame, maps.MaxOSDMapBlobs))
 	}
-	message := maps.OSDMessage{FSID: share.FSID, OldestMap: share.OldestMap, NewestMap: share.NewestMap}
-	for _, b := range share.IncrementalMaps {
-		message.IncrementalMaps = append(message.IncrementalMaps, maps.OSDBlob{Epoch: b.Epoch, Data: b.Data})
-	}
-	for _, b := range share.FullMaps {
-		message.FullMaps = append(message.FullMaps, maps.OSDBlob{Epoch: b.Epoch, Data: b.Data})
-	}
+	message := cephmaps.OSDMessage{FSID: share.FSID, OldestMap: share.OldestMap, NewestMap: share.NewestMap,
+		IncrementalMaps: share.IncrementalMaps, FullMaps: share.FullMaps}
 	m, err := maps.EncodeOSDMessage(message, s.peer.limit)
 	if err != nil {
 		return encodeError(err)
@@ -473,7 +470,7 @@ func (p *osdPeer) decodeOSDPublic(m message.Message) (ControlMessage, error) {
 			return out, err
 		}
 		out.Backoff = &ClientBackoff{Generation: p.generation, PG: osdclient.PG{Pool: b.PG.Pool, Seed: b.PG.Seed}, Shard: b.Shard,
-			MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID, Begin: osdConversions.PGCursor(b.Begin), End: osdConversions.PGCursor(b.End)}
+			MapEpoch: b.MapEpoch, Op: b.Op, ID: b.ID, Begin: ownedCursor(b.Begin), End: ownedCursor(b.End)}
 	case tellCommandMessage:
 		c, err := command.DecodeMgrCommandRequest(m, p.limit)
 		if err != nil {

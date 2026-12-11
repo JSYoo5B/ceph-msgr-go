@@ -8,23 +8,16 @@ import (
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MgrCommandRequest is a received MMgrCommand or MCommand: the FSID field
-// (zero from a client's MMgrCommand, the cluster FSID in a tell MCommand)
-// and the command strings. The bulk input is the message's data segment.
-type MgrCommandRequest struct {
-	FSID    ceph.FSID
-	Command []string
-}
-
 // DecodeMgrCommandRequest reads a received MMgrCommand or MCommand (header
 // version at least 1, compat at most 1, empty middle). Its data segment is
 // the command's bulk input; Transaction is the TID a reply must carry.
-func DecodeMgrCommandRequest(m message.Message, limit uint32) (c MgrCommandRequest, err error) {
+func DecodeMgrCommandRequest(m message.Message, limit uint32) (c cephcommand.MgrCommandRequest, err error) {
 	defer codec.WrapDecode("command", &err)
 	if m.Type != ceph.MgrCommandMessage && m.Type != ceph.TellCommandMessage {
 		return c, message.ErrFrame
@@ -36,7 +29,7 @@ func DecodeMgrCommandRequest(m message.Message, limit uint32) (c MgrCommandReque
 	copy(c.FSID[:], d.Raw(16))
 	c.Command = codec.DecodeStrings(d, maxMgrCommandWords)
 	if err := d.Done(); err != nil {
-		return MgrCommandRequest{}, err
+		return cephcommand.MgrCommandRequest{}, err
 	}
 	return c, nil
 }

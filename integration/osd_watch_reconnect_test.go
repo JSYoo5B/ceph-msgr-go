@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -261,7 +262,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("native notification delivery", err)
 		}
-		if event.Opcode != osd.WatchNotification || event.Cookie != watch.Cookie() || event.GlobalID != globalID || event.NotifierGlobalID != started.GlobalID || event.NotifyID == 0 || event.Source != (osd.Target{ID: route.ID, Address: route.Address}) || event.SessionGeneration == 0 || !bytes.Equal(event.Payload, payload) || len(event.RawFront) == 0 {
+		if event.Opcode != cephosd.WatchEventNotify || event.Cookie != watch.Cookie() || event.GlobalID != globalID || event.NotifierGlobalID != started.GlobalID || event.NotifyID == 0 || event.Source != (osd.Target{ID: route.ID, Address: route.Address}) || event.SessionGeneration == 0 || !bytes.Equal(event.Payload, payload) || len(event.RawFront) == 0 {
 			t.Fatal("native notification identity or binary payload differs", event)
 		}
 		pending, err := watchReconnectNotify(ctx, "observe", name)
@@ -313,7 +314,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 		t.Fatal("explicit same-cookie native RECONNECT", reconnect, err)
 	}
 	checkReply(reconnect, route)
-	if currentWatch == nil || currentWatch == oldWatch || currentWatch.Cookie() != oldWatch.Cookie() || reconnect.GlobalID != globalID || len(reconnect.Operations) != 1 || reconnect.Operations[0].Watch.Action != osd.WatchReconnect || reconnect.Operations[0].Watch.Cookie != oldWatch.Cookie() || reconnect.Operations[0].Watch.Generation != initial.Operations[0].Watch.Generation+1 || handoffDuration >= 37*time.Second {
+	if currentWatch == nil || currentWatch == oldWatch || currentWatch.Cookie() != oldWatch.Cookie() || reconnect.GlobalID != globalID || len(reconnect.Operations) != 1 || reconnect.Operations[0].Watch.Action != cephosd.WatchReconnect || reconnect.Operations[0].Watch.Cookie != oldWatch.Cookie() || reconnect.Operations[0].Watch.Generation != initial.Operations[0].Watch.Generation+1 || handoffDuration >= 37*time.Second {
 		t.Fatal("native reconnect changed cookie/global identity or lost generation increment/grace", reconnect, handoffDuration)
 	}
 	if reply, err := oldWatch.Ping(ctx, route.Epoch); !errors.Is(err, osd.ErrWatchSuperseded) || reply.Submission != (osd.Submission{}) {

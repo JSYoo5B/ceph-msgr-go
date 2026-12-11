@@ -4,11 +4,12 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 )
 
 // Held-lock recovery cells of the unsplit recovery recipe (issue #10): a lock
@@ -302,7 +303,7 @@ func (r heldFlockRecipe) expectedCalls(client, second uint64) []heldFlockCall {
 func heldLockResubmissions(requests []*recoveryRequestEvidence, waiterTID uint64) error {
 	var got []uint64
 	for _, r := range requests {
-		if r.Op == mds.OpSetFileLock && r.ResubmittedFrom != 0 {
+		if r.Op == cephmds.OpSetFileLock && r.ResubmittedFrom != 0 {
 			if r.Transaction != r.ResubmittedFrom {
 				return fmt.Errorf("resubmitted SETFILELOCK changed its TID from %d to %d", r.ResubmittedFrom, r.Transaction)
 			}
@@ -530,7 +531,7 @@ func TestCephFSHeldLockCellRecipes(t *testing.T) {
 	}
 
 	// Resubmissions: only the waiter, with its own TID.
-	ledger := []*recoveryRequestEvidence{{Op: mds.OpCreate, Transaction: 3, ResubmittedFrom: 3}, {Op: mds.OpSetFileLock, Transaction: 7, ResubmittedFrom: 7}}
+	ledger := []*recoveryRequestEvidence{{Op: cephmds.OpCreate, Transaction: 3, ResubmittedFrom: 3}, {Op: cephmds.OpSetFileLock, Transaction: 7, ResubmittedFrom: 7}}
 	if err := heldLockResubmissions(ledger, 7); err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +543,7 @@ func TestCephFSHeldLockCellRecipes(t *testing.T) {
 		"another lock request":   {ledger, 8},
 		"resubmitted twice":      {append(slices.Clone(ledger), ledger[1]), 7},
 		"lock without a waiter":  {ledger, 0},
-		"TID changed":            {[]*recoveryRequestEvidence{{Op: mds.OpSetFileLock, Transaction: 8, ResubmittedFrom: 7}}, 7},
+		"TID changed":            {[]*recoveryRequestEvidence{{Op: cephmds.OpSetFileLock, Transaction: 8, ResubmittedFrom: 7}}, 7},
 	} {
 		if heldLockResubmissions(tc.ledger, tc.tid) == nil {
 			t.Fatal("wrong SETFILELOCK resubmissions accepted:", name)
@@ -550,8 +551,8 @@ func TestCephFSHeldLockCellRecipes(t *testing.T) {
 	}
 	// A resubmission is not a new submission of the hooked calls.
 	calls := []heldFlockCall{{TID: 5}, {TID: 7}}
-	if err := heldFlockLedgerMatches([]*recoveryRequestEvidence{{Op: mds.OpSetFileLock, Transaction: 5}, {Op: mds.OpSetFileLock, Transaction: 7},
-		{Op: mds.OpSetFileLock, Transaction: 7, ResubmittedFrom: 7}}, calls); err != nil {
+	if err := heldFlockLedgerMatches([]*recoveryRequestEvidence{{Op: cephmds.OpSetFileLock, Transaction: 5}, {Op: cephmds.OpSetFileLock, Transaction: 7},
+		{Op: cephmds.OpSetFileLock, Transaction: 7, ResubmittedFrom: 7}}, calls); err != nil {
 		t.Fatal("a waiter resubmission was counted as a new submission", err)
 	}
 }

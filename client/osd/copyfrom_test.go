@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -34,7 +35,7 @@ func copyFromSyntheticReply(t *testing.T, input Request, results []int32, aggreg
 			u := m.Front[start+38*i+6:]
 			snap := op.CopyFrom.SourceSnapshot
 			if snap == 0 {
-				snap = osdproto.NoSnap
+				snap = cephosd.NoSnap
 			}
 			binary.LittleEndian.PutUint64(u, snap)
 			binary.LittleEndian.PutUint64(u[8:], op.CopyFrom.SourceVersion)
@@ -55,13 +56,13 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 		badEcho   bool
 		invalid   bool
 	}{
-		{name: "committed copy-from2", code: CopyFrom2, flags: ReplyOnDisk},
-		{name: "committed copy-from", code: CopyFrom, flags: ReplyOnDisk},
-		{name: "committed truncate sequence", code: CopyFrom2, truncate: true, flags: ReplyOnDisk},
+		{name: "committed copy-from2", code: CopyFrom2, flags: cephosd.FlagOnDisk},
+		{name: "committed copy-from", code: CopyFrom, flags: cephosd.FlagOnDisk},
+		{name: "committed truncate sequence", code: CopyFrom2, truncate: true, flags: cephosd.FlagOnDisk},
 		{name: "source missing", code: CopyFrom2, aggregate: -2},
 		{name: "source version changed", code: CopyFrom2, aggregate: -34},
-		{name: "ACK alone", code: CopyFrom2, flags: ReplyAck, invalid: true},
-		{name: "changed source version echo", code: CopyFrom2, flags: ReplyOnDisk, invalid: true, badEcho: true},
+		{name: "ACK alone", code: CopyFrom2, flags: cephosd.FlagAck, invalid: true},
+		{name: "changed source version echo", code: CopyFrom2, flags: cephosd.FlagOnDisk, invalid: true, badEcho: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
@@ -85,7 +86,7 @@ func TestOSDCopyFromPublicRawReceiptAndCompletion(t *testing.T) {
 			done := make(chan result, 1)
 			go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 			sent := peer.next(t)
-			if binary.LittleEndian.Uint32(sent.Front[8:]) != uint32(osdproto.FlagWrite|osdproto.FlagOnDisk|osdproto.FlagReturnVec) || len(sent.Data) == 0 || !bytes.Contains(sent.Data, []byte("src")) {
+			if binary.LittleEndian.Uint32(sent.Front[8:]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(sent.Data) == 0 || !bytes.Contains(sent.Data, []byte("src")) {
 				t.Fatal("copy source not carried as indata or modes changed", sent.Data)
 			}
 			reply := copyFromSyntheticReply(t, input, []int32{tc.aggregate}, tc.aggregate, tc.flags, false)
@@ -142,7 +143,7 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		done := make(chan result, 1)
 		go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 		sent := peer.next(t)
-		reply := copyFromSyntheticReply(t, input, []int32{0}, 0, ReplyOnDisk, true)
+		reply := copyFromSyntheticReply(t, input, []int32{0}, 0, cephosd.FlagOnDisk, true)
 		reply.Transaction = sent.Transaction
 		if err := osdMapsWrite(peer, reply); err != nil {
 			t.Fatal(err)
@@ -232,7 +233,7 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 	target := osdValidationRequest().Object
 	self := CopyFromInput{SourcePool: target.Pool, SourceName: target.Name, SourceKey: target.Key, SourceNamespace: target.Namespace}
 	for _, code := range []Opcode{CopyFrom, CopyFrom2} {
-		for _, snap := range []uint64{1, 42, MaxSnapshot} {
+		for _, snap := range []uint64{1, 42, cephosd.MaxSnap} {
 			in := self
 			in.SourceSnapshot = snap
 			input := osdValidationRequest()

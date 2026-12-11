@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
@@ -35,8 +36,8 @@ var monTestAddrs = []ceph.Address{
 	{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.50:6789")},
 }
 
-func monNested() MonNestedMessage {
-	return MonNestedMessage{Transaction: 31, Type: ceph.StatfsMessage, Priority: 127, Version: 2, CompatVersion: 1, SourceType: 8, SourceNum: 4242,
+func monNested() cephmon.MonNestedMessage {
+	return cephmon.MonNestedMessage{Transaction: 31, Type: ceph.StatfsMessage, Priority: 127, Version: 2, CompatVersion: 1, SourceType: 8, SourceNum: 4242,
 		Flags: 1, Front: []byte("statfs-front"), Data: []byte("d")}
 }
 
@@ -48,62 +49,70 @@ func monCodecCases() []monCodecCase {
 		cases = append(cases, monCodecCase{name: name, build: func(limit uint32) (message.Message, error) { return enc(value, limit) }, decode: dec, encode: enc})
 	}
 	features := uint64(codec.MonFeatureServerNautilus | codec.MonFeatureMsgAddr2 | codec.MonFeatureMonEnc)
-	add("probe", MonProbe{FSID: fsid, Op: MonProbeOpReply, Name: "b", Quorum: []int32{0, 2}, MonMap: []byte("monmap"), HasEverJoined: true,
+	add("probe", cephmon.MonProbe{FSID: fsid, Op: MonProbeOpReply, Name: "b", Quorum: []int32{0, 2}, MonMap: []byte("monmap"), HasEverJoined: true,
 		PaxosFirst: 10, PaxosLast: 20, RequiredFeatures: 0x40, MonRelease: 20, Leader: 0},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonProbe(v.(MonProbe), features, l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonProbe(m, l) })
-	add("sync", MonSync{Op: MonSyncOpChunk, Cookie: 7, LastCommitted: 41, LastKey: [2]string{"paxos", "41"}, Chunk: []byte("chunk"),
-		ReplyTo: EntityInst{Type: 1, Num: 1, Address: monTestAddrs[0]}},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonSync(v.(MonSync), l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonSync(m, l) })
-	add("election", MonElection{FSID: fsid, Op: MonElectionOpAck, Epoch: 9, MonMap: []byte("m"), Quorum: []int32{0, 1}, QuorumFeatures: 3,
-		Sharing: []byte("s"), MonFeatures: 0xfff, Metadata: map[string]string{"a": "b"}, MonRelease: 20, Scoring: []byte("c"), Strategy: 1},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonElection(v.(MonElection), l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonElection(m, l) })
-	add("ping", MonPing{Op: MonPingOpReply, Stamp: codec.UTime{Seconds: 1700000000, Nanoseconds: 5}, Tracker: []byte("t"), MinMessageSize: 64, Padding: 64 - 1 - 8 - 4 - 1},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonPing(v.(MonPing), l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonPing(m, l) })
-	add("paxos", MonPaxos{Epoch: 9, Op: MonPaxosOpBegin, FirstCommitted: 100, LastCommitted: 121, PNFrom: 300, PN: 403,
-		LeaseTimestamp: codec.UTime{Seconds: 1, Nanoseconds: 2}, SentTimestamp: codec.UTime{Seconds: 3, Nanoseconds: 4}, LatestVersion: 122, LatestValue: []byte("l"),
-		Values: []MonPaxosValue{{Version: 121, Value: []byte("v")}, {Version: 122, Value: []byte{}}}, FeatureMap: []byte("f")},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonPaxos(v.(MonPaxos), l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonPaxos(m, l) })
-	add("join", MonJoin{PaxosVersion: 55, FSID: fsid, Name: "d", Addresses: monTestAddrs, CrushLoc: map[string]string{"host": "h"}, ForceLoc: true},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonJoin(v.(MonJoin), features, l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonJoin(m, l) })
-	add("forward", MonForward{TID: 77, ClientType: 8, ClientAddrs: monTestAddrs, ClientSocketAddr: monTestAddrs[0], Caps: "allow r",
-		Message: nested, ConFeatures: 0x3f, Entity: ceph.EntityName{Type: 8, ID: "admin"}},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonForward(v.(MonForward), features, l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonForward(m, l) })
-	add("route", MonRoute{SessionMonTID: 78, Message: &nested, SendOSDMapFirst: 5},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonRoute(v.(MonRoute), l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonRoute(m, l) })
-	add("route-none", MonRoute{SessionMonTID: 78},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonRoute(v.(MonRoute), l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonRoute(m, l) })
-	add("timecheck", MonTimeCheck2{Op: MonTimeCheckOpReport, Epoch: 9, Round: 7, Timestamp: codec.UTime{Seconds: 1, Nanoseconds: 2},
-		Skews: []MonTimeValue{{0, 0}, {1, -0.0125}}, Latencies: []MonTimeValue{{0, 0}, {1, 0.5}}},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonTimeCheck2(v.(MonTimeCheck2), l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonTimeCheck2(m, l) })
-	add("scrub", MonScrub{Op: MonScrubOpResult, Version: 120, PrefixCRC: []MonScrubCRC{{"monmap", 1}, {"osdmap", 2}},
-		PrefixKeys: []MonScrubKeys{{"monmap", 4}}, NumKeys: -1, Key: [2]string{"osdmap", "full_5"}},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonScrub(v.(MonScrub), l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonScrub(m, l) })
-	add("global-id", MonGlobalID{PaxosVersion: 60, OldMaxID: 14096},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonGlobalID(v.(MonGlobalID), l) },
-		func(m message.Message, l uint32) (any, error) { return DecodeMonGlobalID(m, l) })
-	add("used-pending-keys", MonUsedPendingKeys{PaxosVersion: 1, Keys: []MonUsedPendingKey{
-		{Entity: ceph.EntityName{Type: 4, ID: "3"}, Key: CryptoKey{Type: 1, Created: codec.UTime{Seconds: 1, Nanoseconds: 2}, Secret: bytes.Repeat([]byte{7}, 16)}},
-		{Entity: ceph.EntityName{Type: 8, ID: "admin"}, Key: CryptoKey{Type: 1, Secret: bytes.Repeat([]byte{8}, 16)}}}},
 		func(v any, l uint32) (message.Message, error) {
-			return EncodeMonUsedPendingKeys(v.(MonUsedPendingKeys), l)
+			return EncodeMonProbe(v.(cephmon.MonProbe), features, l)
+		},
+		func(m message.Message, l uint32) (any, error) { return DecodeMonProbe(m, l) })
+	add("sync", cephmon.MonSync{Op: MonSyncOpChunk, Cookie: 7, LastCommitted: 41, LastKey: [2]string{"paxos", "41"}, Chunk: []byte("chunk"),
+		ReplyTo: cephmon.EntityInst{Type: 1, Num: 1, Address: monTestAddrs[0]}},
+		func(v any, l uint32) (message.Message, error) { return EncodeMonSync(v.(cephmon.MonSync), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonSync(m, l) })
+	add("election", cephmon.MonElection{FSID: fsid, Op: MonElectionOpAck, Epoch: 9, MonMap: []byte("m"), Quorum: []int32{0, 1}, QuorumFeatures: 3,
+		Sharing: []byte("s"), MonFeatures: 0xfff, Metadata: map[string]string{"a": "b"}, MonRelease: 20, Scoring: []byte("c"), Strategy: 1},
+		func(v any, l uint32) (message.Message, error) { return EncodeMonElection(v.(cephmon.MonElection), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonElection(m, l) })
+	add("ping", cephmon.MonPing{Op: MonPingOpReply, Stamp: ceph.UTime{Seconds: 1700000000, Nanoseconds: 5}, Tracker: []byte("t"), MinMessageSize: 64, Padding: 64 - 1 - 8 - 4 - 1},
+		func(v any, l uint32) (message.Message, error) { return EncodeMonPing(v.(cephmon.MonPing), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonPing(m, l) })
+	add("paxos", cephmon.MonPaxos{Epoch: 9, Op: MonPaxosOpBegin, FirstCommitted: 100, LastCommitted: 121, PNFrom: 300, PN: 403,
+		LeaseTimestamp: ceph.UTime{Seconds: 1, Nanoseconds: 2}, SentTimestamp: ceph.UTime{Seconds: 3, Nanoseconds: 4}, LatestVersion: 122, LatestValue: []byte("l"),
+		Values: []cephmon.MonPaxosValue{{Version: 121, Value: []byte("v")}, {Version: 122, Value: []byte{}}}, FeatureMap: []byte("f")},
+		func(v any, l uint32) (message.Message, error) { return EncodeMonPaxos(v.(cephmon.MonPaxos), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonPaxos(m, l) })
+	add("join", cephmon.MonJoin{PaxosVersion: 55, FSID: fsid, Name: "d", Addresses: monTestAddrs, CrushLoc: map[string]string{"host": "h"}, ForceLoc: true},
+		func(v any, l uint32) (message.Message, error) { return EncodeMonJoin(v.(cephmon.MonJoin), features, l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonJoin(m, l) })
+	add("forward", cephmon.MonForward{TID: 77, ClientType: 8, ClientAddrs: monTestAddrs, ClientSocketAddr: monTestAddrs[0], Caps: "allow r",
+		Message: nested, ConFeatures: 0x3f, Entity: ceph.EntityName{Type: 8, ID: "admin"}},
+		func(v any, l uint32) (message.Message, error) {
+			return EncodeMonForward(v.(cephmon.MonForward), features, l)
+		},
+		func(m message.Message, l uint32) (any, error) { return DecodeMonForward(m, l) })
+	add("route", cephmon.MonRoute{SessionMonTID: 78, Message: &nested, SendOSDMapFirst: 5},
+		func(v any, l uint32) (message.Message, error) { return EncodeMonRoute(v.(cephmon.MonRoute), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonRoute(m, l) })
+	add("route-none", cephmon.MonRoute{SessionMonTID: 78},
+		func(v any, l uint32) (message.Message, error) { return EncodeMonRoute(v.(cephmon.MonRoute), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonRoute(m, l) })
+	add("timecheck", cephmon.MonTimeCheck2{Op: MonTimeCheckOpReport, Epoch: 9, Round: 7, Timestamp: ceph.UTime{Seconds: 1, Nanoseconds: 2},
+		Skews: []cephmon.MonTimeValue{{Rank: 0, Value: 0}, {Rank: 1, Value: -0.0125}}, Latencies: []cephmon.MonTimeValue{{Rank: 0, Value: 0}, {Rank: 1, Value: 0.5}}},
+		func(v any, l uint32) (message.Message, error) {
+			return EncodeMonTimeCheck2(v.(cephmon.MonTimeCheck2), l)
+		},
+		func(m message.Message, l uint32) (any, error) { return DecodeMonTimeCheck2(m, l) })
+	add("scrub", cephmon.MonScrub{Op: MonScrubOpResult, Version: 120, PrefixCRC: []cephmon.MonScrubCRC{{Prefix: "monmap", CRC: 1}, {Prefix: "osdmap", CRC: 2}},
+		PrefixKeys: []cephmon.MonScrubKeys{{Prefix: "monmap", Keys: 4}}, NumKeys: -1, Key: [2]string{"osdmap", "full_5"}},
+		func(v any, l uint32) (message.Message, error) { return EncodeMonScrub(v.(cephmon.MonScrub), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonScrub(m, l) })
+	add("global-id", cephmon.MonGlobalID{PaxosVersion: 60, OldMaxID: 14096},
+		func(v any, l uint32) (message.Message, error) { return EncodeMonGlobalID(v.(cephmon.MonGlobalID), l) },
+		func(m message.Message, l uint32) (any, error) { return DecodeMonGlobalID(m, l) })
+	add("used-pending-keys", cephmon.MonUsedPendingKeys{PaxosVersion: 1, Keys: []cephmon.MonUsedPendingKey{
+		{Entity: ceph.EntityName{Type: 4, ID: "3"}, Key: cephmon.CryptoKey{Type: 1, Created: ceph.UTime{Seconds: 1, Nanoseconds: 2}, Secret: bytes.Repeat([]byte{7}, 16)}},
+		{Entity: ceph.EntityName{Type: 8, ID: "admin"}, Key: cephmon.CryptoKey{Type: 1, Secret: bytes.Repeat([]byte{8}, 16)}}}},
+		func(v any, l uint32) (message.Message, error) {
+			return EncodeMonUsedPendingKeys(v.(cephmon.MonUsedPendingKeys), l)
 		},
 		func(m message.Message, l uint32) (any, error) { return DecodeMonUsedPendingKeys(m, l) })
-	add("health-checks", MonHealthChecks{PaxosVersion: 61, HealthChecks: []byte{1, 1, 4, 0, 0, 0, 0, 0, 0, 0}},
-		func(v any, l uint32) (message.Message, error) { return EncodeMonHealthChecks(v.(MonHealthChecks), l) },
+	add("health-checks", cephmon.MonHealthChecks{PaxosVersion: 61, HealthChecks: []byte{1, 1, 4, 0, 0, 0, 0, 0, 0, 0}},
+		func(v any, l uint32) (message.Message, error) {
+			return EncodeMonHealthChecks(v.(cephmon.MonHealthChecks), l)
+		},
 		func(m message.Message, l uint32) (any, error) { return DecodeMonHealthChecks(m, l) })
-	add("log-ack", LogAck{FSID: fsid, Last: 88, Channel: "cluster", HasChannel: true},
-		func(v any, l uint32) (message.Message, error) { return EncodeLogAck(v.(LogAck), l) },
+	add("log-ack", cephmon.LogAck{FSID: fsid, Last: 88, Channel: "cluster", HasChannel: true},
+		func(v any, l uint32) (message.Message, error) { return EncodeLogAck(v.(cephmon.LogAck), l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeLogAck(m, l) })
 	cases[len(cases)-1].optional = 24 // MLogAck::decode_payload reads channel only if bytes remain
 	return cases
@@ -153,7 +162,7 @@ func TestMonCodecsRoundTripAndRefuse(t *testing.T) {
 			}
 			above := m
 			above.CompatVersion = m.Version + 1
-			if _, err := c.decode(above, monTestLimit); !errors.Is(err, codec.ErrMonMessageVersion) {
+			if _, err := c.decode(above, monTestLimit); !errors.Is(err, ceph.ErrMonMessageVersion) {
 				t.Fatal("compat above head", err)
 			}
 			if m.Version > 1 {
@@ -162,7 +171,7 @@ func TestMonCodecsRoundTripAndRefuse(t *testing.T) {
 				if older.Version == m.Version {
 					older.Version--
 				}
-				if _, err := c.decode(older, monTestLimit); !errors.Is(err, codec.ErrMonMessageVersion) {
+				if _, err := c.decode(older, monTestLimit); !errors.Is(err, ceph.ErrMonMessageVersion) {
 					t.Fatal("older version", err)
 				}
 			}
@@ -184,7 +193,7 @@ func TestMonCodecsRoundTripAndRefuse(t *testing.T) {
 // nested header or run past the message.
 func TestMonNestedMessageBounds(t *testing.T) {
 	n := monNested()
-	m, err := EncodeMonRoute(MonRoute{SessionMonTID: 1, Message: &n}, monTestLimit)
+	m, err := EncodeMonRoute(cephmon.MonRoute{SessionMonTID: 1, Message: &n}, monTestLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +218,7 @@ func TestMonNestedMessageBounds(t *testing.T) {
 	}
 	big := monNested()
 	big.Front = make([]byte, 4096)
-	if _, err := EncodeMonForward(MonForward{Message: big}, codec.MonFeatureServerNautilus|codec.MonFeatureMsgAddr2, 4000); !errors.Is(err, wire.ErrLimit) {
+	if _, err := EncodeMonForward(cephmon.MonForward{Message: big}, codec.MonFeatureServerNautilus|codec.MonFeatureMsgAddr2, 4000); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("nested message over the limit", err)
 	}
 }
@@ -224,15 +233,15 @@ func TestMonDecodedValues(t *testing.T) {
 			t.Fatal(c.name, err)
 		}
 		switch got := v.(type) {
-		case MonRoute:
+		case cephmon.MonRoute:
 			if c.name == "route" && (got.Message == nil || !bytes.Equal(got.Message.Front, monNested().Front) || got.Message.Transaction != 31) {
 				t.Fatal("route nested", got.Message)
 			}
-		case MonPaxos:
-			if !reflect.DeepEqual(got.Values[0], MonPaxosValue{Version: 121, Value: []byte("v")}) {
+		case cephmon.MonPaxos:
+			if !reflect.DeepEqual(got.Values[0], cephmon.MonPaxosValue{Version: 121, Value: []byte("v")}) {
 				t.Fatal("paxos values", got.Values)
 			}
-		case MonTimeCheck2:
+		case cephmon.MonTimeCheck2:
 			if got.Skews[1].Value != -0.0125 || got.Latencies[1].Value != 0.5 {
 				t.Fatal("timecheck values", got)
 			}
@@ -242,19 +251,19 @@ func TestMonDecodedValues(t *testing.T) {
 
 // TestMonContentRefusals covers content a pinned encoder cannot produce.
 func TestMonContentRefusals(t *testing.T) {
-	if _, err := EncodeMonPaxos(MonPaxos{Values: []MonPaxosValue{{Version: 2}, {Version: 1}}}, monTestLimit); !errors.Is(err, codec.ErrMonMessageContent) {
+	if _, err := EncodeMonPaxos(cephmon.MonPaxos{Values: []cephmon.MonPaxosValue{{Version: 2}, {Version: 1}}}, monTestLimit); !errors.Is(err, ceph.ErrMonMessageContent) {
 		t.Fatal("unsorted Paxos values", err)
 	}
-	if _, err := EncodeMonProbe(MonProbe{MonMap: []byte{1}}, 0, monTestLimit); !errors.Is(err, codec.ErrMonMessageFeature) {
+	if _, err := EncodeMonProbe(cephmon.MonProbe{MonMap: []byte{1}}, 0, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
 		t.Fatal("probe MonMap without MONENC", err)
 	}
-	if _, err := EncodeMonMap(nil, codec.MonFeatureMonEnc, monTestLimit); !errors.Is(err, codec.ErrMonMessageFeature) {
+	if _, err := EncodeMonMap(nil, codec.MonFeatureMonEnc, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
 		t.Fatal("monmap without MSG_ADDR2", err)
 	}
-	if _, err := EncodeMonMDSMap(MonMDSMap{}, codec.MonFeaturePGID64|codec.MonFeatureMsgAddr2|codec.MonFeatureServerNautilus, monTestLimit); !errors.Is(err, codec.ErrMonMessageFeature) {
+	if _, err := EncodeMonMDSMap(cephmon.MonMDSMap{}, codec.MonFeaturePGID64|codec.MonFeatureMsgAddr2|codec.MonFeatureServerNautilus, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
 		t.Fatal("mdsmap without MDSENC", err)
 	}
-	if _, err := EncodeMonOSDMap(nil, codec.MonFeaturePGID64|codec.MonFeatureOSDEnc, monTestLimit); !errors.Is(err, codec.ErrMonMessageFeature) {
+	if _, err := EncodeMonOSDMap(nil, codec.MonFeaturePGID64|codec.MonFeatureOSDEnc, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
 		t.Fatal("osdmap without PGPOOL3", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -215,7 +216,7 @@ func (p *mdsPair) connect(t *testing.T) (client, server *Peer) {
 }
 
 func findIno(tid, ino uint64) PeerOutbound {
-	return PeerOutbound{Content: &PeerContent{FindIno: &FindIno{RequestTID: tid, Ino: ino}}}
+	return PeerOutbound{Content: &cephmds.PeerMessage{FindIno: &cephmds.FindIno{RequestTID: tid, Ino: ino}}}
 }
 
 func nextPeer(t *testing.T, p *Peer) *PeerMessage {
@@ -301,7 +302,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 	edited := *in
 	edited.Generation = 9
-	reply := PeerOutbound{Content: &PeerContent{FindInoReply: &FindInoReply{RequestTID: 7, Path: mdsclient.FilePath{Ino: 1, Path: "dir/file"}}}}
+	reply := PeerOutbound{Content: &cephmds.PeerMessage{FindInoReply: &cephmds.FindInoReply{RequestTID: 7, Path: cephmds.FilePath{Ino: 1, Path: "dir/file"}}}}
 	if _, err := edited.Reply(daemontest.Bounded(t), reply); err != nil {
 		t.Fatal(err)
 	}
@@ -327,12 +328,12 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 
 	// Exactly one field.
-	if _, err := client.Send(daemontest.Bounded(t), 1, PeerOutbound{}); !errors.Is(err, ErrPeerContent) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := client.Send(daemontest.Bounded(t), 1, PeerOutbound{}); !errors.Is(err, cephmds.ErrPeerMessageContent) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("empty outbound", err)
 	}
 	two := findIno(1, 1)
 	two.Raw = &presence.OutboundMessage{Type: 0x99}
-	if _, err := client.Send(daemontest.Bounded(t), 1, two); !errors.Is(err, ErrPeerContent) {
+	if _, err := client.Send(daemontest.Bounded(t), 1, two); !errors.Is(err, cephmds.ErrPeerMessageContent) {
 		t.Fatal("two fields", err)
 	}
 	// A stale generation, an oversized frame (with its 41-byte header) and
@@ -578,7 +579,7 @@ func TestMDSPeerRefusesMalformedMessages(t *testing.T) {
 		t.Fatalf("first message %+v", in)
 	}
 	_, err = server.Next(daemontest.Bounded(t))
-	if !errors.Is(err, ErrPeerExpired) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, ErrPeerVersion) {
+	if !errors.Is(err, ErrPeerExpired) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, cephmds.ErrPeerMessageVersion) {
 		t.Fatal("refused message", err)
 	}
 	var unknown *messenger.OutcomeUnknownError
@@ -742,7 +743,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	if in.Session == nil || in.Session.Op != mdsproto.SessionRequestOpen || in.Generation != 1 || in.Identity.Entity != "client.test" {
 		t.Fatalf("REQUEST_OPEN %+v", in)
 	}
-	open := ClientOutbound{Session: &SessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID}}
+	open := cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID}}
 	if _, err := in.Reply(ctx, open); err != nil {
 		t.Fatal(err)
 	}
@@ -755,15 +756,15 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	}
 
 	// A request answered by its TID.
-	call, err := opened.Value.Submit(ctx, mdsclient.Request{Op: mdsclient.OpGetattr, Path: mdsclient.FilePath{Ino: 1}})
+	call, err := opened.Value.Submit(ctx, mdsclient.Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	in = nextClient(t, s)
-	if in.Request == nil || in.Request.Op != mdsclient.OpGetattr || in.Transaction != call.Transaction() {
+	if in.Request == nil || in.Request.Op != cephmds.OpGetattr || in.Transaction != call.Transaction() {
 		t.Fatalf("request %+v", in)
 	}
-	if _, err := in.Reply(ctx, ClientOutbound{TID: in.Transaction, Reply: &ClientReply{ReplyHead: ReplyHead{Op: mdsclient.OpGetattr, Result: -2, Safe: true}}}); err != nil {
+	if _, err := in.Reply(ctx, cephmds.ClientOutbound{TID: in.Transaction, Reply: &cephmds.ClientReply{ReplyHead: cephmds.ReplyHead{Op: cephmds.OpGetattr, Result: -2, Safe: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	if reply, err := call.WaitSafe(ctx); err != nil || reply.Result != -2 {
@@ -773,7 +774,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	// A broken transport: the session stays in standby and the client
 	// resumes it; its next request is delivered once in generation 1.
 	s.Break()
-	call, err = opened.Value.Submit(ctx, mdsclient.Request{Op: mdsclient.OpGetattr, Path: mdsclient.FilePath{Ino: 2}})
+	call, err = opened.Value.Submit(ctx, mdsclient.Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,7 +782,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	if in.Request == nil || in.Request.Path.Ino != 2 || in.Generation != 1 || in.Transaction != call.Transaction() {
 		t.Fatalf("request after the break %+v", in)
 	}
-	if _, err := in.Reply(ctx, ClientOutbound{TID: in.Transaction, Reply: &ClientReply{ReplyHead: ReplyHead{Op: mdsclient.OpGetattr, Safe: true}}}); err != nil {
+	if _, err := in.Reply(ctx, cephmds.ClientOutbound{TID: in.Transaction, Reply: &cephmds.ClientReply{ReplyHead: cephmds.ReplyHead{Op: cephmds.OpGetattr, Safe: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	if reply, err := call.WaitSafe(ctx); err != nil || reply.Result != 0 {
@@ -818,7 +819,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 
 	// Outbound content is checked against the session's features before
 	// any write.
-	if _, err := s.Send(ctx, 1, ClientOutbound{}); !errors.Is(err, ErrServerContent) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := s.Send(ctx, 1, cephmds.ClientOutbound{}); !errors.Is(err, cephmds.ErrServerMessageContent) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("empty outbound", err)
 	}
 	if _, err := s.Send(ctx, 2, open); !errors.Is(err, presence.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
@@ -875,7 +876,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 		return m.OpenSession(ctx, mdsclient.SessionOptions{RenewInterval: time.Hour})
 	})
 	in := nextClient(t, s)
-	if _, err := in.Reply(ctx, ClientOutbound{Session: &SessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID}}); err != nil {
+	if _, err := in.Reply(ctx, cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID}}); err != nil {
 		t.Fatal(err)
 	}
 	if opened := <-pending; opened.Err != nil {
@@ -886,7 +887,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	if err := check(v5, 1); err != nil {
 		t.Fatal("v5 reconnect", err)
 	}
-	if err := check(v3, 1); !errors.Is(err, ErrServerVersion) || !errors.Is(err, control.ErrMalformedMessage) {
+	if err := check(v3, 1); !errors.Is(err, cephmds.ErrServerMessageVersion) || !errors.Is(err, control.ErrMalformedMessage) {
 		t.Fatal("v3 reconnect after MULTI_RECONNECT", err)
 	}
 	if err := check(v3, 2); err != nil {
@@ -895,11 +896,11 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	// A refused OPEN without MULTI_RECONNECT leaves the record.
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	without := ClientOutbound{Session: &SessionMessage{Op: mdsproto.SessionOpen, SupportedFeatures: []byte{0xff, 0x0f, 0, 0, 0, 0, 0, 0}, OldestClientTID: mdsproto.NoOldestClientTID}}
+	without := cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: []byte{0xff, 0x0f, 0, 0, 0, 0, 0, 0}, OldestClientTID: mdsproto.NoOldestClientTID}}
 	if _, err := s.Send(canceled, 1, without); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled OPEN", err)
 	}
-	if err := check(v3, 1); !errors.Is(err, ErrServerVersion) {
+	if err := check(v3, 1); !errors.Is(err, cephmds.ErrServerMessageVersion) {
 		t.Fatal("a refused OPEN replaced the record", err)
 	}
 	// A sent one replaces it: now 3 is admitted and 5 refused.
@@ -909,7 +910,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	if err := check(v3, 1); err != nil {
 		t.Fatal("v3 reconnect without MULTI_RECONNECT", err)
 	}
-	if err := check(v5, 1); !errors.Is(err, ErrServerVersion) {
+	if err := check(v5, 1); !errors.Is(err, cephmds.ErrServerMessageVersion) {
 		t.Fatal("v5 reconnect without MULTI_RECONNECT", err)
 	}
 }

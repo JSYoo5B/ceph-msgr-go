@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
@@ -57,7 +58,7 @@ func mdsClosePushDuringAdmission(t *testing.T, s *Session, peer *mdsTestPeer, ct
 		case <-time.After(time.Millisecond):
 		}
 	}
-	grant := mdsproto.EncodeCaps(mdsproto.Caps{Op: mdsproto.CapOpGrant, Ino: 0x10000000001, CapID: 3, Seq: 1, Caps: 0x55, Xattrs: []byte{0, 0, 0, 0}, Files: -1, Subdirs: -1}, 0)
+	grant := mdsproto.EncodeCaps(cephmds.Caps{Op: cephmds.CapOpGrant, Ino: 0x10000000001, CapID: 3, Seq: 1, Caps: 0x55, Xattrs: []byte{0, 0, 0, 0}, Files: -1, Subdirs: -1}, 0)
 	peer.send(t, grant)
 	event, err := s.Next(ctx)
 	s.mu.Lock()

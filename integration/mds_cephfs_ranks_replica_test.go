@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"strconv"
 	"strings"
@@ -256,7 +257,7 @@ func (p ranksReplicaProber) finish(t *testing.T, e *ranksReplicaProbe, resubmitt
 
 // apply hands the first reply to the agent of the rank that answered it, as
 // the consumer does with every reply that carries a trace.
-func (p ranksReplicaProber) apply(t *testing.T, e *ranksReplicaProbe) mds.Trace {
+func (p ranksReplicaProber) apply(t *testing.T, e *ranksReplicaProbe) cephmds.Trace {
 	t.Helper()
 	rank := e.Rank
 	if e.Forwarded {
@@ -273,12 +274,12 @@ func (p ranksReplicaProber) apply(t *testing.T, e *ranksReplicaProbe) mds.Trace 
 }
 
 // getattr sends one GETATTR of ino to rank and applies its reply.
-func (p ranksReplicaProber) getattr(t *testing.T, name string, rank int32, targetGID, ino uint64, mask uint32) (*ranksReplicaProbe, mds.Trace) {
+func (p ranksReplicaProber) getattr(t *testing.T, name string, rank int32, targetGID, ino uint64, mask uint32) (*ranksReplicaProbe, cephmds.Trace) {
 	t.Helper()
-	e := p.start(t, name, rank, targetGID, ino, mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(mask), Path: mds.FilePath{Ino: ino}})
+	e := p.start(t, name, rank, targetGID, ino, mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(mask), Path: cephmds.FilePath{Ino: ino}})
 	e.Mask = mask
 	p.finish(t, e, nil)
-	var trace mds.Trace
+	var trace cephmds.Trace
 	if e.replied() {
 		trace = p.apply(t, e)
 	}

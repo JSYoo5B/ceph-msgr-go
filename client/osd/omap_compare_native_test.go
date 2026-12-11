@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -50,13 +51,13 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 		matchNativeRequest bool
 	}{
 		{fixture: "omap-cmp-native-reply-v6-success", matchNativeRequest: true, ops: []Operation{compare, set},
-			flags: ReplyOnDisk | read | write | returnVec, results: []int32{0, 0}, lengths: []uint64{62, 14}},
+			flags: cephosd.FlagOnDisk | read | write | returnVec, results: []int32{0, 0}, lengths: []uint64{62, 14}},
 		{fixture: "omap-cmp-native-reply-v6-canceled", ops: []Operation{compare, set},
-			flags: ReplyAck | ReplyOnDisk | read | write | returnVec, code: -125, results: []int32{-125, 0}, lengths: []uint64{62, 14}},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | read | write | returnVec, code: -125, results: []int32{-125, 0}, lengths: []uint64{62, 14}},
 		{fixture: "omap-cmp-native-reply-v6-failok", ops: []Operation{failOKCompare, set},
-			flags: ReplyOnDisk | read | write | returnVec, results: []int32{-125, 0}, lengths: []uint64{18, 14}},
+			flags: cephosd.FlagOnDisk | read | write | returnVec, results: []int32{-125, 0}, lengths: []uint64{18, 14}},
 		{fixture: "omap-cmp-native-reply-v6-enoent", ops: []Operation{missing},
-			flags: ReplyAck | ReplyOnDisk | read | returnVec, code: -2, results: []int32{-2}, lengths: []uint64{17}},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | read | returnVec, code: -2, results: []int32{-2}, lengths: []uint64{17}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {

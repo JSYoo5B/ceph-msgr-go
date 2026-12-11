@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -43,7 +44,7 @@ func TestCephOSDMutationCrashIntegration(t *testing.T) {
 	request := osdObjectRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(want)), Data: want})
 	request.ModificationTime = osd.Time{Seconds: 1700000002, Nanoseconds: 314159265}
 	reply, err := o.Request(ctx, request)
-	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("ONDISK write before forced termination", err)
 	}
 	checkOSDMetadata(t, reply, oracle)

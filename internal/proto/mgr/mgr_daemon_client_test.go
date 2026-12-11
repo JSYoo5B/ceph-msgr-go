@@ -2,6 +2,7 @@ package mgr
 
 import (
 	"errors"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"reflect"
 	"testing"
@@ -41,13 +42,13 @@ func TestMgrDaemonClientEncodersMatchNativeBytes(t *testing.T) {
 }
 
 func TestMgrDaemonClientEncodersRefuseContentAndLimits(t *testing.T) {
-	if _, err := EncodeMgrDaemonReport(MgrDaemonReport{MetricReport: &MgrMetricPayload{Type: MgrMetricMDS, Payload: []byte{1, 1, 9, 0, 0, 0}}}, 0); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if _, err := EncodeMgrDaemonReport(cephmgr.MgrDaemonReport{MetricReport: &cephmgr.MgrMetricPayload{Type: MgrMetricMDS, Payload: []byte{1, 1, 9, 0, 0, 0}}}, 0); !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("short metric payload", err)
 	}
-	if _, err := EncodeMgrDaemonReport(MgrDaemonReport{MetricReport: &MgrMetricPayload{Type: 2, Payload: []byte{1, 1, 0, 0, 0, 0}}}, 0); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if _, err := EncodeMgrDaemonReport(cephmgr.MgrDaemonReport{MetricReport: &cephmgr.MgrMetricPayload{Type: 2, Payload: []byte{1, 1, 0, 0, 0, 0}}}, 0); !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("unknown metric type", err)
 	}
-	if _, err := EncodeMgrDaemonReport(MgrDaemonReport{OSDPerfMetricReports: []MgrOpaqueEntry{{Key: []byte{1}, Value: []byte{1, 1, 0, 0, 0, 0}}}}, 0); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if _, err := EncodeMgrDaemonReport(cephmgr.MgrDaemonReport{OSDPerfMetricReports: []cephmgr.MgrOpaqueEntry{{Key: []byte{1}, Value: []byte{1, 1, 0, 0, 0, 0}}}}, 0); !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("raw entry", err)
 	}
 	if _, err := EncodeMgrDaemonOpen("a", make([]byte, 1024), nil, 1024); !errors.Is(err, wire.ErrLimit) {
@@ -66,11 +67,11 @@ func TestMgrCounterSchemaCloneIsIndependent(t *testing.T) {
 		return e.Data
 	}
 	var schema MgrCounterSchema
-	if _, err := schema.Apply(MgrDaemonReport{Declare: []MgrPerfCounterType{{Path: "a", Type: 2}}, Packed: packed(1)}); err != nil {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: []cephmgr.MgrPerfCounterType{{Path: "a", Type: 2}}, Packed: packed(1)}); err != nil {
 		t.Fatal(err)
 	}
 	next := schema.Clone()
-	if _, err := next.Apply(MgrDaemonReport{Declare: []MgrPerfCounterType{{Path: "b", Type: 2}}, Packed: packed(1, 2)}); err != nil {
+	if _, err := next.Apply(cephmgr.MgrDaemonReport{Declare: []cephmgr.MgrPerfCounterType{{Path: "b", Type: 2}}, Packed: packed(1, 2)}); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(schema.Declared(), []string{"a"}) || !reflect.DeepEqual(next.Declared(), []string{"a", "b"}) {

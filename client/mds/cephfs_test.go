@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
@@ -95,7 +96,7 @@ func cephfsOpen(t *testing.T) (*control.Client, *Connection, *Session, *mdsTestP
 	if err != nil || !bytes.Contains(open.Front, append([]byte{8, 0, 0, 0}, mdsproto.CephFSClientFeatures...)) {
 		t.Fatal("CephFS REQUEST_OPEN did not declare the CephFS feature set", err)
 	}
-	reply := mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false)
+	reply := mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false)
 	peer.send(t, reply)
 	result := <-pending
 	if result.err != nil {
@@ -129,18 +130,18 @@ func cephfsReply(op uint32, tid uint64, result int32, safe bool, trace []byte) m
 
 func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	c, _, s, peer, ctx := cephfsOpen(t)
-	request := Request{Op: OpLookup, Flags: RequestFlagWantDentry, CallerUID: 1000, CallerGID: 1000, OwnerUID: 1000, OwnerGID: 1000,
-		Path: FilePath{Ino: 1, Path: "file"}, GIDs: []uint64{1000}, MDSMapEpoch: 9}
+	request := Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, CallerUID: 1000, CallerGID: 1000, OwnerUID: 1000, OwnerGID: 1000,
+		Path: cephmds.FilePath{Ino: 1, Path: "file"}, GIDs: []uint64{1000}, MDSMapEpoch: 9}
 	call, err := s.Submit(ctx, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sent := peer.next(t)
 	wireRequest, err := mdsproto.DecodeClientRequest(sent, 0)
-	if err != nil || sent.Transaction != call.Transaction() || wireRequest.Op != OpLookup || wireRequest.OldestClientTID != call.Transaction() || wireRequest.Path.Path != "file" || wireRequest.Stamp == (Time{}) {
+	if err != nil || sent.Transaction != call.Transaction() || wireRequest.Op != cephmds.OpLookup || wireRequest.OldestClientTID != call.Transaction() || wireRequest.Path.Path != "file" || wireRequest.Stamp == (cephmds.Time{}) {
 		t.Fatal("request wire", wireRequest, err)
 	}
-	peer.send(t, cephfsReply(OpLookup, call.Transaction(), -2, true, nil))
+	peer.send(t, cephfsReply(cephmds.OpLookup, call.Transaction(), -2, true, nil))
 	reply, err := call.Wait(ctx)
 	if err != nil || reply.Result != -2 || !reply.Safe || reply.Transaction != call.Transaction() {
 		t.Fatal(reply, err)
@@ -149,14 +150,14 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 		t.Fatal(safe, err)
 	}
 	// Unsafe then safe on a write; the second request reports the older TID.
-	mkdir, _ := s.Submit(ctx, Request{Op: OpMkdir, Path: FilePath{Ino: 1, Path: "d"}})
+	mkdir, _ := s.Submit(ctx, Request{Op: cephmds.OpMkdir, Path: cephmds.FilePath{Ino: 1, Path: "d"}})
 	sentMkdir, _ := mdsproto.DecodeClientRequest(peer.next(t), 0)
-	rename, _ := s.Submit(ctx, Request{Op: OpRename, Path: FilePath{Ino: 1, Path: "a"}, Path2: FilePath{Ino: 1, Path: "b"}})
+	rename, _ := s.Submit(ctx, Request{Op: cephmds.OpRename, Path: cephmds.FilePath{Ino: 1, Path: "a"}, Path2: cephmds.FilePath{Ino: 1, Path: "b"}})
 	sentRename, _ := mdsproto.DecodeClientRequest(peer.next(t), 0)
 	if sentMkdir.OldestClientTID != mkdir.Transaction() || sentRename.OldestClientTID != mkdir.Transaction() {
 		t.Fatal("oldest client TID", sentMkdir.OldestClientTID, sentRename.OldestClientTID)
 	}
-	peer.send(t, cephfsReply(OpMkdir, mkdir.Transaction(), 0, false, nil))
+	peer.send(t, cephfsReply(cephmds.OpMkdir, mkdir.Transaction(), 0, false, nil))
 	if first, err := mkdir.Wait(ctx); err != nil || first.Safe {
 		t.Fatal("unsafe first reply", first, err)
 	}
@@ -165,7 +166,7 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 		t.Fatal("safe reply before journal", err)
 	}
 	cancel()
-	peer.send(t, cephfsReply(OpMkdir, mkdir.Transaction(), 0, true, nil))
+	peer.send(t, cephfsReply(cephmds.OpMkdir, mkdir.Transaction(), 0, true, nil))
 	if safe, err := mkdir.WaitSafe(ctx); err != nil || !safe.Safe {
 		t.Fatal(safe, err)
 	}
@@ -178,18 +179,18 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	if _, err := rename.Wait(ctx); !errors.As(err, &forwarded) || forwarded.DestinationMDS != 1 || !forwarded.MustResend {
 		t.Fatal("forward", err)
 	}
-	if _, err := s.Submit(ctx, Request{Op: OpGetattr, Flags: 1}); err == nil {
+	if _, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Flags: 1}); err == nil {
 		t.Fatal("replay flag admitted")
 	}
 	// Session loss: a pending unsafe write keeps its first reply but the safe
 	// outcome becomes unknown; the request is never replayed.
-	pending, _ := s.Submit(ctx, Request{Op: OpUnlink, Path: FilePath{Ino: 1, Path: "x"}})
+	pending, _ := s.Submit(ctx, Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: 1, Path: "x"}})
 	peer.next(t)
-	peer.send(t, cephfsReply(OpUnlink, pending.Transaction(), 0, false, nil))
+	peer.send(t, cephfsReply(cephmds.OpUnlink, pending.Transaction(), 0, false, nil))
 	if _, err := pending.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
-	other, _ := s.Submit(ctx, Request{Op: OpGetattr, Path: FilePath{Ino: 1}})
+	other, _ := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})
 	peer.next(t)
 	peer.conn.Close()
 	var unknown *messenger.OutcomeUnknownError
@@ -206,9 +207,9 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 
 func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	_, _, s, peer, ctx := cephfsOpen(t)
-	grant := mdsproto.EncodeCaps(mdsproto.Caps{Op: mdsproto.CapOpGrant, Ino: 0x10000000001, CapID: 3, Seq: 1, Caps: 0x55, Xattrs: []byte{0, 0, 0, 0}, Files: -1, Subdirs: -1}, 0)
+	grant := mdsproto.EncodeCaps(cephmds.Caps{Op: cephmds.CapOpGrant, Ino: 0x10000000001, CapID: 3, Seq: 1, Caps: 0x55, Xattrs: []byte{0, 0, 0, 0}, Files: -1, Subdirs: -1}, 0)
 	peer.send(t, grant)
-	peer.send(t, mdsproto.EncodeLease(mdsproto.Lease{Action: mdsproto.LeaseRevoke, Mask: 1, Ino: 1, First: 2, Last: mdsproto.NoSnap, Seq: 4, DentryName: "f"}))
+	peer.send(t, mdsproto.EncodeLease(cephmds.Lease{Action: cephmds.LeaseRevoke, Mask: 1, Ino: 1, First: 2, Last: mdsproto.NoSnap, Seq: 4, DentryName: "f"}))
 	q := wire.Encoder{}
 	q.U64(1)
 	q.U64(0)
@@ -220,16 +221,16 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	quota.U64(0)
 	q.Struct(1, 1, quota.Data)
 	peer.send(t, message.Message{Type: ceph.ClientQuotaMessage, Version: 1, CompatVersion: 1, Front: q.Data})
-	ack := mdsproto.EncodeCaps(mdsproto.Caps{Op: mdsproto.CapOpFlushAck, Ino: 0x10000000001, CapID: 3, Dirty: 1, Files: -1, Subdirs: -1}, 77)
+	ack := mdsproto.EncodeCaps(cephmds.Caps{Op: cephmds.CapOpFlushAck, Ino: 0x10000000001, CapID: 3, Dirty: 1, Files: -1, Subdirs: -1}, 77)
 	peer.send(t, ack)
 	for i, check := range []func(SessionEvent) bool{
 		func(e SessionEvent) bool {
-			return e.Caps != nil && e.Caps.Op == CapOpGrant && len(e.Caps.Xattrs) == 4
+			return e.Caps != nil && e.Caps.Op == cephmds.CapOpGrant && len(e.Caps.Xattrs) == 4
 		},
 		func(e SessionEvent) bool { return e.Lease != nil && e.Lease.DentryName == "f" },
 		func(e SessionEvent) bool { return e.Quota != nil && e.Quota.MaxBytes == 10 },
 		func(e SessionEvent) bool {
-			return e.Caps != nil && e.Caps.Op == CapOpFlushAck && e.Transaction == 77
+			return e.Caps != nil && e.Caps.Op == cephmds.CapOpFlushAck && e.Transaction == 77
 		},
 	} {
 		event, err := s.Next(ctx)
@@ -240,25 +241,25 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 	if s.Status().PushSequence != 4 {
 		t.Fatal("push sequence", s.Status().PushSequence)
 	}
-	if err := s.SendCaps(ctx, Caps{Op: CapOpUpdate, Ino: 0x10000000001, CapID: 3, Caps: 0x15, Files: -1, Subdirs: -1}, 0); err != nil {
+	if err := s.SendCaps(ctx, cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: 0x10000000001, CapID: 3, Caps: 0x15, Files: -1, Subdirs: -1}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := mdsproto.DecodeCaps(peer.next(t), 0); err != nil || got.Op != CapOpUpdate || got.Caps != 0x15 {
+	if got, err := mdsproto.DecodeCaps(peer.next(t), 0); err != nil || got.Op != cephmds.CapOpUpdate || got.Caps != 0x15 {
 		t.Fatal(got, err)
 	}
-	if err := s.SendCaps(ctx, Caps{Op: CapOpGrant}, 0); err == nil {
+	if err := s.SendCaps(ctx, cephmds.Caps{Op: cephmds.CapOpGrant}, 0); err == nil {
 		t.Fatal("server capability operation sent by client")
 	}
-	if err := s.ReleaseCaps(ctx, []CapItem{{Ino: 1, CapID: 3, MigrateSeq: 0, IssueSeq: 1}}, 12); err != nil {
+	if err := s.ReleaseCaps(ctx, []cephmds.CapItem{{Ino: 1, CapID: 3, MigrateSeq: 0, IssueSeq: 1}}, 12); err != nil {
 		t.Fatal(err)
 	}
 	if items, barrier, err := mdsproto.DecodeCapRelease(peer.next(t), 0); err != nil || barrier != 12 || len(items) != 1 {
 		t.Fatal(items, barrier, err)
 	}
-	if err := s.SendLease(ctx, Lease{Action: LeaseRelease, Ino: 1, Seq: 4, DentryName: "f"}); err != nil {
+	if err := s.SendLease(ctx, cephmds.Lease{Action: cephmds.LeaseRelease, Ino: 1, Seq: 4, DentryName: "f"}); err != nil {
 		t.Fatal(err)
 	}
-	if lease, err := mdsproto.DecodeLease(peer.next(t), 0); err != nil || lease.Action != LeaseRelease {
+	if lease, err := mdsproto.DecodeLease(peer.next(t), 0); err != nil || lease.Action != cephmds.LeaseRelease {
 		t.Fatal(lease, err)
 	}
 	// A push while closing raises the sequence; REQUEST_CLOSE is resent.
@@ -281,32 +282,32 @@ func TestCephFSPushesCountedAndClientAnswers(t *testing.T) {
 func TestCephFSProtocolViolationsAndFeatureGates(t *testing.T) {
 	for name, messages := range map[string]func(uint64) []message.Message{
 		"op mismatch": func(tid uint64) []message.Message {
-			return []message.Message{cephfsReply(OpMkdir, tid, 0, true, nil)}
+			return []message.Message{cephfsReply(cephmds.OpMkdir, tid, 0, true, nil)}
 		},
 		"unknown future": func(tid uint64) []message.Message {
-			return []message.Message{cephfsReply(OpGetattr, tid+1000, 0, true, nil)}
+			return []message.Message{cephfsReply(cephmds.OpGetattr, tid+1000, 0, true, nil)}
 		},
 		"duplicate unsafe": func(tid uint64) []message.Message {
-			return []message.Message{cephfsReply(OpGetattr, tid, 0, false, nil), cephfsReply(OpGetattr, tid, 0, false, nil)}
+			return []message.Message{cephfsReply(cephmds.OpGetattr, tid, 0, false, nil), cephfsReply(cephmds.OpGetattr, tid, 0, false, nil)}
 		},
 		"forward after reply": func(tid uint64) []message.Message {
 			f := wire.Encoder{}
 			f.U32(1)
 			f.U32(1)
 			f.U8(1)
-			return []message.Message{cephfsReply(OpGetattr, tid, 0, false, nil), {Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: f.Data}}
+			return []message.Message{cephfsReply(cephmds.OpGetattr, tid, 0, false, nil), {Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Transaction: tid, Front: f.Data}}
 		},
 		"client cap op": func(uint64) []message.Message {
-			return []message.Message{mdsproto.EncodeCaps(mdsproto.Caps{Op: mdsproto.CapOpUpdate, Files: -1, Subdirs: -1}, 0)}
+			return []message.Message{mdsproto.EncodeCaps(cephmds.Caps{Op: cephmds.CapOpUpdate, Files: -1, Subdirs: -1}, 0)}
 		},
 		"cap release from MDS": func(uint64) []message.Message { m, _ := mdsproto.EncodeCapRelease(nil, 0); return []message.Message{m} },
 		"client lease action": func(uint64) []message.Message {
-			return []message.Message{mdsproto.EncodeLease(mdsproto.Lease{Action: mdsproto.LeaseRelease})}
+			return []message.Message{mdsproto.EncodeLease(cephmds.Lease{Action: cephmds.LeaseRelease})}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, m, s, peer, ctx := cephfsOpen(t)
-			call, err := s.Submit(ctx, Request{Op: OpGetattr, Path: FilePath{Ino: 1}})
+			call, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -345,7 +346,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, transport.ErrFeatures) {
+	if _, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("MDS without CephFS Messenger features admitted", err)
 	}
 	options.EnableMDS = false
@@ -356,10 +357,10 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	// The session-only profile refuses CephFS operations locally.
 	_, m, peer, ctx2, _ := mdsTestOpen(t)
 	s := mdsOpenTestSession(t, ctx2, m, peer, time.Hour)
-	if _, err := s.Submit(ctx2, Request{Op: OpGetattr}); !errors.Is(err, ErrCephFSDisabled) {
+	if _, err := s.Submit(ctx2, Request{Op: cephmds.OpGetattr}); !errors.Is(err, ErrCephFSDisabled) {
 		t.Fatal(err)
 	}
-	if err := s.SendCaps(ctx2, Caps{Op: CapOpUpdate}, 0); !errors.Is(err, ErrCephFSDisabled) {
+	if err := s.SendCaps(ctx2, cephmds.Caps{Op: cephmds.CapOpUpdate}, 0); !errors.Is(err, ErrCephFSDisabled) {
 		t.Fatal(err)
 	}
 
@@ -373,7 +374,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	peer3 := <-peers
 	pending := mdsStartSession(m3, ctx3, SessionOptions{RenewInterval: time.Hour})
 	peer3.next(t)
-	e := mdsSessionHead(mdsproto.SessionOpen, 0)
+	e := mdsSessionHead(cephmds.SessionOpen, 0)
 	e.U32(0)
 	e.Bytes([]byte{0xff, 0x01, 0, 0, 0, 0, 0, 0})
 	metric := wire.Encoder{}
@@ -387,11 +388,11 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	if old.err != nil {
 		t.Fatal(old.err)
 	}
-	if _, err := old.session.Submit(ctx3, Request{Op: OpGetattr}); !errors.Is(err, ErrRequestFeatures) {
+	if _, err := old.session.Submit(ctx3, Request{Op: cephmds.OpGetattr}); !errors.Is(err, ErrRequestFeatures) {
 		t.Fatal("MDS without REPLY_ENCODING admitted a request", err)
 	}
 	_, _, s4, peer4, ctx4 := cephfsOpen(t)
-	call, err := s4.Submit(ctx4, Request{Op: OpSetxattr, Path: FilePath{Ino: 1}, Path2: FilePath{Path: "user.k"}, Data: []byte{0, 1, 2}})
+	call, err := s4.Submit(ctx4, Request{Op: cephmds.OpSetxattr, Path: cephmds.FilePath{Ino: 1}, Path2: cephmds.FilePath{Path: "user.k"}, Data: []byte{0, 1, 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +401,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	if err != nil || !bytes.Equal(sent.Data, []byte{0, 1, 2}) || !bytes.Equal(got.Data, []byte{0, 1, 2}) || got.Path2.Path != "user.k" {
 		t.Fatal("request data segment", got, err)
 	}
-	peer4.send(t, cephfsReply(OpSetxattr, call.Transaction(), 0, true, nil))
+	peer4.send(t, cephfsReply(cephmds.OpSetxattr, call.Transaction(), 0, true, nil))
 	if _, err := call.WaitSafe(ctx4); err != nil {
 		t.Fatal(err)
 	}
@@ -427,14 +428,14 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 	first := <-peers
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 	first.next(t)
-	first.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+	first.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 	opened := <-pending
 	if opened.err != nil {
 		t.Fatal(opened.err)
 	}
 	s := opened.session
 	mdsSessionNext(t, first, mdsproto.SessionRequestRenewCaps)
-	call, err := s.Submit(ctx, Request{Op: OpGetattr, Path: FilePath{Ino: 1}})
+	call, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +457,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 	}
 	// The MDS continues its own gapless stream on the resumed transport.
 	second.seq = first.seq
-	second.send(t, cephfsReply(OpGetattr, call.Transaction(), 0, true, nil))
+	second.send(t, cephfsReply(cephmds.OpGetattr, call.Transaction(), 0, true, nil))
 	if reply, err := call.WaitSafe(ctx); err != nil || reply.Result != 0 {
 		t.Fatal("request did not complete across the resume", reply, err)
 	}
@@ -489,14 +490,14 @@ func TestCephFSFlushJournalAndArrivalOrder(t *testing.T) {
 	if flush := mdsSessionNext(t, peer, mdsproto.SessionRequestFlushMDLog); flush.Sequence != 0 || flush.Version != 1 {
 		t.Fatal("REQUEST_FLUSH_MDLOG", flush)
 	}
-	call, err := s.Submit(ctx, Request{Op: OpGetattr, Path: FilePath{Ino: 1}})
+	call, err := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer.next(t)
-	peer.send(t, mdsproto.EncodeLease(mdsproto.Lease{Action: mdsproto.LeaseRevoke, Ino: 1, Seq: 1, DentryName: "a"}))
-	peer.send(t, cephfsReply(OpGetattr, call.Transaction(), 0, true, nil))
-	peer.send(t, mdsSessionReply(mdsproto.SessionRecallState, 0))
+	peer.send(t, mdsproto.EncodeLease(cephmds.Lease{Action: cephmds.LeaseRevoke, Ino: 1, Seq: 1, DentryName: "a"}))
+	peer.send(t, cephfsReply(cephmds.OpGetattr, call.Transaction(), 0, true, nil))
+	peer.send(t, mdsSessionReply(cephmds.SessionRecallState, 0))
 	lease, err := s.Next(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -528,7 +529,7 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 		peer := <-peers
 		pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 		peer.next(t)
-		peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+		peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 		got := <-pending
 		if got.err != nil {
 			t.Fatal(got.err)
@@ -541,9 +542,9 @@ func TestCephFSResubmitForwardedKeepsTIDOnDestinationRank(t *testing.T) {
 	// A forward starts the first attempt on its destination rank even when
 	// the source request had already retried. Keep the opaque setxattr
 	// payload, credentials and original logical request identity unchanged.
-	request := Request{Op: OpSetxattr, Retry: 3, Forward: 1,
-		Path: FilePath{Ino: 1, Path: "pinned"}, Path2: FilePath{Path: "user.forwarded"},
-		Stamp: Time{Seconds: 7, Nanoseconds: 17}, Data: []byte{0, 255, 7, 0, 'x'},
+	request := Request{Op: cephmds.OpSetxattr, Retry: 3, Forward: 1,
+		Path: cephmds.FilePath{Ino: 1, Path: "pinned"}, Path2: cephmds.FilePath{Path: "user.forwarded"},
+		Stamp: cephmds.Time{Seconds: 7, Nanoseconds: 17}, Data: []byte{0, 255, 7, 0, 'x'},
 		CallerUID: 1000, CallerGID: 1001, OwnerUID: 1002, OwnerGID: 1003, GIDs: []uint64{1001, 1004}}
 	request.Args[0] = 1 // Raw setxattr CREATE flag, owned by the caller.
 	call, err := s0.Submit(ctx, request)
@@ -595,36 +596,36 @@ func TestCephFSCompletedCreateConversion(t *testing.T) {
 		op      uint32
 		want    bool
 	}{
-		{Request{Op: OpMkdir, Retry: 1, Flags: RequestFlagWantDentry}, OpLookup, true},
-		{Request{Op: mdsproto.OpMknod, Retry: 2}, OpGetattr, true},
-		{Request{Op: mdsproto.OpSymlink, Retry: 1, Flags: RequestFlagWantDentry}, OpLookup, true},
-		{Request{Op: OpMkdir, Retry: 1, Flags: RequestFlagWantDentry}, OpGetattr, false},
-		{Request{Op: OpMkdir, Retry: 1}, OpLookup, false},
-		{Request{Op: OpMkdir, Flags: RequestFlagWantDentry}, OpLookup, false},
-		{Request{Op: OpMkdir, Retry: 1, Flags: RequestFlagWantDentry | mdsproto.RequestFlagReplay}, OpLookup, false},
-		{Request{Op: OpCreate, Retry: 1, Flags: RequestFlagWantDentry}, OpLookup, false},
-		{Request{Op: OpRename, Retry: 1, Flags: RequestFlagWantDentry}, OpLookup, false},
+		{Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, true},
+		{Request{Op: cephmds.OpMknod, Retry: 2}, cephmds.OpGetattr, true},
+		{Request{Op: cephmds.OpSymlink, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, true},
+		{Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpGetattr, false},
+		{Request{Op: cephmds.OpMkdir, Retry: 1}, cephmds.OpLookup, false},
+		{Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, false},
+		{Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry | mdsproto.RequestFlagReplay}, cephmds.OpLookup, false},
+		{Request{Op: cephmds.OpCreate, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, false},
+		{Request{Op: cephmds.OpRename, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, false},
 	} {
 		if got := convertedCompletedReply(tc.request, tc.op); got != tc.want {
 			t.Fatalf("op %#x retry %d flags %#x answered as %#x: %v", tc.request.Op, tc.request.Retry, tc.request.Flags, tc.op, got)
 		}
 	}
 	_, _, s, peer, ctx := cephfsOpen(t)
-	mkdir, err := s.Submit(ctx, Request{Op: OpMkdir, Retry: 1, Flags: RequestFlagWantDentry, Path: FilePath{Ino: 1, Path: "d"}})
+	mkdir, err := s.Submit(ctx, Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry, Path: cephmds.FilePath{Ino: 1, Path: "d"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer.next(t)
-	peer.send(t, cephfsReply(OpLookup, mkdir.Transaction(), 0, true, nil))
-	if reply, err := mkdir.WaitSafe(ctx); err != nil || reply.Op != OpLookup || !reply.Safe {
+	peer.send(t, cephfsReply(cephmds.OpLookup, mkdir.Transaction(), 0, true, nil))
+	if reply, err := mkdir.WaitSafe(ctx); err != nil || reply.Op != cephmds.OpLookup || !reply.Safe {
 		t.Fatal("converted completed MKDIR", reply, err)
 	}
-	fresh, err := s.Submit(ctx, Request{Op: OpMkdir, Flags: RequestFlagWantDentry, Path: FilePath{Ino: 1, Path: "e"}})
+	fresh, err := s.Submit(ctx, Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Path: cephmds.FilePath{Ino: 1, Path: "e"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	peer.next(t)
-	peer.send(t, cephfsReply(OpLookup, fresh.Transaction(), 0, true, nil))
+	peer.send(t, cephfsReply(cephmds.OpLookup, fresh.Transaction(), 0, true, nil))
 	var unknown *messenger.OutcomeUnknownError
 	if _, err := fresh.WaitSafe(ctx); !errors.As(err, &unknown) {
 		t.Fatal("first-attempt MKDIR answered as LOOKUP accepted", err)

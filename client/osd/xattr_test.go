@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -220,17 +221,17 @@ func TestOSDXattrSentVectorPreservesResultsAndFailsMalformedReplies(t *testing.T
 		{name: "opaque GETALL bytes", ops: []Operation{osdXattrOp(GetXattrs)}, outputs: [][]byte{mapBytes}, results: []int32{0}},
 		{name: "positive comparison result", ops: []Operation{osdXattrOp(CompareXattr)}, outputs: [][]byte{nil}, results: []int32{1}, aggregate: 1},
 		{name: "known negative compare refusal", ops: []Operation{osdXattrOp(CompareXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{-125, 0}, aggregate: -125},
-		{name: "FAILOK retains negative comparison", ops: []Operation{func() Operation { op := osdXattrOp(CompareXattr); op.Flags = FailOK; return op }(), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{-125, 0}, flags: ReplyOnDisk},
-		{name: "mixed GET and SET output ownership", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{0, 0xff}, nil}, results: []int32{0, 0}, flags: ReplyOnDisk},
-		{name: "ordinary negative comparison in success", ops: []Operation{osdXattrOp(CompareXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{-125, 0}, flags: ReplyOnDisk, invalid: true},
-		{name: "mixed SET ACK only", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{0}, nil}, results: []int32{0, 0}, flags: ReplyAck, invalid: true},
-		{name: "GET exceeds caller budget after sent mutation", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{make([]byte, 33), nil}, results: []int32{0, 0}, flags: ReplyOnDisk, invalid: true, wantLimit: true},
-		{name: "GET normalized length mismatch", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: ReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[72:76], 1) }},
-		{name: "changed echoed name length", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: ReplyOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[68:72], 5) }},
-		{name: "SET returns unexpected output", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{{1}}, results: []int32{0}, flags: ReplyOnDisk, invalid: true},
-		{name: "nonzero packed reserved byte", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: ReplyOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[78] = 1 }},
-		{name: "different comparison mode", ops: []Operation{osdXattrOp(CompareXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{1, 0}, flags: ReplyOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[77] = 2 }},
-		{name: "truncated mixed reply data", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: ReplyOnDisk, invalid: true, edit: func(m *message.Message) { m.Data = m.Data[:1] }},
+		{name: "FAILOK retains negative comparison", ops: []Operation{func() Operation { op := osdXattrOp(CompareXattr); op.Flags = FailOK; return op }(), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{-125, 0}, flags: cephosd.FlagOnDisk},
+		{name: "mixed GET and SET output ownership", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{0, 0xff}, nil}, results: []int32{0, 0}, flags: cephosd.FlagOnDisk},
+		{name: "ordinary negative comparison in success", ops: []Operation{osdXattrOp(CompareXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{-125, 0}, flags: cephosd.FlagOnDisk, invalid: true},
+		{name: "mixed SET ACK only", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{0}, nil}, results: []int32{0, 0}, flags: cephosd.FlagAck, invalid: true},
+		{name: "GET exceeds caller budget after sent mutation", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{make([]byte, 33), nil}, results: []int32{0, 0}, flags: cephosd.FlagOnDisk, invalid: true, wantLimit: true},
+		{name: "GET normalized length mismatch", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[72:76], 1) }},
+		{name: "changed echoed name length", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[68:72], 5) }},
+		{name: "SET returns unexpected output", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{{1}}, results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true},
+		{name: "nonzero packed reserved byte", ops: []Operation{osdXattrOp(SetXattr)}, outputs: [][]byte{nil}, results: []int32{0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[78] = 1 }},
+		{name: "different comparison mode", ops: []Operation{osdXattrOp(CompareXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{nil, nil}, results: []int32{1, 0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Front[77] = 2 }},
+		{name: "truncated mixed reply data", ops: []Operation{osdXattrOp(GetXattr), osdXattrOp(SetXattr)}, outputs: [][]byte{{1, 2}, nil}, results: []int32{0, 0}, flags: cephosd.FlagOnDisk, invalid: true, edit: func(m *message.Message) { m.Data = m.Data[:1] }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
@@ -400,7 +401,7 @@ func TestOSDXattrPublicResultsMatchFreshNativePayloads(t *testing.T) {
 				}
 			}
 			if tc.code == 0 {
-				if got.reply.Flags&ReplyOnDisk != 0 || !bytes.Equal(got.reply.Operations[0].Data, value) || got.reply.Operations[0].Xattr.ValueLength != 4 || got.reply.Operations[2].Xattr.ComparisonOp != 1 || got.reply.Operations[2].Xattr.ComparisonMode != 1 {
+				if got.reply.Flags&cephosd.FlagOnDisk != 0 || !bytes.Equal(got.reply.Operations[0].Data, value) || got.reply.Operations[0].Xattr.ValueLength != 4 || got.reply.Operations[2].Xattr.ComparisonOp != 1 || got.reply.Operations[2].Xattr.ComparisonMode != 1 {
 					t.Fatal("native read-only/comparison result changed", got.reply)
 				}
 				wantMap := []byte{2, 0, 0, 0, 5, 0, 0, 0, '_', 'r', 'a', 'w', 0xff, 4, 0, 0, 0, 0, 0xff, 'A', 10, 5, 0, 0, 0, 'e', 'm', 'p', 't', 'y', 0, 0, 0, 0}

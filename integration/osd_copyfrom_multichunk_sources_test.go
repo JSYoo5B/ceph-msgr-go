@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -1047,7 +1048,7 @@ func TestCopyFromMultiChunkSourceJudgements(t *testing.T) {
 	if err := judgeSourceChange(false, reply, 7, 3); err != nil {
 		t.Fatal("head source change refused:", err)
 	}
-	done := osd.Reply{Code: 0, Transaction: 7, Flags: osd.ReplyOnDisk, UserVersion: 3, Operations: []osd.OperationResult{{Result: 0}}}
+	done := osd.Reply{Code: 0, Transaction: 7, Flags: cephosd.FlagOnDisk, UserVersion: 3, Operations: []osd.OperationResult{{Result: 0}}}
 	if err := judgeSourceChange(true, done, 7, 3); err != nil {
 		t.Fatal("snapshot copy refused:", err)
 	}

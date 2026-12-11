@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -98,20 +98,20 @@ func TestUnsupportedOSDControlsCannotCompleteOrReplaySentMutation(t *testing.T) 
 				}
 				var unknown *messenger.OutcomeUnknownError
 				var serverError *Error
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, control.ErrUnsupportedFeatures) || errors.As(got.err, &serverError) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, ceph.ErrFeatures) || errors.As(got.err, &serverError) {
 					t.Fatal("control became a completion or lost unsupported/unknown cause", got.err)
 				}
 				want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 9, MapEpoch: 5}
 				if got.reply.Submission != want || got.reply.Transaction != 0 || got.reply.GlobalID != 0 || got.reply.Flags != 0 || len(got.reply.Operations) != 0 || len(got.reply.RawFront) != 0 || len(got.reply.RawData) != 0 {
 					t.Fatalf("control fabricated a reply or discarded local submission: %+v", got.reply)
 				}
-				if _, err := o.NextMap(ctx); !errors.Is(err, control.ErrUnsupportedFeatures) {
+				if _, err := o.NextMap(ctx); !errors.Is(err, ceph.ErrFeatures) {
 					t.Fatal("OSD session did not expose its terminal control error", err)
 				}
 				if err := o.Close(); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := o.NextMap(ctx); !errors.Is(err, control.ErrUnsupportedFeatures) {
+				if _, err := o.NextMap(ctx); !errors.Is(err, ceph.ErrFeatures) {
 					t.Fatal("Close overwrote the unsupported terminal cause", err)
 				}
 				// Close waits for session workers. The peer's completion closes

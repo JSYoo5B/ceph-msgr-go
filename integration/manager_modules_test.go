@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net"
 	"reflect"
@@ -46,7 +47,7 @@ func TestCephManagerModulesIntegration(t *testing.T) {
 		t.Fatal("fixture has no reported module dependency failure")
 	}
 	initial.Manager.EnabledModules[0] = "caller-owned"
-	initial.Manager.AvailableModules[0] = control.ManagerModule{Name: "caller-owned"}
+	initial.Manager.AvailableModules[0] = cephmaps.ModuleInfo{Name: "caller-owned"}
 	state := client.Snapshot()
 	if state.Manager.EnabledModules[0] == "caller-owned" || state.Manager.AvailableModules[0].Name == "caller-owned" {
 		t.Fatal("module snapshot aliases client state")

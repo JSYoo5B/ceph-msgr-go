@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -137,7 +138,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		reply, err := connect(r).Request(ctx, request(r, func(q *osd.Request) {
 			q.ModificationTime = osd.Time{Seconds: 1700012000 + tick, Nanoseconds: tick}
 		}, op))
-		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("owned degraded compound write", name, reply.Code, err)
 		}
 	}

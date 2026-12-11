@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"strings"
 	"testing"
 
@@ -24,7 +25,7 @@ func TestClassCallSourceLiteralEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagOnDisk|FlagReturnVec) {
+	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("read-mode CALL changed request flags")
 	}
 	want := xattrLiteral(t, "0114 00000000 05 09 00 06000000 "+strings.Repeat("00", 21)+" 14000000")
@@ -36,7 +37,7 @@ func TestClassCallSourceLiteralEncoding(t *testing.T) {
 		t.Fatal("read-mode CALL admitted a mutation mtime", err)
 	}
 	r.Operations = []Operation{callOp(ClassWrite, "")}
-	if m, err = EncodeRequest(r, oracleFeatures, 1024); err != nil || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|FlagOnDisk|FlagReturnVec) || !bytes.Equal(m.Data, []byte("hellosay_hello")) {
+	if m, err = EncodeRequest(r, oracleFeatures, 1024); err != nil || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) || !bytes.Equal(m.Data, []byte("hellosay_hello")) {
 		t.Fatal("write-mode CALL with empty input differs", err)
 	}
 }
@@ -58,8 +59,8 @@ func TestClassCallAdmission(t *testing.T) {
 		{"unknown mode", func(op *Operation) { op.Class.Mode = 3 }, ErrRequest},
 		{"zero budget", func(op *Operation) { op.Class.MaxOutputBytes = 0 }, ErrRequest},
 		{"frame budget", func(op *Operation) { op.Class.MaxOutputBytes = 1025 }, wire.ErrLimit},
-		{"FAILOK with EXCL", func(op *Operation) { op.Flags = OpFailOK | OpExclusive }, ErrOperation},
-		{"EXCL", func(op *Operation) { op.Flags = OpExclusive }, ErrOperation},
+		{"FAILOK with EXCL", func(op *Operation) { op.Flags = OpFailOK | OpExclusive }, cephosd.ErrOperation},
+		{"EXCL", func(op *Operation) { op.Flags = OpExclusive }, cephosd.ErrOperation},
 		{"caller extent", func(op *Operation) { op.Length = 1 }, ErrRequest},
 		{"caller version", func(op *Operation) { op.Version = 1 }, ErrRequest},
 		{"xattr variant", func(op *Operation) { op.Xattr.Name = "x" }, ErrRequest},
@@ -85,7 +86,7 @@ func TestClassCallAdmission(t *testing.T) {
 	}
 	// A FAILOK method may have staged writes before failing: another CALL may
 	// not follow it, even in read mode.
-	if _, _, err := ValidateOperations([]Operation{failOK, callOp(ClassRead, "y")}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{failOK, callOp(ClassRead, "y")}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("CALL after a FAILOK CALL admitted", err)
 	}
 	maxName := strings.Repeat("m", 255)
@@ -118,7 +119,7 @@ func TestClassCallStagedOrdering(t *testing.T) {
 		{{Code: ceph.OSDOpCreate}, {Code: ceph.OSDOpSetXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a"}}, call}, {readCall, call, read},
 		{call, call}, {call, readCall}, {readCall, call, readCall}, {{Code: ceph.OSDOpCreate}, call, call},
 	} {
-		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("unsupported CALL ordering admitted", ops[0].Code, ops[1].Code, err)
 		}
 	}

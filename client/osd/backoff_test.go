@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -25,7 +27,7 @@ func backoffUnitConnection() *Connection {
 }
 func backoffUnitControl(t *testing.T, id uint64, op uint8) osdproto.Backoff {
 	t.Helper()
-	b := osdproto.Backoff{PG: osdproto.PG{Pool: 7, Seed: 3}, Shard: -1, MapEpoch: 15, ID: id, Op: op, Begin: osdproto.PGCursor{Object: "a", Pool: 7, Snap: osdproto.NoSnap}, End: osdproto.PGCursor{Object: "z", Pool: 7, Snap: osdproto.NoSnap}}
+	b := osdproto.Backoff{PG: osdproto.PG{Pool: 7, Seed: 3}, Shard: -1, MapEpoch: 15, ID: id, Op: op, Begin: cephosd.PGCursor{Object: "a", Pool: 7, Snap: cephosd.NoSnap}, End: cephosd.PGCursor{Object: "z", Pool: 7, Snap: cephosd.NoSnap}}
 	m, err := osdproto.EncodeBackoff(b, 4096)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +42,7 @@ func backoffUnitControl(t *testing.T, id uint64, op uint8) osdproto.Backoff {
 func TestOSDBackoffQueueOwnershipCancellationAndTerminal(t *testing.T) {
 	o := backoffUnitConnection()
 	b := o.backoffState
-	first := backoffUnitControl(t, 1, osdproto.BackoffBlock)
+	first := backoffUnitControl(t, 1, cephosd.BackoffBlock)
 	if err := b.accept(o, first, 11, 7); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +54,7 @@ func TestOSDBackoffQueueOwnershipCancellationAndTerminal(t *testing.T) {
 	b.stop(io.EOF)
 	b.stop(messenger.ErrClosed)
 	event, err := o.NextBackoff(context.Background())
-	if err != nil || event.Op != BackoffBlock || event.ID != 1 || event.MapEpoch != 15 || event.SessionGeneration != 11 || event.GlobalID != 7 || event.Source != o.target || !bytes.Equal(event.RawFront, first.RawFront) {
+	if err != nil || event.Op != cephosd.BackoffBlock || event.ID != 1 || event.MapEpoch != 15 || event.SessionGeneration != 11 || event.GlobalID != 7 || event.Source != o.target || !bytes.Equal(event.RawFront, first.RawFront) {
 		t.Fatal(event, err)
 	}
 	event.RawFront[0] ^= 255
@@ -68,7 +70,7 @@ func TestOSDBackoffQueueOwnershipCancellationAndTerminal(t *testing.T) {
 func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 	o := backoffUnitConnection()
 	b := o.backoffState
-	block := backoffUnitControl(t, 1, osdproto.BackoffBlock)
+	block := backoffUnitControl(t, 1, cephosd.BackoffBlock)
 	if err := b.accept(o, block, 11, 7); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +78,7 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := o.AckBackoff(context.Background(), event); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if err := o.AckBackoff(context.Background(), event); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("ACK sent without verified writer gate", err)
 	}
 	if b.active[1].acked || b.active[1].acking {
@@ -102,7 +104,7 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 		t.Fatal("reused id with changed block epoch admitted", err)
 	}
 	unblock := block
-	unblock.Op = osdproto.BackoffUnblock
+	unblock.Op = cephosd.BackoffUnblock
 	unblock.MapEpoch++
 	if err := b.accept(o, unblock, 11, 7); err != nil {
 		t.Fatal("newer epoch UNBLOCK refused", err)
@@ -147,7 +149,7 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 	if err != nil || got.Matched {
 		t.Fatal("unknown unblock lost", got, err)
 	}
-	if err := b.accept(o, backoffUnitControl(t, 2, osdproto.BackoffAckBlock), 11, 7); !errors.Is(err, message.ErrFrame) {
+	if err := b.accept(o, backoffUnitControl(t, 2, cephosd.BackoffAckBlock), 11, 7); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("server ACK direction accepted", err)
 	}
 }
@@ -155,7 +157,7 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 func TestOSDBackoffBoundedActiveSetAndMatchingRangeGate(t *testing.T) {
 	o := backoffUnitConnection()
 	b := o.backoffState
-	if err := b.accept(o, backoffUnitControl(t, 1, osdproto.BackoffBlock), 11, 7); err != nil {
+	if err := b.accept(o, backoffUnitControl(t, 1, cephosd.BackoffBlock), 11, 7); err != nil {
 		t.Fatal(err)
 	}
 	if err := o.beforeWriteBackoff(backoffUnitMatchingRequest(t)); err != nil {
@@ -178,7 +180,7 @@ func TestOSDBackoffBoundedActiveSetAndMatchingRangeGate(t *testing.T) {
 		t.Fatal("ACK blocked by object gate", err)
 	}
 	for i := uint64(2); i < 100; i++ {
-		err := b.accept(o, backoffUnitControl(t, i, osdproto.BackoffBlock), 11, 7)
+		err := b.accept(o, backoffUnitControl(t, i, cephosd.BackoffBlock), 11, 7)
 		if errors.Is(err, ErrBackoffOverflow) {
 			if len(b.queue) > 64 || b.bytes > b.limit || len(b.active) > 64 || b.activeBytes > b.limit {
 				t.Fatal("backoff budget exceeded")
@@ -199,7 +201,7 @@ func TestOSDBackoffDecodedControlCannotPublishAfterIdentityChange(t *testing.T) 
 		t.Run(kind, func(t *testing.T) {
 			o := backoffUnitConnection()
 			source := o.session
-			decoded := backoffUnitControl(t, 1, osdproto.BackoffBlock)
+			decoded := backoffUnitControl(t, 1, cephosd.BackoffBlock)
 			o.client.core.Mu.Lock()
 			switch kind {
 			case "authentication":
@@ -229,7 +231,7 @@ func TestOSDBackoffReleasedReceiptCannotAliasReusedID(t *testing.T) {
 	o := backoffUnitConnection()
 	b := o.backoffState
 	b.gateInstalled = true
-	block := backoffUnitControl(t, 1, osdproto.BackoffBlock)
+	block := backoffUnitControl(t, 1, cephosd.BackoffBlock)
 	if err := b.accept(o, block, 11, 7); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +240,7 @@ func TestOSDBackoffReleasedReceiptCannotAliasReusedID(t *testing.T) {
 		t.Fatal(err)
 	}
 	unblock := block
-	unblock.Op = osdproto.BackoffUnblock
+	unblock.Op = cephosd.BackoffUnblock
 	if err := b.accept(o, unblock, 11, 7); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +284,7 @@ func TestOSDBackoffReleasedPendingAcksShareActiveBudget(t *testing.T) {
 	// Drain every public event. Only unacknowledged released receipts remain;
 	// they must still exhaust the same retained-set budget as active blocks.
 	for id := uint64(1); id < 100; id++ {
-		block := backoffUnitControl(t, id, osdproto.BackoffBlock)
+		block := backoffUnitControl(t, id, cephosd.BackoffBlock)
 		err := b.accept(o, block, 11, 7)
 		if errors.Is(err, ErrBackoffOverflow) {
 			if len(b.active) == 0 || len(b.active) > 64 || b.activeBytes > b.limit || b.bytes != 0 || len(b.queue) != 0 {
@@ -302,7 +304,7 @@ func TestOSDBackoffReleasedPendingAcksShareActiveBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 		unblock := block
-		unblock.Op = osdproto.BackoffUnblock
+		unblock.Op = cephosd.BackoffUnblock
 		if err := b.accept(o, unblock, 11, 7); err != nil {
 			t.Fatal(err)
 		}

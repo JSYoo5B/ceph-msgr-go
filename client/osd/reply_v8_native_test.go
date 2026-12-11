@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -65,7 +66,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 			o := nativeReplyV8Connection(control.OSDProfileReplicatedPGReplyV8)
 			r, err := o.decodeReply(m)
 			if tc.redirect {
-				if !errors.Is(err, ErrRedirect) {
+				if !errors.Is(err, cephosd.ErrRedirect) {
 					t.Fatal("native conditional redirect lost its error", err)
 				}
 			} else if err != nil {
@@ -74,7 +75,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 			got := publicOSDReply(r)
 			want := Reply{
 				Object: "reply-v8-codec", PG: PG{Pool: 7, Seed: 0x44},
-				Flags: osdproto.FlagRead | osdproto.FlagReturnVec | osdproto.FlagAck | osdproto.FlagOnDisk,
+				Flags: osdproto.FlagRead | osdproto.FlagReturnVec | cephosd.FlagAck | cephosd.FlagOnDisk,
 				Code:  tc.code, MapEpoch: 12, UserVersion: 13,
 				LegacyVersion: Version{Epoch: 8, Version: 13}, ReplayVersion: Version{Epoch: 8, Version: 91},
 				Redirect: Redirect{Pool: -1, Hash: -1}, RawFront: front, RawData: data,
@@ -92,7 +93,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 				want.Operations[1].Data = []byte{0, 255, 'a', 0, 'b'}
 			}
 			if tc.mutation {
-				want.Flags = osdproto.FlagWrite | osdproto.FlagReturnVec | osdproto.FlagAck
+				want.Flags = osdproto.FlagWrite | osdproto.FlagReturnVec | cephosd.FlagAck
 				want.Operations = []OperationResult{{Code: WriteFull, Length: 3, Data: []byte{}}}
 				request.Operations = []osdproto.Operation{{Code: ceph.OSDOpWriteFull, Length: 3, Data: []byte("abc")}}
 			}

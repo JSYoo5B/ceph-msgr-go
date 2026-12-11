@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -48,7 +49,7 @@ func TestClippedWriteRejectsShortPrefixReads(t *testing.T) {
 								{write, {Code: ceph.OSDOpAppend, Flags: OpFailOK, Length: 16, Data: make([]byte, 16)}, read},
 							}
 							for _, ops := range vectors {
-								if err := encode(ops); !errors.Is(err, ErrOperation) {
+								if err := encode(ops); !errors.Is(err, cephosd.ErrOperation) {
 									t.Fatalf("possible clipped full-object read admitted: code=%#x length=%d flags=%#x seq=%d: %v", code, length, flags, seq, err)
 								}
 							}

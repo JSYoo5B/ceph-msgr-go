@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
@@ -360,7 +361,7 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 				t.Fatal(got.err)
 			}
 			want := Submission{Transaction: request.Transaction, GlobalID: 42, ClientIncarnation: 1, MapEpoch: 11}
-			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || got.reply.GlobalID != 42 || got.reply.Code != 0 || got.reply.Object != input.Object.Name || got.reply.PG != (PG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags&ReplyAck == 0 || got.reply.Flags&ReplyOnDisk != 0 || !bytes.Equal(got.reply.RawFront, front) || !bytes.Equal(got.reply.RawData, data) || len(got.reply.Operations) != len(tc.ops) {
+			if got.reply.Submission != want || got.reply.Transaction != request.Transaction || got.reply.GlobalID != 42 || got.reply.Code != 0 || got.reply.Object != input.Object.Name || got.reply.PG != (PG{Pool: 7, Seed: 0x11223344}) || got.reply.Flags&cephosd.FlagAck == 0 || got.reply.Flags&cephosd.FlagOnDisk != 0 || !bytes.Equal(got.reply.RawFront, front) || !bytes.Equal(got.reply.RawData, data) || len(got.reply.Operations) != len(tc.ops) {
 				t.Fatal("native OMAP identity, completion flags or raw payload changed", got.reply)
 			}
 			var joined []byte

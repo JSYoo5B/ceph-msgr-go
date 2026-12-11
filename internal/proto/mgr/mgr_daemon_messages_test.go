@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"reflect"
 	"slices"
@@ -54,7 +55,7 @@ func report9(declare [][]byte, pack []byte, undeclare ...string) message.Message
 	return message.Message{Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: prototest.Cat(parts...)}
 }
 
-func decodeReport(t *testing.T, m message.Message) MgrDaemonReport {
+func decodeReport(t *testing.T, m message.Message) cephmgr.MgrDaemonReport {
 	t.Helper()
 	r, err := DecodeMgrDaemonReport(m, 1<<20)
 	if err != nil {
@@ -75,12 +76,12 @@ func TestMgrCounterSchemaFollowsConnectionDeclarations(t *testing.T) {
 	second := report9([][]byte{counterType("z", 0x02, 2, 0)}, packed(31, 32, 33, 41), "b")
 	var schema MgrCounterSchema
 	values, err := schema.Apply(decodeReport(t, first))
-	want := []MgrCounterValue{{Path: "b", Type: 0x0a, Value: 11}, {Path: "c", Type: 0x05, Value: 21, AvgCount: 22, AvgCount2: 23}}
+	want := []cephmgr.MgrCounterValue{{Path: "b", Type: 0x0a, Value: 11}, {Path: "c", Type: 0x05, Value: 21, AvgCount: 22, AvgCount2: 23}}
 	if err != nil || !reflect.DeepEqual(values, want) {
 		t.Fatal("first report", values, err)
 	}
 	values, err = schema.Apply(decodeReport(t, second))
-	want = []MgrCounterValue{{Path: "c", Type: 0x05, Value: 31, AvgCount: 32, AvgCount2: 33}, {Path: "z", Type: 0x02, Value: 41}}
+	want = []cephmgr.MgrCounterValue{{Path: "c", Type: 0x05, Value: 31, AvgCount: 32, AvgCount2: 33}, {Path: "z", Type: 0x02, Value: 41}}
 	if err != nil || !reflect.DeepEqual(values, want) || !reflect.DeepEqual(schema.Declared(), []string{"c", "z"}) {
 		t.Fatal("second report", values, err, schema.Declared())
 	}
@@ -103,7 +104,7 @@ func TestMgrCounterSchemaFollowsConnectionDeclarations(t *testing.T) {
 	if err != nil || len(values) != 2 || values[1].Type != 0x02 || values[1].Value != 4 {
 		t.Fatal("redeclared path", values, err)
 	}
-	if _, err := schema.Apply(MgrDaemonReport{Packed: []byte{1}}); !errors.Is(err, ErrMgrCounterSchema) {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: []byte{1}}); !errors.Is(err, ErrMgrCounterSchema) {
 		t.Fatal("a packed buffer without its envelope must be refused", err)
 	}
 }
@@ -125,7 +126,7 @@ func TestMgrDaemonReportVersionsAndOptionals(t *testing.T) {
 	m := message.Message{Type: ceph.MgrReportMessage, Version: 9, CompatVersion: 1, Front: front}
 	r, err = DecodeMgrDaemonReport(m, 1<<20)
 	if err != nil || r.ServiceName != "svc" || r.Status["s"] != "ok" || r.TaskStatus == nil || len(r.TaskStatus) != 0 ||
-		!reflect.DeepEqual(r.HealthMetrics, []MgrHealthMetric{{0, 7}, {1, 2<<32 | 1}}) || string(r.Config) != "cfg" ||
+		!reflect.DeepEqual(r.HealthMetrics, []cephmgr.MgrHealthMetric{{Type: 0, Value: 7}, {Type: 1, Value: 2<<32 | 1}}) || string(r.Config) != "cfg" ||
 		!reflect.DeepEqual(r.Undeclare, []string{"gone"}) || len(r.OSDPerfMetricReports) != 1 ||
 		!bytes.Equal(r.OSDPerfMetricReports[0].Key, query) || !bytes.Equal(r.OSDPerfMetricReports[0].Value, report) ||
 		r.MetricReport == nil || r.MetricReport.Type != MgrMetricOSD || !bytes.Equal(r.MetricReport.Payload, payload) {
@@ -220,7 +221,7 @@ func TestMgrDaemonOpenUpdateAndCloseEcho(t *testing.T) {
 }
 
 func TestMgrConfigureEncodingValidatesOpaqueEntries(t *testing.T) {
-	m, err := EncodeMgrConfigure(MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}, 0, 1<<20)
+	m, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}, 0, 1<<20)
 	if err != nil || m.Type != ceph.MgrConfigureMessage || m.Version != 4 || m.CompatVersion != 1 || !bytes.Equal(m.Front, prototest.Cat(prototest.LE32(5), prototest.LE32(2), prototest.LE32(0), []byte{0})) {
 		t.Fatal("plain configure", m, err)
 	}
@@ -228,31 +229,31 @@ func TestMgrConfigureEncodingValidatesOpaqueEntries(t *testing.T) {
 		t.Fatal("the service daemon's configure decoder reads it", c, err)
 	}
 	query, limits := envelope(1, 1, []byte{3}), prototest.Cat(prototest.LE32(1), envelope(1, 1, []byte{3}, le64(10)))
-	m, err = EncodeMgrConfigure(MgrConfigureData{StatsPeriod: 1, OSDPerfMetricQueries: []MgrOpaqueEntry{{Key: query, Value: limits}}}, 0, 1<<20)
+	m, err = EncodeMgrConfigure(cephmgr.MgrConfigureData{StatsPeriod: 1, OSDPerfMetricQueries: []cephmgr.MgrOpaqueEntry{{Key: query, Value: limits}}}, 0, 1<<20)
 	if err != nil || !bytes.Equal(m.Front, prototest.Cat(prototest.LE32(1), prototest.LE32(0), prototest.LE32(1), query, limits, []byte{0})) {
 		t.Fatal("query configure", m, err)
 	}
-	mds := &MgrMetricPayload{Type: MgrMetricMDS, Payload: envelope(1, 1, prototest.LE32(0))}
-	m, err = EncodeMgrConfigure(MgrConfigureData{MetricConfig: mds}, serverPacificMask, 1<<20)
+	mds := &cephmgr.MgrMetricPayload{Type: MgrMetricMDS, Payload: envelope(1, 1, prototest.LE32(0))}
+	m, err = EncodeMgrConfigure(cephmgr.MgrConfigureData{MetricConfig: mds}, serverPacificMask, 1<<20)
 	if err != nil || !bytes.Equal(m.Front, prototest.Cat(prototest.LE32(0), prototest.LE32(0), prototest.LE32(0), []byte{1}, prototest.LE32(MgrMetricMDS), mds.Payload)) {
 		t.Fatal("MDS configure", m, err)
 	}
-	m, err = EncodeMgrConfigure(MgrConfigureData{MetricConfig: mds}, serverPacificMask&^(1<<20), 1<<20)
+	m, err = EncodeMgrConfigure(cephmgr.MgrConfigureData{MetricConfig: mds}, serverPacificMask&^(1<<20), 1<<20)
 	if err != nil || !bytes.Equal(m.Front, prototest.Cat(prototest.LE32(0), prototest.LE32(0), prototest.LE32(0), []byte{0})) {
 		t.Fatal("an MDS configuration without SERVER_PACIFIC goes as absent", m, err)
 	}
-	for name, c := range map[string]MgrConfigureData{
-		"query tail":     {OSDPerfMetricQueries: []MgrOpaqueEntry{{Key: append(bytes.Clone(query), 0), Value: limits}}},
-		"limits short":   {OSDPerfMetricQueries: []MgrOpaqueEntry{{Key: query, Value: limits[:len(limits)-1]}}},
-		"query compat":   {OSDPerfMetricQueries: []MgrOpaqueEntry{{Key: envelope(2, 2, []byte{3}), Value: limits}}},
-		"variant":        {MetricConfig: &MgrMetricPayload{Type: 2, Payload: mds.Payload}},
-		"payload length": {MetricConfig: &MgrMetricPayload{Type: MgrMetricOSD, Payload: mds.Payload[:5]}},
+	for name, c := range map[string]cephmgr.MgrConfigureData{
+		"query tail":     {OSDPerfMetricQueries: []cephmgr.MgrOpaqueEntry{{Key: append(bytes.Clone(query), 0), Value: limits}}},
+		"limits short":   {OSDPerfMetricQueries: []cephmgr.MgrOpaqueEntry{{Key: query, Value: limits[:len(limits)-1]}}},
+		"query compat":   {OSDPerfMetricQueries: []cephmgr.MgrOpaqueEntry{{Key: envelope(2, 2, []byte{3}), Value: limits}}},
+		"variant":        {MetricConfig: &cephmgr.MgrMetricPayload{Type: 2, Payload: mds.Payload}},
+		"payload length": {MetricConfig: &cephmgr.MgrMetricPayload{Type: MgrMetricOSD, Payload: mds.Payload[:5]}},
 	} {
 		if _, err := EncodeMgrConfigure(c, serverPacificMask, 1<<20); !errors.Is(err, message.ErrFrame) {
 			t.Error(name, "accepted", err)
 		}
 	}
-	if _, err := EncodeMgrConfigure(MgrConfigureData{}, 0, 8); !errors.Is(err, wire.ErrLimit) {
+	if _, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{}, 0, 8); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("oversized configure", err)
 	}
 }
@@ -264,10 +265,10 @@ func TestMgrConfigureEncodingValidatesOpaqueEntries(t *testing.T) {
 // path adds nothing and keeps its first type; a withdrawn path still
 // counts, because its type stays retained.
 func TestMgrCounterSchemaBoundsRetainedTypes(t *testing.T) {
-	declare := func(paths ...string) []MgrPerfCounterType {
-		out := make([]MgrPerfCounterType, 0, len(paths))
+	declare := func(paths ...string) []cephmgr.MgrPerfCounterType {
+		out := make([]cephmgr.MgrPerfCounterType, 0, len(paths))
 		for _, p := range paths {
-			out = append(out, MgrPerfCounterType{Path: p, Type: 0x02})
+			out = append(out, cephmgr.MgrPerfCounterType{Path: p, Type: 0x02})
 		}
 		return out
 	}
@@ -280,10 +281,10 @@ func TestMgrCounterSchemaBoundsRetainedTypes(t *testing.T) {
 	for i := range paths {
 		paths[i] = fmt.Sprintf("p%05d", i)
 	}
-	if _, err := schema.Apply(MgrDaemonReport{Declare: declare(paths...), Packed: zeros(len(paths))}); err != nil {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: declare(paths...), Packed: zeros(len(paths))}); err != nil {
 		t.Fatal("filling below the bound", err)
 	}
-	if _, err := schema.Apply(MgrDaemonReport{Declare: declare("q0", "q1"), Packed: zeros(len(paths) + 2)}); !refused(err) {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: declare("q0", "q1"), Packed: zeros(len(paths) + 2)}); !refused(err) {
 		t.Fatal("two new paths past the type bound", err)
 	}
 	if got := schema.Declared(); len(got) != len(paths) || len(schema.types) != len(paths) || slices.Contains(got, "q0") {
@@ -291,28 +292,28 @@ func TestMgrCounterSchemaBoundsRetainedTypes(t *testing.T) {
 	}
 	// Exactly at the bound; p00000 redeclared as LONGRUNAVG keeps its
 	// first (scalar) type, so it still packs one u64.
-	redeclared := append(declare("q0"), MgrPerfCounterType{Path: "p00000", Type: MgrPerfCounterLongRunAvg})
-	values, err := schema.Apply(MgrDaemonReport{Declare: redeclared, Packed: zeros(len(paths) + 1)})
+	redeclared := append(declare("q0"), cephmgr.MgrPerfCounterType{Path: "p00000", Type: MgrPerfCounterLongRunAvg})
+	values, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: redeclared, Packed: zeros(len(paths) + 1)})
 	if err != nil || len(values) != MaxMgrCounterSchemaTypes || values[0].Type != 0x02 {
 		t.Fatal("a report exactly at the bound", len(values), err)
 	}
-	if _, err := schema.Apply(MgrDaemonReport{Packed: zeros(len(paths)), Undeclare: []string{"q0"}}); err != nil {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: zeros(len(paths)), Undeclare: []string{"q0"}}); err != nil {
 		t.Fatal("withdrawal", err)
 	}
-	if _, err := schema.Apply(MgrDaemonReport{Declare: declare("q1"), Packed: zeros(len(paths) + 1)}); !refused(err) {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Declare: declare("q1"), Packed: zeros(len(paths) + 1)}); !refused(err) {
 		t.Fatal("a withdrawn path must still count toward the bound", err)
 	}
-	if _, err := schema.Apply(MgrDaemonReport{Packed: zeros(len(paths))}); err != nil || slices.Contains(schema.Declared(), "q1") {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: zeros(len(paths))}); err != nil || slices.Contains(schema.Declared(), "q1") {
 		t.Fatal("the schema after the refusals", err)
 	}
 
 	var bytesSchema MgrCounterSchema
 	half := MaxMgrCounterSchemaPathBytes / 2
 	a, b := strings.Repeat("a", half), strings.Repeat("b", half)
-	if _, err := bytesSchema.Apply(MgrDaemonReport{Declare: declare(a, b), Packed: zeros(2)}); err != nil {
+	if _, err := bytesSchema.Apply(cephmgr.MgrDaemonReport{Declare: declare(a, b), Packed: zeros(2)}); err != nil {
 		t.Fatal("path bytes exactly at the bound", err)
 	}
-	if _, err := bytesSchema.Apply(MgrDaemonReport{Declare: declare("c"), Packed: zeros(3)}); !refused(err) {
+	if _, err := bytesSchema.Apply(cephmgr.MgrDaemonReport{Declare: declare("c"), Packed: zeros(3)}); !refused(err) {
 		t.Fatal("one path byte past the bound", err)
 	}
 	if got := bytesSchema.Declared(); len(got) != 2 || bytesSchema.pathBytes != MaxMgrCounterSchemaPathBytes {

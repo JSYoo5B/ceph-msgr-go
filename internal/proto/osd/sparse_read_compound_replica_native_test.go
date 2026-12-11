@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -32,7 +33,7 @@ var sparseReadCompoundReplicaNativeShapes = map[string]struct {
 	"head-balance":  {"librbd-mixed", 0, true, false},
 	"head-localize": {"fadvise-each", 0, false, true},
 	"snap-balance":  {"fadvise-each", 5, true, false},
-	"snap-localize": {"librbd-mixed", MaxSnap, false, true},
+	"snap-localize": {"librbd-mixed", cephosd.MaxSnap, false, true},
 }
 
 func loadSparseReadCompoundReplicaNativeProof(t *testing.T) checksumCompoundNativeProof {
@@ -110,7 +111,7 @@ func TestSparseReadCompoundReplicaMatches12FreshNativeRequests(t *testing.T) {
 					t.Fatal("Go header/front/middle/data differ from canonical fresh native request")
 				}
 				d := f.Decoded
-				flags := FlagOnDisk | FlagReturnVec | FlagRead
+				flags := cephosd.FlagOnDisk | FlagReturnVec | FlagRead
 				if r.BalanceReads {
 					flags |= FlagBalanceReads
 				}
@@ -119,7 +120,7 @@ func TestSparseReadCompoundReplicaMatches12FreshNativeRequests(t *testing.T) {
 				}
 				snap := r.ReadSnap
 				if snap == 0 {
-					snap = NoSnap
+					snap = cephosd.NoSnap
 				}
 				seed := uint32(0x44)
 				if version == 6 {
@@ -166,7 +167,7 @@ func TestSparseReadCompoundReplicaMatches12FreshNativeRequests(t *testing.T) {
 					}
 					// Backoff admission keys on the head hobject whatever the
 					// read snap (Objecter::get_hobj, PrimaryLogPG::do_op).
-					if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash || target.Object.Object != r.Object || target.Object.Snap != NoSnap || target.Object.Namespace != r.Locator.Namespace || target.Object.Key != r.Locator.Key {
+					if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash || target.Object.Object != r.Object || target.Object.Snap != cephosd.NoSnap || target.Object.Namespace != r.Locator.Namespace || target.Object.Key != r.Locator.Key {
 						t.Fatal("compound operations changed modern/backoff admission identity", target, err)
 					}
 				}

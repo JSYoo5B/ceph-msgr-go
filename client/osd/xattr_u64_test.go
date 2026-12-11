@@ -5,11 +5,10 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func publicU64XattrOperation(value uint64) Operation {
@@ -50,7 +49,7 @@ func TestOSDXattrU64PublicResultsAndKnownRefusals(t *testing.T) {
 				input.ModificationTime = Time{Seconds: 1700000000}
 				outputs, results = append(outputs, nil), append(results, 0)
 				if tc.result >= 0 || tc.failok {
-					aggregate, flags = 0, osdproto.FlagOnDisk
+					aggregate, flags = 0, cephosd.FlagOnDisk
 				}
 			}
 			type response struct {

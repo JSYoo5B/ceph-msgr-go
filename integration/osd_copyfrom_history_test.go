@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"reflect"
 	"testing"
@@ -117,7 +118,7 @@ func TestCephOSDCopyFromDestinationHistoryIntegration(t *testing.T) {
 		request.ClientIncarnation = incarnation
 		request.ModificationTime = osd.Time{Seconds: seconds}
 		reply, err := connections[route.ID].Request(ctx, request)
-		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
 		}
 		if reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != incarnation ||

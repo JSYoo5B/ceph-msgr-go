@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -78,14 +79,14 @@ func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32,
 		return message.Message{}, ErrRequest
 	}
 	if ErasureReexecutedVector(r.Operations) && r.Shard != -1 {
-		return message.Message{}, ErrOperation
+		return message.Message{}, cephosd.ErrOperation
 	}
 	// A replica-directed read never names a shard: the pinned Objecter sends
 	// one to a replica only on a replicated pool (osdc/Objecter.cc
 	// _calc_target, pi->is_replicated()), and PrimaryLogPG::do_op serves it on
 	// any shard that is not the primary without that check.
 	if (r.BalanceReads || r.LocalizeReads) && r.Shard != -1 {
-		return message.Message{}, ErrOperation
+		return message.Message{}, cephosd.ErrOperation
 	}
 	if (r.IgnoreCache || IsSetChunk(r.Operations) || IsTierRequest(r.Operations)) && r.Shard != -1 {
 		return message.Message{}, ErrRequest
@@ -141,7 +142,7 @@ func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32,
 	if r.IgnoreOverlay {
 		flags |= FlagIgnoreOverlay
 	}
-	if r.RetryAttempt < 0 || r.Request.RetryAttempt > MaxRetryAttempt {
+	if r.RetryAttempt < 0 || r.Request.RetryAttempt > cephosd.MaxRetryAttempt {
 		return message.Message{}, ErrRequest
 	}
 	if r.Request.RetryAttempt > 0 {
@@ -161,7 +162,7 @@ func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32,
 	encodeSPG(&e, r.PG, r.Shard)
 	e.U32(r.Hash)
 	e.U32(r.MapEpoch)
-	e.U32(uint32(flags | FlagOnDisk | FlagReturnVec))
+	e.U32(uint32(flags | cephosd.FlagOnDisk | FlagReturnVec))
 	identity := wire.Encoder{}
 	identity.U8(0) // authenticated entity name is restored by the server.
 	identity.U64(0)

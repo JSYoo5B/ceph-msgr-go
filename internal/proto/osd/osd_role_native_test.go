@@ -8,7 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
@@ -127,47 +128,47 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 	all := binary.LittleEndian.Uint64(boot.Front[len(boot.Front)-8:])
 	cases := map[string]func() (message.Message, error){
 		"boot": func() (message.Message, error) {
-			return osd.EncodeOSDBoot(osd.OSDBoot{PaxosVersion: 42, Superblock: superblock, HBBackAddrs: nativeOSDAddrs(6810), HBFrontAddrs: nativeOSDAddrs(6820),
+			return osd.EncodeOSDBoot(cephosd.OSDBoot{PaxosVersion: 42, Superblock: superblock, HBBackAddrs: nativeOSDAddrs(6810), HBFrontAddrs: nativeOSDAddrs(6820),
 				ClusterAddrs: nativeOSDAddrs(6830), BootEpoch: 40, Metadata: map[string]string{"arch": "x86_64", "ceph_release": "tentacle", "hostname": "go-osd"}, OSDFeatures: all}, 1<<20)
 		},
 		"alive": func() (message.Message, error) {
-			return osd.EncodeOSDAlive(osd.OSDAlive{PaxosVersion: 42, Want: 43}, 1<<20)
+			return osd.EncodeOSDAlive(cephosd.OSDAlive{PaxosVersion: 42, Want: 43}, 1<<20)
 		},
 		"failure": func() (message.Message, error) {
-			return osd.EncodeOSDFailure(osd.OSDFailure{PaxosVersion: 44, FSID: nativeOSDFSID, TargetOSD: 5, TargetAddrs: nativeOSDAddrs(6840), Epoch: 44, Flags: osd.OSDFailureFailed, FailedFor: 25}, 1<<20)
+			return osd.EncodeOSDFailure(cephosd.OSDFailure{PaxosVersion: 44, FSID: nativeOSDFSID, TargetOSD: 5, TargetAddrs: nativeOSDAddrs(6840), Epoch: 44, Flags: cephosd.OSDFailureFailed, FailedFor: 25}, 1<<20)
 		},
 		"failure-alive": func() (message.Message, error) {
-			return osd.EncodeOSDFailure(osd.OSDFailure{PaxosVersion: 44, FSID: nativeOSDFSID, TargetOSD: 5, TargetAddrs: nativeOSDAddrs(6840), Epoch: 44, Flags: osd.OSDFailureAlive, FailedFor: 25}, 1<<20)
+			return osd.EncodeOSDFailure(cephosd.OSDFailure{PaxosVersion: 44, FSID: nativeOSDFSID, TargetOSD: 5, TargetAddrs: nativeOSDAddrs(6840), Epoch: 44, Flags: cephosd.OSDFailureAlive, FailedFor: 25}, 1<<20)
 		},
 		"mark-me-down": func() (message.Message, error) {
-			return osd.EncodeOSDMarkMeDown(osd.OSDMarkMeDown{PaxosVersion: 45, FSID: nativeOSDFSID, TargetOSD: 7, TargetAddrs: nativeOSDAddrs(6800), Epoch: 45, RequestAck: true}, 1<<20)
+			return osd.EncodeOSDMarkMeDown(cephosd.OSDMarkMeDown{PaxosVersion: 45, FSID: nativeOSDFSID, TargetOSD: 7, TargetAddrs: nativeOSDAddrs(6800), Epoch: 45, RequestAck: true}, 1<<20)
 		},
 		"mark-me-down-dead": func() (message.Message, error) {
-			return osd.EncodeOSDMarkMeDown(osd.OSDMarkMeDown{PaxosVersion: 45, FSID: nativeOSDFSID, TargetOSD: 7, TargetAddrs: nativeOSDAddrs(6800), Epoch: 45, RequestAck: true, DownAndDead: true}, 1<<20)
+			return osd.EncodeOSDMarkMeDown(cephosd.OSDMarkMeDown{PaxosVersion: 45, FSID: nativeOSDFSID, TargetOSD: 7, TargetAddrs: nativeOSDAddrs(6800), Epoch: 45, RequestAck: true, DownAndDead: true}, 1<<20)
 		},
 		"mark-me-dead": func() (message.Message, error) {
-			return osd.EncodeOSDMarkMeDead(osd.OSDMarkMeDead{PaxosVersion: 46, FSID: nativeOSDFSID, TargetOSD: 7, Epoch: 46}, 1<<20)
+			return osd.EncodeOSDMarkMeDead(cephosd.OSDMarkMeDead{PaxosVersion: 46, FSID: nativeOSDFSID, TargetOSD: 7, Epoch: 46}, 1<<20)
 		},
 		"full": func() (message.Message, error) {
-			return osd.EncodeOSDFull(osd.OSDFull{PaxosVersion: 47, MapEpoch: 47, State: 1<<5 | 1<<6}, 1<<20)
+			return osd.EncodeOSDFull(cephosd.OSDFull{PaxosVersion: 47, MapEpoch: 47, State: 1<<5 | 1<<6}, 1<<20)
 		},
 		"beacon": func() (message.Message, error) {
-			return osd.EncodeOSDBeacon(osd.OSDBeacon{PaxosVersion: 48, PGs: []osd.PGID{{1, 0}, {1, 3}, {2, 0x1f}}, MinLastEpochClean: 30, LastPurgedSnapsScrub: codec.UTime{Seconds: 1700000100, Nanoseconds: 7}, ReportInterval: 300}, 1<<20)
+			return osd.EncodeOSDBeacon(cephosd.OSDBeacon{PaxosVersion: 48, PGs: []ceph.PGID{{Pool: 1, Seed: 0}, {Pool: 1, Seed: 3}, {Pool: 2, Seed: 0x1f}}, MinLastEpochClean: 30, LastPurgedSnapsScrub: ceph.UTime{Seconds: 1700000100, Nanoseconds: 7}, ReportInterval: 300}, 1<<20)
 		},
 		"pg-temp": func() (message.Message, error) {
-			return osd.EncodeOSDPGTemp(osd.OSDPGTemp{PaxosVersion: 49, MapEpoch: 49, PGTemp: []osd.PGTempEntry{{osd.PGID{1, 2}, []int32{7, 3}}, {osd.PGID{1, 5}, nil}, {osd.PGID{3, 1}, []int32{4, 7, 2}}}, Forced: true}, 1<<20)
+			return osd.EncodeOSDPGTemp(cephosd.OSDPGTemp{PaxosVersion: 49, MapEpoch: 49, PGTemp: []cephosd.PGTempEntry{{PG: ceph.PGID{Pool: 1, Seed: 2}, OSDs: []int32{7, 3}}, {PG: ceph.PGID{Pool: 1, Seed: 5}, OSDs: nil}, {PG: ceph.PGID{Pool: 3, Seed: 1}, OSDs: []int32{4, 7, 2}}}, Forced: true}, 1<<20)
 		},
 		"pg-created": func() (message.Message, error) {
-			return osd.EncodeOSDPGCreated(osd.OSDPGCreated{PG: osd.PGID{4, 9}}, 1<<20)
+			return osd.EncodeOSDPGCreated(cephosd.OSDPGCreated{PG: ceph.PGID{Pool: 4, Seed: 9}}, 1<<20)
 		},
 		"pg-ready-to-merge": func() (message.Message, error) {
-			return osd.EncodeOSDPGReadyToMerge(osd.OSDPGReadyToMerge{PaxosVersion: 54, PG: osd.PGID{4, 3}, SourceVersion: osd.EVersion{Version: 1001, Epoch: 50}, TargetVersion: osd.EVersion{Version: 1002, Epoch: 51}, LastEpochStarted: 52, LastEpochClean: 53}, 1<<20)
+			return osd.EncodeOSDPGReadyToMerge(cephosd.OSDPGReadyToMerge{PaxosVersion: 54, PG: ceph.PGID{Pool: 4, Seed: 3}, SourceVersion: ceph.EVersion{Version: 1001, Epoch: 50}, TargetVersion: ceph.EVersion{Version: 1002, Epoch: 51}, LastEpochStarted: 52, LastEpochClean: 53}, 1<<20)
 		},
 		"get-purged-snaps": func() (message.Message, error) {
-			return osd.EncodeMonGetPurgedSnaps(osd.MonGetPurgedSnaps{Start: 10, Last: 20}, 1<<20)
+			return osd.EncodeMonGetPurgedSnaps(cephosd.MonGetPurgedSnaps{Start: 10, Last: 20}, 1<<20)
 		},
 		"subscribe": func() (message.Message, error) {
-			return mon.SubscribeItems([]mon.SubscribeItem{{What: "osdmap", Start: 42}, {What: "osd_pg_creates"}, {What: "mgrmap", Flags: 1}}, "go-osd", 1<<20)
+			return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap", Start: 42}, {What: "osd_pg_creates"}, {What: "mgrmap", Flags: 1}}, "go-osd", 1<<20)
 		},
 	}
 	for name, encode := range cases {
@@ -184,10 +185,10 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 		}
 	}
 	// The superblock is a raw structure: a truncated one is refused.
-	if _, err := osd.EncodeOSDBoot(osd.OSDBoot{Superblock: superblock[:len(superblock)-1]}, 1<<20); !errors.Is(err, osd.ErrOSDControlContent) {
+	if _, err := osd.EncodeOSDBoot(cephosd.OSDBoot{Superblock: superblock[:len(superblock)-1]}, 1<<20); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("truncated superblock", err)
 	}
-	if _, err := osd.EncodeOSDAlive(osd.OSDAlive{}, uint32(len(osdRoleMessage(t, vectors, "alive").Front)-1)); err == nil {
+	if _, err := osd.EncodeOSDAlive(cephosd.OSDAlive{}, uint32(len(osdRoleMessage(t, vectors, "alive").Front)-1)); err == nil {
 		t.Fatal("MOSDAlive over the frame limit encoded")
 	}
 }
@@ -199,28 +200,28 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 func TestOSDControlDecodersMatchNative(t *testing.T) {
 	vectors := osdRoleVectors(t)
 	reply, err := osd.DecodeMonGetPurgedSnapsReply(osdRoleMessage(t, vectors, "purged-snaps-reply"), 1<<20)
-	want := osd.MonGetPurgedSnapsReply{Start: 10, Last: 20, Epochs: []osd.PurgedSnapsEpoch{
-		{Epoch: 11, Pools: []osd.PurgedSnapsPool{{Pool: 1, Snaps: []osd.SnapInterval{{2, 3}, {9, 1}}}, {Pool: 3, Snaps: []osd.SnapInterval{{4, 2}}}}},
-		{Epoch: 15, Pools: []osd.PurgedSnapsPool{{Pool: 1, Snaps: []osd.SnapInterval{{100, 50}}}}},
+	want := cephosd.MonGetPurgedSnapsReply{Start: 10, Last: 20, Epochs: []cephosd.PurgedSnapsEpoch{
+		{Epoch: 11, Pools: []cephosd.PurgedSnapsPool{{Pool: 1, Snaps: []ceph.SnapInterval{{Start: 2, Length: 3}, {Start: 9, Length: 1}}}, {Pool: 3, Snaps: []ceph.SnapInterval{{Start: 4, Length: 2}}}}},
+		{Epoch: 15, Pools: []cephosd.PurgedSnapsPool{{Pool: 1, Snaps: []ceph.SnapInterval{{Start: 100, Length: 50}}}}},
 		{Epoch: 16},
 	}}
 	if err != nil || !reflect.DeepEqual(reply, want) {
 		t.Fatalf("purged snaps reply %+v %v", reply, err)
 	}
 	create, err := osd.DecodeOSDPGCreate2(osdRoleMessage(t, vectors, "pg-create2"), 1<<20)
-	wantCreate := osd.OSDPGCreate2{Epoch: 60, PGs: []osd.PGCreate{
-		{PG: osd.SPGID{osd.PGID{1, 2}, -1}, Epoch: 55, Stamp: codec.UTime{Seconds: 1700000200, Nanoseconds: 8}},
-		{PG: osd.SPGID{osd.PGID{2, 1}, 1}, Epoch: 56, Stamp: codec.UTime{Seconds: 1700000300, Nanoseconds: 9}},
-	}, Extra: []osd.PGCreateExtra{{PG: osd.SPGID{osd.PGID{1, 2}, -1}, History: prototest.Hex(t, vectors["pg-create2.history"].Structure), PastIntervals: prototest.Hex(t, vectors["pg-create2.past_intervals"].Structure)}}}
+	wantCreate := cephosd.OSDPGCreate2{Epoch: 60, PGs: []cephosd.PGCreate{
+		{PG: cephosd.SPGID{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, Epoch: 55, Stamp: ceph.UTime{Seconds: 1700000200, Nanoseconds: 8}},
+		{PG: cephosd.SPGID{PG: ceph.PGID{Pool: 2, Seed: 1}, Shard: 1}, Epoch: 56, Stamp: ceph.UTime{Seconds: 1700000300, Nanoseconds: 9}},
+	}, Extra: []cephosd.PGCreateExtra{{PG: cephosd.SPGID{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, History: prototest.Hex(t, vectors["pg-create2.history"].Structure), PastIntervals: prototest.Hex(t, vectors["pg-create2.past_intervals"].Structure)}}}
 	if err != nil || !reflect.DeepEqual(create, wantCreate) {
 		t.Fatalf("pg-create2 %+v %v", create, err)
 	}
 	scrub, err := osd.DecodeOSDScrub2(osdRoleMessage(t, vectors, "scrub2"), 1<<20)
-	if err != nil || !reflect.DeepEqual(scrub, osd.OSDScrub2{FSID: nativeOSDFSID, Epoch: 61, PGs: []osd.SPGID{{osd.PGID{1, 2}, -1}, {osd.PGID{2, 1}, 2}}, Repair: true}) {
+	if err != nil || !reflect.DeepEqual(scrub, cephosd.OSDScrub2{FSID: nativeOSDFSID, Epoch: 61, PGs: []cephosd.SPGID{{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, {PG: ceph.PGID{Pool: 2, Seed: 1}, Shard: 2}}, Repair: true}) {
 		t.Fatalf("scrub2 %+v %v", scrub, err)
 	}
 	force, err := osd.DecodeOSDForceRecovery(osdRoleMessage(t, vectors, "force-recovery"), 1<<20)
-	if err != nil || !reflect.DeepEqual(force, osd.OSDForceRecovery{FSID: nativeOSDFSID, PGs: []osd.SPGID{{osd.PGID{1, 2}, -1}, {osd.PGID{3, 4}, -1}}, Options: 1 | 4}) {
+	if err != nil || !reflect.DeepEqual(force, cephosd.OSDForceRecovery{FSID: nativeOSDFSID, PGs: []cephosd.SPGID{{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, {PG: ceph.PGID{Pool: 3, Seed: 4}, Shard: -1}}, Options: 1 | 4}) {
 		t.Fatalf("force recovery %+v %v", force, err)
 	}
 	if _, err := osd.DecodeOSDForceRecovery(osdRoleMessage(t, vectors, "force-recovery-v1"), 1<<20); err == nil {
@@ -282,17 +283,17 @@ func TestOSDControlDecodersMatchNative(t *testing.T) {
 // refuses the fronts the native decoder refused.
 func TestOSDPingMatchesNative(t *testing.T) {
 	vectors := osdRoleVectors(t)
-	ping := osd.Span{12, 345}
-	send := osd.Span{13, 678}
-	plus, minus := osd.Span{0, 1500000}, osd.Span{0, -2500000}
-	want := map[string]osd.OSDPing{
-		"ping-padded": {Op: osd.OSDPingPing, MonoPingStamp: ping, MonoSendStamp: send, DeltaUB: &plus, Padding: osd.OSDPingPadding(2000)},
-		"ping-plain":  {Op: osd.OSDPingPing, MonoPingStamp: ping, MonoSendStamp: send},
-		"ping-reply":  {Op: osd.OSDPingReply, MonoPingStamp: ping, MonoSendStamp: send, DeltaUB: &minus, Padding: osd.OSDPingPadding(2000)},
-		"you-died":    {Op: osd.OSDPingYouDied, MonoPingStamp: osd.Span{-12, -345}, MonoSendStamp: osd.Span{-13, -678}, Padding: osd.OSDPingPadding(64)},
+	ping := cephosd.Span{Seconds: 12, Nanoseconds: 345}
+	send := cephosd.Span{Seconds: 13, Nanoseconds: 678}
+	plus, minus := cephosd.Span{Seconds: 0, Nanoseconds: 1500000}, cephosd.Span{Seconds: 0, Nanoseconds: -2500000}
+	want := map[string]cephosd.OSDPing{
+		"ping-padded": {Op: cephosd.OSDPingPing, MonoPingStamp: ping, MonoSendStamp: send, DeltaUB: &plus, Padding: osd.OSDPingPadding(2000)},
+		"ping-plain":  {Op: cephosd.OSDPingPing, MonoPingStamp: ping, MonoSendStamp: send},
+		"ping-reply":  {Op: cephosd.OSDPingReply, MonoPingStamp: ping, MonoSendStamp: send, DeltaUB: &minus, Padding: osd.OSDPingPadding(2000)},
+		"you-died":    {Op: cephosd.OSDPingYouDied, MonoPingStamp: cephosd.Span{Seconds: -12, Nanoseconds: -345}, MonoSendStamp: cephosd.Span{Seconds: -13, Nanoseconds: -678}, Padding: osd.OSDPingPadding(64)},
 	}
 	for name, w := range want {
-		w.FSID, w.MapEpoch, w.PingStamp, w.UpFrom = nativeOSDFSID, 70, codec.UTime{Seconds: 1700000400, Nanoseconds: 11}, 65
+		w.FSID, w.MapEpoch, w.PingStamp, w.UpFrom = nativeOSDFSID, 70, ceph.UTime{Seconds: 1700000400, Nanoseconds: 11}, 65
 		native := osdRoleMessage(t, vectors, name)
 		got, err := osd.DecodeOSDPing(native, 1<<20)
 		if err != nil || !reflect.DeepEqual(got, w) {

@@ -740,7 +740,7 @@ func (l *Link) attemptFailed(attempt uint64, err error, final bool) (owned, clos
 // terminalLinkError reports a failure that retrying cannot change.
 func terminalLinkError(err error) bool {
 	var refusal *ceph.AuthenticationError
-	return errors.As(err, &refusal) || errors.Is(err, transport.ErrFeatures) || errors.Is(err, ErrClosed)
+	return errors.As(err, &refusal) || errors.Is(err, ceph.ErrFeatures) || errors.Is(err, ErrClosed)
 }
 
 func newCookie() (uint64, error) {
@@ -1098,10 +1098,10 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 			return transport.Frame{}, nil, fmt.Errorf("%w: server identification does not include the target", transport.ErrAuthentication)
 		}
 		if flags != 0 || cookie == 0 {
-			return transport.Frame{}, nil, fmt.Errorf("%w: a lossless session requires flags 0 and a server cookie, got flags %#x", transport.ErrFeatures, flags)
+			return transport.Frame{}, nil, fmt.Errorf("%w: a lossless session requires flags 0 and a server cookie, got flags %#x", ceph.ErrFeatures, flags)
 		}
 		if cfg.Required&^supported != 0 || required&^cfg.Supported != 0 {
-			return transport.Frame{}, nil, fmt.Errorf("%w: peer supports %#x, requires %#x", transport.ErrFeatures, supported, required)
+			return transport.Frame{}, nil, fmt.Errorf("%w: peer supports %#x, requires %#x", ceph.ErrFeatures, supported, required)
 		}
 		features := supported & cfg.Supported
 		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features, Name: l.identName, NameEpoch: l.identEpoch}}
@@ -1156,7 +1156,7 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 		if err := d.Done(); err != nil {
 			return transport.Frame{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
 		}
-		return transport.Frame{}, nil, fmt.Errorf("%w: peer requires 0x%016x", transport.ErrFeatures, missing)
+		return transport.Frame{}, nil, fmt.Errorf("%w: peer requires 0x%016x", ceph.ErrFeatures, missing)
 	}
 	return transport.Frame{}, nil, fmt.Errorf("%w: tag %d during session establishment", message.ErrFrame, f.Tag)
 }

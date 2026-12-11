@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -173,7 +174,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	// removes the target with its last reference.
 	remove := pools.request(route, osd.Operation{Code: osd.Delete})
 	remove.ModificationTime = osd.Time{Seconds: setChunkGoUnsetSeconds}
-	if r, err := setup.Request(ctx, remove); err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&osd.ReplyOnDisk == 0 {
+	if r, err := setup.Request(ctx, remove); err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("owned source deletion failed: %v, code %d", err, r.Code)
 	}
 	if after := poolObserve(t, ctx, 1, source, "", ""); after.Code != -2 {

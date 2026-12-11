@@ -20,9 +20,10 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -65,7 +66,7 @@ type osdPeeringResult struct {
 // ENCODE_START(34, 26) header (u8, u8, u32 length) followed by the pg_t
 // (u8 version 1, u64 pool, u32 seed, i32 -1). The default spg_t shard is
 // NO_SHARD, a replicated PG's.
-func emptyPGInfo(template []byte, pg osd.PGID) ([]byte, error) {
+func emptyPGInfo(template []byte, pg ceph.PGID) ([]byte, error) {
 	if len(template) < 23 || template[0] != 34 || template[1] != 26 || template[6] != 1 ||
 		int(binary.LittleEndian.Uint32(template[2:6])) != len(template)-6 || binary.LittleEndian.Uint32(template[19:23]) != 0xffffffff {
 		return nil, errors.New("native pg_info_t template is not a pg_info_t 34/26 with a pg_t 1")
@@ -79,12 +80,12 @@ func emptyPGInfo(template []byte, pg osd.PGID) ([]byte, error) {
 func TestEmptyPGInfoSetsOnlyThePG(t *testing.T) {
 	template := append([]byte{34, 26, 22, 0, 0, 0, 1}, make([]byte, 12)...)
 	template = append(template, 0xff, 0xff, 0xff, 0xff, 9, 9, 9, 9, 9)
-	info, err := emptyPGInfo(template, osd.PGID{Pool: 5, Seed: 3})
+	info, err := emptyPGInfo(template, ceph.PGID{Pool: 5, Seed: 3})
 	if err != nil || binary.LittleEndian.Uint64(info[7:]) != 5 || binary.LittleEndian.Uint32(info[15:]) != 3 || !bytes.Equal(info[19:], template[19:]) || !bytes.Equal(info[:7], template[:7]) {
 		t.Fatal(info, err)
 	}
 	for _, bad := range [][]byte{template[:20], append([]byte{33}, template[1:]...), append(slices.Clone(template[:6]), append([]byte{2}, template[7:]...)...)} {
-		if _, err := emptyPGInfo(bad, osd.PGID{}); err == nil {
+		if _, err := emptyPGInfo(bad, ceph.PGID{}); err == nil {
 			t.Fatal("accepted", bad)
 		}
 	}
@@ -122,8 +123,8 @@ type peeringReplica struct {
 type peeringRepOp struct {
 	TID        uint64
 	Generation uint64
-	ReqID      osd.RequestID
-	Version    osd.EVersion
+	ReqID      cephosd.OSDReqID
+	Version    ceph.EVersion
 	Held       bool
 }
 
@@ -160,7 +161,7 @@ func (r *peeringReplica) serve(c *osd.Cluster) {
 func (r *peeringReplica) epoch(at uint32) uint32 { return max(r.maps.newest(), at) }
 
 func (r *peeringReplica) peer(p *osd.ClusterPeer) {
-	self := osd.PGShard{OSD: r.id, Shard: -1}
+	self := ceph.PGShard{OSD: r.id, Shard: -1}
 	for {
 		m, err := p.Next(r.ctx)
 		if err != nil {
@@ -172,7 +173,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 		switch {
 		case m.Query != nil:
 			q := m.Query
-			if q.Query.Type != osd.PGQueryInfo {
+			if q.Query.Type != cephosd.PGQueryInfo {
 				r.fail("query type %d for %+v: this replica has no log to answer with", q.Query.Type, q.PG)
 				continue
 			}
@@ -190,28 +191,28 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 			// Activation: the primary's MOSDPGLog, or its MOSDPGInfo2 when
 			// the logs already match, each with the lease.
 			var (
-				pg    osd.SPGID
+				pg    cephosd.SPGID
 				info  []byte
-				lease *osd.PGLease
+				lease *cephosd.PGLease
 				epoch uint32
 			)
 			if m.Log != nil {
-				spg, err := m.Log.SPG()
+				spg, err := osd.PGLogSPG(*m.Log)
 				if err != nil {
 					r.fail("activation log: %v", err)
 					continue
 				}
-				pg, info, lease, epoch = osd.SPGID{PG: spg.PG, Shard: m.Log.From}, m.Log.Info, m.Log.Lease, m.Log.Epoch
+				pg, info, lease, epoch = cephosd.SPGID{PG: spg.PG, Shard: m.Log.From}, m.Log.Info, m.Log.Lease, m.Log.Epoch
 			} else {
 				// The primary addresses its info to this shard; the
 				// acknowledgement names the primary's, NO_SHARD here.
-				pg, info, lease, epoch = osd.SPGID{PG: m.Info.PG.PG, Shard: -1}, m.Info.Info, m.Info.Lease, m.Info.EpochSent
+				pg, info, lease, epoch = cephosd.SPGID{PG: m.Info.PG.PG, Shard: -1}, m.Info.Info, m.Info.Lease, m.Info.EpochSent
 			}
-			out := osd.PGInfo2{PG: pg, Info: info}
+			out := cephosd.OSDPGInfo2{PG: pg, Info: info}
 			out.EpochSent = r.epoch(epoch)
 			out.MinEpoch = out.EpochSent
 			if lease != nil {
-				out.LeaseAck = &osd.PGLeaseAck{ReadableUntilUB: lease.ReadableUntilUB}
+				out.LeaseAck = &cephosd.PGLeaseAck{ReadableUntilUB: lease.ReadableUntilUB}
 			}
 			s, err := p.Send(r.ctx, m.Generation, osd.ClusterOutbound{Info: &out})
 			r.sent(s, err, "activation info")
@@ -219,7 +220,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 			r.activated++
 			r.mu.Unlock()
 		case m.Lease != nil:
-			s, err := m.AckLease(r.ctx, r.epoch(m.Lease.Epoch), -1, osd.PGLeaseAck{ReadableUntilUB: m.Lease.Lease.ReadableUntilUB})
+			s, err := m.AckLease(r.ctx, r.epoch(m.Lease.Epoch), -1, cephosd.PGLeaseAck{ReadableUntilUB: m.Lease.Lease.ReadableUntilUB})
 			r.sent(s, err, "lease ack")
 			r.mu.Lock()
 			r.leases++
@@ -243,10 +244,10 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 					return
 				}
 			}
-			s, err := m.ReplyRepOp(r.ctx, self, 0, r.epoch(op.MapEpoch), osd.FlagOnDisk, op.Version)
+			s, err := m.ReplyRepOp(r.ctx, self, 0, r.epoch(op.MapEpoch), cephosd.OSDFlagOnDisk, op.Version)
 			r.sent(s, err, "repop reply")
 		case m.UpdateLogMissing != nil:
-			s, err := m.ReplyUpdateLogMissing(r.ctx, -1, osd.EVersion{})
+			s, err := m.ReplyUpdateLogMissing(r.ctx, -1, ceph.EVersion{})
 			r.sent(s, err, "log-missing reply")
 		default:
 			r.mu.Lock()
@@ -309,7 +310,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := emptyPGInfo(pgInfo, osd.PGID{}); err != nil {
+	if _, err := emptyPGInfo(pgInfo, ceph.PGID{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -449,7 +450,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("MON session", err)
 	}
-	if err := monitor.Subscribe(ctx, []presence.SubscribeItem{{What: "osdmap", Start: 1}}); err != nil {
+	if err := monitor.Subscribe(ctx, []cephmon.SubscribeItem{{What: "osdmap", Start: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	store.until(t, time.Minute, "the current OSDMap", func() bool { return store.top >= before.Epoch })
@@ -507,7 +508,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 
 	// Boot.
 	held := store.newest()
-	if err := monitor.SendBoot(ctx, osd.Boot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
+	if err := monitor.SendBoot(ctx, cephosd.OSDBoot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
 		HBBackAddrs: []osd.Address{back}, ClusterAddrs: []osd.Address{cluster}, HBFrontAddrs: []osd.Address{front},
 		Metadata: map[string]string{"hostname": "go-osd-role", "osd_objectstore": "memstore"}, OSDFeatures: stockX.Features}); err != nil {
 		t.Fatal("boot", err)

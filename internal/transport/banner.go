@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 )
 
@@ -17,8 +18,6 @@ const (
 	Revision1    uint64 = 1
 	Compression  uint64 = 2
 )
-
-var ErrFeatures = errors.New("ceph messenger: unsupported required features")
 
 type Banner struct{ Supported, Required uint64 }
 
@@ -48,7 +47,7 @@ func ReadBanner(r io.Reader, local Banner) (Banner, error) {
 	b.Supported = binary.LittleEndian.Uint64(p)
 	b.Required = binary.LittleEndian.Uint64(p[8:])
 	if b.Required&^b.Supported != 0 || local.Required&^b.Supported != 0 || b.Required&^local.Supported != 0 {
-		return b, ErrFeatures
+		return b, ceph.ErrFeatures
 	}
 	return b, nil
 }

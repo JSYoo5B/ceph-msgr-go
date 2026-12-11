@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -173,7 +174,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 		if reply.MapEpoch < target.Epoch {
 			t.Fatal("reply epoch older than caller epoch", reply.MapEpoch, target.Epoch)
 		}
-		if result >= 0 && reply.Flags&osd.ReplyOnDisk == 0 {
+		if result >= 0 && reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("successful copy lacks ONDISK")
 		}
 	}

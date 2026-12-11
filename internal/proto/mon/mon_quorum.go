@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
@@ -63,19 +64,11 @@ const (
 	MonScrubOpResult uint8 = 2
 )
 
-// EntityInst is an entity_inst_t: an entity_name_t (type and number) and
-// an address.
-type EntityInst struct {
-	Type    uint8
-	Num     uint64
-	Address ceph.Address
-}
-
 // EntityInst writes i. An address without an endpoint is written as a
 // pinned encoder with MSG_ADDR2 writes an AF_UNSPEC entity_addr_t: its type
 // and nonce, then sizeof(sockaddr_storage-union) zero bytes, the form
 // DecodeAddress reads back as an address without an endpoint.
-func encodeEntityInst(e *codec.MonEncoder, i EntityInst) {
+func encodeEntityInst(e *codec.MonEncoder, i cephmon.EntityInst) {
 	e.U8(i.Type)
 	e.U64(i.Num)
 	if i.Address.Endpoint.IsValid() {
@@ -90,36 +83,18 @@ func encodeEntityInst(e *codec.MonEncoder, i EntityInst) {
 	})
 }
 
-func decodeEntityInst(d *wire.Decoder) EntityInst {
-	return EntityInst{Type: d.U8(), Num: d.U64(), Address: ceph.DecodeAddress(d)}
+func decodeEntityInst(d *wire.Decoder) cephmon.EntityInst {
+	return cephmon.EntityInst{Type: d.U8(), Num: d.U64(), Address: ceph.DecodeAddress(d)}
 }
 
 func compareEntityName(a, b ceph.EntityName) int {
 	return cmp.Or(cmp.Compare(a.Type, b.Type), strings.Compare(a.ID, b.ID))
 }
 
-// MonProbe is MMonProbe 8/5. MonMap is the consumer's MonMap encoding,
-// carried unchanged (a pinned sender re-encodes it only for a peer without
-// MONENC or MSG_ADDR2, both of which this role negotiates). Quorum is in
-// ascending rank order. RequiredFeatures and MonRelease are the consumer's
-// claims about its monitor.
-type MonProbe struct {
-	FSID                  ceph.FSID
-	Op                    int32
-	Name                  string
-	Quorum                []int32
-	MonMap                []byte
-	HasEverJoined         bool
-	PaxosFirst, PaxosLast uint64
-	RequiredFeatures      uint64
-	MonRelease            uint8
-	Leader                int32
-}
-
 // EncodeMonProbe builds MMonProbe 8/5.
-func EncodeMonProbe(p MonProbe, features uint64, limit uint32) (message.Message, error) {
+func EncodeMonProbe(p cephmon.MonProbe, features uint64, limit uint32) (message.Message, error) {
 	if len(p.MonMap) > 0 && features&(codec.MonFeatureMonEnc|codec.MonFeatureMsgAddr2) != codec.MonFeatureMonEnc|codec.MonFeatureMsgAddr2 {
-		return message.Message{}, codec.ErrMonMessageFeature
+		return message.Message{}, ceph.ErrMonMessageFeature
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Raw(p.FSID[:])
@@ -137,7 +112,7 @@ func EncodeMonProbe(p MonProbe, features uint64, limit uint32) (message.Message,
 }
 
 // DecodeMonProbe reads MMonProbe 8/5. Byte slices alias m.
-func DecodeMonProbe(m message.Message, limit uint32) (p MonProbe, err error) {
+func DecodeMonProbe(m message.Message, limit uint32) (p cephmon.MonProbe, err error) {
 	defer codec.MonWrap("MMonProbe", &err)
 	d, err := codec.MonDecoder(m, ceph.MonProbeMessage, 8, 5, false, false, limit)
 	if err != nil {
@@ -156,23 +131,8 @@ func DecodeMonProbe(m message.Message, limit uint32) (p MonProbe, err error) {
 	return p, codec.MonDone(d)
 }
 
-// MonSync is MMonSync 2/2. Cookie is the provider's cursor (not a
-// Messenger session cookie), LastCommitted a Paxos version and Chunk an
-// encoded MonitorDBStore::Transaction, all carried as the sender wrote
-// them. A GET_CHUNK with the same cookie advances the provider's stream
-// (Monitor::handle_sync_get_chunk); sending it again is a new request, not
-// a retransmission. ReplyTo is the entity_inst_t the sender names.
-type MonSync struct {
-	Op            uint32
-	Cookie        uint64
-	LastCommitted uint64
-	LastKey       [2]string
-	Chunk         []byte
-	ReplyTo       EntityInst
-}
-
 // EncodeMonSync builds MMonSync 2/2.
-func EncodeMonSync(s MonSync, limit uint32) (message.Message, error) {
+func EncodeMonSync(s cephmon.MonSync, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.U32(s.Op)
 	e.U64(s.Cookie)
@@ -185,7 +145,7 @@ func EncodeMonSync(s MonSync, limit uint32) (message.Message, error) {
 }
 
 // DecodeMonSync reads MMonSync 2/2. Chunk aliases m.
-func DecodeMonSync(m message.Message, limit uint32) (s MonSync, err error) {
+func DecodeMonSync(m message.Message, limit uint32) (s cephmon.MonSync, err error) {
 	defer codec.MonWrap("MMonSync", &err)
 	d, err := codec.MonDecoder(m, ceph.MonSyncMessage, 2, 2, false, false, limit)
 	if err != nil {
@@ -198,30 +158,8 @@ func DecodeMonSync(m message.Message, limit uint32) (s MonSync, err error) {
 	return s, codec.MonDone(d)
 }
 
-// MonElection is MMonElection 9/5. MonMap, Sharing and Scoring are the
-// consumer's bufferlists (a pinned sender re-encodes the MonMap for every
-// peer whose features differ from CEPH_FEATURES_ALL, so the consumer
-// encodes it for the session's features). Quorum is ascending. MonFeatures
-// is the mon_feature_t (structure 1/1) and MonRelease the ceph_release_t
-// the consumer claims. The two defunct version fields are written as zero
-// and ignored on receipt, as the pinned decoder ignores them.
-type MonElection struct {
-	FSID           ceph.FSID
-	Op             int32
-	Epoch          uint32
-	MonMap         []byte
-	Quorum         []int32
-	QuorumFeatures uint64
-	Sharing        []byte
-	MonFeatures    uint64
-	Metadata       map[string]string
-	MonRelease     uint8
-	Scoring        []byte
-	Strategy       uint8
-}
-
 // EncodeMonElection builds MMonElection 9/5.
-func EncodeMonElection(m MonElection, limit uint32) (message.Message, error) {
+func EncodeMonElection(m cephmon.MonElection, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Raw(m.FSID[:])
 	e.U32(uint32(m.Op))
@@ -241,7 +179,7 @@ func EncodeMonElection(m MonElection, limit uint32) (message.Message, error) {
 }
 
 // DecodeMonElection reads MMonElection 9/5. Byte slices alias m.
-func DecodeMonElection(msg message.Message, limit uint32) (m MonElection, err error) {
+func DecodeMonElection(msg message.Message, limit uint32) (m cephmon.MonElection, err error) {
 	defer codec.MonWrap("MMonElection", &err)
 	d, err := codec.MonDecoder(msg, ceph.MonElectionMessage, 9, 5, false, false, limit)
 	if err != nil {
@@ -266,21 +204,8 @@ func DecodeMonElection(msg message.Message, limit uint32) (m MonElection, err er
 	return m, codec.MonDone(d)
 }
 
-// MonPing is MMonPing 1/1. Tracker is the consumer's connection-tracker
-// bufferlist. MinMessageSize asks the encoder to pad with zeros, as the
-// pinned encoder does, until the front reaches it; a received ping reports
-// the padding length it carried (the pinned decoder skips the padding
-// without reading it, and so does this one).
-type MonPing struct {
-	Op             uint8
-	Stamp          codec.UTime
-	Tracker        []byte
-	MinMessageSize uint32
-	Padding        uint32
-}
-
 // EncodeMonPing builds MMonPing 1/1.
-func EncodeMonPing(p MonPing, limit uint32) (message.Message, error) {
+func EncodeMonPing(p cephmon.MonPing, limit uint32) (message.Message, error) {
 	head := uint64(1 + 8 + 4 + len(p.Tracker))
 	var pad uint64
 	if uint64(p.MinMessageSize) > head {
@@ -299,7 +224,7 @@ func EncodeMonPing(p MonPing, limit uint32) (message.Message, error) {
 }
 
 // DecodeMonPing reads MMonPing 1/1. Tracker aliases m.
-func DecodeMonPing(m message.Message, limit uint32) (p MonPing, err error) {
+func DecodeMonPing(m message.Message, limit uint32) (p cephmon.MonPing, err error) {
 	defer codec.MonWrap("MMonPing", &err)
 	d, err := codec.MonDecoder(m, ceph.MonPingMessage, 1, 1, false, false, limit)
 	if err != nil {
@@ -316,31 +241,10 @@ func DecodeMonPing(m message.Message, limit uint32) (p MonPing, err error) {
 	return p, codec.MonDone(d)
 }
 
-// MonPaxosValue is one MMonPaxos values entry.
-type MonPaxosValue struct {
-	Version uint64
-	Value   []byte
-}
-
-// MonPaxos is MMonPaxos 4/3 (only 4 admitted). Values are in ascending
-// version order; LatestValue, every value and FeatureMap are the
-// consumer's bufferlists.
-type MonPaxos struct {
-	Epoch                         uint32
-	Op                            int32
-	FirstCommitted, LastCommitted uint64
-	PNFrom, PN, UncommittedPN     uint64
-	LeaseTimestamp, SentTimestamp codec.UTime
-	LatestVersion                 uint64
-	LatestValue                   []byte
-	Values                        []MonPaxosValue
-	FeatureMap                    []byte
-}
-
 // EncodeMonPaxos builds MMonPaxos 4/3.
-func EncodeMonPaxos(p MonPaxos, limit uint32) (message.Message, error) {
-	if !codec.Ascending(p.Values, func(a, b MonPaxosValue) int { return cmp.Compare(a.Version, b.Version) }) {
-		return message.Message{}, fmt.Errorf("%w: Paxos value versions are not strictly ascending", codec.ErrMonMessageContent)
+func EncodeMonPaxos(p cephmon.MonPaxos, limit uint32) (message.Message, error) {
+	if !codec.Ascending(p.Values, func(a, b cephmon.MonPaxosValue) int { return cmp.Compare(a.Version, b.Version) }) {
+		return message.Message{}, fmt.Errorf("%w: Paxos value versions are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U32(p.Epoch)
@@ -364,7 +268,7 @@ func EncodeMonPaxos(p MonPaxos, limit uint32) (message.Message, error) {
 }
 
 // DecodeMonPaxos reads MMonPaxos 4/3. Byte slices alias m.
-func DecodeMonPaxos(m message.Message, limit uint32) (p MonPaxos, err error) {
+func DecodeMonPaxos(m message.Message, limit uint32) (p cephmon.MonPaxos, err error) {
 	defer codec.MonWrap("MMonPaxos", &err)
 	d, err := codec.MonDecoder(m, ceph.MonPaxosMessage, 4, 3, false, false, limit)
 	if err != nil {
@@ -378,32 +282,22 @@ func DecodeMonPaxos(m message.Message, limit uint32) (p MonPaxos, err error) {
 	p.LatestVersion = d.U64()
 	p.LatestValue = d.Bytes()
 	n := d.Count(12, codec.MaxMonEntries)
-	p.Values = make([]MonPaxosValue, 0, n)
+	p.Values = make([]cephmon.MonPaxosValue, 0, n)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		p.Values = append(p.Values, MonPaxosValue{Version: d.U64(), Value: d.Bytes()})
+		p.Values = append(p.Values, cephmon.MonPaxosValue{Version: d.U64(), Value: d.Bytes()})
 	}
-	if !codec.Ascending(p.Values, func(a, b MonPaxosValue) int { return cmp.Compare(a.Version, b.Version) }) {
+	if !codec.Ascending(p.Values, func(a, b cephmon.MonPaxosValue) int { return cmp.Compare(a.Version, b.Version) }) {
 		d.Fail(fmt.Errorf("%w: Paxos value versions are not strictly ascending", message.ErrFrame))
 	}
 	p.FeatureMap = d.Bytes()
 	return p, codec.MonDone(d)
 }
 
-// MonJoin is MMonJoin 3/2 (only 3 admitted), a PaxosServiceMessage.
-type MonJoin struct {
-	PaxosVersion uint64
-	FSID         ceph.FSID
-	Name         string
-	Addresses    []ceph.Address
-	CrushLoc     map[string]string
-	ForceLoc     bool
-}
-
 // EncodeMonJoin builds MMonJoin 3/2; the pinned encoder asserts
 // SERVER_NAUTILUS.
-func EncodeMonJoin(j MonJoin, features uint64, limit uint32) (message.Message, error) {
+func EncodeMonJoin(j cephmon.MonJoin, features uint64, limit uint32) (message.Message, error) {
 	if features&codec.MonFeatureServerNautilus != codec.MonFeatureServerNautilus {
-		return message.Message{}, codec.ErrMonMessageFeature
+		return message.Message{}, ceph.ErrMonMessageFeature
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(j.PaxosVersion)
@@ -416,7 +310,7 @@ func EncodeMonJoin(j MonJoin, features uint64, limit uint32) (message.Message, e
 }
 
 // DecodeMonJoin reads MMonJoin 3/2.
-func DecodeMonJoin(m message.Message, limit uint32) (j MonJoin, err error) {
+func DecodeMonJoin(m message.Message, limit uint32) (j cephmon.MonJoin, err error) {
 	defer codec.MonWrap("MMonJoin", &err)
 	d, err := codec.MonDecoder(m, ceph.MonJoinMessage, 3, 2, false, false, limit)
 	if err != nil {
@@ -431,33 +325,12 @@ func DecodeMonJoin(m message.Message, limit uint32) (j MonJoin, err error) {
 	return j, codec.MonDone(d)
 }
 
-// MonNestedMessage is a message carried inside MForward or MRoute
-// (encode_message in ceph/ceph/blob/v20.2.4/src/msg/Message.cc): the legacy
-// 53-byte ceph_msg_header (with its source entity name and header CRC),
-// the 13-byte old footer and the three segments, each length-prefixed. It
-// is delivered raw: the library does not decode it as a message. The CRCs
-// are reported as received and not verified, as the pinned decode_message
-// with no CRC flags does not verify them; the encoder computes them as
-// Message::encode with MSG_CRC_ALL does. The header's segment lengths must
-// equal the segments that follow (a local refusal; the pinned encoder
-// always writes them equal).
-type MonNestedMessage struct {
-	Sequence, Transaction                   uint64
-	Type, Priority, Version, CompatVersion  uint16
-	DataOffset                              uint16
-	SourceType                              uint8
-	SourceNum                               uint64
-	Flags                                   uint8
-	HeaderCRC, FrontCRC, MiddleCRC, DataCRC uint32
-	Front, Middle, Data                     []byte
-}
-
 const (
 	nestedHeaderSize = 53
 	nestedFooterSize = 13
 )
 
-func encodeNested(e *codec.MonEncoder, n MonNestedMessage) {
+func encodeNested(e *codec.MonEncoder, n cephmon.MonNestedMessage) {
 	if !e.Take(0) {
 		return
 	}
@@ -489,7 +362,7 @@ func encodeNested(e *codec.MonEncoder, n MonNestedMessage) {
 	e.Bytes(n.Data)
 }
 
-func decodeNested(d *wire.Decoder) (n MonNestedMessage) {
+func decodeNested(d *wire.Decoder) (n cephmon.MonNestedMessage) {
 	h := d.Raw(nestedHeaderSize)
 	if h == nil {
 		return n
@@ -514,28 +387,12 @@ func decodeNested(d *wire.Decoder) (n MonNestedMessage) {
 	return n
 }
 
-// MonForward is MForward 4/4: a peon's forwarded client request. Caps is
-// the MonCap text (structure 4/4), Message the nested request (raw), and
-// ConFeatures, Entity and the client fields what the forwarding MON
-// recorded of the client's session. The pinned receiver trusts the
-// forwarded caps and entity name; whether to is the consumer's.
-type MonForward struct {
-	TID              uint64
-	ClientType       uint8
-	ClientAddrs      []ceph.Address
-	ClientSocketAddr ceph.Address
-	Caps             string
-	Message          MonNestedMessage
-	ConFeatures      uint64
-	Entity           ceph.EntityName
-}
-
 // EncodeMonForward builds MForward 4/4; the pinned encoder writes it only
 // to a peer with SERVER_NAUTILUS. The nested message is written as the
 // consumer encoded it, for features & ConFeatures.
-func EncodeMonForward(f MonForward, features uint64, limit uint32) (message.Message, error) {
+func EncodeMonForward(f cephmon.MonForward, features uint64, limit uint32) (message.Message, error) {
 	if features&codec.MonFeatureServerNautilus != codec.MonFeatureServerNautilus {
-		return message.Message{}, codec.ErrMonMessageFeature
+		return message.Message{}, ceph.ErrMonMessageFeature
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U64(f.TID)
@@ -551,7 +408,7 @@ func EncodeMonForward(f MonForward, features uint64, limit uint32) (message.Mess
 }
 
 // DecodeMonForward reads MForward 4/4. Byte slices alias m.
-func DecodeMonForward(m message.Message, limit uint32) (f MonForward, err error) {
+func DecodeMonForward(m message.Message, limit uint32) (f cephmon.MonForward, err error) {
 	defer codec.MonWrap("MForward", &err)
 	d, err := codec.MonDecoder(m, ceph.MonForwardMessage, 4, 4, false, false, limit)
 	if err != nil {
@@ -570,24 +427,14 @@ func DecodeMonForward(m message.Message, limit uint32) (f MonForward, err error)
 	return f, codec.MonDone(d)
 }
 
-// MonRoute is MRoute 3/3: a reply the leader routes back through the
-// forwarding peon. Message is nil for a route without a message. The
-// unused destination entity_inst_t is written as the pinned encoder writes
-// a default one and skipped on receipt.
-type MonRoute struct {
-	SessionMonTID   uint64
-	Message         *MonNestedMessage
-	SendOSDMapFirst uint32
-}
-
 // unsetEntityInst is a default entity_inst_t: entity_name_t type 0 and
 // number 0 and an AF_UNSPEC address of type 0 and nonce 0.
 func encodeUnsetEntityInst(e *codec.MonEncoder) {
-	encodeEntityInst(e, EntityInst{})
+	encodeEntityInst(e, cephmon.EntityInst{})
 }
 
 // EncodeMonRoute builds MRoute 3/3.
-func EncodeMonRoute(r MonRoute, limit uint32) (message.Message, error) {
+func EncodeMonRoute(r cephmon.MonRoute, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.U64(r.SessionMonTID)
 	encodeUnsetEntityInst(e)
@@ -600,7 +447,7 @@ func EncodeMonRoute(r MonRoute, limit uint32) (message.Message, error) {
 }
 
 // DecodeMonRoute reads MRoute 3/3. Byte slices alias m.
-func DecodeMonRoute(m message.Message, limit uint32) (r MonRoute, err error) {
+func DecodeMonRoute(m message.Message, limit uint32) (r cephmon.MonRoute, err error) {
 	defer codec.MonWrap("MRoute", &err)
 	d, err := codec.MonDecoder(m, ceph.MonRouteMessage, 3, 3, false, false, limit)
 	if err != nil {
@@ -616,34 +463,19 @@ func DecodeMonRoute(m message.Message, limit uint32) (r MonRoute, err error) {
 	return r, codec.MonDone(d)
 }
 
-// MonTimeValue is one rank's MTimeCheck2 skew or latency.
-type MonTimeValue struct {
-	Rank  int32
-	Value float64
-}
-
-// MonTimeCheck2 is MTimeCheck2 1/1. Skews and Latencies are in ascending
-// rank order.
-type MonTimeCheck2 struct {
-	Op               int32
-	Epoch, Round     uint64
-	Timestamp        codec.UTime
-	Skews, Latencies []MonTimeValue
-}
-
-func byRank(a, b MonTimeValue) int { return cmp.Compare(a.Rank, b.Rank) }
+func byRank(a, b cephmon.MonTimeValue) int { return cmp.Compare(a.Rank, b.Rank) }
 
 // EncodeMonTimeCheck2 builds MTimeCheck2 1/1.
-func EncodeMonTimeCheck2(t MonTimeCheck2, limit uint32) (message.Message, error) {
+func EncodeMonTimeCheck2(t cephmon.MonTimeCheck2, limit uint32) (message.Message, error) {
 	if !codec.Ascending(t.Skews, byRank) || !codec.Ascending(t.Latencies, byRank) {
-		return message.Message{}, fmt.Errorf("%w: ranks are not strictly ascending", codec.ErrMonMessageContent)
+		return message.Message{}, fmt.Errorf("%w: ranks are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U32(uint32(t.Op))
 	e.U64(t.Epoch)
 	e.U64(t.Round)
 	e.UTime(t.Timestamp)
-	for _, values := range [][]MonTimeValue{t.Skews, t.Latencies} {
+	for _, values := range [][]cephmon.MonTimeValue{t.Skews, t.Latencies} {
 		e.U32(uint32(len(values)))
 		for _, v := range values {
 			e.U32(uint32(v.Rank))
@@ -654,7 +486,7 @@ func EncodeMonTimeCheck2(t MonTimeCheck2, limit uint32) (message.Message, error)
 }
 
 // DecodeMonTimeCheck2 reads MTimeCheck2 1/1.
-func DecodeMonTimeCheck2(m message.Message, limit uint32) (t MonTimeCheck2, err error) {
+func DecodeMonTimeCheck2(m message.Message, limit uint32) (t cephmon.MonTimeCheck2, err error) {
 	defer codec.MonWrap("MTimeCheck2", &err)
 	d, err := codec.MonDecoder(m, ceph.MonTimeCheck2Message, 1, 1, false, false, limit)
 	if err != nil {
@@ -663,11 +495,11 @@ func DecodeMonTimeCheck2(m message.Message, limit uint32) (t MonTimeCheck2, err 
 	t.Op = int32(d.U32())
 	t.Epoch, t.Round = d.U64(), d.U64()
 	t.Timestamp = codec.DecodeUTime(d)
-	for _, out := range []*[]MonTimeValue{&t.Skews, &t.Latencies} {
+	for _, out := range []*[]cephmon.MonTimeValue{&t.Skews, &t.Latencies} {
 		n := d.Count(12, codec.MaxMonEntries)
-		values := make([]MonTimeValue, 0, n)
+		values := make([]cephmon.MonTimeValue, 0, n)
 		for i := 0; i < n && d.Err() == nil; i++ {
-			values = append(values, MonTimeValue{Rank: int32(d.U32()), Value: codec.DecodeFloat64(d)})
+			values = append(values, cephmon.MonTimeValue{Rank: int32(d.U32()), Value: codec.DecodeFloat64(d)})
 		}
 		if !codec.Ascending(values, byRank) {
 			d.Fail(fmt.Errorf("%w: ranks are not strictly ascending", message.ErrFrame))
@@ -677,33 +509,11 @@ func DecodeMonTimeCheck2(m message.Message, limit uint32) (t MonTimeCheck2, err 
 	return t, codec.MonDone(d)
 }
 
-// MonScrubCRC and MonScrubKeys are one ScrubResult prefix entry.
-type MonScrubCRC struct {
-	Prefix string
-	CRC    uint32
-}
-type MonScrubKeys struct {
-	Prefix string
-	Keys   uint64
-}
-
-// MonScrub is MMonScrub 2/2. The result is the ScrubResult structure
-// (1/1, mon/mon_types.h): per-prefix CRCs and key counts in ascending
-// prefix order.
-type MonScrub struct {
-	Op         uint8
-	Version    uint64
-	PrefixCRC  []MonScrubCRC
-	PrefixKeys []MonScrubKeys
-	NumKeys    int32
-	Key        [2]string
-}
-
 // EncodeMonScrub builds MMonScrub 2/2.
-func EncodeMonScrub(s MonScrub, limit uint32) (message.Message, error) {
-	if !codec.Ascending(s.PrefixCRC, func(a, b MonScrubCRC) int { return strings.Compare(a.Prefix, b.Prefix) }) ||
-		!codec.Ascending(s.PrefixKeys, func(a, b MonScrubKeys) int { return strings.Compare(a.Prefix, b.Prefix) }) {
-		return message.Message{}, fmt.Errorf("%w: scrub prefixes are not strictly ascending", codec.ErrMonMessageContent)
+func EncodeMonScrub(s cephmon.MonScrub, limit uint32) (message.Message, error) {
+	if !codec.Ascending(s.PrefixCRC, func(a, b cephmon.MonScrubCRC) int { return strings.Compare(a.Prefix, b.Prefix) }) ||
+		!codec.Ascending(s.PrefixKeys, func(a, b cephmon.MonScrubKeys) int { return strings.Compare(a.Prefix, b.Prefix) }) {
+		return message.Message{}, fmt.Errorf("%w: scrub prefixes are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U8(s.Op)
@@ -727,7 +537,7 @@ func EncodeMonScrub(s MonScrub, limit uint32) (message.Message, error) {
 }
 
 // DecodeMonScrub reads MMonScrub 2/2.
-func DecodeMonScrub(m message.Message, limit uint32) (s MonScrub, err error) {
+func DecodeMonScrub(m message.Message, limit uint32) (s cephmon.MonScrub, err error) {
 	defer codec.MonWrap("MMonScrub", &err)
 	d, err := codec.MonDecoder(m, ceph.MonScrubMessage, 2, 2, false, false, limit)
 	if err != nil {
@@ -738,14 +548,14 @@ func DecodeMonScrub(m message.Message, limit uint32) (s MonScrub, err error) {
 	v, p := d.Struct(1)
 	n := p.Count(8, codec.MaxMonEntries)
 	for i := 0; i < n && p.Err() == nil; i++ {
-		s.PrefixCRC = append(s.PrefixCRC, MonScrubCRC{Prefix: p.String(), CRC: p.U32()})
+		s.PrefixCRC = append(s.PrefixCRC, cephmon.MonScrubCRC{Prefix: p.String(), CRC: p.U32()})
 	}
 	n = p.Count(12, codec.MaxMonEntries)
 	for i := 0; i < n && p.Err() == nil; i++ {
-		s.PrefixKeys = append(s.PrefixKeys, MonScrubKeys{Prefix: p.String(), Keys: p.U64()})
+		s.PrefixKeys = append(s.PrefixKeys, cephmon.MonScrubKeys{Prefix: p.String(), Keys: p.U64()})
 	}
-	if !codec.Ascending(s.PrefixCRC, func(a, b MonScrubCRC) int { return strings.Compare(a.Prefix, b.Prefix) }) ||
-		!codec.Ascending(s.PrefixKeys, func(a, b MonScrubKeys) int { return strings.Compare(a.Prefix, b.Prefix) }) {
+	if !codec.Ascending(s.PrefixCRC, func(a, b cephmon.MonScrubCRC) int { return strings.Compare(a.Prefix, b.Prefix) }) ||
+		!codec.Ascending(s.PrefixKeys, func(a, b cephmon.MonScrubKeys) int { return strings.Compare(a.Prefix, b.Prefix) }) {
 		p.Fail(fmt.Errorf("%w: scrub prefixes are not strictly ascending", message.ErrFrame))
 	}
 	codec.End(d, v, 1, p)
@@ -754,15 +564,8 @@ func DecodeMonScrub(m message.Message, limit uint32) (s MonScrub, err error) {
 	return s, codec.MonDone(d)
 }
 
-// MonGlobalID is MMonGlobalID 1/1: a peon's request for a new global-ID
-// range above OldMaxID.
-type MonGlobalID struct {
-	PaxosVersion uint64
-	OldMaxID     uint64
-}
-
 // EncodeMonGlobalID builds MMonGlobalID 1/1.
-func EncodeMonGlobalID(g MonGlobalID, limit uint32) (message.Message, error) {
+func EncodeMonGlobalID(g cephmon.MonGlobalID, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(g.PaxosVersion)
 	e.U64(g.OldMaxID)
@@ -770,7 +573,7 @@ func EncodeMonGlobalID(g MonGlobalID, limit uint32) (message.Message, error) {
 }
 
 // DecodeMonGlobalID reads MMonGlobalID 1/1.
-func DecodeMonGlobalID(m message.Message, limit uint32) (g MonGlobalID, err error) {
+func DecodeMonGlobalID(m message.Message, limit uint32) (g cephmon.MonGlobalID, err error) {
 	defer codec.MonWrap("MMonGlobalID", &err)
 	d, err := codec.MonDecoder(m, ceph.MonGlobalIDMessage, 1, 1, false, false, limit)
 	if err != nil {
@@ -781,39 +584,17 @@ func DecodeMonGlobalID(m message.Message, limit uint32) (g MonGlobalID, err erro
 	return g, codec.MonDone(d)
 }
 
-// CryptoKey is a CryptoKey as encoded (auth/Crypto.cc): key type,
-// creation time and secret (u16 length).
-type CryptoKey struct {
-	Type    uint16
-	Created codec.UTime
-	Secret  []byte
-}
-
-// MonUsedPendingKey is one MMonUsedPendingKeys entry.
-type MonUsedPendingKey struct {
-	Entity ceph.EntityName
-	Key    CryptoKey
-}
-
-// MonUsedPendingKeys is MMonUsedPendingKeys 1/1: entities that
-// authenticated with their pending key, in ascending ceph.EntityName order. It
-// carries secrets; the library never logs them.
-type MonUsedPendingKeys struct {
-	PaxosVersion uint64
-	Keys         []MonUsedPendingKey
-}
-
 // EncodeMonUsedPendingKeys builds MMonUsedPendingKeys 1/1.
-func EncodeMonUsedPendingKeys(u MonUsedPendingKeys, limit uint32) (message.Message, error) {
-	if !codec.Ascending(u.Keys, func(a, b MonUsedPendingKey) int { return compareEntityName(a.Entity, b.Entity) }) {
-		return message.Message{}, fmt.Errorf("%w: entity names are not strictly ascending", codec.ErrMonMessageContent)
+func EncodeMonUsedPendingKeys(u cephmon.MonUsedPendingKeys, limit uint32) (message.Message, error) {
+	if !codec.Ascending(u.Keys, func(a, b cephmon.MonUsedPendingKey) int { return compareEntityName(a.Entity, b.Entity) }) {
+		return message.Message{}, fmt.Errorf("%w: entity names are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(u.PaxosVersion)
 	e.U32(uint32(len(u.Keys)))
 	for _, k := range u.Keys {
 		if len(k.Key.Secret) > 0xffff {
-			return message.Message{}, fmt.Errorf("%w: secret longer than 65535 bytes", codec.ErrMonMessageContent)
+			return message.Message{}, fmt.Errorf("%w: secret longer than 65535 bytes", ceph.ErrMonMessageContent)
 		}
 		e.U32(k.Entity.Type)
 		e.String(k.Entity.ID)
@@ -826,7 +607,7 @@ func EncodeMonUsedPendingKeys(u MonUsedPendingKeys, limit uint32) (message.Messa
 }
 
 // DecodeMonUsedPendingKeys reads MMonUsedPendingKeys 1/1. Secrets alias m.
-func DecodeMonUsedPendingKeys(m message.Message, limit uint32) (u MonUsedPendingKeys, err error) {
+func DecodeMonUsedPendingKeys(m message.Message, limit uint32) (u cephmon.MonUsedPendingKeys, err error) {
 	defer codec.MonWrap("MMonUsedPendingKeys", &err)
 	d, err := codec.MonDecoder(m, ceph.MonUsedPendingKeysMessage, 1, 1, false, false, limit)
 	if err != nil {
@@ -835,13 +616,13 @@ func DecodeMonUsedPendingKeys(m message.Message, limit uint32) (u MonUsedPending
 	u.PaxosVersion = codec.DecodePaxos(d)
 	n := d.Count(4+4+2+8+2, codec.MaxMonEntries)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		k := MonUsedPendingKey{Entity: ceph.EntityName{Type: d.U32(), ID: d.String()}}
+		k := cephmon.MonUsedPendingKey{Entity: ceph.EntityName{Type: d.U32(), ID: d.String()}}
 		k.Key.Type = d.U16()
 		k.Key.Created = codec.DecodeUTime(d)
 		k.Key.Secret = d.Raw(uint32(d.U16()))
 		u.Keys = append(u.Keys, k)
 	}
-	if !codec.Ascending(u.Keys, func(a, b MonUsedPendingKey) int { return compareEntityName(a.Entity, b.Entity) }) {
+	if !codec.Ascending(u.Keys, func(a, b cephmon.MonUsedPendingKey) int { return compareEntityName(a.Entity, b.Entity) }) {
 		d.Fail(fmt.Errorf("%w: entity names are not strictly ascending", message.ErrFrame))
 	}
 	return u, codec.MonDone(d)
@@ -851,16 +632,8 @@ func DecodeMonUsedPendingKeys(m message.Message, limit uint32) (u MonUsedPending
 // (mon/health_check.h).
 const healthCheckMapVersion = 1
 
-// MonHealthChecks is MMonHealthChecks 1/1. HealthChecks is one complete
-// health_check_map_t structure, the consumer's. PaxosVersion is 1 from a
-// pinned sender.
-type MonHealthChecks struct {
-	PaxosVersion uint64
-	HealthChecks []byte
-}
-
 // EncodeMonHealthChecks builds MMonHealthChecks 1/1.
-func EncodeMonHealthChecks(h MonHealthChecks, limit uint32) (message.Message, error) {
+func EncodeMonHealthChecks(h cephmon.MonHealthChecks, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(h.PaxosVersion)
 	e.RawStructure("health_checks", h.HealthChecks, healthCheckMapVersion)
@@ -868,7 +641,7 @@ func EncodeMonHealthChecks(h MonHealthChecks, limit uint32) (message.Message, er
 }
 
 // DecodeMonHealthChecks reads MMonHealthChecks 1/1.
-func DecodeMonHealthChecks(m message.Message, limit uint32) (h MonHealthChecks, err error) {
+func DecodeMonHealthChecks(m message.Message, limit uint32) (h cephmon.MonHealthChecks, err error) {
 	defer codec.MonWrap("MMonHealthChecks", &err)
 	d, err := codec.MonDecoder(m, ceph.MonHealthChecksMessage, 1, 1, false, false, limit)
 	if err != nil {
@@ -879,19 +652,9 @@ func DecodeMonHealthChecks(m message.Message, limit uint32) (h MonHealthChecks, 
 	return h, codec.MonDone(d)
 }
 
-// LogAck is MLogAck 1/1: the last log entry the receiver of an MLog
-// committed, for a channel. The pinned decoder reads the channel only when
-// bytes remain; HasChannel reports whether it was present.
-type LogAck struct {
-	FSID       ceph.FSID
-	Last       uint64
-	Channel    string
-	HasChannel bool
-}
-
 // EncodeLogAck builds MLogAck 1/1; the pinned encoder always writes the
 // channel.
-func EncodeLogAck(a LogAck, limit uint32) (message.Message, error) {
+func EncodeLogAck(a cephmon.LogAck, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Raw(a.FSID[:])
 	e.U64(a.Last)
@@ -900,7 +663,7 @@ func EncodeLogAck(a LogAck, limit uint32) (message.Message, error) {
 }
 
 // DecodeLogAck reads MLogAck 1/1.
-func DecodeLogAck(m message.Message, limit uint32) (a LogAck, err error) {
+func DecodeLogAck(m message.Message, limit uint32) (a cephmon.LogAck, err error) {
 	defer codec.MonWrap("MLogAck", &err)
 	d, err := codec.MonDecoder(m, ceph.LogAckMessage, 1, 1, false, false, limit)
 	if err != nil {

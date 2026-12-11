@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -113,7 +114,7 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 	// observes it independently.
 	for _, offset := range []uint64{8192, 0x11000, 0x20000} {
 		write := osd.Operation{Code: osd.Write, Offset: offset, Length: 4, Data: []byte{0, 255, 66, byte(offset >> 12)}}
-		if reply, err := connections[sparse].Request(ctx, request(sparse, write)); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if reply, err := connections[sparse].Request(ctx, request(sparse, write)); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("owned sparse object write", reply, err)
 		}
 	}

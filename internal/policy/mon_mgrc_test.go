@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"testing"
@@ -66,7 +65,7 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 		tr, err := HandshakeMonMgrc(context.Background(), client, target, 4100, MonRoleAuth{Authorizer: authorizer, Rank: 2}, messenger.SecureMode, 1<<20, 3*time.Second, instance)
 		result := <-done
 		if !lossy {
-			if !errors.Is(err, transport.ErrFeatures) {
+			if !errors.Is(err, ceph.ErrFeatures) {
 				t.Fatalf("stateful MGR answer admitted: %v", err)
 			}
 			continue

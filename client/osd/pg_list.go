@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -70,18 +72,6 @@ func PlainPGListFilter(key string, value []byte) PGListFilter {
 	return PGListFilter{Name: "plain", Input: e.Data}
 }
 
-// PGCursor preserves a current compatible hobject_t and its raw envelope.
-// Raw may be passed to the next ListPG call. Max is the global maximum
-// sentinel; End in PGListReply is the end-of-this-PG indication.
-type PGCursor struct {
-	Key, Object, Namespace string
-	Snapshot               uint64
-	Hash                   uint32
-	Max                    bool
-	Pool                   int64
-	Raw                    []byte
-}
-
 // PGListEntry is raw naming/locator metadata, in server traversal order.
 type PGListEntry struct{ Namespace, Object, Key string }
 
@@ -91,7 +81,7 @@ type PGListEntry struct{ Namespace, Object, Key string }
 // cursor progression, epoch/map changes and recovery. No page is resent.
 type PGListReply struct {
 	Reply
-	Cursor  PGCursor
+	Cursor  cephosd.PGCursor
 	Entries []PGListEntry
 	End     bool
 }
@@ -135,7 +125,7 @@ func (o *Connection) ListPG(ctx context.Context, request PGListRequest) (PGListR
 	if err != nil {
 		return result, err
 	} // Already validated; retained as a defensive guard.
-	result.Cursor = PGCursor{Key: page.Cursor.Key, Object: page.Cursor.Object, Namespace: page.Cursor.Namespace, Snapshot: page.Cursor.Snap, Hash: page.Cursor.Hash, Max: page.Cursor.Max, Pool: page.Cursor.Pool, Raw: page.Cursor.Raw}
+	result.Cursor = page.Cursor
 	result.Entries = make([]PGListEntry, len(page.Entries))
 	for i, e := range page.Entries {
 		result.Entries[i] = PGListEntry{Namespace: e.Namespace, Object: e.Object, Key: e.Key}
@@ -178,7 +168,7 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 	m, err := encode(c.options.OSDProfile.RequestV9(), c.options.OSDProfile.ReplicatedPG())
 	if err != nil {
 		if errors.Is(err, osdproto.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
+			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
 		}
 		return result, osdproto.Reply{}, err
 	}
@@ -205,7 +195,7 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 	result = publicOSDReply(decoded)
 	result.Submission = submission
 	result.Transaction, result.GlobalID = reply.Transaction, o.globalID
-	redirect := errors.Is(err, osdproto.ErrRedirect)
+	redirect := errors.Is(err, cephosd.ErrRedirect)
 	if err == nil || redirect {
 		err = validate(decoded, redirect)
 	}
@@ -215,7 +205,7 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 		return result, decoded, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	if redirect {
-		return result, decoded, ErrRedirect
+		return result, decoded, cephosd.ErrRedirect
 	}
 	if result.Code < 0 {
 		return result, decoded, &Error{Code: result.Code}

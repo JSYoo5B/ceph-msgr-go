@@ -11,12 +11,6 @@ import (
 // bounded; implicit whole-object reads are unsupported.
 const Checksum Opcode = Opcode(ceph.OSDOpChecksum)
 
-const (
-	ChecksumXXHash32 uint8 = osdproto.ChecksumXXHash32
-	ChecksumXXHash64 uint8 = osdproto.ChecksumXXHash64
-	ChecksumCRC32C   uint8 = osdproto.ChecksumCRC32C
-)
-
 // ChecksumInput selects a checksum algorithm and its seed.
 // ChunkSize zero produces one checksum; otherwise Length must be a multiple
 // of ChunkSize. CRC32C and xxHash32 require a seed fitting uint32; xxHash64
@@ -36,6 +30,8 @@ type ChecksumResult struct {
 	Values    []uint64
 }
 
+// publicChecksum decodes the checksum values from the operation data, which
+// the codec's ChecksumResult keeps raw.
 func publicChecksum(result osdproto.ChecksumResult, data []byte) ChecksumResult {
 	values, _ := osdproto.DecodeChecksum(result.Type, data) // the decoder checks count bounds; validation follows conversion
 	return ChecksumResult{ChunkSize: result.ChunkSize, Type: result.Type, Values: values}

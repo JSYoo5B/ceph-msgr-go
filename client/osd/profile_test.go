@@ -3,6 +3,7 @@ package osd
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 
@@ -48,7 +49,7 @@ func TestOSDProfilePlacementAdmission(t *testing.T) {
 }
 
 func TestOSDProfileConnectionAdmission(t *testing.T) {
-	if _, err := control.Dial(context.Background(), control.Options{EnableOSD: true, OSDProfile: 255}); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if _, err := control.Dial(context.Background(), control.Options{EnableOSD: true, OSDProfile: 255}); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("unknown profile admitted", err)
 	}
 	if _, err := control.Dial(context.Background(), control.Options{OSDProfile: control.OSDProfileReplicatedPG}); !errors.Is(err, control.ErrOSDDisabled) {

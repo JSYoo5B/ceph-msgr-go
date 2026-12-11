@@ -2,22 +2,10 @@ package mds
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// InboundRequest is an MClientRequest received by an MDS. HeadVersion is the
-// embedded ceph_mds_request_head's version, 1, 2 or 3, which a stock client
-// selects from the CephFS features the MDS advertised (1 without
-// 32BITS_RETRY_FWD, 2 without HAS_OWNER_UIDGID, 3 otherwise); the consumer
-// may compare it with its advertisement. Below version 3 the head carries no
-// owner IDs and OwnerUID/OwnerGID are the caller's, and at version 1 only the
-// legacy 8-bit retry and forward counts exist, as the native decoder fills
-// them. The request's TID is ClientInbound.TID.
-type InboundRequest struct {
-	HeadVersion uint16
-	ClientRequest
-}
 
 // decodeServerRequest decodes a client's MClientRequest 6/1 on a session
 // with FS_BTIME (the legacy head is refused) and its data segment. A version
@@ -26,24 +14,24 @@ type InboundRequest struct {
 // writes one. A version 2 or 3 head's legacy 8-bit counts must be the low
 // bytes of the 32-bit ones, as the pinned encoder writes them. Releases,
 // GIDs and byte strings are bounded before allocation.
-func decodeServerRequest(m message.Message, features uint64, limit uint32) (InboundRequest, error) {
+func decodeServerRequest(m message.Message, features uint64, limit uint32) (cephmds.InboundRequest, error) {
 	if err := serverEnvelope(m, ceph.ClientRequestMessage, limit, false, true, [2]uint16{6, 1}); err != nil {
-		return InboundRequest{}, err
+		return cephmds.InboundRequest{}, err
 	}
 	if features&featureFSBTime == 0 {
-		return InboundRequest{}, serverVersion("MClientRequest legacy head (no FS_BTIME) is not implemented")
+		return cephmds.InboundRequest{}, serverVersion("MClientRequest legacy head (no FS_BTIME) is not implemented")
 	}
-	var r InboundRequest
+	var r cephmds.InboundRequest
 	d := cloneFront(m)
 	r.HeadVersion = d.U16()
 	if d.Err() == nil && (r.HeadVersion < 1 || r.HeadVersion > RequestHeadVersion) {
-		return InboundRequest{}, serverVersion("MClientRequest head version %d", r.HeadVersion)
+		return cephmds.InboundRequest{}, serverVersion("MClientRequest head version %d", r.HeadVersion)
 	}
 	r.OldestClientTID, r.MDSMapEpoch, r.Flags = d.U64(), d.U32(), d.U32()
 	legacyRetry, legacyForward := d.U8(), d.U8()
 	releases := uint32(d.U16())
 	r.Op, r.CallerUID, r.CallerGID, r.Ino = d.U32(), d.U32(), d.U32(), d.U64()
-	copy(r.Args[:], d.Raw(RequestArgsBytes))
+	copy(r.Args[:], d.Raw(cephmds.RequestArgsBytes))
 	r.Retry, r.Forward = uint32(legacyRetry), uint32(legacyForward)
 	if r.HeadVersion >= 2 {
 		r.Retry, r.Forward = d.U32(), d.U32()
@@ -64,10 +52,10 @@ func decodeServerRequest(m message.Message, features uint64, limit uint32) (Inbo
 		releases = 0
 	}
 	if releases != 0 {
-		r.Releases = make([]RequestRelease, releases)
+		r.Releases = make([]cephmds.RequestRelease, releases)
 	}
 	for i := range r.Releases {
-		rel := RequestRelease{Ino: d.U64(), CapID: d.U64(), Caps: d.U32(), Wanted: d.U32(), Seq: d.U32(), IssueSeq: d.U32(), MSeq: d.U32(), DentrySeq: d.U32()}
+		rel := cephmds.RequestRelease{Ino: d.U64(), CapID: d.U64(), Caps: d.U32(), Wanted: d.U32(), Seq: d.U32(), IssueSeq: d.U32(), MSeq: d.U32(), DentrySeq: d.U32()}
 		rel.DentryName = string(d.Raw(d.U32()))
 		r.Releases[i] = rel
 	}
@@ -80,7 +68,7 @@ func decodeServerRequest(m message.Message, features uint64, limit uint32) (Inbo
 	}
 	r.AlternateName, r.FscryptAuth, r.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
 	if err := d.Done(); err != nil {
-		return InboundRequest{}, serverDecoded(err)
+		return cephmds.InboundRequest{}, serverDecoded(err)
 	}
 	r.Data = cloneOrNil(m.Data)
 	return r, nil
@@ -91,7 +79,7 @@ func decodeServerRequest(m message.Message, features uint64, limit uint32) (Inbo
 // wire error code, as errorcode32_t writes it on the pinned Linux build),
 // then the consumer's trace, extra and snap blobs, each bounded by the frame
 // limit and written unchanged.
-func EncodeClientReply(r ClientReply, tid uint64, limit uint32) (message.Message, error) {
+func EncodeClientReply(r cephmds.ClientReply, tid uint64, limit uint32) (message.Message, error) {
 	if err := serverWithin(limit, uint64(len(r.Trace)), uint64(len(r.Extra)), uint64(len(r.Snap))); err != nil {
 		return message.Message{}, err
 	}
@@ -111,7 +99,7 @@ func EncodeClientReply(r ClientReply, tid uint64, limit uint32) (message.Message
 // EncodeRequestForward builds MClientRequestForward 1/1 with the request's
 // tid. The pinned constructor asserts client_must_resend, so MustResend
 // false is refused with ErrServerMessageContent.
-func EncodeRequestForward(f RequestForward, tid uint64, limit uint32) (message.Message, error) {
+func EncodeRequestForward(f cephmds.RequestForward, tid uint64, limit uint32) (message.Message, error) {
 	if !f.MustResend {
 		return message.Message{}, serverContent("MClientRequestForward without client_must_resend")
 	}

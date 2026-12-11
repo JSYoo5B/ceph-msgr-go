@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"sort"
 	"strings"
@@ -211,7 +212,7 @@ func omapInputBytes(op Operation, limit uint32) (uint64, error) {
 	case ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapClear:
 		return 0, nil
 	}
-	return 0, ErrOperation
+	return 0, cephosd.ErrOperation
 }
 
 func canonicalOmapKeys(keys []string) ([]string, error) {
@@ -277,7 +278,7 @@ func validateOmapOperation(op Operation, limit uint32) (uint64, uint64, error) {
 			switch assertion.Comparison {
 			case OmapCompareEqual, OmapCompareGreater, OmapCompareLess:
 			default:
-				return 0, 0, ErrOperation
+				return 0, 0, cephosd.ErrOperation
 			}
 		}
 		if _, err := canonicalOmapAssertions(op.Omap.Assertions); err != nil {
@@ -338,7 +339,7 @@ func appendOmapInput(data []byte, op Operation) []byte {
 // independently validated by the session's caller.
 func ValidateOmapReply(requested Operation, reply OperationResult, success bool) error {
 	if !IsOmapOperation(requested.Code) {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	inputBytes, err := omapInputBytes(requested, math.MaxUint32)
 	if err != nil {

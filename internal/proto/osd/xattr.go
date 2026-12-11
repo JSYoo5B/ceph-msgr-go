@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
@@ -103,7 +104,7 @@ func validateXattrOperation(op Operation, limit uint32) (uint64, uint64, error) 
 			return 0, 0, ErrRequest
 		}
 		if (op.Xattr.ComparisonMode != XattrCompareString && op.Xattr.ComparisonMode != XattrCompareU64) || op.Xattr.ComparisonOp < XattrCompareEqual || op.Xattr.ComparisonOp > XattrCompareLessEqual {
-			return 0, 0, ErrOperation
+			return 0, 0, cephosd.ErrOperation
 		}
 		if op.Xattr.ComparisonMode == XattrCompareU64 && len(op.Data) != 8 {
 			return 0, 0, ErrRequest
@@ -120,7 +121,7 @@ func validateXattrOperation(op Operation, limit uint32) (uint64, uint64, error) 
 		}
 		return FlagWrite, inputBytes, nil
 	}
-	return 0, 0, ErrOperation
+	return 0, 0, cephosd.ErrOperation
 }
 
 // ValidateXattrReply compares only the xattr-specific union and output budget.
@@ -128,7 +129,7 @@ func validateXattrOperation(op Operation, limit uint32) (uint64, uint64, error) 
 // completion and payload splitting. success excludes an aborted/unexecuted op.
 func ValidateXattrReply(requested Operation, reply OperationResult, success bool) error {
 	if !IsXattrOperation(requested.Code) {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if reply.Code != requested.Code || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr.NameLength != uint32(len(requested.Xattr.Name)) || reply.Xattr.ComparisonOp != requested.Xattr.ComparisonOp || reply.Xattr.ComparisonMode != requested.Xattr.ComparisonMode {
 		return errors.New("OSD xattr reply union differs from submitted operation")
@@ -176,7 +177,7 @@ func decodeXattrUnion(d *wire.Decoder, code uint16) XattrResult {
 	}
 	if code == ceph.OSDOpCompareXattr {
 		if (x.ComparisonMode != XattrCompareString && x.ComparisonMode != XattrCompareU64) || x.ComparisonOp < XattrCompareEqual || x.ComparisonOp > XattrCompareLessEqual {
-			d.Fail(ErrOperation)
+			d.Fail(cephosd.ErrOperation)
 		}
 		if x.ComparisonMode == XattrCompareU64 && x.ValueLength != 8 {
 			d.Fail(message.ErrFrame)

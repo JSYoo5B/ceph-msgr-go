@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"reflect"
@@ -74,13 +75,13 @@ func encodeInbound(t testing.TB, in ClientInbound) message.Message {
 	return m
 }
 
-func sampleRequest(headVersion uint16) *InboundRequest {
-	r := &InboundRequest{HeadVersion: headVersion, ClientRequest: ClientRequest{
-		OldestClientTID: 0x50, MDSMapEpoch: 9, Flags: RequestFlagWantDentry, Retry: 3, Forward: 1, Op: OpMkdir,
+func sampleRequest(headVersion uint16) *cephmds.InboundRequest {
+	r := &cephmds.InboundRequest{HeadVersion: headVersion, ClientRequest: cephmds.ClientRequest{
+		OldestClientTID: 0x50, MDSMapEpoch: 9, Flags: cephmds.RequestFlagWantDentry, Retry: 3, Forward: 1, Op: cephmds.OpMkdir,
 		CallerUID: 1000, CallerGID: 1001, Ino: 0x10000000009, OwnerUID: 1000, OwnerGID: 1001,
-		Path:     FilePath{Ino: 0x10000000000, Path: "newdir"},
-		Releases: []RequestRelease{{Ino: 0x10000000000, CapID: 0x7777, Caps: 5, Wanted: 1, Seq: 4, IssueSeq: 3, MSeq: 1, DentrySeq: 2, DentryName: "newdir"}},
-		Stamp:    Time{1700000700, 11}, GIDs: []uint64{1001, 1002}, AlternateName: []byte("alt"),
+		Path:     cephmds.FilePath{Ino: 0x10000000000, Path: "newdir"},
+		Releases: []cephmds.RequestRelease{{Ino: 0x10000000000, CapID: 0x7777, Caps: 5, Wanted: 1, Seq: 4, IssueSeq: 3, MSeq: 1, DentrySeq: 2, DentryName: "newdir"}},
+		Stamp:    cephmds.Time{Seconds: 1700000700, Nanoseconds: 11}, GIDs: []uint64{1001, 1002}, AlternateName: []byte("alt"),
 		FscryptAuth: []byte{1}, FscryptFile: []byte{2, 3}, Data: []byte("value"),
 	}}
 	r.Args[0] = 0xed
@@ -95,26 +96,26 @@ func sampleRequest(headVersion uint16) *InboundRequest {
 
 func sampleInbound() map[string]ClientInbound {
 	flock := []byte{1, 0, 0, 0, 9, 9, 0, 0, 0, 0}
-	caps := []CapReconnect{
+	caps := []cephmds.CapReconnect{
 		{Ino: 0x10000000000, CapID: 0x7778, Issued: 1, SnapRealm: 1, PathBase: 1, Path: "dir", SnapFollows: NoSnap + 1},
 		{Ino: 0x10000000001, CapID: 0x7777, Wanted: 4, Issued: 5, SnapRealm: 0x10000000000, PathBase: 0x10000000000, Path: "file", SnapFollows: 5, Flock: flock},
 	}
 	return map[string]ClientInbound{
-		"session-open": {Session: &ClientSession{Version: 7, Op: SessionRequestOpen, Metadata: map[string]string{"entity_id": "admin", "root": "/"},
+		"session-open": {Session: &cephmds.ClientSession{Version: 7, Op: SessionRequestOpen, Metadata: map[string]string{"entity_id": "admin", "root": "/"},
 			SupportedFeatures: CephFSClientFeatures, MetricFlags: []byte{0xff, 3, 0, 0, 0, 0, 0, 0}, OldestClientTID: NoOldestClientTID}},
-		"session-renewcaps": {Session: &ClientSession{Version: 1, Op: SessionRequestRenewCaps, Sequence: 5, OldestClientTID: NoOldestClientTID}},
-		"reconnect-v5":      {Reconnect: &InboundReconnect{Version: 5, Caps: caps, Realms: []RealmReconnect{{Ino: 0x10000000000, Seq: 4, Parent: 1}}, More: true}},
-		"reconnect-v3":      {Reconnect: &InboundReconnect{Version: 3, Caps: caps}},
-		"reclaim":           {Reclaim: &Reclaim{UUID: "uuid", Flags: ReclaimReset}},
+		"session-renewcaps": {Session: &cephmds.ClientSession{Version: 1, Op: SessionRequestRenewCaps, Sequence: 5, OldestClientTID: NoOldestClientTID}},
+		"reconnect-v5":      {Reconnect: &cephmds.InboundReconnect{Version: 5, Caps: caps, Realms: []cephmds.RealmReconnect{{Ino: 0x10000000000, Seq: 4, Parent: 1}}, More: true}},
+		"reconnect-v3":      {Reconnect: &cephmds.InboundReconnect{Version: 3, Caps: caps}},
+		"reclaim":           {Reclaim: &cephmds.Reclaim{UUID: "uuid", Flags: ReclaimReset}},
 		"request-v1":        {TID: 0x51, Request: sampleRequest(1)},
 		"request-v2":        {TID: 0x52, Request: sampleRequest(2)},
 		"request-v3":        {TID: 0x53, Request: sampleRequest(3)},
-		"caps-flush": {TID: 77, Caps: &Caps{Op: CapOpFlush, Ino: 0x10000000001, CapID: 0x7777, Seq: 11, Caps: 0x55, Dirty: 0x100,
-			Size: 20000, Layout: FileLayout{StripeUnit: 4096, Pool: 3, PoolNamespace: "ns"}, Xattrs: []byte{0, 0, 0, 0},
+		"caps-flush": {TID: 77, Caps: &cephmds.Caps{Op: cephmds.CapOpFlush, Ino: 0x10000000001, CapID: 0x7777, Seq: 11, Caps: 0x55, Dirty: 0x100,
+			Size: 20000, Layout: cephmds.FileLayout{StripeUnit: 4096, Pool: 3, PoolNamespace: "ns"}, Xattrs: []byte{0, 0, 0, 0},
 			InlineVersion: ^uint64(0), Files: -1, Subdirs: -1, OldestFlushTID: 76}},
-		"cap-release": {CapRelease: &CapRelease{Items: []CapItem{{Ino: 1, CapID: 2, MigrateSeq: 3, IssueSeq: 4}}, OSDEpochBarrier: 19}},
-		"lease":       {Lease: &Lease{Action: LeaseRelease, Mask: 1, Ino: 0x10000000000, First: 2, Last: NoSnap + 1, Seq: 4, DentryName: "file"}},
-		"metrics": {Metrics: &ClientMetrics{Updates: []ClientMetric{
+		"cap-release": {CapRelease: &cephmds.CapRelease{Items: []cephmds.CapItem{{Ino: 1, CapID: 2, MigrateSeq: 3, IssueSeq: 4}}, OSDEpochBarrier: 19}},
+		"lease":       {Lease: &cephmds.Lease{Action: cephmds.LeaseRelease, Mask: 1, Ino: 0x10000000000, First: 2, Last: NoSnap + 1, Seq: 4, DentryName: "file"}},
+		"metrics": {Metrics: &cephmds.ClientMetrics{Updates: []cephmds.ClientMetric{
 			{Type: 0, Version: 1, Compat: 1, Payload: make([]byte, 24)}, {Type: 1, Version: 2, Compat: 1, Payload: make([]byte, 32)},
 			{Type: 9, Version: 1, Compat: 1, Payload: make([]byte, 16)}}}},
 	}
@@ -165,7 +166,7 @@ func TestDecodeClientInboundRefusesOtherVersions(t *testing.T) {
 			}
 			other := m
 			other.Version, other.CompatVersion = h[0], h[1]
-			if _, _, err := DecodeClientInbound(other, serverTestFeatures, 0); !errors.Is(err, ErrServerMessageVersion) || !errors.Is(err, wire.ErrVersion) {
+			if _, _, err := DecodeClientInbound(other, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageVersion) || !errors.Is(err, wire.ErrVersion) {
 				t.Fatal(name, h, err)
 			}
 		}
@@ -179,7 +180,7 @@ func TestDecodeClientInboundFeatureForms(t *testing.T) {
 		without uint64
 	}{{"caps-flush", featureFlock}, {"caps-flush", featureExportPeer}, {"request-v3", featureFSBTime}, {"reconnect-v3", featureMDSEnc}} {
 		m := encodeInbound(t, in[c.name])
-		if _, _, err := DecodeClientInbound(m, serverTestFeatures&^c.without, 0); !errors.Is(err, ErrServerMessageVersion) {
+		if _, _, err := DecodeClientInbound(m, serverTestFeatures&^c.without, 0); !errors.Is(err, cephmds.ErrServerMessageVersion) {
 			t.Fatal(c.name, err)
 		}
 	}
@@ -193,7 +194,7 @@ func TestDecodeClientInboundFeatureForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	caps.InlineData = []byte("x")
-	if _, _, err := DecodeClientInbound(EncodeCaps(caps, 0), serverTestFeatures&^featureMDSInlineData, 0); !errors.Is(err, ErrServerMessageContent) {
+	if _, _, err := DecodeClientInbound(EncodeCaps(caps, 0), serverTestFeatures&^featureMDSInlineData, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 }
@@ -221,8 +222,8 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 	unsorted.String("1")
 	unsorted.String("a")
 	unsorted.String("2")
-	unsorted.Raw(encodeSessionFront(ClientSession{Metadata: map[string]string{"k": "v"}})[SessionHeadBytes+4+5+5:])
-	capsWith := func(f func(c *Caps)) message.Message {
+	unsorted.Raw(encodeSessionFront(cephmds.ClientSession{Metadata: map[string]string{"k": "v"}})[SessionHeadBytes+4+5+5:])
+	capsWith := func(f func(c *cephmds.Caps)) message.Message {
 		c := *in["caps-flush"].Caps
 		f(&c)
 		return EncodeCaps(c, 0)
@@ -237,7 +238,7 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 		}),
 		"request head v4":        mutate("request-v3", func(m *message.Message) { m.Front[0] = 4 }),
 		"request head v0":        mutate("request-v3", func(m *message.Message) { m.Front[0] = 0 }),
-		"request struct_len":     mutate("request-v3", func(m *message.Message) { m.Front[2+8+4+4+1+1+2+4+4+4+8+RequestArgsBytes+8]++ }),
+		"request struct_len":     mutate("request-v3", func(m *message.Message) { m.Front[2+8+4+4+1+1+2+4+4+4+8+cephmds.RequestArgsBytes+8]++ }),
 		"request legacy retry":   mutate("request-v2", func(m *message.Message) { m.Front[18]++ }),
 		"request trailing":       mutate("request-v1", func(m *message.Message) { m.Front = append(m.Front, 0) }),
 		"request releases bound": mutate("request-v1", func(m *message.Message) { m.Front[20], m.Front[21] = 0xff, 0xff }),
@@ -247,17 +248,17 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 		"reconnect v3 unordered": mutate("reconnect-v3", func(m *message.Message) {
 			c := in["reconnect-v3"].Reconnect.Caps
 			e := wire.Encoder{}
-			encodeReconnectCaps(&e, []CapReconnect{c[1], c[0]})
+			encodeReconnectCaps(&e, []cephmds.CapReconnect{c[1], c[0]})
 			m.Data = e.Data
 		}),
 		"reconnect front":    mutate("reconnect-v5", func(m *message.Message) { m.Front = []byte{0} }),
 		"metric type 10":     mutate("metrics", func(m *message.Message) { m.Front[4] = 10 }),
 		"metric version":     mutate("metrics", func(m *message.Message) { m.Front[8] = 2 }),
 		"metric count":       mutate("metrics", func(m *message.Message) { m.Front[3] = 0x10 }),
-		"caps cas hash":      capsWith(func(c *Caps) { c.Layout.CASHash = 1 }),
-		"caps negative pool": capsWith(func(c *Caps) { c.Layout.Pool = -1 }),
+		"caps cas hash":      capsWith(func(c *cephmds.Caps) { c.Layout.CASHash = 1 }),
+		"caps negative pool": capsWith(func(c *cephmds.Caps) { c.Layout.Pool = -1 }),
 		"caps export padding": func() message.Message {
-			m := EncodeCaps(Caps{Op: CapOpExport, Peer: CapPeer{MDS: 1}}, 0)
+			m := EncodeCaps(cephmds.Caps{Op: cephmds.CapOpExport, Peer: cephmds.CapPeer{MDS: 1}}, 0)
 			m.Front[capsHeadBytes+capPeerBytes] = 1
 			return m
 		}(),
@@ -267,10 +268,10 @@ func TestDecodeClientInboundRefusesContent(t *testing.T) {
 	}
 	for name, m := range refused {
 		_, known, err := DecodeClientInbound(m, serverTestFeatures, 0)
-		if !known || !errors.Is(err, ErrServerMessageContent) && !errors.Is(err, ErrServerMessageVersion) && !errors.Is(err, message.ErrFrame) {
+		if !known || !errors.Is(err, cephmds.ErrServerMessageContent) && !errors.Is(err, cephmds.ErrServerMessageVersion) && !errors.Is(err, message.ErrFrame) {
 			t.Fatal(name, known, err)
 		}
-		if (name == "session v7 without metadata or features" || name == "request head v4" || name == "request head v0") && !errors.Is(err, ErrServerMessageVersion) {
+		if (name == "session v7 without metadata or features" || name == "request head v4" || name == "request head v0") && !errors.Is(err, cephmds.ErrServerMessageVersion) {
 			t.Fatal(name, "is a header version refusal", err)
 		}
 	}
@@ -285,33 +286,33 @@ func TestCheckReconnectVersion(t *testing.T) {
 		v        uint16
 		features []byte
 	}{{3, multi}, {5, nil}, {4, multi}, {2, nil}} {
-		if err := CheckReconnectVersion(c.v, c.features); !errors.Is(err, ErrServerMessageVersion) {
+		if err := CheckReconnectVersion(c.v, c.features); !errors.Is(err, cephmds.ErrServerMessageVersion) {
 			t.Fatal(c, err)
 		}
 	}
 }
 
-func sampleOutbound() map[string]ClientOutbound {
-	return map[string]ClientOutbound{
-		"session-open": {Session: &ClientSession{Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, MetricFlags: []byte{0xff, 3, 0, 0, 0, 0, 0, 0},
-			CapAuths:        []CapAuth{{UID: -1, GIDs: []uint32{1, 2}, Path: "volumes", FilesystemName: "cephfs", RootSquash: true, Readable: true}},
+func sampleOutbound() map[string]cephmds.ClientOutbound {
+	return map[string]cephmds.ClientOutbound{
+		"session-open": {Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: CephFSClientFeatures, MetricFlags: []byte{0xff, 3, 0, 0, 0, 0, 0, 0},
+			CapAuths:        []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1, 2}, Path: "volumes", FilesystemName: "cephfs", RootSquash: true, Readable: true}},
 			OldestClientTID: NoOldestClientTID}},
-		"session-recall": {Session: &ClientSession{Op: SessionRecallState, MaxCaps: 100, OldestClientTID: NoOldestClientTID}},
-		"session-reject": {Session: &ClientSession{Op: SessionReject, Metadata: map[string]string{"error_string": "blocklisted"}, Flags: SessionFlagBlocklisted, OldestClientTID: NoOldestClientTID}},
-		"reply": {TID: 0x53, Reply: &ClientReply{ReplyHead: ReplyHead{Op: OpMkdir, Result: -2, MDSMapEpoch: 9, Safe: true, IsTarget: true},
+		"session-recall": {Session: &cephmds.ClientSession{Op: cephmds.SessionRecallState, MaxCaps: 100, OldestClientTID: NoOldestClientTID}},
+		"session-reject": {Session: &cephmds.ClientSession{Op: SessionReject, Metadata: map[string]string{"error_string": "blocklisted"}, Flags: SessionFlagBlocklisted, OldestClientTID: NoOldestClientTID}},
+		"reply": {TID: 0x53, Reply: &cephmds.ClientReply{ReplyHead: cephmds.ReplyHead{Op: cephmds.OpMkdir, Result: -2, MDSMapEpoch: 9, Safe: true, IsTarget: true},
 			Trace: []byte("trace"), Extra: []byte("extra"), Snap: []byte("snap")}},
-		"forward": {TID: 0x53, Forward: &RequestForward{DestinationMDS: 1, Forward: 2, MustResend: true}},
-		"caps-grant": {Caps: &Caps{Op: CapOpGrant, Ino: 0x10000000001, Realm: 0x10000000000, CapID: 0x7777, Seq: 11, Caps: 0x55,
-			Layout:    FileLayout{StripeUnit: 4194304, StripeCount: 1, ObjectSize: 4194304, Pool: 2, PoolNamespace: "ns"},
+		"forward": {TID: 0x53, Forward: &cephmds.RequestForward{DestinationMDS: 1, Forward: 2, MustResend: true}},
+		"caps-grant": {Caps: &cephmds.Caps{Op: cephmds.CapOpGrant, Ino: 0x10000000001, Realm: 0x10000000000, CapID: 0x7777, Seq: 11, Caps: 0x55,
+			Layout:    cephmds.FileLayout{StripeUnit: 4194304, StripeCount: 1, ObjectSize: 4194304, Pool: 2, PoolNamespace: "ns"},
 			SnapTrace: []byte{1, 2}, Xattrs: []byte{0, 0, 0, 0}, Flock: []byte{0, 0, 0, 0, 0, 0, 0, 0}, InlineVersion: 6, InlineData: []byte("inline"),
 			Files: 6, Subdirs: 7, FscryptAuth: []byte{0xaa}}},
-		"caps-import":   {Caps: &Caps{Op: CapOpImport, Ino: 1, CapID: 2, Peer: CapPeer{CapID: 3, IssueSeq: 4, MSeq: 5, MDS: 1, Flags: 1}, Files: -1, Subdirs: -1}},
-		"caps-export":   {Caps: &Caps{Op: CapOpExport, Ino: 1, CapID: 2, Peer: CapPeer{CapID: 3, IssueSeq: 4, MSeq: 5, MDS: 1, Flags: 1}, Files: -1, Subdirs: -1}},
-		"caps-flushack": {TID: 77, Caps: &Caps{Op: CapOpFlushAck, Ino: 1, CapID: 2, Dirty: 0x100, Files: -1, Subdirs: -1}},
-		"lease":         {Lease: &Lease{Action: LeaseRevoke, Mask: 1, Ino: 0x10000000000, First: 2, Last: NoSnap + 1, Seq: 4, DentryName: "file"}},
-		"snap":          {Snap: &Snap{Op: SnapOpSplit, Split: 5, SplitInos: []uint64{6, 7}, SplitRealms: []uint64{8}, Trace: []byte("trace")}},
-		"quota":         {Quota: &Quota{Ino: 1, RCTime: Time{1, 2}, RBytes: 3, RFiles: 4, RSubdirs: 5, MaxBytes: 6, MaxFiles: 7}},
-		"reclaim-reply": {ReclaimReply: &ReclaimReply{Result: 0, Epoch: 42, Addresses: []ceph.Address{
+		"caps-import":   {Caps: &cephmds.Caps{Op: cephmds.CapOpImport, Ino: 1, CapID: 2, Peer: cephmds.CapPeer{CapID: 3, IssueSeq: 4, MSeq: 5, MDS: 1, Flags: 1}, Files: -1, Subdirs: -1}},
+		"caps-export":   {Caps: &cephmds.Caps{Op: cephmds.CapOpExport, Ino: 1, CapID: 2, Peer: cephmds.CapPeer{CapID: 3, IssueSeq: 4, MSeq: 5, MDS: 1, Flags: 1}, Files: -1, Subdirs: -1}},
+		"caps-flushack": {TID: 77, Caps: &cephmds.Caps{Op: cephmds.CapOpFlushAck, Ino: 1, CapID: 2, Dirty: 0x100, Files: -1, Subdirs: -1}},
+		"lease":         {Lease: &cephmds.Lease{Action: cephmds.LeaseRevoke, Mask: 1, Ino: 0x10000000000, First: 2, Last: NoSnap + 1, Seq: 4, DentryName: "file"}},
+		"snap":          {Snap: &cephmds.Snap{Op: cephmds.SnapOpSplit, Split: 5, SplitInos: []uint64{6, 7}, SplitRealms: []uint64{8}, Trace: []byte("trace")}},
+		"quota":         {Quota: &cephmds.Quota{Ino: 1, RCTime: cephmds.Time{Seconds: 1, Nanoseconds: 2}, RBytes: 3, RFiles: 4, RSubdirs: 5, MaxBytes: 6, MaxFiles: 7}},
+		"reclaim-reply": {ReclaimReply: &cephmds.ReclaimReply{Result: 0, Epoch: 42, Addresses: []ceph.Address{
 			{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")},
 			{Type: 1, Nonce: 78, Endpoint: netip.MustParseAddrPort("[2001:db8::9]:6801")}}}},
 	}
@@ -319,13 +320,13 @@ func sampleOutbound() map[string]ClientOutbound {
 
 // decodeOutbound reads an outbound message with the CLIENT-side decoders,
 // independently of the encoders under test.
-func decodeOutbound(t *testing.T, m message.Message) ClientOutbound {
+func decodeOutbound(t *testing.T, m message.Message) cephmds.ClientOutbound {
 	t.Helper()
-	o := ClientOutbound{TID: m.Transaction}
+	o := cephmds.ClientOutbound{TID: m.Transaction}
 	var err error
 	switch m.Type {
 	case ceph.ClientSessionMessage:
-		var s ClientSession
+		var s cephmds.ClientSession
 		s, err = DecodeClientSession(m, 0)
 		if len(s.Metadata) == 0 {
 			s.Metadata = nil
@@ -336,31 +337,31 @@ func decodeOutbound(t *testing.T, m message.Message) ClientOutbound {
 		s.SupportedFeatures, s.MetricFlags = cloneOrNil(s.SupportedFeatures), cloneOrNil(s.MetricFlags)
 		o.Session = &s
 	case ceph.ClientReplyMessage:
-		var r ClientReply
+		var r cephmds.ClientReply
 		r, err = DecodeClientReply(m, 0)
 		o.Reply = &r
 	case ceph.ClientRequestForwardMessage:
-		var f RequestForward
+		var f cephmds.RequestForward
 		f, err = DecodeRequestForward(m, 0)
 		o.Forward = &f
 	case ceph.ClientCapsMessage:
-		var c Caps
+		var c cephmds.Caps
 		c, err = DecodeCaps(m, 0)
 		o.Caps = &c
 	case ceph.ClientLeaseMessage:
-		var l Lease
+		var l cephmds.Lease
 		l, err = DecodeLease(m, 0)
 		o.Lease = &l
 	case ceph.ClientSnapMessage:
-		var s Snap
+		var s cephmds.Snap
 		s, err = DecodeSnap(m, 0)
 		o.Snap = &s
 	case ceph.ClientQuotaMessage:
-		var q Quota
+		var q cephmds.Quota
 		q, err = DecodeQuota(m, 0)
 		o.Quota = &q
 	case ceph.ClientReclaimReplyMessage:
-		var r ReclaimReply
+		var r cephmds.ReclaimReply
 		r, err = DecodeReclaimReply(m, 0)
 		o.ReclaimReply = &r
 	default:
@@ -398,7 +399,7 @@ func TestEncodeClientOutboundRoundTrip(t *testing.T) {
 			if _, err := EncodeClientOutbound(o, serverTestFeatures, uint32(m.FrameSize())); err != nil {
 				t.Fatal("exact frame limit", err)
 			}
-			if _, err := EncodeClientOutbound(o, serverTestFeatures, uint32(m.FrameSize()-1)); !errors.Is(err, ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
+			if _, err := EncodeClientOutbound(o, serverTestFeatures, uint32(m.FrameSize()-1)); !errors.Is(err, cephmds.ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
 				t.Fatal("frame limit not enforced", err)
 			}
 		})
@@ -407,51 +408,51 @@ func TestEncodeClientOutboundRoundTrip(t *testing.T) {
 
 func TestEncodeClientOutboundRefusals(t *testing.T) {
 	out := sampleOutbound()
-	if _, err := EncodeClientOutbound(ClientOutbound{}, serverTestFeatures, 0); !errors.Is(err, ErrServerMessageContent) {
+	if _, err := EncodeClientOutbound(cephmds.ClientOutbound{}, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 	two := out["reply"]
 	two.Lease = out["lease"].Lease
-	if _, err := EncodeClientOutbound(two, serverTestFeatures, 0); !errors.Is(err, ErrServerMessageContent) {
+	if _, err := EncodeClientOutbound(two, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 	withTID := out["lease"]
 	withTID.TID = 1
-	if _, err := EncodeClientOutbound(withTID, serverTestFeatures, 0); !errors.Is(err, ErrServerMessageContent) {
+	if _, err := EncodeClientOutbound(withTID, serverTestFeatures, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 	grant := *out["caps-grant"].Caps
 	for name, c := range map[string]struct {
-		o        ClientOutbound
+		o        cephmds.ClientOutbound
 		features uint64
 		version  bool
 	}{
-		"caps without FLOCK":         {ClientOutbound{Caps: &grant}, serverTestFeatures &^ featureFlock, true},
-		"caps without EXPORT_PEER":   {ClientOutbound{Caps: &grant}, serverTestFeatures &^ featureExportPeer, true},
-		"caps inline without INLINE": {ClientOutbound{Caps: &grant}, serverTestFeatures &^ featureMDSInlineData, false},
-		"reclaim reply without ADDR2": {ClientOutbound{ReclaimReply: out["reclaim-reply"].ReclaimReply},
+		"caps without FLOCK":         {cephmds.ClientOutbound{Caps: &grant}, serverTestFeatures &^ featureFlock, true},
+		"caps without EXPORT_PEER":   {cephmds.ClientOutbound{Caps: &grant}, serverTestFeatures &^ featureExportPeer, true},
+		"caps inline without INLINE": {cephmds.ClientOutbound{Caps: &grant}, serverTestFeatures &^ featureMDSInlineData, false},
+		"reclaim reply without ADDR2": {cephmds.ClientOutbound{ReclaimReply: out["reclaim-reply"].ReclaimReply},
 			serverTestFeatures &^ featureMsgAddr2, true},
-		"reclaim reply without NAUTILUS": {ClientOutbound{ReclaimReply: out["reclaim-reply"].ReclaimReply},
+		"reclaim reply without NAUTILUS": {cephmds.ClientOutbound{ReclaimReply: out["reclaim-reply"].ReclaimReply},
 			serverTestFeatures &^ (1 << 28), true},
-		"reclaim reply unset address": {ClientOutbound{ReclaimReply: &ReclaimReply{Addresses: []ceph.Address{{Type: 2}}}}, serverTestFeatures, false},
-		"forward without resend":      {ClientOutbound{Forward: &RequestForward{DestinationMDS: 1}}, serverTestFeatures, false},
-		"session v1 with flags":       {ClientOutbound{Session: &ClientSession{Op: SessionReject, Flags: SessionFlagBlocklisted}}, serverTestFeatures, false},
-		"session v1 with cap auths":   {ClientOutbound{Session: &ClientSession{Op: SessionOpen, CapAuths: []CapAuth{{}}}}, serverTestFeatures, false},
-		"session zero features":       {ClientOutbound{Session: &ClientSession{Op: SessionOpen, SupportedFeatures: make([]byte, 8)}}, serverTestFeatures, false},
-		"session partial bitset":      {ClientOutbound{Session: &ClientSession{Op: SessionOpen, SupportedFeatures: []byte{1}}}, serverTestFeatures, false},
-		"session wrong version":       {ClientOutbound{Session: &ClientSession{Version: 7, Op: SessionRenewCaps}}, serverTestFeatures, true},
-		"caps legacy layout":          {ClientOutbound{Caps: &Caps{Op: CapOpGrant, Layout: FileLayout{Unused: 1}}}, serverTestFeatures, false},
-		"caps export with size":       {ClientOutbound{Caps: &Caps{Op: CapOpExport, Size: 1}}, serverTestFeatures, false},
-		"caps grant with peer":        {ClientOutbound{Caps: &Caps{Op: CapOpGrant, Peer: CapPeer{MDS: 1}}}, serverTestFeatures, false},
+		"reclaim reply unset address": {cephmds.ClientOutbound{ReclaimReply: &cephmds.ReclaimReply{Addresses: []ceph.Address{{Type: 2}}}}, serverTestFeatures, false},
+		"forward without resend":      {cephmds.ClientOutbound{Forward: &cephmds.RequestForward{DestinationMDS: 1}}, serverTestFeatures, false},
+		"session v1 with flags":       {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: SessionReject, Flags: SessionFlagBlocklisted}}, serverTestFeatures, false},
+		"session v1 with cap auths":   {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, CapAuths: []cephmds.CapAuth{{}}}}, serverTestFeatures, false},
+		"session zero features":       {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: make([]byte, 8)}}, serverTestFeatures, false},
+		"session partial bitset":      {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: []byte{1}}}, serverTestFeatures, false},
+		"session wrong version":       {cephmds.ClientOutbound{Session: &cephmds.ClientSession{Version: 7, Op: SessionRenewCaps}}, serverTestFeatures, true},
+		"caps legacy layout":          {cephmds.ClientOutbound{Caps: &cephmds.Caps{Op: cephmds.CapOpGrant, Layout: cephmds.FileLayout{Unused: 1}}}, serverTestFeatures, false},
+		"caps export with size":       {cephmds.ClientOutbound{Caps: &cephmds.Caps{Op: cephmds.CapOpExport, Size: 1}}, serverTestFeatures, false},
+		"caps grant with peer":        {cephmds.ClientOutbound{Caps: &cephmds.Caps{Op: cephmds.CapOpGrant, Peer: cephmds.CapPeer{MDS: 1}}}, serverTestFeatures, false},
 	} {
 		_, err := EncodeClientOutbound(c.o, c.features, 0)
-		if c.version && !errors.Is(err, ErrServerMessageVersion) || !c.version && !errors.Is(err, ErrServerMessageContent) {
+		if c.version && !errors.Is(err, cephmds.ErrServerMessageVersion) || !c.version && !errors.Is(err, cephmds.ErrServerMessageContent) {
 			t.Fatal(name, err)
 		}
 	}
 	// A version-1 session admits the native default oldest client TID or 0.
 	for _, tid := range []uint64{0, NoOldestClientTID} {
-		if _, err := EncodeServerSession(ClientSession{Op: SessionStale, OldestClientTID: tid}, 0); err != nil {
+		if _, err := EncodeServerSession(cephmds.ClientSession{Op: cephmds.SessionStale, OldestClientTID: tid}, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -466,10 +467,10 @@ func TestEncodeClientOutboundRefusals(t *testing.T) {
 // frame limit in any trailer field is refused before the front, or a copy
 // of any field, is built.
 func TestEncodeServerSessionRefusesBeforeBuilding(t *testing.T) {
-	open := ClientSession{Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, MetricFlags: []byte{0xff, 3, 0, 0, 0, 0, 0, 0},
+	open := cephmds.ClientSession{Op: cephmds.SessionOpen, SupportedFeatures: CephFSClientFeatures, MetricFlags: []byte{0xff, 3, 0, 0, 0, 0, 0, 0},
 		Metadata: map[string]string{"error_string": "x", "a": "bc"}, Flags: 1, OldestClientTID: NoOldestClientTID,
-		CapAuths: []CapAuth{{UID: 1, GIDs: []uint32{1, 2, 3}, Path: "/p", FilesystemName: "fs", Readable: true}, {}}}
-	for _, s := range []ClientSession{open, {Op: SessionStale, OldestClientTID: NoOldestClientTID}} {
+		CapAuths: []cephmds.CapAuth{{UID: 1, GIDs: []uint32{1, 2, 3}, Path: "/p", FilesystemName: "fs", Readable: true}, {}}}
+	for _, s := range []cephmds.ClientSession{open, {Op: cephmds.SessionStale, OldestClientTID: NoOldestClientTID}} {
 		if got, want := sessionFrontSize(s), len(encodeSessionFront(s)); got != uint64(want) {
 			t.Fatalf("front size %d, encoded %d", got, want)
 		}
@@ -483,7 +484,7 @@ func TestEncodeServerSessionRefusesBeforeBuilding(t *testing.T) {
 		runtime.ReadMemStats(&before)
 		err := encode()
 		runtime.ReadMemStats(&after)
-		if !errors.Is(err, ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
+		if !errors.Is(err, cephmds.ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
 			t.Fatal(name, err)
 		}
 		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64<<10 {
@@ -498,14 +499,14 @@ func TestEncodeServerSessionRefusesBeforeBuilding(t *testing.T) {
 		return err
 	})
 	refusedWithoutCopy("lease dentry", func() error {
-		_, err := EncodeServerLease(Lease{DentryName: path}, 4096)
+		_, err := EncodeServerLease(cephmds.Lease{DentryName: path}, 4096)
 		return err
 	})
-	for name, s := range map[string]ClientSession{
-		"cap auth path":    {Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []CapAuth{{Path: path}}},
-		"cap auth fs name": {Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []CapAuth{{FilesystemName: path}}},
-		"cap auth GIDs":    {Op: SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []CapAuth{{GIDs: make([]uint32, 2000)}}},
-		"metadata value":   {Op: SessionOpen, Metadata: map[string]string{"error_string": path}},
+	for name, s := range map[string]cephmds.ClientSession{
+		"cap auth path":    {Op: cephmds.SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []cephmds.CapAuth{{Path: path}}},
+		"cap auth fs name": {Op: cephmds.SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []cephmds.CapAuth{{FilesystemName: path}}},
+		"cap auth GIDs":    {Op: cephmds.SessionOpen, SupportedFeatures: CephFSClientFeatures, CapAuths: []cephmds.CapAuth{{GIDs: make([]uint32, 2000)}}},
+		"metadata value":   {Op: cephmds.SessionOpen, Metadata: map[string]string{"error_string": path}},
 	} {
 		refusedWithoutCopy(name, func() error {
 			_, err := EncodeServerSession(s, 4096)

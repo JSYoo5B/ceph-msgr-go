@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
@@ -30,17 +31,6 @@ type PGListFilter struct {
 const flagPGOp uint64 = 0x0400
 const MinPGListBytes uint32 = 49
 
-// PGCursor preserves the wire hobject_t. Raw is owned and may be resubmitted
-// verbatim; Max is the global sentinel, not the end-of-this-PG indication.
-type PGCursor struct {
-	Key, Object, Namespace string
-	Snap                   uint64
-	Hash                   uint32
-	Max                    bool
-	Pool                   int64
-	Raw                    []byte
-}
-
 type PGListEntry struct{ Namespace, Object, Key string }
 
 // PGListPage is one pg_nls_response_t v1: the next cursor and the entries in
@@ -50,7 +40,7 @@ type PGListEntry struct{ Namespace, Object, Key string }
 // enumeration is no atomic inventory: maps, writes and splits can change what
 // later pages observe.
 type PGListPage struct {
-	Cursor  PGCursor
+	Cursor  cephosd.PGCursor
 	Entries []PGListEntry
 }
 
@@ -125,9 +115,9 @@ func initialPGCursor() []byte {
 	return e.Data
 }
 
-func decodePGCursor(d *wire.Decoder) PGCursor {
+func decodePGCursor(d *wire.Decoder) cephosd.PGCursor {
 	v, b := d.Struct(4)
-	c := PGCursor{Key: b.String(), Object: b.String(), Snap: b.U64(), Hash: b.U32()}
+	c := cephosd.PGCursor{Key: b.String(), Object: b.String(), Snap: b.U64(), Hash: b.U32()}
 	max := b.U8()
 	c.Max = max == 1
 	c.Namespace = b.String()
@@ -146,14 +136,14 @@ func decodePGCursor(d *wire.Decoder) PGCursor {
 
 // DecodePGCursor validates a current compatible hobject_t without imposing a
 // pool or placement interpretation. The caller owns routing and PG boundaries.
-func DecodePGCursor(data []byte) (PGCursor, error) {
+func DecodePGCursor(data []byte) (cephosd.PGCursor, error) {
 	if uint64(len(data)) > math.MaxUint32 {
-		return PGCursor{}, wire.ErrLimit
+		return cephosd.PGCursor{}, wire.ErrLimit
 	}
 	d := wire.NewDecoderLimit(data, uint32(len(data)))
 	c := decodePGCursor(d)
 	if err := d.Done(); err != nil {
-		return PGCursor{}, err
+		return cephosd.PGCursor{}, err
 	}
 	c.Raw = bytes.Clone(data)
 	return c, nil
@@ -227,7 +217,7 @@ func EncodePGListRequest(r PGListRequest, features uint64, limit uint32) (messag
 	e := wire.Encoder{}
 	e.U32(r.ClientInc)
 	e.U32(r.MapEpoch)
-	e.U32(uint32(FlagRead | FlagOnDisk | FlagReturnVec | flagPGOp))
+	e.U32(uint32(FlagRead | cephosd.FlagOnDisk | FlagReturnVec | flagPGOp))
 	e.U32(0)
 	e.U32(0)
 	e.U64(0)
@@ -243,7 +233,7 @@ func EncodePGListRequest(r PGListRequest, features uint64, limit uint32) (messag
 	e.U64(0)
 	e.U64(0)
 	e.U32(uint32(len(payload)))
-	e.U64(NoSnap)
+	e.U64(cephosd.NoSnap)
 	e.U64(0)
 	e.U32(0)
 	e.U32(0)

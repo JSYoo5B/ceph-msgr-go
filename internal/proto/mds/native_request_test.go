@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -31,7 +32,7 @@ type nativeTime struct {
 	Nsec uint32 `json:"nsec"`
 }
 
-func (t nativeTime) time() Time { return Time{Seconds: t.Sec, Nanoseconds: t.Nsec} }
+func (t nativeTime) time() cephmds.Time { return cephmds.Time{Seconds: t.Sec, Nanoseconds: t.Nsec} }
 
 type nativeRequestReceipt struct {
 	Type              uint16     `json:"message_type"`
@@ -291,17 +292,17 @@ func nilIfEmpty(b []byte) []byte {
 
 // requestFromReceipt maps the native decoder's view of a request onto the
 // Go structure, independently of the Go decoder.
-func requestFromReceipt(t *testing.T, r *nativeRequestReceipt) ClientRequest {
+func requestFromReceipt(t *testing.T, r *nativeRequestReceipt) cephmds.ClientRequest {
 	t.Helper()
 	if r.HeadVersion != RequestHeadVersion || r.SourceHeadVersion != RequestHeadVersion || r.StructLen != RequestHeadBytes ||
 		uint32(r.NumRetry) != r.ExtRetry&0xff || uint32(r.NumForward) != r.ExtForward&0xff || int(r.NumReleases) != len(r.Releases) {
 		t.Fatalf("native request head receipt %+v", r)
 	}
-	req := ClientRequest{OldestClientTID: r.OldestClientTID, MDSMapEpoch: r.MDSMapEpoch, Flags: r.Flags, Retry: r.ExtRetry, Forward: r.ExtForward,
+	req := cephmds.ClientRequest{OldestClientTID: r.OldestClientTID, MDSMapEpoch: r.MDSMapEpoch, Flags: r.Flags, Retry: r.ExtRetry, Forward: r.ExtForward,
 		Op: r.Op, CallerUID: r.CallerUID, CallerGID: r.CallerGID, Ino: r.Ino, OwnerUID: r.OwnerUID, OwnerGID: r.OwnerGID,
-		Path: FilePath{Ino: r.PathIno, Path: r.Path}, Path2: FilePath{Ino: r.Path2Ino, Path: r.Path2}, Stamp: r.Stamp.time(),
+		Path: cephmds.FilePath{Ino: r.PathIno, Path: r.Path}, Path2: cephmds.FilePath{Ino: r.Path2Ino, Path: r.Path2}, Stamp: r.Stamp.time(),
 		AlternateName: nilIfEmpty(mustHex(t, r.AlternateName)), FscryptAuth: nilIfEmpty(mustHex(t, r.FscryptAuth)), FscryptFile: nilIfEmpty(mustHex(t, r.FscryptFile))}
-	if copy(req.Args[:], mustHex(t, r.Args)) != RequestArgsBytes {
+	if copy(req.Args[:], mustHex(t, r.Args)) != cephmds.RequestArgsBytes {
 		t.Fatal("native args size differs")
 	}
 	if len(r.GIDs) != 0 {
@@ -311,7 +312,7 @@ func requestFromReceipt(t *testing.T, r *nativeRequestReceipt) ClientRequest {
 		if rel.DentryLen != uint32(len(rel.Dentry)) {
 			t.Fatal("native release dname_len differs")
 		}
-		req.Releases = append(req.Releases, RequestRelease{Ino: rel.Ino, CapID: rel.CapID, Caps: rel.Caps, Wanted: rel.Wanted, Seq: rel.Seq,
+		req.Releases = append(req.Releases, cephmds.RequestRelease{Ino: rel.Ino, CapID: rel.CapID, Caps: rel.Caps, Wanted: rel.Wanted, Seq: rel.Seq,
 			IssueSeq: rel.IssueSeq, MSeq: rel.MSeq, DentrySeq: rel.DentrySeq, DentryName: rel.Dentry})
 	}
 	return req
@@ -319,7 +320,7 @@ func requestFromReceipt(t *testing.T, r *nativeRequestReceipt) ClientRequest {
 
 func TestEncodeClientRequestMatchesFreshNative(t *testing.T) {
 	proof := readNativeRequestProof(t)
-	args := func(words ...uint32) (a [RequestArgsBytes]byte) {
+	args := func(words ...uint32) (a [cephmds.RequestArgsBytes]byte) {
 		for i, w := range words {
 			binary.LittleEndian.PutUint32(a[4*i:], w)
 		}
@@ -327,21 +328,21 @@ func TestEncodeClientRequestMatchesFreshNative(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name string
-		req  ClientRequest
+		req  cephmds.ClientRequest
 	}{
-		{"request-lookup", ClientRequest{OldestClientTID: 40, MDSMapEpoch: 9, Flags: RequestFlagWantDentry, Op: OpLookup,
+		{"request-lookup", cephmds.ClientRequest{OldestClientTID: 40, MDSMapEpoch: 9, Flags: cephmds.RequestFlagWantDentry, Op: cephmds.OpLookup,
 			CallerUID: 1000, CallerGID: 1001, Args: args(0x355), OwnerUID: 1000, OwnerGID: 1001,
-			Path: FilePath{Ino: 1, Path: "dir/file"}, Stamp: Time{1700000000, 123456000}, GIDs: []uint64{1001, 1002}}},
+			Path: cephmds.FilePath{Ino: 1, Path: "dir/file"}, Stamp: cephmds.Time{Seconds: 1700000000, Nanoseconds: 123456000}, GIDs: []uint64{1001, 1002}}},
 		// Retry 0x101 proves the legacy u8 copy is the truncated low byte.
-		{"request-mkdir-release", ClientRequest{OldestClientTID: 40, MDSMapEpoch: 9, Flags: RequestFlagWantDentry, Retry: 0x101, Forward: 2, Op: OpMkdir,
+		{"request-mkdir-release", cephmds.ClientRequest{OldestClientTID: 40, MDSMapEpoch: 9, Flags: cephmds.RequestFlagWantDentry, Retry: 0x101, Forward: 2, Op: cephmds.OpMkdir,
 			CallerUID: 1000, CallerGID: 1001, Args: args(0o755), OwnerUID: 2000, OwnerGID: 2001,
-			Path:     FilePath{Ino: 0x10000000000, Path: "newdir"},
-			Releases: []RequestRelease{{Ino: 0x10000000000, CapID: 0x1234, Caps: 0x0d55, Wanted: 5, Seq: 7, IssueSeq: 6, MSeq: 2, DentrySeq: 3, DentryName: "newdir"}},
-			Stamp:    Time{1700000001, 5}, GIDs: []uint64{1001}, AlternateName: []byte("alt"), FscryptAuth: []byte{1, 2}, FscryptFile: []byte{3}}},
+			Path:     cephmds.FilePath{Ino: 0x10000000000, Path: "newdir"},
+			Releases: []cephmds.RequestRelease{{Ino: 0x10000000000, CapID: 0x1234, Caps: 0x0d55, Wanted: 5, Seq: 7, IssueSeq: 6, MSeq: 2, DentrySeq: 3, DentryName: "newdir"}},
+			Stamp:    cephmds.Time{Seconds: 1700000001, Nanoseconds: 5}, GIDs: []uint64{1001}, AlternateName: []byte("alt"), FscryptAuth: []byte{1, 2}, FscryptFile: []byte{3}}},
 		// The native constructor's default owner is -1/-1.
-		{"request-rename", ClientRequest{OldestClientTID: 40, MDSMapEpoch: 10, Flags: RequestFlagWantDentry | RequestFlagReplay, Retry: 1, Op: OpRename,
+		{"request-rename", cephmds.ClientRequest{OldestClientTID: 40, MDSMapEpoch: 10, Flags: cephmds.RequestFlagWantDentry | RequestFlagReplay, Retry: 1, Op: cephmds.OpRename,
 			Ino: 0x10000000002, OwnerUID: ^uint32(0), OwnerGID: ^uint32(0),
-			Path: FilePath{Ino: 0x10000000000, Path: "dst"}, Path2: FilePath{Ino: 0x10000000001, Path: "src"}, Stamp: Time{1700000002, 999999999}}},
+			Path: cephmds.FilePath{Ino: 0x10000000000, Path: "dst"}, Path2: cephmds.FilePath{Ino: 0x10000000001, Path: "src"}, Stamp: cephmds.Time{Seconds: 1700000002, Nanoseconds: 999999999}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-request-native-" + tc.name
@@ -393,8 +394,8 @@ func TestDecodeFreshNativeRequestForward(t *testing.T) {
 	}
 	r := proof.Fixtures[name].Forward
 	if r == nil || r.Type != ceph.ClientRequestForwardMessage || r.Version != 1 || r.TID != m.Transaction ||
-		got != (RequestForward{DestinationMDS: r.Dest, Forward: r.Forward, MustResend: r.MustResend}) ||
-		got != (RequestForward{DestinationMDS: 1, Forward: 3, MustResend: true}) {
+		got != (cephmds.RequestForward{DestinationMDS: r.Dest, Forward: r.Forward, MustResend: r.MustResend}) ||
+		got != (cephmds.RequestForward{DestinationMDS: 1, Forward: 3, MustResend: true}) {
 		t.Fatalf("forward %+v, native receipt %+v", got, r)
 	}
 }
@@ -406,7 +407,7 @@ func TestDecodeFreshNativeRequestForward(t *testing.T) {
 // 0), and it discards the fscrypt flag, which the receipt records as the
 // MDS rule !fscrypt_auth.empty(). The legacy cas_hash, object_stripe_unit
 // and unused words are written as zero by file_layout_t::to_legacy.
-func inodeFromReceipt(t *testing.T, n *nativeInodeReceipt) InodeStat {
+func inodeFromReceipt(t *testing.T, n *nativeInodeReceipt) cephmds.InodeStat {
 	t.Helper()
 	// The native receipt models no option but CHARMAP: zero options, or
 	// exactly one that is a charmap.
@@ -417,9 +418,9 @@ func inodeFromReceipt(t *testing.T, n *nativeInodeReceipt) InodeStat {
 	if n.Layout.PoolID < 0 {
 		pool = 0
 	}
-	s := InodeStat{Ino: n.Ino, SnapID: n.SnapID, Rdev: n.Rdev, Version: n.Version, XattrVersion: n.XattrVersion,
-		Cap:    ReplyCap{Caps: n.Cap.Caps, Wanted: n.Cap.Wanted, CapID: n.Cap.CapID, Seq: n.Cap.Seq, MSeq: n.Cap.MSeq, Realm: n.Cap.Realm, Flags: n.Cap.Flags},
-		Layout: FileLayout{StripeUnit: n.Layout.StripeUnit, StripeCount: n.Layout.StripeCount, ObjectSize: n.Layout.ObjectSize, Pool: pool, PoolNamespace: n.Layout.PoolNS},
+	s := cephmds.InodeStat{Ino: n.Ino, SnapID: n.SnapID, Rdev: n.Rdev, Version: n.Version, XattrVersion: n.XattrVersion,
+		Cap:    cephmds.ReplyCap{Caps: n.Cap.Caps, Wanted: n.Cap.Wanted, CapID: n.Cap.CapID, Seq: n.Cap.Seq, MSeq: n.Cap.MSeq, Realm: n.Cap.Realm, Flags: n.Cap.Flags},
+		Layout: cephmds.FileLayout{StripeUnit: n.Layout.StripeUnit, StripeCount: n.Layout.StripeCount, ObjectSize: n.Layout.ObjectSize, Pool: pool, PoolNamespace: n.Layout.PoolNS},
 		CTime:  n.CTime.time(), MTime: n.MTime.time(), ATime: n.ATime.time(), TimeWarpSeq: n.TimeWarpSeq,
 		Size: n.Size, MaxSize: n.MaxSize, TruncateSize: n.TruncateSize, TruncateSeq: n.TruncateSeq,
 		Mode: n.Mode, UID: n.UID, GID: n.GID, NLink: n.NLink,
@@ -433,7 +434,7 @@ func inodeFromReceipt(t *testing.T, n *nativeInodeReceipt) InodeStat {
 		t.Fatal("native pool -1 with a populated layout cannot come from from_legacy")
 	}
 	for _, split := range n.FragTree {
-		s.FragTree = append(s.FragTree, FragSplit{Frag: split.Frag, Bits: split.Bits})
+		s.FragTree = append(s.FragTree, cephmds.FragSplit{Frag: split.Frag, Bits: split.Bits})
 	}
 	if copy(s.DirLayout[:], mustHex(t, n.DirLayout)) != 8 {
 		t.Fatal("native dir layout size differs")
@@ -453,7 +454,7 @@ func nativeOptionalMetadata(n *nativeInodeReceipt) []byte {
 	e := wire.Encoder{}
 	e.U32(n.OptMetadataCount)
 	if c := n.OptCharmap; c != nil {
-		e.U64(OptionalMetadataCharmap)
+		e.U64(cephmds.OptionalMetadataCharmap)
 		body := wire.Encoder{}
 		if c.CaseSensitive {
 			body.U8(1)
@@ -467,7 +468,7 @@ func nativeOptionalMetadata(n *nativeInodeReceipt) []byte {
 	return e.Data
 }
 
-func checkNativeInode(t *testing.T, what string, got *InodeStat, n *nativeInodeReceipt) {
+func checkNativeInode(t *testing.T, what string, got *cephmds.InodeStat, n *nativeInodeReceipt) {
 	t.Helper()
 	if got == nil || n == nil {
 		t.Fatalf("%s presence differs: Go %v native %v", what, got != nil, n != nil)
@@ -475,12 +476,12 @@ func checkNativeInode(t *testing.T, what string, got *InodeStat, n *nativeInodeR
 	if want := inodeFromReceipt(t, n); !reflect.DeepEqual(*got, want) {
 		t.Fatalf("%s differs from native decode\n got %+v\nnative %+v", what, *got, want)
 	}
-	opt, err := got.DecodeOptionalMetadata()
+	opt, err := DecodeOptionalMetadata(got.OptionalMetadata)
 	if err != nil || len(opt.Options) != int(n.OptMetadataCount) || (opt.Charmap == nil) != (n.OptCharmap == nil) {
 		t.Fatalf("%s optional metadata %+v (%v), native count %d charmap %+v", what, opt, err, n.OptMetadataCount, n.OptCharmap)
 	}
-	if c := n.OptCharmap; c != nil && (*opt.Charmap != Charmap{CaseSensitive: c.CaseSensitive, Normalization: c.Normalization, Encoding: c.Encoding} ||
-		opt.Options[0].Kind != OptionalMetadataCharmap || opt.Options[0].Version != 1 || opt.Options[0].Compat != 1) {
+	if c := n.OptCharmap; c != nil && (*opt.Charmap != cephmds.Charmap{CaseSensitive: c.CaseSensitive, Normalization: c.Normalization, Encoding: c.Encoding} ||
+		opt.Options[0].Kind != cephmds.OptionalMetadataCharmap || opt.Options[0].Version != 1 || opt.Options[0].Compat != 1) {
 		t.Fatalf("%s charmap %+v / %+v, native %+v", what, *opt.Charmap, opt.Options[0], *c)
 	}
 	xattrs, err := DecodeXattrs(got.Xattrs)
@@ -497,16 +498,16 @@ func checkNativeInode(t *testing.T, what string, got *InodeStat, n *nativeInodeR
 	}
 }
 
-func dirStatFromReceipt(n *nativeDirStatReceipt) DirStat {
-	s := DirStat{Frag: n.Frag, Auth: n.Auth}
+func dirStatFromReceipt(n *nativeDirStatReceipt) cephmds.DirStat {
+	s := cephmds.DirStat{Frag: n.Frag, Auth: n.Auth}
 	if len(n.Dist) != 0 {
 		s.Distribution = n.Dist
 	}
 	return s
 }
 
-func leaseFromReceipt(t *testing.T, n *nativeLeaseReceipt) LeaseStat {
-	return LeaseStat{Mask: n.Mask, DurationMS: n.DurationMS, Seq: n.Seq, AlternateName: nilIfEmpty(mustHex(t, n.AlternateName))}
+func leaseFromReceipt(t *testing.T, n *nativeLeaseReceipt) cephmds.LeaseStat {
+	return cephmds.LeaseStat{Mask: n.Mask, DurationMS: n.DurationMS, Seq: n.Seq, AlternateName: nilIfEmpty(mustHex(t, n.AlternateName))}
 }
 
 func TestDecodeFreshNativeClientReplies(t *testing.T) {
@@ -518,11 +519,11 @@ func TestDecodeFreshNativeClientReplies(t *testing.T) {
 		safe, isDentry, isTarget bool
 		entries, realms          int
 	}{
-		{"reply-lookup", OpLookup, 0, true, true, true, 0, 2},
-		{"reply-readdir", OpReaddir, 0, true, false, true, 2, 1},
+		{"reply-lookup", cephmds.OpLookup, 0, true, true, true, 0, 2},
+		{"reply-readdir", cephmds.OpReaddir, 0, true, false, true, 2, 1},
 		// ENOENT: the native errorcode32_t host-to-wire mapping is the
 		// identity on the Linux build host, so the wire carries -2.
-		{"reply-unsafe-error", OpUnlink, -2, false, false, false, 0, 0},
+		{"reply-unsafe-error", cephmds.OpUnlink, -2, false, false, false, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-request-native-" + tc.name
@@ -535,8 +536,8 @@ func TestDecodeFreshNativeClientReplies(t *testing.T) {
 			if r == nil || r.Type != ceph.ClientReplyMessage || r.Version != 1 || r.TID != m.Transaction {
 				t.Fatal("native reply receipt missing", r)
 			}
-			wantHead := ReplyHead{Op: r.Op, Result: r.Result, MDSMapEpoch: r.MDSMapEpoch, Safe: r.Safe == 1, IsDentry: r.IsDentry == 1, IsTarget: r.IsTarget == 1}
-			if reply.ReplyHead != wantHead || wantHead != (ReplyHead{Op: tc.op, Result: tc.result, MDSMapEpoch: 9, Safe: tc.safe, IsDentry: tc.isDentry, IsTarget: tc.isTarget}) ||
+			wantHead := cephmds.ReplyHead{Op: r.Op, Result: r.Result, MDSMapEpoch: r.MDSMapEpoch, Safe: r.Safe == 1, IsDentry: r.IsDentry == 1, IsTarget: r.IsTarget == 1}
+			if reply.ReplyHead != wantHead || wantHead != (cephmds.ReplyHead{Op: tc.op, Result: tc.result, MDSMapEpoch: 9, Safe: tc.safe, IsDentry: tc.isDentry, IsTarget: tc.isTarget}) ||
 				len(reply.Trace) != r.TraceBytes || len(reply.Extra) != r.ExtraBytes || len(reply.Snap) != r.SnapBytes {
 				t.Fatalf("reply head %+v, native receipt %+v", reply.ReplyHead, r)
 			}
@@ -546,7 +547,7 @@ func TestDecodeFreshNativeClientReplies(t *testing.T) {
 				t.Fatal(err)
 			}
 			if r.Trace == nil {
-				if reply.Trace != nil || trace != (Trace{}) {
+				if reply.Trace != nil || trace != (cephmds.Trace{}) {
 					t.Fatal("trace without a native trace receipt", trace)
 				}
 			} else {
@@ -600,7 +601,7 @@ func TestDecodeFreshNativeClientReplies(t *testing.T) {
 				if int(n.NumSnaps) != len(n.Snaps) || int(n.NumPrior) != len(n.Prior) {
 					t.Fatal("native realm counts differ", n)
 				}
-				want := SnapRealm{Ino: n.Ino, Created: n.Created, Parent: n.Parent, ParentSince: n.ParentSince, Seq: n.Seq,
+				want := cephmds.SnapRealm{Ino: n.Ino, Created: n.Created, Parent: n.Parent, ParentSince: n.ParentSince, Seq: n.Seq,
 					LastModified: n.LastModified.time(), ChangeAttr: n.ChangeAttr}
 				if len(n.Snaps) != 0 {
 					want.Snaps = n.Snaps

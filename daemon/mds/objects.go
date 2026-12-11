@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"sync/atomic"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -62,7 +63,7 @@ import (
 // MOSDOpReply 6/2 decoded and checked against the request by the same code
 // the CLIENT OSD session uses. Caller placement (the v8/v9 forms), watch,
 // cache-tier and explicit resubmission are not part of this subset and are
-// refused before anything is sent (osd.ErrUnsupportedOperation). No
+// refused before anything is sent (cephosd.ErrOperation). No
 // placement is computed, no redirect followed, no request repeated: the
 // consumer owns journal formats, replay and routing.
 //
@@ -226,14 +227,14 @@ func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.R
 		return result, err
 	}
 	if request.Placement != nil || request.Resubmit != nil || request.RetryAttempt != 0 || request.IgnoreCache || request.IgnoreOverlay {
-		return result, fmt.Errorf("%w: an MDS object request carries no placement, resubmission or cache-tier flag", osd.ErrUnsupportedOperation)
+		return result, fmt.Errorf("%w: an MDS object request carries no placement, resubmission or cache-tier flag", cephosd.ErrOperation)
 	}
 	if len(request.Operations) == 0 || len(request.Operations) > osdproto.MaxOperations {
 		return result, osdproto.ErrRequest
 	}
 	for _, op := range request.Operations {
 		if !mdsObjectOperations[op.Code] {
-			return result, fmt.Errorf("%w: opcode %#x is outside the MDS object subset", osd.ErrUnsupportedOperation, uint16(op.Code))
+			return result, fmt.Errorf("%w: opcode %#x is outside the MDS object subset", cephosd.ErrOperation, uint16(op.Code))
 		}
 	}
 	if cause := s.session.Err(); cause != nil {
@@ -269,7 +270,7 @@ func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.R
 	m, err := osdproto.EncodeRequest(input, s.features, s.limit)
 	if err != nil {
 		if errors.Is(err, osdproto.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
+			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
 		}
 		return result, err
 	}
@@ -287,7 +288,7 @@ func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.R
 	result = osdConversions.Reply(decoded)
 	result.Submission = submission
 	result.Transaction, result.GlobalID = reply.Transaction, globalID
-	redirect := errors.Is(err, osdproto.ErrRedirect)
+	redirect := errors.Is(err, cephosd.ErrRedirect)
 	if err == nil || redirect {
 		err = osdproto.ValidateReply(input, decoded, redirect)
 	}
@@ -297,7 +298,7 @@ func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.R
 		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
 	if redirect {
-		return result, osd.ErrRedirect
+		return result, cephosd.ErrRedirect
 	}
 	if result.Code < 0 {
 		return result, &osd.Error{Code: result.Code}

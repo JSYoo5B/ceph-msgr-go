@@ -310,7 +310,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		if c != nil {
 			c.Close()
 		}
-		if !errors.Is(err, control.ErrUnsupportedFeatures) || !strings.Contains(err.Error(), fmt.Sprintf("peer requires 0x%016x", uint64(1)<<35)) {
+		if !errors.Is(err, ceph.ErrFeatures) || !strings.Contains(err.Error(), fmt.Sprintf("peer requires 0x%016x", uint64(1)<<35)) {
 			t.Fatal("default MON admission was not explicitly refused", err)
 		}
 		receipt["default_MON_refusal"] = err.Error()

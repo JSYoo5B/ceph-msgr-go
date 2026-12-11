@@ -7,10 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"net"
 	"net/netip"
@@ -23,6 +19,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -231,7 +233,7 @@ type mdsSessionEvidence struct {
 	MetricFlagsHex               string
 	OpenFlags                    uint32
 	OpenMetadata                 map[string]string
-	CapAuths                     []mds.CapAuth
+	CapAuths                     []cephmds.CapAuth
 	Err                          string
 	RejectReason                 string
 	RejectFlags                  uint32
@@ -428,7 +430,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Fatalf("live MDSMap identity or session metadata differs from the native filesystem: fsid=%s/%s fscid=%d/%d name=%q/%q wire-name=%q epoch=%d/%d baseline=%d timeout=%d/%d autoclose=%d/%d required=%x",
 				u.FSID, fresh.FSID, u.FilesystemID, fresh.FSCID, m.Name, fresh.FSName, u.MapFSName, u.Epoch, m.Epoch, base.Map.Epoch, m.SessionTimeout, base.Map.Timeout, m.SessionAutoclose, base.Map.Autoclose, m.RequiredClientFeatures)
 		}
-		if !slices.Contains(m.In, 0) || !slices.Contains(m.Up, mds.MapRankGID{Rank: 0, GID: fresh.MDS.GID}) {
+		if !slices.Contains(m.In, 0) || !slices.Contains(m.Up, cephmds.RankGID{Rank: 0, GID: fresh.MDS.GID}) {
 			t.Fatal("live MDSMap does not map rank 0 to the native active GID", m.In, m.Up)
 		}
 		i := slices.IndexFunc(m.Daemons, func(d mds.MapDaemon) bool { return d.GID == fresh.MDS.GID })
@@ -588,7 +590,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		}
 		e := describeMDSSession("B-stale", identity, sB)
 		e.Metadata, e.ObservedNonOpenDuringStale = metaB, anomalies
-		if got.err != nil || got.event.Op != mds.SessionOpStale || got.event.Received.Before(opened.LastRenewal.Confirmed) {
+		if got.err != nil || got.event.Op != cephmds.SessionStale || got.event.Received.Before(opened.LastRenewal.Confirmed) {
 			sessions = append(sessions, e)
 			t.Fatal("no STALE event within the bounded window", got.err, got.event.Op)
 		}
@@ -1327,7 +1329,7 @@ func TestMDSSessionNativeOpenImages(t *testing.T) {
 		t.Fatal("native OPEN vector header differs", hex.EncodeToString(header))
 	}
 	open, err := mdsproto.DecodeClientSession(message.Message{Type: 22, Priority: 127, Version: 7, CompatVersion: 1, Front: front}, 0)
-	if err != nil || open.Op != mdsproto.SessionOpen || hex.EncodeToString(open.SupportedFeatures) != mdsSessionNativeSupportedHex || hex.EncodeToString(open.MetricFlags) != mdsSessionNativeMetricHex {
+	if err != nil || open.Op != cephmds.SessionOpen || hex.EncodeToString(open.SupportedFeatures) != mdsSessionNativeSupportedHex || hex.EncodeToString(open.MetricFlags) != mdsSessionNativeMetricHex {
 		t.Fatal("native OPEN vector feature images differ from the acceptance constants", open, err)
 	}
 	if got := nativeFeatureBits(mds.SessionClientFeatures()); got != "0x00000000000005ff" {

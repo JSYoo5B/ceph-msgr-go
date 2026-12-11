@@ -3,6 +3,7 @@ package mds
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -13,11 +14,11 @@ import (
 var allMDSFeatures = []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0}
 
 func TestClientRequestRoundTripAndHeadLayout(t *testing.T) {
-	r := ClientRequest{OldestClientTID: 5, MDSMapEpoch: 9, Flags: RequestFlagWantDentry, Retry: 0x1ff, Forward: 2, Op: OpMkdir,
+	r := cephmds.ClientRequest{OldestClientTID: 5, MDSMapEpoch: 9, Flags: cephmds.RequestFlagWantDentry, Retry: 0x1ff, Forward: 2, Op: cephmds.OpMkdir,
 		CallerUID: 1000, CallerGID: 1001, Ino: 0, OwnerUID: 1000, OwnerGID: 1001,
-		Path: FilePath{Ino: 1, Path: "a/b"}, Path2: FilePath{Path: "x"},
-		Releases: []RequestRelease{{Ino: 0x10000000000, CapID: 7, Caps: 1, Wanted: 2, Seq: 3, IssueSeq: 4, MSeq: 5, DentrySeq: 6, DentryName: "b"}},
-		Stamp:    Time{1700000000, 7}, GIDs: []uint64{1001, 1002}, AlternateName: []byte{0, 1}, FscryptAuth: []byte{9}}
+		Path: cephmds.FilePath{Ino: 1, Path: "a/b"}, Path2: cephmds.FilePath{Path: "x"},
+		Releases: []cephmds.RequestRelease{{Ino: 0x10000000000, CapID: 7, Caps: 1, Wanted: 2, Seq: 3, IssueSeq: 4, MSeq: 5, DentrySeq: 6, DentryName: "b"}},
+		Stamp:    cephmds.Time{Seconds: 1700000000, Nanoseconds: 7}, GIDs: []uint64{1001, 1002}, AlternateName: []byte{0, 1}, FscryptAuth: []byte{9}}
 	r.Args[0] = 0xed
 	m, err := EncodeClientRequest(r, allMDSFeatures)
 	if err != nil {
@@ -27,7 +28,7 @@ func TestClientRequestRoundTripAndHeadLayout(t *testing.T) {
 		t.Fatal("request envelope", m)
 	}
 	head := wire.NewDecoder(m.Front)
-	if head.U16() != 3 || head.U64() != 5 || head.U32() != 9 || head.U32() != RequestFlagWantDentry || head.U8() != 0xff || head.U8() != 2 || head.U16() != 1 {
+	if head.U16() != 3 || head.U64() != 5 || head.U32() != 9 || head.U32() != cephmds.RequestFlagWantDentry || head.U8() != 0xff || head.U8() != 2 || head.U16() != 1 {
 		t.Fatal("head prefix")
 	}
 	if got := len(m.Front); got < RequestHeadBytes {
@@ -144,7 +145,7 @@ func TestDecodeTraceAndReaddir(t *testing.T) {
 		t.Fatal("trace", trace)
 	}
 	s := trace.Target
-	if s.Cap.Caps != 0x55 || s.Cap.Flags != CapFlagAuth || s.Layout.Pool != 2 || s.Layout.PoolNamespace != "ns" || s.Size != 12 || s.Mode != 0o100644 || s.QuotaMaxBytes != 100 || s.DirPin != -1 || s.ChangeAttr != 77 || s.SnapMetadata["k"] != "v" || !reflect.DeepEqual(s.FragTree, []FragSplit{{0x01000000, 2}}) || s.DirHash != 2 {
+	if s.Cap.Caps != 0x55 || s.Cap.Flags != CapFlagAuth || s.Layout.Pool != 2 || s.Layout.PoolNamespace != "ns" || s.Size != 12 || s.Mode != 0o100644 || s.QuotaMaxBytes != 100 || s.DirPin != -1 || s.ChangeAttr != 77 || s.SnapMetadata["k"] != "v" || !reflect.DeepEqual(s.FragTree, []cephmds.FragSplit{{Frag: 0x01000000, Bits: 2}}) || s.DirHash != 2 {
 		t.Fatalf("inode %+v", s)
 	}
 	xattrs, err := DecodeXattrs(s.Xattrs)
@@ -177,7 +178,7 @@ func TestDecodeTraceAndReaddir(t *testing.T) {
 
 func TestDecodeReplyEnvelopeForwardAndSnapTrace(t *testing.T) {
 	e := wire.Encoder{}
-	e.U32(OpLookup)
+	e.U32(cephmds.OpLookup)
 	e.U32(uint32(-2 & 0xffffffff))
 	e.U32(5)
 	e.U8(1)
@@ -198,7 +199,7 @@ func TestDecodeReplyEnvelopeForwardAndSnapTrace(t *testing.T) {
 	f.U32(3)
 	f.U8(1)
 	fwd, err := DecodeRequestForward(message.Message{Type: ceph.ClientRequestForwardMessage, Version: 1, CompatVersion: 1, Front: f.Data}, 0)
-	if err != nil || fwd != (RequestForward{DestinationMDS: 1, Forward: 3, MustResend: true}) {
+	if err != nil || fwd != (cephmds.RequestForward{DestinationMDS: 1, Forward: 3, MustResend: true}) {
 		t.Fatal("forward", fwd, err)
 	}
 	snap := wire.Encoder{}

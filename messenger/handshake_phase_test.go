@@ -87,7 +87,7 @@ func TestHandshakeAuthenticatedChannelPhaseFailuresPublishNothing(t *testing.T) 
 		{"secure truncated AUTH_DONE", SecureMode, messengertest.PeerConfig{Mode: 2, MalformedTag: transport.AuthDone}, false, "authentication", message.ErrFrame, ""},
 		{"CRC truncated COMPRESSION_DONE", CRCMode, messengertest.PeerConfig{Mode: 1, MalformedTag: transport.CompressionDone}, false, "compression negotiation", message.ErrFrame, ""},
 		{"secure unoffered compression", SecureMode, messengertest.PeerConfig{Mode: 2, SelectedCompression: transport.CompAlgZstd}, false, "compression negotiation", nil, "unsupported compression method"},
-		{"CRC missing features", CRCMode, messengertest.PeerConfig{Mode: 1, MissingFeatures: &missing}, false, "session identification", transport.ErrFeatures, "peer requires 0x4000000000000000"},
+		{"CRC missing features", CRCMode, messengertest.PeerConfig{Mode: 1, MissingFeatures: &missing}, false, "session identification", ceph.ErrFeatures, "peer requires 0x4000000000000000"},
 		{"secure truncated SERVER_IDENT", SecureMode, messengertest.PeerConfig{Mode: 2, MalformedTag: transport.ServerIdent}, false, "session identification", message.ErrFrame, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

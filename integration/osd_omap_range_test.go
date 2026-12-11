@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"path/filepath"
@@ -151,7 +152,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 				if !errors.As(err, &server) || server.Code != tc.code {
 					t.Fatal("known OMAP range refusal differs", err)
 				}
-			} else if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+			} else if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("Go OMAP range removal", err)
 			}
 			for i, op := range reply.Operations {

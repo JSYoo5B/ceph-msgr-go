@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -28,14 +29,14 @@ type snapLifecycleModel struct {
 }
 
 // snapLifecycleClones is one native rados listsnaps listing as clone id to
-// its sorted snapshot ids; the head is osd.HeadSnapshot.
+// its sorted snapshot ids; the head is cephosd.NoSnap.
 func snapLifecycleClones(t *testing.T, listing snapCLIListing) map[uint64][]uint64 {
 	t.Helper()
 	clones := map[uint64][]uint64{}
 	for _, clone := range listing.Clones {
 		id := clone.ID.ID
 		if clone.ID.Head {
-			id = osd.HeadSnapshot
+			id = cephosd.NoSnap
 		}
 		if _, ok := clones[id]; ok {
 			t.Fatal("native listsnaps repeats a clone", id)
@@ -57,7 +58,7 @@ func TestSnapLifecycleClones(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := snapLifecycleClones(t, listing)
-	want := map[uint64][]uint64{5: {4, 5}, osd.HeadSnapshot: {}}
+	want := map[uint64][]uint64{5: {4, 5}, cephosd.NoSnap: {}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("clones %v, want %v", got, want)
 	}
@@ -216,7 +217,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 			r.SnapContext = snapc
 			r.ModificationTime = osd.Time{Seconds: 1700012000 + tick, Nanoseconds: tick}
 		}, op)
-		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("owned snapshot lifecycle write", name, reply.Code, err)
 		}
 	}
@@ -305,7 +306,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	}
 	// listing checks the native clone lists against the model: before the
 	// trim both snaps, after it s2 only, and split's clone s1 deleted.
-	head := osd.HeadSnapshot
+	head := cephosd.NoSnap
 	listing := func(t *testing.T, label string, trimmed bool) {
 		t.Helper()
 		s := observe(t, label, objects)

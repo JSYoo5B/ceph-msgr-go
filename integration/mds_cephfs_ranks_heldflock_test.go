@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
@@ -40,7 +41,7 @@ type ranksHeldFlockEvidence struct {
 	Adopted             *nativeMDSCephFSRanksTopology
 	Rank0Lost           mds.SessionStatus
 	Reconnected         mds.SessionStatus
-	ReconnectCaps       []mds.CapReconnect
+	ReconnectCaps       []cephmds.CapReconnect
 	Timeline            []ranksStatusSample
 	NamespaceRemoved    bool
 	SessionClosedNative bool
@@ -116,7 +117,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		epoch   uint32
 		dirIno  uint64
 		migIno  uint64
-		realms  = map[uint64]mds.SnapRealm{}
+		realms  = map[uint64]cephmds.SnapRealm{}
 		started = time.Now()
 	)
 	t.Cleanup(func() {
@@ -158,7 +159,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 	// submit sends one request on the rank-0 session, applies its first
 	// reply and waits for the safe one. accepted is called once Submit
 	// accepted the call.
-	submit := func(t *testing.T, name string, r mds.Request, accepted func(uint64)) (mds.Reply, mds.Trace) {
+	submit := func(t *testing.T, name string, r mds.Request, accepted func(uint64)) (mds.Reply, cephmds.Trace) {
 		t.Helper()
 		r.MDSMapEpoch = epoch
 		rec := ranksHeldFlockRequest{Name: name, Op: r.Op}
@@ -207,13 +208,13 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 	}
 	setLock := func(t *testing.T, name string, kind byte) {
 		t.Helper()
-		submit(t, name, mds.Request{Op: mds.OpSetFileLock, Path: mds.FilePath{Ino: e.Ino}, Args: cephfsFlockArgs(kind, cephFlockGoOwner)}, func(tid uint64) {
+		submit(t, name, mds.Request{Op: cephmds.OpSetFileLock, Path: cephmds.FilePath{Ino: e.Ino}, Args: cephfsFlockArgs(kind, cephFlockGoOwner)}, func(tid uint64) {
 			e.Calls = append(e.Calls, heldFlockCall{Name: name, Rule: cephLockRuleFlock, Client: gid, Owner: cephFlockGoOwner, Type: kind, TID: tid, Outcome: "reply result 0"})
 		})
 	}
 	getLock := func(t *testing.T, name string) *cephfsFilelock {
 		t.Helper()
-		first, _ := submit(t, name, mds.Request{Op: mds.OpGetFileLock, Path: mds.FilePath{Ino: e.Ino}, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner+1)}, nil)
+		first, _ := submit(t, name, mds.Request{Op: cephmds.OpGetFileLock, Path: cephmds.FilePath{Ino: e.Ino}, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner+1)}, nil)
 		got, err := cephfsDecodeFilelock(first.Extra)
 		if err != nil || got != e.Lock {
 			t.Fatalf("GETFILELOCK (%s) does not identify the owned Go lock %+v: %+v %v", name, e.Lock, got, err)
@@ -255,18 +256,18 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		if err := checkNativeCephFSSession(observed.view(0).session(gid), identity, metadata); err != nil {
 			t.Fatal(err)
 		}
-		_, tr := submit(t, "mkdir dir", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
+		_, tr := submit(t, "mkdir dir", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
 		if tr.Target == nil {
 			t.Fatal("mkdir trace missing")
 		}
 		dirIno = tr.Target.Ino
-		_, tr = submit(t, "mkdir mig", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: dirIno, Path: plan.Migrate}}, nil)
+		_, tr = submit(t, "mkdir mig", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: dirIno, Path: plan.Migrate}}, nil)
 		if tr.Target == nil {
 			t.Fatal("mkdir trace missing")
 		}
 		migIno = tr.Target.Ino
-		first, tr := submit(t, "create lock file", mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry,
-			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.FilePath{Ino: migIno, Path: plan.MigrateFiles[0]}}, nil)
+		first, tr := submit(t, "create lock file", mds.Request{Op: cephmds.OpCreate, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmds.FilePath{Ino: migIno, Path: plan.MigrateFiles[0]}}, nil)
 		if tr.Target == nil || !cephfsCreated(first.Extra, tr.Target.Ino) {
 			t.Fatal("lock file create differs")
 		}
@@ -341,7 +342,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		}
 		// The held lock travels only in this caller-built record; no
 		// SETFILELOCK is sent again.
-		at := slices.IndexFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == e.Ino })
+		at := slices.IndexFunc(caps, func(c cephmds.CapReconnect) bool { return c.Ino == e.Ino })
 		if at < 0 || len(caps[at].Flock) != 0 {
 			t.Fatal("the lock file has no capability to reconnect, or it already carries a lock blob")
 		}
@@ -394,7 +395,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		}
 		var locks []uint64
 		for _, r := range e.Requests {
-			if r.Op == mds.OpSetFileLock {
+			if r.Op == cephmds.OpSetFileLock {
 				locks = append(locks, r.TID)
 			}
 		}
@@ -409,9 +410,9 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		if _, _, err := agent.close(e.Ino, cephFileModeRDWR); err != nil {
 			t.Fatal(err)
 		}
-		submit(t, "unlink lock file", mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: migIno, Path: plan.MigrateFiles[0]}}, nil)
-		submit(t, "rmdir mig", mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: dirIno, Path: plan.Migrate}}, nil)
-		submit(t, "rmdir dir", mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
+		submit(t, "unlink lock file", mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: migIno, Path: plan.MigrateFiles[0]}}, nil)
+		submit(t, "rmdir mig", mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: dirIno, Path: plan.Migrate}}, nil)
+		submit(t, "rmdir dir", mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
 		st := native(t, "stat", "dir").Native
 		if e.NamespaceRemoved = st != nil && st.Stat != nil && !st.Stat.Exists && st.Stat.Errno == 2; !e.NamespaceRemoved {
 			t.Fatal("native stat still finds the owned directory", st)

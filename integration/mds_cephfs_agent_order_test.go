@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"strings"
 	"testing"
@@ -21,11 +22,11 @@ import (
 func TestCephFSCapAgentDefersPushAheadOfItsReply(t *testing.T) {
 	const ino = 0x10000000001
 	base := uint32(cephCapPin | cephCapAuthShared | cephCapLinkShared | cephCapXattrShared)
-	stat := func(seq, caps uint32) *mds.InodeStat {
-		return &mds.InodeStat{Ino: ino, Mode: 0o40755, NLink: 1, Cap: mds.ReplyCap{Caps: caps, CapID: 1, Seq: seq}}
+	stat := func(seq, caps uint32) *cephmds.InodeStat {
+		return &cephmds.InodeStat{Ino: ino, Mode: 0o40755, NLink: 1, Cap: cephmds.ReplyCap{Caps: caps, CapID: 1, Seq: seq}}
 	}
 	revoke := func(seq, issue uint32) mds.SessionEvent {
-		return mds.SessionEvent{Arrival: uint64(seq) + 60, Received: time.Now(), Caps: &mds.Caps{Op: mds.CapOpRevoke, Ino: ino, CapID: 1, Seq: seq,
+		return mds.SessionEvent{Arrival: uint64(seq) + 60, Received: time.Now(), Caps: &cephmds.Caps{Op: cephmds.CapOpRevoke, Ino: ino, CapID: 1, Seq: seq,
 			IssueSeq: issue, Caps: base, Mode: 0o40755, NLink: 1}}
 	}
 	for _, tc := range []struct {
@@ -35,8 +36,8 @@ func TestCephFSCapAgentDefersPushAheadOfItsReply(t *testing.T) {
 	}{{"reply first", true}, {"revoke first", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newCephFSCapAgent(context.Background(), nil)
-			var sent []mds.Caps
-			a.capSend = func(_ context.Context, m mds.Caps, _ uint64) error {
+			var sent []cephmds.Caps
+			a.capSend = func(_ context.Context, m cephmds.Caps, _ uint64) error {
 				sent = append(sent, m)
 				return nil
 			}
@@ -58,7 +59,7 @@ func TestCephFSCapAgentDefersPushAheadOfItsReply(t *testing.T) {
 				a.applyPendingLocked()
 			}
 			c := a.caps[ino]
-			if len(a.pending) != 0 || len(sent) != 1 || sent[0].Op != mds.CapOpUpdate || sent[0].Seq != 7 || sent[0].Caps != base || c.Issued != base || c.Implemented != base {
+			if len(a.pending) != 0 || len(sent) != 1 || sent[0].Op != cephmds.CapOpUpdate || sent[0].Seq != 7 || sent[0].Caps != base || c.Issued != base || c.Implemented != base {
 				t.Fatalf("the Fs revoke was not acknowledged: sent %+v pending %d issued %s implemented %s", sent, len(a.pending), cephCapString(c.Issued), cephCapString(c.Implemented))
 			}
 		})
@@ -66,8 +67,8 @@ func TestCephFSCapAgentDefersPushAheadOfItsReply(t *testing.T) {
 	// A push naming the tracked reply, or an older one, is handled at once.
 	for _, issue := range []uint32{6, 4} {
 		a := newCephFSCapAgent(context.Background(), nil)
-		var sent []mds.Caps
-		a.capSend = func(_ context.Context, m mds.Caps, _ uint64) error {
+		var sent []cephmds.Caps
+		a.capSend = func(_ context.Context, m cephmds.Caps, _ uint64) error {
 			sent = append(sent, m)
 			return nil
 		}

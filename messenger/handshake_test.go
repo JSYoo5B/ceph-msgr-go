@@ -98,7 +98,7 @@ func TestHandshakeRejectsUnsupportedSessionFlags(t *testing.T) {
 			peerTransport.Conn.Close()
 		}
 		<-done
-		if !errors.Is(err, transport.ErrFeatures) {
+		if !errors.Is(err, ceph.ErrFeatures) {
 			t.Fatalf("unimplemented session flags %#x were not rejected: %v", flags, err)
 		}
 	}

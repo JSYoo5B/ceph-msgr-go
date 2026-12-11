@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -41,7 +42,7 @@ type nativeOpencProof struct {
 
 // nativeIntervalSet parses the interval_set stream form "[0x1~0xa,0x20~0x2]"
 // that openc_response_t::dump prints.
-func nativeIntervalSet(t *testing.T, text string) []InodeRange {
+func nativeIntervalSet(t *testing.T, text string) []cephmds.InodeRange {
 	t.Helper()
 	inner, ok := strings.CutPrefix(text, "[")
 	inner, closed := strings.CutSuffix(inner, "]")
@@ -51,7 +52,7 @@ func nativeIntervalSet(t *testing.T, text string) []InodeRange {
 	if inner == "" {
 		return nil
 	}
-	var ranges []InodeRange
+	var ranges []cephmds.InodeRange
 	for _, item := range strings.Split(inner, ",") {
 		start, length, found := strings.Cut(item, "~")
 		s, errS := strconv.ParseUint(strings.TrimPrefix(start, "0x"), 16, 64)
@@ -59,7 +60,7 @@ func nativeIntervalSet(t *testing.T, text string) []InodeRange {
 		if !found || errS != nil || errL != nil {
 			t.Fatal("native interval differs", item)
 		}
-		ranges = append(ranges, InodeRange{Start: s, Length: l})
+		ranges = append(ranges, cephmds.InodeRange{Start: s, Length: l})
 	}
 	return ranges
 }
@@ -79,10 +80,10 @@ func TestDecodeCreateExtraMatchesFreshNative(t *testing.T) {
 	}
 	for name, want := range map[string]struct {
 		instance string
-		extra    CreateExtra
+		extra    cephmds.CreateExtra
 	}{
-		"mds-openc-native-empty": {"1", CreateExtra{Ino: 0, Delegation: true}},
-		"mds-openc-native-range": {"2", CreateExtra{Ino: 1, Delegation: true, Delegated: []InodeRange{{Start: 1, Length: 10}}}},
+		"mds-openc-native-empty": {"1", cephmds.CreateExtra{Ino: 0, Delegation: true}},
+		"mds-openc-native-range": {"2", cephmds.CreateExtra{Ino: 1, Delegation: true, Delegated: []cephmds.InodeRange{{Start: 1, Length: 10}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture, ok := proof.Fixtures[name]
@@ -134,17 +135,17 @@ func opencExtra(version, compat uint8, ino uint64, declared uint32, pairs ...uin
 
 func TestDecodeCreateExtraForms(t *testing.T) {
 	bare, err := DecodeCreateExtra(binary.LittleEndian.AppendUint64(nil, 0x10000000001))
-	if err != nil || !reflect.DeepEqual(bare, CreateExtra{Ino: 0x10000000001}) {
+	if err != nil || !reflect.DeepEqual(bare, cephmds.CreateExtra{Ino: 0x10000000001}) {
 		t.Fatal("bare created inode differs", bare, err)
 	}
 	// An empty grant is still the delegated form, distinct from the bare one.
 	empty, err := DecodeCreateExtra(opencExtra(1, 1, 0x10000000001, 0))
-	if err != nil || !reflect.DeepEqual(empty, CreateExtra{Ino: 0x10000000001, Delegation: true}) {
+	if err != nil || !reflect.DeepEqual(empty, cephmds.CreateExtra{Ino: 0x10000000001, Delegation: true}) {
 		t.Fatal("empty delegation differs", empty, err)
 	}
 	const top = ^uint64(0)
 	many, err := DecodeCreateExtra(opencExtra(1, 1, 7, 3, 0x100, 2, 0x102, 1, top-1, 1))
-	if err != nil || !reflect.DeepEqual(many, CreateExtra{Ino: 7, Delegation: true, Delegated: []InodeRange{{0x100, 2}, {0x102, 1}, {top - 1, 1}}}) {
+	if err != nil || !reflect.DeepEqual(many, cephmds.CreateExtra{Ino: 7, Delegation: true, Delegated: []cephmds.InodeRange{{Start: 0x100, Length: 2}, {Start: 0x102, Length: 1}, {Start: top - 1, Length: 1}}}) {
 		t.Fatal("raw delegated ranges were not preserved", many, err)
 	}
 }
@@ -174,7 +175,7 @@ func TestDecodeCreateExtraRejectsMalformedInput(t *testing.T) {
 		"envelope shorter than fields": {[]byte{1, 1, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, nil},
 	} {
 		got, err := DecodeCreateExtra(tc.raw)
-		if err == nil || tc.want != nil && !errors.Is(err, tc.want) || !reflect.DeepEqual(got, CreateExtra{}) {
+		if err == nil || tc.want != nil && !errors.Is(err, tc.want) || !reflect.DeepEqual(got, cephmds.CreateExtra{}) {
 			t.Errorf("%s: got %+v, %v; want error %v", name, got, err, tc.want)
 		}
 	}

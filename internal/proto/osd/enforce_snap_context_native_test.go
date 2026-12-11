@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -106,7 +107,7 @@ func TestEnforceSnapContextMatches12FreshNativeRequests(t *testing.T) {
 						t.Fatal("Go envelope/front/middle/data differ from canonical fresh native Message::encode")
 					}
 					d := f.Decoded
-					flags := FlagOnDisk | FlagReturnVec | FlagWrite | uint64(0x40)
+					flags := cephosd.FlagOnDisk | FlagReturnVec | FlagWrite | uint64(0x40)
 					if enforce {
 						flags |= 0x100000
 					}
@@ -114,7 +115,7 @@ func TestEnforceSnapContextMatches12FreshNativeRequests(t *testing.T) {
 					if version == 6 {
 						seed = r.Hash
 					}
-					if d.Features != features || features&(1<<35) != 0 || d.Flags != flags || d.Pool != 7 || d.Seed != seed || d.Shard != -1 || d.RawHash != r.Hash || d.ClientInc != 1 || d.ReqInc != 1 || d.ReqTID != 77 || d.Epoch != 11 || d.LocatorHash != -1 || d.Object != r.Object || d.Key != r.Locator.Key || d.Namespace != r.Locator.Namespace || d.Snap != NoSnap || d.SnapSeq != r.SnapSeq || !slices.Equal(d.Snaps, r.Snaps) || d.Retry != 0 || d.Seconds != r.MTimeSeconds || d.Nanoseconds != r.MTimeNanoseconds || d.OTELValid || d.Final != (version >= 8) || d.Second {
+					if d.Features != features || features&(1<<35) != 0 || d.Flags != flags || d.Pool != 7 || d.Seed != seed || d.Shard != -1 || d.RawHash != r.Hash || d.ClientInc != 1 || d.ReqInc != 1 || d.ReqTID != 77 || d.Epoch != 11 || d.LocatorHash != -1 || d.Object != r.Object || d.Key != r.Locator.Key || d.Namespace != r.Locator.Namespace || d.Snap != cephosd.NoSnap || d.SnapSeq != r.SnapSeq || !slices.Equal(d.Snaps, r.Snaps) || d.Retry != 0 || d.Seconds != r.MTimeSeconds || d.Nanoseconds != r.MTimeNanoseconds || d.OTELValid || d.Final != (version >= 8) || d.Second {
 						t.Fatal("fresh native decoder changed identity/ORDERSNAP/ENFORCE_SNAPC/SnapContext/mtime", d)
 					}
 					packed := make([]byte, 28)
@@ -139,7 +140,7 @@ func TestEnforceSnapContextMatches12FreshNativeRequests(t *testing.T) {
 						} else {
 							target, err = DecodeRequestV9AdmissionTarget(native, wire.DefaultLimit)
 						}
-						if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash || target.Object.Object != r.Object || target.Object.Snap != NoSnap || target.Object.Namespace != r.Locator.Namespace || target.Object.Key != r.Locator.Key {
+						if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash || target.Object.Object != r.Object || target.Object.Snap != cephosd.NoSnap || target.Object.Namespace != r.Locator.Namespace || target.Object.Key != r.Locator.Key {
 							t.Fatal("ENFORCE_SNAPC changed backoff admission identity", target, err)
 						}
 					}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math/bits"
 	"strings"
@@ -15,11 +16,6 @@ import (
 // 7f793731f1b39eb4f465e960113d2363c311b964: messages/MOSDBackoff.h,
 // osd/osd_types.h (spg_t), common/hobject.{h,cc}, include/rados.h and
 // osdc/Objecter.cc:3835-3920. LGPL-2.1 sources; no implementation copied.
-const (
-	BackoffBlock    uint8 = 1
-	BackoffAckBlock uint8 = 2
-	BackoffUnblock  uint8 = 3
-)
 
 // Backoff identifies a connection-local restriction, not an object operation
 // result. PG.Seed is an actual mapped PG, not the raw placement hash. Shard
@@ -33,14 +29,14 @@ type Backoff struct {
 	MapEpoch   uint32
 	Op         uint8
 	ID         uint64
-	Begin, End PGCursor
+	Begin, End cephosd.PGCursor
 	RawFront   []byte
 }
 
 // CompareBackoffObjects implements hobject_t's canonical bitwise ordering.
 // Binary string comparisons follow unsigned byte ordering. A locator key equal
 // to the object name and an empty locator key have identical effective keys.
-func CompareBackoffObjects(a, b PGCursor) int {
+func CompareBackoffObjects(a, b cephosd.PGCursor) int {
 	if n := cmp.Compare(boolByte(a.Max), boolByte(b.Max)); n != 0 {
 		return n
 	}
@@ -80,7 +76,7 @@ func boolByte(value bool) uint8 {
 
 // BackoffContains only compares object identities. A caller must separately
 // match the authenticated session and actual PG/shard before applying a gate.
-func BackoffContains(b Backoff, object PGCursor) bool {
+func BackoffContains(b Backoff, object cephosd.PGCursor) bool {
 	start := CompareBackoffObjects(object, b.Begin)
 	if CompareBackoffObjects(b.Begin, b.End) == 0 {
 		return start == 0
@@ -88,7 +84,7 @@ func BackoffContains(b Backoff, object PGCursor) bool {
 	return start >= 0 && CompareBackoffObjects(object, b.End) < 0
 }
 
-func backoffCursorBytes(c PGCursor, limit uint32) ([]byte, error) {
+func backoffCursorBytes(c cephosd.PGCursor, limit uint32) ([]byte, error) {
 	if _, err := boundedBytes(limit, 39, uint64(len(c.Key)), uint64(len(c.Object)), uint64(len(c.Namespace))); err != nil {
 		return nil, err
 	}
@@ -134,7 +130,7 @@ func backoffCursorBytes(c PGCursor, limit uint32) ([]byte, error) {
 
 // The native decoder canonicalizes this older alias before comparison. Do not
 // interpret its raw pool -1 as a distinct current Tentacle bound.
-func noncanonicalBackoffMin(c PGCursor) bool {
+func noncanonicalBackoffMin(c cephosd.PGCursor) bool {
 	return c.Pool == -1 && c.Snap == 0 && c.Hash == 0 && !c.Max && c.Object == ""
 }
 
@@ -144,8 +140,8 @@ func EncodeBackoff(b Backoff, limit uint32) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if b.Op < BackoffBlock || b.Op > BackoffUnblock {
-		return message.Message{}, ErrOperation
+	if b.Op < cephosd.BackoffBlock || b.Op > cephosd.BackoffUnblock {
+		return message.Message{}, cephosd.ErrOperation
 	}
 	begin, err := backoffCursorBytes(b.Begin, limit)
 	if err != nil {
@@ -177,14 +173,14 @@ func EncodeBackoff(b Backoff, limit uint32) (message.Message, error) {
 // arrived. The protocol receiver must install its send restriction before
 // transmitting this acknowledgement on the same authenticated connection.
 func EncodeBackoffAck(block Backoff, limit uint32) (message.Message, error) {
-	if block.Op != BackoffBlock {
-		return message.Message{}, ErrOperation
+	if block.Op != cephosd.BackoffBlock {
+		return message.Message{}, cephosd.ErrOperation
 	}
-	block.Op = BackoffAckBlock
+	block.Op = cephosd.BackoffAckBlock
 	return EncodeBackoff(block, limit)
 }
 
-func decodeBackoffCursor(d *wire.Decoder, raw []byte) PGCursor {
+func decodeBackoffCursor(d *wire.Decoder, raw []byte) cephosd.PGCursor {
 	start := len(raw) - d.Remaining()
 	c := decodePGCursor(d)
 	end := len(raw) - d.Remaining()
@@ -231,8 +227,8 @@ func DecodeBackoff(m message.Message, limit uint32) (Backoff, error) {
 	b.ID = d.U64()
 	b.Begin = decodeBackoffCursor(d, b.RawFront)
 	b.End = decodeBackoffCursor(d, b.RawFront)
-	if b.Op < BackoffBlock || b.Op > BackoffUnblock {
-		d.Fail(ErrOperation)
+	if b.Op < cephosd.BackoffBlock || b.Op > cephosd.BackoffUnblock {
+		d.Fail(cephosd.ErrOperation)
 	}
 	if CompareBackoffObjects(b.Begin, b.End) > 0 {
 		d.Fail(ErrRequest)

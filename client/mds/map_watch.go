@@ -140,7 +140,7 @@ func (c *clientRef) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, ep
 		return nil, messenger.ErrClosed
 	}
 	if !c.options.EnableMDSMaps {
-		return nil, fmt.Errorf("%w: EnableMDSMaps was not selected before Dial", control.ErrUnsupportedFeatures)
+		return nil, fmt.Errorf("%w: EnableMDSMaps was not selected before Dial", ceph.ErrFeatures)
 	}
 	if limit == 0 {
 		limit = c.options.MaxFrameSize

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -15,7 +16,7 @@ func syntheticReplyV8(result int32, redirect bool) message.Message {
 	e := wire.Encoder{}
 	e.String("reply-v8-codec")
 	encodePG(&e, PG{Pool: 7, Seed: 0x44})
-	e.U64(FlagRead | FlagAck | FlagOnDisk | uint64(1)<<63)
+	e.U64(FlagRead | cephosd.FlagAck | cephosd.FlagOnDisk | uint64(1)<<63)
 	e.U32(uint32(result))
 	e.U64(13)
 	e.U32(8)
@@ -93,7 +94,7 @@ func TestReplyV8RetainsSignedStatusFlagsAndOwnedPayload(t *testing.T) {
 
 func TestReplyV8ConditionalRedirectPreservesMetadataWithoutFollowing(t *testing.T) {
 	r, err := DecodeReplyV8(syntheticReplyV8(0, true), 4096)
-	if !errors.Is(err, ErrRedirect) || r.Redirect.Locator != (Locator{Pool: 9, Namespace: "redirect-namespace", Key: "redirect-key", Hash: -1}) || r.Redirect.Object != "redirect-object" || r.Result != 0 || len(r.RawFront) == 0 {
+	if !errors.Is(err, cephosd.ErrRedirect) || r.Redirect.Locator != (Locator{Pool: 9, Namespace: "redirect-namespace", Key: "redirect-key", Hash: -1}) || r.Redirect.Object != "redirect-object" || r.Result != 0 || len(r.RawFront) == 0 {
 		t.Fatal(r, err)
 	}
 	// There is no fallback to an unconditional v6 redirect or intermediate
@@ -194,7 +195,7 @@ func TestReplyV8MatchesFreshNativeMessages(t *testing.T) {
 				t.Fatal("native reply/header mismatch", m)
 			}
 			r, err := DecodeReplyV8(m, wire.DefaultLimit)
-			if tc.redirect && !errors.Is(err, ErrRedirect) || !tc.redirect && err != nil {
+			if tc.redirect && !errors.Is(err, cephosd.ErrRedirect) || !tc.redirect && err != nil {
 				t.Fatal(err)
 			}
 			if r.Object != "reply-v8-codec" || r.PG != (PG{Pool: 7, Seed: 0x44}) || r.MapEpoch != 12 || r.Result != tc.result || r.OnDisk() != tc.ondisk || r.RetryAttempt != 0 || r.ReplayVersion != (Version{Version: 91, Epoch: 8}) || r.LegacyVersion != (Version{Version: 13, Epoch: 8}) || r.UserVersion != 13 || len(r.Operations) != tc.ops || r.Trace != [3]uint64{} {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 
@@ -32,10 +33,10 @@ func allocatedPerCall(f func()) uint64 {
 func TestMonMgrReportFrameSizeIsExact(t *testing.T) {
 	v := mgrReportVectors(t)
 	digest := prototest.Hex(t, v["digest-a"].Bytes)
-	for name, r := range map[string]MonMgrReport{
+	for name, r := range map[string]cephmgr.MonMgrReport{
 		"populated": nativePopulatedReport(prototest.Hex(t, v["service-map"].Bytes), digest),
 		"plain":     {Digest: prototest.Hex(t, v["digest-empty"].Bytes)},
-		"details":   {Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Detail: []string{"", "x", strings.Repeat("y", 300)}}}},
+		"details":   {Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Detail: []string{"", "x", strings.Repeat("y", 300)}}}},
 	} {
 		m, err := EncodeMonMgrReport(r, 1<<20)
 		if err != nil {
@@ -61,11 +62,11 @@ func TestOversizedReportIsRefusedBeforeCopying(t *testing.T) {
 	v := mgrReportVectors(t)
 	digest := prototest.Hex(t, v["digest-empty"].Bytes)
 	big := strings.Repeat("x", 8<<20)
-	for name, r := range map[string]MonMgrReport{
-		"summary":  {Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Summary: big}}},
-		"detail":   {Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Detail: []string{big}}}},
-		"progress": {Digest: digest, Progress: []ProgressEvent{{ID: "p", Message: big}}},
-		"entries":  {Digest: digest, HealthChecks: make([]HealthCheck, 1<<16)},
+	for name, r := range map[string]cephmgr.MonMgrReport{
+		"summary":  {Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Summary: big}}},
+		"detail":   {Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Detail: []string{big}}}},
+		"progress": {Digest: digest, Progress: []cephmgr.ProgressEvent{{ID: "p", Message: big}}},
+		"entries":  {Digest: digest, HealthChecks: make([]cephmgr.HealthCheck, 1<<16)},
 	} {
 		var err error
 		bytes := allocatedPerCall(func() { _, err = EncodeMonMgrReport(r, 4096) })
@@ -94,25 +95,25 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	for i := range MaxServiceMapEntries {
 		full[strings.Repeat("k", 1+i%200)+string(rune('a'+i%26))+strconv.Itoa(i)] = value
 	}
-	empty, bigText := make([]MgrOpaqueEntry, 1<<16), string(big)
+	empty, bigText := make([]cephmgr.MgrOpaqueEntry, 1<<16), string(big)
 	rows := []struct {
 		field string
 		call  func() error
 	}{
 		{"configure OSDPerfMetricQueries (empty entries)", func() error {
-			_, err := EncodeMgrConfigure(MgrConfigureData{OSDPerfMetricQueries: empty}, 0, 4096)
+			_, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{OSDPerfMetricQueries: empty}, 0, 4096)
 			return err
 		}},
 		{"configure OSDPerfMetricQueries[].Key", func() error {
-			_, err := EncodeMgrConfigure(MgrConfigureData{OSDPerfMetricQueries: []MgrOpaqueEntry{{Key: big}}}, 0, 4096)
+			_, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{OSDPerfMetricQueries: []cephmgr.MgrOpaqueEntry{{Key: big}}}, 0, 4096)
 			return err
 		}},
 		{"configure OSDPerfMetricQueries[].Value", func() error {
-			_, err := EncodeMgrConfigure(MgrConfigureData{OSDPerfMetricQueries: []MgrOpaqueEntry{{Value: big}}}, 0, 4096)
+			_, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{OSDPerfMetricQueries: []cephmgr.MgrOpaqueEntry{{Value: big}}}, 0, 4096)
 			return err
 		}},
 		{"configure MetricConfig.Payload", func() error {
-			_, err := EncodeMgrConfigure(MgrConfigureData{MetricConfig: &MgrMetricPayload{Type: MgrMetricOSD, Payload: big}}, 0, 4096)
+			_, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{MetricConfig: &cephmgr.MgrMetricPayload{Type: MgrMetricOSD, Payload: big}}, 0, 4096)
 			return err
 		}},
 		{"open metadata", func() error { _, err := MgrOpen("svc", "d", full, nil); return err }},
@@ -142,7 +143,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 	// An MDS configuration a peer without SERVER_PACIFIC gets as absent
 	// does not count against the front.
-	if _, err := EncodeMgrConfigure(MgrConfigureData{MetricConfig: &MgrMetricPayload{Type: MgrMetricMDS, Payload: big}}, 0, 4096); err != nil {
+	if _, err := EncodeMgrConfigure(cephmgr.MgrConfigureData{MetricConfig: &cephmgr.MgrMetricPayload{Type: MgrMetricMDS, Payload: big}}, 0, 4096); err != nil {
 		t.Fatal("absent MDS configuration", err)
 	}
 }

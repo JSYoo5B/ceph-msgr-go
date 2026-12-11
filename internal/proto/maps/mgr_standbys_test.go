@@ -3,6 +3,7 @@ package maps
 import (
 	"encoding/hex"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"net/netip"
 	"reflect"
 	"testing"
@@ -32,10 +33,10 @@ func TestMgrStandbysNativeLayout(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		tail string
-		want []Standby
+		want []cephmaps.Standby
 	}{
 		{name: "empty", tail: "00000000"},
-		{name: "two with module tail", tail: twoStandbys, want: []Standby{{Name: "a", GlobalID: 101, Modules: []ModuleInfo{{Name: "opaque", CanRun: true}}, Features: 0x0123456789abcdef}, {Name: "b", GlobalID: 202, Features: 0x0102030405060708}}},
+		{name: "two with module tail", tail: twoStandbys, want: []cephmaps.Standby{{Name: "a", GlobalID: 101, Modules: []cephmaps.ModuleInfo{{Name: "opaque", CanRun: true}}, Features: 0x0123456789abcdef}, {Name: "b", GlobalID: 202, Features: 0x0102030405060708}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			tail, err := hex.DecodeString(test.tail)

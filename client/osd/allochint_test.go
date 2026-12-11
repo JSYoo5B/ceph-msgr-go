@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -42,7 +43,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		{"unknown hint flag", Operation{Code: SetAllocHint, AllocHint: AllocHint{Flags: 1 << 11}}, osdproto.ErrRequest},
 		{"hint with data", Operation{Code: SetAllocHint, Data: []byte{1}}, osdproto.ErrRequest},
 		{"hint on another opcode", Operation{Code: Stat, AllocHint: AllocHint{ExpectedObjectSize: 1}}, osdproto.ErrRequest},
-		{"exclusive hint", Operation{Code: SetAllocHint, Flags: ExclusiveCreate}, ErrUnsupportedOperation},
+		{"exclusive hint", Operation{Code: SetAllocHint, Flags: ExclusiveCreate}, cephosd.ErrOperation},
 	} {
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(ctx, request(tc.op))
@@ -62,10 +63,10 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		flags   uint64
 		invalid bool
 	}{
-		{name: "hint commits", echo: hint.AllocHint, flags: uint64(osdproto.FlagOnDisk | osdproto.FlagAck)},
-		{name: "FAILOK refusal retained", echo: hint.AllocHint, result: -95, flags: uint64(osdproto.FlagOnDisk | osdproto.FlagAck)},
-		{name: "hint echo changed", echo: AllocHint{ExpectedObjectSize: 1}, flags: uint64(osdproto.FlagOnDisk), invalid: true},
-		{name: "commit without ONDISK", echo: hint.AllocHint, flags: uint64(osdproto.FlagAck), invalid: true},
+		{name: "hint commits", echo: hint.AllocHint, flags: uint64(cephosd.FlagOnDisk | cephosd.FlagAck)},
+		{name: "FAILOK refusal retained", echo: hint.AllocHint, result: -95, flags: uint64(cephosd.FlagOnDisk | cephosd.FlagAck)},
+		{name: "hint echo changed", echo: AllocHint{ExpectedObjectSize: 1}, flags: uint64(cephosd.FlagOnDisk), invalid: true},
+		{name: "commit without ONDISK", echo: hint.AllocHint, flags: uint64(cephosd.FlagAck), invalid: true},
 	} {
 		c, peers, _ := osdTestClient(t)
 		o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
@@ -76,7 +77,7 @@ func TestOSDAllocHintAdmissionAndReplies(t *testing.T) {
 		done := make(chan response, 1)
 		go func() { reply, err := o.Request(ctx, request(hint)); done <- response{reply, err} }()
 		m := peer.next(t)
-		if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(osdproto.FlagWrite|osdproto.FlagOnDisk|osdproto.FlagReturnVec) || len(m.Data) != 0 {
+		if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) || len(m.Data) != 0 {
 			t.Fatal(tc.name, "allocation hint request flags/data differ")
 		}
 		// The synthetic helper writes the union through Offset/Length; place the

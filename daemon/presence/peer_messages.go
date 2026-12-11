@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -58,21 +59,6 @@ var ErrReplyExpired = errors.New("ceph: MGR reply handle expired with its connec
 // ErrReplyDuplicate refuses a second answer through one handle.
 var ErrReplyDuplicate = errors.New("ceph: MGR reply already sent or in progress")
 
-// MGR daemon message types, decoded by internal/proto/mgr; see its contracts.
-type (
-	MgrDaemonOpen      = mgr.MgrDaemonOpen
-	MgrDaemonUpdate    = mgr.MgrDaemonUpdate
-	MgrDaemonReport    = mgr.MgrDaemonReport
-	MgrPerfCounterType = mgr.MgrPerfCounterType
-	MgrCounterValue    = mgr.MgrCounterValue
-	MgrHealthMetric    = mgr.MgrHealthMetric
-	MgrOpaqueEntry     = mgr.MgrOpaqueEntry
-	MgrMetricPayload   = mgr.MgrMetricPayload
-	MgrPGStats         = mgr.PGStats
-	MgrPGStatsEntry    = mgr.PGStatEntry
-	MgrConfigure       = mgr.MgrConfigureData
-)
-
 // Command families a MGR receives: MMgrCommand (a client's mgr command)
 // and MCommand (a tell to this MGR). A reply goes back in the same family.
 const (
@@ -83,8 +69,8 @@ const (
 // PeerReport is a received MMgrReport with its packed counters read
 // against the connection's declarations, in packed (ascending path) order.
 type PeerReport struct {
-	MgrDaemonReport
-	Counters []MgrCounterValue
+	cephmgr.MgrDaemonReport
+	Counters []cephmgr.MgrCounterValue
 }
 
 // PeerClose is a received MMgrClose. Acknowledge sends native's echo.

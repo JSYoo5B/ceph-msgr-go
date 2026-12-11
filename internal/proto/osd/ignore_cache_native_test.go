@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -231,9 +232,9 @@ func TestIgnoreCacheMatches24FreshNativeRequests(t *testing.T) {
 						t.Fatal("Go header/front/middle/data differ from fresh native canonical Message::encode")
 					}
 					d := fixture.Decoded
-					flags := FlagOnDisk | FlagReturnVec | FlagRead
+					flags := cephosd.FlagOnDisk | FlagReturnVec | FlagRead
 					if kind == "writefull" || kind == "delete" {
-						flags = FlagOnDisk | FlagReturnVec | FlagWrite
+						flags = cephosd.FlagOnDisk | FlagReturnVec | FlagWrite
 					}
 					if ignore {
 						flags |= 0x8000
@@ -242,7 +243,7 @@ func TestIgnoreCacheMatches24FreshNativeRequests(t *testing.T) {
 					if version == 6 {
 						seed = r.Hash
 					}
-					if d.Features != features || d.Flags != flags || d.Pool != 7 || d.Seed != seed || d.Shard != -1 || d.RawHash != r.Hash || d.ClientInc != 1 || d.ReqInc != 1 || d.ReqTID != 77 || d.Epoch != 11 || d.LocatorHash != -1 || d.Object != r.Object || d.Key != r.Locator.Key || d.Namespace != r.Locator.Namespace || d.Snap != NoSnap || d.SnapSeq != 0 || len(d.Snaps) != 0 || d.Retry != 0 || d.Seconds != r.MTimeSeconds || d.Nanoseconds != r.MTimeNanoseconds || d.OTELValid || d.Final != (version >= 8) || d.Second {
+					if d.Features != features || d.Flags != flags || d.Pool != 7 || d.Seed != seed || d.Shard != -1 || d.RawHash != r.Hash || d.ClientInc != 1 || d.ReqInc != 1 || d.ReqTID != 77 || d.Epoch != 11 || d.LocatorHash != -1 || d.Object != r.Object || d.Key != r.Locator.Key || d.Namespace != r.Locator.Namespace || d.Snap != cephosd.NoSnap || d.SnapSeq != 0 || len(d.Snaps) != 0 || d.Retry != 0 || d.Seconds != r.MTimeSeconds || d.Nanoseconds != r.MTimeNanoseconds || d.OTELValid || d.Final != (version >= 8) || d.Second {
 						t.Fatal("native decoder request/identity/trace receipt differs", d)
 					}
 					op := r.Operations[0]

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -187,12 +188,12 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 		}{
 			"checksum-read":    {[]osd.Operation{rcChecksum(2, 0, 16, 8, 1).op, rcRead(0, 8).op}, nil},
 			"sparse-read-read": {[]osd.Operation{{Code: osd.SparseRead, Length: 16, SparseRead: osd.SparseReadInput{MaxOutputBytes: 4096}}, rcRead(0, 8).op}, nil},
-			"read-stat":        {[]osd.Operation{rcRead(0, 32).op, rcStat().op}, osd.ErrUnsupportedOperation},
-			"stat-read":        {[]osd.Operation{rcStat().op, rcRead(0, 64).op}, osd.ErrUnsupportedOperation},
-			"xattrs-read":      {[]osd.Operation{rcXattrs().op, rcRead(0, 16).op}, osd.ErrUnsupportedOperation},
-			"cmpext-getxattr":  {[]osd.Operation{rcCmpExt(16, data[16:20]).op, getxattr}, osd.ErrUnsupportedOperation},
-			"read-omap-keys":   {[]osd.Operation{rcRead(0, 8).op, rcKeys("", 8).op}, osd.ErrUnsupportedOperation},
-			"read-say-hello":   {[]osd.Operation{rcRead(0, 8).op, say}, osd.ErrUnsupportedOperation},
+			"read-stat":        {[]osd.Operation{rcRead(0, 32).op, rcStat().op}, cephosd.ErrOperation},
+			"stat-read":        {[]osd.Operation{rcStat().op, rcRead(0, 64).op}, cephosd.ErrOperation},
+			"xattrs-read":      {[]osd.Operation{rcXattrs().op, rcRead(0, 16).op}, cephosd.ErrOperation},
+			"cmpext-getxattr":  {[]osd.Operation{rcCmpExt(16, data[16:20]).op, getxattr}, cephosd.ErrOperation},
+			"read-omap-keys":   {[]osd.Operation{rcRead(0, 8).op, rcKeys("", 8).op}, cephosd.ErrOperation},
+			"read-say-hello":   {[]osd.Operation{rcRead(0, 8).op, say}, cephosd.ErrOperation},
 		} {
 			reply, err := o.Request(ctx, replicatedPGRequest(route, tc.ops...))
 			var server *osd.Error

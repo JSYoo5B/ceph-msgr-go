@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"reflect"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func TestOmapWriteSourceLiteralEncodingAndCallerOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagWrite|FlagOnDisk|FlagReturnVec) {
+	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("OMAP header/write vector changed mode/completion flags")
 	}
 	reserved := "000000000000000000000000"
@@ -81,7 +82,7 @@ func TestOmapWriteEmptyVariantsRemainExplicitInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := xattrLiteral(t, tc.data)
-			if !bytes.Equal(m.Data, want) || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|FlagOnDisk|FlagReturnVec) {
+			if !bytes.Equal(m.Data, want) || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) {
 				t.Fatal("empty OMAP mutation input/mode differs")
 			}
 			if got := binary.LittleEndian.Uint64(m.Front[113+14 : 113+22]); got != uint64(len(want)) {
@@ -119,8 +120,8 @@ func TestOmapWriteAdmissionBoundsAndVariantIsolation(t *testing.T) {
 		{"setheader caller extent", Operation{Code: ceph.OSDOpOmapSetHeader, Length: 3, Omap: OmapInput{Header: []byte{1, 2, 3}}}, ErrRequest},
 		{"setvals xattr variant", Operation{Code: ceph.OSDOpOmapSetValues, Xattr: XattrInput{Name: "x"}}, ErrRequest},
 		{"setvals version", Operation{Code: ceph.OSDOpOmapSetValues, Version: 1}, ErrRequest},
-		{"exclusive write", Operation{Code: ceph.OSDOpOmapSetHeader, Flags: OpExclusive}, ErrOperation},
-		{"unknown write flag", Operation{Code: ceph.OSDOpOmapClear, Flags: 8}, ErrOperation},
+		{"exclusive write", Operation{Code: ceph.OSDOpOmapSetHeader, Flags: OpExclusive}, cephosd.ErrOperation},
+		{"unknown write flag", Operation{Code: ceph.OSDOpOmapClear, Flags: 8}, cephosd.ErrOperation},
 		{"large header", Operation{Code: ceph.OSDOpOmapSetHeader, Omap: OmapInput{Header: make([]byte, 1024)}}, wire.ErrLimit},
 		{"large header beyond limit", Operation{Code: ceph.OSDOpOmapSetHeader, Omap: OmapInput{Header: make([]byte, 1025)}}, wire.ErrLimit},
 		{"large entry count", Operation{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: func() []OmapEntry {
@@ -177,7 +178,7 @@ func TestOmapReadsAfterStagedOmapWritesAreRejected(t *testing.T) {
 		{set, header}, {setHeader, header}, {failOK, keys}, {clear, bykeys},
 		{remove, {Code: ceph.OSDOpStat}, values}, {set, {Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}}, keys},
 	} {
-		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("OMAP read after a staged OMAP write was admitted", err)
 		}
 	}
@@ -185,7 +186,7 @@ func TestOmapReadsAfterStagedOmapWritesAreRejected(t *testing.T) {
 		{{Code: ceph.OSDOpDelete}, header}, {{Code: ceph.OSDOpDelete}, {Code: ceph.OSDOpCreate}, keys},
 		{{Code: ceph.OSDOpDelete}, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 8}}},
 	} {
-		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("metadata read after a staged DELETE was admitted", err)
 		}
 	}
@@ -258,7 +259,7 @@ func TestOmapRemoveKeyRangeEncodingAndAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|FlagOnDisk|FlagReturnVec) ||
+	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) ||
 		!bytes.Equal(m.Front[113:151], xattrLiteral(t, "2c22 02000000 0000000000000000 0c00000000000000 000000000000000000000000 0c000000")) ||
 		!bytes.Equal(m.Data, xattrLiteral(t, "02000000 6200 02000000 63ff")) {
 		t.Fatal("range removal union/input differs from the native builder layout")
@@ -291,7 +292,7 @@ func TestOmapRemoveKeyRangeEncodingAndAdmission(t *testing.T) {
 			}
 		})
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpOmapRemoveKeyRange}, {Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 8}}}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpOmapRemoveKeyRange}, {Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 8}}}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("OMAP read after a staged range removal admitted", err)
 	}
 	op := Operation{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: OmapInput{RangeBegin: "a", RangeEnd: "b"}}

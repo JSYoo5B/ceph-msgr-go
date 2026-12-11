@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"testing"
@@ -13,7 +14,7 @@ import (
 )
 
 func compoundChecksumOperation() Operation {
-	return Operation{Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}}
+	return Operation{Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}}
 }
 
 func compoundChecksumData(algorithm uint8, values ...uint64) []byte {
@@ -58,7 +59,7 @@ func TestChecksumCompoundShapeAndAggregateWorkInput(t *testing.T) {
 	}
 	for _, extra := range []Operation{{Code: ceph.OSDOpWriteFull, Length: 1, Data: []byte{1}}, {Code: ceph.OSDOpCall, Class: ClassInput{Mode: ClassRead}}, {Code: ceph.OSDOpGetXattrs}, {Code: ceph.OSDOpMapExt}, {Code: ceph.OSDOpSparseRead}, {Code: ceph.OSDOpWatch}, {Code: ceph.OSDOpListSnaps}} {
 		for _, vector := range [][]Operation{{op, extra}, {extra, op}} {
-			if _, _, err := ValidateOperations(vector, 1024); !errors.Is(err, ErrOperation) {
+			if _, _, err := ValidateOperations(vector, 1024); !errors.Is(err, cephosd.ErrOperation) {
 				t.Fatal("unsupported compound member admitted", extra.Code, err)
 			}
 		}
@@ -66,7 +67,7 @@ func TestChecksumCompoundShapeAndAggregateWorkInput(t *testing.T) {
 	for _, index := range []int{0, 1} {
 		bad := []Operation{op, {Code: ceph.OSDOpStat}}
 		bad[index].Flags |= OpFailOK
-		if _, _, err := ValidateOperations(bad, 1024); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations(bad, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("FAILOK admitted", index, err)
 		}
 	}
@@ -80,7 +81,7 @@ func TestChecksumCompoundShapeAndAggregateWorkInput(t *testing.T) {
 	}
 	many := make([]Operation, 16)
 	for i := range many {
-		many[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: ChecksumXXHash64}}
+		many[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64}}
 	}
 	if _, _, err := ValidateOperations(many, 127); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("aggregate seed input bound ignored", err)
@@ -108,7 +109,7 @@ func TestChecksumCompoundRequestScopeAndStandaloneUnchanged(t *testing.T) {
 			t.Fatal("standalone policy changed", err)
 		}
 	}
-	base.ReadSnap = NoSnap
+	base.ReadSnap = cephosd.NoSnap
 	base.IgnoreRedirect, base.OrderReadsWrites, base.SkipRWLocks = true, true, true
 	if err := ValidateChecksumCompoundRequest(base); err != nil {
 		t.Fatal("existing read-only ordering policy overridden", err)
@@ -116,7 +117,7 @@ func TestChecksumCompoundRequestScopeAndStandaloneUnchanged(t *testing.T) {
 }
 
 func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
-	ops := []Operation{{Code: ceph.OSDOpChecksum, Length: 4, Checksum: ChecksumInput{Type: ChecksumCRC32C, Seed: 0x12345678}}, {Code: ceph.OSDOpCompareExtent, Length: 3, Data: []byte{0, 255, 128}}, {Code: ceph.OSDOpChecksum, Length: 4, Checksum: ChecksumInput{Type: ChecksumXXHash64, Seed: 0xfedcba9876543210}}}
+	ops := []Operation{{Code: ceph.OSDOpChecksum, Length: 4, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, Seed: 0x12345678}}, {Code: ceph.OSDOpCompareExtent, Length: 3, Data: []byte{0, 255, 128}}, {Code: ceph.OSDOpChecksum, Length: 4, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64, Seed: 0xfedcba9876543210}}}
 	base := Request{MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "object", Operations: ops}
 	v6 := featureObjectLocator | featurePGID64
 	v8 := v6 | featureNewOSDOp | featureResendOnSplitMask
@@ -154,7 +155,7 @@ func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
 			budget := base
 			budget.Operations = make([]Operation, 16)
 			for i := range budget.Operations {
-				budget.Operations[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: ChecksumCRC32C}}
+				budget.Operations[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C}}
 			}
 			if _, _, err := ValidateOperations(budget.Operations, 950); err != nil {
 				t.Fatal("reply-only bound failed request validation", err)
@@ -188,7 +189,7 @@ func TestChecksumCompoundReplyPrefixTerminalSuffixAndAmbiguity(t *testing.T) {
 		"suffix-shortened":          func(r *Reply) { r.Operations[2].Length = 0 },
 		"suffix-checksum-shortened": func(r *Reply) { r.Operations[3].Length = 4 },
 		"prefix-count": func(r *Reply) {
-			r.Operations[0].Data = compoundChecksumData(ChecksumCRC32C, 11)
+			r.Operations[0].Data = compoundChecksumData(cephosd.ChecksumCRC32C, 11)
 			r.Operations[0].PayloadLength = 8
 		},
 		"prefix-width":       func(r *Reply) { r.Operations[0].Data = []byte{2, 0, 0, 0}; r.Operations[0].PayloadLength = 4 },

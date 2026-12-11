@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -37,7 +38,7 @@ func TestErasureShardRefusesReplicaDirectedReads(t *testing.T) {
 			}
 			for _, shard := range []int8{0, 1, 3, 127} {
 				r.Shard = shard
-				if _, err := EncodeRequestV8(r, v8OracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+				if _, err := EncodeRequestV8(r, v8OracleFeatures, wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 					t.Fatal("a replica-directed read naming an erasure-coded shard encoded", name, flag, shard, err)
 				}
 			}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -136,77 +137,14 @@ func DecodeMon(front []byte) (Mon, error) {
 	return m, nil
 }
 
-// Standby identifies a daemon advertised in the authenticated MgrMap. It does
-// not include an address or promise that the daemon is ready for connections.
-// Modules and Features are the standby's StandbyInfo v3 and v4 fields.
-type Standby struct {
-	Name     string
-	GlobalID uint64
-	Modules  []ModuleInfo
-	Features uint64
-}
-
-// ModuleInfo preserves the active daemon's advertised module capability.
-// CanRun is not a running state; runtime failures are reported through health.
-type ModuleInfo struct {
-	Name        string
-	CanRun      bool
-	ErrorString string
-	Options     map[string]ModuleOption
-}
-
-// ModuleOption is the raw schema advertised by a MGR module. Numeric codes
-// and string defaults are preserved without applying configuration values.
-type ModuleOption struct {
-	Name            string
-	Type            uint8
-	Level           uint8
-	Flags           uint32
-	DefaultValue    string
-	Min             string
-	Max             string
-	EnumAllowed     []string
-	Description     string
-	LongDescription string
-	Tags            []string
-	SeeAlso         []string
-}
-
-// Mgr is a decoded modern MgrMap (envelope 14, compat 6 or later; pinned
-// ceph/ceph/blob/v20.2.4/src/mon/MgrMap.h). Addresses keeps only the msgr2
-// entries with an endpoint that a client may dial; ActiveAddresses is the
-// complete active_addrs vector in wire order, with every type, nonce and
-// family, as a MGR daemon role compares it with what it advertised.
-type Mgr struct {
-	Epoch                uint32
-	GlobalID             uint64
-	Available            bool
-	Name                 string
-	Addresses            []ceph.Address
-	ActiveAddresses      []ceph.Address
-	Standbys             []Standby
-	EnabledModules       []string          // Explicit enabled set, separate from always-on modules.
-	Services             map[string]string // Active daemon's raw module service URIs.
-	AvailableModules     []ModuleInfo
-	AlwaysOnModules      map[uint32][]string // Raw release-code policy, not a computed running list.
-	ForceDisabledModules []string
-	// ActiveChange is the utime_t of the last active change (seconds,
-	// nanoseconds), ActiveFeatures the active daemon's mgr_features.
-	ActiveChange        [2]uint32
-	ActiveFeatures      uint64
-	LastFailureOSDEpoch uint32
-	Clients             []MgrClient // The active daemon's reported RADOS clients, in wire order.
-	Flags               uint64      // Raw MgrMap flags; FLAG_DOWN is bit 0.
-}
-
 // NullMgrEpoch is the epoch of MgrMap::create_null_mgrmap, the empty map a
 // MON sends directly to a MGR whose beacon claims availability without being
 // the pending active daemon (ceph/ceph/blob/v20.2.4/src/mon/MgrMonitor.cc
 // prepare_beacon). It is the largest representable epoch, not a committed one.
 const NullMgrEpoch = ^uint32(0)
 
-func DecodeMgr(front []byte) (Mgr, error) {
-	var m Mgr
+func DecodeMgr(front []byte) (cephmaps.Mgr, error) {
+	var m cephmaps.Mgr
 	d := wire.NewDecoder(front)
 	v, p := d.Struct(14)
 	if err := d.Done(); err != nil {
@@ -222,12 +160,12 @@ func DecodeMgr(front []byte) (Mgr, error) {
 	m.Name = p.String()
 	n := p.Count(26, 65536) // uint64 key, envelope header, gid and name length
 	if n > 0 {
-		m.Standbys = make([]Standby, 0, n)
+		m.Standbys = make([]cephmaps.Standby, 0, n)
 	}
 	for i := 0; i < n && p.Err() == nil; i++ {
 		p.U64() // StandbyInfo map key; the CLI exposes the value's gid.
 		version, info := p.Struct(4)
-		standby := Standby{GlobalID: info.U64(), Name: info.String()}
+		standby := cephmaps.Standby{GlobalID: info.U64(), Name: info.String()}
 		if version >= 2 {
 			decodeModuleOptionStrings(info) // legacy module-name set
 		}
@@ -289,7 +227,7 @@ func DecodeMgr(front []byte) (Mgr, error) {
 		for i := 0; i < n && p.Err() == nil; i++ {
 			addresses := ceph.DecodeAddresses(p)
 			if p.Err() == nil {
-				m.Clients = append(m.Clients, MgrClient{Addresses: addresses})
+				m.Clients = append(m.Clients, cephmaps.MgrClient{Addresses: addresses})
 			}
 		}
 	}
@@ -327,19 +265,19 @@ func DecodeMgr(front []byte) (Mgr, error) {
 }
 
 // decodeModuleInfos reads a vector of MgrMap::ModuleInfo (envelope 2/1).
-func decodeModuleInfos(p *wire.Decoder) []ModuleInfo {
+func decodeModuleInfos(p *wire.Decoder) []cephmaps.ModuleInfo {
 	n := p.Count(15, 65536) // envelope, name/error lengths and can_run
 	if n == 0 {
 		return nil
 	}
-	modules := make([]ModuleInfo, 0, n)
+	modules := make([]cephmaps.ModuleInfo, 0, n)
 	for i := 0; i < n && p.Err() == nil; i++ {
 		version, info := p.Struct(2)
-		module := ModuleInfo{Name: info.String(), CanRun: info.Bool(), ErrorString: info.String()}
+		module := cephmaps.ModuleInfo{Name: info.String(), CanRun: info.Bool(), ErrorString: info.String()}
 		if version >= 2 && info.Err() == nil {
 			n := info.Count(52, 65536) // map key, envelope and minimum ModuleOption body
 			if n > 0 {
-				module.Options = make(map[string]ModuleOption, n)
+				module.Options = make(map[string]cephmaps.ModuleOption, n)
 			}
 			for j := 0; j < n && info.Err() == nil; j++ {
 				name := info.String()
@@ -358,9 +296,9 @@ func decodeModuleInfos(p *wire.Decoder) []ModuleInfo {
 	return modules
 }
 
-func decodeModuleOption(d *wire.Decoder) ModuleOption {
+func decodeModuleOption(d *wire.Decoder) cephmaps.ModuleOption {
 	_, p := d.Struct(1)
-	option := ModuleOption{
+	option := cephmaps.ModuleOption{
 		Name:         p.String(),
 		Type:         p.U8(),
 		Level:        p.U8(),

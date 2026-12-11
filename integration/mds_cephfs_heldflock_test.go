@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"reflect"
@@ -511,24 +512,24 @@ func TestCephFSSharedFlockRecipeBlobAndChecks(t *testing.T) {
 	}
 	// The common request ledger: the four hooked calls among other requests,
 	// and a SETFILELOCK that was refused by Submit (no TID).
-	ledger := []*recoveryRequestEvidence{{Op: mds.OpCreate, Transaction: 3}}
+	ledger := []*recoveryRequestEvidence{{Op: cephmds.OpCreate, Transaction: 3}}
 	for _, c := range h.Calls {
-		ledger = append(ledger, &recoveryRequestEvidence{Op: mds.OpSetFileLock, Transaction: c.TID}, &recoveryRequestEvidence{Op: mds.OpGetFileLock, Transaction: c.TID + 100})
+		ledger = append(ledger, &recoveryRequestEvidence{Op: cephmds.OpSetFileLock, Transaction: c.TID}, &recoveryRequestEvidence{Op: cephmds.OpGetFileLock, Transaction: c.TID + 100})
 	}
-	ledger = append(ledger, &recoveryRequestEvidence{Op: mds.OpSetFileLock}, &recoveryRequestEvidence{Op: mds.OpCreate, Transaction: 3, ResubmittedFrom: 3})
+	ledger = append(ledger, &recoveryRequestEvidence{Op: cephmds.OpSetFileLock}, &recoveryRequestEvidence{Op: cephmds.OpCreate, Transaction: 3, ResubmittedFrom: 3})
 	if err := heldFlockLedgerMatches(ledger, h.Calls); err != nil {
 		t.Fatal(err)
 	}
 	for name, edited := range map[string][]*recoveryRequestEvidence{
 		// An extra accepted lock request outside the hooked call sites, as
 		// a plain submitFirst would record it.
-		"extra submission": slices.Insert(slices.Clone(ledger), 4, &recoveryRequestEvidence{Op: mds.OpSetFileLock, Transaction: 77}),
+		"extra submission": slices.Insert(slices.Clone(ledger), 4, &recoveryRequestEvidence{Op: cephmds.OpSetFileLock, Transaction: 77}),
 		"missing call": slices.DeleteFunc(slices.Clone(ledger), func(r *recoveryRequestEvidence) bool {
-			return r.Op == mds.OpSetFileLock && r.Transaction == h.Calls[1].TID
+			return r.Op == cephmds.OpSetFileLock && r.Transaction == h.Calls[1].TID
 		}),
 		"other TID": func() []*recoveryRequestEvidence {
 			c := slices.Clone(ledger)
-			c[1] = &recoveryRequestEvidence{Op: mds.OpSetFileLock, Transaction: 78}
+			c[1] = &recoveryRequestEvidence{Op: cephmds.OpSetFileLock, Transaction: 78}
 			return c
 		}(),
 		"reordered": func() []*recoveryRequestEvidence {
@@ -664,7 +665,7 @@ func heldFlockLedgerMatches(requests []*recoveryRequestEvidence, calls []heldFlo
 	for _, r := range requests {
 		// A reconnect resubmission keeps the TID of its original call and is
 		// not a new submission (heldLockResubmissions checks it).
-		if r.Op == mds.OpSetFileLock && r.Transaction != 0 && r.ResubmittedFrom == 0 {
+		if r.Op == cephmds.OpSetFileLock && r.Transaction != 0 && r.ResubmittedFrom == 0 {
 			tids = append(tids, r.Transaction)
 		}
 	}

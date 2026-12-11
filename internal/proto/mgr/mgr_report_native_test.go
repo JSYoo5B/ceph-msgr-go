@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
@@ -86,14 +87,14 @@ func mgrReportVectors(t *testing.T) map[string]mgrReportVector {
 
 // nativePopulatedReport is the content the native producer put into
 // report-populated, here in an order the encoder must sort.
-func nativePopulatedReport(serviceMap, digest []byte) MonMgrReport {
-	return MonMgrReport{
-		HealthChecks: []HealthCheck{
-			{Code: "GOTEST_REPORT_WARN", Severity: HealthWarn, Summary: "gotest warning summary", Detail: []string{"first detail", "second detail ✓"}, Count: 3},
-			{Code: "GOTEST_REPORT_ERR", Severity: HealthError, Summary: "gotest error summary"},
+func nativePopulatedReport(serviceMap, digest []byte) cephmgr.MonMgrReport {
+	return cephmgr.MonMgrReport{
+		HealthChecks: []cephmgr.HealthCheck{
+			{Code: "GOTEST_REPORT_WARN", Severity: cephmgr.HealthWarn, Summary: "gotest warning summary", Detail: []string{"first detail", "second detail ✓"}, Count: 3},
+			{Code: "GOTEST_REPORT_ERR", Severity: cephmgr.HealthError, Summary: "gotest error summary"},
 		},
 		ServiceMap: serviceMap,
-		Progress: []ProgressEvent{
+		Progress: []cephmgr.ProgressEvent{
 			{ID: "event-b", Message: "rebalancing", Progress: 0.25, AddToStatus: true},
 			{ID: "event-a", Progress: 1},
 		},
@@ -108,7 +109,7 @@ func nativePopulatedReport(serviceMap, digest []byte) MonMgrReport {
 func TestMonMgrReportMatchesNativeEncoding(t *testing.T) {
 	v := mgrReportVectors(t)
 	digestA, digestEmpty := prototest.Hex(t, v["digest-a"].Bytes), prototest.Hex(t, v["digest-empty"].Bytes)
-	for name, content := range map[string]MonMgrReport{
+	for name, content := range map[string]cephmgr.MonMgrReport{
 		"report-populated": nativePopulatedReport(prototest.Hex(t, v["service-map"].Bytes), digestA),
 		"report-plain":     {Digest: digestEmpty},
 	} {
@@ -224,7 +225,7 @@ func TestMgrReportRefusesWhatTheNativeDecoderRefuses(t *testing.T) {
 		if _, err := DecodePGMapDigest(cut, 1<<20); err == nil {
 			t.Fatal("Go read a digest the native decoder refused", name)
 		}
-		if _, err := EncodeMonMgrReport(MonMgrReport{Digest: cut}, 1<<20); !errors.Is(err, ErrMgrReportContent) {
+		if _, err := EncodeMonMgrReport(cephmgr.MonMgrReport{Digest: cut}, 1<<20); !errors.Is(err, cephmgr.ErrMgrReportContent) {
 			t.Fatal("report with a refused digest", name, err)
 		}
 	}

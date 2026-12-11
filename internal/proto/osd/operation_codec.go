@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -153,7 +154,7 @@ func operationReplyBudget(limit uint32, budget uint64, ops []Operation) (uint64,
 func decodeOperations(d *wire.Decoder) []OperationResult {
 	n := d.Count(opWireSize+4, MaxOperations)
 	if n == 0 && d.Err() == nil {
-		d.Fail(ErrOperation)
+		d.Fail(cephosd.ErrOperation)
 	}
 	ops := make([]OperationResult, n)
 	for i := range ops {
@@ -182,7 +183,7 @@ func decodeOperations(d *wire.Decoder) []OperationResult {
 		}
 		op.PayloadLength = d.U32()
 		if !SupportedOperation(op.Code) {
-			d.Fail(ErrOperation)
+			d.Fail(cephosd.ErrOperation)
 		}
 	}
 	return ops

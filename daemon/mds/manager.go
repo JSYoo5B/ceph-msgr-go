@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -225,7 +226,7 @@ func (s *ManagerSession) SendOpen(ctx context.Context, config, configDefaults []
 // its write started and failed (an messenger.OutcomeUnknownError, after which the
 // MGR may hold them); on every other error nothing reached the MGR and
 // they stay as they were.
-func (s *ManagerSession) SendReport(ctx context.Context, r presence.MgrDaemonReport) error {
+func (s *ManagerSession) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error {
 	s.reports.Lock()
 	defer s.reports.Unlock()
 	next := s.counters.Clone()

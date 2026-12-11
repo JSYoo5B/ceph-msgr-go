@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
@@ -86,7 +87,7 @@ func validateClassOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	// FAILOK continues the vector after a failing method, whose own staged
 	// writes then commit (see the Call constant).
 	if op.Flags&^OpFailOK != 0 {
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	}
 	size, err := boundedBytes(limit, uint64(len(input.Class)), uint64(len(input.Method)), uint64(len(op.Data)))
 	if err != nil {
@@ -122,7 +123,7 @@ func decodeClassUnion(d *wire.Decoder) ClassResult {
 // local output budget. A positive method result is preserved by the caller.
 func ValidateClassReply(requested Operation, reply OperationResult) error {
 	if requested.Code != ceph.OSDOpCall {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	c := reply.Class
 	if reply.Code != ceph.OSDOpCall || c.ClassLength != uint8(len(requested.Class.Class)) || c.MethodLength != uint8(len(requested.Class.Method)) || c.InputLength != uint32(len(requested.Data)) || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) {

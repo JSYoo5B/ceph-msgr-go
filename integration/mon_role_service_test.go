@@ -15,6 +15,9 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -63,9 +66,9 @@ func monSend(t *testing.T, ctx context.Context, p *mon.Peer, generation, transac
 func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid [16]byte, name string) {
 	id := peer.Identity()
 	gen := id.Generation
-	monSend(t, ctx, peer, gen, 0, mon.Probe{FSID: fsid, Op: monproto.MonProbeOpProbe, Name: name, MonRelease: 20, Leader: -1})
-	reply := monNext(t, ctx, peer, "MMonProbe answer", func(v any) bool { _, ok := v.(mon.Probe); return ok })
-	probe := reply.Decoded.(mon.Probe)
+	monSend(t, ctx, peer, gen, 0, cephmon.MonProbe{FSID: fsid, Op: monproto.MonProbeOpProbe, Name: name, MonRelease: 20, Leader: -1})
+	reply := monNext(t, ctx, peer, "MMonProbe answer", func(v any) bool { _, ok := v.(cephmon.MonProbe); return ok })
+	probe := reply.Decoded.(cephmon.MonProbe)
 	if probe.FSID != fsid || (probe.Op != monproto.MonProbeOpReply && probe.Op != monproto.MonProbeOpMissingFeatures) || reply.Generation != gen {
 		t.Fatalf("stock MMonProbe answer %+v in generation %d", probe, reply.Generation)
 	}
@@ -76,12 +79,12 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 	// MRoute carrying the MStatfsReply.
 	statfs := monproto.Statfs(fsid, nil)
 	const forwardTID, statfsTID = 9001, 9002
-	monSend(t, ctx, peer, gen, 0, mon.Forward{TID: forwardTID, ClientType: 8, Caps: "allow r", ConFeatures: id.Features,
+	monSend(t, ctx, peer, gen, 0, cephmon.MonForward{TID: forwardTID, ClientType: 8, Caps: "allow r", ConFeatures: id.Features,
 		Entity: mon.EntityName{Type: 8, ID: "admin"},
-		Message: mon.NestedMessage{Sequence: 1, Transaction: statfsTID, Type: statfs.Type, Priority: statfs.Priority,
+		Message: cephmon.MonNestedMessage{Sequence: 1, Transaction: statfsTID, Type: statfs.Type, Priority: statfs.Priority,
 			Version: statfs.Version, CompatVersion: statfs.CompatVersion, SourceType: 8, SourceNum: 4242, Front: statfs.Front}})
-	routed := monNext(t, ctx, peer, "MRoute of MStatfsReply", func(v any) bool { _, ok := v.(mon.Route); return ok })
-	route := routed.Decoded.(mon.Route)
+	routed := monNext(t, ctx, peer, "MRoute of MStatfsReply", func(v any) bool { _, ok := v.(cephmon.MonRoute); return ok })
+	route := routed.Decoded.(cephmon.MonRoute)
 	if route.SessionMonTID != forwardTID || route.Message == nil || route.Message.Type != ceph.StatfsReplyMessage || route.Message.Transaction != statfsTID {
 		t.Fatalf("stock MRoute %+v", route)
 	}
@@ -98,8 +101,8 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 	// cookie, then a recent catch-up.
 	sync := func(op uint32, lastCommitted uint64, breakAfterCookie bool) {
 		gen := peer.Identity().Generation
-		monSend(t, ctx, peer, gen, 0, mon.Sync{Op: op, LastCommitted: lastCommitted})
-		cookie := monNext(t, ctx, peer, "MMonSync cookie", func(v any) bool { _, ok := v.(mon.Sync); return ok }).Decoded.(mon.Sync)
+		monSend(t, ctx, peer, gen, 0, cephmon.MonSync{Op: op, LastCommitted: lastCommitted})
+		cookie := monNext(t, ctx, peer, "MMonSync cookie", func(v any) bool { _, ok := v.(cephmon.MonSync); return ok }).Decoded.(cephmon.MonSync)
 		if cookie.Op != monproto.MonSyncOpCookie || cookie.Cookie == 0 {
 			t.Fatalf("stock MMonSync answer to op %d: %+v", op, cookie)
 		}
@@ -115,8 +118,8 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 		}
 		chunks, bytes, largest := 0, 0, 0
 		for {
-			monSend(t, ctx, peer, peer.Identity().Generation, 0, mon.Sync{Op: monproto.MonSyncOpGetChunk, Cookie: cookie.Cookie})
-			chunk := monNext(t, ctx, peer, "MMonSync chunk", func(v any) bool { _, ok := v.(mon.Sync); return ok }).Decoded.(mon.Sync)
+			monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmon.MonSync{Op: monproto.MonSyncOpGetChunk, Cookie: cookie.Cookie})
+			chunk := monNext(t, ctx, peer, "MMonSync chunk", func(v any) bool { _, ok := v.(cephmon.MonSync); return ok }).Decoded.(cephmon.MonSync)
 			if chunk.Cookie != cookie.Cookie || (chunk.Op != monproto.MonSyncOpChunk && chunk.Op != monproto.MonSyncOpLastChunk) {
 				t.Fatalf("stock MMonSync chunk %+v", chunk)
 			}
@@ -130,7 +133,7 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 					t.Fatalf("MMonSync: the first chunk after the forced break arrived without a resumption or reset: resumes %d, resets %d", resumes, resets)
 				}
 				if after != gen {
-					if _, err := peer.SendMessage(ctx, gen, 0, mon.Sync{Op: monproto.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, presence.ErrStaleGeneration) {
+					if _, err := peer.SendMessage(ctx, gen, 0, cephmon.MonSync{Op: monproto.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, presence.ErrStaleGeneration) {
 						t.Fatalf("send for the generation before the reset: %v", err)
 					}
 				}
@@ -204,7 +207,7 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 		}
 		f.note(monKind(m.Decoded))
 		switch v := m.Decoded.(type) {
-		case mon.SubscribeRequest:
+		case cephmon.MonSubscribe:
 			for _, s := range v.Entries {
 				f.note("subscribe " + s.Topic)
 				switch s.Topic {
@@ -213,20 +216,20 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 				case "config":
 					send(0, mon.Config{Config: map[string]string{}})
 				case "osdmap":
-					send(0, mon.OSDMap{FSID: f.fsid, OldestMap: 1, NewestMap: f.osdEpoch,
-						FullMaps: []mon.OSDMapBlob{{Epoch: f.osdEpoch, Data: f.osdmap}}})
+					send(0, cephmaps.OSDMessage{FSID: f.fsid, OldestMap: 1, NewestMap: f.osdEpoch,
+						FullMaps: []cephmaps.OSDBlob{{Epoch: f.osdEpoch, Data: f.osdmap}}})
 				}
 			}
-		case mon.GetVersion:
+		case cephmon.MonGetVersionRequest:
 			version := uint64(1)
 			if v.What == "osdmap" {
 				version = uint64(f.osdEpoch)
 			}
 			send(0, mon.GetVersionReply{Handle: v.Handle, Version: version, OldestVersion: 1})
-		case mon.AuthRequest:
+		case cephmon.MonAuth:
 			payload, status := p.CephX(v.Payload)
-			send(m.Transaction, mon.AuthReply{Protocol: v.Protocol, Result: status, GlobalID: id.GlobalID, Payload: payload})
-		case mon.CommandRequest:
+			send(m.Transaction, cephmon.MonAuthReply{Protocol: v.Protocol, Result: status, GlobalID: id.GlobalID, Payload: payload})
+		case cephmon.MonCommandRequest:
 			// The ceph CLI first asks for the command table (ceph.in,
 			// parse_json_funcsigs of src/pybind/ceph_argparse.py) and
 			// validates its command against it; this MON knows only health.
@@ -235,10 +238,10 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 				output = []byte(`{"cmd000":{"sig":["health"],"help":"show cluster health","module":"mon","perm":"r","flags":0}}`)
 			}
 			f.note("command " + strings.Join(v.Command, " "))
-			send(m.Transaction, mon.CommandAck{Result: 0, Command: v.Command, Output: output})
+			send(m.Transaction, cephmon.MonCommandAck{Result: 0, Command: v.Command, Output: output})
 		case mon.GetMapRequest:
 			send(0, mon.MapPush{MonMap: f.monmap})
-		case presence.MDSBeacon:
+		case cephmds.Beacon:
 			send(0, v)
 		}
 	}
@@ -363,15 +366,15 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 		switch peer.kind {
 		case "client":
 			last := receipt.Steps[len(receipt.Steps)-1]
-			if fake.seen(monKind(mon.CommandRequest{})) == 0 || fake.seen("subscribe monmap") == 0 || last.Exit == nil || *last.Exit != 0 {
+			if fake.seen(monKind(cephmon.MonCommandRequest{})) == 0 || fake.seen("subscribe monmap") == 0 || last.Exit == nil || *last.Exit != 0 {
 				t.Fatalf("stock client: received %v, steps %v; log %v", fake.received, steps, receipt.Tail)
 			}
 		case "osd":
-			if fake.seen(monKind(mon.GetVersion{})) == 0 || fake.seen(monKind(mon.SubscribeRequest{})) == 0 {
+			if fake.seen(monKind(cephmon.MonGetVersionRequest{})) == 0 || fake.seen(monKind(cephmon.MonSubscribe{})) == 0 {
 				t.Fatalf("stock OSD: received %v; log %v", fake.received, receipt.Tail)
 			}
 		case "mds":
-			if fake.seen(monKind(presence.MDSBeacon{})) == 0 {
+			if fake.seen(monKind(cephmds.Beacon{})) == 0 {
 				t.Fatalf("stock MDS: received %v; log %v", fake.received, receipt.Tail)
 			}
 		case "mgr":
@@ -399,11 +402,11 @@ type monSession struct {
 // (Monitor::send_mon_message), never to an address outside it.
 func monPostJoin(v any, fsid [16]byte) bool {
 	switch m := v.(type) {
-	case mon.Probe:
+	case cephmon.MonProbe:
 		return m.FSID == fsid && m.Op == monproto.MonProbeOpProbe
-	case mon.Election:
+	case cephmon.MonElection:
 		return m.FSID == fsid
-	case mon.Ping:
+	case cephmon.MonPing:
 		return m.Op == monproto.MonPingOpPing
 	}
 	return false
@@ -512,7 +515,7 @@ func monJoin(t *testing.T, ctx context.Context, admin *control.Client, peer *mon
 		mu.Unlock()
 	}()
 
-	monSend(t, ctx, peer, peer.Identity().Generation, 0, mon.Join{FSID: fsid, Name: name,
+	monSend(t, ctx, peer, peer.Identity().Generation, 0, cephmon.MonJoin{FSID: fsid, Name: name,
 		Addresses: []ceph.Address{{Type: address.Type, Nonce: address.Nonce, Endpoint: address.Endpoint}}})
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -556,11 +559,11 @@ func monJoin(t *testing.T, ctx context.Context, admin *control.Client, peer *mon
 	}
 	rank := o.session.peer.Identity().PresentedID
 	switch v := o.message.Decoded.(type) {
-	case mon.Probe:
+	case cephmon.MonProbe:
 		t.Logf("stock mon.%s (rank %d) to the joined member on the %s session at %v: MMonProbe op %d from mon.%s, quorum %v", stockRanks[rank], rank, o.session.source, o.at, v.Op, v.Name, v.Quorum)
-	case mon.Election:
+	case cephmon.MonElection:
 		t.Logf("stock mon.%s (rank %d) to the joined member on the %s session at %v: MMonElection op %d, epoch %d, monmap %d bytes", stockRanks[rank], rank, o.session.source, o.at, v.Op, v.Epoch, len(v.MonMap))
-	case mon.Ping:
+	case cephmon.MonPing:
 		t.Logf("stock mon.%s (rank %d) to the joined member on the %s session at %v: MMonPing op %d", stockRanks[rank], rank, o.session.source, o.at, v.Op)
 	}
 }

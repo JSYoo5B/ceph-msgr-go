@@ -96,7 +96,7 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 					peerTransport.Conn.Close()
 					t.Fatal("missing required profile capability produced a transport")
 				}
-				if !errors.Is(err, transport.ErrFeatures) {
+				if !errors.Is(err, ceph.ErrFeatures) {
 					t.Fatal("profile silently downgraded", err)
 				}
 				if got := <-advertised; got != full|crushV2AdmissionFeature {
@@ -153,7 +153,7 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 						t.Fatal("unsupported server features entered negotiated set", peerTransport.Features)
 					}
 					peerTransport.Conn.Close()
-				} else if peerTransport != nil || !errors.Is(err, transport.ErrFeatures) {
+				} else if peerTransport != nil || !errors.Is(err, ceph.ErrFeatures) {
 					if peerTransport != nil {
 						peerTransport.Conn.Close()
 					}

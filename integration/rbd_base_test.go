@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -877,7 +878,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			list := reply.Operations[0].Snapshots
 			changed := len(postWrites[uint64(i)]) != 0
 			last := len(list.Clones) - 1
-			if last < 0 || list.Clones[last].ID != osd.HeadSnapshot || list.Clones[last].Size != head.Size {
+			if last < 0 || list.Clones[last].ID != cephosd.NoSnap || list.Clones[last].Size != head.Size {
 				t.Fatalf("object %d LIST_SNAPS head entry differs from native head size %d: %+v", i, head.Size, list)
 			}
 			switch {
@@ -1018,7 +1019,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				t.Fatal(label, err)
 			}
 			received[event.NotifyID] = time.Now()
-			if event.Opcode != osd.WatchNotification || event.Cookie != w.Cookie() || event.NotifyID == 0 || event.NotifierGlobalID != opened.NativeGlobalID ||
+			if event.Opcode != cephosd.WatchEventNotify || event.Cookie != w.Cookie() || event.NotifyID == 0 || event.NotifierGlobalID != opened.NativeGlobalID ||
 				event.GlobalID != gid || event.Source.ID != r.Primary || !bytes.Equal(event.Payload, rbdHeaderUpdateNotify) {
 				t.Fatalf("%s: librbd header update notify differs: opcode=%d cookie=%d notifier=%d payload=%x", label, event.Opcode, event.Cookie, event.NotifierGlobalID, event.Payload)
 			}

@@ -6,9 +6,11 @@ import (
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -29,11 +31,11 @@ import (
 // Versions. Every decoder admits exactly the header version and compat a
 // pinned Tentacle encoder of that message writes for the session's
 // negotiated features (MForward 4/4, MMonSubscribe 3/1, ...). An older
-// version inside the compat range is refused with ErrMessageVersion even
+// version inside the compat range is refused with ceph.ErrMonMessageVersion even
 // where the native decoder would admit it; a compat above the head, a
 // truncated or trailing payload, or a segment the type does not carry is
 // refused as malformed. Every encoder writes that version, and refuses with
-// ErrMessageFeature a session whose features would make a pinned MON
+// ceph.ErrMonMessageFeature a session whose features would make a pinned MON
 // write another form (MOSDMap without PGID64, PGPOOL3 and OSDENC; MMDSMap
 // without PGID64, MDSENC, MSG_ADDR2 and SERVER_NAUTILUS; MMonMap without
 // MONENC and MSG_ADDR2, as is an MMonProbe carrying a MonMap; MMonJoin and
@@ -64,76 +66,13 @@ import (
 
 // Errors of MON-role message codecs.
 var (
-	// ErrMessageVersion refuses a header version other than the one a
-	// pinned encoder writes for the session (an older version inside the
-	// compat range included).
-	ErrMessageVersion = codec.ErrMonMessageVersion
-	// ErrMessageContent refuses content a pinned encoder cannot produce
-	// (unsorted sets, keys out of order, inconsistent nested lengths).
-	ErrMessageContent = codec.ErrMonMessageContent
-	// ErrMessageFeature refuses an encoding the session's negotiated
-	// features do not select.
-	ErrMessageFeature = codec.ErrMonMessageFeature
 	// ErrMessageType marks a delivered message whose type this role does
 	// not decode, and refuses SendMessage of a value it does not encode.
 	ErrMessageType = errors.New("ceph: not a MON-role message type")
 )
 
-// MON-to-MON messages (internal/proto/mon mon_quorum.go).
-type (
-	EntityInst        = monproto.EntityInst
-	EntityName        = ceph.EntityName
-	Probe             = monproto.MonProbe
-	Sync              = monproto.MonSync
-	Election          = monproto.MonElection
-	Ping              = monproto.MonPing
-	Paxos             = monproto.MonPaxos
-	PaxosValue        = monproto.MonPaxosValue
-	Join              = monproto.MonJoin
-	NestedMessage     = monproto.MonNestedMessage
-	Forward           = monproto.MonForward
-	Route             = monproto.MonRoute
-	TimeCheck2        = monproto.MonTimeCheck2
-	TimeValue         = monproto.MonTimeValue
-	Scrub             = monproto.MonScrub
-	ScrubCRC          = monproto.MonScrubCRC
-	ScrubKeys         = monproto.MonScrubKeys
-	GlobalID          = monproto.MonGlobalID
-	CryptoKey         = monproto.CryptoKey
-	UsedPendingKey    = monproto.MonUsedPendingKey
-	UsedPendingKeys   = monproto.MonUsedPendingKeys
-	HealthChecks      = monproto.MonHealthChecks
-	LogAck            = monproto.LogAck
-	LogBatch          = monproto.LogBatch
-	LogEntry          = monproto.LogEntry
-	AuthRequest       = monproto.MonAuth
-	AuthReply         = monproto.MonAuthReply
-	GetOSDMap         = monproto.MonGetOSDMap
-	SubscribeRequest  = monproto.MonSubscribe
-	Subscription      = monproto.MonSubscription
-	SubscribeAck      = monproto.MonSubscribeAck
-	CommandRequest    = monproto.MonCommandRequest
-	CommandAck        = monproto.MonCommandAck
-	TellCommand       = command.MgrCommandRequest
-	StatfsRequest     = monproto.MonStatfs
-	StatfsReply       = monproto.StatfsReplyResult
-	PoolOpRequest     = monproto.MonPoolOp
-	PoolOpReply       = monproto.MonPoolOpReply
-	GetPoolStats      = monproto.MonGetPoolStats
-	GetPoolStatsReply = monproto.MonGetPoolStatsReply
-	GetConfigRequest  = monproto.MonGetConfig
-	GetVersion        = monproto.MonGetVersionRequest
-	MDSMap            = monproto.MonMDSMap
-	NVMeofGwBeacon    = monproto.NVMeofGwBeacon
-	MgrReport         = mgr.MonMgrReport
-	LoadTargets       = monproto.MonLoadTargets
-	OSDMap            = maps.OSDMessage
-	OSDMapBlob        = maps.OSDBlob
-	MgrBeaconContent  = maps.MgrBeacon
-	MgrBeaconCommand  = maps.MgrCommand
-	MgrBeaconModule   = maps.ModuleInfo
-	MgrBeaconClient   = maps.MgrClient
-)
+// EntityName is the entity name a MON-to-MON message carries.
+type EntityName = ceph.EntityName
 
 // PingRequest is a received CEPH_MSG_PING request (empty payload).
 type PingRequest struct{}
@@ -144,7 +83,7 @@ type GetMapRequest struct{}
 // MgrBeacon is a received MMgrBeacon 11/8 with its Paxos version.
 type MgrBeacon struct {
 	PaxosVersion uint64
-	Beacon       MgrBeaconContent
+	Beacon       cephmaps.MgrBeacon
 }
 
 // RemoveSnaps is a received MRemoveSnaps 1/1 with its Paxos version. A
@@ -152,7 +91,7 @@ type MgrBeacon struct {
 // version 0, as the pinned MON constructs it).
 type RemoveSnaps struct {
 	PaxosVersion uint64
-	Snaps        presence.MDSRemoveSnaps
+	Snaps        cephmds.RemoveSnaps
 }
 
 // PingReply is the MPing reply 1/0 a MON writes: the payload the
@@ -203,7 +142,7 @@ type NVMeofGwMap struct {
 
 // LogPush is MLog 1/1 sent by a MON (the log service's push to a
 // subscriber).
-type LogPush struct{ Batch LogBatch }
+type LogPush struct{ Batch cephmon.LogBatch }
 
 // decodeMessage decodes m for the MON role. A type the role does not
 // decode is reported with ErrMessageType; the envelope stays usable.
@@ -306,49 +245,49 @@ func decodeMessage(m message.Message, limit uint32) (any, error) {
 // encodeMessage encodes v for a session with features.
 func encodeMessage(v any, features uint64, limit uint32) (message.Message, error) {
 	switch m := v.(type) {
-	case Probe:
+	case cephmon.MonProbe:
 		return monproto.EncodeMonProbe(m, features, limit)
-	case Sync:
+	case cephmon.MonSync:
 		return monproto.EncodeMonSync(m, limit)
-	case Election:
+	case cephmon.MonElection:
 		return monproto.EncodeMonElection(m, limit)
-	case Ping:
+	case cephmon.MonPing:
 		return monproto.EncodeMonPing(m, limit)
-	case Paxos:
+	case cephmon.MonPaxos:
 		return monproto.EncodeMonPaxos(m, limit)
-	case Join:
+	case cephmon.MonJoin:
 		return monproto.EncodeMonJoin(m, features, limit)
-	case Forward:
+	case cephmon.MonForward:
 		return monproto.EncodeMonForward(m, features, limit)
-	case Route:
+	case cephmon.MonRoute:
 		return monproto.EncodeMonRoute(m, limit)
-	case TimeCheck2:
+	case cephmon.MonTimeCheck2:
 		return monproto.EncodeMonTimeCheck2(m, limit)
-	case Scrub:
+	case cephmon.MonScrub:
 		return monproto.EncodeMonScrub(m, limit)
-	case GlobalID:
+	case cephmon.MonGlobalID:
 		return monproto.EncodeMonGlobalID(m, limit)
-	case UsedPendingKeys:
+	case cephmon.MonUsedPendingKeys:
 		return monproto.EncodeMonUsedPendingKeys(m, limit)
-	case HealthChecks:
+	case cephmon.MonHealthChecks:
 		return monproto.EncodeMonHealthChecks(m, limit)
-	case LogAck:
+	case cephmon.LogAck:
 		return monproto.EncodeLogAck(m, limit)
-	case AuthReply:
+	case cephmon.MonAuthReply:
 		return monproto.EncodeMonAuthReply(m, limit)
 	case PingReply:
 		return monproto.EncodeMonPingReply(m.Payload, limit)
-	case SubscribeAck:
+	case cephmon.MonSubscribeAck:
 		return monproto.EncodeMonSubscribeAck(m, limit)
-	case CommandAck:
+	case cephmon.MonCommandAck:
 		return monproto.EncodeMonCommandAck(m, limit)
 	case TellCommandReply:
 		return monproto.EncodeMonCommandReply(m.Result, m.Status, m.Output, limit)
-	case StatfsReply:
+	case cephmon.StatfsReplyResult:
 		return monproto.EncodeMonStatfsReply(m, limit)
-	case PoolOpReply:
+	case cephmon.MonPoolOpReply:
 		return monproto.EncodeMonPoolOpReply(m, limit)
-	case GetPoolStatsReply:
+	case cephmon.MonGetPoolStatsReply:
 		return monproto.EncodeMonGetPoolStatsReply(m, limit)
 	case LogPush:
 		return monproto.EncodeMonLog(m.Batch, limit)
@@ -358,9 +297,9 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 		return monproto.EncodeMonGetVersionReply(m.Handle, m.Version, m.OldestVersion, limit)
 	case MapPush:
 		return monproto.EncodeMonMap(m.MonMap, features, limit)
-	case OSDMap:
+	case cephmaps.OSDMessage:
 		return monproto.EncodeMonOSDMap(func(limit uint32) (message.Message, error) { return maps.EncodeOSDMessage(m, limit) }, features, limit)
-	case MDSMap:
+	case cephmon.MonMDSMap:
 		return monproto.EncodeMonMDSMap(m, features, limit)
 	case FSMap:
 		return monproto.EncodeMonFSMap(m.User, m.Epoch, m.Map, limit)
@@ -372,15 +311,15 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 		return mgr.EncodeMonMgrDigest(m.MonStatus, m.Health, limit)
 	case NVMeofGwMap:
 		return monproto.EncodeMonNVMeofGwMap(m.Epoch, m.Map, limit)
-	case presence.MonGetPurgedSnapsReply:
+	case cephosd.MonGetPurgedSnapsReply:
 		return osdproto.EncodeMonGetPurgedSnapsReply(m, limit)
-	case presence.OSDPGCreate2:
+	case cephosd.OSDPGCreate2:
 		return osdproto.EncodeOSDPGCreate2(m, limit)
-	case presence.OSDMarkMeDown:
+	case cephosd.OSDMarkMeDown:
 		return osdproto.EncodeOSDMarkMeDown(m, limit)
-	case presence.MDSBeacon:
+	case cephmds.Beacon:
 		return mdsproto.EncodeBeacon(m, limit)
-	case presence.MDSRemoveSnaps:
+	case cephmds.RemoveSnaps:
 		return mdsproto.EncodeRemoveSnaps(m, limit)
 	}
 	return message.Message{}, fmt.Errorf("%w: %T", ErrMessageType, v)
@@ -392,7 +331,7 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 // code sends with it (MCommandReply, MMonCommandAck, MStatfsReply,
 // MPoolOpReply, MGetPoolStatsReply, MAuthReply), zero otherwise. A value of
 // another type is refused with ErrMessageType and an encoding the
-// session's features do not select with ErrMessageFeature, both
+// session's features do not select with ceph.ErrMonMessageFeature, both
 // wrapped with messenger.ErrNotSent before anything is queued.
 func (p *Peer) SendMessage(ctx context.Context, generation, transaction uint64, m any) (*Send, error) {
 	id := p.Identity()

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -112,7 +113,7 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 	wait, stop := context.WithTimeout(ctx, 60*time.Second)
 	event, err := w.Next(wait)
 	stop()
-	if err != nil || event.Opcode != osd.WatchDisconnect || event.Cookie != w.Cookie() {
+	if err != nil || event.Opcode != cephosd.WatchEventDisconnect || event.Cookie != w.Cookie() {
 		t.Fatalf("expected a DISCONNECT for the blocklisted watch: %+v %v", event, err)
 	}
 	t.Logf("DISCONNECT %s after the blocklist", time.Since(blocked).Round(time.Millisecond))

@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func checksumOperation() Operation {
-	return Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{ChunkSize: 4, Type: ChecksumCRC32C, Seed: 0xffffffff}}
+	return Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{ChunkSize: 4, Type: cephosd.ChecksumCRC32C, Seed: 0xffffffff}}
 }
 
 func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
@@ -23,7 +24,7 @@ func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	union := xattrLiteral(t, "1f12 00000000 0200000000000000 0800000000000000 04000000 02 00000000000000 04000000")
-	if !bytes.Contains(m.Front, union) || !bytes.Equal(m.Data, []byte{255, 255, 255, 255}) || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagOnDisk|FlagReturnVec) {
+	if !bytes.Contains(m.Front, union) || !bytes.Equal(m.Data, []byte{255, 255, 255, 255}) || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("checksum encoding differs", m)
 	}
 	for _, edit := range []func(*Operation){
@@ -40,7 +41,7 @@ func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
 	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat}}, 1024); err != nil {
 		t.Fatal("read-only checksum compound refused", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat, Flags: OpFailOK}}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{op, {Code: ceph.OSDOpStat, Flags: OpFailOK}}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("FAILOK checksum compound admitted", err)
 	}
 	bad := op
@@ -117,7 +118,7 @@ func TestChecksumReplyCountAndEOF(t *testing.T) {
 		}
 	}
 	for _, data := range [][]byte{{0}, {255, 255, 255, 255}, append(checksumValues(1), 0)} {
-		if _, err := DecodeChecksum(ChecksumCRC32C, data); err == nil {
+		if _, err := DecodeChecksum(cephosd.ChecksumCRC32C, data); err == nil {
 			t.Fatal("malformed checksum count admitted", data)
 		}
 	}
@@ -170,9 +171,9 @@ func TestChecksumAlgorithmWidthsAndReplyBudgets(t *testing.T) {
 		seed      uint64
 		width     uint64
 	}{
-		{"crc32c", ChecksumCRC32C, 0xffffffff, 4},
-		{"xxhash32", ChecksumXXHash32, 0x89abcdef, 4},
-		{"xxhash64", ChecksumXXHash64, 0x0123456789abcdef, 8},
+		{"crc32c", cephosd.ChecksumCRC32C, 0xffffffff, 4},
+		{"xxhash32", cephosd.ChecksumXXHash32, 0x89abcdef, 4},
+		{"xxhash64", cephosd.ChecksumXXHash64, 0x0123456789abcdef, 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			op := checksumOperation()
@@ -216,7 +217,7 @@ func TestChecksumAlgorithmWidthsAndReplyBudgets(t *testing.T) {
 			}
 		})
 	}
-	if _, err := DecodeChecksum(3, nil); !errors.Is(err, ErrOperation) {
+	if _, err := DecodeChecksum(3, nil); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("unknown algorithm was accepted for empty output", err)
 	}
 }
@@ -227,8 +228,8 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 		algorithm uint8
 		seed      uint64
 	}{
-		{"xxhash32", ChecksumXXHash32, 0x89abcdef},
-		{"xxhash64", ChecksumXXHash64, 0x0123456789abcdef},
+		{"xxhash32", cephosd.ChecksumXXHash32, 0x89abcdef},
+		{"xxhash64", cephosd.ChecksumXXHash64, 0x0123456789abcdef},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			op := checksumOperation()
@@ -259,7 +260,7 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 						t.Fatal(values, err)
 					}
 					want := []uint64{0x11223344, 0xaabbccdd}
-					if tc.algorithm == ChecksumXXHash64 {
+					if tc.algorithm == cephosd.ChecksumXXHash64 {
 						want = []uint64{0x1122334455667788, 0xffeeddccbbaa0099}
 					}
 					for i := range want {
@@ -278,7 +279,7 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 						}
 					}
 					bad := result
-					bad.Checksum.Type = ChecksumCRC32C
+					bad.Checksum.Type = cephosd.ChecksumCRC32C
 					if err := ValidateChecksumReply(op, bad, true); err == nil {
 						t.Fatal("different algorithm reply accepted")
 					}

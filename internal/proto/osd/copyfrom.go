@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
@@ -185,7 +186,7 @@ func usesCopyFromUnion(code uint16) bool {
 // object, locator (no hash) and version; COPY_FROM's flags do not apply.
 func validateRedirectOperation(op Operation, limit uint32) (uint64, uint64, error) {
 	if op.CopyFrom.Flags != 0 || op.CopyFrom.SourceFadvise != 0 || op.CopyFrom.TruncateSequence != 0 || op.CopyFrom.TruncateSize != 0 {
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	}
 	redirect := op
 	redirect.Code = ceph.OSDOpCopyFrom
@@ -211,7 +212,7 @@ func ValidateCopyFromRequest(r Request) error {
 			continue
 		}
 		in := op.CopyFrom
-		if in.Snap != 0 && in.Snap != NoSnap && in.Locator.Pool == r.Locator.Pool && in.Locator.Namespace == r.Locator.Namespace &&
+		if in.Snap != 0 && in.Snap != cephosd.NoSnap && in.Locator.Pool == r.Locator.Pool && in.Locator.Namespace == r.Locator.Namespace &&
 			in.Object == r.Object && hobjectKey(in.Locator.Key, in.Object) == hobjectKey(r.Locator.Key, r.Object) {
 			return ErrRequest
 		}
@@ -230,25 +231,25 @@ func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, erro
 	// FAILOK has no meaning for a standalone vector and EXCL is refused for
 	// every opcode but CREATE.
 	if op.Flags != 0 {
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	}
 	input := op.CopyFrom
 	if input.SourceFadvise&^OpFadviseMask != 0 {
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	}
-	if input.Snap > MaxSnap && input.Snap != NoSnap || input.Object == "" || input.Locator.Pool < 0 || input.Locator.Hash != -1 || strings.IndexByte(input.Object, 0) >= 0 {
+	if input.Snap > cephosd.MaxSnap && input.Snap != cephosd.NoSnap || input.Object == "" || input.Locator.Pool < 0 || input.Locator.Hash != -1 || strings.IndexByte(input.Object, 0) >= 0 {
 		return 0, 0, ErrRequest
 	}
 	switch {
 	case input.Flags&^(CopyFromTruncateSequence|copyFromReadFlags) != 0:
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	case copyFromTruncates(input) && op.Code != ceph.OSDOpCopyFrom2:
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	case !copyFromTruncates(input) && (input.TruncateSequence != 0 || input.TruncateSize != 0):
 		return 0, 0, ErrRequest
 	// find_object_context returns the head for CEPH_NOSNAP before it looks
 	// at the flag, so MAP_SNAP_CLONE names no clone there.
-	case input.Flags&CopyFromMapSnapClone != 0 && (input.Snap == 0 || input.Snap == NoSnap):
+	case input.Flags&CopyFromMapSnapClone != 0 && (input.Snap == 0 || input.Snap == cephosd.NoSnap):
 		return 0, 0, ErrRequest
 	}
 	// A size without a sequence has no effect on the OSD, and (1, all-ones)
@@ -278,7 +279,7 @@ func copyFromDataBytes(op Operation) uint64 {
 
 func copyFromSnap(input CopyFromInput) uint64 {
 	if input.Snap == 0 {
-		return NoSnap
+		return cephosd.NoSnap
 	}
 	return input.Snap
 }
@@ -316,7 +317,7 @@ func decodeCopyFromUnion(d *wire.Decoder) CopyFromResult {
 // or failure: the daemon keeps the request union and returns no payload.
 func ValidateCopyFromReply(requested Operation, reply OperationResult) error {
 	if !usesCopyFromUnion(requested.Code) {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	want := CopyFromResult{Snap: copyFromSnap(requested.CopyFrom), Version: requested.CopyFrom.Version, Flags: requested.CopyFrom.Flags, Fadvise: requested.CopyFrom.SourceFadvise}
 	if reply.Code != requested.Code || reply.CopyFrom != want || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength != 0 || len(reply.Data) != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.Checksum != (ChecksumResult{}) || reply.Snap != 0 || reply.WriteSamePatternLength != 0 {

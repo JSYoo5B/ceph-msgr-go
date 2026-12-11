@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -140,7 +141,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 			osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte(marker)})
 		overwrite.SnapContext = w.snapc
 		overwrite.ModificationTime = osd.Time{Seconds: 1700093000 + uint32(i), Nanoseconds: 7}
-		if reply, err := sourceConn.Request(ctx, overwrite); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if reply, err := sourceConn.Request(ctx, overwrite); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("source overwrite", i, reply, err)
 		}
 	}
@@ -201,7 +202,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 			mtime++
 			seedReq.ModificationTime = osd.Time{Seconds: 1700094000, Nanoseconds: mtime}
 			seedReply, err := o.Request(ctx, seedReq)
-			if err != nil || seedReply.Flags&osd.ReplyOnDisk == 0 {
+			if err != nil || seedReply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("destination seed", label, seedReply, err)
 			}
 			before := observe(t, dst)
@@ -224,7 +225,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 			t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Name, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
 			var server *osd.Error
 			var unknown *messenger.OutcomeUnknownError
-			if tc.aggregate == 0 && (err != nil || reply.Flags&osd.ReplyOnDisk == 0) ||
+			if tc.aggregate == 0 && (err != nil || reply.Flags&cephosd.FlagOnDisk == 0) ||
 				tc.aggregate != 0 && (!errors.As(err, &server) || server.Code != tc.aggregate || errors.As(err, &unknown)) {
 				t.Fatalf("%s: copy result %+v %v", tc.name, reply, err)
 			}
@@ -267,7 +268,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 				{"clone-s3", s3, true, 0, 0, &cloneS3},
 				{"covered-not-clone", s1, true, 0, -2, nil},
 				{"covered-resolved", s1, false, 0, 0, &cloneS2},
-				{"above-seq", osd.MaxSnapshot, true, 0, 0, &head},
+				{"above-seq", cephosd.MaxSnap, true, 0, 0, &head},
 				{"clone-s2-version", s2, true, cloneS2.Version, 0, &cloneS2},
 				{"clone-s2-newer-version", s2, true, cloneS3.Version, -75, nil},
 			})
@@ -282,7 +283,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := observe(t, dst)
-			for _, snap := range []uint64{0, osd.HeadSnapshot} {
+			for _, snap := range []uint64{0, cephosd.NoSnap} {
 				in := osd.CopyFromInput{SourcePool: base.Pool, SourceName: src, SourceSnapshot: snap, SourceCloneID: true}
 				reply, err := o.Request(ctx, request(route, osd.Operation{Code: code, CopyFrom: in}))
 				var server *osd.Error

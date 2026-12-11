@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
@@ -409,7 +410,7 @@ func erasureRequestHeldScenario(t *testing.T, width erasureWidth) {
 		t.Fatal("explicit resubmission to the returned primary:", err)
 	}
 	t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %s attempt %d epoch %d", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, replayVersion(reply), reply.RetryAttempt, reply.MapEpoch)
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
+	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
 		reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != back.Epoch || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
 		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}

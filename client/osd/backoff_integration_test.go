@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -101,7 +104,7 @@ func backoffTransportRequest() Request {
 }
 func backoffTransportControl(t *testing.T, id uint64, op uint8, epoch uint32) message.Message {
 	t.Helper()
-	object := osdproto.PGCursor{Pool: 1, Object: "object", Hash: 0x12345678, Snap: osdproto.NoSnap}
+	object := cephosd.PGCursor{Pool: 1, Object: "object", Hash: 0x12345678, Snap: cephosd.NoSnap}
 	m, err := osdproto.EncodeBackoff(osdproto.Backoff{PG: osdproto.PG{Pool: 1, Seed: 0}, Shard: -1, MapEpoch: epoch, Op: op, ID: id, Begin: object, End: object}, 4096)
 	if err != nil {
 		t.Fatal(err)
@@ -111,12 +114,12 @@ func backoffTransportControl(t *testing.T, id uint64, op uint8, epoch uint32) me
 
 func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	_, o, peer, ctx, dials := backoffTransportOpen(t)
-	block := backoffTransportControl(t, 17, osdproto.BackoffBlock, 5)
+	block := backoffTransportControl(t, 17, cephosd.BackoffBlock, 5)
 	if err := osdMapsWrite(peer, block); err != nil {
 		t.Fatal(err)
 	}
 	event, err := o.NextBackoff(ctx)
-	if err != nil || event.ID != 17 || event.Op != BackoffBlock || o.client.options.OSDProfile != control.OSDProfileReplicatedPG {
+	if err != nil || event.ID != 17 || event.Op != cephosd.BackoffBlock || o.client.options.OSDProfile != control.OSDProfileReplicatedPG {
 		t.Fatal(event, err)
 	}
 	select {
@@ -125,7 +128,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	default:
 	}
 	// Intervening maps must not replace the epoch copied into ACK_BLOCK.
-	if err := osdMapsWrite(peer, osdMapsMessage(4, [16]byte{1}, nil, []MapBlob{{Epoch: 8, Data: []byte{1}}})); err != nil {
+	if err := osdMapsWrite(peer, osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 8, Data: []byte{1}}})); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := o.NextMap(ctx); err != nil {
@@ -136,7 +139,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	}
 	ack := peer.next(t)
 	decoded, err := osdproto.DecodeBackoff(ack, 4096)
-	if err != nil || ack.Priority != 127 || ack.Transaction != 0 || decoded.Op != osdproto.BackoffAckBlock || decoded.ID != 17 || decoded.MapEpoch != 5 || decoded.PG != (osdproto.PG{Pool: 1, Seed: 0}) || decoded.Shard != -1 || !bytes.Equal(decoded.Begin.Raw, event.Begin.Raw) || !bytes.Equal(decoded.End.Raw, event.End.Raw) {
+	if err != nil || ack.Priority != 127 || ack.Transaction != 0 || decoded.Op != cephosd.BackoffAckBlock || decoded.ID != 17 || decoded.MapEpoch != 5 || decoded.PG != (osdproto.PG{Pool: 1, Seed: 0}) || decoded.Shard != -1 || !bytes.Equal(decoded.Begin.Raw, event.Begin.Raw) || !bytes.Equal(decoded.End.Raw, event.End.Raw) {
 		t.Fatal("ACK changed original control identity", decoded, err)
 	}
 	if err := o.AckBackoff(ctx, event); !errors.Is(err, ErrBackoffAcknowledged) {
@@ -149,11 +152,11 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	if !errors.Is(err, ErrBackoff) || errors.As(err, &unknown) || rejected.Submission.Transaction == 0 || rejected.Submission.GlobalID != 42 || rejected.Submission.ClientIncarnation != 9 || rejected.Submission.MapEpoch != 5 || rejected.Submission.Placement == nil || *rejected.Submission.Placement != *request.Placement || rejected.Transaction != 0 || len(rejected.RawFront) != 0 {
 		t.Fatal("blocked object lost known unsent outcome or submission", rejected, err)
 	}
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 17, osdproto.BackoffUnblock, 8)); err != nil {
+	if err := osdMapsWrite(peer, backoffTransportControl(t, 17, cephosd.BackoffUnblock, 8)); err != nil {
 		t.Fatal(err)
 	}
 	released, err := o.NextBackoff(ctx)
-	if err != nil || released.Op != BackoffUnblock || !released.Matched || released.MapEpoch != 8 {
+	if err != nil || released.Op != cephosd.BackoffUnblock || !released.Matched || released.MapEpoch != 8 {
 		t.Fatal(released, err)
 	}
 	// UNBLOCK only releases local admission. A new caller submission is the
@@ -208,7 +211,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Close()
-	block := backoffTransportControl(t, 22, osdproto.BackoffBlock, 5)
+	block := backoffTransportControl(t, 22, cephosd.BackoffBlock, 5)
 	block.Transaction = sent.Transaction
 	if err := osdMapsWrite(peer, block); err != nil {
 		t.Fatal(err)
@@ -228,7 +231,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	if !errors.Is(got.e, context.Canceled) || !errors.As(got.e, &unknown) || got.r.Submission.Transaction != sent.Transaction {
 		t.Fatal("backoff altered a started request outcome", got.r, got.e)
 	}
-	if err := osdMapsWrite(peer, watchSyntheticEvent(WatchNotification, stream.cookie, 99, []byte{0, 255}, nil)); err != nil {
+	if err := osdMapsWrite(peer, watchSyntheticEvent(cephosd.WatchEventNotify, stream.cookie, 99, []byte{0, 255}, nil)); err != nil {
 		t.Fatal(err)
 	}
 	notification, err := stream.Next(ctx)
@@ -260,7 +263,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 
 func TestOSDBackoffTransportCloseDrainsAcceptedControls(t *testing.T) {
 	_, o, peer, ctx, _ := backoffTransportOpen(t)
-	for _, op := range []uint8{osdproto.BackoffBlock, osdproto.BackoffUnblock} {
+	for _, op := range []uint8{cephosd.BackoffBlock, cephosd.BackoffUnblock} {
 		if err := osdMapsWrite(peer, backoffTransportControl(t, 31, op, 5)); err != nil {
 			t.Fatal(err)
 		}
@@ -276,7 +279,7 @@ func TestOSDBackoffTransportCloseDrainsAcceptedControls(t *testing.T) {
 	if err := o.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, op := range []uint8{BackoffBlock, BackoffUnblock} {
+	for _, op := range []uint8{cephosd.BackoffBlock, cephosd.BackoffUnblock} {
 		event, err := o.NextBackoff(ctx)
 		if err != nil || event.Op != op || event.ID != 31 {
 			t.Fatal("Close discarded accepted backoff", event, err)
@@ -296,21 +299,21 @@ func TestOSDBackoffDefaultProfileRejectsConsumerImmediately(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-peers
-	if _, err := o.NextBackoff(context.Background()); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if _, err := o.NextBackoff(context.Background()); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("unsupported backoff consumer waited or claimed support", err)
 	}
 }
 
 func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing.T) {
 	_, o, peer, ctx, _ := backoffTransportOpen(t)
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 61, osdproto.BackoffBlock, 5)); err != nil {
+	if err := osdMapsWrite(peer, backoffTransportControl(t, 61, cephosd.BackoffBlock, 5)); err != nil {
 		t.Fatal(err)
 	}
 	original, err := o.NextBackoff(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 61, osdproto.BackoffUnblock, 9)); err != nil {
+	if err := osdMapsWrite(peer, backoffTransportControl(t, 61, cephosd.BackoffUnblock, 9)); err != nil {
 		t.Fatal(err)
 	}
 	released, err := o.NextBackoff(ctx)
@@ -338,7 +341,7 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 	go func() { r, e := o.Request(ctx, backoffTransportRequest()); done <- completed{r, e} }()
 	ack, fresh := peer.next(t), peer.next(t)
 	decoded, err := osdproto.DecodeBackoff(ack, 4096)
-	if err != nil || decoded.Op != osdproto.BackoffAckBlock || decoded.ID != 61 || decoded.MapEpoch != 5 || ack.Transaction != 0 || fresh.Type != ceph.OSDOpMessage || fresh.Transaction <= rejected.Submission.Transaction || fresh.Sequence != ack.Sequence+1 {
+	if err != nil || decoded.Op != cephosd.BackoffAckBlock || decoded.ID != 61 || decoded.MapEpoch != 5 || ack.Transaction != 0 || fresh.Type != ceph.OSDOpMessage || fresh.Transaction <= rejected.Submission.Transaction || fresh.Sequence != ack.Sequence+1 {
 		t.Fatal("fresh request passed or lost the retained late ACK", decoded, fresh, err)
 	}
 	peer.reply(t, fresh)
@@ -353,7 +356,7 @@ func TestOSDBackoffTransportUnblockBeforeAckKeepsGateAndOrdersLateAck(t *testing
 // correlation checks; they are not independent native operation vectors.
 func backoffProfileReadReply(t *testing.T, peer *osdTestPeer, profile control.OSDProfile, input Request, sent message.Message) {
 	t.Helper()
-	m := replyV8ProfileMessage(input, [][]byte{{42}}, []int32{0}, 0, osdproto.FlagAck|osdproto.FlagOnDisk, false)
+	m := replyV8ProfileMessage(input, [][]byte{{42}}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
 	if profile == control.OSDProfileReplicatedPG {
 		locator := wire.Encoder{}
 		locator.U64(^uint64(0))
@@ -389,7 +392,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 				}
 			}
 			_, o, peer, ctx, dials := open(t)
-			if err := osdMapsWrite(peer, backoffTransportControl(t, 91, osdproto.BackoffBlock, 5)); err != nil {
+			if err := osdMapsWrite(peer, backoffTransportControl(t, 91, cephosd.BackoffBlock, 5)); err != nil {
 				t.Fatal(err)
 			}
 			original, err := o.NextBackoff(ctx)
@@ -402,7 +405,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 			}
 			for _, released := range []bool{false, true} {
 				if released {
-					if err := osdMapsWrite(peer, backoffTransportControl(t, 91, osdproto.BackoffUnblock, 9)); err != nil {
+					if err := osdMapsWrite(peer, backoffTransportControl(t, 91, cephosd.BackoffUnblock, 9)); err != nil {
 						t.Fatal(err)
 					}
 					if event, err := o.NextBackoff(ctx); err != nil || !event.Matched {
@@ -444,7 +447,7 @@ func TestOSDBackoffTransportUnrelatedObjectsProgressBeforeLateAck(t *testing.T) 
 			}
 			ack := peer.next(t)
 			decoded, err := osdproto.DecodeBackoff(ack, 4096)
-			if err != nil || decoded.MapEpoch != 5 || decoded.Op != osdproto.BackoffAckBlock {
+			if err != nil || decoded.MapEpoch != 5 || decoded.Op != cephosd.BackoffAckBlock {
 				t.Fatal("late ACK lost original epoch", decoded, err)
 			}
 			input := backoffTransportRequest()

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -207,14 +208,14 @@ func checkPGBackoff(event osd.BackoffEvent, op uint8, route osdFixtureOracle, pg
 			event.Op, event.Pool, event.Seed, event.Shard, event.ID, event.Source.ID, event.GlobalID, op, route.PGID, route.Shard, route.ID, globalID)
 	}
 	b, e := event.Begin, event.End
-	if b.Max || b.Pool != route.Pool || b.Hash != begin || b.Object != "" || b.Key != "" || b.Namespace != "" || b.Snapshot != 0 {
+	if b.Max || b.Pool != route.Pool || b.Hash != begin || b.Object != "" || b.Key != "" || b.Namespace != "" || b.Snap != 0 {
 		return fmt.Errorf("the range begins at %+v, not at the start of %s", b, route.PGID)
 	}
 	if endMax {
 		if !e.Max {
 			return fmt.Errorf("the range ends at %+v, not at the maximum object", e)
 		}
-	} else if e.Max || e.Pool != route.Pool || e.Hash != end || e.Object != "" || e.Key != "" || e.Namespace != "" || e.Snapshot != osd.HeadSnapshot {
+	} else if e.Max || e.Pool != route.Pool || e.Hash != end || e.Object != "" || e.Key != "" || e.Namespace != "" || e.Snap != cephosd.NoSnap {
 		return fmt.Errorf("the range ends at %+v, not at the start of the next PG (hash %#x)", e, end)
 	}
 	return nil
@@ -581,7 +582,7 @@ func (r *ecEpochRun) write(label string, route osdFixtureOracle, data []byte, se
 	request.ModificationTime = osd.Time{Seconds: seconds}
 	request.SnapContext = snapc
 	reply, err := o.Request(r.ctx, request)
-	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 		r.t.Fatal(label, err, reply.Code, reply.Flags)
 	}
 	if !reflect.DeepEqual(reply.Submission.Placement, request.Placement) {
@@ -633,7 +634,7 @@ func (r *ecEpochRun) readSnaps(label, object string, at osdFixtureOracle, want m
 	got := ecSnapView{data: map[uint64][]byte{}}
 	for _, snap := range slices.Sorted(maps.Keys(want)) {
 		request := r.request(at, osd.Operation{Code: osd.Read, Length: 1 << 16})
-		if snap != osd.HeadSnapshot {
+		if snap != cephosd.NoSnap {
 			request.ReadSnapshot = snap
 		}
 		reply, err := o.Request(r.ctx, request)
@@ -641,13 +642,13 @@ func (r *ecEpochRun) readSnaps(label, object string, at osdFixtureOracle, want m
 			t.Fatalf("%s: Go read at snapshot %#x through osd.%d: %v, code %d, %d operations; want %d bytes", label, snap, at.ID, err, reply.Code, len(reply.Operations), len(want[snap]))
 		}
 		native := poolObserve(t, r.ctx, 1, object, "", "")
-		if snap != osd.HeadSnapshot {
+		if snap != cephosd.NoSnap {
 			native = poolObserveSnap(t, r.ctx, 1, object, "", "", snap)
 		}
 		if native.Code != 0 || !bytes.Equal(native.Data, want[snap]) {
 			t.Fatalf("%s: native read at snapshot %#x differs (%d bytes, code %d)", label, snap, len(native.Data), native.Code)
 		}
-		if snap == osd.HeadSnapshot {
+		if snap == cephosd.NoSnap {
 			if reply.UserVersion != headVersion || native.Version != headVersion {
 				t.Fatalf("%s: head user version Go %d native %d; want %d", label, reply.UserVersion, native.Version, headVersion)
 			}
@@ -679,7 +680,7 @@ func checkECClones(t *testing.T, label string, list osd.SnapshotList, sizes map[
 			t.Fatalf("%s: clone %d is %+v; want id %d for snapshot %d of %d bytes", label, i, c, id, id, sizes[id])
 		}
 	}
-	if head := list.Clones[len(ids)]; head.ID != osd.HeadSnapshot || len(head.Snapshots) != 0 {
+	if head := list.Clones[len(ids)]; head.ID != cephosd.NoSnap || len(head.Snapshots) != 0 {
 		t.Fatalf("%s: the last entry %+v is not the head", label, head)
 	}
 }
@@ -742,7 +743,7 @@ func erasureWatchFailoverScenario(t *testing.T, width erasureWidth) {
 		}
 		defer pending.Close()
 		event, err := w.Next(r.ctx)
-		if err != nil || event.Opcode != osd.WatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != cookie || event.Source.ID != at.ID ||
+		if err != nil || event.Opcode != cephosd.WatchEventNotify || !bytes.Equal(event.Payload, payload) || event.Cookie != cookie || event.Source.ID != at.ID ||
 			event.NotifierGlobalID != r.c.Snapshot().GlobalID {
 			t.Fatal("notification", label, event, err)
 		}
@@ -895,12 +896,12 @@ func erasureSnapshotFailoverScenario(t *testing.T, width erasureWidth) {
 	clones := func(label string, list osd.SnapshotList, sizes map[uint64]int, sequence uint64) {
 		checkECClones(t, label, list, sizes, sequence)
 	}
-	before := read("before the outage", route, map[uint64][]byte{s1: first, osd.HeadSnapshot: second}, cloned.UserVersion)
+	before := read("before the outage", route, map[uint64][]byte{s1: first, cephosd.NoSnap: second}, cloned.UserVersion)
 	clones("before the outage", before.list, map[uint64]int{s1: len(first)}, s1)
 	r.heldThrough("the reads before the outage", object, route)
 
 	fresh, outage := r.replacePrimary(object, route, since)
-	away := read("under the replacement", fresh, map[uint64][]byte{s1: first, osd.HeadSnapshot: second}, cloned.UserVersion)
+	away := read("under the replacement", fresh, map[uint64][]byte{s1: first, cephosd.NoSnap: second}, cloned.UserVersion)
 	if !reflect.DeepEqual(away.list, before.list) {
 		t.Fatalf("LIST_SNAPS under the replacement %+v differs from before the outage %+v", away.list, before.list)
 	}
@@ -912,7 +913,7 @@ func erasureSnapshotFailoverScenario(t *testing.T, width erasureWidth) {
 	if degraded.UserVersion <= cloned.UserVersion || degraded.Submission.Placement.PrimaryFirst == nil {
 		t.Fatal("the write through the replacement did not advance the version or was not sent with primary-first numbering", cloned.UserVersion, degraded.UserVersion, degraded.Submission.Placement)
 	}
-	want := map[uint64][]byte{s1: first, s2: second, osd.HeadSnapshot: third}
+	want := map[uint64][]byte{s1: first, s2: second, cephosd.NoSnap: third}
 	sizes := map[uint64]int{s1: len(first), s2: len(second)}
 	written := read("after the write through the replacement", fresh, want, degraded.UserVersion)
 	clones("after the write through the replacement", written.list, sizes, s2)
@@ -1066,7 +1067,7 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 			t.Fatal("no native BLOCK", err)
 		}
 	}
-	if err := checkPGBackoff(block, osd.BackoffBlock, route, r.pgNum, gid); err != nil {
+	if err := checkPGBackoff(block, cephosd.BackoffBlock, route, r.pgNum, gid); err != nil {
 		t.Fatal("native BLOCK:", err)
 	}
 	if block.MapEpoch < peered.Query.Epoch || block.Matched {
@@ -1112,7 +1113,7 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("no native UNBLOCK after the interval change", err)
 	}
-	if err := checkPGBackoff(unblock, osd.BackoffUnblock, route, r.pgNum, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
+	if err := checkPGBackoff(unblock, cephosd.BackoffUnblock, route, r.pgNum, gid); err != nil || !unblock.Matched || unblock.ID != block.ID ||
 		unblock.SessionGeneration != block.SessionGeneration || unblock.MapEpoch <= block.MapEpoch ||
 		!bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatalf("native UNBLOCK %+v does not release BLOCK %d of epoch %d: %v", unblock, block.ID, block.MapEpoch, err)
@@ -1153,7 +1154,7 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("explicit resubmission after the UNBLOCK", err)
 	}
-	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
+	if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 1 || reply.UserVersion <= pre.Version ||
 		reply.Submission.MapEpoch != now.Epoch || reply.Submission.GlobalID != gid || reply.Submission.ClientIncarnation != heldIncarnation {
 		t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.UserVersion)
 	}

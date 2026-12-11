@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -124,7 +125,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 		groups[route.PG] = append(groups[route.PG], route)
 		if observed.Actual.Code == -2 {
 			ops := []osd.Operation{{Code: osd.Create, Flags: osd.ExclusiveCreate}, {Code: osd.WriteFull, Length: 1, Data: []byte{42}}}
-			if reply, err := connection(route).Request(ctx, replicatedPGRequest(route, ops...)); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+			if reply, err := connection(route).Request(ctx, replicatedPGRequest(route, ops...)); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("owned v8 listing object create", reply, err)
 			}
 		} else if observed.Actual.Code != 0 {
@@ -152,7 +153,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 	}
 	namespaceOwned = true
 	create := replicatedPGRequest(nsRoute, osd.Operation{Code: osd.Create, Flags: osd.ExclusiveCreate}, osd.Operation{Code: osd.WriteFull, Length: 2, Data: []byte{0, 255}})
-	if reply, err := nsConn.Request(ctx, create); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if reply, err := nsConn.Request(ctx, create); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("isolated v8 listing head create", reply, err)
 	}
 	for _, tc := range []struct {

@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -158,7 +159,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	}
 	defer pending.Close()
 	event, err := current.Next(ctx)
-	if err != nil || event.Opcode != osd.WatchNotification || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() || event.Source.ID != fresh.ID {
+	if err != nil || event.Opcode != cephosd.WatchEventNotify || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() || event.Source.ID != fresh.ID {
 		t.Fatal("notification after the failover", event, err)
 	}
 	if _, err := current.Acknowledge(ctx, fresh.Epoch, event, ack); err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"reflect"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestOmapCompareSourceLiteralEncodingAndCallerOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|FlagOnDisk|FlagReturnVec) {
+	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 		t.Fatal("OMAP comparison changed mode/completion flags")
 	}
 	if !bytes.Equal(m.Front[113:151], xattrLiteral(t, "1912 00000000 0000000000000000 2c00000000000000 000000000000000000000000 2c000000")) {
@@ -59,7 +60,7 @@ func TestOmapCompareAdmissionBoundsAndVariantIsolation(t *testing.T) {
 		{"assertions on page", Operation{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{Assertions: []OmapAssertion{}, MaxOutputBytes: 8}}, ErrRequest},
 		{"assertions on set", Operation{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Assertions: []OmapAssertion{}}}, ErrRequest},
 		{"duplicate keys", Operation{Code: ceph.OSDOpOmapCompare, Omap: OmapInput{Assertions: []OmapAssertion{valid, {Key: "k", Comparison: OmapCompareEqual}}}}, ErrRequest},
-		{"exclusive flag", Operation{Code: ceph.OSDOpOmapCompare, Flags: OpExclusive}, ErrOperation},
+		{"exclusive flag", Operation{Code: ceph.OSDOpOmapCompare, Flags: OpExclusive}, cephosd.ErrOperation},
 		{"large value", Operation{Code: ceph.OSDOpOmapCompare, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Value: make([]byte, 1024), Comparison: OmapCompareEqual}}}}, wire.ErrLimit},
 		{"large count", Operation{Code: ceph.OSDOpOmapCompare, Omap: OmapInput{Assertions: func() []OmapAssertion {
 			// Unique valid assertions, so only the encoded size is invalid.
@@ -81,7 +82,7 @@ func TestOmapCompareAdmissionBoundsAndVariantIsolation(t *testing.T) {
 	// NE/GTE/LTE exist for xattr but reach EINVAL in the OMAP handler.
 	for _, id := range []int32{0, 2, 4, 6, 7, -1, 1 << 30} {
 		op := Operation{Code: ceph.OSDOpOmapCompare, Omap: OmapInput{Assertions: []OmapAssertion{valid, {Key: "z", Comparison: id}}}}
-		if _, _, err := ValidateOperations([]Operation{op}, 1024); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations([]Operation{op}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("unsupported OMAP comparison identifier admitted", id, err)
 		}
 	}
@@ -98,7 +99,7 @@ func TestOmapCompareOrderingAgainstStagedWrites(t *testing.T) {
 	set := Operation{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k"}}}}
 	clear := Operation{Code: ceph.OSDOpOmapClear, Flags: OpFailOK}
 	for _, ops := range [][]Operation{{set, compare}, {clear, compare}, {{Code: ceph.OSDOpDelete}, compare}, {set, {Code: ceph.OSDOpStat}, compare}} {
-		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, ErrOperation) {
+		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("OMAP comparison after a staged OMAP write/DELETE admitted", err)
 		}
 	}

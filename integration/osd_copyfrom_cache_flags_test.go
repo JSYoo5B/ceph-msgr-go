@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -229,7 +230,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		sentinel++
 		seed := osd.Request{MapEpoch: r.Epoch, Object: object, ModificationTime: osd.Time{Seconds: 1700098000 + sentinel},
 			Operations: []osd.Operation{{Code: osd.WriteFull, Length: uint64(len(label)), Data: label}}}
-		if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("destination seed", tc.name, reply, err)
 		}
 		before := observe(t, dst)
@@ -253,7 +254,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		t.Logf("%s: aggregate=%d tid=%d uv=%d epoch=%d err=%v", entry.Cell, reply.Code, reply.Transaction, reply.UserVersion, reply.MapEpoch, err)
 		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
-		if errors.As(err, &unknown) || tc.aggregate == 0 && (err != nil || reply.Flags&osd.ReplyOnDisk == 0) ||
+		if errors.As(err, &unknown) || tc.aggregate == 0 && (err != nil || reply.Flags&cephosd.FlagOnDisk == 0) ||
 			tc.aggregate != 0 && (!errors.As(err, &server) || server.Code != tc.aggregate) {
 			t.Fatalf("%s: copy result %+v %v", tc.name, reply, err)
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -162,7 +163,7 @@ func TestCephOSDMutationsIntegration(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if reply.Code != tc.code || reply.Submission.Transaction != reply.Transaction || reply.Submission.ClientIncarnation != 7 || reply.Submission.MapEpoch != oracle.Epoch || len(reply.Operations) != len(tc.ops) || tc.code == 0 && reply.Flags&osd.ReplyOnDisk == 0 {
+			if reply.Code != tc.code || reply.Submission.Transaction != reply.Transaction || reply.Submission.ClientIncarnation != 7 || reply.Submission.MapEpoch != oracle.Epoch || len(reply.Operations) != len(tc.ops) || tc.code == 0 && reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatalf("completion metadata: %+v", reply)
 			}
 			native := nativeMutation(t, ctx, map[string]any{"compare": true, "exists": !tc.absent, "baseline": baseline, "operations": tc.ops, "version_delta": tc.delta, "seconds": r.ModificationTime.Seconds, "nanos": r.ModificationTime.Nanoseconds})
@@ -302,7 +303,7 @@ func TestCephOSDMutationRestartIntegration(t *testing.T) {
 	defer o.Close()
 	want := append([]byte{0, 255, 128}, bytes.Repeat([]byte("persisted-by-bluestore"), 512)...)
 	reply, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(want)), Data: want}))
-	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("ONDISK write before restart", err)
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")

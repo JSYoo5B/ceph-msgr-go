@@ -1,6 +1,9 @@
 package mds
 
-import "github.com/JSYoo5B/ceph-msgr-go/wire"
+import (
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/wire"
+)
 
 // Independently written from pinned Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: messages/MClientReply.h
@@ -16,26 +19,6 @@ const MaxDelegatedInodeRanges uint32 = 1 << 16
 // bareCreatedInodeBytes is the REPLY_CREATE_INODE extra: one u64 inode.
 const bareCreatedInodeBytes = 8
 
-// InodeRange is one interval of an interval_set<inodeno_t>: Length inode
-// numbers starting at Start.
-type InodeRange struct {
-	Start, Length uint64
-}
-
-// CreateExtra is the extra blob of a reply to an inode-creating request.
-// Delegation reports the form the MDS chose: false for the bare 8-byte
-// created inode, true for openc_response_t (struct v1/compat1), which the MDS
-// sends when mds_allow_async_dirops is set and the session declared DELEG_INO.
-// Delegated holds the raw ranges of that form in wire order; it is empty when
-// the MDS delegated nothing with this reply. The ranges are a server grant
-// for asynchronous creates, which this library does not issue: nothing here
-// allocates from them or tracks them.
-type CreateExtra struct {
-	Ino        uint64
-	Delegation bool
-	Delegated  []InodeRange
-}
-
 // DecodeCreateExtra decodes the extra blob of a CREATE reply or of a
 // completed-request reply for an inode-creating request. The two native forms
 // have disjoint sizes: exactly 8 bytes, or an envelope of at least 18. An
@@ -44,21 +27,21 @@ type CreateExtra struct {
 // truncated pair, an empty interval, an interval whose exclusive end does not
 // fit in 64 bits, and intervals that are not ascending and disjoint are
 // rejected: interval_set encodes a sorted map of nonempty disjoint intervals.
-func DecodeCreateExtra(raw []byte) (CreateExtra, error) {
+func DecodeCreateExtra(raw []byte) (cephmds.CreateExtra, error) {
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
 	if len(raw) == bareCreatedInodeBytes {
-		c := CreateExtra{Ino: d.U64()}
+		c := cephmds.CreateExtra{Ino: d.U64()}
 		return c, d.Done()
 	}
 	b := currentStruct(d, 1, 1)
-	c := CreateExtra{Ino: b.U64(), Delegation: true}
+	c := cephmds.CreateExtra{Ino: b.U64(), Delegation: true}
 	n := b.Count(16, MaxDelegatedInodeRanges)
 	if n != 0 {
-		c.Delegated = make([]InodeRange, n)
+		c.Delegated = make([]cephmds.InodeRange, n)
 	}
 	var end uint64
 	for i := range c.Delegated {
-		r := InodeRange{Start: b.U64(), Length: b.U64()}
+		r := cephmds.InodeRange{Start: b.U64(), Length: b.U64()}
 		if b.Err() != nil {
 			break
 		}
@@ -73,7 +56,7 @@ func DecodeCreateExtra(raw []byte) (CreateExtra, error) {
 	}
 	d.Fail(b.Done())
 	if err := d.Done(); err != nil {
-		return CreateExtra{}, err
+		return cephmds.CreateExtra{}, err
 	}
 	return c, nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"testing"
@@ -99,7 +100,7 @@ func TestDecodeFreshNativeEncoderMutationReplies(t *testing.T) {
 				t.Fatal(err)
 			}
 			if r.Object != "mutation-codec" || r.PG != (PG{Pool: 7, Seed: 0x11223344}) ||
-				r.Flags != FlagRead|FlagWrite|FlagOnDisk|FlagReturnVec || r.Result != tc.code ||
+				r.Flags != FlagRead|FlagWrite|cephosd.FlagOnDisk|FlagReturnVec || r.Result != tc.code ||
 				r.MapEpoch != 11 || r.RetryAttempt != 0 || r.UserVersion != 19 ||
 				r.LegacyVersion != (Version{Version: 19, Epoch: 11}) ||
 				r.ReplayVersion != (Version{Version: 20, Epoch: 11}) ||

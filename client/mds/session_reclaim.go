@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -59,7 +60,7 @@ func (s *Session) Reclaim(ctx context.Context, uuid string) (ReclaimReply, error
 		s.mu.Unlock()
 		return ReclaimReply{}, ErrReclaimUncertain
 	}
-	wait := make(chan mdsproto.ReclaimReply, 1)
+	wait := make(chan cephmds.ReclaimReply, 1)
 	s.reclaim = wait
 	s.mu.Unlock()
 	clear := func(abandoned bool) {
@@ -125,7 +126,9 @@ func (s *Session) FinishReclaim(ctx context.Context) error {
 	return s.conn.session.SendControl(ctx, message)
 }
 
-func publicReclaimReply(r mdsproto.ReclaimReply) ReclaimReply {
+// publicReclaimReply gives the target addresses the control.MDSMapAddress
+// type the other client/mds address fields use.
+func publicReclaimReply(r cephmds.ReclaimReply) ReclaimReply {
 	out := ReclaimReply{Result: r.Result, Epoch: r.Epoch}
 	for _, a := range r.Addresses {
 		out.Addresses = append(out.Addresses, control.MDSMapAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID})
@@ -135,7 +138,7 @@ func publicReclaimReply(r mdsproto.ReclaimReply) ReclaimReply {
 
 // deliverReclaim hands a reply to the pending Reclaim. A reply with no waiter
 // is a late answer to an abandoned wait and is ignored.
-func (s *Session) deliverReclaim(reply mdsproto.ReclaimReply) {
+func (s *Session) deliverReclaim(reply cephmds.ReclaimReply) {
 	s.mu.Lock()
 	wait := s.reclaim
 	s.reclaim = nil

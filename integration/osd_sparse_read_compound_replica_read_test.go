@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -147,7 +148,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		reply, err := send(route, func(r *osd.Request) {
 			r.ModificationTime = osd.Time{Seconds: 1700011000 + tick, Nanoseconds: tick}
 		}, op)
-		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("owned replica compound write", route.Name, reply.Code, err)
 		}
 	}
@@ -196,7 +197,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		reply, err := send(fillers[pgid], func(r *osd.Request) {
 			r.ModificationTime = osd.Time{Seconds: 1700011000 + tick}
 		}, osd.Operation{Code: osd.WriteFull, Length: 6, Data: []byte("filler")})
-		if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("PG committed-point filler write", pgid, reply.Code, err)
 		}
 	}

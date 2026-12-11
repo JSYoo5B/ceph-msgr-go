@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -142,11 +145,11 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	if o.State().Monitor.Features == 0 || m.Features() == 0 {
 		t.Fatal("no negotiated features")
 	}
-	down := presence.OSDMarkMeDown{PaxosVersion: 41, FSID: f.Fsid, TargetOSD: 3, TargetAddrs: testOSDPublic, Epoch: 41, RequestAck: true}
+	down := cephosd.OSDMarkMeDown{PaxosVersion: 41, FSID: f.Fsid, TargetOSD: 3, TargetAddrs: testOSDPublic, Epoch: 41, RequestAck: true}
 	if err := m.SendMarkMeDown(daemontest.Bounded(t), down); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.SendFull(daemontest.Bounded(t), Full{PaxosVersion: 41, MapEpoch: 41, State: 2}); err != nil {
+	if err := m.SendFull(daemontest.Bounded(t), cephosd.OSDFull{PaxosVersion: 41, MapEpoch: 41, State: 2}); err != nil {
 		t.Fatal(err)
 	}
 	want, _ := osdproto.EncodeOSDMarkMeDown(down, 1<<20)
@@ -200,7 +203,7 @@ func TestOSDDaemonPresentsItsIdentityAndRelaysControlMessages(t *testing.T) {
 	if _, err := m.Next(daemontest.Bounded(t)); !errors.Is(err, ErrMonitorExpired) {
 		t.Fatal("after malformed MOSDScrub2", err)
 	}
-	if err := m.SendFull(daemontest.Bounded(t), Full{}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := m.SendFull(daemontest.Bounded(t), cephosd.OSDFull{}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send through an ended session", err)
 	}
 	// The daemon reconnects with the same identity and sends nothing on
@@ -218,11 +221,11 @@ func TestOSDDaemonRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.SendBoot(daemontest.Bounded(t), Boot{Superblock: []byte{11, 5, 9, 0, 0, 0}}); !errors.Is(err, ErrControlContent) {
+	if err := m.SendBoot(daemontest.Bounded(t), cephosd.OSDBoot{Superblock: []byte{11, 5, 9, 0, 0, 0}}); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("truncated superblock", err)
 	}
-	pg := PGID{Pool: 1, Seed: 2}
-	if err := m.SendPGTemp(daemontest.Bounded(t), PGTemp{PGTemp: []PGTempEntry{{PG: pg}, {PG: pg}}}); !errors.Is(err, ErrControlContent) {
+	pg := ceph.PGID{Pool: 1, Seed: 2}
+	if err := m.SendPGTemp(daemontest.Bounded(t), cephosd.OSDPGTemp{PGTemp: []cephosd.PGTempEntry{{PG: pg}, {PG: pg}}}); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("duplicate pg_temp key", err)
 	}
 }
@@ -288,7 +291,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if err != nil || in.Open == nil || in.Open.DaemonName != "3" || in.Open.ServiceDaemon || string(in.Open.Config) != "config" {
 		t.Fatal("open", in, err)
 	}
-	if err := peer.Configure(daemontest.Bounded(t), presence.MgrConfigure{StatsPeriod: 5, StatsThreshold: 2}); err != nil {
+	if err := peer.Configure(daemontest.Bounded(t), cephmgr.MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}); err != nil {
 		t.Fatal(err)
 	}
 	c, err := s.Next(daemontest.Bounded(t))
@@ -306,38 +309,38 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 		out.Struct(1, 1, e.Data)
 		return out.Data
 	}
-	declare := []presence.MgrPerfCounterType{{Version: 3, Path: "osd.op", Type: 2, Priority: 5}}
-	for name, r := range map[string]presence.MgrDaemonReport{
+	declare := []cephmgr.MgrPerfCounterType{{Version: 3, Path: "osd.op", Type: 2, Priority: 5}}
+	for name, r := range map[string]cephmgr.MgrDaemonReport{
 		"empty packed":         {DaemonName: "3"},
 		"missing value":        {DaemonName: "3", Declare: declare, Packed: packed()},
 		"value without a path": {DaemonName: "3", Packed: packed(1)},
 	} {
-		if err := s.SendReport(daemontest.Bounded(t), r); !errors.Is(err, ErrControlContent) {
+		if err := s.SendReport(daemontest.Bounded(t), r); !errors.Is(err, cephosd.ErrOSDControlContent) {
 			t.Fatal(name, err)
 		}
 	}
 	// A report the encoder refuses, or one never written, leaves the
 	// declarations as they were: the value of a path the MGR never saw
 	// declared is still refused, and the corrected report declares it.
-	badMetric := presence.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &mgrproto.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
-	if err := s.SendReport(daemontest.Bounded(t), badMetric); !errors.Is(err, mgrproto.ErrMgrReportContent) {
+	badMetric := cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7), MetricReport: &cephmgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
+	if err := s.SendReport(daemontest.Bounded(t), badMetric); !errors.Is(err, cephmgr.ErrMgrReportContent) {
 		t.Fatal("encoder refusal", err)
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := s.SendReport(canceled, presence.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := s.SendReport(canceled, cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), presence.MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, ErrControlContent) {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("an unsent declaration was kept", err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), presence.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); err != nil {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), presence.MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, ErrControlContent) {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("a declared path without its value", err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), presence.MgrDaemonReport{DaemonName: "3", Packed: packed(8)}); err != nil {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(8)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []uint64{7, 8} {
@@ -422,7 +425,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 		t.Fatal("dialed identity", cid)
 	}
 	delta := osdproto.SpanOf(-2500 * time.Microsecond)
-	ping := Ping{FSID: [16]byte{1}, MapEpoch: 9, Op: PingOpPing, PingStamp: UTime{Seconds: 5, Nanoseconds: 6}, UpFrom: 8,
+	ping := cephosd.OSDPing{FSID: [16]byte{1}, MapEpoch: 9, Op: cephosd.OSDPingPing, PingStamp: ceph.UTime{Seconds: 5, Nanoseconds: 6}, UpFrom: 8,
 		MonoPingStamp: osdproto.SpanOf(time.Second), MonoSendStamp: osdproto.SpanOf(2 * time.Second), DeltaUB: &delta, Padding: HeartbeatPadding(2000)}
 	if err := client.SendPing(daemontest.Bounded(t), ping); err != nil {
 		t.Fatal(err)
@@ -432,11 +435,11 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 		t.Fatal("received ping", in.Ping, len(in.Front), err)
 	}
 	reply := ping
-	reply.Op, reply.DeltaUB = PingOpReply, nil
+	reply.Op, reply.DeltaUB = cephosd.OSDPingReply, nil
 	if err := server.SendPing(daemontest.Bounded(t), reply); err != nil {
 		t.Fatal(err)
 	}
-	if in, err := client.Next(daemontest.Bounded(t)); err != nil || in.Ping == nil || in.Ping.Op != PingOpReply {
+	if in, err := client.Next(daemontest.Bounded(t)); err != nil || in.Ping == nil || in.Ping.Op != cephosd.OSDPingReply {
 		t.Fatal("received reply", in, err)
 	}
 	// The dialer's end is observed, never judged: the accepted session
@@ -529,12 +532,12 @@ func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
 	if err := osdContent(nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := mon.SubscribeItems([]mon.SubscribeItem{{What: "osdmap"}, {What: "osdmap"}}, "", 0)
-	if err := osdContent(err); !errors.Is(err, ErrControlContent) || !errors.Is(err, codec.ErrDaemonClientContent) {
+	_, err := mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap"}, {What: "osdmap"}}, "", 0)
+	if err := osdContent(err); !errors.Is(err, cephosd.ErrOSDControlContent) || !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("subscribe refusal", err)
 	}
 	_, err = mgrproto.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)
-	if err := osdContent(err); !errors.Is(err, ErrControlContent) {
+	if err := osdContent(err); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("open refusal", err)
 	}
 }

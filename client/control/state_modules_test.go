@@ -2,6 +2,7 @@ package control
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -11,7 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func moduleStateMap(active maps.Mgr, epoch uint32, standbys []StandbyManager, enabled []string, available []ManagerModule) message.Message {
+func moduleStateMap(active cephmaps.Mgr, epoch uint32, standbys []StandbyManager, enabled []string, available []cephmaps.ModuleInfo) message.Message {
 	base := mockMgrMapWithStandbys(active, epoch, standbys)
 	e := wire.Encoder{}
 	// Replace the helper's three empty collections inside its 6-byte envelope.
@@ -49,7 +50,7 @@ func TestSnapshotManagerModulesOwnershipReplacementAndClose(t *testing.T) {
 	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	standbys := []StandbyManager{{Name: "b", GlobalID: 100}}
 	enabled := []string{"balancer", "custom"}
-	available := []ManagerModule{{Name: "custom", CanRun: false, ErrorString: "  missing dependency\n诊断  "}, {Name: "balancer", CanRun: true}}
+	available := []cephmaps.ModuleInfo{{Name: "custom", CanRun: false, ErrorString: "  missing dependency\n诊断  "}, {Name: "balancer", CanRun: true}}
 	f.primary.send(t, f.ctx, moduleStateMap(active, 2, standbys, enabled, available))
 	clienttest.AwaitState(t, f.ctx, f.c.Snapshot, func(s State) bool { return s.Manager.MapEpoch == 2 })
 	before := f.c.Snapshot()
@@ -59,7 +60,7 @@ func TestSnapshotManagerModulesOwnershipReplacementAndClose(t *testing.T) {
 	owned := f.c.Snapshot()
 	owned.Manager.EnabledModules[0] = "caller renamed"
 	owned.Manager.EnabledModules = append(owned.Manager.EnabledModules[:0], "caller replaced")
-	owned.Manager.AvailableModules[0] = ManagerModule{Name: "caller replaced", CanRun: true}
+	owned.Manager.AvailableModules[0] = cephmaps.ModuleInfo{Name: "caller replaced", CanRun: true}
 	if got := f.c.Snapshot(); !reflect.DeepEqual(got.Manager.EnabledModules, enabled) || !reflect.DeepEqual(got.Manager.AvailableModules, available) {
 		t.Fatal("caller changed retained module collections", got)
 	}
@@ -78,7 +79,7 @@ func TestSnapshotManagerModulesOwnershipReplacementAndClose(t *testing.T) {
 	active.Name, active.GlobalID = "b", 100
 	standbys = []StandbyManager{{Name: "a", GlobalID: 99}}
 	enabled = []string{"custom"}
-	available = []ManagerModule{{Name: "custom", CanRun: true, ErrorString: "raw diagnostic"}}
+	available = []cephmaps.ModuleInfo{{Name: "custom", CanRun: true, ErrorString: "raw diagnostic"}}
 	f.primary.send(t, f.ctx, moduleStateMap(active, 4, standbys, enabled, available))
 	clienttest.AwaitState(t, f.ctx, f.c.Snapshot, func(s State) bool { return s.Manager.MapEpoch == 4 })
 	after := f.c.Snapshot()

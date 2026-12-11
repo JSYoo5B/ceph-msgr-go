@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -355,14 +356,14 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 	prefix := "GOTEST_MGR_REPORT_"
 	markerA, markerB := fmt.Sprintf("%sA_%X", prefix, nonce), fmt.Sprintf("%sB_%X", prefix, nonce)
-	checkA := mgr.HealthCheck{Code: markerA, Severity: mgr.HealthWarn, Summary: "gotest report A " + markerA, Detail: []string{"accepted from the active GID"}, Count: 7}
-	checkB := mgr.HealthCheck{Code: markerB, Severity: mgr.HealthError, Summary: "gotest report B " + markerB, Detail: []string{"first", "second"}, Count: 11}
-	reportA := mgr.MonReport{HealthChecks: []mgr.HealthCheck{checkA}, Digest: digestA.Bytes}
-	reportB := mgr.MonReport{HealthChecks: []mgr.HealthCheck{checkB}, Digest: digestB.Bytes}
-	rendered := func(c mgr.HealthCheck) mgrReportCheck {
-		return mgrReportCheck{Severity: map[uint8]string{mgr.HealthWarn: "HEALTH_WARN", mgr.HealthError: "HEALTH_ERR"}[c.Severity], Summary: c.Summary, Count: c.Count, Detail: c.Detail}
+	checkA := cephmgr.HealthCheck{Code: markerA, Severity: cephmgr.HealthWarn, Summary: "gotest report A " + markerA, Detail: []string{"accepted from the active GID"}, Count: 7}
+	checkB := cephmgr.HealthCheck{Code: markerB, Severity: cephmgr.HealthError, Summary: "gotest report B " + markerB, Detail: []string{"first", "second"}, Count: 11}
+	reportA := mgr.MonReport{HealthChecks: []cephmgr.HealthCheck{checkA}, Digest: digestA.Bytes}
+	reportB := mgr.MonReport{HealthChecks: []cephmgr.HealthCheck{checkB}, Digest: digestB.Bytes}
+	rendered := func(c cephmgr.HealthCheck) mgrReportCheck {
+		return mgrReportCheck{Severity: map[uint8]string{cephmgr.HealthWarn: "HEALTH_WARN", cephmgr.HealthError: "HEALTH_ERR"}[c.Severity], Summary: c.Summary, Count: c.Count, Detail: c.Detail}
 	}
-	only := func(got map[string]mgrReportCheck, c mgr.HealthCheck) bool {
+	only := func(got map[string]mgrReportCheck, c cephmgr.HealthCheck) bool {
 		want, ok := got[c.Code]
 		return ok && len(got) == 1 && want.Severity == rendered(c).Severity && want.Summary == c.Summary && want.Count == c.Count && slices.Equal(want.Detail, c.Detail)
 	}

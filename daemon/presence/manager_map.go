@@ -5,8 +5,7 @@ import (
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 )
 
 // ManagerAddress is one entity_addr_t of a MgrMap or beacon address vector:
@@ -28,7 +27,7 @@ type MgrBeaconClient struct {
 type MgrMapStandby struct {
 	Name     string
 	GlobalID uint64
-	Modules  []control.ManagerModule
+	Modules  []cephmaps.ModuleInfo
 	Features uint64
 }
 
@@ -43,7 +42,7 @@ type ManagerMap struct {
 	Standbys             []MgrMapStandby
 	EnabledModules       []string
 	Services             map[string]string
-	AvailableModules     []control.ManagerModule
+	AvailableModules     []cephmaps.ModuleInfo
 	ActiveChange         [2]uint32 // utime_t seconds and nanoseconds
 	AlwaysOnModules      map[uint32][]string
 	ActiveFeatures       uint64
@@ -75,14 +74,16 @@ func ManagerAddresses(addresses []ceph.Address) []ManagerAddress {
 	return out
 }
 
-func managerModules(modules []maps.ModuleInfo) []control.ManagerModule {
-	var out []control.ManagerModule
+func managerModules(modules []cephmaps.ModuleInfo) []cephmaps.ModuleInfo {
+	var out []cephmaps.ModuleInfo
 	for _, module := range modules {
-		reported := control.ManagerModule{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
+		reported := module
+		reported.Options = nil
 		if len(module.Options) != 0 {
-			reported.Options = make(map[string]control.ManagerModuleOption, len(module.Options))
+			reported.Options = make(map[string]cephmaps.ModuleOption, len(module.Options))
 			for key, o := range module.Options {
-				reported.Options[key] = control.ManagerModuleOption{Name: o.Name, Type: o.Type, Level: o.Level, Flags: o.Flags, DefaultValue: o.DefaultValue, Min: o.Min, Max: o.Max, EnumAllowed: slices.Clone(o.EnumAllowed), Description: o.Description, LongDescription: o.LongDescription, Tags: slices.Clone(o.Tags), SeeAlso: slices.Clone(o.SeeAlso)}
+				o.EnumAllowed, o.Tags, o.SeeAlso = slices.Clone(o.EnumAllowed), slices.Clone(o.Tags), slices.Clone(o.SeeAlso)
+				reported.Options[key] = o
 			}
 		}
 		out = append(out, reported)
@@ -90,7 +91,7 @@ func managerModules(modules []maps.ModuleInfo) []control.ManagerModule {
 	return out
 }
 
-func NewManagerMap(m maps.Mgr) ManagerMap {
+func NewManagerMap(m cephmaps.Mgr) ManagerMap {
 	out := ManagerMap{
 		Epoch: m.Epoch, ActiveGlobalID: m.GlobalID, ActiveName: m.Name, Available: m.Available,
 		ActiveAddresses: ManagerAddresses(m.ActiveAddresses), EnabledModules: slices.Clone(m.EnabledModules),

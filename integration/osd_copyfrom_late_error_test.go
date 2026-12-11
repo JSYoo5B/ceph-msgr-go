@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -188,7 +189,7 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 		t.Fatal("late copy signed error receipt differs", err, reply)
 	}
 	copyResult, suffix := reply.Operations[0], reply.Operations[1]
-	if copyResult.Code != osd.CopyFrom2 || copyResult.Result != -115 || copyResult.CopyFromVersion != source.Version || copyResult.CopyFromSnapshot != osd.HeadSnapshot ||
+	if copyResult.Code != osd.CopyFrom2 || copyResult.Result != -115 || copyResult.CopyFromVersion != source.Version || copyResult.CopyFromSnapshot != cephosd.NoSnap ||
 		suffix.Code != osd.SetXattr || suffix.Result != 0 || copyResult.PayloadLength != 0 || suffix.PayloadLength != 0 || len(copyResult.Data)+len(suffix.Data) != 0 {
 		t.Fatal("late copy original union/per-op representation differs", copyResult, suffix)
 	}

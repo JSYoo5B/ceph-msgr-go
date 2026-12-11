@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -77,7 +78,7 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		r.ModificationTime = osd.Time{Seconds: 1700005000}
 		reply, err := o.Request(ctx, r)
 		o.Close()
-		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("ONDISK OMAP vector", err)
 		}
 		before := observe()
@@ -172,7 +173,7 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		again := vector
 		again.Resubmit, again.RetryAttempt = &got.r.Submission, 1
 		resolved, err := o.Request(ctx, again)
-		if err != nil || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatalf("resubmission was not answered from the log: %v (user %d native %d)", err, resolved.UserVersion, executed.Version)
 		}
 		// Control: the same vector as a new request now fails its compare.

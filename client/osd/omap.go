@@ -69,7 +69,7 @@ type OmapAssertion struct {
 // The server evaluates assertions in that key order and stops at the first
 // failure with -ECANCELED; a missing object is -ENOENT. Only OmapEqual,
 // OmapGreater and OmapLess are sent; other identifiers are rejected
-// with ErrUnsupportedOperation. CompareOmap returns no output.
+// with cephosd.ErrOperation. CompareOmap returns no output.
 //
 // MaxOutputBytes is a positive local receipt budget for the four reads and
 // zero for comparisons and mutations; it is not a remote byte limit. Page output is a native
@@ -82,7 +82,7 @@ type OmapAssertion struct {
 // exceed that cap; GetOmapValuesByKeys is not capped. There is no automatic
 // pagination or consistency guarantee across separate requests.
 // An OMAP read or comparison after any OMAP mutation or Delete in the same
-// vector, including FAILOK, is rejected with ErrUnsupportedOperation;
+// vector, including FAILOK, is rejected with cephosd.ErrOperation;
 // compare-before-write is supported. In a vector containing a
 // mutation, Tentacle refuses any per-op output above its configured
 // osd_max_write_op_reply_len (64 bytes by default) with -EOVERFLOW and does not

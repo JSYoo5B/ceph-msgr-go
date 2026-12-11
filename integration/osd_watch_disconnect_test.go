@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"testing"
@@ -69,7 +70,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		wait, stop := context.WithTimeout(ctx, within)
 		defer stop()
 		event, err := w.Next(wait)
-		if err != nil || event.Opcode != osd.WatchDisconnect || event.Cookie != w.Cookie() || event.GlobalID != globalID {
+		if err != nil || event.Opcode != cephosd.WatchEventDisconnect || event.Cookie != w.Cookie() || event.GlobalID != globalID {
 			t.Fatalf("expected a DISCONNECT event for cookie %d: %+v %v", w.Cookie(), event, err)
 		}
 		if _, err := w.Next(ctx); !errors.Is(err, osd.ErrWatchDisconnected) {

@@ -2,6 +2,7 @@ package mon
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -29,16 +30,9 @@ func Statfs(fsid [16]byte, dataPool *int64) message.Message {
 	return message.Message{Type: ceph.StatfsMessage, Version: 2, CompatVersion: 1, Front: e.Data, Priority: 127}
 }
 
-// StatfsReplyResult is the packed ceph_mon_statfs_reply.
-type StatfsReplyResult struct {
-	FSID                         ceph.FSID
-	Version                      uint64
-	KB, KBUsed, KBAvail, Objects uint64
-}
-
 // DecodeStatfsReply decodes a reply and refuses any size but the packed 56 bytes.
-func DecodeStatfsReply(m message.Message, limit uint32) (StatfsReplyResult, error) {
-	var r StatfsReplyResult
+func DecodeStatfsReply(m message.Message, limit uint32) (cephmon.StatfsReplyResult, error) {
+	var r cephmon.StatfsReplyResult
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -50,7 +44,7 @@ func DecodeStatfsReply(m message.Message, limit uint32) (StatfsReplyResult, erro
 	r.Version = d.U64()
 	r.KB, r.KBUsed, r.KBAvail, r.Objects = d.U64(), d.U64(), d.U64(), d.U64()
 	if err := d.Done(); err != nil {
-		return StatfsReplyResult{}, err
+		return cephmon.StatfsReplyResult{}, err
 	}
 	return r, nil
 }

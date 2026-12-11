@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -19,7 +20,7 @@ func osdGuardMutationReply(t *testing.T, aggregate, guard int32, flags Operation
 	m := osdValidationFixture(t, "reply-v6-success")
 	completion := uint64(0)
 	if onDisk {
-		completion = ReplyOnDisk
+		completion = cephosd.FlagOnDisk
 	}
 	binary.LittleEndian.PutUint64(m.Front[30:38], completion)
 	binary.LittleEndian.PutUint32(m.Front[38:42], uint32(aggregate))

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -22,7 +23,7 @@ func TestAllocHintSourceLiteralEncodingAndAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := xattrLiteral(t, "2322 02000000 0000400000000000 0000010000000000 01010000 0000000000000000 00000000")
-	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|FlagOnDisk|FlagReturnVec) || !bytes.Equal(m.Front[113:151], want) || len(m.Data) != 0 {
+	if binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(FlagWrite|cephosd.FlagOnDisk|FlagReturnVec) || !bytes.Equal(m.Front[113:151], want) || len(m.Data) != 0 {
 		t.Fatalf("allocation hint union differs: %x", m.Front[113:151])
 	}
 	for _, op := range []Operation{
@@ -40,7 +41,7 @@ func TestAllocHintSourceLiteralEncodingAndAdmission(t *testing.T) {
 			t.Fatal("invalid allocation hint variant admitted", op.Code, err)
 		}
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpSetAllocHint, Flags: OpExclusive}}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpSetAllocHint, Flags: OpExclusive}}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("EXCL allocation hint admitted", err)
 	}
 	r.Operations = []Operation{{Code: ceph.OSDOpSetAllocHint, AllocHint: AllocHintInput{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: AllocHintFlags}}, {Code: ceph.OSDOpRead, Length: 1}}
@@ -48,7 +49,7 @@ func TestAllocHintSourceLiteralEncodingAndAdmission(t *testing.T) {
 		t.Fatal("max hint before a read rejected", err)
 	}
 	call := Operation{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassWrite, MaxOutputBytes: 8}}
-	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpSetAllocHint}, call}, 1024); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpSetAllocHint}, call}, 1024); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("CALL after a staged allocation hint admitted", err)
 	}
 	if _, _, err := ValidateOperations([]Operation{call, {Code: ceph.OSDOpSetAllocHint}}, 1024); err != nil {

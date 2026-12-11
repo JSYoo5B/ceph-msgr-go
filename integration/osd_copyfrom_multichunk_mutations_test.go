@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -121,7 +122,7 @@ func judgeChunkAnswer(want int32, reply osd.Reply, tid, user uint64) error {
 		}
 		return nil
 	}
-	if reply.Code != 0 || reply.Operations[0].Result != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion != user {
+	if reply.Code != 0 || reply.Operations[0].Result != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion != user {
 		return fmt.Errorf("the copy answered %d (per-op %d, flags %#x, user %d); want a committed 0 with user version %d",
 			reply.Code, reply.Operations[0].Result, reply.Flags, reply.UserVersion, user)
 	}
@@ -744,7 +745,7 @@ func TestCopyFromChunkMutationJudgements(t *testing.T) {
 	if err := judgeChunkAnswer(-2, failed, 7, 0); err != nil {
 		t.Fatal("removed source refused:", err)
 	}
-	done := osd.Reply{Code: 0, Transaction: 7, Flags: osd.ReplyOnDisk, UserVersion: 3, Operations: []osd.OperationResult{{Result: 0}}}
+	done := osd.Reply{Code: 0, Transaction: 7, Flags: cephosd.FlagOnDisk, UserVersion: 3, Operations: []osd.OperationResult{{Result: 0}}}
 	if err := judgeChunkAnswer(0, done, 7, 3); err != nil {
 		t.Fatal("copy refused:", err)
 	}

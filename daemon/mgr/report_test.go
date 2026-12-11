@@ -17,11 +17,12 @@ import (
 	"testing"
 	"time"
 
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -79,17 +80,17 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	}
 	digest := nativeTestDigest(t, "digest-a")
 	report := MonReport{
-		HealthChecks:   []HealthCheck{{Code: "GOTEST", Severity: HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
-		ProgressEvents: []ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
+		HealthChecks:   []cephmgr.HealthCheck{{Code: "GOTEST", Severity: cephmgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		ProgressEvents: []cephmgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		Digest:         digest,
 	}
 	if err := h.SendReport(ctx, report); err != nil {
 		t.Fatal(err)
 	}
 	got := waitReports(t, f, 1)[0]
-	want, err := mgrproto.EncodeMonMgrReport(mgrproto.MonMgrReport{
-		HealthChecks: []mgrproto.HealthCheck{{Code: "GOTEST", Severity: mgrproto.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
-		Progress:     []mgrproto.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
+	want, err := mgrproto.EncodeMonMgrReport(cephmgr.MonMgrReport{
+		HealthChecks: []cephmgr.HealthCheck{{Code: "GOTEST", Severity: cephmgr.HealthWarn, Summary: "s", Detail: []string{"d"}, Count: 2}},
+		Progress:     []cephmgr.ProgressEvent{{ID: "p", Message: "m", Progress: 0.5, AddToStatus: true}},
 		GlobalID:     4242, Digest: digest,
 	}, 1<<20)
 	if err != nil {
@@ -99,7 +100,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 		t.Fatalf("received report %+v", got)
 	}
 	// Content the MON could not decode never leaves the daemon.
-	if err := h.SendReport(ctx, MonReport{}); !errors.Is(err, ErrReportContent) {
+	if err := h.SendReport(ctx, MonReport{}); !errors.Is(err, cephmgr.ErrMgrReportContent) {
 		t.Fatal("report without a digest", err)
 	}
 	canceled, stop := context.WithCancel(context.Background())
@@ -228,7 +229,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	if h, err = d.Monitor(ctx); err != nil {
 		t.Fatal(err)
 	}
-	big := MonReport{HealthChecks: []HealthCheck{{Code: "BIG", Summary: strings.Repeat("x", 512<<10)}}, Digest: nativeTestDigest(t, "digest-empty")}
+	big := MonReport{HealthChecks: []cephmgr.HealthCheck{{Code: "BIG", Summary: strings.Repeat("x", 512<<10)}}, Digest: nativeTestDigest(t, "digest-empty")}
 	gate.stall()
 	for range 2 {
 		go func() { results <- h.SendReport(ctx, big) }()
@@ -353,12 +354,12 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		}
 		return out
 	}
-	optionWith := func(o control.ManagerModuleOption) []control.ManagerModule {
-		return []control.ManagerModule{{Name: "m", Options: map[string]control.ManagerModuleOption{"o": o}}}
+	optionWith := func(o cephmaps.ModuleOption) []cephmaps.ModuleInfo {
+		return []cephmaps.ModuleInfo{{Name: "m", Options: map[string]cephmaps.ModuleOption{"o": o}}}
 	}
-	options64k := make(map[string]control.ManagerModuleOption, many)
+	options64k := make(map[string]cephmaps.ModuleOption, many)
 	for i := range many {
-		options64k[strconv.Itoa(i)] = control.ManagerModuleOption{}
+		options64k[strconv.Itoa(i)] = cephmaps.ModuleOption{}
 	}
 	const small, setScratch = 64 << 10, 2 << 20
 	type row struct {
@@ -371,29 +372,29 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	rows := []row{
 		{"beacon Addresses (no endpoint)", beacon(Beacon{Addresses: addresses(presence.ManagerAddress{Type: 2})}), small},
 		{"beacon Addresses (IPv4)", beacon(Beacon{Addresses: addresses(ipv4)}), small},
-		{"beacon Commands", beacon(Beacon{Commands: make([]CommandDescriptor, many)}), small},
-		{"beacon Commands[].Help", beacon(Beacon{Commands: []CommandDescriptor{{Help: big}}}), small},
+		{"beacon Commands", beacon(Beacon{Commands: make([]cephmaps.MgrCommand, many)}), small},
+		{"beacon Commands[].Help", beacon(Beacon{Commands: []cephmaps.MgrCommand{{Help: big}}}), small},
 		{"beacon Metadata", beacon(Beacon{Metadata: pairs(many)}), small},
 		{"beacon Metadata value", beacon(Beacon{Metadata: map[string]string{"k": big}}), small},
 		{"beacon Services", beacon(Beacon{Services: pairs(many)}), small},
-		{"beacon Modules", beacon(Beacon{Modules: make([]control.ManagerModule, many)}), small},
-		{"beacon Modules[].Name", beacon(Beacon{Modules: []control.ManagerModule{{Name: big}}}), small},
-		{"beacon Modules[].Options", beacon(Beacon{Modules: []control.ManagerModule{{Name: "m", Options: options64k}}}), small},
-		{"beacon option Description", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{Description: big})}), small},
-		{"beacon option EnumAllowed (distinct)", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{EnumAllowed: strs(many, true)})}), setScratch},
-		{"beacon option Tags (distinct)", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(many, true)})}), setScratch},
-		{"beacon option Tags (1,048,576 distinct)", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(1<<20, true)})}), setScratch},
-		{"beacon option SeeAlso (distinct)", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{SeeAlso: strs(many, true)})}), setScratch},
-		{"beacon option Tags entry", beacon(Beacon{Modules: optionWith(control.ManagerModuleOption{Tags: []string{big}})}), small},
+		{"beacon Modules", beacon(Beacon{Modules: make([]cephmaps.ModuleInfo, many)}), small},
+		{"beacon Modules[].Name", beacon(Beacon{Modules: []cephmaps.ModuleInfo{{Name: big}}}), small},
+		{"beacon Modules[].Options", beacon(Beacon{Modules: []cephmaps.ModuleInfo{{Name: "m", Options: options64k}}}), small},
+		{"beacon option Description", beacon(Beacon{Modules: optionWith(cephmaps.ModuleOption{Description: big})}), small},
+		{"beacon option EnumAllowed (distinct)", beacon(Beacon{Modules: optionWith(cephmaps.ModuleOption{EnumAllowed: strs(many, true)})}), setScratch},
+		{"beacon option Tags (distinct)", beacon(Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(many, true)})}), setScratch},
+		{"beacon option Tags (1,048,576 distinct)", beacon(Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(1<<20, true)})}), setScratch},
+		{"beacon option SeeAlso (distinct)", beacon(Beacon{Modules: optionWith(cephmaps.ModuleOption{SeeAlso: strs(many, true)})}), setScratch},
+		{"beacon option Tags entry", beacon(Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: []string{big}})}), small},
 		{"beacon Clients", beacon(Beacon{Clients: make([]presence.MgrBeaconClient, many)}), small},
 		{"beacon Clients[].Name", beacon(Beacon{Clients: []presence.MgrBeaconClient{{Name: big}}}), small},
 		{"beacon Clients[].Addresses", beacon(Beacon{Clients: []presence.MgrBeaconClient{{Name: "c", Addresses: addresses(ipv4)}}}), small},
-		{"report HealthChecks", report(MonReport{Digest: digest, HealthChecks: make([]HealthCheck, many)}), small},
-		{"report HealthChecks[].Summary", report(MonReport{Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Summary: big}}}), small},
-		{"report HealthChecks[].Detail", report(MonReport{Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Detail: make([]string, many)}}}), small},
-		{"report HealthChecks[].Detail line", report(MonReport{Digest: digest, HealthChecks: []HealthCheck{{Code: "A", Detail: []string{big}}}}), small},
-		{"report ProgressEvents", report(MonReport{Digest: digest, ProgressEvents: make([]ProgressEvent, many)}), small},
-		{"report ProgressEvents[].Message", report(MonReport{Digest: digest, ProgressEvents: []ProgressEvent{{ID: "p", Message: big}}}), small},
+		{"report HealthChecks", report(MonReport{Digest: digest, HealthChecks: make([]cephmgr.HealthCheck, many)}), small},
+		{"report HealthChecks[].Summary", report(MonReport{Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Summary: big}}}), small},
+		{"report HealthChecks[].Detail", report(MonReport{Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Detail: make([]string, many)}}}), small},
+		{"report HealthChecks[].Detail line", report(MonReport{Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Detail: []string{big}}}}), small},
+		{"report ProgressEvents", report(MonReport{Digest: digest, ProgressEvents: make([]cephmgr.ProgressEvent, many)}), small},
+		{"report ProgressEvents[].Message", report(MonReport{Digest: digest, ProgressEvents: []cephmgr.ProgressEvent{{ID: "p", Message: big}}}), small},
 		{"report ServiceMap", report(MonReport{Digest: digest, ServiceMap: []byte(big)}), small},
 		{"report Digest", report(MonReport{Digest: []byte(big)}), small},
 	}
@@ -417,7 +418,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 
 	// Repeats of one tag fit after deduplication and are sent as that tag.
-	repeated := Beacon{Modules: optionWith(control.ManagerModuleOption{Tags: strs(many, false)})}
+	repeated := Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(many, false)})}
 	bytes := allocatedPerCall(func() {
 		if err := d.SendBeacon(ctx, repeated); err != nil {
 			t.Error("repeated tag beacon", err)
@@ -427,11 +428,11 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		t.Errorf("65,536 repeats of one tag allocated %d bytes per call", bytes)
 	}
 	t.Logf("65,536 repeats of one tag: sent with %d bytes per call", bytes)
-	single, err := maps.EncodeMgrBeacon(maps.MgrBeacon{Modules: []maps.ModuleInfo{wireModule(optionWith(control.ManagerModuleOption{Tags: []string{"t"}})[0])}}, 1<<20)
+	single, err := maps.EncodeMgrBeacon(cephmaps.MgrBeacon{Modules: optionWith(cephmaps.ModuleOption{Tags: []string{"t"}})[:1]}, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deduplicated, err := maps.EncodeMgrBeacon(maps.MgrBeacon{Modules: []maps.ModuleInfo{wireModule(repeated.Modules[0])}}, 1<<20)
+	deduplicated, err := maps.EncodeMgrBeacon(cephmaps.MgrBeacon{Modules: repeated.Modules[:1]}, 1<<20)
 	if err != nil || !slices.Equal(single.Front, deduplicated.Front) {
 		t.Fatal("65,536 repeats of one tag did not encode as the single tag", err)
 	}
@@ -453,23 +454,17 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 // included.
 func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
 	address := presence.ManagerAddress{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
-	option := control.ManagerModuleOption{Name: "o", DefaultValue: "d", EnumAllowed: []string{"a", "a", "bb"}, Tags: []string{"t", "t"}, SeeAlso: []string{"s"}}
+	option := cephmaps.ModuleOption{Name: "o", DefaultValue: "d", EnumAllowed: []string{"a", "a", "bb"}, Tags: []string{"t", "t"}, SeeAlso: []string{"s"}}
 	for name, b := range map[string]Beacon{
 		"empty":     {},
 		"populated": {Available: true, Addresses: []presence.ManagerAddress{address, address, {Type: 2}, {Type: 2, Endpoint: netip.MustParseAddrPort("[fd00::1]:6800")}}, Metadata: map[string]string{"a": "b"}, Services: map[string]string{"x": "y"}, Features: 9},
-		"modules": {Modules: []control.ManagerModule{{Name: "m", ErrorString: "e", Options: map[string]control.ManagerModuleOption{"o": option, "p": {}}}, {Name: "m"}},
-			Commands: []CommandDescriptor{{Command: "c", Help: "h", Module: "m", Permissions: "r", Flags: 1}},
+		"modules": {Modules: []cephmaps.ModuleInfo{{Name: "m", ErrorString: "e", Options: map[string]cephmaps.ModuleOption{"o": option, "p": {}}}, {Name: "m"}},
+			Commands: []cephmaps.MgrCommand{{Command: "c", Help: "h", Module: "m", Permissions: "r", Flags: 1}},
 			Clients:  []presence.MgrBeaconClient{{Name: "c", Addresses: []presence.ManagerAddress{address}}, {Name: "b"}}},
 	} {
-		content := maps.MgrBeacon{Available: b.Available, ServerAddresses: presence.WireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x"}
-		for _, m := range b.Modules {
-			content.Modules = append(content.Modules, wireModule(m))
-		}
-		for _, c := range b.Commands {
-			content.Commands = append(content.Commands, maps.MgrCommand{Command: c.Command, Help: c.Help, Module: c.Module, Permissions: c.Permissions, Flags: c.Flags})
-		}
+		content := cephmaps.MgrBeacon{Available: b.Available, ServerAddresses: presence.WireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x", Modules: b.Modules, Commands: b.Commands}
 		for _, c := range b.Clients {
-			content.Clients = append(content.Clients, maps.MgrClient{Name: c.Name, Addresses: presence.WireAddresses(c.Addresses)})
+			content.Clients = append(content.Clients, cephmaps.MgrClient{Name: c.Name, Addresses: presence.WireAddresses(c.Addresses)})
 		}
 		m, err := maps.EncodeMgrBeacon(content, 1<<20)
 		if err != nil {

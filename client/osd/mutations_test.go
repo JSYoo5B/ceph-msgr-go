@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 
@@ -13,13 +14,13 @@ import (
 func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
 	input := osdproto.Request{MapEpoch: 5, Locator: osdproto.Locator{Pool: 1}, Object: "object", Operations: []osdproto.Operation{{Code: ceph.OSDOpAppend, Length: 1, Data: []byte{1}}}}
 	reply := osdproto.Reply{Object: "object", PG: osdproto.PG{Pool: 1}, Operations: []osdproto.OperationResult{{Code: ceph.OSDOpAppend, Length: 1}}}
-	for _, flags := range []uint64{0, osdproto.FlagAck, osdproto.FlagOnNVRAM, osdproto.FlagAck | osdproto.FlagOnNVRAM} {
+	for _, flags := range []uint64{0, cephosd.FlagAck, cephosd.FlagOnNVRAM, cephosd.FlagAck | cephosd.FlagOnNVRAM} {
 		reply.Flags = flags
 		if err := osdproto.ValidateReply(input, reply, false); err == nil {
 			t.Fatal("preliminary completion accepted", flags)
 		}
 	}
-	reply.Flags = osdproto.FlagOnDisk | osdproto.FlagAck
+	reply.Flags = cephosd.FlagOnDisk | cephosd.FlagAck
 	if err := osdproto.ValidateReply(input, reply, false); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +29,7 @@ func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
 		t.Fatal("known server refusal must not require durability", err)
 	}
 	input.Operations = []osdproto.Operation{{Code: ceph.OSDOpZero, Offset: 2, Length: 9}}
-	reply.Result, reply.Flags = 0, osdproto.FlagOnDisk
+	reply.Result, reply.Flags = 0, cephosd.FlagOnDisk
 	reply.Operations = []osdproto.OperationResult{{Code: ceph.OSDOpTruncate, Offset: 2, Length: 9}}
 	if err := osdproto.ValidateReply(input, reply, false); err != nil {
 		t.Fatal("native zero-to-truncate normalization", err)
@@ -87,7 +88,7 @@ func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 			}
 			r.Operations = []Operation{{Code: write, Length: 3, Data: []byte{99, 0, 254}}, op}
 			reply, err := o.Request(context.Background(), r)
-			if !errors.Is(err, ErrUnsupportedOperation) || reply.Submission.Transaction != 0 {
+			if !errors.Is(err, cephosd.ErrOperation) || reply.Submission.Transaction != 0 {
 				t.Fatal("unsafe compound reached submission", write, read, reply, err)
 			}
 		}
@@ -109,7 +110,7 @@ func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 				r.Operations = append(r.Operations, Operation{Code: Write, Flags: flags, Length: 12, Data: make([]byte, 12)}, op)
 				reply, err := o.Request(context.Background(), r)
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.Is(err, ErrUnsupportedOperation) || errors.As(err, &unknown) || reply.Submission.Transaction != 0 || reply.Transaction != 0 || len(reply.RawFront) != 0 {
+				if !errors.Is(err, cephosd.ErrOperation) || errors.As(err, &unknown) || reply.Submission.Transaction != 0 || reply.Transaction != 0 || len(reply.RawFront) != 0 {
 					t.Fatal("possible clipped prefix read reached submission", reply, err)
 				}
 			}

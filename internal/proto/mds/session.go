@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sort"
 
@@ -27,16 +28,11 @@ const (
 // Session operations from include/ceph_fs.h. The numeric values are wire data.
 const (
 	SessionRequestOpen       uint32 = 0
-	SessionOpen              uint32 = 1
 	SessionRequestClose      uint32 = 2
 	SessionClose             uint32 = 3
 	SessionRequestRenewCaps  uint32 = 4
 	SessionRenewCaps         uint32 = 5
-	SessionStale             uint32 = 6
-	SessionRecallState       uint32 = 7
-	SessionFlushMessage      uint32 = 8
 	SessionFlushMessageAck   uint32 = 9
-	SessionForceReadOnly     uint32 = 10
 	SessionReject            uint32 = 11
 	SessionRequestFlushMDLog uint32 = 12
 
@@ -70,7 +66,7 @@ var ClientFeatures = []byte{0xff, 0x05, 0, 0, 0, 0, 0, 0}
 // nor the blockdiff bit, so a caller may still send GETVXATTR and
 // FILE_BLOCKDIFF as raw requests once the MDS advertises them. A directory
 // charmap still arrives in InodeStat optional metadata
-// (InodeStat.DecodeOptionalMetadata), and the MDS answers -EPERM when this
+// (DecodeOptionalMetadata), and the MDS answers -EPERM when this
 // profile creates an entry in such a directory.
 // CHARMAP is declared only by CephFSCharmapClientFeatures.
 // Not claimed: multi-rank or failover reclaim, use or release of delegated
@@ -98,32 +94,6 @@ var CephFSCharmapClientFeatures = []byte{0xff, 0xb7, 0x5c, 0, 0, 0, 0, 0}
 const NoOldestClientTID = ^uint64(0)
 
 var ErrSession = errors.New("ceph mds: invalid client session wire data")
-
-// CapAuth is one decoded MDSCapAuth entry from a session OPEN. UID -1 is
-// MDS_AUTH_UID_ANY. Values are raw server grants, not enforced locally.
-type CapAuth struct {
-	UID                             int64
-	GIDs                            []uint32
-	Path, FilesystemName            string
-	RootSquash, Readable, Writeable bool
-}
-
-// ClientSession is one MClientSession payload. Version is the header version
-// (1 for head-only messages, 7 otherwise). Feature and metric bitsets keep
-// their raw little-endian bytes.
-type ClientSession struct {
-	Version            uint16
-	Op                 uint32
-	Sequence           uint64
-	Stamp              Time
-	MaxCaps, MaxLeases uint32
-	Metadata           map[string]string
-	SupportedFeatures  []byte
-	MetricFlags        []byte
-	Flags              uint32
-	CapAuths           []CapAuth
-	OldestClientTID    uint64
-}
 
 // FeatureBitsetHas tests bit in a raw feature_bitset_t byte image.
 func FeatureBitsetHas(raw []byte, bit uint) bool {
@@ -185,8 +155,8 @@ func EncodeSessionControl(op uint32, seq uint64) (message.Message, error) {
 // DecodeClientSession decodes a server MClientSession. Pinned Tentacle MDS
 // producers emit only header version 1 (head only) or 7; other versions and
 // trailing bytes are refused rather than guessed.
-func DecodeClientSession(m message.Message, limit uint32) (ClientSession, error) {
-	var result ClientSession
+func DecodeClientSession(m message.Message, limit uint32) (cephmds.ClientSession, error) {
+	var result cephmds.ClientSession
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -221,11 +191,11 @@ func DecodeClientSession(m message.Message, limit uint32) (ClientSession, error)
 		d.Fail(metric.Done())
 		result.Flags = d.U32()
 		n = d.Count(6+6+8+4+4+4+1+2, MaxSessionCapAuths)
-		result.CapAuths = make([]CapAuth, n)
+		result.CapAuths = make([]cephmds.CapAuth, n)
 		for i := range result.CapAuths {
 			auth := currentStruct(d, 1, 1)
 			match := currentStruct(auth, 1, 1)
-			entry := CapAuth{UID: int64(match.U64())}
+			entry := cephmds.CapAuth{UID: int64(match.U64())}
 			g := match.Count(4, MaxSessionCapGIDs)
 			entry.GIDs = make([]uint32, g)
 			for j := range entry.GIDs {
@@ -240,7 +210,7 @@ func DecodeClientSession(m message.Message, limit uint32) (ClientSession, error)
 		result.OldestClientTID = d.U64()
 	}
 	if err := d.Done(); err != nil {
-		return ClientSession{}, err
+		return cephmds.ClientSession{}, err
 	}
 	return result, nil
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -224,7 +225,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 			input := backoffTransportRequest()
 			input.Object.Name = "object"
 			input.Placement.PG.Seed = 7
-			outputs, results, aggregate, flags := [][]byte{{42}}, []int32{0}, int32(0), uint64(osdproto.FlagAck|osdproto.FlagOnDisk)
+			outputs, results, aggregate, flags := [][]byte{{42}}, []int32{0}, int32(0), uint64(cephosd.FlagAck|cephosd.FlagOnDisk)
 			switch kind {
 			case "enoent", "unknown-error":
 				aggregate = -2
@@ -237,7 +238,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 				input.Operations = []Operation{{Code: Append, Length: 1, Data: []byte{255}}}
 				outputs[0] = nil
 				if kind == "mutation-ack-only" {
-					flags = osdproto.FlagAck
+					flags = cephosd.FlagAck
 				}
 			case "failed-guard", "failok":
 				input.Operations = []Operation{{Code: AssertVersion, Version: 19}, {Code: Append, Length: 1, Data: []byte{255}}}
@@ -297,7 +298,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 					t.Fatal(got.reply, got.err)
 				}
 			case kind == "redirect":
-				if !errors.Is(got.err, ErrRedirect) || errors.As(got.err, &unknown) || got.reply.Redirect.Object != "redirect-object" {
+				if !errors.Is(got.err, cephosd.ErrRedirect) || errors.As(got.err, &unknown) || got.reply.Redirect.Object != "redirect-object" {
 					t.Fatal(got.reply, got.err)
 				}
 			default:
@@ -359,7 +360,7 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 			if kind == "redirect" {
 				data = nil
 			}
-			m := replyV8ProfileMessage(input, [][]byte{data}, []int32{0}, aggregate, osdproto.FlagAck|osdproto.FlagOnDisk, kind == "redirect")
+			m := replyV8ProfileMessage(input, [][]byte{data}, []int32{0}, aggregate, cephosd.FlagAck|cephosd.FlagOnDisk, kind == "redirect")
 			if kind == "v6-forbidden" {
 				m = pgListSyntheticReply(t, r, data, aggregate)
 			}
@@ -373,7 +374,7 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 					t.Fatal(got.err)
 				}
 			case "redirect":
-				if !errors.Is(got.err, ErrRedirect) || got.reply.Redirect.Object != "redirect-object" {
+				if !errors.Is(got.err, cephosd.ErrRedirect) || got.reply.Redirect.Object != "redirect-object" {
 					t.Fatal(got.reply, got.err)
 				}
 			default:
@@ -396,7 +397,7 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 
 func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	_, o, peer, ctx, dials := replyV8ProfileOpen(t)
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 71, osdproto.BackoffBlock, 5)); err != nil {
+	if err := osdMapsWrite(peer, backoffTransportControl(t, 71, cephosd.BackoffBlock, 5)); err != nil {
 		t.Fatal(err)
 	}
 	event, err := o.NextBackoff(ctx)
@@ -416,7 +417,7 @@ func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	if !errors.Is(err, ErrBackoff) || errors.As(err, &unknown) || blocked.Submission.Transaction == 0 {
 		t.Fatal(blocked, err)
 	}
-	if err := osdMapsWrite(peer, backoffTransportControl(t, 71, osdproto.BackoffUnblock, 6)); err != nil {
+	if err := osdMapsWrite(peer, backoffTransportControl(t, 71, cephosd.BackoffUnblock, 6)); err != nil {
 		t.Fatal(err)
 	}
 	unblock, err := o.NextBackoff(ctx)
@@ -435,11 +436,11 @@ func TestOSDReplyV8ProfileBackoffAdmissionGate(t *testing.T) {
 	done := make(chan response, 1)
 	go func() { r, e := o.Request(ctx, input); done <- response{r, e} }()
 	sent := peer.next(t)
-	m := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, osdproto.FlagAck|osdproto.FlagOnDisk, false)
+	m := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
 	m.Transaction = sent.Transaction
 	_ = osdMapsWrite(peer, m)
 	got := <-done
-	if got.err != nil || got.reply.Flags&ReplyOnDisk == 0 {
+	if got.err != nil || got.reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal(got.reply, got.err)
 	}
 	if dials.Load() != 1 {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"io"
@@ -176,7 +177,7 @@ func TestBannerRefusesMsgr1AndMalformedBanners(t *testing.T) {
 		}
 	}
 	// A peer without REVISION_1 is msgr2.0 and is refused by feature check.
-	if _, err := ReadBanner(bytes.NewReader(Banner{Supported: Compression}.Encode()), local); !errors.Is(err, ErrFeatures) {
+	if _, err := ReadBanner(bytes.NewReader(Banner{Supported: Compression}.Encode()), local); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatalf("msgr2.0 peer: %v", err)
 	}
 }

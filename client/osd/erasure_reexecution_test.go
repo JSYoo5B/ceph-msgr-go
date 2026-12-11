@@ -3,6 +3,7 @@ package osd
 import (
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -46,7 +47,7 @@ func TestOSDErasureReexecutedVectorRefusedBeforeAdmission(t *testing.T) {
 			defer cancel()
 			got, err := o.Request(ctx, request(ops, true))
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.Is(err, ErrUnsupportedOperation) || errors.As(err, &unknown) || got.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+			if !errors.Is(err, cephosd.ErrOperation) || errors.As(err, &unknown) || got.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("an EC re-executed vector consumed shared admission or identity", got, err)
 			}
 			if err := o.validateErasureReexecution(request(ops, false)); err != nil {

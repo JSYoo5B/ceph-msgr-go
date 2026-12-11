@@ -19,13 +19,15 @@ import (
 	"testing"
 	"time"
 
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -128,9 +130,9 @@ func (s *osdMapStore) share(from uint32) (osd.MapShare, bool) {
 	}
 	for e := from + 1; e <= s.top && e-from <= 40; e++ {
 		if data, ok := s.inc[e]; ok {
-			out.IncrementalMaps = append(out.IncrementalMaps, osdclient.MapBlob{Epoch: e, Data: data})
+			out.IncrementalMaps = append(out.IncrementalMaps, cephmaps.OSDBlob{Epoch: e, Data: data})
 		} else if data, ok := s.full[e]; ok {
-			out.FullMaps = append(out.FullMaps, osdclient.MapBlob{Epoch: e, Data: data})
+			out.FullMaps = append(out.FullMaps, cephmaps.OSDBlob{Epoch: e, Data: data})
 		} else {
 			return out, false
 		}
@@ -325,8 +327,8 @@ func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 	c.mu.Lock()
 	if op.Object == c.backoff && !c.blocked {
 		c.blocked = true
-		cursor := osdclient.PGCursor{Key: op.Locator.Key, Object: op.Object, Namespace: op.Locator.Namespace, Snapshot: osdproto.NoSnap, Hash: op.Hash, Pool: op.Locator.Pool}
-		c.blockRange = osd.ClientBackoff{PG: op.PG, Shard: op.Shard, MapEpoch: epoch, Op: osdclient.BackoffBlock, ID: 1, Begin: cursor, End: cursor}
+		cursor := cephosd.PGCursor{Key: op.Locator.Key, Object: op.Object, Namespace: op.Locator.Namespace, Snap: cephosd.NoSnap, Hash: op.Hash, Pool: op.Locator.Pool}
+		c.blockRange = osd.ClientBackoff{PG: op.PG, Shard: op.Shard, MapEpoch: epoch, Op: cephosd.BackoffBlock, ID: 1, Begin: cursor, End: cursor}
 		block := c.blockRange
 		record.Result = 1 // held, not answered
 		c.records = append(c.records, record)
@@ -396,13 +398,13 @@ func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 				break
 			}
 			switch action {
-			case osdproto.WatchRegister, osdproto.WatchReconnect:
+			case cephosd.WatchRegister, cephosd.WatchReconnect:
 				if !slices.ContainsFunc(c.watchers[key], func(w osdClientWatcher) bool { return w.session == s && w.cookie == cookie }) {
 					c.watchers[key] = append(c.watchers[key], osdClientWatcher{session: s, gid: id.GlobalID, cookie: cookie})
 				}
-			case osdproto.WatchUnwatch:
+			case cephosd.WatchUnwatch:
 				c.watchers[key] = slices.DeleteFunc(c.watchers[key], func(w osdClientWatcher) bool { return w.session == s && w.cookie == cookie })
-			case osdproto.WatchPing:
+			case cephosd.WatchPing:
 			default:
 				r.Result = -22
 			}
@@ -433,7 +435,7 @@ func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 			notifier := id.GlobalID
 			after = append(after, func() {
 				for _, w := range watchers {
-					if err := w.session.SendWatchNotify(c.ctx, osd.WatchNotifyMessage{Opcode: osdclient.WatchNotification, Cookie: w.cookie,
+					if err := w.session.SendWatchNotify(c.ctx, osd.WatchNotifyMessage{Opcode: cephosd.WatchEventNotify, Cookie: w.cookie,
 						Version: versionOf(object), NotifyID: notifyID, Payload: bytes.Clone(payload), NotifierGlobalID: notifier}); err != nil {
 						c.fail("notify to watcher: %v", err)
 					}
@@ -479,7 +481,7 @@ func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 	c.records = append(c.records, record)
 	c.signal()
 	c.mu.Unlock()
-	flags := uint64(op.Flags)&^(osdproto.FlagAck|osdproto.FlagOnDisk|osdproto.FlagOnNVRAM) | osdproto.FlagAck | osdproto.FlagOnDisk
+	flags := uint64(op.Flags)&^(cephosd.FlagAck|cephosd.FlagOnDisk|cephosd.FlagOnNVRAM) | cephosd.FlagAck | cephosd.FlagOnDisk
 	reply := osd.ClientOpReply{Object: op.Object, PG: op.PG, Flags: flags, Result: result, MapEpoch: epoch,
 		ReplayVersion: osdclient.Version{Epoch: epoch, Version: userVersion}, BadReplayVersion: osdclient.Version{Epoch: epoch, Version: userVersion},
 		UserVersion: userVersion, RetryAttempt: op.RetryAttempt, Operations: replies}
@@ -511,7 +513,7 @@ func (c *osdClientConsumer) completeNotify(id uint64) {
 	delete(c.notifies, id)
 	replies := slices.Clone(n.replies)
 	c.mu.Unlock()
-	if err := n.notifier.SendWatchNotify(c.ctx, osd.WatchNotifyMessage{Opcode: osdclient.WatchCompletion, Cookie: n.cookie,
+	if err := n.notifier.SendWatchNotify(c.ctx, osd.WatchNotifyMessage{Opcode: cephosd.WatchEventComplete, Cookie: n.cookie,
 		NotifyID: id, Replies: replies}); err != nil {
 		c.fail("notify completion: %v", err)
 	}
@@ -519,7 +521,7 @@ func (c *osdClientConsumer) completeNotify(id uint64) {
 
 func (c *osdClientConsumer) backoffAck(s *osd.PeerSession, b *osd.ClientBackoff) {
 	c.mu.Lock()
-	if !c.blocked || c.acked || b.Op != osd.BackoffAckBlock || b.ID != c.blockRange.ID {
+	if !c.blocked || c.acked || b.Op != cephosd.BackoffAckBlock || b.ID != c.blockRange.ID {
 		c.failures = append(c.failures, fmt.Sprintf("unexpected backoff %+v", *b))
 		c.signal()
 		c.mu.Unlock()
@@ -527,7 +529,7 @@ func (c *osdClientConsumer) backoffAck(s *osd.PeerSession, b *osd.ClientBackoff)
 	}
 	c.acked = true
 	unblock := c.blockRange
-	unblock.Op = osdclient.BackoffUnblock
+	unblock.Op = cephosd.BackoffUnblock
 	c.signal()
 	c.mu.Unlock()
 	if err := s.SendBackoff(c.ctx, unblock); err != nil {
@@ -829,7 +831,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("MON session", err)
 	}
-	if err := monitor.Subscribe(ctx, []presence.SubscribeItem{{What: "osdmap", Start: 1}}); err != nil {
+	if err := monitor.Subscribe(ctx, []cephmon.SubscribeItem{{What: "osdmap", Start: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	store.until(t, time.Minute, "the current OSDMap", func() bool { return store.top >= before.Epoch })
@@ -886,7 +888,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 
 	// Boot.
 	held := store.newest()
-	if err := monitor.SendBoot(ctx, osd.Boot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
+	if err := monitor.SendBoot(ctx, cephosd.OSDBoot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
 		HBBackAddrs: []osd.Address{back}, ClusterAddrs: []osd.Address{cluster}, HBFrontAddrs: []osd.Address{front},
 		Metadata: map[string]string{"hostname": "go-osd-role", "osd_objectstore": "memstore"}, OSDFeatures: stockX.Features}); err != nil {
 		t.Fatal("boot", err)

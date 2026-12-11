@@ -1,6 +1,8 @@
 package mgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"testing"
@@ -47,12 +49,12 @@ func TestMgrDaemonReportMatchesNative(t *testing.T) {
 		t.Fatal("populated report carries no OSD performance metrics")
 	}
 	bad := report
-	bad.OSDPerfMetricReports = []MgrOpaqueEntry{{Key: report.OSDPerfMetricReports[0].Key, Value: []byte{1, 1, 9, 0, 0, 0}}}
+	bad.OSDPerfMetricReports = []cephmgr.MgrOpaqueEntry{{Key: report.OSDPerfMetricReports[0].Key, Value: []byte{1, 1, 9, 0, 0, 0}}}
 	if _, err := EncodeMgrDaemonReport(bad, 1<<20); err == nil {
 		t.Fatal("truncated metric report entry encoded")
 	}
 	bad = report
-	bad.MetricReport = &MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}
+	bad.MetricReport = &cephmgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}
 	if _, err := EncodeMgrDaemonReport(bad, 1<<20); err == nil {
 		t.Fatal("unknown metric payload type encoded")
 	}
@@ -60,24 +62,24 @@ func TestMgrDaemonReportMatchesNative(t *testing.T) {
 
 // splitPGStats takes a native MPGStats front apart into the raw structures
 // EncodePGStatsRaw accepts.
-func splitPGStats(t *testing.T, front []byte) PGStatsData {
+func splitPGStats(t *testing.T, front []byte) cephmgr.PGStatsData {
 	t.Helper()
 	d := wire.NewDecoder(front)
-	var s PGStatsData
+	var s cephmgr.PGStatsData
 	s.PaxosVersion = codec.DecodePaxos(d)
 	copy(s.FSID[:], d.Raw(16))
 	s.OSDStat = codec.RawStructure(d, osdStatVersion)
 	for n := d.U32(); n > 0 && d.Err() == nil; n-- {
 		pg := osd.DecodePGID(d)
-		s.PGs = append(s.PGs, RawPGStat{PG: pg, Stat: codec.RawStructure(d, osd.PGStatVersion)})
+		s.PGs = append(s.PGs, cephmgr.RawPGStat{PG: pg, Stat: codec.RawStructure(d, osd.PGStatVersion)})
 	}
 	s.Epoch = d.U32()
-	if stamp := codec.DecodeUTime(d); stamp != (codec.UTime{}) {
+	if stamp := codec.DecodeUTime(d); stamp != (ceph.UTime{}) {
 		t.Fatal("native stamp is not zero", stamp)
 	}
 	for n := d.U32(); n > 0 && d.Err() == nil; n-- {
 		pool := int64(d.U64())
-		s.PoolStats = append(s.PoolStats, RawPoolStatfs{Pool: pool, Statfs: codec.RawStructure(d, storeStatfsVersion)})
+		s.PoolStats = append(s.PoolStats, cephmgr.RawPoolStatfs{Pool: pool, Statfs: codec.RawStructure(d, storeStatfsVersion)})
 	}
 	if err := d.Done(); err != nil {
 		t.Fatal(err)
@@ -99,15 +101,15 @@ func TestPGStatsRawMatchesNative(t *testing.T) {
 	if _, err := DecodePGStats(got, 1<<20); err != nil {
 		t.Fatal("Go-encoded MPGStats does not decode", err)
 	}
-	for name, mutate := range map[string]func(*PGStatsData){
-		"truncated osd_stat": func(s *PGStatsData) { s.OSDStat = s.OSDStat[:len(s.OSDStat)-1] },
-		"osd_stat compat":    func(s *PGStatsData) { s.OSDStat = append([]byte{15, 15}, s.OSDStat[2:]...) },
-		"pg_stat trailing":   func(s *PGStatsData) { s.PGs[0].Stat = append(append([]byte(nil), s.PGs[0].Stat...), 0) },
-		"duplicate PG":       func(s *PGStatsData) { s.PGs = append(s.PGs, s.PGs[len(s.PGs)-1]) },
-		"pool order": func(s *PGStatsData) {
-			s.PoolStats = append(s.PoolStats, RawPoolStatfs{Pool: -1, Statfs: s.PoolStats[0].Statfs})
+	for name, mutate := range map[string]func(*cephmgr.PGStatsData){
+		"truncated osd_stat": func(s *cephmgr.PGStatsData) { s.OSDStat = s.OSDStat[:len(s.OSDStat)-1] },
+		"osd_stat compat":    func(s *cephmgr.PGStatsData) { s.OSDStat = append([]byte{15, 15}, s.OSDStat[2:]...) },
+		"pg_stat trailing":   func(s *cephmgr.PGStatsData) { s.PGs[0].Stat = append(append([]byte(nil), s.PGs[0].Stat...), 0) },
+		"duplicate PG":       func(s *cephmgr.PGStatsData) { s.PGs = append(s.PGs, s.PGs[len(s.PGs)-1]) },
+		"pool order": func(s *cephmgr.PGStatsData) {
+			s.PoolStats = append(s.PoolStats, cephmgr.RawPoolStatfs{Pool: -1, Statfs: s.PoolStats[0].Statfs})
 		},
-		"statfs truncated": func(s *PGStatsData) { s.PoolStats[0].Statfs = s.PoolStats[0].Statfs[:3] },
+		"statfs truncated": func(s *cephmgr.PGStatsData) { s.PoolStats[0].Statfs = s.PoolStats[0].Statfs[:3] },
 	} {
 		bad := splitPGStats(t, native.Front)
 		mutate(&bad)

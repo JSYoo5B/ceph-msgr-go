@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
@@ -84,7 +85,7 @@ func TestMgrPeerDeliversDecodedOSDMessagesAndConfigures(t *testing.T) {
 	if m.Open == nil || m.Open.DaemonName != "0" || m.Open.ServiceDaemon || m.Report != nil || len(m.Front) == 0 {
 		t.Fatalf("open %+v", m)
 	}
-	if err := p.Configure(context.Background(), presence.MgrConfigure{StatsPeriod: 5, StatsThreshold: 2}); err != nil {
+	if err := p.Configure(context.Background(), cephmgr.MgrConfigureData{StatsPeriod: 5, StatsThreshold: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if c := o.Next(t); c.Type != ceph.MgrConfigureMessage || c.Version != 4 || !bytes.Equal(c.Front, nativeFront(t, "configure-plain")) {
@@ -121,7 +122,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 	if _, err := p.Next(ctx); !errors.Is(err, mgrproto.ErrMgrCounterSchema) {
 		t.Fatal("cause", err)
 	}
-	if err := p.Configure(context.Background(), presence.MgrConfigure{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := p.Configure(context.Background(), cephmgr.MgrConfigureData{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("Configure after the terminal cause", err)
 	}
 }
@@ -160,7 +161,7 @@ func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 	if _, err := p.Next(ctx); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, mgrproto.ErrMgrCounterSchemaLimit) {
 		t.Fatal("cause", err)
 	}
-	if err := p.Configure(context.Background(), presence.MgrConfigure{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := p.Configure(context.Background(), cephmgr.MgrConfigureData{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("Configure after the terminal cause", err)
 	}
 }

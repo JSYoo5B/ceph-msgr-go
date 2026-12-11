@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -36,12 +37,12 @@ func validateChecksumCompoundShape(ops []Operation) error {
 		switch op.Code {
 		case ceph.OSDOpChecksum, ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpAssertVersion, ceph.OSDOpCompareExtent:
 		default:
-			return ErrOperation
+			return cephosd.ErrOperation
 		}
 		// No FAILOK, CALL or staged mutation can make the terminal boundary
 		// ambiguous. Retain only the hints this opcode already implements.
 		if op.Flags & ^fadviseFlags(op.Code) != 0 {
-			return ErrOperation
+			return cephosd.ErrOperation
 		}
 	}
 	return nil
@@ -83,7 +84,7 @@ func ValidateChecksumCompoundRequest(r Request) error {
 	if err := validateChecksumCompoundShape(r.Operations); err != nil {
 		return err
 	}
-	if r.ReadSnap != 0 && r.ReadSnap != NoSnap || r.BalanceReads || r.LocalizeReads || r.RetryAttempt != 0 {
+	if r.ReadSnap != 0 && r.ReadSnap != cephosd.NoSnap || r.BalanceReads || r.LocalizeReads || r.RetryAttempt != 0 {
 		return ErrRequest
 	}
 	return nil
@@ -126,7 +127,7 @@ func checksumCompoundOriginalUnion(requested Operation, op OperationResult) bool
 // include/types.h:617-621. LGPL-2.1; independently translated, no source copied.
 func ValidateChecksumCompoundReply(requested []Operation, reply Reply) error {
 	if !ChecksumCompound(requested) || len(requested) != len(reply.Operations) {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if err := validateChecksumCompoundShape(requested); err != nil {
 		return err

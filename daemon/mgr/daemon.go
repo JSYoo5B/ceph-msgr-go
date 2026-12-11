@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
@@ -89,13 +90,6 @@ type Options struct {
 	DialContext       func(context.Context, string, string) (net.Conn, error)
 }
 
-// CommandDescriptor is one MonCommand a beacon advertises. The strings
-// are raw descriptors; the library neither parses nor executes them.
-type CommandDescriptor struct {
-	Command, Help, Module, Permissions string
-	Flags                              uint64
-}
-
 // MgrBeacon is the consumer's beacon content. Native standby sends
 // Available false with no Addresses; an active daemon sends the addresses
 // stock OSDs then select from the published map. Commands are what native
@@ -105,8 +99,8 @@ type CommandDescriptor struct {
 type Beacon struct {
 	Available bool
 	Addresses []presence.ManagerAddress // Advertised server addresses, in this order.
-	Modules   []control.ManagerModule
-	Commands  []CommandDescriptor
+	Modules   []cephmaps.ModuleInfo
+	Commands  []cephmaps.MgrCommand
 	Metadata  map[string]string
 	Services  map[string]string
 	Features  uint64 // mgr_features
@@ -258,7 +252,7 @@ type monSession struct {
 	daemon    *Daemon
 	admission *presence.Admission
 	released  bool // The session was published; guarded by the core's lock.
-	buffered  *maps.Mgr
+	buffered  *cephmaps.Mgr
 }
 
 // release delivers a MgrMap that arrived before admission. Core lock held.
@@ -311,7 +305,7 @@ func (h *monSession) handle(m message.Message) error {
 }
 
 // acceptMgrMapLocked applies the delivery rules of MapEvent. daemon.mu held.
-func (d *Daemon) acceptMgrMapLocked(m maps.Mgr, generation uint64) error {
+func (d *Daemon) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error {
 	null := m.Epoch == maps.NullMgrEpoch
 	if !null && m.Epoch <= d.mgrEpoch {
 		d.staleMaps++
@@ -329,7 +323,7 @@ func (d *Daemon) acceptMgrMapLocked(m maps.Mgr, generation uint64) error {
 		switch {
 		case gid != 0 && m.GlobalID == gid:
 			event.Role = RoleActive
-		case slices.ContainsFunc(m.Standbys, func(s maps.Standby) bool { return s.GlobalID == gid }):
+		case slices.ContainsFunc(m.Standbys, func(s cephmaps.Standby) bool { return s.GlobalID == gid }):
 			event.Role = RoleStandby
 		}
 	} else {
@@ -447,18 +441,12 @@ func (d *Daemon) SendBeacon(ctx context.Context, beacon Beacon) error {
 	if beaconLowerBound(beacon, nameBytes)+41 > uint64(limit) {
 		return fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit)
 	}
-	content := maps.MgrBeacon{
+	content := cephmaps.MgrBeacon{
 		Available: beacon.Available, ServerAddresses: presence.WireAddresses(beacon.Addresses), Features: beacon.Features,
-		Metadata: beacon.Metadata, Services: beacon.Services,
-	}
-	for _, module := range beacon.Modules {
-		content.Modules = append(content.Modules, wireModule(module))
-	}
-	for _, command := range beacon.Commands {
-		content.Commands = append(content.Commands, maps.MgrCommand{Command: command.Command, Help: command.Help, Module: command.Module, Permissions: command.Permissions, Flags: command.Flags})
+		Metadata: beacon.Metadata, Services: beacon.Services, Modules: beacon.Modules, Commands: beacon.Commands,
 	}
 	for _, client := range beacon.Clients {
-		content.Clients = append(content.Clients, maps.MgrClient{Name: client.Name, Addresses: presence.WireAddresses(client.Addresses)})
+		content.Clients = append(content.Clients, cephmaps.MgrClient{Name: client.Name, Addresses: presence.WireAddresses(client.Addresses)})
 	}
 	for {
 		d.core.Lock()
@@ -600,20 +588,6 @@ func beaconLowerBound(b Beacon, nameBytes int) uint64 {
 // no unregistering message; stock MON drops the daemon after its beacon
 // grace. A daemon that fails closes its listeners' sockets too.
 func (d *Daemon) Close() error { return d.core.Close() }
-
-// wireModule converts one beacon module. Its option sets are shared, not
-// copied: the beacon encoder only reads them and deduplicates into its own
-// bounded index, so repeats are never copied.
-func wireModule(module control.ManagerModule) maps.ModuleInfo {
-	info := maps.ModuleInfo{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
-	if len(module.Options) != 0 {
-		info.Options = make(map[string]maps.ModuleOption, len(module.Options))
-		for key, o := range module.Options {
-			info.Options[key] = maps.ModuleOption{Name: o.Name, Type: o.Type, Level: o.Level, Flags: o.Flags, DefaultValue: o.DefaultValue, Min: o.Min, Max: o.Max, EnumAllowed: o.EnumAllowed, Description: o.Description, LongDescription: o.LongDescription, Tags: o.Tags, SeeAlso: o.SeeAlso}
-		}
-	}
-	return info
-}
 
 // Listen starts accepting OSD and client sessions on options.Listener as
 // this daemon.

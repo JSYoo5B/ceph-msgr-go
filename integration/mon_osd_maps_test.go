@@ -6,20 +6,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"math"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 func monMapEpoch(batch osd.MapBatch) uint32 {
 	var epoch uint32
-	for _, blobs := range [][]osd.MapBlob{batch.FullMaps, batch.IncrementalMaps} {
+	for _, blobs := range [][]cephmaps.OSDBlob{batch.FullMaps, batch.IncrementalMaps} {
 		for _, blob := range blobs {
 			epoch = max(epoch, blob.Epoch)
 		}
@@ -39,7 +41,7 @@ func verifyNativeMonMaps(t *testing.T, ctx context.Context, controlDir string, b
 		fsid = batch.FSID.String()
 		for _, set := range []struct {
 			kind  string
-			blobs []osd.MapBlob
+			blobs []cephmaps.OSDBlob
 		}{{"full", batch.FullMaps}, {"incremental", batch.IncrementalMaps}} {
 			for _, blob := range set.blobs {
 				name := fmt.Sprintf("osd-map-%s-%d.bin", set.kind, blob.Epoch)

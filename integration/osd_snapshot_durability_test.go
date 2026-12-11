@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -56,7 +57,7 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 	w.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 	reply, err := o.Request(ctx, w)
 	o.Close()
-	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("ONDISK snapshot write", err)
 	}
 	name := strconv.FormatInt(int64(route.ID), 10)
@@ -201,7 +202,7 @@ func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 	again := w
 	again.Resubmit, again.RetryAttempt = &got.r.Submission, 1
 	resolved, err := o.Request(ctx, again)
-	if err != nil || resolved.UserVersion != head.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || resolved.UserVersion != head.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("resubmission was not answered from the log: %v (user %d native %d)", err, resolved.UserVersion, head.Version)
 	}
 	if after := poolObserve(t, ctx, 1, object, "", ""); after.Version != head.Version || !bytes.Equal(after.Data, updated) {
@@ -216,7 +217,7 @@ func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 	}
 	clones := 0
 	for _, clone := range list.Operations[0].Snapshots.Clones {
-		if clone.ID != osd.HeadSnapshot {
+		if clone.ID != cephosd.NoSnap {
 			clones++
 		}
 	}

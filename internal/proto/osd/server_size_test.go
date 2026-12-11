@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ func messageBytes(m message.Message) uint32 {
 func TestServerEncodersBoundTheWholeMessage(t *testing.T) {
 	op := ReplyOperation{Code: ceph.OSDOpRead, Result: 0, Output: []byte("0123456789abcdef")}
 	redirect := &Redirect{Locator: Locator{Pool: 9, Hash: -1, Namespace: "ns2"}, Object: "other-obj", LegacyInstructions: []byte{1}}
-	cursor := PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snap: NoSnap}
+	cursor := cephosd.PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snap: cephosd.NoSnap}
 	for name, encode := range map[string]func(uint32) (message.Message, error){
 		"empty reply": func(l uint32) (message.Message, error) { return EncodeServerReply(ServerReply{}, 1, l) },
 		"long object": func(l uint32) (message.Message, error) {
@@ -35,14 +36,14 @@ func TestServerEncodersBoundTheWholeMessage(t *testing.T) {
 			return EncodeServerReply(ServerReply{Object: "o", Redirect: redirect}, 1, l)
 		},
 		"notify": func(l uint32) (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventNotify, Payload: []byte("ping")}, l)
+			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Payload: []byte("ping")}, l)
 		},
 		"completion": func(l uint32) (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventComplete, Replies: []NotifyReply{{NotifyIdentity{1, 2}, []byte("pong")}},
+			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: []NotifyReply{{NotifyIdentity{1, 2}, []byte("pong")}},
 				Missed: []NotifyIdentity{{3, 4}}}, l)
 		},
 		"backoff": func(l uint32) (message.Message, error) {
-			return EncodeBackoff(Backoff{PG: PG{Pool: 5, Seed: 0x15}, Shard: -1, Op: BackoffBlock, ID: 9, Begin: cursor, End: cursor}, l)
+			return EncodeBackoff(Backoff{PG: PG{Pool: 5, Seed: 0x15}, Shard: -1, Op: cephosd.BackoffBlock, ID: 9, Begin: cursor, End: cursor}, l)
 		},
 	} {
 		m, err := encode(1 << 20)
@@ -79,7 +80,7 @@ func TestServerReplyFrontIsComputedExactly(t *testing.T) {
 	if len(m.Front) != want {
 		t.Fatalf("front %d, computed %d", len(m.Front), want)
 	}
-	n, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventNotify, Payload: []byte("abc")}, 0)
+	n, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Payload: []byte("abc")}, 0)
 	if err != nil || len(n.Front) != watchNotifyFixedFront+3 {
 		t.Fatalf("notify front %d, computed %d: %v", len(n.Front), watchNotifyFixedFront+3, err)
 	}

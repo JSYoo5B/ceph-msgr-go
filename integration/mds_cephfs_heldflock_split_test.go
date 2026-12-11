@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"slices"
@@ -280,7 +281,7 @@ type splitSubmission struct {
 func splitHeldFlockLedgerMatches(ledger []splitSubmission, h *splitHeldFlock) error {
 	var got, want []uint64
 	for _, s := range ledger {
-		if s.Op == mds.OpSetFileLock {
+		if s.Op == cephmds.OpSetFileLock {
 			got = append(got, s.TID)
 		}
 	}
@@ -306,8 +307,8 @@ func splitHeldFlockLedgerMatches(ledger []splitSubmission, h *splitHeldFlock) er
 // The collected state must not carry a lock blob of its own, and afterwards
 // exactly the locked inodes carry one, each a single flock record of its own
 // lock.
-func splitHeldFlockAttach(caps []mds.CapReconnect, h *splitHeldFlock) ([]uint64, error) {
-	if slices.ContainsFunc(caps, func(c mds.CapReconnect) bool { return len(c.Flock) != 0 }) {
+func splitHeldFlockAttach(caps []cephmds.CapReconnect, h *splitHeldFlock) ([]uint64, error) {
+	if slices.ContainsFunc(caps, func(c cephmds.CapReconnect) bool { return len(c.Flock) != 0 }) {
 		return nil, errors.New("collected reconnect state already carries a lock blob")
 	}
 	var files []int
@@ -321,7 +322,7 @@ func splitHeldFlockAttach(caps []mds.CapReconnect, h *splitHeldFlock) ([]uint64,
 	}
 	for _, member := range files {
 		locks, _ := h.fileLocks(member)
-		at := slices.IndexFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == locks[0].Ino })
+		at := slices.IndexFunc(caps, func(c cephmds.CapReconnect) bool { return c.Ino == locks[0].Ino })
 		if at < 0 || len(caps[at].Flock) != 0 {
 			return nil, fmt.Errorf("collected reconnect state lacks the capability of the %s lock inode %#x", locks[0].Name, locks[0].Ino)
 		}
@@ -833,10 +834,10 @@ func TestCephFSHeldFlockSplitFragmentsChecks(t *testing.T) {
 	}
 
 	// Blob attachment: one single-record blob on each locked inode only.
-	caps := func() []mds.CapReconnect {
-		c := []mds.CapReconnect{{Ino: 1}, {Ino: dir}}
+	caps := func() []cephmds.CapReconnect {
+		c := []cephmds.CapReconnect{{Ino: 1}, {Ino: dir}}
 		for ino := uint64(first); ino <= last; ino++ {
-			c = append(c, mds.CapReconnect{Ino: ino})
+			c = append(c, cephmds.CapReconnect{Ino: ino})
 		}
 		return c
 	}
@@ -862,20 +863,20 @@ func TestCephFSHeldFlockSplitFragmentsChecks(t *testing.T) {
 	if slices.Equal(state[2].Flock, state[33].Flock) {
 		t.Fatal("the two lock blobs are identical, so a swapped attachment would go unnoticed")
 	}
-	for name, edit := range map[string]func([]mds.CapReconnect, *splitHeldFlock) []mds.CapReconnect{
-		"state already carries a blob": func(c []mds.CapReconnect, _ *splitHeldFlock) []mds.CapReconnect {
+	for name, edit := range map[string]func([]cephmds.CapReconnect, *splitHeldFlock) []cephmds.CapReconnect{
+		"state already carries a blob": func(c []cephmds.CapReconnect, _ *splitHeldFlock) []cephmds.CapReconnect {
 			c[5].Flock = cephfsFilelockBlob(nil, nil)
 			return c
 		},
-		"final lock inode absent": func(c []mds.CapReconnect, _ *splitHeldFlock) []mds.CapReconnect { return c[:33] },
-		"nonfinal lock inode absent": func(c []mds.CapReconnect, _ *splitHeldFlock) []mds.CapReconnect {
+		"final lock inode absent": func(c []cephmds.CapReconnect, _ *splitHeldFlock) []cephmds.CapReconnect { return c[:33] },
+		"nonfinal lock inode absent": func(c []cephmds.CapReconnect, _ *splitHeldFlock) []cephmds.CapReconnect {
 			return slices.Delete(c, 2, 3)
 		},
-		"both locks on one inode": func(c []mds.CapReconnect, h *splitHeldFlock) []mds.CapReconnect {
+		"both locks on one inode": func(c []cephmds.CapReconnect, h *splitHeldFlock) []cephmds.CapReconnect {
 			h.Locks[1].Ino = first
 			return c
 		},
-		"lock without an inode": func(c []mds.CapReconnect, h *splitHeldFlock) []mds.CapReconnect {
+		"lock without an inode": func(c []cephmds.CapReconnect, h *splitHeldFlock) []cephmds.CapReconnect {
 			h.Locks[1].Ino = 0
 			return c
 		},
@@ -1018,16 +1019,16 @@ func TestCephFSHeldFlockSplitFragmentsChecks(t *testing.T) {
 		done.acceptFlock(l, true, uint64(80+i))
 		l.settleFlock(true, mds.Reply{}, nil)
 	}
-	ledger := []splitSubmission{{"mkdir", mds.OpMkdir, 2}, {"create", mds.OpCreate, 3},
-		{"acquire nonfinal", mds.OpSetFileLock, 40}, {"acquire final", mds.OpSetFileLock, 41}, {"get", mds.OpGetFileLock, 42},
-		{"get", mds.OpGetFileLock, 70}, {"unlock nonfinal", mds.OpSetFileLock, 80}, {"get", mds.OpGetFileLock, 90},
-		{"unlock final", mds.OpSetFileLock, 81}, {"unlink", mds.OpUnlink, 95}}
+	ledger := []splitSubmission{{"mkdir", cephmds.OpMkdir, 2}, {"create", cephmds.OpCreate, 3},
+		{"acquire nonfinal", cephmds.OpSetFileLock, 40}, {"acquire final", cephmds.OpSetFileLock, 41}, {"get", cephmds.OpGetFileLock, 42},
+		{"get", cephmds.OpGetFileLock, 70}, {"unlock nonfinal", cephmds.OpSetFileLock, 80}, {"get", cephmds.OpGetFileLock, 90},
+		{"unlock final", cephmds.OpSetFileLock, 81}, {"unlink", cephmds.OpUnlink, 95}}
 	if err := splitHeldFlockLedgerMatches(ledger, done); err != nil {
 		t.Fatal(err)
 	}
 	lockAt := func(l []splitSubmission, n int) int {
 		for i, s := range l {
-			if s.Op == mds.OpSetFileLock {
+			if s.Op == cephmds.OpSetFileLock {
 				if n == 0 {
 					return i
 				}
@@ -1040,7 +1041,7 @@ func TestCephFSHeldFlockSplitFragmentsChecks(t *testing.T) {
 	for name, edit := range map[string]func([]splitSubmission, *splitHeldFlock) []splitSubmission{
 		// A lock request submitted through the plain submit helper.
 		"second acquisition outside the hooks": func(l []splitSubmission, _ *splitHeldFlock) []splitSubmission {
-			return slices.Insert(l, 6, splitSubmission{"reacquire final", mds.OpSetFileLock, 71})
+			return slices.Insert(l, 6, splitSubmission{"reacquire final", cephmds.OpSetFileLock, 71})
 		},
 		"missing unlock": func(l []splitSubmission, _ *splitHeldFlock) []splitSubmission {
 			return slices.Delete(l, lockAt(l, 3), lockAt(l, 3)+1)
@@ -1091,11 +1092,11 @@ func TestCephFSHeldFlockSplitFragmentsChecks(t *testing.T) {
 	one.Locks[0].settleFlock(false, mds.Reply{}, nil)
 	one.acceptFlock(one.Locks[0], true, 80)
 	one.Locks[0].settleFlock(true, mds.Reply{}, nil)
-	oneLedger := []splitSubmission{{"acquire", mds.OpSetFileLock, 40}, {"get", mds.OpGetFileLock, 41}, {"unlock", mds.OpSetFileLock, 80}}
+	oneLedger := []splitSubmission{{"acquire", cephmds.OpSetFileLock, 40}, {"get", cephmds.OpGetFileLock, 41}, {"unlock", cephmds.OpSetFileLock, 80}}
 	if err := splitHeldFlockLedgerMatches(oneLedger, one); err != nil {
 		t.Fatal(err)
 	}
-	if splitHeldFlockLedgerMatches(append(oneLedger, splitSubmission{"again", mds.OpSetFileLock, 81}), one) == nil {
+	if splitHeldFlockLedgerMatches(append(oneLedger, splitSubmission{"again", cephmds.OpSetFileLock, 81}), one) == nil {
 		t.Fatal("a third SETFILELOCK of the single-lock cell was accepted")
 	}
 }

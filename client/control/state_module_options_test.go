@@ -2,6 +2,7 @@ package control
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sort"
@@ -12,7 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func moduleOptionStateMap(active maps.Mgr, epoch uint32, options map[string]ManagerModuleOption) message.Message {
+func moduleOptionStateMap(active cephmaps.Mgr, epoch uint32, options map[string]cephmaps.ModuleOption) message.Message {
 	base := mockMgrMapWithStandbys(active, epoch, nil)
 	e := wire.Encoder{}
 	e.Raw(base.Front[6 : len(base.Front)-12-clienttest.MgrMapTailBytes])
@@ -68,7 +69,7 @@ func TestSnapshotManagerModuleOptionsOwnershipReplacementAndClose(t *testing.T) 
 	}
 	f := namedTestFixtureFor(t, namedTestAddressB(), nil, nil)
 	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
-	options := map[string]ManagerModuleOption{
+	options := map[string]cephmaps.ModuleOption{
 		"empty": {},
 		"map-key": {
 			Name: "reported-option", Type: 255, Level: 254, Flags: 0xfedcba98,
@@ -77,7 +78,7 @@ func TestSnapshotManagerModuleOptionsOwnershipReplacementAndClose(t *testing.T) 
 			Tags: []string{"tag-a", "tag-b"}, SeeAlso: []string{"option-a", "option-b"},
 		},
 	}
-	publish := func(epoch uint32, want map[string]ManagerModuleOption) State {
+	publish := func(epoch uint32, want map[string]cephmaps.ModuleOption) State {
 		t.Helper()
 		f.primary.send(t, f.ctx, moduleOptionStateMap(active, epoch, want))
 		clienttest.AwaitState(t, f.ctx, f.c.Snapshot, func(s State) bool { return s.Manager.MapEpoch == epoch })
@@ -95,7 +96,7 @@ func TestSnapshotManagerModuleOptionsOwnershipReplacementAndClose(t *testing.T) 
 		option.Description, option.Flags = "caller description", 0
 		opts["map-key"] = option
 		delete(opts, "empty")
-		opts["caller-added"] = ManagerModuleOption{Name: "caller added"}
+		opts["caller-added"] = cephmaps.ModuleOption{Name: "caller added"}
 	}
 	mutate(f.c.Snapshot())
 	if got := f.c.Snapshot(); !reflect.DeepEqual(got.Manager.AvailableModules[0].Options, options) || !reflect.DeepEqual(before.Manager.AvailableModules[0].Options, options) {
@@ -103,7 +104,7 @@ func TestSnapshotManagerModuleOptionsOwnershipReplacementAndClose(t *testing.T) 
 	}
 	// The next active daemon replaces the full schema; map keys are not merged.
 	active.Name, active.GlobalID = "b", 100
-	replacement := map[string]ManagerModuleOption{"replacement": {Name: "replacement", DefaultValue: "9283"}}
+	replacement := map[string]cephmaps.ModuleOption{"replacement": {Name: "replacement", DefaultValue: "9283"}}
 	after := publish(3, replacement)
 	if after.Manager.Name != "b" || after.Manager.GlobalID != 100 || !reflect.DeepEqual(before.Manager.AvailableModules[0].Options, options) {
 		t.Fatal("active daemon replacement changed an older schema snapshot", after, before)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -107,7 +108,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	o := mutationConnection(t, lc, ctx, target)
 	createRequest := build(target, 1700002000, osd.Operation{Code: osd.Create, Flags: osd.ExclusiveCreate})
 	created, err := o.Request(ctx, createRequest)
-	if err != nil || created.Code != 0 || created.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || created.Code != 0 || created.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("exclusive create before failover", err, created.Code)
 	}
 
@@ -173,7 +174,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		t.Fatal("resubmitted exclusive create was re-executed or refused", err)
 	}
 	t.Logf("resubmitted create: code=%d flags=%#x user=%d ops=%+v", recreated.Code, recreated.Flags, recreated.UserVersion, recreated.Operations)
-	if recreated.Transaction != created.Transaction || recreated.Code != 0 || recreated.UserVersion != created.UserVersion || recreated.Flags&osd.ReplyOnDisk == 0 {
+	if recreated.Transaction != created.Transaction || recreated.Code != 0 || recreated.UserVersion != created.UserVersion || recreated.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("resubmitted create receipt differs: tid=%d code=%d user=%d want user %d", recreated.Transaction, recreated.Code, recreated.UserVersion, created.UserVersion)
 	}
 
@@ -184,7 +185,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		t.Fatal("resubmission of the unknown outcome", err)
 	}
 	t.Logf("resubmitted append: code=%d flags=%#x user=%d", resolved.Code, resolved.Flags, resolved.UserVersion)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("resolved receipt differs: tid=%d user=%d flags=%#x native=%d", resolved.Transaction, resolved.UserVersion, resolved.Flags, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

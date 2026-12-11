@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -64,7 +65,7 @@ type SetChunkInput struct {
 // extent. It contributes READ, as the native read submission does.
 func validateSetChunkOperation(op Operation, total int, limit uint32) (uint64, uint64, error) {
 	if total != 1 || op.Flags != OpWithReference {
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	}
 	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Version != 0 ||
 		op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) {
@@ -72,7 +73,7 @@ func validateSetChunkOperation(op Operation, total int, limit uint32) (uint64, u
 	}
 	in := op.SetChunk
 	if in.SourceOffset != 0 {
-		return 0, 0, ErrOperation
+		return 0, 0, cephosd.ErrOperation
 	}
 	if in.SourceLength == 0 || in.TargetObject == "" || strings.IndexByte(in.TargetObject, 0) >= 0 || in.Target.Pool < 0 || in.Target.Hash != -1 {
 		return 0, 0, ErrRequest
@@ -128,9 +129,9 @@ func ValidateSetChunkRequest(r Request) error {
 		return nil
 	}
 	if len(r.Operations) != 1 {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
-	if r.ReadSnap != 0 && r.ReadSnap != NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext ||
+	if r.ReadSnap != 0 && r.ReadSnap != cephosd.NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext ||
 		r.BalanceReads || r.LocalizeReads || r.IgnoreRedirect || r.OrderReadsWrites || r.SkipRWLocks || r.IgnoreCache || r.IgnoreOverlay ||
 		r.FullTry || r.FullForce || r.RetryAttempt != 0 || r.MTimeSeconds != 0 || r.MTimeNanoseconds != 0 {
 		return ErrRequest

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -698,7 +699,7 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.Opcode, route, source 
 	case <-time.After(60 * time.Second):
 		t.Fatal("the held source write was not answered after the replica resumed")
 	}
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != writeOp.TID || got.reply.UserVersion == 0 {
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephosd.FlagOnDisk == 0 || got.reply.Transaction != writeOp.TID || got.reply.UserVersion == 0 {
 		t.Fatalf("held source write (tracker tid %d): err=%v code=%d flags=%#x tid=%d", writeOp.TID, got.err, got.reply.Code, got.reply.Flags, got.reply.Transaction)
 	}
 	h.write = got.reply
@@ -968,7 +969,7 @@ func (r *copyPrimaryChangeRun) finishCopyAfterReplicaLoss(h *copyChunkHold, now 
 	receipt.recordReply(got.reply)
 	t.Logf("answered on the original connection: code=%d ops=%v tid=%d attempt=%d flags=%#x user=%d replay=%s err=%v", got.reply.Code, receipt.Reply.OpResults,
 		got.reply.Transaction, got.reply.RetryAttempt, got.reply.Flags, got.reply.UserVersion, replayVersion(got.reply), got.err)
-	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&osd.ReplyOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
+	if got.err != nil || got.reply.Code != 0 || got.reply.Flags&cephosd.FlagOnDisk == 0 || got.reply.Transaction != h.op.TID || got.reply.RetryAttempt != 0 ||
 		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != h.write.UserVersion {
 		t.Fatalf("the restarted copy was not answered once for the held write: %+v %v", receipt.Reply, got.err)
 	}

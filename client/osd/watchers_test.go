@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
 
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -96,7 +96,7 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 				data = nil
 				code = -13
 			}
-			reply := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{code}, code, uint64(osdproto.FlagOnDisk|osdproto.FlagAck))
+			reply := osdXattrSyntheticReply(t, []Operation{op}, [][]byte{data}, []int32{code}, code, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
 			reply.Transaction = request.Transaction
 			_ = osdMapsWrite(peer, reply)
 			got := <-done

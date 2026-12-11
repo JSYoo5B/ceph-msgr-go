@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"path/filepath"
@@ -127,7 +128,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	}
 	committed := func(name string, reply osd.Reply, err error) {
 		t.Helper()
-		if err != nil || reply.Code != 0 || reply.Flags&uint64(osd.ReplyOnDisk) == 0 {
+		if err != nil || reply.Code != 0 || reply.Flags&uint64(cephosd.FlagOnDisk) == 0 {
 			t.Fatalf("%s: Go snapshot mutation not committed: %v code=%d flags=%#x", name, err, reply.Code, reply.Flags)
 		}
 	}
@@ -200,7 +201,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 			}
 			for i, clone := range got.Clones {
 				n := listing.Clones[i]
-				if n.ID.Head != (clone.ID == osd.HeadSnapshot) || !n.ID.Head && n.ID.ID != clone.ID || n.Size != clone.Size || len(n.Snapshots) != len(clone.Snapshots) || len(n.Overlaps) != len(clone.Overlap) {
+				if n.ID.Head != (clone.ID == cephosd.NoSnap) || !n.ID.Head && n.ID.ID != clone.ID || n.Size != clone.Size || len(n.Snapshots) != len(clone.Snapshots) || len(n.Overlaps) != len(clone.Overlap) {
 					t.Fatalf("%s: clone %d differs from native: Go %+v native %s", name, i, clone, result.JSON)
 				}
 				for j, snap := range clone.Snapshots {
@@ -286,7 +287,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	t.Run("listing matches native CLI, dencoder and twin", func(t *testing.T) {
 		reply := goList("go list two clones", g, true)
 		got, raw := reply.Operations[0].Snapshots, reply.Operations[0].Data
-		if got.Sequence != s2 || len(got.Clones) != 3 || got.Clones[0].ID != s1 || got.Clones[1].ID != s2 || got.Clones[2].ID != osd.HeadSnapshot ||
+		if got.Sequence != s2 || len(got.Clones) != 3 || got.Clones[0].ID != s1 || got.Clones[1].ID != s2 || got.Clones[2].ID != cephosd.NoSnap ||
 			!reflect.DeepEqual(got.Clones[1].Snapshots, []uint64{s2}) || got.Clones[2].Size != uint64(len(v3)) {
 			t.Fatalf("Go listing of two clones differs: %+v", got)
 		}
@@ -303,7 +304,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 				overlaps = append(overlaps, [2]uint64{o.Offset, o.Length})
 			}
 			n := d.Clones[i]
-			if n.Head != (clone.ID == osd.HeadSnapshot) || !n.Head && n.ID != clone.ID || n.Size != clone.Size || !reflect.DeepEqual(n.Overlaps, overlaps) || len(n.Snapshots) != len(clone.Snapshots) || len(clone.Snapshots) != 0 && !reflect.DeepEqual(n.Snapshots, clone.Snapshots) {
+			if n.Head != (clone.ID == cephosd.NoSnap) || !n.Head && n.ID != clone.ID || n.Size != clone.Size || !reflect.DeepEqual(n.Overlaps, overlaps) || len(n.Snapshots) != len(clone.Snapshots) || len(clone.Snapshots) != 0 && !reflect.DeepEqual(n.Snapshots, clone.Snapshots) {
 				t.Fatalf("ceph-dencoder clone %d differs from Go: %+v %s", i, clone, decoded.JSON)
 			}
 		}
@@ -319,7 +320,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 			mutate(c1, true)(r)
 			r.OrderSnapshots = true
 		}, osd.Operation{Code: osd.WriteFull, Length: 5, Data: []byte("stale")})
-		refused("ordered stale write", reply, err, osd.OldSnapContext)
+		refused("ordered stale write", reply, err, cephosd.OldSnapContext)
 		after := nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: g, InventoryKeys: keys}).State
 		if !reflect.DeepEqual(before, after) || reply.UserVersion != 0 {
 			t.Fatal("refused ORDERSNAP write changed the object or reported a version")
@@ -428,7 +429,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 		_, reply, err := send("go create under {S2,[S2,S1]}", b, false, mutate(c2, true), osd.Operation{Code: osd.WriteFull, Length: 2, Data: []byte("b1")})
 		committed("create under snapc", reply, err)
 		reply = goList("go list snapset without clones", b, true)
-		if got := reply.Operations[0].Snapshots; got.Sequence != s2 || len(got.Clones) != 1 || got.Clones[0].ID != osd.HeadSnapshot {
+		if got := reply.Operations[0].Snapshots; got.Sequence != s2 || len(got.Clones) != 1 || got.Clones[0].ID != cephosd.NoSnap {
 			t.Fatalf("new object under a SnapContext has an unexpected snapset: %+v", got)
 		}
 		_, reply, err = send("go rollback without clone", b, true, mutate(c2, true), osd.Operation{Code: osd.Rollback, Snapshot: s1})

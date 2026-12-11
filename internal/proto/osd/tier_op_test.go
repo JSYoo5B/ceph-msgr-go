@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -114,10 +115,10 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := tierOpUnitRequest(ceph.OSDOpTierFlush)
 			edit(&r)
-			if _, err := EncodeRequest(r, tierOpFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, ErrOperation) {
+			if _, err := EncodeRequest(r, tierOpFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
 				t.Fatal("invalid tier request encoded", err)
 			}
-			if _, err := EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, ErrOperation) {
+			if _, err := EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}, tierOpFeatures[8], wire.DefaultLimit); !errors.Is(err, ErrRequest) && !errors.Is(err, cephosd.ErrOperation) {
 				t.Fatal("invalid tier request encoded by v8", err)
 			}
 		})

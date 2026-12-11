@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -453,7 +454,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				t.Fatalf("resubmission completed outside the observation window: %s", elapsed)
 			}
 			t.Logf("resubmission: tid %d code %d flags %#x user version %d replay %+v attempt %d epoch %d operations %+v", reply.Transaction, reply.Code, reply.Flags, reply.UserVersion, reply.ReplayVersion, reply.RetryAttempt, reply.MapEpoch, reply.Operations)
-			if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.RetryAttempt != 1 ||
+			if reply.Transaction != sub.Transaction || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.RetryAttempt != 1 ||
 				reply.Submission.Transaction != sub.Transaction || reply.Submission.MapEpoch != fresh.Epoch ||
 				reply.Submission.GlobalID != sub.GlobalID || reply.Submission.ClientIncarnation != sub.ClientIncarnation || reply.Submission.Attempt != sub.Attempt {
 				t.Fatal("resubmission receipt differs", reply.Transaction, reply.Code, reply.Flags, reply.RetryAttempt, reply.Submission.MapEpoch)
@@ -480,7 +481,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				control.ModificationTime = first.ModificationTime
 				control.ModificationTime.Seconds++
 				controlReply, err := ro.Request(ctx, control)
-				if err != nil || controlReply.Transaction == sub.Transaction || controlReply.Flags&osd.ReplyOnDisk == 0 {
+				if err != nil || controlReply.Transaction == sub.Transaction || controlReply.Flags&cephosd.FlagOnDisk == 0 {
 					t.Fatal("fresh-transaction append control", err, controlReply.Transaction, controlReply.Flags)
 				}
 				controlState := poolObserve(t, ctx, 1, object, "", "")

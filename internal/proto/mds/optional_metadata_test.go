@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"reflect"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 
 // nativeReplyInodes decodes every InodeStat of one fresh native reply vector,
 // labelled by its place in the reply.
-func nativeReplyInodes(t *testing.T, name string) map[string]InodeStat {
+func nativeReplyInodes(t *testing.T, name string) map[string]cephmds.InodeStat {
 	t.Helper()
 	reply, err := DecodeClientReply(nativeRequestMessage(t, name, ceph.ClientReplyMessage, 1), wire.DefaultLimit)
 	if err != nil {
@@ -22,14 +23,14 @@ func nativeReplyInodes(t *testing.T, name string) map[string]InodeStat {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inodes := map[string]InodeStat{}
+	inodes := map[string]cephmds.InodeStat{}
 	if trace.DirInode != nil {
 		inodes["dir"] = *trace.DirInode
 	}
 	if trace.Target != nil {
 		inodes["target"] = *trace.Target
 	}
-	if reply.Op == OpReaddir {
+	if reply.Op == cephmds.OpReaddir {
 		listing, err := DecodeReaddir(reply.Extra)
 		if err != nil {
 			t.Fatal(err)
@@ -51,7 +52,7 @@ func TestDecodeOptionalMetadataMatchesFreshNative(t *testing.T) {
 	var charmap []byte
 	for _, name := range []string{"mds-request-native-reply-lookup", "mds-request-native-reply-readdir"} {
 		for where, inode := range nativeReplyInodes(t, name) {
-			opt, err := inode.DecodeOptionalMetadata()
+			opt, err := DecodeOptionalMetadata(inode.OptionalMetadata)
 			if err != nil {
 				t.Fatal(name, where, err)
 			}
@@ -59,8 +60,8 @@ func TestDecodeOptionalMetadataMatchesFreshNative(t *testing.T) {
 				if len(opt.Options) != 1 {
 					t.Fatalf("native charmap directory has %d options", len(opt.Options))
 				}
-				want := OptionalMetadata{Options: []OptionalMetadataOption{{Kind: OptionalMetadataCharmap, Version: 1, Compat: 1, Payload: opt.Options[0].Payload}},
-					Charmap: &Charmap{CaseSensitive: false, Normalization: "nfkc", Encoding: "utf8"}}
+				want := cephmds.OptionalMetadata{Options: []cephmds.OptionalMetadataOption{{Kind: cephmds.OptionalMetadataCharmap, Version: 1, Compat: 1, Payload: opt.Options[0].Payload}},
+					Charmap: &cephmds.Charmap{CaseSensitive: false, Normalization: "nfkc", Encoding: "utf8"}}
 				if !reflect.DeepEqual(opt, want) {
 					t.Fatalf("native charmap directory: %+v", opt)
 				}
@@ -114,14 +115,14 @@ func TestDecodeOptionalMetadataForms(t *testing.T) {
 	// charmap; a newer charmap version is read by its leading fields.
 	unknown := []byte{0xde, 0xad}
 	raw := optionVector(uint64(0), uint8(9), uint8(7), unknown,
-		OptionalMetadataCharmap, uint8(2), uint8(1), charmapBody(1, "nfd", "utf8", 0xaa, 0xbb),
+		cephmds.OptionalMetadataCharmap, uint8(2), uint8(1), charmapBody(1, "nfd", "utf8", 0xaa, 0xbb),
 		uint64(1<<40), uint8(1), uint8(1), []byte(nil))
 	got, err := DecodeOptionalMetadata(raw)
-	want := OptionalMetadata{
-		Options: []OptionalMetadataOption{{Kind: 0, Version: 9, Compat: 7, Payload: unknown},
-			{Kind: OptionalMetadataCharmap, Version: 2, Compat: 1, Payload: charmapBody(1, "nfd", "utf8", 0xaa, 0xbb)},
+	want := cephmds.OptionalMetadata{
+		Options: []cephmds.OptionalMetadataOption{{Kind: 0, Version: 9, Compat: 7, Payload: unknown},
+			{Kind: cephmds.OptionalMetadataCharmap, Version: 2, Compat: 1, Payload: charmapBody(1, "nfd", "utf8", 0xaa, 0xbb)},
 			{Kind: 1 << 40, Version: 1, Compat: 1, Payload: []byte{}}},
-		Charmap: &Charmap{CaseSensitive: true, Normalization: "nfd", Encoding: "utf8"}}
+		Charmap: &cephmds.Charmap{CaseSensitive: true, Normalization: "nfd", Encoding: "utf8"}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("mixed options\n got %+v (%v)\nwant %+v", got, err, want)
 	}
@@ -132,8 +133,8 @@ func TestDecodeOptionalMetadataForms(t *testing.T) {
 	}
 	// An empty normalization and encoding are the values an rmxattr leaves
 	// before the MDS restores its defaults; the decoder reports them raw.
-	blank, err := DecodeOptionalMetadata(optionVector(OptionalMetadataCharmap, uint8(1), uint8(1), charmapBody(0, "", "")))
-	if err != nil || *blank.Charmap != (Charmap{}) {
+	blank, err := DecodeOptionalMetadata(optionVector(cephmds.OptionalMetadataCharmap, uint8(1), uint8(1), charmapBody(0, "", "")))
+	if err != nil || *blank.Charmap != (cephmds.Charmap{}) {
 		t.Fatal("blank charmap", blank, err)
 	}
 }
@@ -154,11 +155,11 @@ func TestDecodeOptionalMetadataRefusesMalformedInput(t *testing.T) {
 		{"empty", nil, nil},
 		{"count beyond the data", []byte{1, 0, 0, 0}, wire.ErrLimit},
 		{"count beyond the bound", over.Data, wire.ErrLimit},
-		{"charmap compat 2", optionVector(OptionalMetadataCharmap, uint8(2), uint8(2), cm), wire.ErrVersion},
-		{"charmap v1 with trailing bytes", optionVector(OptionalMetadataCharmap, uint8(1), uint8(1), charmapBody(0, "nfkc", "utf8", 0)), nil},
-		{"charmap missing encoding", optionVector(OptionalMetadataCharmap, uint8(2), uint8(1), cm[:len(cm)-6]), nil},
-		{"charmap case byte 2", optionVector(OptionalMetadataCharmap, uint8(1), uint8(1), charmapBody(2, "nfkc", "utf8")), nil},
-		{"repeated charmap", optionVector(OptionalMetadataCharmap, uint8(1), uint8(1), cm, OptionalMetadataCharmap, uint8(1), uint8(1), cm), ErrOptionalMetadata},
+		{"charmap compat 2", optionVector(cephmds.OptionalMetadataCharmap, uint8(2), uint8(2), cm), wire.ErrVersion},
+		{"charmap v1 with trailing bytes", optionVector(cephmds.OptionalMetadataCharmap, uint8(1), uint8(1), charmapBody(0, "nfkc", "utf8", 0)), nil},
+		{"charmap missing encoding", optionVector(cephmds.OptionalMetadataCharmap, uint8(2), uint8(1), cm[:len(cm)-6]), nil},
+		{"charmap case byte 2", optionVector(cephmds.OptionalMetadataCharmap, uint8(1), uint8(1), charmapBody(2, "nfkc", "utf8")), nil},
+		{"repeated charmap", optionVector(cephmds.OptionalMetadataCharmap, uint8(1), uint8(1), cm, cephmds.OptionalMetadataCharmap, uint8(1), uint8(1), cm), ErrOptionalMetadata},
 		{"repeated unknown kind", optionVector(uint64(5), uint8(1), uint8(1), []byte(nil), uint64(5), uint8(1), uint8(1), []byte(nil)), ErrOptionalMetadata},
 		{"envelope past the vector", append(optionVector(uint64(5), uint8(1), uint8(1), []byte{1, 2})[:4+8+2], 9, 0, 0, 0, 1), nil},
 		{"trailing byte", append(optionVector(uint64(5), uint8(1), uint8(1), []byte(nil)), 0), nil},

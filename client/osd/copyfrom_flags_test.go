@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -38,10 +40,10 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 			in.SourceCloneID, in.SourceIgnoreOverlay, in.SourceIgnoreCache = true, true, true
 		}, cache: true, snapshot: 9, want: osdproto.CopyFromMapSnapClone | osdproto.CopyFromIgnoreOverlay | osdproto.CopyFromIgnoreCache},
 		{name: "changed flag echo", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceCloneID = true }, snapshot: 6, want: osdproto.CopyFromMapSnapClone, badEcho: true},
-		{name: "ignore cache without opt-in", code: CopyFrom2, edit: func(in *CopyFromInput) { in.SourceIgnoreCache = true }, refusal: control.ErrUnsupportedFeatures},
-		{name: "ignore overlay without opt-in", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceIgnoreOverlay = true }, refusal: control.ErrUnsupportedFeatures},
+		{name: "ignore cache without opt-in", code: CopyFrom2, edit: func(in *CopyFromInput) { in.SourceIgnoreCache = true }, refusal: ceph.ErrFeatures},
+		{name: "ignore overlay without opt-in", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceIgnoreOverlay = true }, refusal: ceph.ErrFeatures},
 		{name: "clone id at the head", code: CopyFrom2, edit: func(in *CopyFromInput) { in.SourceCloneID = true }, refusal: osdproto.ErrRequest},
-		{name: "clone id at nosnap", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceCloneID = true }, snapshot: HeadSnapshot, refusal: osdproto.ErrRequest},
+		{name: "clone id at nosnap", code: CopyFrom, edit: func(in *CopyFromInput) { in.SourceCloneID = true }, snapshot: cephosd.NoSnap, refusal: osdproto.ErrRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, _ := osdTestClient(t)
@@ -82,7 +84,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 			binary.LittleEndian.PutUint16(packed[:], uint16(tc.code))
 			snap := tc.snapshot
 			if snap == 0 {
-				snap = HeadSnapshot
+				snap = cephosd.NoSnap
 			}
 			binary.LittleEndian.PutUint64(packed[6:], snap)
 			binary.LittleEndian.PutUint64(packed[14:], input.Operations[0].CopyFrom.SourceVersion)
@@ -91,7 +93,7 @@ func TestOSDCopyFromSourceReadFlags(t *testing.T) {
 				t.Fatalf("copy flag byte at %d of %x, want %02x", at, sent.Front, tc.want)
 			}
 			start := 4 + len(input.Object.Name) + 17 + 8 + 4 + 12 + 4 + 4
-			reply := copyFromSyntheticReply(t, input, []int32{0}, 0, ReplyOnDisk, false)
+			reply := copyFromSyntheticReply(t, input, []int32{0}, 0, cephosd.FlagOnDisk, false)
 			reply.Transaction = sent.Transaction
 			if tc.badEcho {
 				reply.Front[start+6+16] ^= osdproto.CopyFromIgnoreCache

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net/netip"
@@ -49,10 +50,10 @@ func TestDecodeLogIndependentVectorPreservesMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := LogBatch{
+	want := cephmon.LogBatch{
 		Version: 0x1122334455667788,
 		FSID:    [16]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
-		Entries: []LogEntry{{
+		Entries: []cephmon.LogEntry{{
 			NameType: 1, NameID: "a", RankType: 1, RankNumber: -1,
 			Addresses: []ceph.Address{
 				{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.1:33300")},
@@ -103,7 +104,7 @@ func TestDecodeLogBoundsAndMalformedInput(t *testing.T) {
 			m := message.Message{Type: ceph.LogMessage, Version: 1, Front: logLiteral(t, logVector)}
 			test.modify(&m)
 			batch, err := DecodeLog(m, 4096)
-			if !errors.Is(err, message.ErrFrame) || (test.cause != nil && !errors.Is(err, test.cause)) || !reflect.DeepEqual(batch, LogBatch{}) {
+			if !errors.Is(err, message.ErrFrame) || (test.cause != nil && !errors.Is(err, test.cause)) || !reflect.DeepEqual(batch, cephmon.LogBatch{}) {
 				t.Fatalf("malformed complete log lost protocol/cause or published a partial batch: batch=%+v err=%v", batch, err)
 			}
 		})
@@ -122,7 +123,7 @@ func TestDecodeLogMalformedSecondEntryPublishesNothing(t *testing.T) {
 	front = append(front, front[38:len(front)-1]...)
 	binary.LittleEndian.PutUint32(front[34:], 2)
 	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: front}, 4096)
-	if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) || !reflect.DeepEqual(batch, LogBatch{}) {
+	if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) || !reflect.DeepEqual(batch, cephmon.LogBatch{}) {
 		t.Fatal("valid first entry escaped a malformed atomic batch", batch, err)
 	}
 }
@@ -163,7 +164,7 @@ func TestDecodeLogEmptyAndDefaultSourceEntries(t *testing.T) {
 	large := append([]byte(nil), front[:38]...)
 	binary.LittleEndian.PutUint32(large[34:], 65537)
 	large = append(large, []byte(strings.Repeat(string(entry), 65537))...)
-	if batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: large}, wire.DefaultLimit); !errors.Is(err, wire.ErrLimit) || !errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(batch, LogBatch{}) {
+	if batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 1, Front: large}, wire.DefaultLimit); !errors.Is(err, wire.ErrLimit) || !errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(batch, cephmon.LogBatch{}) {
 		t.Fatal("oversized entry collection bypassed its independent count bound", err)
 	}
 }
@@ -205,7 +206,7 @@ func FuzzDecodeLog(f *testing.F) {
 	f.Add(countOverflow, uint8(1), uint8(0), uint16(4096))
 	f.Fuzz(func(t *testing.T, p []byte, version, compat uint8, limit uint16) {
 		batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: uint16(version), CompatVersion: uint16(compat), Front: p}, uint32(limit))
-		if err != nil && (!errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(batch, LogBatch{})) {
+		if err != nil && (!errors.Is(err, message.ErrFrame) || !reflect.DeepEqual(batch, cephmon.LogBatch{})) {
 			t.Fatal("malformed complete log exposed a partial batch or lost protocol provenance", err)
 		}
 	})

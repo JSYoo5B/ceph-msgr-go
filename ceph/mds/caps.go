@@ -1,0 +1,106 @@
+package mds
+
+// Capability operations (CEPH_CAP_OP_*).
+const (
+	CapOpGrant uint32 = iota
+	CapOpRevoke
+	CapOpTrunc
+	CapOpExport
+	CapOpImport
+	CapOpUpdate
+	CapOpDrop
+	CapOpFlush
+	CapOpFlushAck
+	CapOpFlushSnap
+	CapOpFlushSnapAck
+	CapOpRelease
+	CapOpRenew
+)
+
+// Lease actions (CEPH_MDS_LEASE_*) and snapshot operations (CEPH_SNAP_OP_*).
+const (
+	LeaseRevoke  uint8 = 1
+	LeaseRelease uint8 = 2
+	LeaseRenew   uint8 = 3
+
+	SnapOpUpdate  uint32 = 0
+	SnapOpCreate  uint32 = 1
+	SnapOpDestroy uint32 = 2
+	SnapOpSplit   uint32 = 3
+)
+
+// CapPeer is ceph_mds_cap_peer (EXPORT target or IMPORT source).
+type CapPeer struct {
+	CapID          uint64
+	IssueSeq, MSeq uint32
+	MDS            int32
+	Flags          uint8
+}
+
+// Caps is one MClientCaps message. Transaction (the Messenger TID) carries a
+// client flush TID for FLUSH/FLUSH_ACK. Xattrs travels in the middle segment;
+// XattrLen/SnapTraceLen are derived. For EXPORT only Peer is meaningful in the
+// body, which is zero-padded on the wire.
+type Caps struct {
+	Op                          uint32
+	Ino, Realm, CapID           uint64
+	Seq, IssueSeq               uint32
+	Caps, Wanted, Dirty         uint32
+	MigrateSeq                  uint32
+	SnapFollows                 uint64
+	UID, GID, Mode, NLink       uint32
+	XattrVersion                uint64
+	Size, MaxSize, TruncateSize uint64
+	TruncateSeq                 uint32
+	MTime, ATime, CTime         Time
+	Layout                      FileLayout
+	TimeWarpSeq                 uint32
+	Peer                        CapPeer
+	SnapTrace                   []byte
+	Xattrs                      []byte
+	Flock                       []byte
+	InlineVersion               uint64
+	InlineData                  []byte
+	OSDEpochBarrier             uint32
+	OldestFlushTID              uint64
+	CallerUID, CallerGID        uint32
+	BTime                       Time
+	ChangeAttr                  uint64
+	Flags                       uint32
+	Files, Subdirs              int64
+	FscryptAuth, FscryptFile    []byte
+}
+
+// CapItem is ceph_mds_cap_item, one released capability.
+type CapItem struct {
+	Ino, CapID           uint64
+	MigrateSeq, IssueSeq uint32
+}
+
+// Lease is MClientLease: ceph_mds_lease and a dentry name.
+type Lease struct {
+	Action      uint8
+	Mask        uint16
+	Ino         uint64
+	First, Last uint64
+	Seq         uint32
+	DurationMS  uint32
+	DentryName  string
+}
+
+// Snap is MClientSnap: an operation, optional split realm with the inodes and
+// child realms moving into it, and a raw snap trace blob.
+type Snap struct {
+	Op                     uint32
+	Split                  uint64
+	SplitInos, SplitRealms []uint64
+	Trace                  []byte
+}
+
+// Quota is MClientQuota: recursive statistics and the quota of one inode.
+type Quota struct {
+	Ino                      uint64
+	RCTime                   Time
+	RBytes, RFiles, RSubdirs int64
+	MaxBytes, MaxFiles       int64
+}

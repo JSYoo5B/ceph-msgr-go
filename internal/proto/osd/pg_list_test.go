@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -144,7 +145,7 @@ func TestDecodeFreshNativePGListReplies(t *testing.T) {
 				return
 			}
 			page, err := DecodePGList(reply.RawData, 2)
-			if err != nil || len(page.Entries) != tc.n || page.Cursor.Object != "last" || page.Cursor.Key != "route" || page.Cursor.Snap != NoSnap || page.Cursor.Hash != 0x11223344 || page.Cursor.Pool != 7 || page.Cursor.Namespace != "tenant" {
+			if err != nil || len(page.Entries) != tc.n || page.Cursor.Object != "last" || page.Cursor.Key != "route" || page.Cursor.Snap != cephosd.NoSnap || page.Cursor.Hash != 0x11223344 || page.Cursor.Pool != 7 || page.Cursor.Namespace != "tenant" {
 				t.Fatal(page, err)
 			}
 		})

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -169,7 +170,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 			// the suffix xattr writes must not restore this distinct caller stamp.
 			r.ModificationTime = osd.Time{Seconds: 1700009002, Nanoseconds: 987654321}
 			reply, err := o.Request(ctx, r)
-			if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || len(reply.Operations) != 3 ||
+			if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || len(reply.Operations) != 3 ||
 				reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Object != dst ||
 				reply.MapEpoch < route.Epoch || reply.RetryAttempt != 0 || reply.GlobalID == 0 || reply.Submission.GlobalID != reply.GlobalID || len(reply.RawData) != 0 {
 				t.Fatal("compound copy receipt", err, reply)
@@ -181,7 +182,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 				}
 				results = append(results, op.Result)
 			}
-			if reply.Operations[0].CopyFromVersion != receipt.Source.Version || reply.Operations[0].CopyFromSnapshot != osd.HeadSnapshot {
+			if reply.Operations[0].CopyFromVersion != receipt.Source.Version || reply.Operations[0].CopyFromSnapshot != cephosd.NoSnap {
 				t.Fatal("copy source union differs")
 			}
 			after := observe(dst)
@@ -205,7 +206,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 				bad.ModificationTime = r.ModificationTime
 				badReply, err := o.Request(ctx, bad)
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.Is(err, osd.ErrUnsupportedOperation) || errors.As(err, &unknown) || badReply.Submission != (osd.Submission{}) || badReply.Transaction != 0 || len(badReply.RawFront)+len(badReply.RawData) != 0 {
+				if !errors.Is(err, cephosd.ErrOperation) || errors.As(err, &unknown) || badReply.Submission != (osd.Submission{}) || badReply.Transaction != 0 || len(badReply.RawFront)+len(badReply.RawData) != 0 {
 					t.Fatal("unsupported compound was not known-unsent", err)
 				}
 			}

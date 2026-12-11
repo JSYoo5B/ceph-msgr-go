@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -102,38 +105,9 @@ var ErrMonitorExpired = errors.New("ceph: MDS daemon MON session handle expired"
 // global ID this daemon authenticated with. Nothing was sent.
 var ErrBeaconIdentity = errors.New("ceph: MDS beacon global ID is not the daemon's")
 
-// ErrControlContent refuses consumer content of an MDS control message the
-// pinned encoder could not have written, or that would exceed MaxFrameSize.
-// Nothing was sent.
-var ErrControlContent = mdsproto.ErrDaemonControlContent
-
 // RankNone is MDS_RANK_NONE as a messenger name: entity_name_t::MDS(-1),
 // the name of a daemon that holds no rank.
 const RankNone = math.MaxUint64
-
-// MMDSBeacon, MMDSLoadTargets and MRemoveSnaps content (internal/proto/mds
-// daemon_control.go states each field and refusal).
-type (
-	HealthMetric = mdsproto.HealthMetric
-	LoadTargets  = mdsproto.LoadTargets
-	CompatSet    = mdsproto.CompatSet
-	FeatureSet   = mdsproto.FeatureSet
-	NamedFeature = mdsproto.NamedFeature
-)
-
-// MDS daemon states of a beacon and an MDSMap entry (MDSMap::DaemonState).
-const (
-	StateBoot          = mdsproto.StateBoot
-	StateStandby       = mdsproto.StateStandby
-	StateStandbyReplay = mdsproto.StateStandbyReplay
-)
-
-// MDS health severities of HealthMetric.Severity.
-const (
-	HealthError = mdsproto.HealthError
-	HealthWarn  = mdsproto.HealthWarn
-	HealthOK    = mdsproto.HealthOK
-)
 
 // Options configures Dial. Fields mean what they mean on
 // Options unless stated otherwise.
@@ -222,7 +196,7 @@ func (r *presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
 // to everything else (MonitorSession.Subscribe).
 func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
-	return mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, hostname, limit)
+	return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "monmap"}}, hostname, limit)
 }
 
 // Daemon is one MDS identity's MON control channel. Its methods are safe
@@ -424,8 +398,8 @@ type ControlMessage struct {
 	Front, Middle, Data    []byte
 
 	MDSMap       *RoleMap
-	BeaconReply  *presence.MDSBeacon
-	RemoveSnaps  *presence.MDSRemoveSnaps
+	BeaconReply  *cephmds.Beacon
+	RemoveSnaps  *cephmds.RemoveSnaps
 	MgrMap       *presence.ManagerMap
 	CommandReply *MonCommandReply
 	MgrConfigure *mgrservice.Configure
@@ -453,12 +427,12 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 			out.MDSMap = role
 		}
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MDSBeaconMessage:
-		var b mdsproto.Beacon
+		var b cephmds.Beacon
 		if b, err = mdsproto.DecodeBeacon(m, limit); err == nil {
 			out.BeaconReply = &b
 		}
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.RemoveSnapsMessage:
-		var r mdsproto.RemoveSnaps
+		var r cephmds.RemoveSnaps
 		if r, _, err = mdsproto.DecodeRemoveSnaps(m, limit); err == nil {
 			out.RemoveSnaps = &r
 		}
@@ -469,7 +443,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 		}
 	case m.Type == ceph.MgrMapMessage && peer == uint8(ceph.EntityTypeMon):
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
-			var mgr maps.Mgr
+			var mgr cephmaps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
 				mapped := presence.NewManagerMap(mgr)
 				out.MgrMap = &mapped
@@ -571,21 +545,21 @@ func (s *MonitorSession) send(ctx context.Context, message message.Message, err 
 // mdsmap subscription with the map of the filesystem whose entry carries
 // this session's address vector, or a null map holding only the daemon's
 // own standby entry (MDSMonitor::check_sub).
-func (s *MonitorSession) Subscribe(ctx context.Context, items []presence.SubscribeItem) error {
+func (s *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
 	message, err := mon.SubscribeItems(items, s.daemon.core.Options().Hostname, s.limit())
 	return s.send(ctx, message, err)
 }
 
 // SendBeacon sends MMDSBeacon 8/6 with b as given. b.GlobalID must be this
 // daemon's global ID (ErrBeaconIdentity); content the pinned encoder
-// could not write is refused with ErrControlContent. Both refusals
+// could not write is refused with cephmds.ErrDaemonControlContent. Both refusals
 // happen before anything is sent. A stock MON ignores a beacon without mds
 // caps X or with another FSID, answers a non-boot beacon of a GID it does
 // not know with a null MMDSMap, ignores a seq older than the last, and
 // otherwise answers with an MMDSBeacon of the same seq or by publishing a
 // new map (MDSMonitor::preprocess_beacon); each answer arrives through
 // Next.
-func (s *MonitorSession) SendBeacon(ctx context.Context, b presence.MDSBeacon) error {
+func (s *MonitorSession) SendBeacon(ctx context.Context, b cephmds.Beacon) error {
 	if gid := s.daemon.Identity().GlobalID; b.GlobalID != gid {
 		return fmt.Errorf("%w: beacon %d, daemon %d", ErrBeaconIdentity, b.GlobalID, gid)
 	}
@@ -597,7 +571,7 @@ func (s *MonitorSession) SendBeacon(ctx context.Context, b presence.MDSBeacon) e
 // exports load to, ascending without repeats. A stock MON applies it only
 // for a GID that holds a rank and answers nothing
 // (MDSMonitor::preprocess_offload_targets).
-func (s *MonitorSession) SendLoadTargets(ctx context.Context, t LoadTargets) error {
+func (s *MonitorSession) SendLoadTargets(ctx context.Context, t cephmds.LoadTargets) error {
 	message, err := mdsproto.EncodeLoadTargets(t, s.limit())
 	return s.send(ctx, message, err)
 }
@@ -606,7 +580,7 @@ func (s *MonitorSession) SendLoadTargets(ctx context.Context, t LoadTargets) err
 // requires "osd pool rmsnap" caps and answers with the same MRemoveSnaps
 // on this session, which negotiates the SERVER_OCTOPUS mask the answer
 // needs (OSDMonitor::preprocess_remove_snaps).
-func (s *MonitorSession) SendRemoveSnaps(ctx context.Context, r presence.MDSRemoveSnaps) error {
+func (s *MonitorSession) SendRemoveSnaps(ctx context.Context, r cephmds.RemoveSnaps) error {
 	message, err := mdsproto.EncodeRemoveSnaps(r, s.limit())
 	return s.send(ctx, message, err)
 }
@@ -627,7 +601,7 @@ func (s *MonitorSession) SendCommand(ctx context.Context, transaction uint64, cm
 	message.Transaction = transaction
 	size := uint64(len(message.Front)) + uint64(len(message.Data)) + 41
 	if size > uint64(s.limit()) {
-		return fmt.Errorf("%w: MON command exceeds the frame limit", ErrControlContent)
+		return fmt.Errorf("%w: MON command exceeds the frame limit", cephmds.ErrDaemonControlContent)
 	}
 	return s.send(ctx, message, nil)
 }

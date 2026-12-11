@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -53,7 +54,7 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 			req.ModificationTime = osd.Time{}
 		}
 		r, err := setup.Request(ctx, req)
-		if err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatalf("owned manifest operation %#x failed: %v, code %d", op.Code, err, r.Code)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		{"reversed range", []Operation{rmrange(0, "b", "a")}, osdproto.ErrRequest},
 		{"range output budget", []Operation{{Code: RemoveOmapKeyRange, Omap: OmapInput{MaxOutputBytes: 1}}}, osdproto.ErrRequest},
 		{"range fields on another opcode", []Operation{{Code: RemoveOmapKeys, Omap: OmapInput{RangeBegin: "a"}}}, osdproto.ErrRequest},
-		{"OMAP read after staged range removal", []Operation{rmrange(0, "a", "b"), {Code: GetOmapHeader, Omap: OmapInput{MaxOutputBytes: 8}}}, ErrUnsupportedOperation},
+		{"OMAP read after staged range removal", []Operation{rmrange(0, "a", "b"), {Code: GetOmapHeader, Omap: OmapInput{MaxOutputBytes: 8}}}, cephosd.ErrOperation},
 	} {
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(ctx, request(tc.ops...))
@@ -70,7 +71,7 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		done := make(chan response, 1)
 		go func() { reply, err := o.Request(ctx, request(tc.ops...)); done <- response{reply, err} }()
 		m := peer.next(t)
-		if m.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(osdproto.FlagWrite|osdproto.FlagOnDisk|osdproto.FlagReturnVec) {
+		if m.Type != ceph.OSDOpMessage || binary.LittleEndian.Uint32(m.Front[8:12]) != uint32(osdproto.FlagWrite|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
 			t.Fatal(tc.name, "range removal request mode/completion flags differ")
 		}
 		if tc.name == "range removal commits" && !bytes.Equal(m.Data, osdOmapLiteral(t, "02000000 6200 02000000 63ff")) {
@@ -82,7 +83,7 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		if tc.results != nil {
 			results = tc.results
 		}
-		reply := osdXattrSyntheticReply(t, replyOps, [][]byte{nil}, results, tc.code, uint64(osdproto.FlagOnDisk|osdproto.FlagAck))
+		reply := osdXattrSyntheticReply(t, replyOps, [][]byte{nil}, results, tc.code, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
 		reply.Transaction = m.Transaction
 		_ = osdMapsWrite(peer, reply)
 		got := <-done

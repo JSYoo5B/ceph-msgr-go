@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -416,7 +417,7 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 			reply, err := tc.on.Request(ctx, r)
 			var server *osd.Error
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.Is(err, osd.ErrUnsupportedOperation) || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) || reply.Transaction != 0 {
+			if !errors.Is(err, cephosd.ErrOperation) || errors.As(err, &server) || errors.As(err, &unknown) || reply.Submission != (osd.Submission{}) || reply.Transaction != 0 {
 				t.Fatalf("%s: an erasure-coded replica-directed read was transmitted: submission %+v, error %v", tc.name, reply.Submission, err)
 			}
 		}

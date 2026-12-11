@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"os"
@@ -131,15 +132,15 @@ func utimes(pairs ...uint32) []byte {
 // receipt, and re-encodes them to the native bytes.
 func TestDecodeClientInboundMatchesFreshNative(t *testing.T) {
 	vectors := mdsServerVectors(t)
-	release := RequestRelease{Ino: 0x10000000000, CapID: 0x7777, Caps: 0x101, Wanted: 1, Seq: 4, IssueSeq: 3, MSeq: 1, DentrySeq: 2, DentryName: "newdir"}
-	v1 := InboundRequest{HeadVersion: 1, ClientRequest: ClientRequest{OldestClientTID: 0x50, MDSMapEpoch: 9, Retry: 3, Forward: 1, Op: OpMkdir,
+	release := cephmds.RequestRelease{Ino: 0x10000000000, CapID: 0x7777, Caps: 0x101, Wanted: 1, Seq: 4, IssueSeq: 3, MSeq: 1, DentrySeq: 2, DentryName: "newdir"}
+	v1 := cephmds.InboundRequest{HeadVersion: 1, ClientRequest: cephmds.ClientRequest{OldestClientTID: 0x50, MDSMapEpoch: 9, Retry: 3, Forward: 1, Op: cephmds.OpMkdir,
 		CallerUID: 1000, CallerGID: 1001, Ino: 0x10000000009, OwnerUID: 1000, OwnerGID: 1001,
-		Path: FilePath{Ino: 0x10000000000, Path: "newdir"}, Releases: []RequestRelease{release},
-		Stamp: Time{1700000700, 11}, GIDs: []uint64{1001, 1002}, AlternateName: []byte("alt-newdir")}}
+		Path: cephmds.FilePath{Ino: 0x10000000000, Path: "newdir"}, Releases: []cephmds.RequestRelease{release},
+		Stamp: cephmds.Time{Seconds: 1700000700, Nanoseconds: 11}, GIDs: []uint64{1001, 1002}, AlternateName: []byte("alt-newdir")}}
 	copy(v1.Args[:], le32(0o40755))
-	v2 := InboundRequest{HeadVersion: 2, ClientRequest: ClientRequest{OldestClientTID: 0x50, MDSMapEpoch: 10, Retry: 300, Forward: 2, Op: OpSetxattr,
+	v2 := cephmds.InboundRequest{HeadVersion: 2, ClientRequest: cephmds.ClientRequest{OldestClientTID: 0x50, MDSMapEpoch: 10, Retry: 300, Forward: 2, Op: cephmds.OpSetxattr,
 		CallerUID: 2000, CallerGID: 2001, OwnerUID: 2000, OwnerGID: 2001,
-		Path: FilePath{Ino: 0x10000000001}, Path2: FilePath{Path: "user.key"}, Stamp: Time{1700000701, 12}, Data: []byte("xattr-value")}}
+		Path: cephmds.FilePath{Ino: 0x10000000001}, Path2: cephmds.FilePath{Path: "user.key"}, Stamp: cephmds.Time{Seconds: 1700000701, Nanoseconds: 12}, Data: []byte("xattr-value")}}
 	copy(v2.Args[:], append(le32(1), le32(33)...))
 	var receipt struct {
 		Flock string `json:"flock_hex"`
@@ -151,19 +152,19 @@ func TestDecodeClientInboundMatchesFreshNative(t *testing.T) {
 	if len(flock) != 4+41+4 {
 		t.Fatal("native flock blob size", len(flock))
 	}
-	metric := func(typ uint32, version uint8, payload []byte) ClientMetric {
-		return ClientMetric{Type: typ, Version: version, Compat: 1, Payload: payload}
+	metric := func(typ uint32, version uint8, payload []byte) cephmds.ClientMetric {
+		return cephmds.ClientMetric{Type: typ, Version: version, Compat: 1, Payload: payload}
 	}
 	want := map[string]ClientInbound{
 		"request-head-v1": {TID: 0x51, Request: &v1},
 		"request-head-v2": {TID: 0x52, Request: &v2},
-		"reconnect-v3": {Reconnect: &InboundReconnect{Version: 3, Caps: []CapReconnect{
+		"reconnect-v3": {Reconnect: &cephmds.InboundReconnect{Version: 3, Caps: []cephmds.CapReconnect{
 			{Ino: 0x10000000000, CapID: 0x7778, Issued: 1, SnapRealm: 1, PathBase: 1, Path: "dir", SnapFollows: NoSnap},
 			{Ino: 0x10000000001, CapID: 0x7777, Wanted: 0x800, Issued: 0x101, SnapRealm: 0x10000000000, PathBase: 0x10000000000, Path: "file", SnapFollows: 5, Flock: flock},
 		}}},
-		"reclaim-reset":  {Reclaim: &Reclaim{UUID: "4f5c0a7e-uuid-of-client", Flags: ReclaimReset}},
-		"reclaim-finish": {Reclaim: &Reclaim{Flags: ReclaimFinish}},
-		"metrics": {Metrics: &ClientMetrics{Updates: []ClientMetric{
+		"reclaim-reset":  {Reclaim: &cephmds.Reclaim{UUID: "4f5c0a7e-uuid-of-client", Flags: ReclaimReset}},
+		"reclaim-finish": {Reclaim: &cephmds.Reclaim{Flags: ReclaimFinish}},
+		"metrics": {Metrics: &cephmds.ClientMetrics{Updates: []cephmds.ClientMetric{
 			metric(0, 1, le64s(11, 12, 13)),
 			metric(1, 2, append(utimes(1, 2, 3, 4), le64s(5, 6)...)),
 			metric(2, 2, append(utimes(7, 8, 9, 10), le64s(11, 12)...)),
@@ -209,7 +210,7 @@ func TestDecodeClientInboundMatchesFreshNative(t *testing.T) {
 	// The stock client's v3 reconnect needs MDSENC; without it the session
 	// selects a form that is not implemented.
 	m, v := nativeServerMessage(t, vectors, "reconnect-v3")
-	if _, _, err := DecodeClientInbound(m, v.Features&^featureMDSEnc, 0); !errors.Is(err, ErrServerMessageVersion) {
+	if _, _, err := DecodeClientInbound(m, v.Features&^featureMDSEnc, 0); !errors.Is(err, cephmds.ErrServerMessageVersion) {
 		t.Fatal(err)
 	}
 }
@@ -227,15 +228,15 @@ func jsonEqual(t *testing.T, raw json.RawMessage, want string) bool {
 // from the wrapper's inputs and requires the native envelope and bytes.
 func TestEncodeClientOutboundMatchesFreshNative(t *testing.T) {
 	vectors := mdsServerVectors(t)
-	grant := Caps{Op: CapOpGrant, Ino: 0x10000000001, Realm: 0x10000000000, CapID: 0x7777, Seq: 11, IssueSeq: 2, MigrateSeq: 1,
+	grant := cephmds.Caps{Op: cephmds.CapOpGrant, Ino: 0x10000000001, Realm: 0x10000000000, CapID: 0x7777, Seq: 11, IssueSeq: 2, MigrateSeq: 1,
 		Caps: 0x901, Wanted: 0x800, UID: 1000, GID: 1001, Mode: 0o100644, NLink: 1, Size: 4096, MaxSize: 4194304,
-		MTime: Time{1700000800, 1}, ATime: Time{1700000800, 2}, CTime: Time{1700000800, 3},
-		Layout:        FileLayout{StripeUnit: 4194304, StripeCount: 1, ObjectSize: 4194304, Pool: 2},
-		InlineVersion: 6, OSDEpochBarrier: 19, BTime: Time{1700000000, 5}, ChangeAttr: 3, Files: -1, Subdirs: -1}
-	reply := ReclaimReply{Epoch: 42, Addresses: []ceph.Address{
+		MTime: cephmds.Time{Seconds: 1700000800, Nanoseconds: 1}, ATime: cephmds.Time{Seconds: 1700000800, Nanoseconds: 2}, CTime: cephmds.Time{Seconds: 1700000800, Nanoseconds: 3},
+		Layout:        cephmds.FileLayout{StripeUnit: 4194304, StripeCount: 1, ObjectSize: 4194304, Pool: 2},
+		InlineVersion: 6, OSDEpochBarrier: 19, BTime: cephmds.Time{Seconds: 1700000000, Nanoseconds: 5}, ChangeAttr: 3, Files: -1, Subdirs: -1}
+	reply := cephmds.ReclaimReply{Epoch: 42, Addresses: []ceph.Address{
 		{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")},
 		{Type: 1, Nonce: 78, Endpoint: netip.MustParseAddrPort("[2001:db8::9]:6801")}}}
-	outbound := map[string]ClientOutbound{"caps-grant-no-inline": {Caps: &grant}, "reclaim-reply": {ReclaimReply: &reply}}
+	outbound := map[string]cephmds.ClientOutbound{"caps-grant-no-inline": {Caps: &grant}, "reclaim-reply": {ReclaimReply: &reply}}
 	receipts := map[string]string{
 		"caps-grant-no-inline": `{"inline_version":6,"inline_data_bytes":0}`,
 		"reclaim-reply":        `{"epoch":42,"addresses":2}`,
@@ -263,7 +264,7 @@ func TestEncodeClientOutboundMatchesFreshNative(t *testing.T) {
 	}
 	withInline := grant
 	withInline.InlineData = []byte("dropped")
-	if _, err := EncodeServerCaps(withInline, 0, v.Features, 0); !errors.Is(err, ErrServerMessageContent) {
+	if _, err := EncodeServerCaps(withInline, 0, v.Features, 0); !errors.Is(err, cephmds.ErrServerMessageContent) {
 		t.Fatal(err)
 	}
 	// The same bytes decode as a client's caps message on that session.

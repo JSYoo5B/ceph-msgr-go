@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"testing"
 	"time"
@@ -90,7 +91,7 @@ func TestMDSWithheldFeatureRequirementIsRejectedExplicitly(t *testing.T) {
 			// retry, and it still carries the unchanged declaration.
 			pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour})
 			expectOpen()
-			peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+			peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 			if got := <-pending; got.err != nil || got.session == nil {
 				t.Fatal("open after explicit refusals", got.err)
 			}

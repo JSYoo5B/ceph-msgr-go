@@ -221,7 +221,10 @@ The product module is organized into the packages below, at the module root;
 no package is named `common`, `util` or `base`.
 
 ```
-ceph/                 Ceph vocabulary and Ceph-defined constants
+ceph/                 Ceph vocabulary and Ceph-defined constants, UTime, shared protocol errors
+ceph/command/         command message data (MgrCommandRequest)
+ceph/maps/            MgrMap and MOSDMap data
+ceph/osd/ ceph/mgr/ ceph/mon/ ceph/mds/  data types of each daemon protocol
 wire/                 Ceph encoding primitives (Encoder, Decoder)
 message/              message envelope
 messenger/            msgr2 engine
@@ -255,6 +258,16 @@ shares are in `codec`. The protocol packages import each other in one
 direction (`codec` and `command` first, then `osd`, `mgr`, `mon`) and never
 the communication layer.
 
+The data types those codecs decode into and encode from, when the public API
+exposes them, are declared in the public `ceph/*` package of the same
+protocol (`ceph/command`, `ceph/maps`, `ceph/osd`, `ceph/mgr`, `ceph/mon`,
+`ceph/mds`), with their data accessors; `internal/proto/*` keeps only the
+encode and decode logic and works on those types. Shared timestamps
+(`ceph.UTime`), the placement-group vocabulary more than one protocol carries
+(`ceph.PGID`, `ceph.PGShard`, `ceph.EVersion`, `ceph.SnapInterval`) and the
+errors several protocols return are in `ceph`. The `ceph/*` packages import
+only `ceph`, `wire` and `message`, never each other.
+
 The daemon roles reach the control API through `client/control` and the OSD
 and MDS clients through `client/osd` and `client/mds`, and never import each
 other; what more than one role uses (the MGR-protocol listener and peer, the
@@ -263,6 +276,10 @@ declared with the core in `daemon/presence`. The daemon roles share the
 client packages' conversions between their public types and
 the codec types through `internal/clientconv`, which `client/osd` and
 `client/mds` fill at initialization, so those conversions stay unexported.
+Only conversions that build a different shape remain: one that adds what the
+message does not carry (a delivery generation, header versions), decodes a
+raw field, or regroups fields. A public type that would copy a `ceph/*` type
+field for field is not declared; the entry point uses the `ceph/*` type.
 
 Entry points are split into `client` and `daemon`. `client/control` (MON and
 MGR sessions, CephX, maps) is the base that the other `client` packages import;
@@ -281,10 +298,18 @@ unimplemented feature bit.
 
 What is stable or is an extension point is public: the Ceph vocabulary and
 Ceph-defined constants (`ceph`), the encoding primitives (`wire`), the message
-envelope (`message`), the msgr2 engine (`messenger`) and the entry points
-(`client/*`, `daemon/*`). Entry points copy typed codec values into public
-types and keep the raw fields beside them, so a consumer can read what the
-typed view does not decode.
+envelope (`message`), the protocol data types (`ceph/*`), the msgr2 engine
+(`messenger`) and the entry points (`client/*`, `daemon/*`). Entry points
+deliver the `ceph/*` data types, or their own types where the shape differs,
+and keep the raw fields beside them, so a consumer can read what the typed
+view does not decode.
+
+A protocol data type the public API exposes is declared in a public package,
+never re-exported from an internal one. No exported identifier outside
+`internal/` is a type alias of an internal type, or a const or var whose
+value is an internal identifier (`ceph/public_api_test.go` refuses one). A
+public constant of a public type converted from an internal value is its own
+declaration. Encode and decode logic is never public.
 
 ### Messenger scope
 
@@ -299,11 +324,11 @@ through it; use outside Ceph is unverified and is not a support claim.
 ### Dependency direction
 
 Dependencies point one way: `daemon/*` -> `client/*` -> `messenger` ->
-`ceph`, `message`, `wire`. The message codecs in `internal/proto/*` are per
-daemon protocol and use only `wire`, `message` and `ceph`; they never import
-the communication layer (`internal/transport`, `messenger`,
-`internal/cephx`) or `internal/client`. `ceph`, `wire` and `message` import no
-`internal` package.
+`ceph/*`, `ceph`, `message`, `wire`. The message codecs in `internal/proto/*`
+are per daemon protocol and use only `wire`, `message`, `ceph` and the
+`ceph/*` data packages; they never import the communication layer
+(`internal/transport`, `messenger`, `internal/cephx`) or `internal/client`.
+`ceph`, `ceph/*`, `wire` and `message` import no `internal` package.
 
 ## Communication requirements
 

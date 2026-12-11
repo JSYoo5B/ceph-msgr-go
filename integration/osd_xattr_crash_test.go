@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -93,7 +94,7 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 	defer o.Close()
 	seed := osdObjectRequest(oracle, set(removedName, []byte("exists-before-crash\x00")))
 	seed.ModificationTime = osd.Time{Seconds: uint32(initial.Seconds), Nanoseconds: uint32(initial.Nanos)}
-	if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("prepare existing attr to remove", err)
 	}
 	prepared := nativeXattrCompare(t, ctx, oracle, observation).Actual
@@ -114,7 +115,7 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 	// One non-idempotent append plus metadata mutation is submitted exactly
 	// once. Independent native snapshots establish the committed full state.
 	reply, err := o.Request(ctx, request)
-	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("ONDISK replicated append/SET/RM vector", err)
 	}
 	checkOSDMetadata(t, reply, oracle)

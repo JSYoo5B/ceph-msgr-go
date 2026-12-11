@@ -104,7 +104,7 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 		peerDone <- handshakePeer(server, a, messengertest.PeerConfig{Mode: 2, ServerFlags: 1, ServerSupported: MDSMonFeatures &^ (1 << 29)})
 	}()
 	_, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, a, good, messenger.SecureMode, 4096, time.Second)
-	if !errors.Is(err, transport.ErrFeatures) {
+	if !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatalf("missing MDSENC: %v", err)
 	}
 	<-peerDone

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -38,14 +39,14 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "trimmed", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, 0},
 		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "eof", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, 0},
 		{"checksum", "checksum-native-request-v6-crc32c", "checksum-native-reply-v6-", "unaligned", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: 2, ChunkSize: 4, Seed: uint64(^uint32(0))}}, -22},
-		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "success", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "trimmed", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "eof", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "unaligned", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, -22},
-		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "success", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "trimmed", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "eof", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
-		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "unaligned", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, -22},
+		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "success", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "trimmed", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "eof", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash32", "checksum-native-reply-v6-xxhash32-", "unaligned", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash32, ChunkSize: 4, Seed: 0x89abcdef}}, -22},
+		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "success", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "trimmed", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "eof", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, 0},
+		{"checksum", "checksum-native-request-v6-xxhash64", "checksum-native-reply-v6-xxhash64-", "unaligned", Operation{Code: Checksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64, ChunkSize: 4, Seed: 0x0123456789abcdef}}, -22},
 	} {
 		snapshots := []uint64{0, 4}
 		for _, snapshot := range snapshots {
@@ -107,7 +108,7 @@ func TestOSDReadMetadataPublicNativePayloads(t *testing.T) {
 						want = 1
 					}
 					wantFirst := uint64(0x11223344)
-					if tc.op.Checksum.Type == ChecksumXXHash64 {
+					if tc.op.Checksum.Type == cephosd.ChecksumXXHash64 {
 						wantFirst = 0x1122334455667788
 					}
 					if len(op.Checksum.Values) != want || want > 0 && op.Checksum.Values[0] != wantFirst {

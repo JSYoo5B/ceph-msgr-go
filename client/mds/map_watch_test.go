@@ -623,10 +623,10 @@ func TestMonMDSMapsCancellationAndAdmissionBounds(t *testing.T) {
 	}
 	monMDSMapsTestBarrier(t, ctx, c)
 	disabled := controltest.Dial(t, ctx, controltest.Options(t, 20, [16]byte{1}))
-	if _, err := WatchFSMapUser(ctx, disabled, FSMapUserOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if _, err := WatchFSMapUser(ctx, disabled, FSMapUserOptions{}); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal(err)
 	}
-	if _, err := WatchMaps(ctx, disabled, 0, MapOptions{}); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if _, err := WatchMaps(ctx, disabled, 0, MapOptions{}); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal(err)
 	}
 }

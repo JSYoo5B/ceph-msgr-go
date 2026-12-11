@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"math/bits"
 	"os"
@@ -201,7 +202,7 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 	seedRequest := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(seed)), Data: seed})
 	seedRequest.ModificationTime = osd.Time{Seconds: 1700006000}
 	seeded, err := o.Request(ctx, seedRequest)
-	if err != nil || seeded.Code != 0 || seeded.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || seeded.Code != 0 || seeded.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("seed WRITEFULL", err, seeded.Code, seeded.Flags)
 	}
 	tail := []byte("history\x00\xff" + object)
@@ -209,7 +210,7 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 	appendRequest.ClientIncarnation = incarnation
 	appendRequest.ModificationTime = osd.Time{Seconds: 1700006001}
 	appended, err := o.Request(ctx, appendRequest)
-	if err != nil || appended.Code != 0 || appended.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || appended.Code != 0 || appended.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("known APPEND", err, appended.Code, appended.Flags)
 	}
 	gid := c.Snapshot().GlobalID

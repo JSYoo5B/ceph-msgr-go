@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
@@ -164,7 +165,7 @@ func FuzzOSDMessage(f *testing.F) {
 		if r.FSID == (ceph.FSID{}) || len(r.FullMaps)+len(r.IncrementalMaps) > MaxOSDMapBlobs || !bytes.Equal(r.RawFront, front) {
 			t.Fatal("accepted envelope lost identity, bytes or count bound")
 		}
-		for _, blobs := range [][]OSDBlob{r.FullMaps, r.IncrementalMaps} {
+		for _, blobs := range [][]cephmaps.OSDBlob{r.FullMaps, r.IncrementalMaps} {
 			var previous uint32
 			for _, blob := range blobs {
 				if blob.Epoch <= previous || len(blob.Data) == 0 {

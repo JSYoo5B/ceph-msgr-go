@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -93,14 +94,14 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 	})
 	t.Run("FULL_FORCE writes and deletes despite the flag", func(t *testing.T) {
 		reply, err := send(20*time.Second, "full-force", func(r *osd.Request) { r.FullForce = true }, write("forced"))
-		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("forced write", err)
 		}
 		if state := poolObserve(t, ctx, 1, "full-force", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("forced")) || reply.UserVersion != state.Version {
 			t.Fatal("native object differs after the forced write", state.Code)
 		}
 		reply, err = send(20*time.Second, "full-a", func(r *osd.Request) { r.FullForce = true }, osd.Operation{Code: osd.Delete})
-		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("forced delete", err)
 		}
 		if state := poolObserve(t, ctx, 1, "full-a", "", ""); state.Code != -2 {
@@ -254,7 +255,7 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 		t.Fatal("the refused write created an object", state.Code)
 	}
 	reply, err := send(20*time.Second, "ratio-force", func(r *osd.Request) { r.FullForce = true }, write("forced"))
-	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("forced write", err)
 	}
 	if state := poolObserve(t, ctx, 1, "ratio-force", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("forced")) || state.Version != reply.UserVersion {
@@ -272,7 +273,7 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 		t.Fatalf("ratios were not restored: %+v vs %+v", cleared, original)
 	}
 	reply, err = send(20*time.Second, "ratio-after", nil, write("after"))
-	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("plain write after the full flag cleared", err)
 	}
 	if state := poolObserve(t, ctx, 1, "ratio-after", "", ""); state.Code != 0 || !bytes.Equal(state.Data, []byte("after")) {

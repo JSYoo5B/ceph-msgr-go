@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -120,7 +121,7 @@ func TestCephOSDSparseReadIntegration(t *testing.T) {
 	// granularity differs between BlueStore and MemStore; native sparse-read decides
 	// the expected map for the active store.
 	write := osd.Operation{Code: osd.Write, Offset: 8192, Length: 4, Data: []byte{0, 255, 66, 10}}
-	if reply, err := connections[sparse].Request(ctx, osdObjectRequest(routes[sparse], write)); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if reply, err := connections[sparse].Request(ctx, osdObjectRequest(routes[sparse], write)); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("owned sparse object write", reply, err)
 	}
 	type receipt struct {

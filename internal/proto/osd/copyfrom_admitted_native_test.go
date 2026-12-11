@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -173,7 +174,7 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 					t.Fatal("native COPY_FROM envelope differs", err)
 				}
 				features := copyFromAdmittedFeatures[version]
-				flags := FlagOnDisk | FlagReturnVec | FlagWrite
+				flags := cephosd.FlagOnDisk | FlagReturnVec | FlagWrite
 				d := f.Decoded
 				if d.Features != features || d.Flags != flags || d.Shard != shape.shard || d.Final != (version >= 8) || d.Seconds != 1700000000 || d.Nanos != 5 {
 					t.Fatal("native request features, flags, shard or mtime differ from the model")

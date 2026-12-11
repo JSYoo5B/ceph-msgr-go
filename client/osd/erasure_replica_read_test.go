@@ -3,6 +3,7 @@ package osd
 import (
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func TestOSDErasureReplicaDirectedReadRefusedBeforeAdmission(t *testing.T) {
 			got, err := o.Request(ctx, r)
 			var unknown *messenger.OutcomeUnknownError
 			var server *Error
-			if !errors.Is(err, ErrUnsupportedOperation) || errors.As(err, &unknown) || errors.As(err, &server) || got.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
+			if !errors.Is(err, cephosd.ErrOperation) || errors.As(err, &unknown) || errors.As(err, &server) || got.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("an EC replica-directed read consumed shared admission or identity", got, err)
 			}
 		})

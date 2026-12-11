@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -157,7 +158,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 		t.Fatal("resubmission to the split child", err)
 	}
 	t.Logf("resubmitted to %s (parent %s): code=%d flags=%#x user=%d epoch %d -> %d", child.Placement.PGID, route.PGID, resolved.Code, resolved.Flags, resolved.UserVersion, route.Epoch, child.Placement.Epoch)
-	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&osd.ReplyOnDisk == 0 {
+	if resolved.Transaction != lost.reply.Submission.Transaction || resolved.Code != 0 || resolved.UserVersion != executed.Version || resolved.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("resubmitted receipt differs: tid=%d user=%d native=%d", resolved.Transaction, resolved.UserVersion, executed.Version)
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -218,7 +219,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 		t.Fatal("resubmission to the merged parent", err)
 	}
 	t.Logf("resubmitted to %s (merged from %s): code=%d flags=%#x user=%d epoch %d -> %d", parent.Placement.PGID, child.Placement.PGID, resolved2.Code, resolved2.Flags, resolved2.UserVersion, child.Placement.Epoch, parent.Placement.Epoch)
-	if resolved2.Transaction != lost2.reply.Submission.Transaction || resolved2.Code != 0 || resolved2.UserVersion != executed2.Version || resolved2.Flags&osd.ReplyOnDisk == 0 {
+	if resolved2.Transaction != lost2.reply.Submission.Transaction || resolved2.Code != 0 || resolved2.UserVersion != executed2.Version || resolved2.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatalf("resubmitted receipt after the merge differs: tid=%d user=%d native=%d", resolved2.Transaction, resolved2.UserVersion, executed2.Version)
 	}
 	time.Sleep(300 * time.Millisecond)

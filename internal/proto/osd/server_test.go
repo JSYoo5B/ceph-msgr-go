@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 
@@ -64,17 +65,17 @@ func TestServerReplyAndNotifyRefusals(t *testing.T) {
 	if _, err := EncodeServerReply(ServerReply{Redirect: &Redirect{Locator: Locator{Pool: -1, Hash: -1}}}, 1, 0); !errors.Is(err, ErrRequest) {
 		t.Fatal("empty redirect", err)
 	}
-	if _, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: 4}, 0); !errors.Is(err, ErrOperation) {
+	if _, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: 4}, 0); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("unknown opcode", err)
 	}
-	if _, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventNotify, Missed: []NotifyIdentity{{}}}, 0); !errors.Is(err, ErrOperation) {
+	if _, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Missed: []NotifyIdentity{{}}}, 0); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("a notify carries no completion data", err)
 	}
 	unordered := []NotifyReply{{NotifyIdentity: NotifyIdentity{GlobalID: 2}}, {NotifyIdentity: NotifyIdentity{GlobalID: 1}}}
-	if _, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventComplete, Replies: unordered}, 0); !errors.Is(err, ErrOperation) {
+	if _, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: unordered}, 0); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("unordered replies", err)
 	}
-	m, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventComplete, Replies: []NotifyReply{{NotifyIdentity: NotifyIdentity{GlobalID: 1, Cookie: 2}, Data: []byte("x")}}}, 0)
+	m, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: []NotifyReply{{NotifyIdentity: NotifyIdentity{GlobalID: 1, Cookie: 2}, Data: []byte("x")}}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -89,7 +89,11 @@ on their shared core, package `presence` at
 registration is
 package `mgrservice` at `github.com/JSYoo5B/ceph-msgr-go/client/mgrservice`;
 they open their connections on a `control.Client`. The Ceph vocabulary
-(`Key`, `Command`, `Result`) is package `ceph`. There are no published module
+(`Key`, `Command`, `Result`) is package `ceph`, and the data types of each
+daemon protocol that these packages deliver and accept (for example
+`osd.PGCursor`, `mds.CompatSet`, `maps.OSDBlob`) are packages `command`,
+`maps`, `osd`, `mgr`, `mon` and `mds` under
+`github.com/JSYoo5B/ceph-msgr-go/ceph/`. There are no published module
 version tags, so Go resolves a
 pseudo-version of the default branch; record the commit you verified. The
 module needs Go 1.25 or later and builds with `CGO_ENABLED=0`.

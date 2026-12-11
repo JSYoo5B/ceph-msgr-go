@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -31,20 +32,20 @@ func TestRequestAdmissionTargetMatchesIndependentNativeRequests(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			name := "request-v8-native-" + kind
 			want := RequestAdmissionTarget{PG: PG{Pool: 7, Seed: 0x44}, Shard: -1,
-				Object: PGCursor{Pool: 7, Hash: 0x11223344, Key: "route-key", Namespace: "tenant", Object: "v8-codec", Snap: NoSnap}}
+				Object: cephosd.PGCursor{Pool: 7, Hash: 0x11223344, Key: "route-key", Namespace: "tenant", Object: "v8-codec", Snap: cephosd.NoSnap}}
 			if kind == "shard" {
 				want.PG.Seed, want.Shard, want.Object.Hash = 0x55, 3, 0xabcdef01
 			}
 			if kind == "pg-list" {
 				name = "pg-list-v8-native-request-v8-list"
-				want.Object = PGCursor{Pool: 7, Hash: 0x44, Namespace: "tenant", Snap: NoSnap}
+				want.Object = cephosd.PGCursor{Pool: 7, Hash: 0x44, Namespace: "tenant", Snap: cephosd.NoSnap}
 			}
 			m := nativeAdmissionMessage(t, name)
 			got, err := DecodeRequestV8AdmissionTarget(m, wire.DefaultLimit)
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatal("native target projection differs", got, want, err)
 			}
-			if got.Object.Snap != NoSnap {
+			if got.Object.Snap != cephosd.NoSnap {
 				t.Fatal("actual read snapshot leaked into head-object backoff identity")
 			}
 		})

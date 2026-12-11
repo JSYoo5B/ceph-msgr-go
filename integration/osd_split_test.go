@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -439,7 +440,7 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	checkReplicatedPGReply(t, freshAppend, freshRoute)
 	final = replicatedPGNative(t, ctx, name).Actual
 	wantFinal := append(bytes.Clone(wantOld), freshTail...)
-	if freshAppend.Flags&osd.ReplyOnDisk == 0 || final.Code != 0 || !bytes.Equal(final.Data, wantFinal) || bytes.Contains(final.Data, sentinel) || final.Version != freshAppend.UserVersion || final.Version <= executed.Version || final.Seconds != newRequest.ModificationTime.Seconds || final.Nanos != newRequest.ModificationTime.Nanoseconds || staleDials.Load() != 1 || faultDials.Load() != 1 {
+	if freshAppend.Flags&cephosd.FlagOnDisk == 0 || final.Code != 0 || !bytes.Equal(final.Data, wantFinal) || bytes.Contains(final.Data, sentinel) || final.Version != freshAppend.UserVersion || final.Version <= executed.Version || final.Seconds != newRequest.ModificationTime.Seconds || final.Nanos != newRequest.ModificationTime.Nanoseconds || staleDials.Load() != 1 || faultDials.Load() != 1 {
 		t.Fatal("fresh child native exact-once postcondition differs", final, freshAppend)
 	}
 	if !reflect.DeepEqual(oldUnknown.Submission.Placement, oldRequest.Placement) || !reflect.DeepEqual(staleUnknown.Submission.Placement, staleRequest.Placement) || oldUnknown.Submission.MapEpoch != oldRequest.MapEpoch || staleUnknown.Submission.MapEpoch != staleRequest.MapEpoch {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -232,7 +233,7 @@ func TestCephOSDRequestV9Integration(t *testing.T) {
 	native = replicatedPGNative(t, ctx, route.Name)
 	after = native.Actual
 	want := append(bytes.Clone(seed), tail...)
-	if after.Code != 0 || !bytes.Equal(after.Data, want) || after.Version <= before.Version || after.Version != appended.UserVersion || after.Seconds != write.ModificationTime.Seconds || after.Nanos != write.ModificationTime.Nanoseconds || appended.Flags&osd.ReplyOnDisk == 0 {
+	if after.Code != 0 || !bytes.Equal(after.Data, want) || after.Version <= before.Version || after.Version != appended.UserVersion || after.Seconds != write.ModificationTime.Seconds || after.Nanos != write.ModificationTime.Nanoseconds || appended.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("native v9 APPEND postcondition differs", replyV8Summary(appended), after.Version)
 	}
 	route = native.Placement

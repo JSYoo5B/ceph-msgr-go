@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
@@ -145,7 +146,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 		{MapEpoch: 1, Object: osd.Object{Pool: 1, Name: "x"}, Operations: []osd.Operation{{Code: osd.Read, Length: 1}}, RetryAttempt: 1},
 		{MapEpoch: 1, Object: osd.Object{Pool: 1, Name: "x"}, Operations: []osd.Operation{{Code: osd.Read, Length: 1}}, IgnoreCache: true},
 	} {
-		if _, err := s.Request(ctx, bad); !errors.Is(err, osd.ErrUnsupportedOperation) {
+		if _, err := s.Request(ctx, bad); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("refused request", bad, err)
 		}
 	}

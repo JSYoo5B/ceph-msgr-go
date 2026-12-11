@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
@@ -449,7 +450,7 @@ func (r *partialWriteRun) send(label string, incarnation uint32, seconds uint32,
 	message.ClientIncarnation = incarnation
 	message.ModificationTime = osd.Time{Seconds: seconds}
 	reply, err := r.connection.Request(r.ctx, message)
-	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 		r.t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
 	}
 	if reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Submission.GlobalID != r.gid || reply.Submission.ClientIncarnation != incarnation ||

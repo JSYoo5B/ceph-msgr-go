@@ -4,16 +4,18 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -44,7 +46,7 @@ func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint3
 		e.String(v)
 	}
 	features := []byte{}
-	if op == mdsproto.SessionOpen {
+	if op == cephmds.SessionOpen {
 		features = []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0}
 	}
 	e.Bytes(features)
@@ -73,7 +75,7 @@ func mdsSessionV7(op uint32, seq uint64, metadata map[string]string, flags uint3
 	return message.Message{Type: ceph.ClientSessionMessage, Version: 7, CompatVersion: 1, Front: e.Data}
 }
 
-func mdsSessionNext(t *testing.T, peer *mdsTestPeer, op uint32) mdsproto.ClientSession {
+func mdsSessionNext(t *testing.T, peer *mdsTestPeer, op uint32) cephmds.ClientSession {
 	t.Helper()
 	m := peer.next(t)
 	if m.Type != ceph.ClientSessionMessage || m.Priority != 127 || m.CompatVersion != 1 || m.Transaction != 0 {
@@ -81,7 +83,7 @@ func mdsSessionNext(t *testing.T, peer *mdsTestPeer, op uint32) mdsproto.ClientS
 	}
 	// Decode the client's request with the shared head layout.
 	d := wire.NewDecoder(m.Front)
-	got := mdsproto.ClientSession{Version: m.Version, Op: d.U32(), Sequence: d.U64()}
+	got := cephmds.ClientSession{Version: m.Version, Op: d.U32(), Sequence: d.U64()}
 	if got.Op != op {
 		t.Fatalf("client session op = %d, want %d", got.Op, op)
 	}
@@ -110,7 +112,7 @@ func mdsOpenTestSession(t *testing.T, ctx context.Context, m *Connection, peer *
 	if request.Type != ceph.ClientSessionMessage || request.Version != 7 {
 		t.Fatal("REQUEST_OPEN envelope", request.Type, request.Version)
 	}
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, map[string]string{}, 0, true))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, map[string]string{}, 0, true))
 	got := <-pending
 	if got.err != nil {
 		t.Fatal(got.err)
@@ -154,7 +156,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	if _, err := m.OpenSession(ctx, SessionOptions{RenewInterval: time.Hour}); !errors.Is(err, ErrSessionExists) {
 		t.Fatal("second session on one connection", err)
 	}
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, map[string]string{}, 0, true))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, map[string]string{}, 0, true))
 	got := <-pending
 	if got.err != nil {
 		t.Fatal(got.err)
@@ -164,7 +166,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	if status.State != SessionOpen || status.Generation != 1 || status.GlobalID != 42 || status.Target != m.target || !FeatureBitsetHas(status.Open.SupportedFeatures, 23) || status.Open.Metadata == nil {
 		t.Fatal("open status", status)
 	}
-	if !reflect.DeepEqual(status.Open.CapAuths, []CapAuth{{UID: -1, GIDs: []uint32{1000}, FilesystemName: "cephfs", Readable: true, Writeable: true}}) {
+	if !reflect.DeepEqual(status.Open.CapAuths, []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1000}, FilesystemName: "cephfs", Readable: true, Writeable: true}}) {
 		t.Fatal("cap auths", status.Open.CapAuths)
 	}
 	status.Open.CapAuths[0].GIDs[0] = 7
@@ -277,7 +279,7 @@ func TestMDSSessionCanceledOpenKeepsUncertainHandle(t *testing.T) {
 	if _, err := got.session.Renew(ctx); err == nil {
 		t.Fatal("renewal before OPEN")
 	}
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 	if _, err := got.session.WaitOpen(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -294,9 +296,9 @@ func TestMDSSessionCanceledOpenKeepsUncertainHandle(t *testing.T) {
 func TestMDSSessionEventsStaleAndFlushAck(t *testing.T) {
 	_, m, peer, ctx, _ := mdsTestOpen(t)
 	s := mdsOpenTestSession(t, ctx, m, peer, time.Hour)
-	peer.send(t, mdsSessionReply(mdsproto.SessionStale, 0))
+	peer.send(t, mdsSessionReply(cephmds.SessionStale, 0))
 	event, err := s.Next(ctx)
-	if err != nil || event.Op != SessionOpStale || event.Received.IsZero() {
+	if err != nil || event.Op != cephmds.SessionStale || event.Received.IsZero() {
 		t.Fatal("stale event", event, err)
 	}
 	mdsWaitState(t, s, SessionStale)
@@ -306,17 +308,17 @@ func TestMDSSessionEventsStaleAndFlushAck(t *testing.T) {
 	}
 	peer.send(t, mdsSessionReply(mdsproto.SessionRenewCaps, 2))
 	mdsWaitState(t, s, SessionOpen)
-	recall := mdsSessionReply(mdsproto.SessionRecallState, 0)
-	head := mdsSessionHead(mdsproto.SessionRecallState, 0)
+	recall := mdsSessionReply(cephmds.SessionRecallState, 0)
+	head := mdsSessionHead(cephmds.SessionRecallState, 0)
 	head.Data = head.Data[:20]
 	head.U32(100)
 	head.U32(7)
 	recall.Front = head.Data
 	peer.send(t, recall)
-	peer.send(t, mdsSessionReply(mdsproto.SessionFlushMessage, 9))
-	peer.send(t, mdsSessionReply(mdsproto.SessionForceReadOnly, 0))
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 3, nil, 0, false))
-	for _, want := range []SessionEvent{{Op: SessionOpRecallState, MaxCaps: 100, MaxLeases: 7}, {Op: SessionOpFlushMessage, Sequence: 9}, {Op: SessionOpForceReadOnly}, {Op: SessionOpOpen, Sequence: 3}} {
+	peer.send(t, mdsSessionReply(cephmds.SessionFlushMessage, 9))
+	peer.send(t, mdsSessionReply(cephmds.SessionForceReadOnly, 0))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 3, nil, 0, false))
+	for _, want := range []SessionEvent{{Op: cephmds.SessionRecallState, MaxCaps: 100, MaxLeases: 7}, {Op: cephmds.SessionFlushMessage, Sequence: 9}, {Op: cephmds.SessionForceReadOnly}, {Op: cephmds.SessionOpen, Sequence: 3}} {
 		event, err := s.Next(ctx)
 		if err != nil || event.Op != want.Op || event.Sequence != want.Sequence || event.MaxCaps != want.MaxCaps || event.MaxLeases != want.MaxLeases {
 			t.Fatal("event", event, err, want)
@@ -365,10 +367,10 @@ func TestMDSSessionPeriodicRenewal(t *testing.T) {
 func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 	for name, send := range map[string][]message.Message{
 		"renew before open": {mdsSessionReply(mdsproto.SessionRenewCaps, 1)},
-		"stale before open": {mdsSessionReply(mdsproto.SessionStale, 0)},
+		"stale before open": {mdsSessionReply(cephmds.SessionStale, 0)},
 		"client operation":  {mdsSessionReply(mdsproto.SessionRequestOpen, 0)},
 		"unknown operation": {mdsSessionReply(99, 0)},
-		"malformed":         {{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(mdsproto.SessionOpen, 0).Data}},
+		"malformed":         {{Type: ceph.ClientSessionMessage, Version: 3, CompatVersion: 1, Front: mdsSessionHead(cephmds.SessionOpen, 0).Data}},
 		"capability":        {{Type: 0x310, Version: 1, CompatVersion: 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -393,16 +395,16 @@ func TestMDSSessionProtocolViolationsAndOverflowAreTerminal(t *testing.T) {
 	peer.sessions.Store(true)
 	pending := mdsStartSession(m, ctx, SessionOptions{RenewInterval: time.Hour, MaxEvents: 1})
 	peer.next(t)
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 	s := (<-pending).session
-	peer.send(t, mdsSessionReply(mdsproto.SessionRecallState, 0))
-	peer.send(t, mdsSessionReply(mdsproto.SessionRecallState, 0))
+	peer.send(t, mdsSessionReply(cephmds.SessionRecallState, 0))
+	peer.send(t, mdsSessionReply(cephmds.SessionRecallState, 0))
 	<-s.Done()
 	if s.Status().State != SessionLost || !errors.Is(m.session.Err(), ErrSessionOverflow) {
 		t.Fatal("overflow must fail the connection", s.Status(), m.session.Err())
 	}
 	// The accepted event is still delivered before the terminal cause.
-	if event, err := s.Next(ctx); err != nil || event.Op != SessionOpRecallState {
+	if event, err := s.Next(ctx); err != nil || event.Op != cephmds.SessionRecallState {
 		t.Fatal("accepted event lost", event, err)
 	}
 	if _, err := s.Next(ctx); !errors.Is(err, ErrSessionOverflow) {

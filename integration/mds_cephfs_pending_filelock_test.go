@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ type pendingFlockEvidence struct {
 	Ino, GlobalID               uint64
 	BeforeSession, AfterSession mds.SessionStatus
 	ResumesBefore, ResumesAfter uint64
-	BeforeInode, AfterInode     *mds.InodeStat
+	BeforeInode, AfterInode     *cephmds.InodeStat
 	NativeBefore                *nativeMDSCephFSFlockState
 	NativeBeforeSource          string
 	NativeAfter                 *nativeMDSCephFSReceipt
@@ -63,7 +64,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.Co
 
 	request := func(name string, r mds.Request, admission context.Context) (*mds.RequestCall, *pendingFlockRequest, error) {
 		r.MDSMapEpoch = epoch
-		r.Path = mds.FilePath{Ino: ino}
+		r.Path = cephmds.FilePath{Ino: ino}
 		step := &pendingFlockRequest{Name: name, Request: r, Selected: time.Now()}
 		e.Requests = append(e.Requests, step)
 		call, err := s.Submit(admission, r)
@@ -129,7 +130,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.Co
 		defer cancel()
 		if !choice.selected {
 			choice.selected = true
-			choice.call, choice.step, choice.err = request(name, mds.Request{Op: mds.OpSetFileLock,
+			choice.call, choice.step, choice.err = request(name, mds.Request{Op: cephmds.OpSetFileLock,
 				Args: cephfsFlockArgs(cephFlockUnlock, owner)}, bounded)
 		}
 		if choice.call == nil {
@@ -187,24 +188,24 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.Co
 		e.AfterSession, e.ResumesAfter = s.Status(), conn.Resumes()
 		e.CleanupComplete = len(e.CleanupErrors) == 0 && (!aAttempted || aReleased) && (bCall == nil || bResolved) && (!bGranted || bReleased)
 	})
-	openedReply := complete("pending-flock-open", mds.Request{Op: mds.OpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0)})
+	openedReply := complete("pending-flock-open", mds.Request{Op: cephmds.OpOpen, Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0)})
 	before, err := openedReply.DecodeTrace()
 	if err != nil || before.Target == nil || before.Target.Ino != ino {
 		t.Fatal("pending flock OPEN omitted the owned inode", err)
 	}
 	e.BeforeInode = before.Target
 	aAttempted = true
-	complete("pending-flock-acquire-a", mds.Request{Op: mds.OpSetFileLock, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner)})
+	complete("pending-flock-acquire-a", mds.Request{Op: cephmds.OpSetFileLock, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner)})
 	bArgs := cephfsFlockArgs(cephFlockExclusive, ownerB)
 	bArgs[34] = 1 // wait on conflict; only the following local wait expires.
-	bCall, bStep, err = request("pending-flock-acquire-b-once", mds.Request{Op: mds.OpSetFileLock, Args: bArgs}, ctx)
+	bCall, bStep, err = request("pending-flock-acquire-b-once", mds.Request{Op: cephmds.OpSetFileLock, Args: bArgs}, ctx)
 	if err != nil {
 		t.Fatal("pending B Submit", err)
 	}
 	originalTID := bCall.Transaction()
 	// This reply proves progress of an application request queued after B on
 	// the same ordered writer, not direct observation of the MDS wait queue.
-	complete("pending-flock-getattr-barrier", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
+	complete("pending-flock-getattr-barrier", mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
 	local, cancel := context.WithTimeout(ctx, time.Duration(e.WaitTimeoutMillis)*time.Millisecond)
 	_, err = wait(bCall, bStep, local, false)
 	cancel()
@@ -222,7 +223,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.Co
 	if err != nil || !bGranted || bCall.Transaction() != originalTID || reply.Transaction != originalTID {
 		t.Fatal("original B call did not receive its late grant", reply, err)
 	}
-	query := complete("pending-flock-query-b", mds.Request{Op: mds.OpGetFileLock,
+	query := complete("pending-flock-query-b", mds.Request{Op: cephmds.OpGetFileLock,
 		Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner)})
 	lock, err := cephfsDecodeFilelock(query.Extra)
 	if err != nil || lock != (cephfsFilelock{Client: e.GlobalID, Owner: ownerB, Type: cephFlockExclusive}) {
@@ -242,7 +243,7 @@ func cephfsPendingFlockLateGrant(t *testing.T, ctx context.Context, conn *mds.Co
 		p.Owner != cephFlockNativeOwner || p.ElapsedNS <= 0 || p.Before != p.After || p.Before != *e.NativeBefore {
 		t.Fatal("pending flock left a native conflict or changed the file", native.Native, native.Mutation)
 	}
-	afterReply := complete("pending-flock-getattr-after", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
+	afterReply := complete("pending-flock-getattr-after", mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll)})
 	after, err := afterReply.DecodeTrace()
 	e.AfterInode = after.Target
 	if err != nil || after.Target == nil || after.Target.Ino != ino || after.Target.Size != e.BeforeInode.Size ||

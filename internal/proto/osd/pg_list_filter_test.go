@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestPGListFilterRefusesInvalidNamesAndForeignReplies(t *testing.T) {
 	if err := ValidatePGListReply(r, reply, false); err != nil {
 		t.Fatal("filtered refusal", err)
 	}
-	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpPGNLSFilter}}, wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+	if _, _, err := ValidateOperations([]Operation{{Code: ceph.OSDOpPGNLSFilter}}, wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("PGNLS_FILTER admitted in an object vector", err)
 	}
 }

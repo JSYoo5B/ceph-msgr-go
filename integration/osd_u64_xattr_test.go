@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -236,7 +237,7 @@ func TestCephOSDU64XattrIntegration(t *testing.T) {
 			if result.Result != tc.cmpResult || result.Xattr.ComparisonMode != 2 || result.Xattr.ValueLength != 8 || len(result.Data) != 0 {
 				t.Fatal("raw numeric union/result lost", result)
 			}
-			if tc.action != "read" && tc.code >= 0 && reply.Flags&osd.ReplyOnDisk == 0 {
+			if tc.action != "read" && tc.code >= 0 && reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Fatal("numeric guarded write lacks ONDISK")
 			}
 			input.Phase = "observe"

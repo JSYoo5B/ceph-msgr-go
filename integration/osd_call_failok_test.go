@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ func TestCephOSDCallFailOKIntegration(t *testing.T) {
 	// Observed Tentacle behavior: the vector commits with ONDISK, the failed
 	// method's per-op result and error output are preserved, and the xattr it
 	// staged before failing is committed together with the later operation.
-	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 || reply.Operations[0].Result != -22 || reply.Operations[1].Result != 0 ||
+	if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 || reply.Operations[0].Result != -22 || reply.Operations[1].Result != 0 ||
 		string(reply.Operations[0].Data) != "too much input data!" || attrs["foo"] != "bar" || attrs["after"] != "1" || reply.UserVersion != after.Version {
 		t.Fatal("FAILOK CALL semantics changed")
 	}

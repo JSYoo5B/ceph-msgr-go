@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -59,7 +60,7 @@ func TestCopyFromCompoundAdmission(t *testing.T) {
 						if validation != nil || err != nil || m.Type != ceph.OSDOpMessage || len(m.Front) == 0 || len(m.Data) == 0 {
 							t.Fatalf("admitted copy/xattr form failed: validation=%v encode=%v", validation, err)
 						}
-					} else if !errors.Is(validation, ErrOperation) || !errors.Is(err, ErrOperation) || m.Type != 0 || len(m.Front)+len(m.Middle)+len(m.Data) != 0 {
+					} else if !errors.Is(validation, cephosd.ErrOperation) || !errors.Is(err, cephosd.ErrOperation) || m.Type != 0 || len(m.Front)+len(m.Middle)+len(m.Data) != 0 {
 						t.Fatalf("refused vector produced a message: validation=%v encode=%v", validation, err)
 					}
 				})

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -37,10 +38,10 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 		code     int32
 		complete bool
 	}{
-		{"no-completion", 0, 0, false}, {"ack-only", ReplyAck, 0, false},
-		{"onnvram-only", ReplyOnNVRAM, 0, false}, {"ack-onnvram", ReplyAck | ReplyOnNVRAM, 0, false},
-		{"ondisk", ReplyOnDisk, 0, true}, {"ack-ondisk", ReplyAck | ReplyOnDisk, 0, true},
-		{"signed-enoent-no-completion", 0, -2, true}, {"signed-enoent-ack-only", ReplyAck, -2, true},
+		{"no-completion", 0, 0, false}, {"ack-only", cephosd.FlagAck, 0, false},
+		{"onnvram-only", cephosd.FlagOnNVRAM, 0, false}, {"ack-onnvram", cephosd.FlagAck | cephosd.FlagOnNVRAM, 0, false},
+		{"ondisk", cephosd.FlagOnDisk, 0, true}, {"ack-ondisk", cephosd.FlagAck | cephosd.FlagOnDisk, 0, true},
+		{"signed-enoent-no-completion", 0, -2, true}, {"signed-enoent-ack-only", cephosd.FlagAck, -2, true},
 	}
 	for _, profile := range []control.OSDProfile{control.OSDProfileObjectHash, control.OSDProfileReplicatedPGReplyV8, control.OSDProfileReplicatedPGRequestV9ReplyV8} {
 		for _, op := range operations {
@@ -64,7 +65,7 @@ func TestOSDCacheOperationCompletion(t *testing.T) {
 					done := make(chan result, 1)
 					go func() { r, e := o.Request(ctx, request); done <- result{r, e} }()
 					sent := peer.next(t)
-					if flags := binary.LittleEndian.Uint32(sent.Front[offset:]); flags != uint32(op.flags|osdproto.FlagOnDisk|osdproto.FlagReturnVec) {
+					if flags := binary.LittleEndian.Uint32(sent.Front[offset:]); flags != uint32(op.flags|cephosd.FlagOnDisk|osdproto.FlagReturnVec) {
 						t.Fatal("cache completion changed native request mode/flags", flags)
 					}
 					perOp := int32(0)

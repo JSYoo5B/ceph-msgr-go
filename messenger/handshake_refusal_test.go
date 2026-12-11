@@ -19,7 +19,7 @@ func TestHandshakeMissingFeaturesPreservesPeerMask(t *testing.T) {
 		t.Run(fmt.Sprintf("mode-%d", mode), func(t *testing.T) {
 			missing := uint64(0x8002000000000000)
 			err := completeHandshakeRefusal(t, mode, messengertest.PeerConfig{MissingFeatures: &missing})
-			if !errors.Is(err, transport.ErrFeatures) || !strings.Contains(err.Error(), "peer requires 0x8002000000000000") {
+			if !errors.Is(err, ceph.ErrFeatures) || !strings.Contains(err.Error(), "peer requires 0x8002000000000000") {
 				t.Fatalf("complete peer refusal lost feature cause or full mask: %v", err)
 			}
 		})

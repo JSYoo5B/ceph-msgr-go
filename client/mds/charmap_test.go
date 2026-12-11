@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"testing"
@@ -62,7 +63,7 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 	if err != nil || open.Op != mdsproto.SessionRequestOpen || !bytes.Equal(open.SupportedFeatures, want) {
 		t.Fatal("REQUEST_OPEN does not declare the opt-in bitset", open.SupportedFeatures, err)
 	}
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 	result := <-pending
 	if result.err != nil {
 		t.Fatal(result.err)
@@ -72,8 +73,8 @@ func TestCephFSCharmapOptInDeclaresOnlyCharmap(t *testing.T) {
 	// A name the stock client would fold and normalize, with its original
 	// spelling as the alternate name; and one it would not have produced.
 	for _, r := range []Request{
-		{Op: OpMkdir, Path: FilePath{Ino: 0x10000000001, Path: "caf\u00e9-dir"}, AlternateName: []byte("Cafe\u0301-Dir")},
-		{Op: OpCreate, Path: FilePath{Ino: 0x10000000001, Path: "Upper\xff"}},
+		{Op: cephmds.OpMkdir, Path: cephmds.FilePath{Ino: 0x10000000001, Path: "caf\u00e9-dir"}, AlternateName: []byte("Cafe\u0301-Dir")},
+		{Op: cephmds.OpCreate, Path: cephmds.FilePath{Ino: 0x10000000001, Path: "Upper\xff"}},
 	} {
 		call, err := s.Submit(ctx, r)
 		if err != nil {

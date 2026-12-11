@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -157,7 +158,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte("head")})
 	overwrite.SnapContext = osd.SnapContext{Sequence: s1, Snapshots: []uint64{s1}}
 	overwrite.ModificationTime = osd.Time{Seconds: 1700090000, Nanoseconds: 11}
-	if reply, err := sourceConn.Request(ctx, overwrite); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if reply, err := sourceConn.Request(ctx, overwrite); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("source overwrite", reply, err)
 	}
 	receipt.Clone, receipt.Head, receipt.Source = read(t, src, s1), read(t, src, snapOracleHead), list(t, src)
@@ -186,7 +187,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 		receipt.NativeReads[label] = r
 		return r
 	}
-	for label, snap := range map[string]uint64{"maxsnap": osd.MaxSnapshot, "unallocated": unallocated, "above-seq": s3} {
+	for label, snap := range map[string]uint64{"maxsnap": cephosd.MaxSnap, "unallocated": unallocated, "above-seq": s3} {
 		if r := nativeAt(t, label, snap); !sameObject(r, receipt.Head) {
 			t.Fatalf("native read at %s (%d) is not the head: %+v", label, snap, r)
 		}
@@ -206,7 +207,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 		mtime++
 		r.ModificationTime = osd.Time{Seconds: 1700091000, Nanoseconds: mtime}
 		reply, err := o.Request(ctx, r)
-		if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("destination seed", label, reply, err)
 		}
 		return reply
@@ -237,13 +238,13 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 		reply := entry.Reply
 		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
-		if aggregate == 0 && (err != nil || reply.Flags&osd.ReplyOnDisk == 0) ||
+		if aggregate == 0 && (err != nil || reply.Flags&cephosd.FlagOnDisk == 0) ||
 			aggregate != 0 && (!errors.As(err, &server) || server.Code != aggregate || errors.As(err, &unknown)) {
 			t.Fatalf("%s: copy result %+v %v", what, reply, err)
 		}
 		wantSnap := entry.Input.SourceSnapshot
 		if wantSnap == 0 {
-			wantSnap = osd.HeadSnapshot
+			wantSnap = cephosd.NoSnap
 		}
 		if reply.Code != aggregate || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.Object != dst ||
 			reply.MapEpoch < route.Epoch || reply.MapEpoch < entry.MapEpoch || reply.RetryAttempt != 0 || len(reply.Operations) != 1 || len(reply.RawData) != 0 {
@@ -320,11 +321,11 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 		for index, code := range codes {
 			dst := destination(index, 0)
 			sourceCells(t, code, conns[dst], routes[dst], dst, 0, []sourceCell{
-				{"nosnap", osd.HeadSnapshot, 0, 0, &head},
-				{"maxsnap", osd.MaxSnapshot, 0, 0, &head},
+				{"nosnap", cephosd.NoSnap, 0, 0, &head},
+				{"maxsnap", cephosd.MaxSnap, 0, 0, &head},
 				{"unallocated", unallocated, 0, 0, &head},
-				{"maxsnap-clone-version", osd.MaxSnapshot, clone.Version, -34, nil},
-				{"maxsnap-head-version", osd.MaxSnapshot, head.Version, 0, &head},
+				{"maxsnap-clone-version", cephosd.MaxSnap, clone.Version, -34, nil},
+				{"maxsnap-head-version", cephosd.MaxSnap, head.Version, 0, &head},
 				{"uncovered", s0, 0, -2, nil},
 				{"head-version-1", 0, 1, -34, nil},
 				{"head-version-max", 0, math.MaxUint64, -75, nil},
@@ -372,7 +373,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 				{"self-clone", osd.CopyFromInput{SourceName: src, SourceSnapshot: s1}},
 				{"self-clone-key", osd.CopyFromInput{SourceName: src, SourceKey: src, SourceSnapshot: s1}},
 				{"self-uncovered", osd.CopyFromInput{SourceName: src, SourceSnapshot: s0}},
-				{"self-maxsnap", osd.CopyFromInput{SourceName: src, SourceSnapshot: osd.MaxSnapshot}},
+				{"self-maxsnap", osd.CopyFromInput{SourceName: src, SourceSnapshot: cephosd.MaxSnap}},
 				{"self-clone-version", osd.CopyFromInput{SourceName: src, SourceSnapshot: s1, SourceVersion: clone.Version}},
 				{"snapdir", osd.CopyFromInput{SourceName: destination(index, 0), SourceSnapshot: math.MaxUint64}},
 			} {

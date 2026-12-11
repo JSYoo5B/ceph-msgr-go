@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -342,11 +343,11 @@ func splitCutTestFrames(t *testing.T) (first, second, other, control []byte) {
 		}
 		return b.Bytes()
 	}
-	var caps []mdsproto.CapReconnect
+	var caps []cephmds.CapReconnect
 	for i := range 30 {
-		caps = append(caps, mdsproto.CapReconnect{Ino: 0x10000000001 + uint64(i), Path: strings.Repeat("s", 225), PathBase: 0x10000000000})
+		caps = append(caps, cephmds.CapReconnect{Ino: 0x10000000001 + uint64(i), Path: strings.Repeat("s", 225), PathBase: 0x10000000000})
 	}
-	reconnect := func(seq uint64, chunk []mdsproto.CapReconnect, more bool) []byte {
+	reconnect := func(seq uint64, chunk []cephmds.CapReconnect, more bool) []byte {
 		m, err := mdsproto.EncodeReconnect(chunk, nil, more)
 		if err != nil {
 			t.Fatal(err)

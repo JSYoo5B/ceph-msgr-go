@@ -5,12 +5,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
-
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 func TestOSDTruncateFieldsAndTrimmedWrites(t *testing.T) {
@@ -50,7 +49,7 @@ func TestOSDTruncateFieldsAndTrimmedWrites(t *testing.T) {
 			if !bytes.Contains(m.Front, binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(nil, 17000), 1000), 280000), 1)) {
 				t.Fatal("request did not carry the truncate fields")
 			}
-			reply := osdXattrSyntheticReply(t, []Operation{tc.echo}, [][]byte{nil}, []int32{0}, 0, uint64(osdproto.FlagOnDisk|osdproto.FlagAck))
+			reply := osdXattrSyntheticReply(t, []Operation{tc.echo}, [][]byte{nil}, []int32{0}, 0, uint64(cephosd.FlagOnDisk|cephosd.FlagAck))
 			reply.Transaction = m.Transaction
 			_ = osdMapsWrite(peer, reply)
 			got := <-done

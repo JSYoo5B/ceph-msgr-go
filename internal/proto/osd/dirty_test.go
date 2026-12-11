@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -42,7 +43,7 @@ func TestDirtyOperationsEncodeInputless(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			modes, env, data := dirtyEnvelope(t, Operation{Code: tc.code})
-			if modes != uint32(tc.mode|FlagOnDisk|FlagReturnVec) {
+			if modes != uint32(tc.mode|cephosd.FlagOnDisk|FlagReturnVec) {
 				t.Fatalf("request mode %#x", modes)
 			}
 			if binary.LittleEndian.Uint16(env[0:2]) != tc.opcode {
@@ -103,7 +104,7 @@ func TestDirtyOperationsRejectExtras(t *testing.T) {
 			"truncate":        {{Code: code, TruncateSize: 1, TruncateSequence: 2}},
 			"xattr":           {{Code: code, Xattr: XattrInput{Name: "k"}}},
 		} {
-			if _, _, err := ValidateOperations(ops, wire.DefaultLimit); !errors.Is(err, ErrOperation) && !errors.Is(err, ErrRequest) {
+			if _, _, err := ValidateOperations(ops, wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) && !errors.Is(err, ErrRequest) {
 				t.Fatalf("%#x %s must be refused, got %v", code, name, err)
 			}
 		}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -178,7 +179,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	}
 	requireSuccess := func(t *testing.T, r osd.Reply, err error) {
 		t.Helper()
-		if err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&uint64(osd.ReplyOnDisk) == 0 {
+		if err != nil || r.Code != 0 || len(r.Operations) != 1 || r.Operations[0].Result != 0 || r.Flags&uint64(cephosd.FlagOnDisk) == 0 {
 			t.Fatal("expected known ONDISK write", r.Code, err)
 		}
 	}

@@ -2,8 +2,10 @@ package control
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 )
@@ -64,10 +66,10 @@ type ManagerState struct {
 	Available        bool // Last received MgrMap value, not a live daemon probe.
 	Name             string
 	GlobalID         uint64
-	Endpoints        []string         // msgr2 dial endpoints from the last authenticated map; address family may differ from Endpoint.
-	Standbys         []StandbyManager // Last known authenticated map members, not daemon readiness or connection targets.
-	EnabledModules   []string         // Explicit enable set, not a computed always-on or running list.
-	AvailableModules []ManagerModule  // Last active-daemon report, not session readiness or authorization.
+	Endpoints        []string              // msgr2 dial endpoints from the last authenticated map; address family may differ from Endpoint.
+	Standbys         []StandbyManager      // Last known authenticated map members, not daemon readiness or connection targets.
+	EnabledModules   []string              // Explicit enable set, not a computed always-on or running list.
+	AvailableModules []cephmaps.ModuleInfo // Last active-daemon report, not session readiness or authorization.
 	// AlwaysOnModules preserves the policy's raw Ceph release codes and module
 	// names. It does not select a release or compute the running module set.
 	AlwaysOnModules map[uint32][]string
@@ -84,34 +86,6 @@ type ManagerState struct {
 type StandbyManager struct {
 	Name     string
 	GlobalID uint64 // MGR daemon global ID, distinct from the authenticated client ID.
-}
-
-// ManagerModule describes an active MGR's last reported module load capability
-// in the authenticated map. CanRun does not establish a running module, client
-// readiness or permission; ErrorString preserves the raw reported diagnostic.
-type ManagerModule struct {
-	Name        string
-	CanRun      bool
-	ErrorString string
-	Options     map[string]ManagerModuleOption // Reported schema, not current configured values.
-}
-
-// ManagerModuleOption preserves a module's advertised option schema. Type,
-// Level and Flags are raw metadata codes; the strings are not interpreted as
-// configured values or evidence of client permission.
-type ManagerModuleOption struct {
-	Name            string
-	Type            uint8
-	Level           uint8
-	Flags           uint32
-	DefaultValue    string
-	Min             string
-	Max             string
-	EnumAllowed     []string
-	Description     string
-	LongDescription string
-	Tags            []string
-	SeeAlso         []string
 }
 
 // TicketState exposes local renewal scheduling without keys or opaque proofs.
@@ -159,18 +133,16 @@ func (c *Client) Snapshot() State {
 	}
 	state.Manager.ForceDisabledModules = append([]string(nil), c.core.MgrMap.ForceDisabledModules...)
 	for _, module := range c.core.MgrMap.AvailableModules {
-		reported := ManagerModule{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
+		// The snapshot owns its option maps and slices.
+		reported := module
+		reported.Options = nil
 		if len(module.Options) != 0 {
-			reported.Options = make(map[string]ManagerModuleOption, len(module.Options))
+			reported.Options = make(map[string]cephmaps.ModuleOption, len(module.Options))
 			for name, option := range module.Options {
-				reported.Options[name] = ManagerModuleOption{
-					Name: option.Name, Type: option.Type, Level: option.Level, Flags: option.Flags,
-					DefaultValue: option.DefaultValue, Min: option.Min, Max: option.Max,
-					Description: option.Description, LongDescription: option.LongDescription,
-					EnumAllowed: append([]string(nil), option.EnumAllowed...),
-					Tags:        append([]string(nil), option.Tags...),
-					SeeAlso:     append([]string(nil), option.SeeAlso...),
-				}
+				option.EnumAllowed = append([]string(nil), option.EnumAllowed...)
+				option.Tags = append([]string(nil), option.Tags...)
+				option.SeeAlso = append([]string(nil), option.SeeAlso...)
+				reported.Options[name] = option
 			}
 		}
 		state.Manager.AvailableModules = append(state.Manager.AvailableModules, reported)

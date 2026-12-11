@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 )
@@ -18,9 +19,9 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 		name string
 		op   Operation
 	}{
-		{"crc32c", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumCRC32C, ChunkSize: 4, Seed: 0xffffffff}}},
-		{"xxhash32", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash32, ChunkSize: 4, Seed: 0xffffffff}}},
-		{"xxhash64", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: ChecksumXXHash64, ChunkSize: 4, Seed: 0xfedcba9876543210}}},
+		{"crc32c", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 4, Seed: 0xffffffff}}},
+		{"xxhash32", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash32, ChunkSize: 4, Seed: 0xffffffff}}},
+		{"xxhash64", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64, ChunkSize: 4, Seed: 0xfedcba9876543210}}},
 		{"mapext", Operation{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}},
 	} {
 		for _, version := range []int{6, 8} {
@@ -44,7 +45,7 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 					tailBytes, flagsOffset = 59, 8
 				}
 				tail := len(head.Front) - tailBytes
-				for _, snap := range []uint64{1, 4, MaxSnap, NoSnap, 0} {
+				for _, snap := range []uint64{1, 4, cephosd.MaxSnap, cephosd.NoSnap, 0} {
 					r.ReadSnap = snap
 					message, err := encode(r)
 					if err != nil {
@@ -52,16 +53,16 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 					}
 					wantSnap := snap
 					if snap == 0 {
-						wantSnap = NoSnap
+						wantSnap = cephosd.NoSnap
 					}
 					want := bytes.Clone(head.Front)
 					binary.LittleEndian.PutUint64(want[tail:], wantSnap)
-					if !bytes.Equal(message.Front, want) || !bytes.Equal(message.Data, head.Data) || binary.LittleEndian.Uint64(message.Front[tail+8:]) != 0 || binary.LittleEndian.Uint32(message.Front[tail+16:]) != 0 || binary.LittleEndian.Uint32(message.Front[flagsOffset:]) != uint32(FlagRead|FlagOnDisk|FlagReturnVec) {
+					if !bytes.Equal(message.Front, want) || !bytes.Equal(message.Data, head.Data) || binary.LittleEndian.Uint64(message.Front[tail+8:]) != 0 || binary.LittleEndian.Uint32(message.Front[tail+16:]) != 0 || binary.LittleEndian.Uint32(message.Front[flagsOffset:]) != uint32(FlagRead|cephosd.FlagOnDisk|FlagReturnVec) {
 						t.Fatal("read snap changed operation, flags, seed, or write context", snap)
 					}
 					if version == 8 {
 						target, err := DecodeRequestV8AdmissionTarget(message, 1024)
-						if err != nil || target.Object.Snap != NoSnap || target.PG != r.PG || target.Object.Hash != r.Hash {
+						if err != nil || target.Object.Snap != cephosd.NoSnap || target.PG != r.PG || target.Object.Hash != r.Hash {
 							t.Fatal("snapshot metadata read changed head-object backoff identity", target, err)
 						}
 					}
@@ -92,7 +93,7 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 						t.Fatal("head-only operation admitted at a snapshot", op.Code, err)
 					}
 				}
-				compoundError := ErrOperation
+				compoundError := cephosd.ErrOperation
 				if r.Operations[0].Code == ceph.OSDOpChecksum {
 					// Head CHECKSUM compounds are supported; selecting a snapshot
 					// still violates their request scope. MAPEXT remains standalone.

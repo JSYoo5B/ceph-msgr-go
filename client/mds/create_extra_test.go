@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"reflect"
 	"testing"
 
@@ -17,12 +18,12 @@ import (
 func TestMDSReplyDecodeCreateExtra(t *testing.T) {
 	for name, tc := range map[string]struct {
 		hex  string
-		want CreateExtra
+		want cephmds.CreateExtra
 	}{
-		"bare inode":       {"0100000000010000", CreateExtra{Ino: 0x10000000001}},
-		"native empty set": {"01010c000000000000000000000000000000", CreateExtra{Delegation: true}},
+		"bare inode":       {"0100000000010000", cephmds.CreateExtra{Ino: 0x10000000001}},
+		"native empty set": {"01010c000000000000000000000000000000", cephmds.CreateExtra{Delegation: true}},
 		"native one range": {"01011c00000001000000000000000100000001000000000000000a00000000000000",
-			CreateExtra{Ino: 1, Delegation: true, Delegated: []InodeRange{{Start: 1, Length: 10}}}},
+			cephmds.CreateExtra{Ino: 1, Delegation: true, Delegated: []cephmds.InodeRange{{Start: 1, Length: 10}}}},
 	} {
 		raw, err := hex.DecodeString(tc.hex)
 		if err != nil {
@@ -49,23 +50,23 @@ func TestCephFSDelegInoIsDecodeOnly(t *testing.T) {
 	if !FeatureBitsetHas(ClientFeatures(c), ceph.CephFSFeatureDelegIno) || FeatureBitsetHas(SessionClientFeatures(), ceph.CephFSFeatureDelegIno) {
 		t.Fatal("DELEG_INO must be declared by the CephFS profile only")
 	}
-	for _, flags := range []uint32{mdsproto.RequestFlagAsync, mdsproto.RequestFlagAsync | RequestFlagWantDentry, mdsproto.RequestFlagAsync | mdsproto.RequestFlagReplay} {
-		if call, err := s.Submit(ctx, Request{Op: OpCreate, Flags: flags, Path: FilePath{Ino: 1, Path: "async"}}); err == nil || call != nil {
+	for _, flags := range []uint32{mdsproto.RequestFlagAsync, mdsproto.RequestFlagAsync | cephmds.RequestFlagWantDentry, mdsproto.RequestFlagAsync | mdsproto.RequestFlagReplay} {
+		if call, err := s.Submit(ctx, Request{Op: cephmds.OpCreate, Flags: flags, Path: cephmds.FilePath{Ino: 1, Path: "async"}}); err == nil || call != nil {
 			t.Fatal("ASYNC request admitted", flags)
 		}
 	}
-	call, err := s.Submit(ctx, Request{Op: OpCreate, Flags: RequestFlagWantDentry, Path: FilePath{Ino: 1, Path: "file"}})
+	call, err := s.Submit(ctx, Request{Op: cephmds.OpCreate, Flags: cephmds.RequestFlagWantDentry, Path: cephmds.FilePath{Ino: 1, Path: "file"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The refused submissions sent nothing: the next frame is this CREATE.
 	frame := peer.next(t)
 	sent, err := mdsproto.DecodeClientRequest(frame, 0)
-	if err != nil || sent.Op != OpCreate || frame.Transaction != call.Transaction() || sent.Flags != RequestFlagWantDentry || sent.Ino != 0 {
+	if err != nil || sent.Op != cephmds.OpCreate || frame.Transaction != call.Transaction() || sent.Flags != cephmds.RequestFlagWantDentry || sent.Ino != 0 {
 		t.Fatalf("CREATE on the wire differs: %+v, %v", sent, err)
 	}
 	extra, _ := hex.DecodeString("01011c00000001000000000000000100000001000000000000000a00000000000000")
-	reply := cephfsReply(OpCreate, call.Transaction(), 0, true, nil)
+	reply := cephfsReply(cephmds.OpCreate, call.Transaction(), 0, true, nil)
 	// cephfsReply ends with empty trace, extra and snap blobs.
 	reply.Front = append(reply.Front[:len(reply.Front)-8], append(binary.LittleEndian.AppendUint32(nil, uint32(len(extra))), append(extra, 0, 0, 0, 0)...)...)
 	peer.send(t, reply)
@@ -74,7 +75,7 @@ func TestCephFSDelegInoIsDecodeOnly(t *testing.T) {
 		t.Fatal("reply extra was not kept raw", got.Extra, err)
 	}
 	created, err := got.DecodeCreateExtra()
-	if err != nil || !reflect.DeepEqual(created, CreateExtra{Ino: 1, Delegation: true, Delegated: []InodeRange{{Start: 1, Length: 10}}}) {
+	if err != nil || !reflect.DeepEqual(created, cephmds.CreateExtra{Ino: 1, Delegation: true, Delegated: []cephmds.InodeRange{{Start: 1, Length: 10}}}) {
 		t.Fatal("delegated range lost", created, err)
 	}
 }

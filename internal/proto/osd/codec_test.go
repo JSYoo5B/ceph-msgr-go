@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
@@ -114,8 +115,8 @@ func TestRequestRejectsUnsupportedEncodingAndOperations(t *testing.T) {
 		{"locator hash", func(r *Request) { r.Locator.Hash = 0 }, ErrRequest},
 		{"empty vector", func(r *Request) { r.Operations = nil }, ErrRequest},
 		{"too many ops", func(r *Request) { r.Operations = make([]Operation, MaxOperations+1) }, ErrRequest},
-		{"unsupported bulk xattr", func(r *Request) { r.Operations[0].Code = 0x2302 }, ErrOperation},
-		{"op flags", func(r *Request) { r.Operations[0].Flags = 1 }, ErrOperation},
+		{"unsupported bulk xattr", func(r *Request) { r.Operations[0].Code = 0x2302 }, cephosd.ErrOperation},
+		{"op flags", func(r *Request) { r.Operations[0].Flags = 1 }, cephosd.ErrOperation},
 		{"stat offset", func(r *Request) { r.Operations[0].Offset = 1 }, ErrRequest},
 		{"unbounded read", func(r *Request) { r.Operations[1].Length = 0 }, ErrRequest},
 		{"overflow", func(r *Request) { r.Operations[1].Offset = math.MaxUint64 }, ErrRequest},
@@ -136,13 +137,13 @@ func TestDecodeNativeCephReplies(t *testing.T) {
 			m := oracleReply(t, name)
 			r, err := DecodeReply(m, wire.DefaultLimit)
 			if name == "reply-v6-redirect" {
-				if !errors.Is(err, ErrRedirect) || r.Redirect.Locator != (Locator{Pool: 9, Key: "redirect", Namespace: "tenant", Hash: -1}) || r.Redirect.Object != "next-object" {
+				if !errors.Is(err, cephosd.ErrRedirect) || r.Redirect.Locator != (Locator{Pool: 9, Key: "redirect", Namespace: "tenant", Hash: -1}) || r.Redirect.Object != "next-object" {
 					t.Fatal("redirect must be preserved and rejected", r.Redirect, err)
 				}
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if r.Object != "osd-codec" || r.PG != (PG{Pool: 7, Seed: 0}) || r.Flags != FlagRead|FlagOnDisk|FlagReturnVec || !r.OnDisk() || r.MapEpoch != 11 || r.RetryAttempt != 0 || r.LegacyVersion != (Version{Version: 19, Epoch: 11}) || r.ReplayVersion != (Version{Version: 20, Epoch: 11}) || r.UserVersion != 19 || len(r.Operations) != 2 {
+			if r.Object != "osd-codec" || r.PG != (PG{Pool: 7, Seed: 0}) || r.Flags != FlagRead|cephosd.FlagOnDisk|FlagReturnVec || !r.OnDisk() || r.MapEpoch != 11 || r.RetryAttempt != 0 || r.LegacyVersion != (Version{Version: 19, Epoch: 11}) || r.ReplayVersion != (Version{Version: 20, Epoch: 11}) || r.UserVersion != 19 || len(r.Operations) != 2 {
 				t.Fatal("lost native reply metadata", r)
 			}
 			if !bytes.Equal(r.RawFront, m.Front) || !bytes.Equal(r.RawData, m.Data) || r.Operations[0].Code != ceph.OSDOpStat || r.Operations[1].Code != ceph.OSDOpRead || r.Operations[1].Offset != 2 {
@@ -191,7 +192,7 @@ func TestReplyRejectsTruncationAndMalformedMetadata(t *testing.T) {
 		{"middle", func(m *message.Message) { m.Middle = []byte{0} }, message.ErrFrame},
 		{"pg version", func(m *message.Message) { m.Front[13] = 2 }, wire.ErrVersion},
 		{"op count", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[58:62], math.MaxUint32) }, wire.ErrLimit},
-		{"unknown op", func(m *message.Message) { binary.LittleEndian.PutUint16(m.Front[62:64], 0x2302) }, ErrOperation},
+		{"unknown op", func(m *message.Message) { binary.LittleEndian.PutUint16(m.Front[62:64], 0x2302) }, cephosd.ErrOperation},
 		{"payload length", func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[96:100], math.MaxUint32) }, wire.ErrLimit},
 		{"redirect compat", func(m *message.Message) { m.Front[171] = 2 }, wire.ErrVersion},
 	} {
@@ -260,7 +261,7 @@ func FuzzReplyDecode(f *testing.F) {
 		// Arbitrary inputs must stay bounded before cloning or allocating ops.
 		m := message.Message{Type: ceph.OSDOpReplyMessage, Version: version, CompatVersion: compat, Front: front, Data: data}
 		r, err := DecodeReply(m, 64*1024)
-		if err != nil && !errors.Is(err, ErrRedirect) {
+		if err != nil && !errors.Is(err, cephosd.ErrRedirect) {
 			return
 		}
 		if len(r.Operations) == 0 || len(r.Operations) > MaxOperations || !bytes.Equal(r.RawFront, front) || !bytes.Equal(r.RawData, data) {

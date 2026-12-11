@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"testing"
@@ -66,7 +67,7 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 	}
 	newHead := bytes.Repeat([]byte("new EC head\x00"), 700)
 	written, err := send(nil, osd.Operation{Code: osd.WriteFull, Length: uint64(len(newHead)), Data: newHead})
-	if err != nil || written.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || written.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("head overwrite in a pool-snapshot EC pool", err)
 	}
 	head := poolObserve(t, ctx, 1, object, "", "")

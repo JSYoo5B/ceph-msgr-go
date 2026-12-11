@@ -26,8 +26,9 @@
 // client never sends it again on its own.
 //
 // The OSD profile that selects the request and reply encodings is
-// control.OSDProfile, chosen in control.Options before Dial. The errors of the
-// control API, such as control.ErrUnsupportedFeatures, are package control's;
+// control.OSDProfile, chosen in control.Options before Dial. Shared sentinel
+// errors such as ceph.ErrFeatures are package ceph's, and the OSD protocol
+// errors (ErrOperation, ErrRedirect) and constants are package ceph/osd's;
 // this package defines only the errors of the connections it opens and does
 // not redeclare, alias or forward any other name.
 package osd

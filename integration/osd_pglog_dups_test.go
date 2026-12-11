@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
@@ -305,7 +306,7 @@ func (r *dupHistoryRun) key(incarnation uint32, reply osd.Reply) pgHistoryTarget
 func (r *dupHistoryRun) send(label string, conn *osd.Connection, message osd.Request) osd.Reply {
 	r.t.Helper()
 	reply, err := conn.Request(r.ctx, message)
-	if err != nil || reply.Code != 0 || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 		r.t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
 	}
 	tid := reply.Transaction

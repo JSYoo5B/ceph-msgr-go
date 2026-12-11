@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -60,13 +61,13 @@ func TestDecodeFreshNativeOmapCompareReplies(t *testing.T) {
 		front   int
 	}{
 		{name: "omap-cmp-native-reply-v6-success", ops: omapCompareNativeOperations(),
-			flags: FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, results: []int32{0, 0}, lengths: []uint64{62, 14}, front: 247},
+			flags: cephosd.FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, results: []int32{0, 0}, lengths: []uint64{62, 14}, front: 247},
 		{name: "omap-cmp-native-reply-v6-canceled", ops: omapCompareNativeOperations(),
-			flags: FlagAck | FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, code: -125, results: []int32{-125, 0}, lengths: []uint64{62, 14}, front: 247},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, code: -125, results: []int32{-125, 0}, lengths: []uint64{62, 14}, front: 247},
 		{name: "omap-cmp-native-reply-v6-failok", ops: failOK,
-			flags: FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, results: []int32{-125, 0}, lengths: []uint64{18, 14}, front: 247},
+			flags: cephosd.FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, results: []int32{-125, 0}, lengths: []uint64{18, 14}, front: 247},
 		{name: "omap-cmp-native-reply-v6-enoent", ops: missing,
-			flags: FlagAck | FlagOnDisk | FlagRead | FlagReturnVec, code: -2, results: []int32{-2}, lengths: []uint64{17}, front: 205},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagRead | FlagReturnVec, code: -2, results: []int32{-2}, lengths: []uint64{17}, front: 205},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)

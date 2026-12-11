@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
@@ -132,7 +134,7 @@ func TestServerRequestDecodesNative(t *testing.T) {
 		if m.Transaction != 0x1122 || r.PG != (PG{Pool: 5, Seed: 0x15}) || r.Shard != -1 || r.Hash != 0x8c3d2115 || r.MapEpoch != 77 ||
 			r.Flags != nativeClientOp || r.ReqID != (ReqID{Inc: 7}) || r.ClientInc != 7 || r.MTimeSeconds != 1700000000 ||
 			r.MTimeNanoseconds != 123456789 || r.Locator != (Locator{Pool: 5, Namespace: "ns", Hash: -1}) || r.Object != "go-obj" ||
-			r.SnapID != NoSnap || r.SnapSeq != 3 || len(r.Snaps) != 2 || r.Snaps[0] != 3 || r.Snaps[1] != 2 || r.RetryAttempt != 0 {
+			r.SnapID != cephosd.NoSnap || r.SnapSeq != 3 || len(r.Snaps) != 2 || r.Snaps[0] != 3 || r.Snaps[1] != 2 || r.RetryAttempt != 0 {
 			t.Fatalf("%s: %+v", name, r)
 		}
 		if r.Features&(1<<12) == 0 || len(r.Operations) != 3 || r.Operations[0].Code != ceph.OSDOpWrite || r.Operations[0].Union != extentUnion(4096, 5) ||
@@ -175,8 +177,8 @@ func TestServerEncodersMatchNative(t *testing.T) {
 			{Code: ceph.OSDOpStat, Output: stat}}
 	}
 	at := Version{Epoch: 78, Version: 1234}
-	begin := PGCursor{Object: "a", Hash: 0x15, Pool: 5, Namespace: "ns", Snap: NoSnap}
-	end := PGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Namespace: "ns", Snap: NoSnap}
+	begin := cephosd.PGCursor{Object: "a", Hash: 0x15, Pool: 5, Namespace: "ns", Snap: cephosd.NoSnap}
+	end := cephosd.PGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Namespace: "ns", Snap: cephosd.NoSnap}
 	backoff := func(op uint8) Backoff {
 		return Backoff{PG: PG{Pool: 5, Seed: 0x15}, Shard: -1, MapEpoch: 77, Op: op, ID: 0x3344, Begin: begin, End: end}
 	}
@@ -196,25 +198,25 @@ func TestServerEncodersMatchNative(t *testing.T) {
 			return EncodeServerReply(ServerReply{Object: "go-obj", PG: PG{Pool: 5, Seed: 0x15}, Flags: nativeWrite | nativeRead | nativeRetVec | nativeAck,
 				MapEpoch: 80, Operations: replyOps(nil, nil), Redirect: &Redirect{Locator: Locator{Pool: 9, Namespace: "ns2", Hash: -1}, Object: "other-obj"}}, 0x1122, 0)
 		},
-		"backoff-block":   func() (message.Message, error) { return EncodeBackoff(backoff(BackoffBlock), 0) },
-		"backoff-unblock": func() (message.Message, error) { return EncodeBackoff(backoff(BackoffUnblock), 0) },
+		"backoff-block":   func() (message.Message, error) { return EncodeBackoff(backoff(cephosd.BackoffBlock), 0) },
+		"backoff-unblock": func() (message.Message, error) { return EncodeBackoff(backoff(cephosd.BackoffUnblock), 0) },
 		"watch-notify": func() (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventNotify, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, Payload: []byte("ping"), NotifierGlobalID: 4123}, 0)
+			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, Payload: []byte("ping"), NotifierGlobalID: 4123}, 0)
 		},
 		"watch-complete": func() (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventComplete, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, ReturnCode: -110, NotifierGlobalID: 4123,
+			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, ReturnCode: -110, NotifierGlobalID: 4123,
 				Replies: []NotifyReply{{NotifyIdentity: NotifyIdentity{GlobalID: 4123, Cookie: 0xc00c1e}, Data: []byte("pong")}, {NotifyIdentity: NotifyIdentity{GlobalID: 4124, Cookie: 7}}},
 				Missed:  []NotifyIdentity{{GlobalID: 4200, Cookie: 9}}}, 0)
 		},
 		"watch-disconnect": func() (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: WatchEventDisconnect, Cookie: 0xc00c1e}, 0)
+			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventDisconnect, Cookie: 0xc00c1e}, 0)
 		},
 		"command-reply": func() (message.Message, error) {
 			return command.CommandReplyFor(ceph.TellCommandMessage, 0x55, -13, "permission denied", []byte("out"), 1<<20)
 		},
 		"osdmap": func() (message.Message, error) {
-			return maps.EncodeOSDMessage(maps.OSDMessage{FSID: [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff},
-				OldestMap: 60, NewestMap: 80, IncrementalMaps: []maps.OSDBlob{{Epoch: 79, Data: []byte("incremental-79")}}, FullMaps: []maps.OSDBlob{{Epoch: 80, Data: []byte("full-map-80")}}}, 0)
+			return maps.EncodeOSDMessage(cephmaps.OSDMessage{FSID: [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff},
+				OldestMap: 60, NewestMap: 80, IncrementalMaps: []cephmaps.OSDBlob{{Epoch: 79, Data: []byte("incremental-79")}}, FullMaps: []cephmaps.OSDBlob{{Epoch: 80, Data: []byte("full-map-80")}}}, 0)
 		},
 	}
 	for name, encode := range cases {
@@ -234,7 +236,7 @@ func TestServerEncodersMatchNative(t *testing.T) {
 		}
 	}
 	ack, err := DecodeBackoff(peerMessage(t, vectors, "backoff-ack"), 0)
-	if err != nil || ack.Op != BackoffAckBlock || ack.ID != 0x3344 || ack.PG != (PG{Pool: 5, Seed: 0x15}) || ack.Shard != -1 || ack.MapEpoch != 77 ||
+	if err != nil || ack.Op != cephosd.BackoffAckBlock || ack.ID != 0x3344 || ack.PG != (PG{Pool: 5, Seed: 0x15}) || ack.Shard != -1 || ack.MapEpoch != 77 ||
 		ack.Begin.Object != "a" || ack.End.Hash != 0x80000015 {
 		t.Fatal("native ACK_BLOCK", ack, err)
 	}

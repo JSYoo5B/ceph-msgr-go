@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -67,7 +68,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	read := osd.Operation{Code: osd.Read, Length: 4096}
 
 	reply, err := send("redirected", redirect("redirect-target"))
-	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("set redirect", err)
 	}
 	got, err := send("redirected", read)
@@ -108,7 +109,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	src := poolObserve(t, ctx, 1, "redirected", "", "")
 	// The OSD proxies the write to the target: the target changes and the
 	// redirect keeps reading it.
-	if werr != nil || wreply.Flags&osd.ReplyOnDisk == 0 || !bytes.Equal(tgt.Data, written) || !bytes.Equal(src.Data, written) {
+	if werr != nil || wreply.Flags&cephosd.FlagOnDisk == 0 || !bytes.Equal(tgt.Data, written) || !bytes.Equal(src.Data, written) {
 		t.Fatalf("write through the redirect: err=%v target %q redirected %q", werr, tgt.Data, src.Data)
 	}
 	// Other writes are proxied too: an APPEND and a SETXATTR land on the
@@ -118,7 +119,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 		{Code: osd.Append, Length: uint64(len(tail)), Data: tail},
 		{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "via-redirect"}, Data: []byte("proxied")},
 	} {
-		if r, err := send("redirected", op); err != nil || r.Flags&osd.ReplyOnDisk == 0 {
+		if r, err := send("redirected", op); err != nil || r.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatalf("opcode %#x through the redirect: %v", op.Code, err)
 		}
 	}
@@ -132,7 +133,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	// An OMAP write is proxied too; the target's OMAP, read directly in pool 2
 	// (not through the redirect), holds the new value.
 	omapValue := []byte("omap through the redirect")
-	if r, err := send("redirected", osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "via-redirect", Value: omapValue}}}}); err != nil || r.Flags&osd.ReplyOnDisk == 0 {
+	if r, err := send("redirected", osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "via-redirect", Value: omapValue}}}}); err != nil || r.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("OMAP write through the redirect", err)
 	}
 	direct := poolPlace(t, ctx, 2, "redirect-target", "")
@@ -197,7 +198,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	if _, err := send("doomed", osd.Operation{Code: osd.SetRedirect, Redirect: osd.RedirectInput{TargetPool: pools.ids[2], TargetName: "doomed-target", TargetVersion: doomedTarget.Version}}); err != nil {
 		t.Fatal("set the second redirect", err)
 	}
-	if reply, err := send("doomed", osd.Operation{Code: osd.Delete}); err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if reply, err := send("doomed", osd.Operation{Code: osd.Delete}); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("delete of a redirected object", err)
 	}
 	route := poolPlace(t, ctx, 1, "doomed", "")

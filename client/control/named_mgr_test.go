@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"io"
 	"net"
 	"strings"
@@ -14,13 +15,12 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 var namedMgrVersion = ceph.Command{JSON: []byte(`{"prefix":"version"}`), Input: []byte{0, 255, 7}}
 
-func namedMgrMap(t *testing.T, c *Client, mutate func(*maps.Mgr)) {
+func namedMgrMap(t *testing.T, c *Client, mutate func(*cephmaps.Mgr)) {
 	t.Helper()
 	c.core.Mu.Lock()
 	m, source := c.core.MgrMap, c.core.Mon
@@ -44,7 +44,7 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 	if _, err := c.WaitMgrMap(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
-	namedMgrMap(t, c, func(*maps.Mgr) {})
+	namedMgrMap(t, c, func(*cephmaps.Mgr) {})
 	for _, tc := range []struct {
 		name string
 		want error
@@ -96,7 +96,7 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 	c.core.Mu.Lock()
 	before := c.core.Mgr
 	c.core.Mu.Unlock()
-	namedMgrMap(t, c, func(*maps.Mgr) {})
+	namedMgrMap(t, c, func(*cephmaps.Mgr) {})
 	if _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestNamedMgrSelectedBindingSurvivesNoChangesAndRejectsEveryIdentityChange(t
 			}
 			c.core.Mu.Unlock()
 			if field == "stale-source" {
-				m := mockMgrMapWithStandbys(maps.Mgr{Name: "wrong", GlobalID: 101, Addresses: original}, 100, nil)
+				m := mockMgrMapWithStandbys(cephmaps.Mgr{Name: "wrong", GlobalID: 101, Addresses: original}, 100, nil)
 				if _, err := c.core.HandleMap(new(messenger.Session), m); err != nil {
 					t.Fatal(err)
 				}
@@ -186,7 +186,7 @@ func TestNamedMgrNameOnlyMapSwitchRetiresStartedCallsWithoutReplay(t *testing.T)
 		started <- err
 	}()
 	nextTellRequest(t, ctx, f) // The server has observed the command; its reply is withheld.
-	namedMgrMap(t, c, func(m *maps.Mgr) { m.Name = "renamed" })
+	namedMgrMap(t, c, func(m *cephmaps.Mgr) { m.Name = "renamed" })
 	var unknown *messenger.OutcomeUnknownError
 	if err := admissionResult(t, ctx, started); !errors.Is(err, ErrManagerTargetChanged) || !errors.As(err, &unknown) {
 		t.Fatal("started name-bound tell lost its unknown result", err)
@@ -287,7 +287,7 @@ func TestNamedMgrWriterQueueMapSwitchSeparatesUnstartedAndUnknown(t *testing.T) 
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	namedMgrMap(t, c, func(m *maps.Mgr) { m.Name = "replacement" })
+	namedMgrMap(t, c, func(m *cephmaps.Mgr) { m.Name = "replacement" })
 	var unknown *messenger.OutcomeUnknownError
 	if err := admissionResult(t, ctx, second); !errors.Is(err, ErrManagerTargetChanged) || errors.As(err, &unknown) {
 		t.Fatal("queued command became uncertain or rerouted", err)
@@ -405,7 +405,7 @@ func TestNamedMgrSetupSwitchNeverDialsReplacement(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			namedMgrMap(t, c, func(m *maps.Mgr) { m.Name = "replacement" })
+			namedMgrMap(t, c, func(m *cephmaps.Mgr) { m.Name = "replacement" })
 			once.Do(func() { close(release) })
 			err = admissionResult(t, ctx, finished)
 			var unknown *messenger.OutcomeUnknownError

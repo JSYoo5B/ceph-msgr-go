@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -171,7 +172,7 @@ func TestInventoryOperationsRetainFreshNativeRequests(t *testing.T) {
 				if f.Decoded.Features != features || features&FeatureCachePool != 0 {
 					t.Fatal("native vector must carry the default features without the cache-pool capability")
 				}
-				flags := FlagOnDisk | FlagReturnVec | shape.flags
+				flags := cephosd.FlagOnDisk | FlagReturnVec | shape.flags
 				offset := 8
 				if version != 6 {
 					offset = 32

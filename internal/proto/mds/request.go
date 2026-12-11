@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -20,9 +21,6 @@ const (
 	// RequestHeadVersion is CEPH_MDS_REQUEST_HEAD_VERSION; it requires the
 	// MDS to advertise CEPHFS_FEATURE_32BITS_RETRY_FWD and HAS_OWNER_UIDGID.
 	RequestHeadVersion = 3
-	// RequestArgsBytes is sizeof(union ceph_mds_request_args) (packed; the
-	// setattr member is the largest).
-	RequestArgsBytes = 56
 	// RequestHeadBytes is sizeof(struct ceph_mds_request_head), the
 	// struct_len a v3 head reports.
 	RequestHeadBytes = 118
@@ -34,104 +32,34 @@ const (
 )
 
 const (
-	RequestFlagReplay            = 1
-	RequestFlagWantDentry        = 2
-	RequestFlagAsync             = 4
-	ReaddirReplyBitflags         = 1
-	ReaddirFragEnd               = 1
-	ReaddirFragComplete          = 1 << 8
-	ReaddirHashOrder             = 1 << 9
-	ReaddirOffsetHash            = 1 << 10
-	OpWriteBit                   = 0x001000
-	CapFlagAuth                  = 1
-	CapFlagRelease               = 2
-	DirAuthParent                = -1
-	NoSnap                uint64 = 0xfffffffffffffffe
+	RequestFlagReplay           = 1
+	RequestFlagAsync            = 4
+	ReaddirReplyBitflags        = 1
+	ReaddirFragEnd              = 1
+	ReaddirFragComplete         = 1 << 8
+	ReaddirHashOrder            = 1 << 9
+	ReaddirOffsetHash           = 1 << 10
+	OpWriteBit                  = 0x001000
+	CapFlagAuth                 = 1
+	CapFlagRelease              = 2
+	DirAuthParent               = -1
+	NoSnap               uint64 = 0xfffffffffffffffe
 )
 
 // Metadata operation codes (CEPH_MDS_OP_*).
 const (
-	OpLookup          uint32 = 0x00100
-	OpGetattr         uint32 = 0x00101
-	OpLookupHash      uint32 = 0x00102
-	OpLookupParent    uint32 = 0x00103
-	OpLookupIno       uint32 = 0x00104
-	OpLookupName      uint32 = 0x00105
 	OpGetVxattr       uint32 = 0x00106
-	OpSetxattr        uint32 = 0x01105
-	OpRmxattr         uint32 = 0x01106
-	OpSetlayout       uint32 = 0x01107
-	OpSetattr         uint32 = 0x01108
-	OpSetFileLock     uint32 = 0x01109
-	OpGetFileLock     uint32 = 0x00110
-	OpSetDirLayout    uint32 = 0x0110a
-	OpMknod           uint32 = 0x01201
-	OpLink            uint32 = 0x01202
-	OpUnlink          uint32 = 0x01203
-	OpRename          uint32 = 0x01204
-	OpMkdir           uint32 = 0x01220
-	OpRmdir           uint32 = 0x01221
-	OpSymlink         uint32 = 0x01222
-	OpCreate          uint32 = 0x01301
-	OpOpen            uint32 = 0x00302
-	OpReaddir         uint32 = 0x00305
-	OpLookupSnap      uint32 = 0x00400
-	OpMksnap          uint32 = 0x01400
-	OpRmsnap          uint32 = 0x01401
-	OpLssnap          uint32 = 0x00402
-	OpRenamesnap      uint32 = 0x01403
 	OpReaddirSnapdiff uint32 = 0x01404
 	OpFileBlockdiff   uint32 = 0x01405
 )
 
 var ErrRequest = errors.New("ceph mds: invalid client request or reply wire data")
 
-// FilePath is the filepath encoding: a base inode (0 for a purely relative
-// path) and a relative path string.
-type FilePath struct {
-	Ino  uint64
-	Path string
-}
-
-// RequestRelease is one ceph_mds_request_release record followed by its
-// dentry name. The caller owns the capability/lease state it describes.
-type RequestRelease struct {
-	Ino, CapID                                   uint64
-	Caps, Wanted, Seq, IssueSeq, MSeq, DentrySeq uint32
-	DentryName                                   string
-}
-
-// ClientRequest is one MClientRequest (header v6/compat1, request head v3).
-// Args is the raw packed ceph_mds_request_args union; op-specific builders
-// fill it. Retry and Forward are the 32-bit attempt counts; their low bytes
-// are also written to the legacy u8 fields as the native encoder does.
-type ClientRequest struct {
-	OldestClientTID      uint64
-	MDSMapEpoch          uint32
-	Flags                uint32
-	Retry, Forward       uint32
-	Op                   uint32
-	CallerUID, CallerGID uint32
-	Ino                  uint64
-	Args                 [RequestArgsBytes]byte
-	OwnerUID, OwnerGID   uint32
-	Path, Path2          FilePath
-	Releases             []RequestRelease
-	Stamp                Time
-	GIDs                 []uint64
-	AlternateName        []byte
-	FscryptAuth          []byte
-	FscryptFile          []byte
-	// Data is the request's data segment: a setxattr value, or the encoded
-	// xattr map of a create. It is not part of the front.
-	Data []byte
-}
-
 // EncodeClientRequest builds the current MClientRequest front. tid is placed
 // in the Messenger header by the caller. The MDS's advertised CephFS features
 // must include 32BITS_RETRY_FWD and HAS_OWNER_UIDGID: older head versions are
 // not produced.
-func EncodeClientRequest(r ClientRequest, mdsFeatures []byte) (message.Message, error) {
+func EncodeClientRequest(r cephmds.ClientRequest, mdsFeatures []byte) (message.Message, error) {
 	if !FeatureBitsetHas(mdsFeatures, ceph.CephFSFeature32BitsRetryFwd) || !FeatureBitsetHas(mdsFeatures, ceph.CephFSFeatureHasOwnerUIDGID) {
 		return message.Message{}, ErrRequest
 	}
@@ -146,7 +74,7 @@ func EncodeClientRequest(r ClientRequest, mdsFeatures []byte) (message.Message, 
 // legacy u8 retry and forward counts are the low bytes of the 32-bit ones,
 // version 2 adds the 32-bit counts and version 3 the struct length and the
 // owner IDs. The caller has checked the release and GID counts.
-func encodeRequestFront(r ClientRequest, headVersion uint16) []byte {
+func encodeRequestFront(r cephmds.ClientRequest, headVersion uint16) []byte {
 	e := wire.Encoder{}
 	e.U16(headVersion)
 	e.U64(r.OldestClientTID)
@@ -195,7 +123,7 @@ func encodeRequestFront(r ClientRequest, headVersion uint16) []byte {
 	return e.Data
 }
 
-func encodeFilePath(e *wire.Encoder, p FilePath) {
+func encodeFilePath(e *wire.Encoder, p cephmds.FilePath) {
 	e.U8(1)
 	e.U64(p.Ino)
 	e.String(p.Path)
@@ -204,8 +132,8 @@ func encodeFilePath(e *wire.Encoder, p FilePath) {
 // DecodeClientRequest decodes the exact current layout produced by
 // EncodeClientRequest. It exists for independent vector comparison and
 // synthetic peers; the MDS-side legacy head versions are not accepted.
-func DecodeClientRequest(m message.Message, limit uint32) (ClientRequest, error) {
-	var r ClientRequest
+func DecodeClientRequest(m message.Message, limit uint32) (cephmds.ClientRequest, error) {
+	var r cephmds.ClientRequest
 	data := m.Data
 	m.Data = nil
 	raw, err := plainFront(m, ceph.ClientRequestMessage, 6, 1, limit)
@@ -227,7 +155,7 @@ func DecodeClientRequest(m message.Message, limit uint32) (ClientRequest, error)
 	legacyRetry, legacyForward := d.U8(), d.U8()
 	releases := uint32(d.U16())
 	r.Op, r.CallerUID, r.CallerGID, r.Ino = d.U32(), d.U32(), d.U32(), d.U64()
-	copy(r.Args[:], d.Raw(RequestArgsBytes))
+	copy(r.Args[:], d.Raw(cephmds.RequestArgsBytes))
 	r.Retry, r.Forward = d.U32(), d.U32()
 	if d.U32() != RequestHeadBytes || legacyRetry != uint8(r.Retry) || legacyForward != uint8(r.Forward) {
 		d.Fail(ErrRequest)
@@ -239,10 +167,10 @@ func DecodeClientRequest(m message.Message, limit uint32) (ClientRequest, error)
 		releases = 0
 	}
 	if releases != 0 {
-		r.Releases = make([]RequestRelease, releases)
+		r.Releases = make([]cephmds.RequestRelease, releases)
 	}
 	for i := range r.Releases {
-		rel := RequestRelease{Ino: d.U64(), CapID: d.U64(), Caps: d.U32(), Wanted: d.U32(), Seq: d.U32(), IssueSeq: d.U32(), MSeq: d.U32(), DentrySeq: d.U32()}
+		rel := cephmds.RequestRelease{Ino: d.U64(), CapID: d.U64(), Caps: d.U32(), Wanted: d.U32(), Seq: d.U32(), IssueSeq: d.U32(), MSeq: d.U32(), DentrySeq: d.U32()}
 		rel.DentryName = string(d.Raw(d.U32()))
 		r.Releases[i] = rel
 	}
@@ -256,16 +184,16 @@ func DecodeClientRequest(m message.Message, limit uint32) (ClientRequest, error)
 	}
 	r.AlternateName, r.FscryptAuth, r.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
 	if err := d.Done(); err != nil {
-		return ClientRequest{}, err
+		return cephmds.ClientRequest{}, err
 	}
 	return r, nil
 }
 
-func decodeFilePath(d *wire.Decoder) FilePath {
+func decodeFilePath(d *wire.Decoder) cephmds.FilePath {
 	if d.U8() != 1 {
 		d.Fail(wire.ErrVersion)
 	}
-	return FilePath{Ino: d.U64(), Path: d.String()}
+	return cephmds.FilePath{Ino: d.U64(), Path: d.String()}
 }
 
 func cloneOrNil(b []byte) []byte {
@@ -293,50 +221,25 @@ func plainFront(m message.Message, typ, version, compat uint16, limit uint32) ([
 	return bytes.Clone(m.Front), nil
 }
 
-// RequestForward is MClientRequestForward: the MDS forwarded the request to
-// another rank. The TID is in the Messenger header. Native MDSs always set
-// MustResend; resending is the caller's decision.
-type RequestForward struct {
-	DestinationMDS int32
-	Forward        int32
-	MustResend     bool
-}
-
 // DecodeRequestForward accepts the native constructor's header (version 1,
 // compat 1 after canonical encode normalization).
-func DecodeRequestForward(m message.Message, limit uint32) (RequestForward, error) {
+func DecodeRequestForward(m message.Message, limit uint32) (cephmds.RequestForward, error) {
 	raw, err := plainFront(m, ceph.ClientRequestForwardMessage, 1, 1, limit)
 	if err != nil {
-		return RequestForward{}, err
+		return cephmds.RequestForward{}, err
 	}
 	d := wire.NewDecoder(raw)
-	f := RequestForward{DestinationMDS: int32(d.U32()), Forward: int32(d.U32()), MustResend: d.Bool()}
+	f := cephmds.RequestForward{DestinationMDS: int32(d.U32()), Forward: int32(d.U32()), MustResend: d.Bool()}
 	if err := d.Done(); err != nil {
-		return RequestForward{}, err
+		return cephmds.RequestForward{}, err
 	}
 	return f, nil
 }
 
-// ReplyHead is ceph_mds_reply_head. Result is the signed wire code (Linux
-// numbering). Safe distinguishes an unsafe (not yet journaled) reply from the
-// safe one; IsDentry/IsTarget select trace records.
-type ReplyHead struct {
-	Op                       uint32
-	Result                   int32
-	MDSMapEpoch              uint32
-	Safe, IsDentry, IsTarget bool
-}
-
-// ClientReply is one MClientReply with its raw trace, extra and snap blobs.
-type ClientReply struct {
-	ReplyHead
-	Trace, Extra, Snap []byte
-}
-
 // DecodeClientReply decodes the reply envelope. Pinned MClientReply uses the
 // default header version/compat (1/1 after canonical encode normalization).
-func DecodeClientReply(m message.Message, limit uint32) (ClientReply, error) {
-	var r ClientReply
+func DecodeClientReply(m message.Message, limit uint32) (cephmds.ClientReply, error) {
+	var r cephmds.ClientReply
 	raw, err := plainFront(m, ceph.ClientReplyMessage, 1, 1, limit)
 	if err != nil {
 		return r, err
@@ -346,7 +249,7 @@ func DecodeClientReply(m message.Message, limit uint32) (ClientReply, error) {
 	r.Safe, r.IsDentry, r.IsTarget = d.Bool(), d.Bool(), d.Bool()
 	r.Trace, r.Extra, r.Snap = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
 	if err := d.Done(); err != nil {
-		return ClientReply{}, err
+		return cephmds.ClientReply{}, err
 	}
 	return r, nil
 }

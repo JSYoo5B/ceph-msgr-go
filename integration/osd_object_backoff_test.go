@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -463,12 +464,12 @@ samePGPair:
 	}
 	evidence.Block = block
 	evidence.TimingsMS["go_send_to_block"] = float64(blocked.Sub(sent).Microseconds()) / 1000
-	if block.Op != osd.BackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.ID == 0 ||
+	if block.Op != cephosd.BackoffBlock || block.Pool != uint64(route.Pool) || block.Seed != route.PG || block.Shard != -1 || block.ID == 0 ||
 		block.MapEpoch < route.Epoch || block.Source.ID != primary || block.GlobalID != c.Snapshot().GlobalID || block.SessionGeneration == 0 || len(block.RawFront) == 0 {
 		t.Fatal("native object BLOCK PG/epoch/session identity differs", block, route)
 	}
 	if block.Begin.Object != x || block.End.Object != x || !bytes.Equal(block.Begin.Raw, block.End.Raw) || block.Begin.Hash != route.Hash ||
-		block.Begin.Pool != route.Pool || block.Begin.Namespace != "" || block.Begin.Max || block.Begin.Snapshot != uint64(1<<64-2) {
+		block.Begin.Pool != route.Pool || block.Begin.Namespace != "" || block.Begin.Max || block.Begin.Snap != uint64(1<<64-2) {
 		t.Fatal("native BLOCK is not the single head object [X,X]", block.Begin, block.End)
 	}
 	if err := o.AckBackoff(ctx, block); err != nil {
@@ -612,7 +613,7 @@ samePGPair:
 	}
 	evidence.Unblock = unblock
 	evidence.TimingsMS["go_resume_to_unblock"] = float64(unblocked.Sub(resumed).Microseconds()) / 1000
-	if unblock.Op != osd.BackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard ||
+	if unblock.Op != cephosd.BackoffUnblock || !unblock.Matched || unblock.ID != block.ID || unblock.Pool != block.Pool || unblock.Seed != block.Seed || unblock.Shard != block.Shard ||
 		unblock.MapEpoch < block.MapEpoch || unblock.GlobalID != block.GlobalID || unblock.SessionGeneration != block.SessionGeneration ||
 		!bytes.Equal(unblock.Begin.Raw, block.Begin.Raw) || !bytes.Equal(unblock.End.Raw, block.End.Raw) {
 		t.Fatal("native object UNBLOCK lost matched control identity", unblock, block)

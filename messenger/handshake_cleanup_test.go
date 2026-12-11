@@ -170,7 +170,7 @@ func TestHandshakePreservesRefusalBeforeCleanupContextEnds(t *testing.T) {
 		{name: "different connection mode", peer: messengertest.PeerConfig{Mode: 1}, wantText: "server selected connection mode 1, requested 2"},
 		{name: "wrong role", peer: messengertest.PeerConfig{Mode: 2, PeerRole: 16}, wantText: "unexpected daemon role", peerReadFailure: true},
 		{name: "wrong daemon ID", peer: messengertest.PeerConfig{Mode: 2, ServerFlags: 1}, expectedID: 99, wantText: "unexpected daemon ID", peerReadFailure: true},
-		{name: "unsupported policy", peer: messengertest.PeerConfig{Mode: 2}, want: transport.ErrFeatures, peerReadFailure: true},
+		{name: "unsupported policy", peer: messengertest.PeerConfig{Mode: 2}, want: ceph.ErrFeatures, peerReadFailure: true},
 		{name: "corrupt CRC", peer: messengertest.PeerConfig{Mode: 2}, corruptCRC: true, want: transport.ErrCRC, peerReadFailure: true},
 		{name: "exhausted nonce", peer: messengertest.PeerConfig{Mode: 2}, exhaustNonce: true, want: transport.ErrNonce, peerReadFailure: true},
 		{name: "wrapped refusal with pipe error", peer: messengertest.PeerConfig{Mode: 2, AuthMore: true}, authCause: fmt.Errorf("challenge refused: %w", errors.Join(message.ErrFrame, io.ErrClosedPipe)), want: message.ErrFrame},
@@ -389,7 +389,7 @@ func TestSetupRetryAndCleanupTransportPolicies(t *testing.T) {
 			}
 		})
 	}
-	for _, refusal := range []error{message.ErrFrame, transport.ErrCRC, transport.ErrAborted, transport.ErrNonce, transport.ErrAuthentication, transport.ErrFeatures, wire.ErrLimit, wire.ErrVersion, cephx.ErrIntegrity, cephx.ErrKey, cephx.ErrTicket} {
+	for _, refusal := range []error{message.ErrFrame, transport.ErrCRC, transport.ErrAborted, transport.ErrNonce, transport.ErrAuthentication, ceph.ErrFeatures, wire.ErrLimit, wire.ErrVersion, cephx.ErrIntegrity, cephx.ErrKey, cephx.ErrTicket} {
 		if RetryableSetupError(refusal) || setupTransportError(refusal, true) {
 			t.Error("protocol or authentication refusal was classified as transport", refusal)
 		}

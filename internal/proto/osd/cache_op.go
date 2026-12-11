@@ -1,6 +1,9 @@
 package osd
 
-import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+)
 
 // Cache-tier operations, independently translated from Ceph v20.2.4, commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h (opcode and flag
@@ -46,13 +49,13 @@ func IsCacheOperation(code uint16) bool {
 // WRITE.
 func validateCacheOperation(op Operation, total int) (uint64, error) {
 	if total != 1 {
-		return 0, ErrOperation
+		return 0, cephosd.ErrOperation
 	}
 	if op.Flags != 0 || op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 ||
 		op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Version != 0 || op.Snap != 0 ||
 		op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) ||
 		op.AllocHint != (AllocHintInput{}) || op.CopyFrom != (CopyFromInput{}) {
-		return 0, ErrOperation
+		return 0, cephosd.ErrOperation
 	}
 	if op.Code == ceph.OSDOpCachePin || op.Code == ceph.OSDOpCacheUnpin {
 		return FlagWrite, nil
@@ -82,9 +85,9 @@ func ValidateCacheRequest(r Request, features uint64) error {
 		return ErrFeatures
 	}
 	if len(r.Operations) != 1 {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
-	if r.ReadSnap != 0 && r.ReadSnap != NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext ||
+	if r.ReadSnap != 0 && r.ReadSnap != cephosd.NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext ||
 		r.BalanceReads || r.LocalizeReads || r.IgnoreRedirect || r.OrderReadsWrites || r.FullTry || r.FullForce || r.RetryAttempt != 0 {
 		return ErrRequest
 	}

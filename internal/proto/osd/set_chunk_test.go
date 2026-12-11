@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -46,7 +47,7 @@ func TestSetChunkEncodesReadWithReferenceAndIndata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binary.LittleEndian.Uint32(m.Front[8:]) != uint32(FlagOnDisk|FlagReturnVec|FlagRead) || !bytes.Equal(m.Data, want) {
+	if binary.LittleEndian.Uint32(m.Front[8:]) != uint32(cephosd.FlagOnDisk|FlagReturnVec|FlagRead) || !bytes.Equal(m.Data, want) {
 		t.Fatal("SET_CHUNK request flags or indata differ")
 	}
 	// u64 src_offset, u64 src_length, object_locator_t, object_t, u64 tgt_offset.
@@ -123,7 +124,7 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 	// The hazard refusal is an unsupported operation, not a malformed one.
 	r := setChunkUnitRequest()
 	r.Operations[0].SetChunk.SourceOffset = 16
-	if err := setChunkEncode(r, 6, -1); !errors.Is(err, ErrOperation) {
+	if err := setChunkEncode(r, 6, -1); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("non-zero source offset not refused as an unsupported operation", err)
 	}
 	if err := setChunkEncode(setChunkUnitRequest(), 8, 1); !errors.Is(err, ErrRequest) {
@@ -131,7 +132,7 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 	}
 	// WITH_REFERENCE and the chunk input belong to SET_CHUNK alone.
 	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1, Flags: OpWithReference}}}
-	if _, err := EncodeRequest(read, setChunkFeatures[6], wire.DefaultLimit); !errors.Is(err, ErrOperation) {
+	if _, err := EncodeRequest(read, setChunkFeatures[6], wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("WITH_REFERENCE admitted outside SET_CHUNK", err)
 	}
 	read.Operations[0].Flags = 0

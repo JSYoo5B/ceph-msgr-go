@@ -7,14 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 //scenario:covers Daemon-to-daemon
@@ -127,7 +129,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 		}
 		for _, set := range []struct {
 			kind string
-			maps []osd.MapBlob
+			maps []cephmaps.OSDBlob
 		}{{"full", batch.FullMaps}, {"incremental", batch.IncrementalMaps}} {
 			for _, blob := range set.maps {
 				if blob.Epoch == 0 || len(blob.Data) == 0 {
@@ -172,7 +174,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 // Fresh sessions can receive the same latest-40 window for both stale epochs.
 // Retain one native-oracle record per blob, but verify repeated bytes before
 // deduplication: overwriting a same-epoch mismatch would erase wire evidence.
-func preserveOSDMapEvidence(directory, kind string, blob osd.MapBlob, received map[string][sha256.Size]byte) (bool, error) {
+func preserveOSDMapEvidence(directory, kind string, blob cephmaps.OSDBlob, received map[string][sha256.Size]byte) (bool, error) {
 	name := fmt.Sprintf("osd-map-%s-%d.bin", kind, blob.Epoch)
 	digest := sha256.Sum256(blob.Data)
 	if previous, ok := received[name]; ok {
@@ -193,7 +195,7 @@ func TestOSDMapEvidenceKeepsDistinctMapsAndRejectsChangedDuplicates(t *testing.T
 	received := make(map[string][sha256.Size]byte)
 	for _, kind := range []string{"full", "incremental"} {
 		for epoch := uint32(1); epoch <= 40; epoch++ {
-			blob := osd.MapBlob{Epoch: epoch, Data: []byte{byte(epoch), 0, 255}}
+			blob := cephmaps.OSDBlob{Epoch: epoch, Data: []byte{byte(epoch), 0, 255}}
 			for attempt := 0; attempt < 2; attempt++ {
 				first, err := preserveOSDMapEvidence(directory, kind, blob, received)
 				if err != nil || first != (attempt == 0) {

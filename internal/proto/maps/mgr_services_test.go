@@ -3,6 +3,7 @@ package maps
 import (
 	"encoding/hex"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"net/netip"
 	"reflect"
 	"testing"
@@ -53,7 +54,7 @@ func TestMgrServicesNativeLayout(t *testing.T) {
 	}
 	front := mgrServicesLiteralFront(t, services)
 	mgr, err := DecodeMgr(front)
-	if err != nil || mgr.Epoch != 8 || mgr.GlobalID != 99 || !mgr.Available || mgr.Name != "active" || len(mgr.Addresses) != 1 || !reflect.DeepEqual(mgr.Services, want) || !reflect.DeepEqual(mgr.AvailableModules, []ModuleInfo{{Name: "after", CanRun: true}, {Name: "last", ErrorString: "stop"}}) {
+	if err != nil || mgr.Epoch != 8 || mgr.GlobalID != 99 || !mgr.Available || mgr.Name != "active" || len(mgr.Addresses) != 1 || !reflect.DeepEqual(mgr.Services, want) || !reflect.DeepEqual(mgr.AvailableModules, []cephmaps.ModuleInfo{{Name: "after", CanRun: true}, {Name: "last", ErrorString: "stop"}}) {
 		t.Fatal("raw services or following module metadata changed", mgr, err)
 	}
 	other, err := DecodeMgr(front)

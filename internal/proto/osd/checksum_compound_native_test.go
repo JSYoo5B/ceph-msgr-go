@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -100,15 +101,15 @@ func checksumCompoundNativeRequest(shape string) Request {
 	r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "checksum-compound-codec", Hash: 0x11223344}
 	switch shape {
 	case "mixed":
-		r.Operations = []Operation{c(ChecksumCRC32C, 0, 8, 4, 0x1234), {Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 4, Length: 8}, c(ChecksumXXHash64, 0, 16, 0, 0xfedcba9876543210)}
+		r.Operations = []Operation{c(cephosd.ChecksumCRC32C, 0, 8, 4, 0x1234), {Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 4, Length: 8}, c(cephosd.ChecksumXXHash64, 0, 16, 0, 0xfedcba9876543210)}
 	case "compare-boundary":
-		r.Operations = []Operation{c(ChecksumXXHash32, 0, 8, 0, 0xffffffff), {Code: ceph.OSDOpCompareExtent, Length: 4, Data: []byte{0, 0xff, 'A', '\n'}}, c(ChecksumXXHash64, 8, 8, 4, 0x8000000000000001), {Code: ceph.OSDOpStat}}
+		r.Operations = []Operation{c(cephosd.ChecksumXXHash32, 0, 8, 0, 0xffffffff), {Code: ceph.OSDOpCompareExtent, Length: 4, Data: []byte{0, 0xff, 'A', '\n'}}, c(cephosd.ChecksumXXHash64, 8, 8, 4, 0x8000000000000001), {Code: ceph.OSDOpStat}}
 	case "eof-layout":
-		r.Operations = []Operation{c(ChecksumCRC32C, 16, 8, 4, 1), {Code: ceph.OSDOpRead, Length: 8}, {Code: ceph.OSDOpStat}}
+		r.Operations = []Operation{c(cephosd.ChecksumCRC32C, 16, 8, 4, 1), {Code: ceph.OSDOpRead, Length: 8}, {Code: ceph.OSDOpStat}}
 	case "assert-boundary":
-		r.Operations = []Operation{c(ChecksumCRC32C, 0, 8, 4, 1), {Code: ceph.OSDOpAssertVersion, Version: 9}, c(ChecksumXXHash64, 0, 8, 0, 2), {Code: ceph.OSDOpRead, Length: 4}}
+		r.Operations = []Operation{c(cephosd.ChecksumCRC32C, 0, 8, 4, 1), {Code: ceph.OSDOpAssertVersion, Version: 9}, c(cephosd.ChecksumXXHash64, 0, 8, 0, 2), {Code: ceph.OSDOpRead, Length: 4}}
 	case "checksum-boundary":
-		r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: 4}, c(ChecksumCRC32C, 12, 8, 8, 3), {Code: ceph.OSDOpStat}, c(ChecksumXXHash32, 0, 8, 0, 4)}
+		r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: 4}, c(cephosd.ChecksumCRC32C, 12, 8, 8, 3), {Code: ceph.OSDOpStat}, c(cephosd.ChecksumXXHash32, 0, 8, 0, 4)}
 	default:
 		panic("outside closed native compound request inventory")
 	}
@@ -126,7 +127,7 @@ func checksumCompoundNativePacked(op Operation) (union, input []byte) {
 		binary.LittleEndian.PutUint32(union[16:], op.Checksum.ChunkSize)
 		union[20] = op.Checksum.Type
 		input = make([]byte, 4)
-		if op.Checksum.Type == ChecksumXXHash64 {
+		if op.Checksum.Type == cephosd.ChecksumXXHash64 {
 			input = make([]byte, 8)
 			binary.LittleEndian.PutUint64(input, op.Checksum.Seed)
 		} else {
@@ -193,12 +194,12 @@ func TestChecksumCompoundMatches15FreshNativeRequests(t *testing.T) {
 					t.Fatal("Go header/front/middle/data differ from canonical fresh native request")
 				}
 				d := f.Decoded
-				flags := FlagOnDisk | FlagReturnVec | FlagRead
+				flags := cephosd.FlagOnDisk | FlagReturnVec | FlagRead
 				seed := uint32(0x44)
 				if version == 6 {
 					seed = r.Hash
 				}
-				if d.Features != features || features&(1<<35) != 0 || d.Flags != flags || d.Pool != 7 || d.Seed != seed || d.Shard != -1 || d.RawHash != r.Hash || d.ClientInc != 1 || d.ReqInc != 1 || d.ReqTID != 77 || d.Epoch != 11 || d.LocatorHash != -1 || d.Object != r.Object || d.Key != r.Locator.Key || d.Namespace != r.Locator.Namespace || d.Snap != NoSnap || d.SnapSeq != 0 || len(d.Snaps) != 0 || d.Retry != 0 || d.Seconds != 0 || d.Nanoseconds != 0 || d.OTELValid || d.Final != (version >= 8) || d.Second || len(d.Operations) != len(r.Operations) {
+				if d.Features != features || features&(1<<35) != 0 || d.Flags != flags || d.Pool != 7 || d.Seed != seed || d.Shard != -1 || d.RawHash != r.Hash || d.ClientInc != 1 || d.ReqInc != 1 || d.ReqTID != 77 || d.Epoch != 11 || d.LocatorHash != -1 || d.Object != r.Object || d.Key != r.Locator.Key || d.Namespace != r.Locator.Namespace || d.Snap != cephosd.NoSnap || d.SnapSeq != 0 || len(d.Snaps) != 0 || d.Retry != 0 || d.Seconds != 0 || d.Nanoseconds != 0 || d.OTELValid || d.Final != (version >= 8) || d.Second || len(d.Operations) != len(r.Operations) {
 					t.Fatal("native fresh decoder changed compound identity/head/flags/mtime/context/trace", d)
 				}
 				var expectedData, packedOps []byte
@@ -235,7 +236,7 @@ func TestChecksumCompoundMatches15FreshNativeRequests(t *testing.T) {
 					} else {
 						target, err = DecodeRequestV9AdmissionTarget(native, wire.DefaultLimit)
 					}
-					if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash || target.Object.Object != r.Object || target.Object.Snap != NoSnap || target.Object.Namespace != r.Locator.Namespace || target.Object.Key != r.Locator.Key {
+					if err != nil || target.PG != (PG{Pool: 7, Seed: 0x44}) || target.Shard != -1 || target.Object.Hash != r.Hash || target.Object.Object != r.Object || target.Object.Snap != cephosd.NoSnap || target.Object.Namespace != r.Locator.Namespace || target.Object.Key != r.Locator.Key {
 						t.Fatal("compound operations changed modern/backoff admission identity", target, err)
 					}
 				}

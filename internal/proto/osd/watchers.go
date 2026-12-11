@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -36,7 +37,7 @@ type Watcher struct {
 
 func validateListWatchersOperation(op Operation, limit uint32) error {
 	if op.Flags != 0 {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers.MaxOutputBytes < 10 || op.ListWatchers.MaxOutputBytes > limit {
 		return ErrRequest
@@ -78,7 +79,7 @@ func DecodeWatchers(data []byte) ([]Watcher, error) {
 
 func ValidateListWatchersReply(requested Operation, reply OperationResult, success bool) error {
 	if requested.Code != ceph.OSDOpListWatchers {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if reply.Code != ceph.OSDOpListWatchers || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength > requested.ListWatchers.MaxOutputBytes {
 		return errors.New("OSD watcher listing reply differs from request or budget")

@@ -100,10 +100,6 @@ var errPendingFull = errors.New("ceph: pending MON-role peer limit reached")
 // refused, or every peer when no hook is set.
 var ErrPeerDenied = errors.New("ceph: MON peer not authorized")
 
-// ErrAuthBusy, returned by KeyServer.StartSession, refuses a client
-// with -EBUSY: the auth service is not ready or no global ID is available.
-var ErrAuthBusy = cephx.ErrMonAuthBusy
-
 // EntitySecrets is an entity's secret and, during rotation, its pending
 // secret (HasPending).
 type EntitySecrets struct {
@@ -132,7 +128,7 @@ type RotatingSecret struct {
 // they must not block on them.
 type KeyServer interface {
 	// StartSession keeps a nonzero global ID or assigns one for zero.
-	// ErrAuthBusy refuses with -EBUSY, any other error with -EACCES.
+	// ceph.ErrMonAuthBusy refuses with -EBUSY, any other error with -EACCES.
 	StartSession(entity ceph.EntityName, globalID uint64) (uint64, error)
 	// Entity returns the entity's secrets; false for an unknown entity.
 	Entity(entity ceph.EntityName) (EntitySecrets, bool)

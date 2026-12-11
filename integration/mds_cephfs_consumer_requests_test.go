@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
@@ -303,7 +304,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	}
 	// submit sends one request and waits for its first reply, then makes a
 	// successful unsafe reply safe. The caller checks the result.
-	submit := func(t *testing.T, name string, r mds.Request) (mds.Reply, mds.Trace) {
+	submit := func(t *testing.T, name string, r mds.Request) (mds.Reply, cephmds.Trace) {
 		t.Helper()
 		r.MDSMapEpoch = epoch
 		e := consumerReply{Name: name, Op: r.Op}
@@ -340,7 +341,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	}
 	vxattr := func(t *testing.T, ino uint64, name string) (string, int32) {
 		t.Helper()
-		first, _ := submit(t, "getvxattr "+name, mds.Request{Op: mdsproto.OpGetVxattr, Path: mds.FilePath{Ino: ino}, Path2: mds.FilePath{Path: name}})
+		first, _ := submit(t, "getvxattr "+name, mds.Request{Op: mdsproto.OpGetVxattr, Path: cephmds.FilePath{Ino: ino}, Path2: cephmds.FilePath{Path: name}})
 		if first.Op != mdsproto.OpGetVxattr || !first.Safe {
 			t.Fatal("GETVXATTR reply op or safety differs", name, first.Op, first.Safe)
 		}
@@ -356,7 +357,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		}
 		return value, 0
 	}
-	snapPath := func(i int, file bool) mds.FilePath {
+	snapPath := func(i int, file bool) cephmds.FilePath {
 		// Client::file_blockdiff sends make_nosnap_relative_path: the live
 		// directory inode, the empty snapdir component, the snapshot name and
 		// the file.
@@ -364,9 +365,9 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		if file {
 			p += "/" + plan.File
 		}
-		return mds.FilePath{Ino: bdiffIno, Path: p}
+		return cephmds.FilePath{Ino: bdiffIno, Path: p}
 	}
-	blockdiff := func(t *testing.T, label string, a, b mds.FilePath) ([]cephfsBlockdiffPage, int32) {
+	blockdiff := func(t *testing.T, label string, a, b cephmds.FilePath) ([]cephfsBlockdiffPage, int32) {
 		t.Helper()
 		var pages []cephfsBlockdiffPage
 		var scan uint64
@@ -412,14 +413,14 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		facts["advertised_hex"], facts["native_session"] = hex.EncodeToString(advertised), native
-		first, trace := submit(t, "mkdir owned directory", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
+		first, trace := submit(t, "mkdir owned directory", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
 		if first.Result != 0 || trace.Target == nil {
 			t.Fatal("owned directory mkdir differs", first.Result)
 		}
 		dirIno = trace.Target.Ino
-		first, trace = submit(t, "mkdir blockdiff directory", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: dirIno, Path: plan.Dir}})
+		first, trace = submit(t, "mkdir blockdiff directory", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: dirIno, Path: plan.Dir}})
 		if first.Result != 0 || trace.Target == nil || trace.DentryName != plan.Dir {
 			t.Fatal("blockdiff directory mkdir differs", first.Result)
 		}
@@ -438,8 +439,8 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 			prepared.Snapshots[0].Size != plan.Objects*object || prepared.Snapshots[1].Size != size {
 			t.Fatal("native preparation differs", prepared.Stat, prepared.FileStat, prepared.Written, prepared.Snapshots)
 		}
-		first, trace := submit(t, "lookup file", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
-			Path: mds.FilePath{Ino: bdiffIno, Path: plan.File}})
+		first, trace := submit(t, "lookup file", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
+			Path: cephmds.FilePath{Ino: bdiffIno, Path: plan.File}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != prepared.FileStat.Ino || trace.Target.Size != size {
 			t.Fatal("Go lookup of the native file differs", first.Result)
 		}
@@ -534,7 +535,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 			base uint64
 			name string
 		}{{dirIno, plan.Dir}, {1, oracle.Plan.Directory}} {
-			if first, _ := submit(t, "rmdir "+step.name, mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
+			if first, _ := submit(t, "rmdir "+step.name, mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
 				t.Fatal("rmdir", step.name, first.Result)
 			}
 		}

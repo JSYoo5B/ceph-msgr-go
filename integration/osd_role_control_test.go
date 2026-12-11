@@ -23,6 +23,9 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
@@ -568,7 +571,7 @@ func (h *heartbeatServer) serve(ctx context.Context, l *osd.HeartbeatListener) {
 					h.mu.Unlock()
 					return
 				}
-				if m.Ping == nil || m.Ping.Op != osd.PingOpPing {
+				if m.Ping == nil || m.Ping.Op != cephosd.OSDPingPing {
 					continue
 				}
 				h.mu.Lock()
@@ -581,9 +584,9 @@ func (h *heartbeatServer) serve(ctx context.Context, l *osd.HeartbeatListener) {
 				if withhold {
 					continue
 				}
-				reply := osd.Ping{FSID: h.fsid, MapEpoch: h.epoch(), Op: osd.PingOpReply, PingStamp: m.Ping.PingStamp,
-					UpFrom: h.upFrom(), MonoPingStamp: m.Ping.MonoPingStamp, MonoSendStamp: osd.PingSpan{Seconds: int32(time.Since(h.start) / time.Second), Nanoseconds: int32(time.Since(h.start) % time.Second)},
-					DeltaUB: &osd.PingSpan{}, Padding: osd.HeartbeatPadding(2000)}
+				reply := cephosd.OSDPing{FSID: h.fsid, MapEpoch: h.epoch(), Op: cephosd.OSDPingReply, PingStamp: m.Ping.PingStamp,
+					UpFrom: h.upFrom(), MonoPingStamp: m.Ping.MonoPingStamp, MonoSendStamp: cephosd.Span{Seconds: int32(time.Since(h.start) / time.Second), Nanoseconds: int32(time.Since(h.start) % time.Second)},
+					DeltaUB: &cephosd.Span{}, Padding: osd.HeartbeatPadding(2000)}
 				if err := s.SendPing(ctx, reply); err != nil {
 					continue
 				}
@@ -632,7 +635,7 @@ type monitorLog struct {
 	changed chan struct{}
 	newest  uint32
 	mgr     *presence.ManagerMap
-	echoes  []presence.OSDMarkMeDown
+	echoes  []cephosd.OSDMarkMeDown
 	types   map[uint16]int
 }
 
@@ -691,12 +694,12 @@ func (l *monitorLog) epoch() uint32 { l.mu.Lock(); defer l.mu.Unlock(); return l
 
 // pingOSD sends one PING on s and returns the next follow MOSDPing messages,
 // each bounded by 30 seconds.
-func pingOSD(t *testing.T, ctx context.Context, s *osd.HeartbeatSession, ping osd.Ping, follow int) []osd.Ping {
+func pingOSD(t *testing.T, ctx context.Context, s *osd.HeartbeatSession, ping cephosd.OSDPing, follow int) []cephosd.OSDPing {
 	t.Helper()
 	if err := s.SendPing(ctx, ping); err != nil {
 		t.Fatal("ping", err)
 	}
-	var out []osd.Ping
+	var out []cephosd.OSDPing
 	for len(out) < follow {
 		bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
 		m, err := s.Next(bounded)
@@ -995,14 +998,14 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			ServiceTicketTTL: ttl, DialContext: dial,
 		}
 	}
-	bootWith := func(held uint32, superblock []byte, features uint64) osd.Boot {
-		return osd.Boot{PaxosVersion: uint64(held), Superblock: superblock,
+	bootWith := func(held uint32, superblock []byte, features uint64) cephosd.OSDBoot {
+		return cephosd.OSDBoot{PaxosVersion: uint64(held), Superblock: superblock,
 			HBBackAddrs: []osd.Address{back}, ClusterAddrs: []osd.Address{cluster}, HBFrontAddrs: []osd.Address{front},
 			Metadata: map[string]string{"hostname": "go-osd-role", "osd_objectstore": "memstore"}, OSDFeatures: features}
 	}
 	// refused sends boot through the MON session of d until the MON log
 	// shows one more line of the counted kind, then requires the OSD down.
-	refused := func(what string, d *osd.Daemon, boot osd.Boot, count func(osdRoleMONLogCounts) int) {
+	refused := func(what string, d *osd.Daemon, boot cephosd.OSDBoot, count func(osdRoleMONLogCounts) int) {
 		t.Helper()
 		was := count(osdRoleMONLog(t, ctx, controlDir, id, wrongFSID))
 		send := func() {
@@ -1066,7 +1069,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		return m
 	}
 	monitor := mon()
-	if err := monitor.Subscribe(ctx, []presence.SubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
+	if err := monitor.Subscribe(ctx, []cephmon.SubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
 		t.Fatal(err)
 	}
 	log.until(t, time.Minute, "an OSDMap and a MgrMap", func() bool { return log.newest >= before.Epoch && log.mgr != nil && log.mgr.Available })
@@ -1211,15 +1214,15 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	upMu.Unlock()
 	log.until(t, time.Minute, "the OSDMap that has the OSD up", func() bool { return log.newest >= self.UpFrom })
 	t.Logf("%s up and in from epoch %d with the Go address vectors; the session holds epoch %d", entity, self.UpFrom, log.epoch())
-	if err := mon().SendAlive(ctx, osd.Alive{PaxosVersion: uint64(log.epoch()), Want: log.epoch()}); err != nil {
+	if err := mon().SendAlive(ctx, cephosd.OSDAlive{PaxosVersion: uint64(log.epoch()), Want: log.epoch()}); err != nil {
 		t.Fatal("alive", err)
 	}
 	want := log.epoch()
 	osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" up_thru", func(d nativeOSDRoleDump) bool { e, _ := d.osd(id); return e.UpThru >= want })
 
 	// MON control: beacon and full.
-	scrub := osd.UTime{Seconds: uint32(time.Now().Unix())}
-	if err := mon().SendBeacon(ctx, osd.Beacon{PaxosVersion: uint64(log.epoch()), MinLastEpochClean: log.epoch(), LastPurgedSnapsScrub: scrub, ReportInterval: 600}); err != nil {
+	scrub := ceph.UTime{Seconds: uint32(time.Now().Unix())}
+	if err := mon().SendBeacon(ctx, cephosd.OSDBeacon{PaxosVersion: uint64(log.epoch()), MinLastEpochClean: log.epoch(), LastPurgedSnapsScrub: scrub, ReportInterval: 600}); err != nil {
 		t.Fatal("beacon", err)
 	}
 	beaconDump := osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" last_purged_snaps_scrub from the beacon", func(d nativeOSDRoleDump) bool {
@@ -1230,7 +1233,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	t.Logf("MOSDBeacon: native osd_xinfo last_purged_snaps_scrub %s at epoch %d", beaconX.LastPurgedSnapsScrub, beaconDump.Epoch)
 	const stateNearfull = 1 << 5 // CEPH_OSD_NEARFULL, include/rados.h
 	for _, state := range []uint32{stateNearfull, 0} {
-		if err := mon().SendFull(ctx, osd.Full{PaxosVersion: uint64(log.epoch()), MapEpoch: log.epoch(), State: state}); err != nil {
+		if err := mon().SendFull(ctx, cephosd.OSDFull{PaxosVersion: uint64(log.epoch()), MapEpoch: log.epoch(), State: state}); err != nil {
 			t.Fatal("full", err)
 		}
 		fullDump := osdRoleUntil(t, ctx, admin, 60*time.Second, fmt.Sprintf("%s state after MOSDFull %#x", entity, state), func(d nativeOSDRoleDump) bool {
@@ -1309,14 +1312,14 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	dialed := map[osd.HeartbeatChannel]*osd.HeartbeatSession{}
 	stockTargets := map[osd.HeartbeatChannel]osd.Address{osd.HeartbeatBack: nativeV2Address(t, stockNow.HBBack.Addrvec), osd.HeartbeatFront: nativeV2Address(t, stockNow.HBFront.Addrvec)}
 	presented := []osd.Address{{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, 0)}}
-	newPing := func(epoch uint32, nanos uint32) osd.Ping {
-		return osd.Ping{FSID: fsid, MapEpoch: epoch, Op: osd.PingOpPing, PingStamp: osd.UTime{Seconds: uint32(time.Now().Unix()), Nanoseconds: nanos}, UpFrom: upFromCached(),
-			MonoPingStamp: osd.PingSpan{Seconds: 1}, MonoSendStamp: osd.PingSpan{Seconds: 1}, DeltaUB: &osd.PingSpan{}, Padding: osd.HeartbeatPadding(2000)}
+	newPing := func(epoch uint32, nanos uint32) cephosd.OSDPing {
+		return cephosd.OSDPing{FSID: fsid, MapEpoch: epoch, Op: cephosd.OSDPingPing, PingStamp: ceph.UTime{Seconds: uint32(time.Now().Unix()), Nanoseconds: nanos}, UpFrom: upFromCached(),
+			MonoPingStamp: cephosd.Span{Seconds: 1}, MonoSendStamp: cephosd.Span{Seconds: 1}, DeltaUB: &cephosd.Span{}, Padding: osd.HeartbeatPadding(2000)}
 	}
-	answered := func(what string, s *osd.HeartbeatSession, ping osd.Ping) osd.Ping {
+	answered := func(what string, s *osd.HeartbeatSession, ping cephosd.OSDPing) cephosd.OSDPing {
 		t.Helper()
 		replies := pingOSD(t, ctx, s, ping, 1)
-		if r := replies[0]; r.Op != osd.PingOpReply || r.PingStamp != ping.PingStamp || r.MonoPingStamp != ping.MonoPingStamp || r.FSID != fsid {
+		if r := replies[0]; r.Op != cephosd.OSDPingReply || r.PingStamp != ping.PingStamp || r.MonoPingStamp != ping.MonoPingStamp || r.FSID != fsid {
 			t.Fatalf("%s: reply from osd.0 %+v", what, r)
 		}
 		return replies[0]
@@ -1402,7 +1405,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 			t.Fatal("MGR answer after boot", answer, err)
 		}
 		// No counters: the packed buffer is the empty 1/1 envelope.
-		if err := s.SendReport(ctx, presence.MgrDaemonReport{DaemonName: strconv.Itoa(id), Packed: []byte{1, 1, 0, 0, 0, 0}}); err != nil && !errors.Is(err, osd.ErrPeerExpired) {
+		if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: strconv.Itoa(id), Packed: []byte{1, 1, 0, 0, 0, 0}}); err != nil && !errors.Is(err, osd.ErrPeerExpired) {
 			t.Fatal(err)
 		}
 		select {
@@ -1432,7 +1435,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	for observed := false; !observed; {
 		seq++
 		stat := encodeTestOSDStat(self.UpFrom, seq, []int32{0}, total, available, allocated, commitNS, applyNS, perfNS)
-		if err := mgrSession.SendPGStats(ctx, osd.PGStats{PaxosVersion: uint64(log.epoch()), FSID: fsid, OSDStat: stat, Epoch: log.epoch()}); err != nil {
+		if err := mgrSession.SendPGStats(ctx, cephmgr.PGStatsData{PaxosVersion: uint64(log.epoch()), FSID: fsid, OSDStat: stat, Epoch: log.epoch()}); err != nil {
 			t.Fatal("MPGStats", err)
 		}
 		sleepUntil(t, ctx, time.Now().Add(3*time.Second))
@@ -1459,13 +1462,13 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	// A Go failure report about osd.0 and its cancellation.
 	counts := osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
 	stockNow, _ = osdRoleDump(t, ctx, admin).osd(0)
-	failure := osd.Failure{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: 0, TargetAddrs: nativeOSDAddresses(t, stockNow.Public.Addrvec),
-		Epoch: log.epoch(), Flags: osd.FailureFailed, FailedFor: 1}
+	failure := cephosd.OSDFailure{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: 0, TargetAddrs: nativeOSDAddresses(t, stockNow.Public.Addrvec),
+		Epoch: log.epoch(), Flags: cephosd.OSDFailureFailed, FailedFor: 1}
 	if err := mon().SendFailure(ctx, failure); err != nil {
 		t.Fatal("failure", err)
 	}
 	reported := osdRoleMONLogUntil(t, ctx, controlDir, id, wrongFSID, time.Minute, "osd.0 reported failed by "+entity, func(c osdRoleMONLogCounts) bool { return c.Reported > counts.Reported }, nil)
-	failure.Flags, failure.FailedFor, failure.Epoch = osd.FailureAlive, 0, log.epoch()
+	failure.Flags, failure.FailedFor, failure.Epoch = cephosd.OSDFailureAlive, 0, log.epoch()
 	if err := mon().SendFailure(ctx, failure); err != nil {
 		t.Fatal("failure cancellation", err)
 	}
@@ -1563,7 +1566,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		_, _, endedBefore[channel] = h.snapshot()
 	}
 	downEpoch := log.epoch()
-	if err := mon().SendMarkMeDown(ctx, presence.OSDMarkMeDown{PaxosVersion: uint64(downEpoch), FSID: fsid, TargetOSD: int32(id), TargetAddrs: []osd.Address{public}, Epoch: downEpoch, RequestAck: true}); err != nil {
+	if err := mon().SendMarkMeDown(ctx, cephosd.OSDMarkMeDown{PaxosVersion: uint64(downEpoch), FSID: fsid, TargetOSD: int32(id), TargetAddrs: []osd.Address{public}, Epoch: downEpoch, RequestAck: true}); err != nil {
 		t.Fatal("mark me down", err)
 	}
 	log.until(t, time.Minute, "the MOSDMarkMeDown acknowledgement", func() bool { return len(log.echoes) > 0 })
@@ -1593,14 +1596,14 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	stale := newPing(down.DownAt-1, 7)
 	got := pingOSD(t, ctx, dialed[osd.HeartbeatFront], stale, 2)
-	if got[0].Op != osd.PingOpReply || got[1].Op != osd.PingOpYouDied || got[1].PingStamp != stale.PingStamp {
+	if got[0].Op != cephosd.OSDPingReply || got[1].Op != cephosd.OSDPingYouDied || got[1].PingStamp != stale.PingStamp {
 		t.Fatalf("osd.0 answer to a ping before the down epoch: %+v", got)
 	}
 	t.Logf("osd.0 answered a ping at epoch %d with PING_REPLY and YOU_DIED (epoch %d)", down.DownAt-1, got[1].MapEpoch)
 
 	// Mark me dead.
 	counts = osdRoleMONLog(t, ctx, controlDir, id, wrongFSID)
-	if err := mon().SendMarkMeDead(ctx, osd.MarkMeDead{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: int32(id), Epoch: down.DownAt}); err != nil {
+	if err := mon().SendMarkMeDead(ctx, cephosd.OSDMarkMeDead{PaxosVersion: uint64(log.epoch()), FSID: fsid, TargetOSD: int32(id), Epoch: down.DownAt}); err != nil {
 		t.Fatal("mark me dead", err)
 	}
 	deadDump := osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" dead_epoch", func(d nativeOSDRoleDump) bool { x, _ := d.xinfo(id); return x.DeadEpoch == down.DownAt })
@@ -1692,7 +1695,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 
 	ghostPing := newPing(log.epoch(), 8)
 	got = pingOSD(t, ctx, ghostSession, ghostPing, 2)
-	if got[0].Op != osd.PingOpReply || got[1].Op != osd.PingOpYouDied || got[1].PingStamp != ghostPing.PingStamp {
+	if got[0].Op != cephosd.OSDPingReply || got[1].Op != cephosd.OSDPingYouDied || got[1].PingStamp != ghostPing.PingStamp {
 		ghost.Close()
 		t.Fatalf("osd.0 answer to %s, which is not in its OSDMap: %+v", ghostEntity, got)
 	}

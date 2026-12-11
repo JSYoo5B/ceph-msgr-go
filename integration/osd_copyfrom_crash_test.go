@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -66,7 +67,7 @@ func TestCephOSDCopyFromCrashIntegration(t *testing.T) {
 	request := osdObjectRequest(target, osd.Operation{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: src}})
 	request.ModificationTime = osd.Time{Seconds: 1700000300, Nanoseconds: 161803398}
 	reply, err := o.Request(ctx, request)
-	if err != nil || reply.Flags&osd.ReplyOnDisk == 0 {
+	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("ONDISK copy before forced termination", err)
 	}
 	observe := func() omapWriteState {

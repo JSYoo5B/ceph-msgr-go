@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -36,10 +37,10 @@ func TestOSDSnapshotInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		}, osdproto.ErrRequest},
 		{"rollback beside a guard", func(r *Request) {
 			r.Operations = []Operation{{Code: AssertVersion, Version: 1}, rollback[0]}
-		}, ErrUnsupportedOperation},
+		}, cephosd.ErrOperation},
 		{"rollback to snap 0", func(r *Request) { r.Operations = []Operation{{Code: Rollback}} }, osdproto.ErrRequest},
 		{"listing at a snapshot", func(r *Request) { r.Operations, r.ReadSnapshot = list, 3 }, osdproto.ErrRequest},
-		{"listing beside STAT", func(r *Request) { r.Operations = append([]Operation{{Code: Stat}}, list...) }, ErrUnsupportedOperation},
+		{"listing beside STAT", func(r *Request) { r.Operations = append([]Operation{{Code: Stat}}, list...) }, cephosd.ErrOperation},
 		{"read at SNAPDIR", func(r *Request) { r.ReadSnapshot = ^uint64(0) }, osdproto.ErrRequest},
 	} {
 		input := osdValidationRequest()
@@ -88,8 +89,8 @@ func osdSnapListBytes(clones []Clone, seq uint64) []byte {
 }
 
 func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
-	ondisk := uint64(osdproto.FlagOnDisk | osdproto.FlagAck)
-	listing := osdSnapListBytes([]Clone{{ID: 2, Snapshots: []uint64{2}, Overlap: []Extent{{0, 3}}, Size: 3}, {ID: HeadSnapshot, Size: 9}}, 2)
+	ondisk := uint64(cephosd.FlagOnDisk | cephosd.FlagAck)
+	listing := osdSnapListBytes([]Clone{{ID: 2, Snapshots: []uint64{2}, Overlap: []Extent{{0, 3}}, Size: 3}, {ID: cephosd.NoSnap, Size: 9}}, 2)
 	rollback := Operation{Code: Rollback, Snapshot: 4}
 	list := Operation{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: 256}}
 	for _, tc := range []struct {
@@ -107,14 +108,14 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 		{name: "ordered write refused as old", input: func(r *Request) {
 			r.Operations = []Operation{{Code: WriteFull, Length: 2, Data: []byte("v2")}}
 			r.SnapContext, r.OrderSnapshots = SnapContext{Sequence: 3, Snapshots: []uint64{3}}, true
-		}, reply: Operation{Code: WriteFull, Length: 2}, code: OldSnapContext, flags: uint64(osdproto.FlagOnDisk), snap: osdproto.NoSnap},
+		}, reply: Operation{Code: WriteFull, Length: 2}, code: cephosd.OldSnapContext, flags: uint64(cephosd.FlagOnDisk), snap: cephosd.NoSnap},
 		{name: "rollback committed", input: func(r *Request) {
 			r.Operations, r.SnapContext = []Operation{rollback}, SnapContext{Sequence: 7, Snapshots: []uint64{7, 4}}
-		}, reply: Operation{Code: Rollback, Offset: 4}, flags: ondisk, snap: osdproto.NoSnap},
+		}, reply: Operation{Code: Rollback, Offset: 4}, flags: ondisk, snap: cephosd.NoSnap},
 		{name: "rollback echo changed", input: func(r *Request) { r.Operations = []Operation{rollback} },
-			reply: Operation{Code: Rollback, Offset: 5}, flags: ondisk, snap: osdproto.NoSnap, invalid: true},
+			reply: Operation{Code: Rollback, Offset: 5}, flags: ondisk, snap: cephosd.NoSnap, invalid: true},
 		{name: "rollback without ONDISK", input: func(r *Request) { r.Operations = []Operation{rollback} },
-			reply: Operation{Code: Rollback, Offset: 4}, flags: uint64(osdproto.FlagAck), snap: osdproto.NoSnap, invalid: true},
+			reply: Operation{Code: Rollback, Offset: 4}, flags: uint64(cephosd.FlagAck), snap: cephosd.NoSnap, invalid: true},
 		{name: "snapshot listing", input: func(r *Request) { r.Operations = []Operation{list} },
 			reply: Operation{Code: ListSnapshots}, output: listing, flags: ondisk, snap: osdproto.SnapDir},
 		{name: "listing above budget", input: func(r *Request) {
@@ -184,7 +185,7 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 				}
 			case ListSnapshots:
 				l := op.Snapshots
-				if l.Sequence != 2 || len(l.Clones) != 2 || l.Clones[0].ID != 2 || l.Clones[0].Overlap[0] != (Extent{0, 3}) || l.Clones[1].ID != HeadSnapshot || l.Clones[1].Size != 9 || len(op.Data) != len(listing) {
+				if l.Sequence != 2 || len(l.Clones) != 2 || l.Clones[0].ID != 2 || l.Clones[0].Overlap[0] != (Extent{0, 3}) || l.Clones[1].ID != cephosd.NoSnap || l.Clones[1].Size != 9 || len(op.Data) != len(listing) {
 					t.Fatalf("snapshot listing not decoded: %+v", l)
 				}
 			}

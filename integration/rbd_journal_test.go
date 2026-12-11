@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -1195,7 +1196,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 		t.Helper()
 		if reply.Code != code || reply.Transaction == 0 || reply.Submission.Transaction != reply.Transaction || reply.GlobalID != gid || reply.Submission.MapEpoch != r.Epoch ||
 			reply.Object != r.Object || reply.PG.Pool != uint64(r.Pool) || reply.PG.Seed != r.Hash || reply.MapEpoch < r.Epoch || reply.RetryAttempt != 0 ||
-			mutation && code == 0 && (reply.Flags&osd.ReplyOnDisk == 0 || reply.UserVersion == 0) {
+			mutation && code == 0 && (reply.Flags&cephosd.FlagOnDisk == 0 || reply.UserVersion == 0) {
 			t.Fatalf("OSD reply identity differs: code=%d tid=%d gid=%d pg=%+v epoch=%d flags=%#x version=%d", reply.Code, reply.Transaction, reply.GlobalID, reply.PG, reply.MapEpoch, reply.Flags, reply.UserVersion)
 		}
 	}
@@ -1682,7 +1683,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 				// header update with an empty payload and refreshes.
 				n := rbdJournalNotification{AfterMS: float64(time.Since(watchStarted).Microseconds()) / 1000, NotifyID: event.NotifyID, NotifierGlobalID: event.NotifierGlobalID,
 					Cookie: event.Cookie, Opcode: event.Opcode, PayloadHex: hex.EncodeToString(event.Payload)}
-				if event.Opcode != osd.WatchNotification || event.Cookie != w.Cookie() {
+				if event.Opcode != cephosd.WatchEventNotify || event.Cookie != w.Cookie() {
 					mu.Lock()
 					failure = fmt.Errorf("unexpected journal header watch event %d", event.Opcode)
 					mu.Unlock()
@@ -2215,7 +2216,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			evidenceMu.Lock()
 			evidence.ConcurrentNotifies = append(evidence.ConcurrentNotifies, e)
 			evidenceMu.Unlock()
-			if completion.Opcode != osd.WatchCompletion || completion.NotifyID != notifyID || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 ||
+			if completion.Opcode != cephosd.WatchEventComplete || completion.NotifyID != notifyID || completion.Cookie != n.Cookie() || completion.ReturnCode != 0 || len(completion.Missed) != 0 ||
 				time.Since(notifyStarted) >= rbdNotifyTimeout {
 				t.Fatalf("%s completion differs: %+v", label, e)
 			}

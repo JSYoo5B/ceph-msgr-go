@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sort"
 
@@ -33,7 +34,7 @@ func bitsetEmpty(raw []byte) bool {
 }
 
 // sessionVersion is the header version encode_payload selects for s.
-func sessionVersion(s ClientSession) uint16 {
+func sessionVersion(s cephmds.ClientSession) uint16 {
 	if len(s.Metadata) == 0 && bitsetEmpty(s.SupportedFeatures) {
 		return 1
 	}
@@ -50,7 +51,7 @@ func checkBitset(what string, raw []byte) error {
 // checkSession refuses a session message the pinned encoder could not have
 // written as it stands, or one whose selected header version would drop a
 // set field.
-func checkSession(s ClientSession) error {
+func checkSession(s cephmds.ClientSession) error {
 	version := sessionVersion(s)
 	if s.Version != 0 && s.Version != version {
 		return serverVersion("MClientSession content selects header version %d, not %d", version, s.Version)
@@ -81,7 +82,7 @@ func checkSession(s ClientSession) error {
 
 // sessionFrontSize is the length of encodeSessionFront(s), counted without
 // building it: every variable field of the trailer with its prefixes.
-func sessionFrontSize(s ClientSession) uint64 {
+func sessionFrontSize(s cephmds.ClientSession) uint64 {
 	size := uint64(28) // op, seq, stamp, max_caps, max_leases
 	if sessionVersion(s) == 1 {
 		return size
@@ -102,7 +103,7 @@ func sessionFrontSize(s ClientSession) uint64 {
 }
 
 // encodeSessionFront writes s in the form sessionVersion selects.
-func encodeSessionFront(s ClientSession) []byte {
+func encodeSessionFront(s cephmds.ClientSession) []byte {
 	e := wire.Encoder{}
 	e.U32(s.Op)
 	e.U64(s.Sequence)
@@ -159,7 +160,7 @@ func encodeSessionFront(s ClientSession) []byte {
 // such a reject with an error_string or without the flag). Metadata keys are
 // written in ascending order; feature and metric bitsets must be whole
 // 64-bit blocks. TID 0.
-func EncodeServerSession(s ClientSession, limit uint32) (message.Message, error) {
+func EncodeServerSession(s cephmds.ClientSession, limit uint32) (message.Message, error) {
 	if err := checkSession(s); err != nil {
 		return message.Message{}, err
 	}
@@ -175,22 +176,22 @@ func EncodeServerSession(s ClientSession, limit uint32) (message.Message, error)
 // front re-encodes to the same bytes. Version is the header version; a
 // version-1 message has OldestClientTID NoOldestClientTID as the native
 // default. Empty metadata, bitsets and cap auths are nil.
-func decodeServerSession(m message.Message, limit uint32) (ClientSession, error) {
+func decodeServerSession(m message.Message, limit uint32) (cephmds.ClientSession, error) {
 	if err := serverEnvelope(m, ceph.ClientSessionMessage, limit, false, false, [2]uint16{1, 1}, [2]uint16{7, 1}); err != nil {
-		return ClientSession{}, err
+		return cephmds.ClientSession{}, err
 	}
 	s, err := DecodeClientSession(m, limit)
 	if err != nil {
-		return ClientSession{}, serverDecoded(err)
+		return cephmds.ClientSession{}, serverDecoded(err)
 	}
 	if sessionVersion(s) != m.Version {
-		return ClientSession{}, serverVersion("MClientSession content selects header version %d, not %d", sessionVersion(s), m.Version)
+		return cephmds.ClientSession{}, serverVersion("MClientSession content selects header version %d, not %d", sessionVersion(s), m.Version)
 	}
 	if err := checkSession(s); err != nil {
-		return ClientSession{}, err
+		return cephmds.ClientSession{}, err
 	}
 	if !bytes.Equal(encodeSessionFront(s), m.Front) {
-		return ClientSession{}, serverContent("MClientSession metadata keys do not ascend")
+		return cephmds.ClientSession{}, serverContent("MClientSession metadata keys do not ascend")
 	}
 	if len(s.Metadata) == 0 {
 		s.Metadata = nil

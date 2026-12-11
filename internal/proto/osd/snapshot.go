@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -53,7 +54,6 @@ import (
 // that is never replayed.
 const (
 	SnapDir       uint64 = ^uint64(0)
-	MaxSnap       uint64 = ^uint64(0) - 2
 	FlagOrderSnap uint64 = 0x40
 	// include/rados.h and PrimaryLogPG.cc:4213-4222: do not substitute
 	// the pool's snapshot context for the caller's context.
@@ -70,9 +70,6 @@ const (
 	FlagRetry         uint64 = 0x8
 	FlagBalanceReads  uint64 = 0x100
 	FlagLocalizeReads uint64 = 0x2000
-
-	// OldSnapContext is EOLDSNAPC from include/rados.h, not a host errno.
-	OldSnapContext int32 = -85
 )
 
 // ListSnapsInput bounds the LIST_SNAPS output accepted from the OSD.
@@ -102,11 +99,11 @@ func validateSnapOperation(op Operation, limit uint32) (uint64, error) {
 	// FAILOK has no meaning for a single-operation vector and would hide
 	// the only result; EXCL is refused for every opcode but CREATE.
 	if op.Flags != 0 {
-		return 0, ErrOperation
+		return 0, cephosd.ErrOperation
 	}
 	if op.Code == ceph.OSDOpRollback {
 		// Snap 0 never names a clone, so the OSD would delete the head.
-		if op.Snap == 0 || op.Snap > MaxSnap || op.ListSnaps != (ListSnapsInput{}) {
+		if op.Snap == 0 || op.Snap > cephosd.MaxSnap || op.ListSnaps != (ListSnapsInput{}) {
 			return 0, ErrRequest
 		}
 		return FlagWrite, nil
@@ -151,26 +148,26 @@ func ValidateEnforceSnapContext(r Request, limit uint32) error {
 func requestSnapshot(r Request, flags uint64) (uint64, error) {
 	snap := r.ReadSnap
 	if snap == 0 {
-		snap = NoSnap
+		snap = cephosd.NoSnap
 	}
 	if snap == SnapDir {
 		return 0, ErrRequest
 	}
-	if r.Operations[0].Code == ceph.OSDOpListWatchers && snap != NoSnap {
+	if r.Operations[0].Code == ceph.OSDOpListWatchers && snap != cephosd.NoSnap {
 		return 0, ErrRequest
 	}
-	if IsWatchOperation(r.Operations[0].Code) && (snap != NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext) {
+	if IsWatchOperation(r.Operations[0].Code) && (snap != cephosd.NoSnap || r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext) {
 		return 0, ErrRequest
 	}
 	if r.Operations[0].Code == ceph.OSDOpListSnaps {
-		if snap != NoSnap {
+		if snap != cephosd.NoSnap {
 			return 0, ErrRequest
 		}
 		snap = SnapDir
 	}
 	if flags&FlagWrite != 0 {
 		// The OSD refuses a writing vector at a snapshot with EINVAL.
-		if snap != NoSnap {
+		if snap != cephosd.NoSnap {
 			return 0, ErrRequest
 		}
 	} else if r.SnapSeq != 0 || len(r.Snaps) != 0 || r.OrderSnap || r.EnforceSnapContext {
@@ -179,7 +176,7 @@ func requestSnapshot(r Request, flags uint64) (uint64, error) {
 	}
 	// SnapContext::is_valid, except that this client also refuses a
 	// trailing zero snap id, which can never be allocated.
-	if r.SnapSeq > MaxSnap {
+	if r.SnapSeq > cephosd.MaxSnap {
 		return 0, ErrRequest
 	}
 	for i, s := range r.Snaps {
@@ -208,7 +205,7 @@ func decodeRollbackUnion(d *wire.Decoder) uint64 {
 // ValidateRollbackReply requires the echoed snap id and no output.
 func ValidateRollbackReply(requested Operation, reply OperationResult) error {
 	if requested.Code != ceph.OSDOpRollback {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if reply.Code != ceph.OSDOpRollback || reply.Snap != requested.Snap || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.PayloadLength != 0 || len(reply.Data) != 0 {
 		return errors.New("OSD rollback reply differs from submitted operation")
@@ -220,7 +217,7 @@ func ValidateRollbackReply(requested Operation, reply OperationResult) error {
 // local budget and, on success, exactly one well-formed listing.
 func ValidateListSnapsReply(requested Operation, reply OperationResult, success bool) error {
 	if requested.Code != ceph.OSDOpListSnaps {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if reply.Code != ceph.OSDOpListSnaps || reply.Snap != 0 || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength > requested.ListSnaps.MaxOutputBytes {
 		return errors.New("OSD snapshot listing reply differs from submitted operation or budget")
@@ -265,12 +262,12 @@ func DecodeSnapList(data []byte) (SnapList, error) {
 			body.Fail(err)
 		}
 		// The OSD appends the head last, with no snaps or overlap.
-		if c.ID == NoSnap && (i != n-1 || len(c.Snaps) != 0 || len(c.Overlap) != 0) || c.ID == SnapDir {
+		if c.ID == cephosd.NoSnap && (i != n-1 || len(c.Snaps) != 0 || len(c.Overlap) != 0) || c.ID == SnapDir {
 			body.Fail(errors.New("ceph osd: invalid snapshot listing head entry"))
 		}
 		list.Clones[i] = c
 	}
-	list.Seq = NoSnap
+	list.Seq = cephosd.NoSnap
 	if version >= 2 {
 		list.Seq = body.U64()
 	}

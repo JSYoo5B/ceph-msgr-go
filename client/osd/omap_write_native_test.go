@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -47,15 +48,15 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 	}{
 		{fixture: "omap-write-native-reply-v6-all-success", matchNativeRequest: true,
 			ops:   []Operation{header, set, setHeader, remove, failOKClear},
-			flags: ReplyOnDisk | read | write | returnVec, results: []int32{0, 0, 0, 0, 0},
+			flags: cephosd.FlagOnDisk | read | write | returnVec, results: []int32{0, 0, 0, 0, 0},
 			lengths: []uint64{0, 47, 5, 18, 0}, outputs: []string{"00ff480a80", "", "", "", ""}},
 		{fixture: "omap-write-native-reply-v6-header-empty", ops: []Operation{{Code: GetOmapHeader, Omap: OmapInput{MaxOutputBytes: 1}}},
-			flags: ReplyAck | read | returnVec, results: []int32{0}, lengths: []uint64{0}, outputs: []string{""}},
+			flags: cephosd.FlagAck | read | returnVec, results: []int32{0}, lengths: []uint64{0}, outputs: []string{""}},
 		{fixture: "omap-write-native-reply-v6-rmkeys-enoent", ops: []Operation{{Code: RemoveOmapKeys, Omap: OmapInput{Keys: []string{"k"}}}},
 			flags: write | returnVec, code: -2, results: []int32{-2}, lengths: []uint64{9}, outputs: []string{""}},
 		{fixture: "omap-write-native-reply-v6-failok-clear", ops: []Operation{failOKClear,
 			{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}}},
-			flags: ReplyOnDisk | write | returnVec, results: []int32{-2, 0}, lengths: []uint64{0, 14}, outputs: []string{"", ""}},
+			flags: cephosd.FlagOnDisk | write | returnVec, results: []int32{-2, 0}, lengths: []uint64{0, 14}, outputs: []string{"", ""}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {

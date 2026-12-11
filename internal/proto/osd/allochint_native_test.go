@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -41,7 +42,7 @@ func TestAllocHintRequestMatchesFreshNativeEncoder(t *testing.T) {
 	}
 	// SETALLOCHINT and WRITEFULL are WR: native op-mode derivation selects
 	// WRITE alone; ONDISK and RETURNVEC are always requested.
-	if flags := uint64(native.Front[8]) | uint64(native.Front[9])<<8 | uint64(native.Front[10])<<16 | uint64(native.Front[11])<<24; flags != FlagWrite|FlagOnDisk|FlagReturnVec {
+	if flags := uint64(native.Front[8]) | uint64(native.Front[9])<<8 | uint64(native.Front[10])<<16 | uint64(native.Front[11])<<24; flags != FlagWrite|cephosd.FlagOnDisk|FlagReturnVec {
 		t.Fatalf("native SETALLOCHINT request flags changed: %#x", flags)
 	}
 	// Native add_alloc_hint: code 0x2223, builder FAILOK, le64 object size,
@@ -67,7 +68,7 @@ func TestAllocHintRequestMatchesFreshNativeEncoder(t *testing.T) {
 
 func TestDecodeFreshNativeAllocHintReplies(t *testing.T) {
 	max := AllocHintInput{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: AllocHintFlags}
-	committed := FlagAck | FlagOnDisk | FlagWrite | FlagReturnVec
+	committed := cephosd.FlagAck | cephosd.FlagOnDisk | FlagWrite | FlagReturnVec
 	for _, tc := range []struct {
 		name    string
 		ops     []Operation

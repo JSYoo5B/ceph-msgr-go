@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
 
 // These wire definitions are independently implemented from Ceph v20.2.4,
@@ -22,13 +23,9 @@ const (
 	OpFadviseDontNeed   uint32 = 0x20
 	OpFadviseNoCache    uint32 = 0x40
 	OpFadviseMask              = OpFadviseRandom | OpFadviseSequential | OpFadviseWillNeed | OpFadviseDontNeed | OpFadviseNoCache
-	FlagAck             uint64 = 0x0001
-	FlagOnNVRAM         uint64 = 0x0002
-	FlagOnDisk          uint64 = 0x0004
 	FlagRead            uint64 = 0x0010
 	FlagWrite           uint64 = 0x0020
 	FlagReturnVec       uint64 = 0x4000000
-	NoSnap              uint64 = ^uint64(0) - 1
 	MaxOperations              = 64
 )
 
@@ -41,10 +38,8 @@ const (
 )
 
 var (
-	ErrFeatures  = errors.New("ceph osd: unsupported negotiated encoding features")
-	ErrOperation = errors.New("ceph osd: unsupported operation")
-	ErrRequest   = errors.New("ceph osd: invalid object request")
-	ErrRedirect  = errors.New("ceph osd: automatic redirect unsupported")
+	ErrFeatures = errors.New("ceph osd: unsupported negotiated encoding features")
+	ErrRequest  = errors.New("ceph osd: invalid object request")
 )
 
 type Locator struct {
@@ -181,4 +176,4 @@ type Reply struct {
 	RawFront, RawData            []byte
 }
 
-func (r Reply) OnDisk() bool { return r.Flags&FlagOnDisk != 0 }
+func (r Reply) OnDisk() bool { return r.Flags&cephosd.FlagOnDisk != 0 }

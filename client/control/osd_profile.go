@@ -3,20 +3,15 @@ package control
 import (
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 // ErrOSDDisabled means an OSD option or call needs Options.EnableOSD.
 var ErrOSDDisabled = errors.New("ceph: OSD communication requires EnableOSD")
 
-// ErrUnsupportedFeatures means a selected option or operation needs a
-// Messenger feature or encoding the client does not implement or the peer
-// did not negotiate.
-var ErrUnsupportedFeatures = transport.ErrFeatures
-
 func validateOSDProfile(options Options) error {
 	if !options.OSDProfile.Valid() {
-		return fmt.Errorf("%w: unknown OSD profile", ErrUnsupportedFeatures)
+		return fmt.Errorf("%w: unknown OSD profile", ceph.ErrFeatures)
 	}
 	if (options.OSDProfile.ReplicatedPG() || options.EnableOSDCachePools) && !options.EnableOSD {
 		return ErrOSDDisabled
@@ -70,7 +65,7 @@ const (
 	// length 1, is_valid false), as a native build without Jaeger sends it;
 	// nonempty trace input, CRUSH, erasure coding, automatic routing and
 	// uncertain-request replay are not provided. An erasure-coded placement
-	// is refused with osd.ErrUnsupportedOperation (package client/osd)
+	// is refused with cephosd.ErrOperation (package ceph/osd)
 	// before the request takes the call slot, consults the MON session or is
 	// given a transaction ID: the v9 request codec sends only NO_SHARD, so
 	// an EC shard has no encoding here.

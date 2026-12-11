@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 // The query and limits are native-produced bytes, not a second product codec.
 // This test-only projection admits exactly that CLIENT_ID/OPS/BYTES query and
 // at most ten groups. Product callers retain the complete opaque envelopes.
-func mgrPerfQuery(t *testing.T) presence.MgrOpaqueEntry {
+func mgrPerfQuery(t *testing.T) cephmgr.MgrOpaqueEntry {
 	t.Helper()
 	decode := func(s string) []byte {
 		b, err := hex.DecodeString(s)
@@ -28,7 +29,7 @@ func mgrPerfQuery(t *testing.T) presence.MgrOpaqueEntry {
 		}
 		return b
 	}
-	return presence.MgrOpaqueEntry{
+	return cephmgr.MgrOpaqueEntry{
 		Key:   decode("0101210000000101010b00000000060000005e282e2a2924020101010000000001010100000003"),
 		Value: decode("0100000001010f000000010101000000030a00000000000000"),
 	}
@@ -96,7 +97,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *presence.Peer, variant
 	ctx, stop := context.WithTimeout(ctx, 90*time.Second)
 	defer stop()
 	query := mgrPerfQuery(t)
-	c := presence.MgrConfigure{StatsPeriod: 1, StatsThreshold: 5, OSDPerfMetricQueries: []presence.MgrOpaqueEntry{query}}
+	c := cephmgr.MgrConfigureData{StatsPeriod: 1, StatsThreshold: 5, OSDPerfMetricQueries: []cephmgr.MgrOpaqueEntry{query}}
 	if variant {
 		var body, envelope wire.Encoder
 		body.U32(1)
@@ -104,7 +105,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *presence.Peer, variant
 		body.Raw(query.Value)
 		envelope.Struct(1, 1, body.Data)
 		c.OSDPerfMetricQueries = nil
-		c.MetricConfig = &presence.MgrMetricPayload{Type: 0, Payload: envelope.Data}
+		c.MetricConfig = &cephmgr.MgrMetricPayload{Type: 0, Payload: envelope.Data}
 	}
 	if err := peer.Configure(ctx, c); err != nil {
 		t.Fatal(err)
@@ -168,7 +169,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *presence.Peer, variant
 	// Empty legacy queries mean no update; explicitly withdraw via OSD variant.
 	var empty wire.Encoder
 	empty.Struct(1, 1, []byte{0, 0, 0, 0})
-	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1, StatsThreshold: 5, MetricConfig: &presence.MgrMetricPayload{Type: 0, Payload: empty.Data}}); err != nil {
+	if err := peer.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 1, StatsThreshold: 5, MetricConfig: &cephmgr.MgrMetricPayload{Type: 0, Payload: empty.Data}}); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -181,7 +182,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *presence.Peer, variant
 			break
 		}
 	}
-	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1}); err != nil {
+	if err := peer.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 1}); err != nil {
 		t.Fatal(err)
 	}
 	for len(next().Declare) == 0 {
@@ -190,7 +191,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *presence.Peer, variant
 	// A second schema transition fences reports after the negative workload.
 	// Empty reports without traffic cannot prove withdrawal: stock OSD also
 	// emits an empty map when an installed query has no populated groups.
-	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1, StatsThreshold: 5}); err != nil {
+	if err := peer.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 1, StatsThreshold: 5}); err != nil {
 		t.Fatal(err)
 	}
 	cleared := 0
@@ -205,7 +206,7 @@ func mgrPerfLive(t *testing.T, ctx context.Context, peer *presence.Peer, variant
 			break
 		}
 	}
-	if err := peer.Configure(ctx, presence.MgrConfigure{StatsPeriod: 1}); err != nil {
+	if err := peer.Configure(ctx, cephmgr.MgrConfigureData{StatsPeriod: 1}); err != nil {
 		t.Fatal(err)
 	}
 	for {

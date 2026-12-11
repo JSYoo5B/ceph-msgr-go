@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
@@ -120,13 +121,13 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	advertised := []presence.ManagerAddress{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}, {Type: 1, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6801")}}
-	if err := d.SendBeacon(ctx, Beacon{Available: true, Addresses: advertised, Commands: []CommandDescriptor{{Command: "c", Module: "mgr", Permissions: "r", Flags: 8}}, Clients: []presence.MgrBeaconClient{{Name: "z"}, {Name: "a", Addresses: advertised[:1]}}}); err != nil {
+	if err := d.SendBeacon(ctx, Beacon{Available: true, Addresses: advertised, Commands: []cephmaps.MgrCommand{{Command: "c", Module: "mgr", Permissions: "r", Flags: 8}}, Clients: []presence.MgrBeaconClient{{Name: "z"}, {Name: "a", Addresses: advertised[:1]}}}); err != nil {
 		t.Fatal(err)
 	}
-	var beacons []maps.MgrBeacon
+	var beacons []cephmaps.MgrBeacon
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		f.Mu.Lock()
-		beacons = append([]maps.MgrBeacon(nil), f.Beacons...)
+		beacons = append([]cephmaps.MgrBeacon(nil), f.Beacons...)
 		f.Mu.Unlock()
 		if len(beacons) == 2 {
 			break

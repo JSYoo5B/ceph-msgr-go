@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"errors"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"testing"
 	"time"
@@ -38,20 +39,20 @@ func fastACKMixedCapSnapRecovery(t *testing.T) ([]cephfsCapSnap, mds.SessionStat
 		t.Fatal(err)
 	}
 	firstKey := cephfsFlushSnapKey{17, 2}
-	if err := a.sendPreparedCapSnap(firstKey, func(context.Context, mds.Caps, uint64) error { return nil }); err != nil {
+	if err := a.sendPreparedCapSnap(firstKey, func(context.Context, cephmds.Caps, uint64) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	a.capSnaps[firstKey].SentGeneration = 11
 	originalTID := a.capSnaps[firstKey].Transaction
 	b := newCephFSCapAgentFrom(context.Background(), nil, a)
 	status := capSnapReplayStatus()
-	var ack mds.Caps
+	var ack cephmds.Caps
 	var ackTID uint64
 	var received time.Time
 	// The transport can publish the ACK event before SendCaps returns. The
 	// agent mutex delays consumption, but does not change event.Received.
-	sender := func(ctx context.Context, caps mds.Caps, tid uint64) error {
-		ack = mds.Caps{Ino: caps.Ino, SnapFollows: caps.SnapFollows, Dirty: caps.Dirty}
+	sender := func(ctx context.Context, caps cephmds.Caps, tid uint64) error {
+		ack = cephmds.Caps{Ino: caps.Ino, SnapFollows: caps.SnapFollows, Dirty: caps.Dirty}
 		ackTID, received = tid, time.Now()
 		// Windows may sample both events within one clock tick. Observe a
 		// strictly later tick before returning rather than assuming clock

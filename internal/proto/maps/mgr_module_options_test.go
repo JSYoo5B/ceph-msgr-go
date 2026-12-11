@@ -3,6 +3,7 @@ package maps
 import (
 	"encoding/hex"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"net/netip"
 	"reflect"
 	"testing"
@@ -47,10 +48,10 @@ func TestMgrModuleOptionsNativeLayout(t *testing.T) {
 	body.Raw(make([]byte, 44)) // empty v7–v14 MgrMap tail
 	front := wire.Encoder{}
 	front.Struct(14, 6, body.Data)
-	want := []ModuleInfo{
+	want := []cephmaps.ModuleInfo{
 		{
 			Name: "before", CanRun: true,
-			Options: map[string]ModuleOption{
+			Options: map[string]cephmaps.ModuleOption{
 				"a-key": {
 					Name: "schema-name", Type: 10, Level: 2, Flags: 0x80000021,
 					DefaultValue: " 2.5s ", Min: "-1", Max: "unbounded",

@@ -114,7 +114,7 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 						peerTransport.Conn.Close()
 						t.Fatal("unsupported MDS encoding produced a transport")
 					}
-					if !errors.Is(err, transport.ErrFeatures) {
+					if !errors.Is(err, ceph.ErrFeatures) {
 						t.Fatal("required MDS encoding was silently downgraded", err)
 					}
 				} else {

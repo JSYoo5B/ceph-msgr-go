@@ -2,6 +2,7 @@ package control
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sort"
@@ -12,7 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func serviceStateMap(active maps.Mgr, epoch uint32, services map[string]string) message.Message {
+func serviceStateMap(active cephmaps.Mgr, epoch uint32, services map[string]string) message.Message {
 	base := mockMgrMapWithStandbys(active, epoch, nil)
 	e := wire.Encoder{}
 	e.Raw(base.Front[6 : len(base.Front)-12-clienttest.MgrMapTailBytes]) // Replace the three empty collections.
@@ -52,7 +53,7 @@ func TestSnapshotManagerServicesOwnershipReplacementAndClose(t *testing.T) {
 	f.primary.send(t, f.ctx, serviceStateMap(active, 2, want))
 	clienttest.AwaitState(t, f.ctx, f.c.Snapshot, func(s State) bool { return s.Manager.MapEpoch == 2 })
 	before := f.c.Snapshot()
-	modules := []ManagerModule{{Name: "dashboard", CanRun: true, ErrorString: "raw diagnostic"}}
+	modules := []cephmaps.ModuleInfo{{Name: "dashboard", CanRun: true, ErrorString: "raw diagnostic"}}
 	if !reflect.DeepEqual(before.Manager.Services, want) || !reflect.DeepEqual(before.Manager.EnabledModules, []string{"dashboard"}) || !reflect.DeepEqual(before.Manager.AvailableModules, modules) || before.Manager.Ready || !before.Monitor.Ready {
 		t.Fatal("same-epoch services lost raw values or module metadata", before)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -417,20 +418,20 @@ func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (message.Message, error
 	}
 	var data wire.Encoder
 	switch n.Opcode {
-	case WatchEventNotify, WatchEventDisconnect:
+	case cephosd.WatchEventNotify, cephosd.WatchEventDisconnect:
 		if len(n.Replies) != 0 || len(n.Missed) != 0 {
-			return message.Message{}, ErrOperation
+			return message.Message{}, cephosd.ErrOperation
 		}
-	case WatchEventComplete:
+	case cephosd.WatchEventComplete:
 		if len(n.Payload) != 0 || len(n.Replies) > 65536 || len(n.Missed) > 65536 {
-			return message.Message{}, ErrOperation
+			return message.Message{}, cephosd.ErrOperation
 		}
 		data.U32(uint32(len(n.Replies)))
 		for i, r := range n.Replies {
 			if i > 0 {
 				p := n.Replies[i-1]
 				if r.GlobalID < p.GlobalID || r.GlobalID == p.GlobalID && r.Cookie <= p.Cookie {
-					return message.Message{}, ErrOperation
+					return message.Message{}, cephosd.ErrOperation
 				}
 			}
 			if _, err := boundedBytes(limit, uint64(len(data.Data)), NotifyReplyWireSize, uint64(len(r.Data))); err != nil {
@@ -449,7 +450,7 @@ func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (message.Message, error
 			data.U64(m.Cookie)
 		}
 	default:
-		return message.Message{}, ErrOperation
+		return message.Message{}, cephosd.ErrOperation
 	}
 	if _, err := boundedBytes(limit, messageHeaderSize+watchNotifyFixedFront, uint64(len(n.Payload)), uint64(len(data.Data))); err != nil {
 		return message.Message{}, err

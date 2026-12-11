@@ -6,17 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-)
-
-// Reconnect state supplied by the caller's capability cache.
-type (
-	CapReconnect   = mdsproto.CapReconnect
-	RealmReconnect = mdsproto.RealmReconnect
 )
 
 // ErrSessionReconnectDenied reports an MDS CLOSE answering a reconnect:
@@ -30,7 +25,7 @@ var ErrSessionReconnectDenied = errors.New("ceph: MDS denied the CephFS session 
 // the immutable metadata, cap/snapshot ordering and prior data writeback;
 // this value does not cause an OSD write or an automatic retry.
 type ReconnectCapFlush struct {
-	Caps     Caps
+	Caps     cephmds.Caps
 	FlushTID uint64
 }
 
@@ -54,8 +49,8 @@ type ReconnectState struct {
 	// limit. It does not change the bounds of Resubmit or PendingCapFlushes.
 	// The complete state is validated before any reconnect work is admitted.
 	MaxMessageSize uint32
-	Caps           []CapReconnect
-	Realms         []RealmReconnect
+	Caps           []cephmds.CapReconnect
+	Realms         []cephmds.RealmReconnect
 	// PendingCapFlushes is sent in caller order after Resubmit and before
 	// the first MClientReconnect. Entries must be dirty UPDATE or FLUSHSNAP,
 	// name a nonzero inode, have distinct nonzero original flush TIDs, and
@@ -219,14 +214,14 @@ func reconnectCapFlushMessages(chosen []ReconnectCapFlush, limit uint32) ([]mess
 	}
 	// The minimum encoded frame also bounds the number of entries before
 	// allocating the duplicate-TID table or any message-owned buffers.
-	if uint64(len(chosen)) > uint64(limit)/mdsCapsFrameBytes(Caps{}) {
+	if uint64(len(chosen)) > uint64(limit)/mdsCapsFrameBytes(cephmds.Caps{}) {
 		return nil, fmt.Errorf("ceph: MDS reconnect cap flush list exceeds frame budget: %w", messenger.ErrLimitExceeded)
 	}
 	seen := make(map[uint64]bool, len(chosen))
 	var total uint64
 	for _, flush := range chosen {
 		caps := flush.Caps
-		if caps.Op != mdsproto.CapOpUpdate && caps.Op != mdsproto.CapOpFlushSnap {
+		if caps.Op != cephmds.CapOpUpdate && caps.Op != cephmds.CapOpFlushSnap {
 			return nil, errors.New("ceph: MDS reconnect cap flush must be UPDATE or FLUSHSNAP")
 		}
 		if caps.Ino == 0 || caps.Dirty == 0 || flush.FlushTID == 0 || seen[flush.FlushTID] ||
@@ -309,7 +304,9 @@ func reconnectMessages(state ReconnectState, limit uint32) ([]message.Message, e
 		limit = state.MaxMessageSize
 	}
 	const envelope = 4 + 4 + 1 + 41 // cap count, realm count, more flag, message header
-	capSize := func(c CapReconnect) uint64 { return 8 + 6 + 4 + uint64(len(c.Path)) + 36 + uint64(len(c.Flock)) + 8 }
+	capSize := func(c cephmds.CapReconnect) uint64 {
+		return 8 + 6 + 4 + uint64(len(c.Path)) + 36 + uint64(len(c.Flock)) + 8
+	}
 	realms := uint64(len(state.Realms)) * (6 + 24)
 	if envelope+realms > uint64(limit) {
 		return nil, fmt.Errorf("ceph: MDS reconnect realms exceed the message limit: %w", messenger.ErrLimitExceeded)
@@ -320,7 +317,7 @@ func reconnectMessages(state ReconnectState, limit uint32) ([]message.Message, e
 		}
 	}
 	caps := slices.Clone(state.Caps)
-	slices.SortFunc(caps, func(a, b CapReconnect) int { return cmp.Compare(a.Ino, b.Ino) })
+	slices.SortFunc(caps, func(a, b cephmds.CapReconnect) int { return cmp.Compare(a.Ino, b.Ino) })
 	// Native caps are one map keyed by inode across the entire exchange.
 	// Per-message codec checks cannot catch duplicates split across chunks.
 	for i := 1; i < len(caps); i++ {
@@ -329,7 +326,7 @@ func reconnectMessages(state ReconnectState, limit uint32) ([]message.Message, e
 		}
 	}
 	var messages []message.Message
-	emit := func(chunk []CapReconnect, realms []RealmReconnect, more bool) error {
+	emit := func(chunk []cephmds.CapReconnect, realms []cephmds.RealmReconnect, more bool) error {
 		message, err := mdsproto.EncodeReconnect(chunk, realms, more)
 		if err != nil {
 			return fmt.Errorf("ceph: MDS reconnect state: %w", errors.Join(messenger.ErrLimitExceeded, err))

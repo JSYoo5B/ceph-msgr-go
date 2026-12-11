@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -60,7 +61,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 		{name: "unexecuted stat in failed vector", fixture: "reply-v6-enoent", edit: func(m *message.Message) {
 			binary.LittleEndian.PutUint32(m.Front[142:146], 0)
 		}, want: &Error{Code: -2}},
-		{name: "redirect retains identity", fixture: "reply-v6-redirect", want: ErrRedirect},
+		{name: "redirect retains identity", fixture: "reply-v6-redirect", want: cephosd.ErrRedirect},
 		{name: "redirect wrong object", fixture: "reply-v6-redirect", edit: func(m *message.Message) { m.Front[4] ^= 1 }, invalid: true},
 		{name: "redirect wrong pool", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[14:22], 8) }, invalid: true},
 		{name: "redirect wrong raw hash", fixture: "reply-v6-redirect", edit: func(m *message.Message) { binary.LittleEndian.PutUint32(m.Front[22:26], 1) }, invalid: true},
@@ -115,7 +116,7 @@ func TestOSDReplyValidationRetainsCompletionAndRejectsMismatch(t *testing.T) {
 			}
 			if tc.invalid {
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.Is(got.err, ErrRedirect) {
+				if !errors.As(got.err, &unknown) || !errors.Is(got.err, message.ErrFrame) || errors.Is(got.err, cephosd.ErrRedirect) {
 					t.Fatal("invalid reply accepted as completed result", got.err)
 				}
 				if o.session.Err() == nil {

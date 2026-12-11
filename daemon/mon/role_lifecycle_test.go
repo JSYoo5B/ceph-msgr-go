@@ -304,7 +304,19 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 	if res := <-first; res.err != nil {
 		t.Fatal(res.err)
 	}
-	if s := f.listener.State(); s.Pending != 1 {
+	// The client's handshake can return before the listener finishes its
+	// side; the listener publishes under the same lock that ends the
+	// handshake, so once no handshake is running the peer holds the slot.
+	s := f.listener.State()
+	for s.Handshakes != 0 {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("listener handshake did not finish: %+v", s)
+		case <-time.After(10 * time.Millisecond):
+		}
+		s = f.listener.State()
+	}
+	if s.Pending != 1 {
 		t.Fatalf("pending %d", s.Pending)
 	}
 	accepted(t, f.listener)

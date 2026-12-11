@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -77,7 +78,7 @@ func TestDecodeClientInboundExistingNativeVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	vectors["cap-release"] = vector{release, func(in ClientInbound) bool {
-		return reflect.DeepEqual(in.CapRelease, &CapRelease{Items: items, OSDEpochBarrier: barrier})
+		return reflect.DeepEqual(in.CapRelease, &cephmds.CapRelease{Items: items, OSDEpochBarrier: barrier})
 	}}
 	leaseRelease := nativeCapsMessage(t, "mds-caps-native-lease-release", ceph.ClientLeaseMessage, 1, 0)
 	wantLease, err := DecodeLease(leaseRelease, 0)

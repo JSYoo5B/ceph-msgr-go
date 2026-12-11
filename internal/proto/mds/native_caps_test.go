@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -225,7 +226,7 @@ func nativeCapsMessage(t *testing.T, name string, typ, version uint16, tid uint6
 // legacy layout becomes pool -1, while the Go codec keeps the raw wire pool
 // 0. cas_hash, object_stripe_unit and unused are written as zero by
 // file_layout_t::to_legacy and are not part of the native view.
-func capsFromReceipt(t *testing.T, r *nativeCapsReceipt) Caps {
+func capsFromReceipt(t *testing.T, r *nativeCapsReceipt) cephmds.Caps {
 	t.Helper()
 	l := r.Layout
 	pool := int32(l.PoolID)
@@ -235,23 +236,23 @@ func capsFromReceipt(t *testing.T, r *nativeCapsReceipt) Caps {
 		}
 		pool = 0
 	}
-	c := Caps{Op: r.Op, Ino: r.Ino, Realm: r.Realm, CapID: r.CapID, Seq: r.Seq, IssueSeq: r.IssueSeq,
+	c := cephmds.Caps{Op: r.Op, Ino: r.Ino, Realm: r.Realm, CapID: r.CapID, Seq: r.Seq, IssueSeq: r.IssueSeq,
 		Caps: r.Caps, Wanted: r.Wanted, Dirty: r.Dirty, MigrateSeq: r.MigrateSeq, SnapFollows: r.SnapFollows,
 		UID: r.UID, GID: r.GID, Mode: r.Mode, NLink: r.NLink, XattrVersion: r.XattrVersion,
 		Size: r.Size, MaxSize: r.MaxSize, TruncateSize: r.TruncateSize, TruncateSeq: r.TruncateSeq,
 		MTime: r.MTime.time(), ATime: r.ATime.time(), CTime: r.CTime.time(),
-		Layout:      FileLayout{StripeUnit: l.StripeUnit, StripeCount: l.StripeCount, ObjectSize: l.ObjectSize, Pool: pool, PoolNamespace: l.PoolNS},
+		Layout:      cephmds.FileLayout{StripeUnit: l.StripeUnit, StripeCount: l.StripeCount, ObjectSize: l.ObjectSize, Pool: pool, PoolNamespace: l.PoolNS},
 		TimeWarpSeq: r.TimeWarpSeq, SnapTrace: nilIfEmpty(mustHex(t, r.SnapBlob)), Xattrs: nilIfEmpty(mustHex(t, r.XattrBlob)),
 		Flock: nilIfEmpty(mustHex(t, r.FlockBlob)), InlineVersion: r.InlineVersion, InlineData: nilIfEmpty(mustHex(t, r.InlineData)),
 		OSDEpochBarrier: r.OSDEpochBarrier, OldestFlushTID: r.OldestFlushTID, CallerUID: r.CallerUID, CallerGID: r.CallerGID,
 		BTime: r.BTime.time(), ChangeAttr: r.ChangeAttr, Flags: r.Flags, Files: r.Files, Subdirs: r.Subdirs,
 		FscryptAuth: nilIfEmpty(mustHex(t, r.FscryptAuth)), FscryptFile: nilIfEmpty(mustHex(t, r.FscryptFile))}
 	// The native decoder assigns the peer only for EXPORT and IMPORT.
-	if (r.Peer != nil) != (r.Op == CapOpExport || r.Op == CapOpImport) {
+	if (r.Peer != nil) != (r.Op == cephmds.CapOpExport || r.Op == cephmds.CapOpImport) {
 		t.Fatal("native peer receipt presence differs from the op", r.Op)
 	}
 	if r.Peer != nil {
-		c.Peer = CapPeer{CapID: r.Peer.CapID, IssueSeq: r.Peer.IssueSeq, MSeq: r.Peer.MSeq, MDS: r.Peer.MDS, Flags: r.Peer.Flags}
+		c.Peer = cephmds.CapPeer{CapID: r.Peer.CapID, IssueSeq: r.Peer.IssueSeq, MSeq: r.Peer.MSeq, MDS: r.Peer.MDS, Flags: r.Peer.Flags}
 	}
 	if int(r.SnapTraceLen) != len(c.SnapTrace) || int(r.XattrLen) != len(c.Xattrs) {
 		t.Fatal("native caps blob lengths differ from their head lengths", r.SnapTraceLen, r.XattrLen)
@@ -259,14 +260,14 @@ func capsFromReceipt(t *testing.T, r *nativeCapsReceipt) Caps {
 	return c
 }
 
-func realmsFromReceipt(t *testing.T, receipts []nativeRealmReceipt) []SnapRealm {
+func realmsFromReceipt(t *testing.T, receipts []nativeRealmReceipt) []cephmds.SnapRealm {
 	t.Helper()
-	var realms []SnapRealm
+	var realms []cephmds.SnapRealm
 	for _, n := range receipts {
 		if int(n.NumSnaps) != len(n.Snaps) || int(n.NumPrior) != len(n.Prior) {
 			t.Fatal("native realm counts differ", n)
 		}
-		r := SnapRealm{Ino: n.Ino, Created: n.Created, Parent: n.Parent, ParentSince: n.ParentSince, Seq: n.Seq,
+		r := cephmds.SnapRealm{Ino: n.Ino, Created: n.Created, Parent: n.Parent, ParentSince: n.ParentSince, Seq: n.Seq,
 			LastModified: n.LastModified.time(), ChangeAttr: n.ChangeAttr}
 		if len(n.Snaps) != 0 {
 			r.Snaps = n.Snaps
@@ -279,7 +280,7 @@ func realmsFromReceipt(t *testing.T, receipts []nativeRealmReceipt) []SnapRealm 
 	return realms
 }
 
-func checkNativeCapsBlobs(t *testing.T, got Caps, r *nativeCapsReceipt) {
+func checkNativeCapsBlobs(t *testing.T, got cephmds.Caps, r *nativeCapsReceipt) {
 	t.Helper()
 	realms, err := DecodeSnapTrace(got.SnapTrace)
 	if err != nil {
@@ -337,13 +338,13 @@ func nativeXattrBlob(entries ...string) []byte {
 func TestEncodeClientCapsUpdateMatchesFreshNative(t *testing.T) {
 	proof := readNativeCapsProof(t)
 	name := "mds-caps-native-caps-update"
-	update := Caps{Op: CapOpUpdate, Ino: 0x10000000001, CapID: 0x7777, Seq: 11, IssueSeq: 13,
+	update := cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: 0x10000000001, CapID: 0x7777, Seq: 11, IssueSeq: 13,
 		Caps: 0x3d55, Wanted: 0x1800, Dirty: 0x1080, MigrateSeq: 12, SnapFollows: 5,
 		UID: 1000, GID: 1001, Mode: 0o100600, NLink: 1, XattrVersion: 8,
 		Size: 20000, MaxSize: 8 << 20, TruncateSize: 100, TruncateSeq: 5,
-		MTime: Time{1700000500, 123}, ATime: Time{1700000400, 456}, CTime: Time{1700000500, 124}, TimeWarpSeq: 4,
+		MTime: cephmds.Time{Seconds: 1700000500, Nanoseconds: 123}, ATime: cephmds.Time{Seconds: 1700000400, Nanoseconds: 456}, CTime: cephmds.Time{Seconds: 1700000500, Nanoseconds: 124}, TimeWarpSeq: 4,
 		Xattrs: nativeXattrBlob("user.flushed", "yes"), InlineVersion: ^uint64(0), OSDEpochBarrier: 21, OldestFlushTID: 76,
-		CallerUID: ^uint32(0), CallerGID: ^uint32(0), BTime: Time{1700000000, 9}, ChangeAttr: 0x9a, Flags: 4,
+		CallerUID: ^uint32(0), CallerGID: ^uint32(0), BTime: cephmds.Time{Seconds: 1700000000, Nanoseconds: 9}, ChangeAttr: 0x9a, Flags: 4,
 		// The native client leaves the dirstat counts at their -1 defaults.
 		Files: -1, Subdirs: -1}
 	native := nativeCapsMessage(t, name, ceph.ClientCapsMessage, 12, nativeCapsFlushTID)
@@ -376,13 +377,13 @@ func TestDecodeFreshNativeServerCaps(t *testing.T) {
 		tid           uint64
 		realms, xattr int
 	}{
-		{"caps-grant", CapOpGrant, 0, 1, 2},
+		{"caps-grant", cephmds.CapOpGrant, 0, 1, 2},
 		// EXPORT: peer only, zero-padded body, -1 dirstat defaults.
-		{"caps-export", CapOpExport, 0, 0, 0},
+		{"caps-export", cephmds.CapOpExport, 0, 0, 0},
 		// IMPORT of a directory: zeroed legacy layout and CEPH_INLINE_NONE.
-		{"caps-import", CapOpImport, 0, 2, 0},
-		{"caps-flush-ack", CapOpFlushAck, nativeCapsFlushTID, 0, 0},
-		{"caps-update", CapOpUpdate, nativeCapsFlushTID, 0, 1},
+		{"caps-import", cephmds.CapOpImport, 0, 2, 0},
+		{"caps-flush-ack", cephmds.CapOpFlushAck, nativeCapsFlushTID, 0, 0},
+		{"caps-update", cephmds.CapOpUpdate, nativeCapsFlushTID, 0, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-caps-native-" + tc.name
@@ -440,7 +441,7 @@ func TestNativeCapsGrantFieldsAreDistinctive(t *testing.T) {
 func TestEncodeCapReleaseMatchesFreshNative(t *testing.T) {
 	proof := readNativeCapsProof(t)
 	name := "mds-caps-native-cap-release"
-	items := []CapItem{{Ino: 0x10000000003, CapID: 0x31, MigrateSeq: 2, IssueSeq: 7}, {Ino: 0x10000000004, CapID: 0x32, IssueSeq: 1}}
+	items := []cephmds.CapItem{{Ino: 0x10000000003, CapID: 0x31, MigrateSeq: 2, IssueSeq: 7}, {Ino: 0x10000000004, CapID: 0x32, IssueSeq: 1}}
 	native := nativeCapsMessage(t, name, ceph.ClientCapReleaseMessage, 2, 0)
 	got, err := EncodeCapRelease(items, 21)
 	if err != nil {
@@ -456,9 +457,9 @@ func TestEncodeCapReleaseMatchesFreshNative(t *testing.T) {
 	if r.Type != ceph.ClientCapReleaseMessage || r.Version != 2 || r.TID != 0 || int(r.Num) != len(r.Caps) {
 		t.Fatal("native cap release receipt", r)
 	}
-	var want []CapItem
+	var want []cephmds.CapItem
 	for _, item := range r.Caps {
-		want = append(want, CapItem{Ino: item.Ino, CapID: item.CapID, MigrateSeq: item.MigrateSeq, IssueSeq: item.IssueSeq})
+		want = append(want, cephmds.CapItem{Ino: item.Ino, CapID: item.CapID, MigrateSeq: item.MigrateSeq, IssueSeq: item.IssueSeq})
 	}
 	if !reflect.DeepEqual(decoded, want) || !reflect.DeepEqual(decoded, items) || barrier != r.OSDEpochBarrier || barrier != 21 {
 		t.Fatalf("cap release %+v/%d, native %+v", decoded, barrier, r)
@@ -470,13 +471,13 @@ func TestLeaseMatchesFreshNative(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		action uint8
-	}{{"lease-revoke", LeaseRevoke}, {"lease-release", LeaseRelease}} {
+	}{{"lease-revoke", cephmds.LeaseRevoke}, {"lease-release", cephmds.LeaseRelease}} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-caps-native-" + tc.name
 			native := nativeCapsMessage(t, name, ceph.ClientLeaseMessage, 1, 0)
 			// Client::handle_lease answers a revoke with the same fields
 			// and the constructor's zero duration.
-			lease := Lease{Action: tc.action, Mask: 3, Ino: 0x10000000000, First: 2, Last: NoSnap, Seq: 4, DentryName: "file"}
+			lease := cephmds.Lease{Action: tc.action, Mask: 3, Ino: 0x10000000000, First: 2, Last: NoSnap, Seq: 4, DentryName: "file"}
 			checkNativeEnvelope(t, name, EncodeLease(lease), native)
 			got, err := DecodeLease(native, wire.DefaultLimit)
 			if err != nil {
@@ -484,7 +485,7 @@ func TestLeaseMatchesFreshNative(t *testing.T) {
 			}
 			var r nativeLeaseMessageReceipt
 			strictNativeReceipt(t, name, proof.Fixtures[name].Lease, &r)
-			want := Lease{Action: r.Action, Mask: r.Mask, Ino: r.Ino, First: r.First, Last: r.Last, Seq: r.Seq, DurationMS: r.DurationMS, DentryName: r.DentryName}
+			want := cephmds.Lease{Action: r.Action, Mask: r.Mask, Ino: r.Ino, First: r.First, Last: r.Last, Seq: r.Seq, DurationMS: r.DurationMS, DentryName: r.DentryName}
 			if r.Type != ceph.ClientLeaseMessage || r.Version != 1 || r.TID != 0 || got != want || got != lease {
 				t.Fatalf("lease %+v, native %+v", got, r)
 			}
@@ -505,8 +506,8 @@ func TestDecodeFreshNativeSnapSplit(t *testing.T) {
 	if r.Type != ceph.ClientSnapMessage || r.Version != 1 || r.TID != 0 || int(r.NumInos) != len(r.SplitInos) || int(r.NumRealms) != len(r.SplitRealms) || int(r.TraceLen) != len(mustHex(t, r.Trace)) {
 		t.Fatal("native snap receipt", r)
 	}
-	want := Snap{Op: r.Op, Split: r.Split, SplitInos: r.SplitInos, SplitRealms: r.SplitRealms, Trace: nilIfEmpty(mustHex(t, r.Trace))}
-	if !reflect.DeepEqual(got, want) || got.Op != SnapOpSplit || len(got.SplitInos) != 2 || len(got.SplitRealms) != 1 {
+	want := cephmds.Snap{Op: r.Op, Split: r.Split, SplitInos: r.SplitInos, SplitRealms: r.SplitRealms, Trace: nilIfEmpty(mustHex(t, r.Trace))}
+	if !reflect.DeepEqual(got, want) || got.Op != cephmds.SnapOpSplit || len(got.SplitInos) != 2 || len(got.SplitRealms) != 1 {
 		t.Fatalf("snap\n got %+v\nnative %+v", got, want)
 	}
 	realms, err := DecodeSnapTrace(got.Trace)
@@ -528,9 +529,9 @@ func TestDecodeFreshNativeQuota(t *testing.T) {
 	}
 	var r nativeQuotaReceipt
 	strictNativeReceipt(t, name, proof.Fixtures[name].Quota, &r)
-	want := Quota{Ino: r.Ino, RCTime: r.RCTime.time(), RBytes: r.RBytes, RFiles: r.RFiles, RSubdirs: r.RSubdirs, MaxBytes: r.MaxBytes, MaxFiles: r.MaxFiles}
+	want := cephmds.Quota{Ino: r.Ino, RCTime: r.RCTime.time(), RBytes: r.RBytes, RFiles: r.RFiles, RSubdirs: r.RSubdirs, MaxBytes: r.MaxBytes, MaxFiles: r.MaxFiles}
 	if r.Type != ceph.ClientQuotaMessage || r.Version != 1 || r.TID != 0 || got != want ||
-		got != (Quota{Ino: 0x10000000000, RCTime: Time{1700000400, 5}, RBytes: 1 << 20, RFiles: 12, RSubdirs: 3, MaxBytes: 1 << 30, MaxFiles: 1000}) {
+		got != (cephmds.Quota{Ino: 0x10000000000, RCTime: cephmds.Time{Seconds: 1700000400, Nanoseconds: 5}, RBytes: 1 << 20, RFiles: 12, RSubdirs: 3, MaxBytes: 1 << 30, MaxFiles: 1000}) {
 		t.Fatalf("quota %+v, native %+v", got, r)
 	}
 }

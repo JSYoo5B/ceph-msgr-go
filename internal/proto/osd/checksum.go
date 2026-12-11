@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -13,11 +14,6 @@ import (
 // 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h:549-553,660-666,
 // osdc/Objecter.h:623-650 and osd/PrimaryLogPG.cc:5533-5711. These sources
 // carry LGPL-2.1 notices; no upstream implementation is copied.
-const (
-	ChecksumXXHash32 uint8 = 0
-	ChecksumXXHash64 uint8 = 1
-	ChecksumCRC32C   uint8 = 2
-)
 
 // ChecksumInput selects a bounded checksum read. Seed is encoded little-endian
 // in the request payload; ChunkSize and Type occupy the checksum union.
@@ -46,7 +42,7 @@ type ChecksumResult struct {
 func validateChecksumOperation(op Operation, limit uint32) error {
 	width := checksumWidth(op.Checksum.Type)
 	if op.Flags&^OpFadviseMask != 0 || width == 0 {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if width == 4 && op.Checksum.Seed > math.MaxUint32 {
 		return ErrRequest
@@ -94,9 +90,9 @@ func decodeChecksumUnion(d *wire.Decoder) (uint64, uint64, ChecksumResult) {
 
 func checksumWidth(algorithm uint8) uint64 {
 	switch algorithm {
-	case ChecksumXXHash32, ChecksumCRC32C:
+	case cephosd.ChecksumXXHash32, cephosd.ChecksumCRC32C:
 		return 4
-	case ChecksumXXHash64:
+	case cephosd.ChecksumXXHash64:
 		return 8
 	default:
 		return 0
@@ -118,7 +114,7 @@ func encodeChecksumData(input ChecksumInput) []byte {
 func DecodeChecksum(algorithm uint8, data []byte) ([]uint64, error) {
 	width := checksumWidth(algorithm)
 	if width == 0 {
-		return nil, ErrOperation
+		return nil, cephosd.ErrOperation
 	}
 	if len(data) == 0 {
 		return nil, nil
@@ -144,7 +140,7 @@ func DecodeChecksum(algorithm uint8, data []byte) ([]uint64, error) {
 
 func ValidateChecksumReply(requested Operation, reply OperationResult, success bool) error {
 	if requested.Code != ceph.OSDOpChecksum || checksumWidth(requested.Checksum.Type) == 0 {
-		return ErrOperation
+		return cephosd.ErrOperation
 	}
 	if reply.Code != ceph.OSDOpChecksum || reply.Offset != requested.Offset || reply.Length > requested.Length || reply.Checksum.ChunkSize != requested.Checksum.ChunkSize || reply.Checksum.Type != requested.Checksum.Type || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || uint64(reply.PayloadLength) != uint64(len(reply.Data)) || uint64(reply.PayloadLength) > checksumReplyBytes(requested) {
 		return errors.New("OSD checksum reply differs from submitted extent or budget")
