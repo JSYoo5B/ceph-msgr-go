@@ -44,8 +44,9 @@ The layout this test requires (tools/go_cache.py):
   key it saved (`go_cache_saved`), and a job of its workflow with
   `actions: write` prunes the entries that key superseded. The step right
   before its save runs `go_cache.py trim` under the save's own condition,
-  so a saved entry holds that revision's build outputs instead of piling up
-  every output of the last five days (Basic CI 48723098638: 1.8 and 2.9 GB
+  so a saved entry holds about one revision's build outputs (entries older
+  than an hour before the job are deleted) instead of piling up every
+  output of the last five days (Basic CI 48723098638: 1.8 and 2.9 GB
   entries whose restores took 50 and 77 seconds, to spare one compiler
   run each). That job checks
   out only the workflow's own revision and runs only on the default branch;
@@ -289,7 +290,7 @@ def job_problems(name, job_name, job):
         if family in go_cache.REVISION_FAMILIES and (
                 not re.search(r"go_cache\.py\S*\s+trim\b", field(before, "run") or "")
                 or (field(before, "if") or "") != condition):
-            result.append("%s: saves the revision family %s without trimming its build cache to the job's work "
+            result.append("%s: saves the revision family %s without trimming old build cache entries "
                           "right before, under the save's condition" % (where, family))
     return {"problems": result, "restored": restored, "written": written, "events": events or set()}
 
@@ -451,7 +452,7 @@ PRUNE = """  prune:
           KEY: ${{ needs.basic.outputs.go_cache_saved }}
         run: python3 tools/go_cache.py prune --repository "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" "$KEY"
 """
-TRIM = """      - name: Trim the Go build cache to this revision's work
+TRIM = """      - name: Trim old entries from the Go build cache
         if: %s
         run: python3 tools/go_cache.py trim "$RUNNER_TEMP/go-cache-census.json"
 """ % CONDITION
@@ -659,8 +660,8 @@ class WorkflowGoCacheTest(unittest.TestCase):
         self.assertEqual(problems({"ci.yml": writable}), ["ci.yml basic: restores Go caches with actions: write"])
         everyone = REVISION.replace("jobs:\n", "permissions:\n  actions: write\njobs:\n", 1)
         self.assertIn("ci.yml: grants actions: write to every job", problems({"ci.yml": everyone}))
-        untrimmed = ["ci.yml basic: saves the revision family basic without trimming its build cache to the "
-                     "job's work right before, under the save's condition"]
+        untrimmed = ["ci.yml basic: saves the revision family basic without trimming old build cache "
+                     "entries right before, under the save's condition"]
         self.assertEqual(problems({"ci.yml": REVISION.replace(TRIM, "")}), untrimmed)
         # Go work after the trim, or a trim under another condition, keeps outputs out of the entry or
         # trims a cache that is never saved.
