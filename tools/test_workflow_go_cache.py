@@ -58,6 +58,12 @@ The layout this test requires (tools/go_cache.py):
   predate the locator; a `/ci run` request for such a head would otherwise
   fail before its fixture starts.
 
+- an isolated namespace (GO_CACHE_NAMESPACE on a locate step) comes only
+  from the workflow's own manual dispatch input `go_cache_namespace`, and
+  the workflow's concurrency group includes it, so a namespaced dispatch
+  never cancels the default branch's writer or is cancelled by it. Its
+  keys never meet the shared ones (tools/go_cache.py).
+
 Go cache steps that bypass the helper (an actions/cache step whose path
 names the module or build cache) are refused.
 """
@@ -299,6 +305,29 @@ def prune_problems(name, text, writer):
     return ["%s: no job prunes the Go cache entries its saved key supersedes" % where]
 
 
+NAMESPACE_ENV = re.compile(r"(?m)^\s+GO_CACHE_NAMESPACE:\s*(.*?)\s*$")
+NAMESPACE_INPUT = "${{ inputs.go_cache_namespace }}"
+
+
+def namespace_problems(name, text):
+    """Why a namespaced locate step could take its namespace from anything
+    but the workflow's dispatch input, or share the writer's concurrency."""
+    values = NAMESPACE_ENV.findall(text)
+    if not values:
+        return []
+    result = ["%s: GO_CACHE_NAMESPACE is %s, not the dispatch input %s" % (name, value, NAMESPACE_INPUT)
+              for value in values if value != NAMESPACE_INPUT]
+    events = triggers(text)
+    if not re.search(r"(?m)^      go_cache_namespace:\s*$", events.get("workflow_dispatch", "")) \
+            or "workflow_call" in events:
+        result.append("%s: takes a Go cache namespace without its own manual dispatch input go_cache_namespace"
+                      % name)
+    group = re.search(r"(?m)^concurrency:\n  group: (.*)$", text)
+    if not group or "inputs.go_cache_namespace" not in group.group(1):
+        result.append("%s: a namespaced dispatch shares the concurrency group of the default branch's writer" % name)
+    return result
+
+
 def problems(workflows):
     """{file name: text} -> every violation of the layout above."""
     result = []
@@ -307,6 +336,7 @@ def problems(workflows):
     pull_request_families = set()
     for name, text in sorted(workflows.items()):
         pull_request = "pull_request" in triggers(text)
+        result += namespace_problems(name, text)
         for job_name, job in jobs(text):
             found = job_problems(name, job_name, job)
             result += found["problems"]
@@ -492,6 +522,24 @@ class WorkflowGoCacheTest(unittest.TestCase):
         self.assertEqual(problems({"ci.yml": dispatch}), [])
         uncached = "jobs:\n  poc:\n    steps:\n" + SETUP % "1.25.0" + PRODUCT + SETUP % "1.27.x" + PRODUCT
         self.assertEqual(problems({"p.yml": uncached}), [])
+
+    def test_a_namespace_comes_only_from_the_dispatch_input(self):
+        located = LOCATE % "basic"
+        namespaced = located.replace("        run:", "        env:\n          GO_CACHE_NAMESPACE: %s\n        run:")
+        dispatch = ("  workflow_dispatch:\n    inputs:\n      go_cache_namespace:\n        type: string\n")
+        group = ("concurrency:\n  group: basic-${{ github.ref }}${{ inputs.go_cache_namespace && "
+                 "format('-{0}', inputs.go_cache_namespace) || '' }}\n")
+        on = PUSHED.replace("  schedule:", dispatch + "  schedule:")
+        good = on + group + REVISION[len(PUSHED):].replace(located, namespaced % NAMESPACE_INPUT)
+        self.assertEqual(problems({"ci.yml": good}), [])
+        self.assertEqual(problems({"ci.yml": good.replace(NAMESPACE_INPUT, "${{ github.head_ref }}")}),
+                         ["ci.yml: GO_CACHE_NAMESPACE is ${{ github.head_ref }}, not the dispatch input "
+                          + NAMESPACE_INPUT])
+        self.assertEqual(problems({"ci.yml": good.replace(dispatch, "  workflow_dispatch:\n")}),
+                         ["ci.yml: takes a Go cache namespace without its own manual dispatch input "
+                          "go_cache_namespace"])
+        self.assertEqual(problems({"ci.yml": good.replace(group, "concurrency:\n  group: basic-${{ github.ref }}\n")}),
+                         ["ci.yml: a namespaced dispatch shares the concurrency group of the default branch's writer"])
 
     def test_the_old_double_restores_are_refused(self):
         self.assertEqual(problems({"ci.yml": OLD_BASIC}),
