@@ -59,6 +59,8 @@ type ServiceEntry struct {
 	Summary string
 }
 
+// publicServiceMap groups the wire's separate seconds and nanoseconds into
+// MDSMapTime values and gives addresses the MDSMapAddress type.
 func publicServiceMap(m mgr.ServiceMap) ServiceMap {
 	out := ServiceMap{Epoch: m.Epoch, Modified: MDSMapTime{Seconds: m.ModifiedSec, Nanoseconds: m.ModifiedNs}, Services: make(map[string]ServiceEntry, len(m.Services)), Raw: m.Raw}
 	for name, s := range m.Services {

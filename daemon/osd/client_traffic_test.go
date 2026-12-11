@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"testing"
+
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
@@ -11,7 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -118,7 +121,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 
 	// Backoff, both directions, and watch events and maps out.
 	block := ClientBackoff{PG: op.PG, Shard: -1, MapEpoch: 77, Op: cephosd.BackoffBlock, ID: 9,
-		Begin: osdclient.PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snapshot: cephosd.NoSnap}, End: osdclient.PGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Snapshot: cephosd.NoSnap}}
+		Begin: cephosd.PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snap: cephosd.NoSnap}, End: cephosd.PGCursor{Object: "z", Hash: 0x80000015, Pool: 5, Snap: cephosd.NoSnap}}
 	if err := server.SendBackoff(daemontest.Bounded(t), block); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +150,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err != nil || event.Opcode != cephosd.WatchEventComplete || len(event.Replies) != 1 || string(event.Replies[0].Data) != "pong" || len(event.Missed) != 1 {
 		t.Fatal("watch completion", event, err)
 	}
-	share := MapShare{FSID: [16]byte{1}, OldestMap: 60, NewestMap: 80, FullMaps: []osdclient.MapBlob{{Epoch: 80, Data: []byte("map")}}}
+	share := MapShare{FSID: [16]byte{1}, OldestMap: 60, NewestMap: 80, FullMaps: []cephmaps.OSDBlob{{Epoch: 80, Data: []byte("map")}}}
 	if err := server.SendOSDMap(daemontest.Bounded(t), share); err != nil {
 		t.Fatal(err)
 	}

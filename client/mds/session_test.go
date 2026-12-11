@@ -4,17 +4,18 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"net"
+	"reflect"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"reflect"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -165,7 +166,7 @@ func TestMDSSessionOpenRenewCloseWire(t *testing.T) {
 	if status.State != SessionOpen || status.Generation != 1 || status.GlobalID != 42 || status.Target != m.target || !FeatureBitsetHas(status.Open.SupportedFeatures, 23) || status.Open.Metadata == nil {
 		t.Fatal("open status", status)
 	}
-	if !reflect.DeepEqual(status.Open.CapAuths, []CapAuth{{UID: -1, GIDs: []uint32{1000}, FilesystemName: "cephfs", Readable: true, Writeable: true}}) {
+	if !reflect.DeepEqual(status.Open.CapAuths, []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1000}, FilesystemName: "cephfs", Readable: true, Writeable: true}}) {
 		t.Fatal("cap auths", status.Open.CapAuths)
 	}
 	status.Open.CapAuths[0].GIDs[0] = 7

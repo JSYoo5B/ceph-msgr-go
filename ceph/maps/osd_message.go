@@ -4,8 +4,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
-// OSDBlob retains one map's container epoch and opaque native encoding.
-// Data borrows from the returned OSDMessage's owned RawFront.
+// OSDBlob retains one map's container epoch and opaque native encoding: one
+// encoded full map or incremental update. Data borrows from the delivered
+// OSDMessage's owned RawFront. It is opaque: the caller's map layer must
+// decode and validate it before use.
 type OSDBlob struct {
 	Epoch uint32
 	Data  []byte

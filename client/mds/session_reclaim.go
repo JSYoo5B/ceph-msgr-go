@@ -126,6 +126,8 @@ func (s *Session) FinishReclaim(ctx context.Context) error {
 	return s.conn.session.SendControl(ctx, message)
 }
 
+// publicReclaimReply gives the target addresses the control.MDSMapAddress
+// type the other client/mds address fields use.
 func publicReclaimReply(r cephmds.ReclaimReply) ReclaimReply {
 	out := ReclaimReply{Result: r.Result, Epoch: r.Epoch}
 	for _, a := range r.Addresses {

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -331,7 +334,7 @@ func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message
 	}
 	s.queue = append(s.queue, queuedOSDMap{batch: batch, bytes: size})
 	s.bufferedBytes += size
-	for _, blobs := range [][]MapBlob{batch.FullMaps, batch.IncrementalMaps} {
+	for _, blobs := range [][]cephmaps.OSDBlob{batch.FullMaps, batch.IncrementalMaps} {
 		for _, blob := range blobs {
 			if !s.hasEpoch || uint64(blob.Epoch) > s.lastEpoch {
 				s.lastEpoch, s.hasEpoch = uint64(blob.Epoch), true

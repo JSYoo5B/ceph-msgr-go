@@ -8,7 +8,7 @@ import (
 
 // osdConversions are package client/osd's conversions between its public
 // types and the OSD codec types, which the OSD role shares with it.
-var osdConversions = clientconv.OSDOf[osdclient.Operation, osdclient.Reply, osdclient.PGCursor, osdclient.MapBatch]()
+var osdConversions = clientconv.OSDOf[osdclient.Operation, osdclient.Reply, osdclient.MapBatch]()
 
 // mdsConversions are package client/mds's conversions between its public
 // types and the MDS codec types, which the OSD role shares with it.

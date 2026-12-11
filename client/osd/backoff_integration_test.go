@@ -4,17 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -126,7 +128,7 @@ func TestOSDBackoffTransportExplicitAckGateAndUnblock(t *testing.T) {
 	default:
 	}
 	// Intervening maps must not replace the epoch copied into ACK_BLOCK.
-	if err := osdMapsWrite(peer, osdMapsMessage(4, [16]byte{1}, nil, []MapBlob{{Epoch: 8, Data: []byte{1}}})); err != nil {
+	if err := osdMapsWrite(peer, osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 8, Data: []byte{1}}})); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := o.NextMap(ctx); err != nil {

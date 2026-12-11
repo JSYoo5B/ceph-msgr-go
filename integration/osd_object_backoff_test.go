@@ -469,7 +469,7 @@ samePGPair:
 		t.Fatal("native object BLOCK PG/epoch/session identity differs", block, route)
 	}
 	if block.Begin.Object != x || block.End.Object != x || !bytes.Equal(block.Begin.Raw, block.End.Raw) || block.Begin.Hash != route.Hash ||
-		block.Begin.Pool != route.Pool || block.Begin.Namespace != "" || block.Begin.Max || block.Begin.Snapshot != uint64(1<<64-2) {
+		block.Begin.Pool != route.Pool || block.Begin.Namespace != "" || block.Begin.Max || block.Begin.Snap != uint64(1<<64-2) {
 		t.Fatal("native BLOCK is not the single head object [X,X]", block.Begin, block.End)
 	}
 	if err := o.AckBackoff(ctx, block); err != nil {

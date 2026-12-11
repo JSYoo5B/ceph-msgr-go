@@ -5,12 +5,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"math"
 	"net"
@@ -20,6 +14,15 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -331,8 +334,8 @@ func TestMonOSDMapWatchRawFIFOOwnershipAndLocalCancellation(t *testing.T) {
 	if _, err := WatchMaps(ctx, c, MapOptions{}); !errors.Is(err, ErrMapWatchActive) {
 		t.Fatal("a second MON map receiver was admitted", err)
 	}
-	first := osdMapsMessage(1, [16]byte{1}, []MapBlob{{Epoch: 5, Data: []byte{0, 255, 7}}}, []MapBlob{{Epoch: 6, Data: []byte{8}}})
-	second := osdMapsMessage(4, [16]byte{1}, []MapBlob{{Epoch: 7, Data: []byte{9}}}, []MapBlob{{Epoch: 8, Data: []byte{10}}})
+	first := osdMapsMessage(1, [16]byte{1}, []cephmaps.OSDBlob{{Epoch: 5, Data: []byte{0, 255, 7}}}, []cephmaps.OSDBlob{{Epoch: 6, Data: []byte{8}}})
+	second := osdMapsMessage(4, [16]byte{1}, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{9}}}, []cephmaps.OSDBlob{{Epoch: 8, Data: []byte{10}}})
 	p.send(t, ctx, first)
 	p.send(t, ctx, second)
 	monOSDMapsTestBarrier(t, ctx, c)
@@ -373,7 +376,7 @@ func TestMonOSDMapWatchRecoveryUsesAcceptedBlobCursor(t *testing.T) {
 			}
 			defer stream.Close()
 			first.subscription(t, ctx, uint64(profile.start))
-			accepted := osdMapsMessage(1, [16]byte{1}, nil, []MapBlob{{Epoch: profile.epoch, Data: []byte{255}}})
+			accepted := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: profile.epoch, Data: []byte{255}}})
 			empty := osdMapsMessage(4, [16]byte{1}, nil, nil) // NewestMap=99 alone is not a resume cursor.
 			first.send(t, ctx, accepted)
 			first.send(t, ctx, empty)
@@ -433,11 +436,11 @@ func TestMonOSDMapWatchOverflowDrainsFIFOAndPreservesSharedCommands(t *testing.T
 			defer stream.Close()
 			p.subscription(t, ctx, 0)
 			for i := uint32(1); i <= profile.accepted+1; i++ {
-				p.send(t, ctx, osdMapsMessage(1, [16]byte{1}, nil, []MapBlob{{Epoch: i, Data: bytes.Repeat([]byte{byte(i)}, profile.blobSize)}}))
+				p.send(t, ctx, osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: i, Data: bytes.Repeat([]byte{byte(i)}, profile.blobSize)}}))
 			}
 			monOSDMapsTestBarrier(t, ctx, c)
 			for i := uint32(1); i <= profile.accepted; i++ {
-				monOSDMapsTestBatch(t, ctx, stream, osdMapsMessage(1, [16]byte{1}, nil, []MapBlob{{Epoch: i, Data: bytes.Repeat([]byte{byte(i)}, profile.blobSize)}}))
+				monOSDMapsTestBatch(t, ctx, stream, osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: i, Data: bytes.Repeat([]byte{byte(i)}, profile.blobSize)}}))
 			}
 			monOSDMapsTestTerminal(t, ctx, stream, ErrMapWatchOverflow)
 			stream.Close()
@@ -464,7 +467,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			}
 			defer stream.Close()
 			p.subscription(t, ctx, 0)
-			accepted := osdMapsMessage(1, [16]byte{1}, nil, []MapBlob{{Epoch: 5, Data: []byte{9}}})
+			accepted := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 5, Data: []byte{9}}})
 			p.send(t, ctx, accepted)
 			monOSDMapsTestBarrier(t, ctx, c)
 			client.Of(c).Mu.Lock()
@@ -486,7 +489,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 				}
 			}
 		started:
-			bad := osdMapsMessage(4, [16]byte{1}, nil, []MapBlob{{Epoch: 6, Data: []byte{8}}})
+			bad := osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 6, Data: []byte{8}}})
 			switch damage {
 			case "truncated":
 				bad.Front = bad.Front[:len(bad.Front)-1]
@@ -549,7 +552,7 @@ func TestMonOSDMapWatchConcurrentNextTransfersEachBatchOnce(t *testing.T) {
 		go func() { batch, err := stream.Next(ctx); results <- result{batch, err} }()
 	}
 	for epoch := uint32(1); epoch <= 8; epoch++ {
-		p.send(t, ctx, osdMapsMessage(1, [16]byte{1}, nil, []MapBlob{{Epoch: epoch, Data: []byte{byte(epoch)}}}))
+		p.send(t, ctx, osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: epoch, Data: []byte{byte(epoch)}}}))
 	}
 	seen := make(map[uint32]bool)
 	for range 8 {
@@ -582,7 +585,7 @@ func TestMonOSDMapWatchCloseAndLifetimeDrainAcceptedFIFO(t *testing.T) {
 			}
 			defer stream.Close()
 			p.subscription(t, ctx, 0)
-			accepted := osdMapsMessage(1, [16]byte{1}, nil, []MapBlob{{Epoch: 7, Data: []byte{5}}})
+			accepted := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{5}}})
 			p.send(t, ctx, accepted)
 			monOSDMapsTestBarrier(t, ctx, c)
 			want := ErrMapStreamClosed
@@ -719,9 +722,9 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 					t.Fatal("private range request changed native bounds or added TID correlation", control)
 				}
 			}
-			reply := osdMapsMessage(4, [16]byte{1}, nil, []MapBlob{{Epoch: 19, Data: []byte{0, 255, 9}}})
+			reply := osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 19, Data: []byte{0, 255, 9}}})
 			if profile == "partial-ranges" {
-				reply = osdMapsMessage(4, [16]byte{1}, []MapBlob{{Epoch: 12, Data: []byte{8}}}, []MapBlob{{Epoch: 8, Data: []byte{7}}})
+				reply = osdMapsMessage(4, [16]byte{1}, []cephmaps.OSDBlob{{Epoch: 12, Data: []byte{8}}}, []cephmaps.OSDBlob{{Epoch: 8, Data: []byte{7}}})
 			} else if profile == "empty-ranges" {
 				reply = osdMapsMessage(4, [16]byte{1}, nil, nil)
 			}
@@ -745,7 +748,7 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 			if !preserved || !reflect.DeepEqual(before, c.Snapshot()) {
 				t.Fatal("private map acquisition changed primary admission/identity", before, c.Snapshot())
 			}
-			shared := osdMapsMessage(1, [16]byte{1}, nil, []MapBlob{{Epoch: 11, Data: []byte{6}}})
+			shared := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 11, Data: []byte{6}}})
 			primary.send(t, ctx, shared)
 			monOSDMapsTestBarrier(t, ctx, c)
 			monOSDMapsTestBatch(t, ctx, stream, shared) // A private reply must not enter this FIFO.
@@ -780,7 +783,7 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 				}
 				defer stream.Close()
 				primary.subscription(t, ctx, 0)
-				message := osdMapsMessage(1, [16]byte{1}, nil, []MapBlob{{Epoch: 7, Data: []byte{8}}})
+				message := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{8}}})
 				primary.send(t, ctx, message)
 				monOSDMapsTestBatch(t, ctx, stream, message)
 				select {
@@ -842,7 +845,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			go stream.run()
 			t.Cleanup(func() { gate.Unblock(); finish(); c.core.Close(); peer.Close(); watchCancel() })
 			clienttest.AwaitCleanup(t, ctx, gate.Entered)
-			accepted := osdMapsMessage(1, [16]byte{1}, nil, []MapBlob{{Epoch: 5, Data: []byte{9}}})
+			accepted := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 5, Data: []byte{9}}})
 			if err := c.handleMonOSDMap(source, accepted); err != nil {
 				t.Fatal(err)
 			}
@@ -869,7 +872,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 					t.Fatal("preserving the map cause suppressed client authentication refusal")
 				}
 			} else {
-				message := osdMapsMessage(4, [16]byte{1}, nil, []MapBlob{{Epoch: 6, Data: []byte{8}}})
+				message := osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 6, Data: []byte{8}}})
 				if late == "malformed" {
 					message.Front = message.Front[:len(message.Front)-1]
 				}

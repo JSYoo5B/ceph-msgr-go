@@ -3,6 +3,7 @@ package osd
 import (
 	"context"
 	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -20,6 +21,9 @@ func (o *Connection) operationError(err error) error {
 	return errors.Join(err, messenger.ErrClosed)
 }
 
+// publicOSDReply builds client/osd's reply view: per-operation results with
+// decoded sparse-read, extent, checksum, watcher and snapshot data, and the
+// redirect locator flattened into Redirect.
 func publicOSDReply(r osdproto.Reply) Reply {
 	result := Reply{Object: r.Object, PG: PG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Flags: r.Flags,
 		Code: r.Result, MapEpoch: r.MapEpoch, RetryAttempt: r.RetryAttempt, UserVersion: r.UserVersion,

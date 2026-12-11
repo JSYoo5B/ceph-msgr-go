@@ -101,15 +101,6 @@ func (c *clientRef) mdsClientFeatures() []byte {
 // as SessionOpenInfo.SupportedFeatures or MDSMap.RequiredClientFeatures.
 func FeatureBitsetHas(raw []byte, bit uint) bool { return mdsproto.FeatureBitsetHas(raw, bit) }
 
-// CapAuth is one raw MDS capability grant reported in the session OPEN.
-// UID -1 is MDS_AUTH_UID_ANY. The library enforces none of these grants.
-type CapAuth struct {
-	UID                             int64
-	GIDs                            []uint32
-	Path, FilesystemName            string
-	RootSquash, Readable, Writeable bool
-}
-
 // SessionOpenInfo preserves the server OPEN reply.
 type SessionOpenInfo struct {
 	Sequence          uint64
@@ -117,7 +108,7 @@ type SessionOpenInfo struct {
 	MetricFlags       []byte
 	Flags             uint32
 	Metadata          map[string]string
-	CapAuths          []CapAuth
+	CapAuths          []cephmds.CapAuth
 }
 
 // SessionOptions configures OpenSession.
@@ -309,7 +300,7 @@ func (s *Session) Next(ctx context.Context) (SessionEvent, error) {
 func cloneOpenInfo(in SessionOpenInfo) SessionOpenInfo {
 	out := in
 	out.SupportedFeatures, out.MetricFlags, out.Metadata = slices.Clone(in.SupportedFeatures), slices.Clone(in.MetricFlags), maps.Clone(in.Metadata)
-	out.CapAuths = make([]CapAuth, len(in.CapAuths))
+	out.CapAuths = make([]cephmds.CapAuth, len(in.CapAuths))
 	for i, a := range in.CapAuths {
 		out.CapAuths[i] = a
 		out.CapAuths[i].GIDs = slices.Clone(a.GIDs)

@@ -34,7 +34,7 @@ type BackoffEvent struct {
 	Shard                       int8
 	MapEpoch                    uint32
 	ID                          uint64
-	Begin, End                  PGCursor
+	Begin, End                  cephosd.PGCursor
 	Source                      Target
 	GlobalID, SessionGeneration uint64
 	Matched                     bool
@@ -91,8 +91,10 @@ func (b *osdBackoffState) stop(err error) {
 	}
 }
 
-func backoffCursor(c cephosd.PGCursor) PGCursor {
-	return PGCursor{Key: c.Key, Object: c.Object, Namespace: c.Namespace, Snapshot: c.Snap, Hash: c.Hash, Max: c.Max, Pool: c.Pool, Raw: bytes.Clone(c.Raw)}
+// backoffCursor gives a delivered backoff bound its own Raw bytes.
+func backoffCursor(c cephosd.PGCursor) cephosd.PGCursor {
+	c.Raw = bytes.Clone(c.Raw)
+	return c
 }
 func backoffSameIdentity(a, b osdproto.Backoff) bool {
 	return a.PG == b.PG && a.Shard == b.Shard && a.ID == b.ID && bytes.Equal(a.Begin.Raw, b.Begin.Raw) && bytes.Equal(a.End.Raw, b.End.Raw)

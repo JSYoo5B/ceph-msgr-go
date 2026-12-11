@@ -208,14 +208,14 @@ func checkPGBackoff(event osd.BackoffEvent, op uint8, route osdFixtureOracle, pg
 			event.Op, event.Pool, event.Seed, event.Shard, event.ID, event.Source.ID, event.GlobalID, op, route.PGID, route.Shard, route.ID, globalID)
 	}
 	b, e := event.Begin, event.End
-	if b.Max || b.Pool != route.Pool || b.Hash != begin || b.Object != "" || b.Key != "" || b.Namespace != "" || b.Snapshot != 0 {
+	if b.Max || b.Pool != route.Pool || b.Hash != begin || b.Object != "" || b.Key != "" || b.Namespace != "" || b.Snap != 0 {
 		return fmt.Errorf("the range begins at %+v, not at the start of %s", b, route.PGID)
 	}
 	if endMax {
 		if !e.Max {
 			return fmt.Errorf("the range ends at %+v, not at the maximum object", e)
 		}
-	} else if e.Max || e.Pool != route.Pool || e.Hash != end || e.Object != "" || e.Key != "" || e.Namespace != "" || e.Snapshot != cephosd.NoSnap {
+	} else if e.Max || e.Pool != route.Pool || e.Hash != end || e.Object != "" || e.Key != "" || e.Namespace != "" || e.Snap != cephosd.NoSnap {
 		return fmt.Errorf("the range ends at %+v, not at the start of the next PG (hash %#x)", e, end)
 	}
 	return nil

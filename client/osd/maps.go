@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -16,13 +17,6 @@ import (
 // byte or batch limit. Accepted batches remain readable; none are coalesced.
 var ErrMapOverflow = errors.New("ceph: OSD map queue exceeded")
 
-// MapBlob preserves one encoded full map or incremental update. Data is
-// opaque: the caller's map layer must decode and validate it before use.
-type MapBlob struct {
-	Epoch uint32
-	Data  []byte
-}
-
 // MapBatch preserves a MOSDMap publication from an authenticated MON or OSD.
 // OldestMap and NewestMap are the server's advertised trim/latest epochs,
 // which can extend beyond the included blobs; both are absent (zero) in v1.
@@ -33,7 +27,7 @@ type MapBatch struct {
 	FSID                      ceph.FSID
 	Version, CompatVersion    uint16
 	OldestMap, NewestMap      uint32
-	FullMaps, IncrementalMaps []MapBlob
+	FullMaps, IncrementalMaps []cephmaps.OSDBlob
 	RawFront                  []byte
 }
 
@@ -163,21 +157,12 @@ func (o *Connection) handleMap(source *messenger.Session, m message.Message) err
 	return nil
 }
 
+// publicOSDMapBatch adds the MOSDMap header versions, which OSDMessage does
+// not carry, to the decoded envelope.
 func publicOSDMapBatch(m message.Message, decoded cephmaps.OSDMessage) MapBatch {
-	return MapBatch{FSID: decoded.FSID, Version: m.Version, CompatVersion: m.CompatVersion, OldestMap: decoded.OldestMap, NewestMap: decoded.NewestMap, RawFront: decoded.RawFront, FullMaps: publicOSDMapBlobs(decoded.FullMaps), IncrementalMaps: publicOSDMapBlobs(decoded.IncrementalMaps)}
+	return MapBatch{FSID: decoded.FSID, Version: m.Version, CompatVersion: m.CompatVersion, OldestMap: decoded.OldestMap, NewestMap: decoded.NewestMap, RawFront: decoded.RawFront, FullMaps: decoded.FullMaps, IncrementalMaps: decoded.IncrementalMaps}
 }
 
 func osdMapBatchBytes(batch MapBatch) uint64 {
 	return 512 + uint64(len(batch.RawFront)) + 64*uint64(len(batch.FullMaps)+len(batch.IncrementalMaps))
-}
-
-func publicOSDMapBlobs(blobs []cephmaps.OSDBlob) []MapBlob {
-	if len(blobs) == 0 {
-		return nil
-	}
-	result := make([]MapBlob, len(blobs))
-	for i, blob := range blobs {
-		result[i] = MapBlob{Epoch: blob.Epoch, Data: blob.Data}
-	}
-	return result
 }

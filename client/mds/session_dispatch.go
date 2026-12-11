@@ -37,7 +37,7 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 	switch update.Op {
 	case cephmds.SessionOpen:
 		info := SessionOpenInfo{Sequence: update.Sequence, SupportedFeatures: update.SupportedFeatures, MetricFlags: update.MetricFlags,
-			Flags: update.Flags, Metadata: update.Metadata, CapAuths: publicCapAuths(update.CapAuths)}
+			Flags: update.Flags, Metadata: update.Metadata, CapAuths: copyCapAuths(update.CapAuths)}
 		if s.push == 0 && update.Sequence != 0 {
 			s.push = update.Sequence
 		}
@@ -117,10 +117,12 @@ func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) err
 	return nil
 }
 
-func publicCapAuths(in []cephmds.CapAuth) []CapAuth {
-	out := make([]CapAuth, len(in))
+// copyCapAuths gives the session OPEN information its own grant list.
+func copyCapAuths(in []cephmds.CapAuth) []cephmds.CapAuth {
+	out := make([]cephmds.CapAuth, len(in))
 	for i, a := range in {
-		out[i] = CapAuth{UID: a.UID, GIDs: slices.Clone(a.GIDs), Path: a.Path, FilesystemName: a.FilesystemName, RootSquash: a.RootSquash, Readable: a.Readable, Writeable: a.Writeable}
+		out[i] = a
+		out[i].GIDs = slices.Clone(a.GIDs)
 	}
 	return out
 }

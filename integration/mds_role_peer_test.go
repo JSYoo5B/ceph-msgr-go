@@ -1223,7 +1223,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 func TestMDSPeerStaleSourceRule(t *testing.T) {
 	endpoint := netip.MustParseAddrPort("192.0.2.10:6800")
 	current := []control.MDSMapAddress{{Type: 2, Nonce: 7, Endpoint: endpoint}}
-	m := &mdsclient.MapMetadata{Up: []mdsclient.MapRankGID{{Rank: 0, GID: 41}},
+	m := &mdsclient.MapMetadata{Up: []cephmds.RankGID{{Rank: 0, GID: 41}},
 		Daemons: []mdsclient.MapDaemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
 	same := mdsMapManagerAddresses(current)
 	old := []presence.ManagerAddress{{Type: 2, Nonce: 6, Endpoint: endpoint}}

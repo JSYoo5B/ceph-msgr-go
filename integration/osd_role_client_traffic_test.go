@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -128,9 +130,9 @@ func (s *osdMapStore) share(from uint32) (osd.MapShare, bool) {
 	}
 	for e := from + 1; e <= s.top && e-from <= 40; e++ {
 		if data, ok := s.inc[e]; ok {
-			out.IncrementalMaps = append(out.IncrementalMaps, osdclient.MapBlob{Epoch: e, Data: data})
+			out.IncrementalMaps = append(out.IncrementalMaps, cephmaps.OSDBlob{Epoch: e, Data: data})
 		} else if data, ok := s.full[e]; ok {
-			out.FullMaps = append(out.FullMaps, osdclient.MapBlob{Epoch: e, Data: data})
+			out.FullMaps = append(out.FullMaps, cephmaps.OSDBlob{Epoch: e, Data: data})
 		} else {
 			return out, false
 		}
@@ -325,7 +327,7 @@ func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 	c.mu.Lock()
 	if op.Object == c.backoff && !c.blocked {
 		c.blocked = true
-		cursor := osdclient.PGCursor{Key: op.Locator.Key, Object: op.Object, Namespace: op.Locator.Namespace, Snapshot: cephosd.NoSnap, Hash: op.Hash, Pool: op.Locator.Pool}
+		cursor := cephosd.PGCursor{Key: op.Locator.Key, Object: op.Object, Namespace: op.Locator.Namespace, Snap: cephosd.NoSnap, Hash: op.Hash, Pool: op.Locator.Pool}
 		c.blockRange = osd.ClientBackoff{PG: op.PG, Shard: op.Shard, MapEpoch: epoch, Op: cephosd.BackoffBlock, ID: 1, Begin: cursor, End: cursor}
 		block := c.blockRange
 		record.Result = 1 // held, not answered

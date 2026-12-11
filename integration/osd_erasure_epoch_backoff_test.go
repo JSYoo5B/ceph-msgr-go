@@ -5,9 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"reflect"
 	"slices"
@@ -15,6 +12,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Backoffs of an optimized isa pool that the epoch-state controls in
@@ -216,8 +217,8 @@ func checkObjectBackoff(event osd.BackoffEvent, op uint8, route osdFixtureOracle
 		return fmt.Errorf("event op %d pg %d.%x shard %d id %d from osd.%d gid %d is not op %d for %s shard %d from osd.%d gid %d",
 			event.Op, event.Pool, event.Seed, event.Shard, event.ID, event.Source.ID, event.GlobalID, op, route.PGID, route.Shard, route.ID, globalID)
 	}
-	for _, c := range []osd.PGCursor{event.Begin, event.End} {
-		if c.Max || c.Pool != route.Pool || c.Hash != route.Hash || c.Object != route.Name || c.Key != "" || c.Namespace != "" || c.Snapshot != cephosd.NoSnap {
+	for _, c := range []cephosd.PGCursor{event.Begin, event.End} {
+		if c.Max || c.Pool != route.Pool || c.Hash != route.Hash || c.Object != route.Name || c.Key != "" || c.Namespace != "" || c.Snap != cephosd.NoSnap {
 			return fmt.Errorf("the range bound %+v is not the head of %s (hash %#x)", c, route.Name, route.Hash)
 		}
 	}
@@ -868,7 +869,7 @@ func TestPGDegradedOn(t *testing.T) {
 
 func TestCheckObjectBackoff(t *testing.T) {
 	_, route := pgIntervalChange()
-	head := osd.PGCursor{Object: route.Name, Snapshot: cephosd.NoSnap, Hash: route.Hash, Pool: route.Pool, Raw: []byte{1, 2, 3}}
+	head := cephosd.PGCursor{Object: route.Name, Snap: cephosd.NoSnap, Hash: route.Hash, Pool: route.Pool, Raw: []byte{1, 2, 3}}
 	event := osd.BackoffEvent{Op: cephosd.BackoffBlock, Pool: uint64(route.Pool), Seed: route.PG, Shard: route.Shard, ID: 4, Begin: head, End: head,
 		Source: osd.Target{ID: route.ID}, GlobalID: 9, SessionGeneration: 1, RawFront: []byte{1}}
 	if err := checkObjectBackoff(event, cephosd.BackoffBlock, route, 9); err != nil {
@@ -879,7 +880,7 @@ func TestCheckObjectBackoff(t *testing.T) {
 		"another shard": func(e *osd.BackoffEvent) { e.Shard = 2 },
 		"another OSD":   func(e *osd.BackoffEvent) { e.Source.ID = 1 },
 		"another name":  func(e *osd.BackoffEvent) { e.End.Object = "other" },
-		"a snapshot":    func(e *osd.BackoffEvent) { e.Begin.Snapshot = 4 },
+		"a snapshot":    func(e *osd.BackoffEvent) { e.Begin.Snap = 4 },
 		"a range":       func(e *osd.BackoffEvent) { e.End.Raw = []byte{1, 2, 4} },
 		"another hash":  func(e *osd.BackoffEvent) { e.Begin.Hash++ },
 		"the maximum":   func(e *osd.BackoffEvent) { e.End.Max = true },
