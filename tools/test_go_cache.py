@@ -1,11 +1,13 @@
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 import zipfile
@@ -529,6 +531,103 @@ class CensusTest(unittest.TestCase):
             warned = subprocess.run(script + ["record", str(root / "state.json")], env=missing, capture_output=True,
                                     text=True, check=True)
             self.assertIn("::warning::Go cache census record failed", warned.stdout)
+
+
+
+class TrimTest(unittest.TestCase):
+    def test_entries_the_job_neither_used_nor_wrote_are_deleted(self):
+        recorded = 1_800_000_000.0
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory) / "build"
+            ages = {"00/stale-a": 2 * 3600, "00/stale-d": 2 * 3600,       # restored, never used
+                    "01/hour-a": 3600 - 120, "01/hour-d": 3600 - 120,     # used within Go's hour: not refreshed
+                    "02/new-a": -600, "02/new-d": -600,                   # written by the job
+                    "fuzz/corpus-a": 9 * 86400, "trim.txt": 9 * 86400, "README": 9 * 86400}
+            for name, age in ages.items():
+                path = build / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"x" * 10)
+                os.utime(path, (recorded - age, recorded - age))
+            # A cached executable is a directory holding one binary.
+            executable = build / "03" / "tool-d"
+            executable.mkdir(parents=True)
+            (executable / "tool").write_bytes(b"x" * 100)
+            os.utime(executable, (recorded - 86400, recorded - 86400))
+            result = go_cache.trim(build, recorded)
+            left = sorted(path.relative_to(build).as_posix() for path in build.rglob("*") if path.is_file())
+        self.assertEqual(result, {"kept": 4, "kept_bytes": 40, "deleted": 3, "deleted_bytes": 120})
+        self.assertEqual(left, ["01/hour-a", "01/hour-d", "02/new-a", "02/new-d", "README", "fuzz/corpus-a",
+                                "trim.txt"])
+        self.assertIn("deleted 3 entries (0.0 MiB) it did not use", go_cache.trim_summary(result))
+        self.assertEqual(go_cache.trim(Path(directory) / "absent", recorded)["deleted"], 0)
+
+    def test_record_then_trim_and_a_failed_trim_warns(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            modules, build = root / "mod", root / "build"
+            (build / "00").mkdir(parents=True)
+            old = build / "00" / "aa-d"
+            old.write_bytes(b"x")
+            os.utime(old, (time.time() - 3 * 3600, time.time() - 3 * 3600))
+            env = dict(os.environ, GO_CACHE_PATHS="%s\n%s\n" % (modules, build),
+                       GITHUB_STEP_SUMMARY=str(root / "summary"))
+            script = [sys.executable, str(go_cache.ROOT / "tools" / "go_cache.py")]
+            subprocess.run(script + ["census", "record", str(root / "state.json")], env=env, check=True,
+                           capture_output=True)
+            self.assertIsInstance(json.loads((root / "state.json").read_text())["recorded"], float)
+            (build / "00" / "bb-a").write_bytes(b"x")
+            subprocess.run(script + ["trim", str(root / "state.json")], env=env, check=True, capture_output=True)
+            self.assertEqual(sorted(path.name for path in (build / "00").iterdir()), ["bb-a"])
+            self.assertIn("### Go build cache trim", (root / "summary").read_text(encoding="utf-8"))
+            # A state without a start time (or none at all) leaves the cache whole and never fails the job.
+            (root / "old.json").write_text(json.dumps({"modules": {}, "build": {}}))
+            for state in ("old.json", "absent.json"):
+                warned = subprocess.run(script + ["trim", str(root / state)], env=env, capture_output=True,
+                                        text=True, check=True)
+                self.assertIn("::warning::Go build cache trim failed", warned.stdout)
+            self.assertEqual(sorted(path.name for path in (build / "00").iterdir()), ["bb-a"])
+
+
+class TrimBuildTest(unittest.TestCase):
+    def test_a_trimmed_cache_still_supplies_the_next_build(self):
+        # A restored archive holds outputs of an older revision: here the
+        # package `gone`, which the tested revision no longer has. After the
+        # job's build, trim deletes those outputs and keeps every entry the
+        # build used, so the same tree plans no compiler run from the trimmed
+        # cache, and a package built only before the trim is compiled again.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tested"
+            for name, text in (("go.mod", "module example.invalid/tested\n\ngo 1.25\n"),
+                               ("leaf/leaf.go", "package leaf\n\nconst A = 1\n"),
+                               ("mid/mid.go", 'package mid\n\nimport "example.invalid/tested/leaf"\n\n'
+                                              "const B = leaf.A\n"),
+                               ("gone/gone.go", "package gone\n\nconst C = 3\n"),
+                               ("cmd/one/main.go", "package main\n\nfunc main() {}\n")):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            cache = Path(directory) / "cache"
+            env = {"GOCACHE": str(cache), "GOFLAGS": "", "GOWORK": "off", "GOPROXY": "off"}
+            with mock.patch.dict(os.environ, env):
+                def planned():
+                    return go_cache.probe([str(root)])["modules"][str(root)]["compile"]
+                subprocess.run(["go", "build", "./..."], cwd=root, check=True, capture_output=True)
+                # The archive's times: two days old, as a restore keeps them.
+                aged = time.time() - 2 * 86400
+                for path in cache.rglob("*"):
+                    os.utime(path, (aged, aged))
+                recorded = time.time()
+                gone = root / "gone" / "gone.go"
+                text = gone.read_text()
+                gone.unlink()
+                gone.parent.rmdir()
+                subprocess.run(["go", "build", "./..."], cwd=root, check=True, capture_output=True)
+                result = go_cache.trim(cache, recorded)
+                self.assertGreater(result["deleted"], 0, result)
+                self.assertGreater(result["kept"], 0, result)
+                self.assertEqual(planned(), [])
+                gone.parent.mkdir()
+                gone.write_text(text)
+                self.assertEqual(planned(), ["example.invalid/tested/gone"])
 
 
 if __name__ == "__main__":
