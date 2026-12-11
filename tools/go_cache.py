@@ -50,10 +50,41 @@ Lifecycle:
   Jobs reading a revision family run `go test` with -count=1, so a restored
   result never stands in for a test execution.
 
+Isolated namespaces. A manual dispatch on the default branch may name a
+namespace (GO_CACHE_NAMESPACE, from the dispatch input go_cache_namespace).
+Its keys start with go-v1+<namespace>- instead of go-v1-, so they never
+match a production key or restore prefix, and production keys never match
+its prefixes: a namespaced run restores and saves only that namespace's
+entries, under the same trust rules, and the prune job deletes only that
+namespace's superseded entries. This demonstrates the lifecycle (empty
+namespace, trusted writer, warm consumer, loss, recovery) without touching
+the entries pull requests read. `drop --repository <owner/name> --namespace
+<namespace>` deletes every default-branch entry of one namespace and
+refuses anything else, so a namespace can be lost on purpose; it needs a
+token with actions: write and is never run by a workflow.
+
 `census record <state>` right after the restore and `census report <state>`
 after the job's Go work count what the restore provided and what the job
 downloaded and compiled, apart from test time, in the job summary and the
-`downloaded`, `compiled` and `added` outputs.
+`downloaded`, `compiled` and `added` outputs. Those count cache files,
+not compiler runs: an action record is written for compile, vet, link and
+test results alike.
+
+`probe <module directory>...` counts compiler work itself. Run with the
+toolchain that builds those modules, after the restore and before the
+job's Go work, it asks `go build -n ./...` in each directory which
+packages of the build graph the restored cache cannot supply: the
+compiler invocations a build would run now, by package, out of the
+graph's packages (`go list -deps ./...`). `-n` compiles nothing and
+writes no build cache entry, but loading the packages downloads any module
+version the module cache lacks, as the build would: the probe counts those
+downloads (module zips and bytes) and its own elapsed time, so the build
+after it has a stated starting state, with those modules already present.
+The census, recorded before the probe, still counts them among the job's
+downloads. The probe covers the `go build` graph, not test binaries or the
+race variant. It reports in the job summary and the `would_compile`,
+`packages` and `probe_downloaded` outputs, and like the census never fails
+the job.
 
 The locator always comes from the workflow's own revision, never from the
 tested checkout: a job that checks out another revision (a `/ci run`
@@ -68,7 +99,7 @@ beside this script.
 - path: GOMODCACHE and GOCACHE of the active toolchain, one per line. Both
   are shared by every toolchain the job installs later, so one restore
   serves all of them.
-- key: go-v1-<family>-<OS>-<arch>[-<image>]-<go version>-<dependency hash>,
+- key: go-v1[+<namespace>]-<family>-<OS>-<arch>[-<image>]-<go version>-<dependency hash>,
   followed by -<revision> for a revision family. The family names the job
   whose content the entry holds; the version is the toolchain active at the
   restore (later toolchains are part of the family); the hash covers every
@@ -88,23 +119,28 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import uuid
 
 # The Go listings this tool runs: (subcommands that run Go, or None for every
 # invocation; the module directories Go loads). tools/test_workflow_toolchains.py
 # reads this declaration. Here `locate` runs `go env` in the tested checkout's
-# root; a workflow step that only copies this file runs no Go.
+# root; a workflow step that only copies this file runs no Go. `probe` lists
+# the module directories its arguments name, so it is not declared here: a
+# job runs it with the toolchain that builds those modules.
 GO_LISTING = (("locate",), (".",))
 
 # This repository, for tests; a run hashes --root (the working directory).
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "v1"
 FAMILY = re.compile(r"[a-z0-9][a-z0-9.-]*")
+NAMESPACE = re.compile(r"[a-z0-9]{1,24}")
 REVISION = re.compile(r"[0-9a-f]{40}")
 # Families whose entry follows the tested revision (see the lifecycle above).
 REVISION_FAMILIES = frozenset({"basic", "fixture"})
-# A revision family's key: its scope, then version, dependency hash, revision.
-REVISION_KEY = re.compile(r"(go-%s-[a-z0-9][a-z0-9.-]*-.+-)go\d+\.\d+(?:\.\d+)?-[0-9a-f]{32}-[0-9a-f]{40}" % VERSION)
+# A revision family's key: its scope (with any namespace), then version,
+# dependency hash, revision.
+REVISION_KEY = re.compile(r"(go-%s(?:\+[a-z0-9]{1,24})?-[a-z0-9][a-z0-9.-]*-.+-)go\d+\.\d+(?:\.\d+)?-[0-9a-f]{32}-[0-9a-f]{40}" % VERSION)
 
 
 def dependency_files(root):
@@ -132,6 +168,16 @@ def go_environment(root):
     return json.loads(output)
 
 
+def key_version(environ):
+    """go-v1, or go-v1+<namespace> for an isolated namespace."""
+    namespace = environ.get("GO_CACHE_NAMESPACE", "")
+    if not namespace:
+        return "go-" + VERSION
+    if not NAMESPACE.fullmatch(namespace):
+        raise ValueError("namespace %r is not 1 to 24 lower-case letters and digits" % namespace)
+    return "go-%s+%s" % (VERSION, namespace)
+
+
 def outputs(family, environ, go_env, digest, revision):
     """{path, key, prefix, revision} for a family on this runner."""
     if not FAMILY.fullmatch(family):
@@ -148,7 +194,7 @@ def outputs(family, environ, go_env, digest, revision):
         raise ValueError("go env reports no module or build cache")
     if not re.fullmatch(r"go\d+\.\d+(?:\.\d+)?", go_env.get("GOVERSION", "")):
         raise ValueError("go env reports no release version: %r" % go_env.get("GOVERSION"))
-    scope = "-".join(["go", VERSION, family] + runner) + "-"
+    scope = "-".join([key_version(environ), family] + runner) + "-"
     key = scope + go_env["GOVERSION"] + "-" + digest
     prefixes = [scope]
     if family in REVISION_FAMILIES:
@@ -163,9 +209,9 @@ def snapshot(modules, build):
     records and -d outputs) present now; a missing directory is empty."""
     def walk(top, wanted):
         found = {}
-        top = Path(top)
-        if not top.is_dir():
+        if top is None or not Path(top).is_dir():
             return found
+        top = Path(top)
         for directory, _, names in os.walk(top):
             for name in names:
                 if wanted(name):
@@ -255,12 +301,17 @@ def listed_entries(repository, ref, scope):
     return entries
 
 
+def delete_entry(repository):
+    def delete(identifier):
+        subprocess.run(["gh", "api", "-X", "DELETE", "repos/%s/actions/caches/%d" % (repository, identifier)],
+                       check=True, capture_output=True)
+    return delete
+
+
 def prune(repository, ref, keys, list_entries=listed_entries, delete=None):
     """Delete what each saved key supersedes; returns the deleted ids."""
     if delete is None:
-        def delete(identifier):
-            subprocess.run(["gh", "api", "-X", "DELETE", "repos/%s/actions/caches/%d" % (repository, identifier)],
-                           check=True, capture_output=True)
+        delete = delete_entry(repository)
     deleted = []
     for key in keys:
         entries = list_entries(repository, ref, revision_scope(key))
@@ -272,6 +323,109 @@ def prune(repository, ref, keys, list_entries=listed_entries, delete=None):
             print("deleted cache %d, superseded by %s" % (identifier, key))
         deleted += found
     return deleted
+
+
+def drop(repository, namespace, list_entries=listed_entries, delete=None, ref="refs/heads/main"):
+    """Delete every entry of an isolated namespace on ref; returns the ids."""
+    if not NAMESPACE.fullmatch(namespace or ""):
+        raise ValueError("namespace %r is not 1 to 24 lower-case letters and digits" % namespace)
+    if delete is None:
+        delete = delete_entry(repository)
+    scope = key_version({"GO_CACHE_NAMESPACE": namespace}) + "-"
+    # The listing filters by prefix already; check again, so nothing outside
+    # the namespace is deleted whatever the listing returns.
+    found = sorted(entry["id"] for entry in list_entries(repository, ref, scope)
+                   if entry["key"].startswith(scope) and entry["ref"] == ref)
+    for identifier in found:
+        delete(identifier)
+        print("deleted cache %d of namespace %s" % (identifier, namespace))
+    if not found:
+        print("namespace %s has no entry on %s" % (namespace, ref))
+    return found
+
+
+COMPILE = re.compile(r"(?:^|[/\\])compile(?:\.exe)?\s.*?\s-p\s+(\S+)")
+
+
+def compiled_packages(text):
+    """The import paths `go build -n` would compile, one per invocation.
+
+    The compiler's -p is `main` for every command package, so each
+    invocation takes the import path of the package header `go build`
+    prints before that package's commands (`#`, `# <import path>`, `#`),
+    and -p only where no header precedes it."""
+    lines = text.splitlines()
+    found, header = [], None
+    for index, line in enumerate(lines):
+        if line == "#" and index + 2 < len(lines) and lines[index + 1].startswith("# ") and lines[index + 2] == "#":
+            header = lines[index + 1][2:]
+            continue
+        match = COMPILE.search(line)
+        if match:
+            found.append(header or match.group(1))
+            header = None
+    return found
+
+
+def run_go(directory, arguments):
+    return subprocess.run(["go"] + arguments, cwd=directory, check=True, capture_output=True, text=True)
+
+
+def probe(directories, run=run_go, clock=time.monotonic):
+    """{"modules": {directory: {"packages": n, "compile": [import paths]}},
+    "downloaded": zips, "downloaded_bytes": bytes, "seconds": elapsed}: the
+    plan, and the module downloads the probe's package loading performed."""
+    modules = run(directories[0], ["env", "GOMODCACHE"]).stdout.strip()
+    before = snapshot(modules, None)["modules"]
+    start = clock()
+    result = {}
+    for directory in directories:
+        graph = [line for line in run(directory, ["list", "-deps", "./..."]).stdout.splitlines() if line]
+        # -n prints the commands to stderr.
+        planned = run(directory, ["build", "-n", "./..."])
+        result[directory] = {"packages": len(graph),
+                             "compile": sorted(compiled_packages(planned.stderr + planned.stdout))}
+    seconds = clock() - start
+    after = snapshot(modules, None)["modules"]
+    added = [name for name in after if name not in before]
+    return {"modules": result, "downloaded": len(added), "downloaded_bytes": sum(after[name] for name in added),
+            "seconds": round(seconds, 1)}
+
+
+def probe_summary(result, listed=40):
+    lines = ["### Go compile probe", "",
+             "Compiler invocations `go build -n ./...` plans with the restored caches, before the job's Go work.", "",
+             "| Module | Packages in the build graph | Would compile | Need no compiler run |",
+             "| --- | ---: | ---: | ---: |"]
+    for directory, found in result["modules"].items():
+        count = len(found["compile"])
+        lines.append("| %s | %d | %d | %d |" % (directory, found["packages"], count, found["packages"] - count))
+    lines += ["", "The probe took %.1f s and downloaded %d module zips (%.1f MiB) that the module cache lacked; "
+              "the steps after it start with them." % (result["seconds"], result["downloaded"],
+                                                       result["downloaded_bytes"] / 1048576)]
+    for directory, found in result["modules"].items():
+        if found["compile"]:
+            shown = found["compile"][:listed]
+            more = len(found["compile"]) - len(shown)
+            lines += ["", "Would compile in %s: %s%s" % (directory, ", ".join("`%s`" % name for name in shown),
+                                                          " and %d more" % more if more else "")]
+    return "\n".join(lines + [""])
+
+
+def run_probe(directories):
+    result = probe(directories)
+    text = probe_summary(result)
+    print(text)
+    print(json.dumps(result, sort_keys=True))
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(text + "\n")
+    planned = result["modules"].values()
+    write_outputs({"would_compile": str(sum(len(found["compile"]) for found in planned)),
+                   "packages": str(sum(found["packages"] for found in planned)),
+                   "probe_downloaded": str(result["downloaded"])})
+    return 0
 
 
 def github_output(values):
@@ -331,7 +485,21 @@ def main(argv=None):
     remove.add_argument("--repository", required=True)
     remove.add_argument("--ref", required=True)
     remove.add_argument("keys", nargs="*", help="saved revision keys; empty ones are ignored")
+    lose = sub.add_parser("drop", help="delete every default-branch entry of one isolated namespace")
+    lose.add_argument("--repository", required=True)
+    lose.add_argument("--namespace", required=True)
+    plan = sub.add_parser("probe", help="count the compiler invocations a build would run with the restored caches")
+    plan.add_argument("directories", nargs="+", help="module directories whose ./... the job builds")
     args = parser.parse_args(argv)
+    if args.command == "probe":
+        try:
+            return run_probe(args.directories)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print("::warning::Go compile probe failed: %s" % error)
+            return 0
+    if args.command == "drop":
+        drop(args.repository, args.namespace)
+        return 0
     if args.command == "census":
         try:
             return run_census(args.action, args.state)

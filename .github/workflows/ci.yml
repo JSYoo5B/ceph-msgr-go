@@ -8,6 +8,15 @@ on:
   # manual dispatch on the default branch repairs one at once, and the
   # schedule refreshes toolchain patch releases.
   workflow_dispatch:
+    inputs:
+      go_cache_namespace:
+        # A dispatch naming a namespace restores and saves only that
+        # namespace's entries (go-v1+<namespace>-), never the ones pull
+        # requests read, to measure the cache lifecycle in isolation.
+        description: Isolated Go cache namespace (lower-case letters and digits); empty uses the shared caches
+        required: false
+        default: ''
+        type: string
   push:
     branches: [main]
   schedule:
@@ -17,9 +26,10 @@ permissions:
   contents: read
 
 # One automatic run per PR (or per default-branch ref); a new commit cancels
-# its previous checks.
+# its previous checks. A namespaced dispatch has its own group, so it neither
+# cancels nor is cancelled by the default branch's own runs.
 concurrency:
-  group: basic-${{ github.event.pull_request.number || github.ref }}
+  group: basic-${{ github.event.pull_request.number || github.ref }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}
   cancel-in-progress: true
 
 defaults:
@@ -62,6 +72,8 @@ jobs:
       # before any step runs Go (tools/go_cache.py).
       - name: Locate the Go caches
         id: go_cache
+        env:
+          GO_CACHE_NAMESPACE: ${{ inputs.go_cache_namespace }}
         run: python3 tools/go_cache.py locate basic
       - name: Restore the Go caches
         id: go_cache_restore
@@ -86,6 +98,10 @@ jobs:
         with:
           go-version: '1.25.0'
           cache: false
+      # The product's compiler work with the restored caches, by package,
+      # before any step builds it (tools/go_cache.py probe).
+      - name: Probe the product's compiler work
+        run: python3 tools/go_cache.py probe .
       - name: Check Go formatting
         run: |
           go version | grep -F ' go1.25.0 '
@@ -179,6 +195,8 @@ jobs:
       # fixture module (native scenarios, RGW native, the periodic plan).
       - name: Locate the Go caches
         id: go_cache
+        env:
+          GO_CACHE_NAMESPACE: ${{ inputs.go_cache_namespace }}
         run: python3 tools/go_cache.py locate fixture
       - name: Restore the Go caches
         id: go_cache_restore
@@ -191,6 +209,8 @@ jobs:
         env:
           GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
         run: python3 tools/go_cache.py census record "$RUNNER_TEMP/go-cache-census.json"
+      - name: Probe the fixture's compiler work
+        run: python3 tools/go_cache.py probe integration/fixture
       - name: Build and lint fixture tools
         run: |
           go -C integration/fixture build -mod=readonly ./...

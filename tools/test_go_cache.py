@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import zipfile
 
 import go_cache
 
@@ -89,6 +90,31 @@ class OutputsTest(unittest.TestCase):
         for revision in ("", "HEAD", "A" * 40, "a" * 39, "main"):
             with self.subTest(revision=revision), self.assertRaises(ValueError):
                 go_cache.outputs("basic", LINUX, GO_ENV, "0", revision)
+
+    def test_a_namespace_is_disjoint_from_production(self):
+        namespaced = dict(LINUX, GO_CACHE_NAMESPACE="exp408")
+        production = go_cache.outputs("basic", LINUX, GO_ENV, DEPS, REV)
+        isolated = go_cache.outputs("basic", namespaced, GO_ENV, DEPS, REV)
+        self.assertEqual(isolated["key"], "go-v1+exp408-basic-Linux-X64-ubuntu26-go1.27.4-%s-%s" % (DEPS, REV))
+        self.assertEqual(isolated["prefix"].split("\n"),
+                         ["go-v1+exp408-basic-Linux-X64-ubuntu26-go1.27.4-%s-" % DEPS,
+                          "go-v1+exp408-basic-Linux-X64-ubuntu26-"])
+        # Neither side's restore prefixes match the other's keys.
+        for prefix in production["prefix"].split("\n"):
+            self.assertFalse(isolated["key"].startswith(prefix), prefix)
+        for prefix in isolated["prefix"].split("\n"):
+            self.assertFalse(production["key"].startswith(prefix), prefix)
+        other = go_cache.outputs("basic", dict(LINUX, GO_CACHE_NAMESPACE="exp4"), GO_ENV, DEPS, REV)
+        for prefix in other["prefix"].split("\n"):
+            self.assertFalse(isolated["key"].startswith(prefix), prefix)
+        self.assertEqual(go_cache.revision_scope(isolated["key"]), "go-v1+exp408-basic-Linux-X64-ubuntu26-")
+        # A dependency family takes the namespace too; an empty one is production.
+        self.assertEqual(go_cache.outputs("tooling", namespaced, GO_ENV, "0", REV)["prefix"],
+                         "go-v1+exp408-tooling-Linux-X64-ubuntu26-")
+        self.assertEqual(go_cache.outputs("basic", dict(LINUX, GO_CACHE_NAMESPACE=""), GO_ENV, DEPS, REV), production)
+        for namespace in ("Exp", "a-b", "a+b", "a" * 25, " x", "x,y"):
+            with self.subTest(namespace=namespace), self.assertRaises(ValueError):
+                go_cache.outputs("basic", dict(LINUX, GO_CACHE_NAMESPACE=namespace), GO_ENV, DEPS, REV)
 
     def test_github_output_round_trips_multiline_values(self):
         values = go_cache.outputs("basic", LINUX, GO_ENV, "0", REV)
@@ -248,6 +274,15 @@ class PruneTest(unittest.TestCase):
         self.assertEqual(asked, [("o/r", "refs/heads/main", SCOPE),
                                  ("o/r", "refs/heads/main", "go-v1-fixture-Linux-X64-ubuntu24-")])
 
+    def test_a_namespace_prunes_only_its_own_entries(self):
+        isolated_scope = "go-v1+exp408-basic-Linux-X64-ubuntu24-"
+        isolated_old = isolated_scope + "go1.27.4-%s-%s" % (DEPS, REV)
+        isolated_new = isolated_scope + "go1.27.4-%s-%s" % (DEPS, NEXT)
+        entries = [entry(1, OLD, "2026-12-06T01:00:00Z"), entry(2, isolated_old, "2026-12-06T01:30:00Z"),
+                   entry(3, isolated_new, "2026-12-06T02:00:00Z"), entry(4, NEW, "2026-12-06T03:00:00Z")]
+        self.assertEqual(go_cache.superseded(entries, isolated_new, "refs/heads/main"), [2])
+        self.assertEqual(go_cache.superseded(entries, NEW, "refs/heads/main"), [1])
+
     def test_the_listing_and_deletion_requests(self):
         listed = "11\t%s\trefs/heads/main\t2026-12-06T01:00:00Z\n12\t%s\trefs/heads/main\t2026-12-06T02:00:00Z\n" % (
             OLD, NEW)
@@ -263,6 +298,172 @@ class PruneTest(unittest.TestCase):
              "-f", "key=" + SCOPE, "-f", "per_page=100",
              "--jq", ".actions_caches[] | [.id, .key, .ref, .created_at] | @tsv"],
             ["gh", "api", "-X", "DELETE", "repos/o/r/actions/caches/11"]])
+
+
+class DropTest(unittest.TestCase):
+    def test_only_the_named_namespace_is_deleted(self):
+        listed = [entry(1, "go-v1+exp408-basic-Linux-X64-ubuntu24-go1.27.4-%s-%s" % (DEPS, REV), "t"),
+                  entry(2, "go-v1+exp408-fixture-Linux-X64-ubuntu24-go1.27.4-%s-%s" % (DEPS, REV), "t"),
+                  # Whatever the listing returns, nothing outside the
+                  # namespace or the default branch goes.
+                  entry(3, OLD, "t"), entry(4, "go-v1+exp4-basic-Linux-X64-ubuntu24-", "t"),
+                  entry(5, "go-v1+exp408-basic-x", "t", ref="refs/pull/7/merge")]
+        asked, deleted = [], []
+
+        def list_entries(repository, ref, scope):
+            asked.append((repository, ref, scope))
+            return listed
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(go_cache.drop("o/r", "exp408", list_entries, deleted.append), [1, 2])
+        self.assertEqual(deleted, [1, 2])
+        self.assertEqual(asked, [("o/r", "refs/heads/main", "go-v1+exp408-")])
+
+    def test_production_and_malformed_namespaces_are_refused(self):
+        def refuse(*_):
+            raise AssertionError("listed or deleted")
+        for namespace in ("", None, "Exp", "exp-1", "a" * 25):
+            with self.subTest(namespace=namespace), self.assertRaises(ValueError):
+                go_cache.drop("o/r", namespace, refuse, refuse)
+
+
+COMPILE_PLAN = r"""mkdir -p $WORK/b002/
+
+#
+# example.invalid/leaf
+#
+
+cat >$WORK/b002/importcfg << 'EOF' # internal
+# import config
+EOF
+/usr/local/go/pkg/tool/linux_amd64/compile -o $WORK/b002/_pkg_.a -trimpath "$WORK/b002=>" -p example.invalid/leaf -lang=go1.25 -complete
+mkdir -p $WORK/b001/
+
+#
+# example.invalid/cmd/one
+#
+
+cat >$WORK/b001/importcfg << 'EOF' # internal
+# import config
+packagefile example.invalid/leaf=$WORK/b002/_pkg_.a
+EOF
+/usr/local/go/pkg/tool/linux_amd64/compile -o $WORK/b001/_pkg_.a -trimpath "$WORK/b001=>" -p main -lang=go1.25
+C:\hostedtoolcache\go\pkg\tool\windows_amd64\compile.exe -o $WORK\b003\_pkg_.a -p example.invalid/win
+/usr/local/go/pkg/tool/linux_amd64/link -o $WORK/b001/exe/a.out -importcfg $WORK/b001/importcfg.link -p main
+/usr/local/go/pkg/tool/linux_amd64/vet $WORK/b004/vet.cfg -p example.invalid/vetted
+"""
+
+
+class ProbeTest(unittest.TestCase):
+    def test_compile_lines_only(self):
+        # A command package is named by its header, not the compiler's -p
+        # main; an invocation without a header keeps -p.
+        self.assertEqual(go_cache.compiled_packages(COMPILE_PLAN),
+                         ["example.invalid/leaf", "example.invalid/cmd/one", "example.invalid/win"])
+        self.assertEqual(go_cache.compiled_packages(""), [])
+
+    def test_summary_and_outputs(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as directory:
+            modules = Path(directory) / "mod"
+            download = modules / "cache" / "download" / "example.com"
+            download.mkdir(parents=True)
+            (download / "old.zip").write_bytes(b"x" * 5)
+
+            def run(directory, arguments):
+                calls.append((directory, arguments))
+                if arguments[0] == "env":
+                    return subprocess.CompletedProcess(arguments, 0, stdout=str(modules) + "\n", stderr="")
+                if arguments[0] == "list":
+                    # Package loading fetches a module version the cache lacked.
+                    (download / "new.zip").write_bytes(b"x" * 7)
+                    return subprocess.CompletedProcess(arguments, 0, stdout="a\nb\nc\n", stderr="")
+                return subprocess.CompletedProcess(arguments, 0, stdout="", stderr=COMPILE_PLAN)
+            ticks = iter([10.0, 12.5])
+            result = go_cache.probe(["."], run, lambda: next(ticks))
+        self.assertEqual(calls, [(".", ["env", "GOMODCACHE"]), (".", ["list", "-deps", "./..."]),
+                                 (".", ["build", "-n", "./..."])])
+        self.assertEqual(result, {"modules": {".": {"packages": 3,
+                                                    "compile": ["example.invalid/cmd/one", "example.invalid/leaf",
+                                                                "example.invalid/win"]}},
+                                  "downloaded": 1, "downloaded_bytes": 7, "seconds": 2.5})
+        text = go_cache.probe_summary(result, listed=2)
+        self.assertIn("| . | 3 | 3 | 0 |", text)
+        self.assertIn("The probe took 2.5 s and downloaded 1 module zips", text)
+        self.assertIn("`example.invalid/cmd/one`, `example.invalid/leaf` and 1 more", text)
+
+    def test_a_failed_probe_warns_and_never_fails_the_job(self):
+        with tempfile.TemporaryDirectory() as directory:
+            warned = subprocess.run([sys.executable, str(go_cache.ROOT / "tools" / "go_cache.py"), "probe",
+                                     str(Path(directory) / "absent")], capture_output=True, text=True, check=True)
+        self.assertIn("::warning::Go compile probe failed", warned.stdout)
+
+
+@unittest.skipUnless(shutil.which("go"), "needs a Go toolchain")
+class ProbeBuildTest(unittest.TestCase):
+    def test_a_source_change_rebuilds_its_package_and_dependents_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tested"
+            for name, text in (("go.mod", "module example.invalid/tested\n\ngo 1.25\n"),
+                               ("leaf/leaf.go", "package leaf\n\nconst A = 1\n"),
+                               ("mid/mid.go", 'package mid\n\nimport "example.invalid/tested/leaf"\n\n'
+                                              "const B = leaf.A\n"),
+                               ("other/other.go", "package other\n\nconst C = 3\n"),
+                               ("cmd/one/main.go", "package main\n\nfunc main() {}\n"),
+                               ("cmd/two/main.go", "package main\n\nfunc main() {}\n")):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            env = {"GOCACHE": str(Path(directory) / "cache"), "GOFLAGS": "", "GOWORK": "off", "GOPROXY": "off"}
+            with mock.patch.dict(os.environ, env):
+                def planned():
+                    return go_cache.probe([str(root)])["modules"][str(root)]["compile"]
+                cold = planned()
+                self.assertTrue({"example.invalid/tested/leaf", "example.invalid/tested/mid",
+                                 "example.invalid/tested/other", "example.invalid/tested/cmd/one",
+                                 "example.invalid/tested/cmd/two"} <= set(cold), cold)
+                self.assertNotIn("main", cold)
+                subprocess.run(["go", "build", "./..."], cwd=root, check=True, capture_output=True)
+                self.assertEqual(planned(), [])
+                # The plan itself wrote nothing: a second plan of the changed
+                # tree still names the changed package and its dependent.
+                (root / "leaf" / "leaf.go").write_text("package leaf\n\nconst A = 2\n")
+                self.assertEqual(planned(), ["example.invalid/tested/leaf", "example.invalid/tested/mid"])
+                self.assertEqual(planned(), ["example.invalid/tested/leaf", "example.invalid/tested/mid"])
+                subprocess.run(["go", "build", "./..."], cwd=root, check=True, capture_output=True)
+                # Of two commands, only the edited one is named.
+                (root / "cmd" / "two" / "main.go").write_text("package main\n\nfunc main() { _ = 2 }\n")
+                self.assertEqual(planned(), ["example.invalid/tested/cmd/two"])
+
+
+    def test_downloads_of_package_loading_are_reported(self):
+        # An empty module cache and a local file proxy: the probe's package
+        # loading fetches the dependency before any build step runs.
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            proxy = base / "proxy" / "example.invalid" / "dep" / "@v"
+            proxy.mkdir(parents=True)
+            (proxy / "list").write_text("v1.0.0\n")
+            (proxy / "v1.0.0.info").write_text('{"Version":"v1.0.0"}')
+            (proxy / "v1.0.0.mod").write_text("module example.invalid/dep\n")
+            with zipfile.ZipFile(proxy / "v1.0.0.zip", "w") as archive:
+                archive.writestr("example.invalid/dep@v1.0.0/go.mod", "module example.invalid/dep\n")
+                archive.writestr("example.invalid/dep@v1.0.0/dep.go", "package dep\n\nconst D = 1\n")
+            root = base / "tested"
+            root.mkdir()
+            (root / "go.mod").write_text("module example.invalid/tested\n\ngo 1.25\n\n"
+                                         "require example.invalid/dep v1.0.0\n")
+            (root / "main.go").write_text('package main\n\nimport "example.invalid/dep"\n\n'
+                                          "func main() { _ = dep.D }\n")
+            env = {"GOCACHE": str(base / "cache"), "GOMODCACHE": str(base / "mod"), "GOWORK": "off",
+                   "GOFLAGS": "-mod=mod", "GOPROXY": (base / "proxy").as_uri(), "GOSUMDB": "off",
+                   "GONOSUMDB": "", "GOPRIVATE": ""}
+            with mock.patch.dict(os.environ, env):
+                first = go_cache.probe([str(root)])
+                again = go_cache.probe([str(root)])
+                subprocess.run(["go", "clean", "-modcache"], cwd=root, check=True, capture_output=True)
+        self.assertEqual(first["downloaded"], 1)
+        self.assertGreater(first["downloaded_bytes"], 0)
+        self.assertIn("example.invalid/dep", first["modules"][str(root)]["compile"])
+        self.assertEqual(again["downloaded"], 0)
 
 
 class CensusTest(unittest.TestCase):
