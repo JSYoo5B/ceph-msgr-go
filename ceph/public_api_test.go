@@ -21,7 +21,8 @@ func internalImport(path string) bool {
 // var whose value is an identifier of one. Such a declaration publishes an
 // internal identifier under a public name. A public constant of a public type
 // converted from an internal value (T(internal.X)) is a declaration of its
-// own and is not reported.
+// own and is not reported. A const without values is checked against the
+// expression list it inherits from its group.
 func internalReexports(fset *token.FileSet, f *ast.File) []string {
 	internal := map[string]bool{}
 	for _, im := range f.Imports {
@@ -59,6 +60,9 @@ func internalReexports(fset *token.FileSet, f *ast.File) []string {
 		if !ok {
 			continue
 		}
+		// A const spec without values repeats the previous non-empty
+		// expression list of its group, so it re-exports what that list names.
+		var inherited []ast.Expr
 		for _, s := range g.Specs {
 			switch s := s.(type) {
 			case *ast.TypeSpec:
@@ -66,11 +70,19 @@ func internalReexports(fset *token.FileSet, f *ast.File) []string {
 					report(s.Name, "type alias")
 				}
 			case *ast.ValueSpec:
+				values := s.Values
+				if g.Tok == token.CONST {
+					if len(values) == 0 {
+						values = inherited
+					} else {
+						inherited = values
+					}
+				}
 				for i, id := range s.Names {
-					if !id.IsExported() || i >= len(s.Values) {
+					if !id.IsExported() || i >= len(values) {
 						continue
 					}
-					if sel, ok := ast.Unparen(s.Values[i]).(*ast.SelectorExpr); ok && names(sel) {
+					if sel, ok := ast.Unparen(values[i]).(*ast.SelectorExpr); ok && names(sel) {
 						report(id, g.Tok.String())
 					}
 				}
@@ -166,6 +178,13 @@ const (
 	private        = osdproto.FlagAck
 )
 
+const (
+	hidden = osdproto.MaxPGListFilterName
+	Repeated
+	Counted = iota
+	Next
+)
+
 var (
 	ErrFeatures = transport.ErrFeatures
 	ErrOwn      = errors.New("own")
@@ -179,7 +198,7 @@ var (
 		t.Fatal(err)
 	}
 	got := internalReexports(fset, f)
-	want := []string{"type alias Reply", "type alias Replies", "const FlagAck", "const Typed", "var ErrFeatures", "var Wrapped"}
+	want := []string{"type alias Reply", "type alias Replies", "const FlagAck", "const Typed", "const Repeated", "var ErrFeatures", "var Wrapped"}
 	if len(got) != len(want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
