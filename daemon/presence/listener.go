@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -747,7 +748,7 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 			in.Close = &PeerClose{DaemonName: c.DaemonName, ServiceName: c.ServiceName, Generation: generation, close: c, handle: &peerReply{peer: p}}
 		}
 	case ceph.MgrCommandMessage, ceph.TellCommandMessage:
-		var c command.MgrCommandRequest
+		var c cephcommand.MgrCommandRequest
 		if c, err = command.DecodeMgrCommandRequest(m, limit); err == nil {
 			in.Command = &PeerCommand{Family: m.Type, Transaction: m.Transaction, FSID: c.FSID, Command: c.Command,
 				Input: slices.Clone(m.Data), Generation: generation, handle: &peerReply{peer: p, family: m.Type, transaction: m.Transaction}}

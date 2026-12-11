@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -88,7 +89,7 @@ type mdsReconnectRecord struct {
 // mdsClientDecoded is a received client message's decoded form.
 type mdsClientDecoded struct {
 	inbound *mdsproto.ClientInbound
-	command *command.MgrCommandRequest
+	command *cephcommand.MgrCommandRequest
 }
 
 // decodeClient decodes a client's message on receipt, before it is

@@ -16,9 +16,9 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -260,7 +260,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 			{Topic: "mdsmap.1"}, {Topic: "monmap", Start: 4, Flags: 1}, {Topic: "osdmap", Start: 41}}},
 		"mon-command": monproto.MonCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "status", "format": "json"}`},
 			Input: []byte("input")},
-		"command":        command.MgrCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "version"}`}},
+		"command":        cephcommand.MgrCommandRequest{FSID: monNativeFSID, Command: []string{`{"prefix": "version"}`}},
 		"statfs":         monproto.MonStatfs{FSID: monNativeFSID},
 		"statfs-pool":    monproto.MonStatfs{PaxosVersion: 17, FSID: monNativeFSID, DataPool: &pool},
 		"pool-op":        monproto.MonPoolOp{PaxosVersion: 21, FSID: monNativeFSID, Pool: 3, Op: 0x11, SnapID: 7, Name: "rbd", CrushRule: 1},

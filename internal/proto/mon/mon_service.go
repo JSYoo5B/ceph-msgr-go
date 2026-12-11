@@ -3,6 +3,7 @@ package mon
 import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -625,15 +626,15 @@ func DecodeMonLoadTargets(m message.Message, limit uint32) (t MonLoadTargets, er
 // DecodeMgrCommandRequest reads. Its data segment is the command input.
 // Like every MON-role decoder it bounds the whole frame, the 41-byte
 // header included, by limit before reading.
-func DecodeMonTellCommand(m message.Message, limit uint32) (command.MgrCommandRequest, error) {
+func DecodeMonTellCommand(m message.Message, limit uint32) (cephcommand.MgrCommandRequest, error) {
 	if m.Type == ceph.TellCommandMessage && (m.Version != 1 || m.CompatVersion != 1) {
-		return command.MgrCommandRequest{}, fmt.Errorf("MCommand %d/%d: %w", m.Version, m.CompatVersion, ceph.ErrMonMessageVersion)
+		return cephcommand.MgrCommandRequest{}, fmt.Errorf("MCommand %d/%d: %w", m.Version, m.CompatVersion, ceph.ErrMonMessageVersion)
 	}
 	if m.Type != ceph.TellCommandMessage {
-		return command.MgrCommandRequest{}, message.ErrFrame
+		return cephcommand.MgrCommandRequest{}, message.ErrFrame
 	}
 	if m.FrameSize() > uint64(limit) {
-		return command.MgrCommandRequest{}, fmt.Errorf("MCommand: %w", wire.ErrLimit)
+		return cephcommand.MgrCommandRequest{}, fmt.Errorf("MCommand: %w", wire.ErrLimit)
 	}
 	return command.DecodeMgrCommandRequest(m, limit)
 }

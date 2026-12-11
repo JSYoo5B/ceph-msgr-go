@@ -7,7 +7,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -103,7 +102,6 @@ type (
 	SubscribeAck      = monproto.MonSubscribeAck
 	CommandRequest    = monproto.MonCommandRequest
 	CommandAck        = monproto.MonCommandAck
-	TellCommand       = command.MgrCommandRequest
 	StatfsRequest     = monproto.MonStatfs
 	StatfsReply       = monproto.StatfsReplyResult
 	PoolOpRequest     = monproto.MonPoolOp
