@@ -75,11 +75,16 @@ toolchain that builds those modules, after the restore and before the
 job's Go work, it asks `go build -n ./...` in each directory which
 packages of the build graph the restored cache cannot supply: the
 compiler invocations a build would run now, by package, out of the
-graph's packages (`go list -deps ./...`). `-n` executes nothing and writes
-no cache entry, so the probe changes neither the job's work nor the saved
-entry. It covers the `go build` graph, not test binaries or the race
-variant. It reports in the job summary and the `would_compile` and
-`packages` outputs, and like the census never fails the job.
+graph's packages (`go list -deps ./...`). `-n` compiles nothing and
+writes no build cache entry, but loading the packages downloads any module
+version the module cache lacks, as the build would: the probe counts those
+downloads (module zips and bytes) and its own elapsed time, so the build
+after it has a stated starting state, with those modules already present.
+The census, recorded before the probe, still counts them among the job's
+downloads. The probe covers the `go build` graph, not test binaries or the
+race variant. It reports in the job summary and the `would_compile`,
+`packages` and `probe_downloaded` outputs, and like the census never fails
+the job.
 
 The locator always comes from the workflow's own revision, never from the
 tested checkout: a job that checks out another revision (a `/ci run`
@@ -114,6 +119,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import uuid
 
 # The Go listings this tool runs: (subcommands that run Go, or None for every
@@ -203,9 +209,9 @@ def snapshot(modules, build):
     records and -d outputs) present now; a missing directory is empty."""
     def walk(top, wanted):
         found = {}
-        top = Path(top)
-        if not top.is_dir():
+        if top is None or not Path(top).is_dir():
             return found
+        top = Path(top)
         for directory, _, names in os.walk(top):
             for name in names:
                 if wanted(name):
@@ -365,8 +371,13 @@ def run_go(directory, arguments):
     return subprocess.run(["go"] + arguments, cwd=directory, check=True, capture_output=True, text=True)
 
 
-def probe(directories, run=run_go):
-    """{directory: {"packages": n, "compile": [import paths]}}."""
+def probe(directories, run=run_go, clock=time.monotonic):
+    """{"modules": {directory: {"packages": n, "compile": [import paths]}},
+    "downloaded": zips, "downloaded_bytes": bytes, "seconds": elapsed}: the
+    plan, and the module downloads the probe's package loading performed."""
+    modules = run(directories[0], ["env", "GOMODCACHE"]).stdout.strip()
+    before = snapshot(modules, None)["modules"]
+    start = clock()
     result = {}
     for directory in directories:
         graph = [line for line in run(directory, ["list", "-deps", "./..."]).stdout.splitlines() if line]
@@ -374,7 +385,11 @@ def probe(directories, run=run_go):
         planned = run(directory, ["build", "-n", "./..."])
         result[directory] = {"packages": len(graph),
                              "compile": sorted(compiled_packages(planned.stderr + planned.stdout))}
-    return result
+    seconds = clock() - start
+    after = snapshot(modules, None)["modules"]
+    added = [name for name in after if name not in before]
+    return {"modules": result, "downloaded": len(added), "downloaded_bytes": sum(after[name] for name in added),
+            "seconds": round(seconds, 1)}
 
 
 def probe_summary(result, listed=40):
@@ -382,10 +397,13 @@ def probe_summary(result, listed=40):
              "Compiler invocations `go build -n ./...` plans with the restored caches, before the job's Go work.", "",
              "| Module | Packages in the build graph | Would compile | Need no compiler run |",
              "| --- | ---: | ---: | ---: |"]
-    for directory, found in result.items():
+    for directory, found in result["modules"].items():
         count = len(found["compile"])
         lines.append("| %s | %d | %d | %d |" % (directory, found["packages"], count, found["packages"] - count))
-    for directory, found in result.items():
+    lines += ["", "The probe took %.1f s and downloaded %d module zips (%.1f MiB) that the module cache lacked; "
+              "the steps after it start with them." % (result["seconds"], result["downloaded"],
+                                                       result["downloaded_bytes"] / 1048576)]
+    for directory, found in result["modules"].items():
         if found["compile"]:
             shown = found["compile"][:listed]
             more = len(found["compile"]) - len(shown)
@@ -403,8 +421,10 @@ def run_probe(directories):
     if summary:
         with open(summary, "a", encoding="utf-8", newline="\n") as handle:
             handle.write(text + "\n")
-    write_outputs({"would_compile": str(sum(len(found["compile"]) for found in result.values())),
-                   "packages": str(sum(found["packages"] for found in result.values()))})
+    planned = result["modules"].values()
+    write_outputs({"would_compile": str(sum(len(found["compile"]) for found in planned)),
+                   "packages": str(sum(found["packages"] for found in planned)),
+                   "probe_downloaded": str(result["downloaded"])})
     return 0
 
 

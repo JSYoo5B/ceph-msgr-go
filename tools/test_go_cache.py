@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import zipfile
 
 import go_cache
 
@@ -362,19 +363,32 @@ class ProbeTest(unittest.TestCase):
 
     def test_summary_and_outputs(self):
         calls = []
+        with tempfile.TemporaryDirectory() as directory:
+            modules = Path(directory) / "mod"
+            download = modules / "cache" / "download" / "example.com"
+            download.mkdir(parents=True)
+            (download / "old.zip").write_bytes(b"x" * 5)
 
-        def run(directory, arguments):
-            calls.append((directory, arguments))
-            if arguments[0] == "list":
-                return subprocess.CompletedProcess(arguments, 0, stdout="a\nb\nc\n", stderr="")
-            return subprocess.CompletedProcess(arguments, 0, stdout="", stderr=COMPILE_PLAN)
-        result = go_cache.probe(["."], run)
-        self.assertEqual(calls, [(".", ["list", "-deps", "./..."]), (".", ["build", "-n", "./..."])])
-        self.assertEqual(result, {".": {"packages": 3,
-                                        "compile": ["example.invalid/cmd/one", "example.invalid/leaf",
-                                                    "example.invalid/win"]}})
+            def run(directory, arguments):
+                calls.append((directory, arguments))
+                if arguments[0] == "env":
+                    return subprocess.CompletedProcess(arguments, 0, stdout=str(modules) + "\n", stderr="")
+                if arguments[0] == "list":
+                    # Package loading fetches a module version the cache lacked.
+                    (download / "new.zip").write_bytes(b"x" * 7)
+                    return subprocess.CompletedProcess(arguments, 0, stdout="a\nb\nc\n", stderr="")
+                return subprocess.CompletedProcess(arguments, 0, stdout="", stderr=COMPILE_PLAN)
+            ticks = iter([10.0, 12.5])
+            result = go_cache.probe(["."], run, lambda: next(ticks))
+        self.assertEqual(calls, [(".", ["env", "GOMODCACHE"]), (".", ["list", "-deps", "./..."]),
+                                 (".", ["build", "-n", "./..."])])
+        self.assertEqual(result, {"modules": {".": {"packages": 3,
+                                                    "compile": ["example.invalid/cmd/one", "example.invalid/leaf",
+                                                                "example.invalid/win"]}},
+                                  "downloaded": 1, "downloaded_bytes": 7, "seconds": 2.5})
         text = go_cache.probe_summary(result, listed=2)
         self.assertIn("| . | 3 | 3 | 0 |", text)
+        self.assertIn("The probe took 2.5 s and downloaded 1 module zips", text)
         self.assertIn("`example.invalid/cmd/one`, `example.invalid/leaf` and 1 more", text)
 
     def test_a_failed_probe_warns_and_never_fails_the_job(self):
@@ -401,7 +415,7 @@ class ProbeBuildTest(unittest.TestCase):
             env = {"GOCACHE": str(Path(directory) / "cache"), "GOFLAGS": "", "GOWORK": "off", "GOPROXY": "off"}
             with mock.patch.dict(os.environ, env):
                 def planned():
-                    return go_cache.probe([str(root)])[str(root)]["compile"]
+                    return go_cache.probe([str(root)])["modules"][str(root)]["compile"]
                 cold = planned()
                 self.assertTrue({"example.invalid/tested/leaf", "example.invalid/tested/mid",
                                  "example.invalid/tested/other", "example.invalid/tested/cmd/one",
@@ -418,6 +432,38 @@ class ProbeBuildTest(unittest.TestCase):
                 # Of two commands, only the edited one is named.
                 (root / "cmd" / "two" / "main.go").write_text("package main\n\nfunc main() { _ = 2 }\n")
                 self.assertEqual(planned(), ["example.invalid/tested/cmd/two"])
+
+
+    def test_downloads_of_package_loading_are_reported(self):
+        # An empty module cache and a local file proxy: the probe's package
+        # loading fetches the dependency before any build step runs.
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            proxy = base / "proxy" / "example.invalid" / "dep" / "@v"
+            proxy.mkdir(parents=True)
+            (proxy / "list").write_text("v1.0.0\n")
+            (proxy / "v1.0.0.info").write_text('{"Version":"v1.0.0"}')
+            (proxy / "v1.0.0.mod").write_text("module example.invalid/dep\n")
+            with zipfile.ZipFile(proxy / "v1.0.0.zip", "w") as archive:
+                archive.writestr("example.invalid/dep@v1.0.0/go.mod", "module example.invalid/dep\n")
+                archive.writestr("example.invalid/dep@v1.0.0/dep.go", "package dep\n\nconst D = 1\n")
+            root = base / "tested"
+            root.mkdir()
+            (root / "go.mod").write_text("module example.invalid/tested\n\ngo 1.25\n\n"
+                                         "require example.invalid/dep v1.0.0\n")
+            (root / "main.go").write_text('package main\n\nimport "example.invalid/dep"\n\n'
+                                          "func main() { _ = dep.D }\n")
+            env = {"GOCACHE": str(base / "cache"), "GOMODCACHE": str(base / "mod"), "GOWORK": "off",
+                   "GOFLAGS": "-mod=mod", "GOPROXY": (base / "proxy").as_uri(), "GOSUMDB": "off",
+                   "GONOSUMDB": "", "GOPRIVATE": ""}
+            with mock.patch.dict(os.environ, env):
+                first = go_cache.probe([str(root)])
+                again = go_cache.probe([str(root)])
+                subprocess.run(["go", "clean", "-modcache"], cwd=root, check=True, capture_output=True)
+        self.assertEqual(first["downloaded"], 1)
+        self.assertGreater(first["downloaded_bytes"], 0)
+        self.assertIn("example.invalid/dep", first["modules"][str(root)]["compile"])
+        self.assertEqual(again["downloaded"], 0)
 
 
 class CensusTest(unittest.TestCase):
