@@ -83,13 +83,8 @@ var ErrInboundOverflow = errors.New("ceph: OSD role inbound queue exceeded its b
 // session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired")
 
-// Wire types of the OSD role's control messages, shared with the encoders
-// and decoders (internal/proto/osd osd_control.go). PaxosVersion is the
-// PaxosServiceMessage version a stock OSD sets to its current OSDMap epoch;
-// a MON holds a message whose version it has not committed until it has.
-type (
-	Address = ceph.Address
-)
+// Address is an entity_addr_t of an address vector.
+type Address = ceph.Address
 
 // Options configures Dial. Fields mean what they mean on
 // Options unless stated otherwise.
@@ -478,14 +473,14 @@ func (m *MonitorSession) send(ctx context.Context, message message.Message, err 
 // to osdmap from its next epoch, osd_pg_creates and mgrmap); the MON keeps
 // the session's other subscriptions. Items the shared encoder refuses
 // (empty or repeated names, more than 64, a frame over MaxFrameSize) are
-// refused with ErrControlContent before anything is sent.
+// refused with cephosd.ErrOSDControlContent before anything is sent.
 func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
 	message, err := mon.SubscribeItems(items, m.daemon.core.Options().Hostname, m.limit())
 	return m.send(ctx, message, osdContent(err))
 }
 
 // osdContent marks a refusal of a daemon encoder the OSD role shares with
-// the MDS role (internal/proto/mgr mgr_daemon_client.go) as ErrControlContent.
+// the MDS role (internal/proto/mgr mgr_daemon_client.go) as cephosd.ErrOSDControlContent.
 func osdContent(err error) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, err)
@@ -515,7 +510,7 @@ func (m *MonitorSession) SendAlive(ctx context.Context, a cephosd.OSDAlive) erro
 }
 
 // SendFailure sends MOSDFailure 4/4: a failure report, or with
-// FailureAlive the cancellation of one.
+// cephosd.OSDFailureAlive the cancellation of one.
 func (m *MonitorSession) SendFailure(ctx context.Context, f cephosd.OSDFailure) error {
 	message, err := osdproto.EncodeOSDFailure(f, m.limit())
 	return m.send(ctx, message, err)

@@ -29,7 +29,7 @@ type snapLifecycleModel struct {
 }
 
 // snapLifecycleClones is one native rados listsnaps listing as clone id to
-// its sorted snapshot ids; the head is osd.HeadSnapshot.
+// its sorted snapshot ids; the head is cephosd.NoSnap.
 func snapLifecycleClones(t *testing.T, listing snapCLIListing) map[uint64][]uint64 {
 	t.Helper()
 	clones := map[uint64][]uint64{}

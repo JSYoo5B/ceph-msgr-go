@@ -261,7 +261,7 @@ func (s *ClientSession) Next(ctx context.Context) (*ClientMessage, error) {
 
 // Send encodes o for the session of generation, with that session's
 // features, and queues it. Content the pinned encoder would not write for
-// those features (ErrServerContent, ErrServerVersion), a frame over
+// those features (cephmds.ErrServerMessageContent, cephmds.ErrServerMessageVersion), a frame over
 // MaxFrameSize with its 41-byte header (messenger.ErrLimitExceeded), a stale
 // generation (presence.ErrStaleGeneration), a full queue or a closed session refuse
 // it before any write, wrapping messenger.ErrNotSent. An MClientSession OPEN records

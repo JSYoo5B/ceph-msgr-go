@@ -12,7 +12,9 @@ const (
 )
 
 // HealthCheck is one health_check_map_t entry, keyed by Code. Detail is
-// the ordered detail list.
+// the ordered detail list. The MON replaces the checks of its MGR stat
+// service with a report's, so a check absent from the next accepted report
+// is cleared.
 type HealthCheck struct {
 	Code     string
 	Severity uint8

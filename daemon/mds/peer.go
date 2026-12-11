@@ -275,7 +275,7 @@ func (o PeerOutbound) encode(limit uint32) (message.Message, error) {
 }
 
 // Send encodes m and queues it for the session of generation. Content the
-// pinned encoder would not write (ErrPeerContent), a frame over
+// pinned encoder would not write (cephmds.ErrPeerMessageContent), a frame over
 // MaxFrameSize with its 41-byte header (messenger.ErrLimitExceeded), a stale
 // generation (presence.ErrStaleGeneration), a full queue or a closed peer refuse it
 // before any write, wrapping messenger.ErrNotSent. ctx bounds only that decision.

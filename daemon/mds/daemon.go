@@ -552,7 +552,7 @@ func (s *MonitorSession) Subscribe(ctx context.Context, items []cephmon.Subscrib
 
 // SendBeacon sends MMDSBeacon 8/6 with b as given. b.GlobalID must be this
 // daemon's global ID (ErrBeaconIdentity); content the pinned encoder
-// could not write is refused with ErrControlContent. Both refusals
+// could not write is refused with cephmds.ErrDaemonControlContent. Both refusals
 // happen before anything is sent. A stock MON ignores a beacon without mds
 // caps X or with another FSID, answers a non-boot beacon of a GID it does
 // not know with a null MMDSMap, ignores a seq older than the last, and

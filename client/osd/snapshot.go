@@ -36,7 +36,7 @@ type ListSnapshotsInput struct{ MaxOutputBytes uint32 }
 
 // SnapshotList is the decoded obj_list_snap_response_t. Clones keep the
 // OSD's order; a head that is not a whiteout is the last entry with ID
-// HeadSnapshot and no snapshots or overlap. Snapshots are ascending.
+// cephosd.NoSnap and no snapshots or overlap. Snapshots are ascending.
 type SnapshotList struct {
 	Sequence uint64
 	Clones   []Clone

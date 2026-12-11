@@ -215,10 +215,10 @@ type ClientCommand struct {
 }
 
 // WatchNotifyMessage is an MWatchNotify 3/1 an OSD sends
-// (messages/MWatchNotify.h, osd/Watch.cc): Opcode osd.WatchNotification with
-// the notifier's payload, osd.WatchCompletion with the result, the
+// (messages/MWatchNotify.h, osd/Watch.cc): Opcode cephosd.WatchEventNotify with
+// the notifier's payload, cephosd.WatchEventComplete with the result, the
 // replies (ascending by global ID, then cookie) and the missed watchers,
-// or osd.WatchDisconnect. Version is the object version and
+// or cephosd.WatchEventDisconnect. Version is the object version and
 // NotifierGlobalID the notifier's global ID, both as a stock OSD passes
 // them.
 type WatchNotifyMessage struct {

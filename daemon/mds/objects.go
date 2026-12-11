@@ -63,7 +63,7 @@ import (
 // MOSDOpReply 6/2 decoded and checked against the request by the same code
 // the CLIENT OSD session uses. Caller placement (the v8/v9 forms), watch,
 // cache-tier and explicit resubmission are not part of this subset and are
-// refused before anything is sent (osd.ErrUnsupportedOperation). No
+// refused before anything is sent (cephosd.ErrOperation). No
 // placement is computed, no redirect followed, no request repeated: the
 // consumer owns journal formats, replay and routing.
 //

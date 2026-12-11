@@ -201,7 +201,7 @@ func (o *Connection) publishBackoff(source *messenger.Session, decoded osdproto.
 // Active restrictions and released pending-ACK receipts share one retained-set
 // budget. A received UNBLOCK keeps its range gated until the single writer
 // reaches its ACK, after refusing earlier queued matching object requests.
-// The default object-hash profile returns ErrUnsupportedFeatures immediately.
+// The default object-hash profile returns ceph.ErrFeatures immediately.
 func (o *Connection) NextBackoff(ctx context.Context) (BackoffEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return BackoffEvent{}, err

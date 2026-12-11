@@ -128,7 +128,7 @@ type RotatingSecret struct {
 // they must not block on them.
 type KeyServer interface {
 	// StartSession keeps a nonzero global ID or assigns one for zero.
-	// ErrAuthBusy refuses with -EBUSY, any other error with -EACCES.
+	// ceph.ErrMonAuthBusy refuses with -EBUSY, any other error with -EACCES.
 	StartSession(entity ceph.EntityName, globalID uint64) (uint64, error)
 	// Entity returns the entity's secrets; false for an unknown entity.
 	Entity(entity ceph.EntityName) (EntitySecrets, bool)

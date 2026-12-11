@@ -25,9 +25,9 @@ func TestMonLoadTargetsPublicSwitch(t *testing.T) {
 	if !ok || paxos != 7 || gid != 4300 || !slices.Equal(targets, []int32{1, 2}) {
 		t.Fatal(paxos, gid, targets, ok)
 	}
-	// The MDS role's load-targets value (mds.LoadTargets, the codec's
+	// The MDS role's load-targets value (mds.LoadTargets, a ceph/mds
 	// type) is a different type.
 	if _, _, _, ok := loadTargets(mon.InboundMessage{Decoded: cephmds.LoadTargets{}}); ok {
-		t.Fatal("the MDS role's LoadTargets matched mon.LoadTargets")
+		t.Fatal("the MDS role's LoadTargets matched mon.MonLoadTargets")
 	}
 }

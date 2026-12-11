@@ -86,7 +86,7 @@ type Connection struct {
 // ticket. ctx governs setup and waiting for a concurrent setup, not the returned
 // handle's lifetime. It does not discover an address, calculate placement, or
 // advertise the MON-only CRUSH admission exception. Unsupported OSD feature
-// requirements fail with ErrUnsupportedFeatures before object transmission.
+// requirements fail with ceph.ErrFeatures before object transmission.
 func Open(ctx context.Context, owner *control.Client, target Target) (*Connection, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {

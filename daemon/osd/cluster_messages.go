@@ -372,7 +372,7 @@ func (s *ClusterSend) WrittenIn() (generations []uint64, more uint64) {
 func (s *ClusterSend) AcknowledgedIn() uint64 { return s.outbound.AcknowledgedIn() }
 
 // Send encodes m and queues it for the session of generation. Content the
-// pinned encoder would not write (ErrPeerContent), a frame over
+// pinned encoder would not write (cephosd.ErrOSDPeerContent), a frame over
 // MaxFrameSize (messenger.ErrLimitExceeded), a stale generation (presence.ErrStaleGeneration),
 // a full queue or a closed peer refuse it before any write, wrapping
 // messenger.ErrNotSent. ctx bounds only that decision.
@@ -429,10 +429,10 @@ func (m *ClusterMessage) answer(ctx context.Context, family uint16, ok func(*osd
 // its generation.
 
 // ReplyRepOp answers a MOSDRepOp with the MOSDRepOpReply its constructor
-// builds (RepOp.Reply): the header TID, request ID and PG (the primary's
+// builds (cephosd.OSDRepOp.Reply): the header TID, request ID and PG (the primary's
 // shard) come from the request; from, result, mapEpoch, ackType and the
 // last complete version on disk are the consumer's. A stock primary counts
-// the write committed on a reply with FlagOnDisk.
+// the write committed on a reply with cephosd.OSDFlagOnDisk.
 func (m *ClusterMessage) ReplyRepOp(ctx context.Context, from cephosd.PGShard, result int32, mapEpoch uint32, ackType uint8, lastCompleteOnDisk cephosd.EVersion) (*ClusterSend, error) {
 	return m.answer(ctx, RepOpMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		return osdproto.EncodeOSDRepOpReply(r.repOp.Reply(from, result, mapEpoch, ackType, lastCompleteOnDisk), limit)
@@ -440,7 +440,7 @@ func (m *ClusterMessage) ReplyRepOp(ctx context.Context, from cephosd.PGShard, r
 }
 
 // ReplyUpdateLogMissing answers a MOSDPGUpdateLogMissing as
-// PrimaryLogPG::do_update_log_missing does (PGUpdateLogMissing.Reply).
+// PrimaryLogPG::do_update_log_missing does (cephosd.OSDPGUpdateLogMissing.Reply).
 func (m *ClusterMessage) ReplyUpdateLogMissing(ctx context.Context, from int8, lastCompleteOnDisk cephosd.EVersion) (*ClusterSend, error) {
 	return m.answer(ctx, PGUpdateLogMissingMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		return osdproto.EncodeOSDPGUpdateLogMissingReply(r.updateLogMissing.Reply(from, lastCompleteOnDisk), limit)

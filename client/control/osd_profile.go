@@ -65,7 +65,7 @@ const (
 	// length 1, is_valid false), as a native build without Jaeger sends it;
 	// nonempty trace input, CRUSH, erasure coding, automatic routing and
 	// uncertain-request replay are not provided. An erasure-coded placement
-	// is refused with osd.ErrUnsupportedOperation (package client/osd)
+	// is refused with cephosd.ErrOperation (package ceph/osd)
 	// before the request takes the call slot, consults the MON session or is
 	// given a transaction ID: the v9 request codec sends only NO_SHARD, so
 	// an EC shard has no encoding here.

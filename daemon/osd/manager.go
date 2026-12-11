@@ -213,7 +213,7 @@ func (m *ManagerSession) Close() error { return m.peer.close() }
 
 // SendOpen sends MMgrOpen 3/1 as a stock OSD does: daemon name the OSD ID,
 // no service, with the consumer's config and config-defaults blobs. An
-// open over the frame limit is refused with ErrControlContent.
+// open over the frame limit is refused with cephosd.ErrOSDControlContent.
 func (m *ManagerSession) SendOpen(ctx context.Context, config, configDefaults []byte) error {
 	message, err := mgr.EncodeMgrDaemonOpen(strconv.FormatInt(int64(m.peer.daemon.id), 10), config, configDefaults, m.peer.limit)
 	return m.peer.send(ctx, message, osdContent(err))
@@ -230,7 +230,7 @@ func (m *ManagerSession) SendOpen(ctx context.Context, config, configDefaults []
 // the values of the resulting paths in ascending order. A stock MGR decodes
 // that buffer in its dispatcher without catching a decode error, so a
 // report that fails there, an empty Packed included, aborts the MGR; such a
-// report is refused here with ErrControlContent and nothing is sent.
+// report is refused here with cephosd.ErrOSDControlContent and nothing is sent.
 // The session's declarations advance only when the report's frame was
 // written (nil) or its write started and failed (an messenger.OutcomeUnknownError,
 // after which the MGR may hold them); on every other error, an encoding

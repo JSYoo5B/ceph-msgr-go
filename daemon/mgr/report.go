@@ -101,7 +101,7 @@ func expired(cause error) error {
 
 // SendReport sends one MMonMgrReport with this daemon's global ID on the
 // handle's MON session. The content is checked and encoded before anything
-// else (ErrReportContent, or messenger.ErrLimitExceeded when the frame exceeds
+// else (cephmgr.ErrMgrReportContent, or messenger.ErrLimitExceeded when the frame exceeds
 // MaxFrameSize, which is decided from the content's lengths before any of
 // it is copied). Then, under the daemon lock, a handle whose session has
 // ended is refused with ErrMonitorExpired and a ctx that has ended with

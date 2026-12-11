@@ -115,7 +115,7 @@ func refusedForCRUSHMSR(attempt func() error, bound time.Duration, pause func())
 //     the rule again as in the first probe.
 //   - With the baseline raised and the rule present: a new Go session to a
 //     MON, and a new OSD connection of the session that was already
-//     admitted, must fail with ErrUnsupportedFeatures naming exactly
+//     admitted, must fail with ceph.ErrFeatures naming exactly
 //     CRUSH_MSR ("peer requires 0x0000004000000000"). A daemon that has not
 //     applied the map yet may still admit an attempt; after the first
 //     refusal three more attempts must be refused. No feature bit is added

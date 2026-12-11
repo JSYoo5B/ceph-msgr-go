@@ -158,7 +158,7 @@ const (
 // Class is the active input for Call, with zero extent, Version, Xattr
 // and Omap; Data holds the method input. AllocHint is the active input for
 // SetAllocHint, with every other field zero. Snapshot is the ROLLBACK
-// target (1 through MaxSnapshot) and ListSnapshots the ListSnapshots
+// target (1 through cephosd.MaxSnap) and ListSnapshots the ListSnapshots
 // budget; both opcodes carry no other field and no flags. ListWatchers is the
 // local output budget for head-only, standalone ListWatchers. MapExt selects
 // a bounded standalone extent read at ReadSnapshot; Checksum selects a bounded read at ReadSnapshot using Offset/Length. Head
@@ -194,9 +194,9 @@ type Operation struct {
 // source is the object SourceName in SourcePool/SourceKey/SourceNamespace at
 // SourceSnapshot; the OSD computes the source PG and fetches it with its own
 // connection, so the caller supplies no source placement. SourceSnapshot zero
-// (or HeadSnapshot) is the head; 1 through MaxSnapshot names a snap id
+// (or cephosd.NoSnap) is the head; 1 through cephosd.MaxSnap names a snap id
 // the OSD resolves like a read at that id. An id above the source's snapset
-// seq copies the head: MaxSnapshot, an unallocated id, and a snapshot
+// seq copies the head: cephosd.MaxSnap, an unallocated id, and a snapshot
 // removed after the source's last write, whether its removal is pending trim
 // or trimmed. An id at or below that seq that resolves to no readable clone
 // fails with ENOENT: an id the covering clone does not list, a removed
@@ -300,7 +300,7 @@ type Time struct{ Seconds, Nanoseconds uint32 }
 // placement calculation, retry or mutation replay.
 //
 // ReadSnapshot selects the clone a read-only vector observes: zero (or
-// HeadSnapshot) is the head, and 1 through MaxSnapshot name a snap id.
+// cephosd.NoSnap) is the head, and 1 through cephosd.MaxSnap name a snap id.
 // The reply does not echo it. SnapContext and OrderSnapshots apply only to
 // vectors that write, which always target the head. OrderSnapshots sets
 // CEPH_OSD_FLAG_ORDERSNAP so an older SnapContext is refused with
@@ -338,7 +338,7 @@ type Request struct {
 	// last in its PG can be bounced until another write lands there. A vector
 	// the OSD will not serve on a non-primary is dropped unanswered. Both are
 	// refused before submission for an erasure-coded placement
-	// (ErrUnsupportedOperation, see Placement).
+	// (cephosd.ErrOperation, see Placement).
 	BalanceReads, LocalizeReads bool
 	// IgnoreRedirect (CEPH_OSD_FLAG_IGNORE_REDIRECT) makes the OSD serve a
 	// manifest redirect object itself rather than its target.
@@ -425,7 +425,7 @@ type OperationResult struct {
 	Class                        ClassResult
 	AllocHint                    AllocHint
 	// CopyFromVersion and CopyFromSnapshot echo the COPY_FROM source version
-	// and source snapid (HeadSnapshot for the head).
+	// and source snapid (cephosd.NoSnap for the head).
 	CopyFromVersion, CopyFromSnapshot uint64
 	// Snapshot echoes the ROLLBACK target. Snapshots is decoded from Data
 	// for a successful ListSnapshots, which also keeps the raw bytes.

@@ -29,7 +29,7 @@ const (
 // native forms of an exclusive create before a class initializer and of a
 // lock assertion (read mode) before a class update. A CALL after a write-mode
 // CALL or any other staged write, and any read or guard after a CALL, is
-// rejected with ErrUnsupportedOperation: a method's data reads take their
+// rejected with cephosd.ErrOperation: a method's data reads take their
 // length and full-object digest from the transaction's staged state but their
 // bytes from committed storage, and a write method followed by a full-reading
 // method made live Tentacle repair the primary copy in a loop without

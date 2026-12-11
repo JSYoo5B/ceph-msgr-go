@@ -31,11 +31,11 @@ import (
 // Versions. Every decoder admits exactly the header version and compat a
 // pinned Tentacle encoder of that message writes for the session's
 // negotiated features (MForward 4/4, MMonSubscribe 3/1, ...). An older
-// version inside the compat range is refused with ErrMessageVersion even
+// version inside the compat range is refused with ceph.ErrMonMessageVersion even
 // where the native decoder would admit it; a compat above the head, a
 // truncated or trailing payload, or a segment the type does not carry is
 // refused as malformed. Every encoder writes that version, and refuses with
-// ErrMessageFeature a session whose features would make a pinned MON
+// ceph.ErrMonMessageFeature a session whose features would make a pinned MON
 // write another form (MOSDMap without PGID64, PGPOOL3 and OSDENC; MMDSMap
 // without PGID64, MDSENC, MSG_ADDR2 and SERVER_NAUTILUS; MMonMap without
 // MONENC and MSG_ADDR2, as is an MMonProbe carrying a MonMap; MMonJoin and
@@ -71,10 +71,8 @@ var (
 	ErrMessageType = errors.New("ceph: not a MON-role message type")
 )
 
-// MON-to-MON messages (internal/proto/mon mon_quorum.go).
-type (
-	EntityName = ceph.EntityName
-)
+// EntityName is the entity name a MON-to-MON message carries.
+type EntityName = ceph.EntityName
 
 // PingRequest is a received CEPH_MSG_PING request (empty payload).
 type PingRequest struct{}
@@ -333,7 +331,7 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 // code sends with it (MCommandReply, MMonCommandAck, MStatfsReply,
 // MPoolOpReply, MGetPoolStatsReply, MAuthReply), zero otherwise. A value of
 // another type is refused with ErrMessageType and an encoding the
-// session's features do not select with ErrMessageFeature, both
+// session's features do not select with ceph.ErrMonMessageFeature, both
 // wrapped with messenger.ErrNotSent before anything is queued.
 func (p *Peer) SendMessage(ctx context.Context, generation, transaction uint64, m any) (*Send, error) {
 	id := p.Identity()

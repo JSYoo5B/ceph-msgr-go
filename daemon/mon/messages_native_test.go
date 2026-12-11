@@ -427,7 +427,7 @@ func TestMonMessagesRefuseNative(t *testing.T) {
 	}
 }
 
-// The decoded MMDSLoadTargets is the public LoadTargets, so a consumer
+// The decoded MMDSLoadTargets is the public mon.MonLoadTargets, so a consumer
 // outside this module can switch on it (TestMonLoadTargetsPublicSwitch).
 func TestMonLoadTargetsDecodesToPublicType(t *testing.T) {
 	m := monServiceMessage(t, monServiceVectors(t), "mds-load-targets")

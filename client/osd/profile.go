@@ -21,7 +21,7 @@ import (
 // holds a different shard, so derive both from the new map. Operations travel
 // unchanged and the pool decides what it supports (an EC pool refuses OMAP
 // writes with -95 EOPNOTSUPP). One shape is refused before submission with
-// ErrUnsupportedOperation for an erasure-coded placement: a vector that
+// cephosd.ErrOperation for an erasure-coded placement: a vector that
 // combines an extent read (READ, SPARSE_READ, CHECKSUM, CMPEXT) with an
 // operation that returns output (STAT, GETXATTR, GETXATTRS, the OMAP reads,
 // CALL), because the pinned EC primary runs such a vector again after the
@@ -40,7 +40,7 @@ import (
 // object-hash profile sends no shard and the OSD maps the raw hash to the
 // primary shard itself; it names no placement, so the client cannot refuse
 // either shape there. The request-v9 profile refuses every erasure-coded
-// placement with ErrUnsupportedOperation before submission.
+// placement with cephosd.ErrOperation before submission.
 type Placement struct {
 	PG      PG
 	Primary int32

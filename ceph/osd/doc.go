@@ -7,4 +7,8 @@
 // decode. Encoding, version handling, feature gates and admission are internal
 // to this module, and the entry points in client/* and daemon/* send and
 // receive these values.
+//
+// PaxosVersion in an OSD control message is the PaxosServiceMessage version
+// a stock OSD sets to its current OSDMap epoch; a MON holds a message whose
+// version it has not committed until it has.
 package osd
