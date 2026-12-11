@@ -1,0 +1,10 @@
+// Package mds declares the decoded data of the MDS wire messages the library
+// sends and receives: FSMapUser and MDSMap, the client session, request,
+// reply, capability, lease, snapshot, quota and reconnect messages, the MDS
+// control messages to the MON, and the MDS-to-MDS cache, migrator and peer
+// messages. The types are plain wire values of the pinned Tentacle release,
+// with raw fields for the structures the library does not decode; they are
+// not filesystem state. Encoding, version handling, feature gates and
+// admission are internal to this module, and the entry points in client/mds
+// and daemon/mds send and receive these values.
+package mds

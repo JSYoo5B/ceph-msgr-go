@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -34,8 +35,8 @@ func reconnectSlotFixture(t *testing.T, count, queued int) (*clientRef, *Connect
 	m := &Connection{client: c, globalID: 20, target: old.target, address: ceph.Address{Nonce: 2}, ctx: context.Background(), session: transport}
 	var state ReconnectState
 	for i := range count {
-		state.Resubmit = append(state.Resubmit, &RequestCall{session: lost, transaction: uint64(7 + i), op: OpGetattr, resolved: true,
-			err: &messenger.OutcomeUnknownError{Cause: errors.New("old session lost")}, request: Request{Op: OpGetattr, Path: FilePath{Ino: 1}}})
+		state.Resubmit = append(state.Resubmit, &RequestCall{session: lost, transaction: uint64(7 + i), op: cephmds.OpGetattr, resolved: true,
+			err: &messenger.OutcomeUnknownError{Cause: errors.New("old session lost")}, request: Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}}})
 	}
 	return c, m, lost, state
 }

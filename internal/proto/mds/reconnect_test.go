@@ -3,6 +3,7 @@ package mds
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -11,11 +12,11 @@ import (
 )
 
 func TestReconnectRoundTripOrderingAndLayout(t *testing.T) {
-	caps := []CapReconnect{
+	caps := []cephmds.CapReconnect{
 		{Ino: 0x10000000002, CapID: 9, Wanted: 0x55, Issued: 0x15, SnapRealm: 1, PathBase: 1, Path: "dir/file", SnapFollows: 3, Flock: []byte{1, 2}},
 		{Ino: 1, CapID: 2, Wanted: 1, Issued: 1, SnapRealm: 1},
 	}
-	realms := []RealmReconnect{{Ino: 1, Seq: 4, Parent: 0}}
+	realms := []cephmds.RealmReconnect{{Ino: 1, Seq: 4, Parent: 0}}
 	m, err := EncodeReconnect(caps, realms, true)
 	if err != nil {
 		t.Fatal(err)
@@ -32,10 +33,10 @@ func TestReconnectRoundTripOrderingAndLayout(t *testing.T) {
 	if err != nil || !more || !reflect.DeepEqual(gotRealms, realms) {
 		t.Fatal(gotCaps, gotRealms, more, err)
 	}
-	if !reflect.DeepEqual(gotCaps, []CapReconnect{caps[1], caps[0]}) {
+	if !reflect.DeepEqual(gotCaps, []cephmds.CapReconnect{caps[1], caps[0]}) {
 		t.Fatalf("caps %+v", gotCaps)
 	}
-	if _, err := EncodeReconnect([]CapReconnect{{Ino: 1}, {Ino: 1}}, nil, false); !errors.Is(err, ErrRequest) {
+	if _, err := EncodeReconnect([]cephmds.CapReconnect{{Ino: 1}, {Ino: 1}}, nil, false); !errors.Is(err, ErrRequest) {
 		t.Fatal("duplicate inode accepted", err)
 	}
 	empty, _ := EncodeReconnect(nil, nil, false)

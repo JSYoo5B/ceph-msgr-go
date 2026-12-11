@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -30,86 +31,15 @@ const (
 	MaxSnapSplitEntries = 1 << 20
 )
 
-// Capability operations (CEPH_CAP_OP_*).
-const (
-	CapOpGrant uint32 = iota
-	CapOpRevoke
-	CapOpTrunc
-	CapOpExport
-	CapOpImport
-	CapOpUpdate
-	CapOpDrop
-	CapOpFlush
-	CapOpFlushAck
-	CapOpFlushSnap
-	CapOpFlushSnapAck
-	CapOpRelease
-	CapOpRenew
-)
+func encodeTime(e *wire.Encoder, t cephmds.Time) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
 
-// Lease actions (CEPH_MDS_LEASE_*) and snapshot operations (CEPH_SNAP_OP_*).
-const (
-	LeaseRevoke  uint8 = 1
-	LeaseRelease uint8 = 2
-	LeaseRenew   uint8 = 3
-
-	SnapOpUpdate  uint32 = 0
-	SnapOpCreate  uint32 = 1
-	SnapOpDestroy uint32 = 2
-	SnapOpSplit   uint32 = 3
-)
-
-// CapPeer is ceph_mds_cap_peer (EXPORT target or IMPORT source).
-type CapPeer struct {
-	CapID          uint64
-	IssueSeq, MSeq uint32
-	MDS            int32
-	Flags          uint8
-}
-
-// Caps is one MClientCaps message. Transaction (the Messenger TID) carries a
-// client flush TID for FLUSH/FLUSH_ACK. Xattrs travels in the middle segment;
-// XattrLen/SnapTraceLen are derived. For EXPORT only Peer is meaningful in the
-// body, which is zero-padded on the wire.
-type Caps struct {
-	Op                          uint32
-	Ino, Realm, CapID           uint64
-	Seq, IssueSeq               uint32
-	Caps, Wanted, Dirty         uint32
-	MigrateSeq                  uint32
-	SnapFollows                 uint64
-	UID, GID, Mode, NLink       uint32
-	XattrVersion                uint64
-	Size, MaxSize, TruncateSize uint64
-	TruncateSeq                 uint32
-	MTime, ATime, CTime         Time
-	Layout                      FileLayout
-	TimeWarpSeq                 uint32
-	Peer                        CapPeer
-	SnapTrace                   []byte
-	Xattrs                      []byte
-	Flock                       []byte
-	InlineVersion               uint64
-	InlineData                  []byte
-	OSDEpochBarrier             uint32
-	OldestFlushTID              uint64
-	CallerUID, CallerGID        uint32
-	BTime                       Time
-	ChangeAttr                  uint64
-	Flags                       uint32
-	Files, Subdirs              int64
-	FscryptAuth, FscryptFile    []byte
-}
-
-func encodeTime(e *wire.Encoder, t Time) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
-
-func encodeLegacyLayout(e *wire.Encoder, l FileLayout) {
+func encodeLegacyLayout(e *wire.Encoder, l cephmds.FileLayout) {
 	for _, v := range []uint32{l.StripeUnit, l.StripeCount, l.ObjectSize, l.CASHash, l.ObjectStripeUnit, l.Unused, uint32(l.Pool)} {
 		e.U32(v)
 	}
 }
 
-func encodePeer(e *wire.Encoder, p CapPeer) {
+func encodePeer(e *wire.Encoder, p cephmds.CapPeer) {
 	e.U64(p.CapID)
 	e.U32(p.IssueSeq)
 	e.U32(p.MSeq)
@@ -117,19 +47,19 @@ func encodePeer(e *wire.Encoder, p CapPeer) {
 	e.U8(p.Flags)
 }
 
-func decodePeer(d *wire.Decoder) CapPeer {
-	return CapPeer{CapID: d.U64(), IssueSeq: d.U32(), MSeq: d.U32(), MDS: int32(d.U32()), Flags: d.U8()}
+func decodePeer(d *wire.Decoder) cephmds.CapPeer {
+	return cephmds.CapPeer{CapID: d.U64(), IssueSeq: d.U32(), MSeq: d.U32(), MDS: int32(d.U32()), Flags: d.U8()}
 }
 
 // EncodeCaps builds the v12 MClientCaps a FLOCK/EXPORT_PEER/MDS_INLINE_DATA
 // connection carries. tid is the client flush TID (zero when none).
-func EncodeCaps(c Caps, tid uint64) message.Message {
+func EncodeCaps(c cephmds.Caps, tid uint64) message.Message {
 	return message.Message{Type: ceph.ClientCapsMessage, Priority: 127, Version: capsVersion, CompatVersion: 1, Transaction: tid, Front: encodeCapsFront(c), Middle: bytes.Clone(c.Xattrs)}
 }
 
 // encodeCapsFront writes the v12 MClientCaps front: the head, the export or
 // non-export body, the snap trace and every v2-v12 trailer field.
-func encodeCapsFront(c Caps) []byte {
+func encodeCapsFront(c cephmds.Caps) []byte {
 	e := wire.Encoder{}
 	e.U32(c.Op)
 	e.U64(c.Ino)
@@ -149,7 +79,7 @@ func encodeCapsFront(c Caps) []byte {
 	e.U32(c.NLink)
 	e.U32(uint32(len(c.Xattrs)))
 	e.U64(c.XattrVersion)
-	if c.Op == CapOpExport {
+	if c.Op == cephmds.CapOpExport {
 		encodePeer(&e, c.Peer)
 		e.Raw(make([]byte, capsBodyBytes-capPeerBytes))
 	} else {
@@ -165,7 +95,7 @@ func encodeCapsFront(c Caps) []byte {
 	}
 	e.Raw(c.SnapTrace)
 	e.Bytes(c.Flock)
-	if c.Op == CapOpImport {
+	if c.Op == cephmds.CapOpImport {
 		encodePeer(&e, c.Peer)
 	}
 	e.U64(c.InlineVersion)
@@ -188,8 +118,8 @@ func encodeCapsFront(c Caps) []byte {
 // DecodeCaps decodes a v12 MClientCaps; the xattr blob must exactly fill the
 // middle segment. Older versions (connections without FLOCK/EXPORT_PEER) are
 // refused rather than silently missing fields such as the OSD epoch barrier.
-func DecodeCaps(m message.Message, limit uint32) (Caps, error) {
-	var c Caps
+func DecodeCaps(m message.Message, limit uint32) (cephmds.Caps, error) {
+	var c cephmds.Caps
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -211,7 +141,7 @@ func DecodeCaps(m message.Message, limit uint32) (Caps, error) {
 	c.UID, c.GID, c.Mode, c.NLink = d.U32(), d.U32(), d.U32(), d.U32()
 	xattrLen := d.U32()
 	c.XattrVersion = d.U64()
-	if c.Op == CapOpExport {
+	if c.Op == cephmds.CapOpExport {
 		c.Peer = decodePeer(d)
 		if pad := d.Raw(capsBodyBytes - capPeerBytes); pad != nil && !bytes.Equal(pad, make([]byte, len(pad))) {
 			d.Fail(ErrRequest)
@@ -219,7 +149,7 @@ func DecodeCaps(m message.Message, limit uint32) (Caps, error) {
 	} else {
 		c.Size, c.MaxSize, c.TruncateSize, c.TruncateSeq = d.U64(), d.U64(), d.U64(), d.U32()
 		c.MTime, c.ATime, c.CTime = decodeTime(d), decodeTime(d), decodeTime(d)
-		c.Layout = FileLayout{StripeUnit: d.U32(), StripeCount: d.U32(), ObjectSize: d.U32(), CASHash: d.U32(), ObjectStripeUnit: d.U32(), Unused: d.U32(), Pool: int32(d.U32())}
+		c.Layout = cephmds.FileLayout{StripeUnit: d.U32(), StripeCount: d.U32(), ObjectSize: d.U32(), CASHash: d.U32(), ObjectStripeUnit: d.U32(), Unused: d.U32(), Pool: int32(d.U32())}
 		c.TimeWarpSeq = d.U32()
 	}
 	c.SnapTrace = cloneOrNil(d.Raw(snapLen))
@@ -228,7 +158,7 @@ func DecodeCaps(m message.Message, limit uint32) (Caps, error) {
 	}
 	c.Xattrs = cloneOrNil(m.Middle)
 	c.Flock = cloneOrNil(d.Bytes())
-	if c.Op == CapOpImport {
+	if c.Op == cephmds.CapOpImport {
 		c.Peer = decodePeer(d)
 	}
 	c.InlineVersion, c.InlineData = d.U64(), cloneOrNil(d.Bytes())
@@ -238,19 +168,13 @@ func DecodeCaps(m message.Message, limit uint32) (Caps, error) {
 	c.Files, c.Subdirs = int64(d.U64()), int64(d.U64())
 	c.FscryptAuth, c.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
 	if err := d.Done(); err != nil {
-		return Caps{}, err
+		return cephmds.Caps{}, err
 	}
 	return c, nil
 }
 
-// CapItem is ceph_mds_cap_item, one released capability.
-type CapItem struct {
-	Ino, CapID           uint64
-	MigrateSeq, IssueSeq uint32
-}
-
 // EncodeCapRelease builds MClientCapRelease v2/compat1.
-func EncodeCapRelease(items []CapItem, osdEpochBarrier uint32) (message.Message, error) {
+func EncodeCapRelease(items []cephmds.CapItem, osdEpochBarrier uint32) (message.Message, error) {
 	if len(items) > MaxCapReleaseItems {
 		return message.Message{}, wire.ErrLimit
 	}
@@ -267,7 +191,7 @@ func EncodeCapRelease(items []CapItem, osdEpochBarrier uint32) (message.Message,
 }
 
 // DecodeCapRelease decodes the exact v2 layout (vector comparison and peers).
-func DecodeCapRelease(m message.Message, limit uint32) ([]CapItem, uint32, error) {
+func DecodeCapRelease(m message.Message, limit uint32) ([]cephmds.CapItem, uint32, error) {
 	raw, err := plainFront(m, ceph.ClientCapReleaseMessage, 2, 1, limit)
 	if err != nil {
 		return nil, 0, err
@@ -278,9 +202,9 @@ func DecodeCapRelease(m message.Message, limit uint32) ([]CapItem, uint32, error
 		d.Fail(wire.ErrLimit)
 		n = 0
 	}
-	items := make([]CapItem, n)
+	items := make([]cephmds.CapItem, n)
 	for i := range items {
-		items[i] = CapItem{Ino: d.U64(), CapID: d.U64(), MigrateSeq: d.U32(), IssueSeq: d.U32()}
+		items[i] = cephmds.CapItem{Ino: d.U64(), CapID: d.U64(), MigrateSeq: d.U32(), IssueSeq: d.U32()}
 	}
 	barrier := d.U32()
 	if err := d.Done(); err != nil {
@@ -289,19 +213,8 @@ func DecodeCapRelease(m message.Message, limit uint32) ([]CapItem, uint32, error
 	return items, barrier, nil
 }
 
-// Lease is MClientLease: ceph_mds_lease and a dentry name.
-type Lease struct {
-	Action      uint8
-	Mask        uint16
-	Ino         uint64
-	First, Last uint64
-	Seq         uint32
-	DurationMS  uint32
-	DentryName  string
-}
-
 // EncodeLease builds MClientLease (header 1/1).
-func EncodeLease(l Lease) message.Message {
+func EncodeLease(l cephmds.Lease) message.Message {
 	e := wire.Encoder{}
 	e.U8(l.Action)
 	e.U16(l.Mask)
@@ -314,35 +227,26 @@ func EncodeLease(l Lease) message.Message {
 	return message.Message{Type: ceph.ClientLeaseMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}
 }
 
-func DecodeLease(m message.Message, limit uint32) (Lease, error) {
+func DecodeLease(m message.Message, limit uint32) (cephmds.Lease, error) {
 	raw, err := plainFront(m, ceph.ClientLeaseMessage, 1, 1, limit)
 	if err != nil {
-		return Lease{}, err
+		return cephmds.Lease{}, err
 	}
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
-	l := Lease{Action: d.U8(), Mask: d.U16(), Ino: d.U64(), First: d.U64(), Last: d.U64(), Seq: d.U32(), DurationMS: d.U32(), DentryName: d.String()}
+	l := cephmds.Lease{Action: d.U8(), Mask: d.U16(), Ino: d.U64(), First: d.U64(), Last: d.U64(), Seq: d.U32(), DurationMS: d.U32(), DentryName: d.String()}
 	if err := d.Done(); err != nil {
-		return Lease{}, err
+		return cephmds.Lease{}, err
 	}
 	return l, nil
 }
 
-// Snap is MClientSnap: an operation, optional split realm with the inodes and
-// child realms moving into it, and a raw snap trace blob.
-type Snap struct {
-	Op                     uint32
-	Split                  uint64
-	SplitInos, SplitRealms []uint64
-	Trace                  []byte
-}
-
-func DecodeSnap(m message.Message, limit uint32) (Snap, error) {
+func DecodeSnap(m message.Message, limit uint32) (cephmds.Snap, error) {
 	raw, err := plainFront(m, ceph.ClientSnapMessage, 1, 1, limit)
 	if err != nil {
-		return Snap{}, err
+		return cephmds.Snap{}, err
 	}
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
-	s := Snap{Op: d.U32(), Split: d.U64()}
+	s := cephmds.Snap{Op: d.U32(), Split: d.U64()}
 	inos, realms, trace := d.U32(), d.U32(), d.U32()
 	if inos > MaxSnapSplitEntries || realms > MaxSnapSplitEntries || (uint64(inos)+uint64(realms))*8+uint64(trace) > uint64(d.Remaining()) {
 		d.Fail(wire.ErrLimit)
@@ -351,31 +255,23 @@ func DecodeSnap(m message.Message, limit uint32) (Snap, error) {
 	s.SplitInos, s.SplitRealms = readU64s(d, inos), readU64s(d, realms)
 	s.Trace = cloneOrNil(d.Raw(trace))
 	if err := d.Done(); err != nil {
-		return Snap{}, err
+		return cephmds.Snap{}, err
 	}
 	return s, nil
 }
 
-// Quota is MClientQuota: recursive statistics and the quota of one inode.
-type Quota struct {
-	Ino                      uint64
-	RCTime                   Time
-	RBytes, RFiles, RSubdirs int64
-	MaxBytes, MaxFiles       int64
-}
-
-func DecodeQuota(m message.Message, limit uint32) (Quota, error) {
+func DecodeQuota(m message.Message, limit uint32) (cephmds.Quota, error) {
 	raw, err := plainFront(m, ceph.ClientQuotaMessage, 1, 1, limit)
 	if err != nil {
-		return Quota{}, err
+		return cephmds.Quota{}, err
 	}
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
-	q := Quota{Ino: d.U64(), RCTime: decodeTime(d), RBytes: int64(d.U64()), RFiles: int64(d.U64()), RSubdirs: int64(d.U64())}
+	q := cephmds.Quota{Ino: d.U64(), RCTime: decodeTime(d), RBytes: int64(d.U64()), RFiles: int64(d.U64()), RSubdirs: int64(d.U64())}
 	b := currentStruct(d, 1, 1)
 	q.MaxBytes, q.MaxFiles = int64(b.U64()), int64(b.U64())
 	d.Fail(b.Done())
 	if err := d.Done(); err != nil {
-		return Quota{}, err
+		return cephmds.Quota{}, err
 	}
 	return q, nil
 }

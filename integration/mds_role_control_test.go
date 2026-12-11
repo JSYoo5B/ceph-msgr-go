@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -153,18 +154,18 @@ func awaitFSDump(t *testing.T, ctx context.Context, controlDir, label string, ok
 
 // nativeFeatureSet converts a native CompatSet feature map ("feature_<id>":
 // name) into the beacon form.
-func nativeFeatureSet(t *testing.T, m map[string]string) mds.FeatureSet {
+func nativeFeatureSet(t *testing.T, m map[string]string) cephmds.FeatureSet {
 	t.Helper()
-	set := mds.FeatureSet{Names: []mds.NamedFeature{}}
+	set := cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}
 	for key, name := range m {
 		id, err := strconv.ParseUint(strings.TrimPrefix(key, "feature_"), 10, 6)
 		if err != nil || !strings.HasPrefix(key, "feature_") || id == 0 {
 			t.Fatal("native compat feature", key)
 		}
 		set.Mask |= 1 << id
-		set.Names = append(set.Names, mds.NamedFeature{ID: id, Name: name})
+		set.Names = append(set.Names, cephmds.NamedFeature{ID: id, Name: name})
 	}
-	slices.SortFunc(set.Names, func(a, b mds.NamedFeature) int { return int(a.ID) - int(b.ID) })
+	slices.SortFunc(set.Names, func(a, b cephmds.NamedFeature) int { return int(a.ID) - int(b.ID) })
 	return set
 }
 
@@ -175,7 +176,7 @@ func nativeFeatureSet(t *testing.T, m map[string]string) mds.FeatureSet {
 type mdsRoleConsumer struct {
 	t      *testing.T
 	daemon *mds.Daemon
-	base   presence.MDSBeacon
+	base   cephmds.Beacon
 
 	mu       sync.Mutex
 	handle   *mds.MonitorSession
@@ -185,7 +186,7 @@ type mdsRoleConsumer struct {
 	paused   bool
 	replies  map[uint64]uint64 // beacon reply seq -> MON session generation
 	maps     []mds.RoleMap
-	snaps    []presence.MDSRemoveSnaps
+	snaps    []cephmds.RemoveSnaps
 	commands map[uint64]mds.MonCommandReply
 	output   map[uint64][]byte
 	mgr      *presence.ManagerMap
@@ -256,7 +257,7 @@ func (c *mdsRoleConsumer) fail(err error) {
 }
 
 // beat sends one beacon; it returns the seq sent, or 0.
-func (c *mdsRoleConsumer) beat(ctx context.Context, edit func(*presence.MDSBeacon)) uint64 {
+func (c *mdsRoleConsumer) beat(ctx context.Context, edit func(*cephmds.Beacon)) uint64 {
 	c.mu.Lock()
 	h := c.handle
 	c.seq++
@@ -512,9 +513,9 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		fsidBytes = raw
 	}
 	version := "ceph version 20.2.4 (gotest-" + name + ") tentacle (stable)"
-	beaconBase := func(n string) presence.MDSBeacon {
-		return presence.MDSBeacon{FSID: fsidBytes, Name: n, MDSFeatures: stock.Features,
-			Compat:  mds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
+	beaconBase := func(n string) cephmds.Beacon {
+		return cephmds.Beacon{FSID: fsidBytes, Name: n, MDSFeatures: stock.Features,
+			Compat:  cephmds.CompatSet{Compatible: nativeFeatureSet(t, stock.Compat.Compat), ReadOnlyCompatible: nativeFeatureSet(t, stock.Compat.ROCompat), Incompatible: nativeFeatureSet(t, stock.Compat.Incompat)},
 			SysInfo: map[string]string{"hostname": "gotest", "ceph_version": version, "ceph_version_short": "20.2.4", "ceph_release": "tentacle", "addr": addresses[0].Endpoint.String()}}
 	}
 
@@ -637,7 +638,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	consumer.paused = true
 	consumer.mu.Unlock()
-	foreign := consumer.beat(ctx, func(b *presence.MDSBeacon) { b.FSID[0] ^= 0xff })
+	foreign := consumer.beat(ctx, func(b *cephmds.Beacon) { b.FSID[0] ^= 0xff })
 	if foreign == 0 {
 		t.Fatal("foreign-FSID beacon not sent")
 	}
@@ -727,7 +728,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	h := consumer.handle
 	consumer.mu.Unlock()
-	snaps := presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{math.MaxInt32 - 7: {9, 4}}}
+	snaps := cephmds.RemoveSnaps{Snaps: map[int32][]uint64{math.MaxInt32 - 7: {9, 4}}}
 	if err := h.SendRemoveSnaps(ctx, snaps); err != nil {
 		t.Fatal(err)
 	}
@@ -807,7 +808,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	h = consumer.handle
 	consumer.mu.Unlock()
-	if err := h.SendLoadTargets(ctx, mds.LoadTargets{GlobalID: gid, Targets: []int32{0}}); err != nil {
+	if err := h.SendLoadTargets(ctx, cephmds.LoadTargets{GlobalID: gid, Targets: []int32{0}}); err != nil {
 		t.Fatal(err)
 	}
 	dump = awaitFSDump(t, ctx, controlDir, "mds-role-ranked", func(d nativeFSDump) bool {

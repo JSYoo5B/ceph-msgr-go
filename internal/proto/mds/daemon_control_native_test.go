@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
@@ -134,12 +135,12 @@ func sameMDSRoleMessage(t *testing.T, name string, got, native message.Message) 
 func TestMDSRoleControlMatchesNativeEncoder(t *testing.T) {
 	vectors := mdsRoleVectors(t)
 	fsid := [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
-	health := []HealthMetric{{Type: 1, Severity: HealthWarn, Message: "behind on trimming", Metadata: map[string]string{"num_segments": "42", "max_segments": "8"}}}
+	health := []cephmds.HealthMetric{{Type: 1, Severity: cephmds.HealthWarn, Message: "behind on trimming", Metadata: map[string]string{"num_segments": "42", "max_segments": "8"}}}
 	for _, tc := range []struct {
 		name    string
 		state   int32
 		sysInfo map[string]string
-	}{{"beacon-boot", StateBoot, map[string]string{"hostname": "h", "arch": "x86_64"}}, {"beacon-standby", StateStandby, nil}} {
+	}{{"beacon-boot", cephmds.StateBoot, map[string]string{"hostname": "h", "arch": "x86_64"}}, {"beacon-standby", cephmds.StateStandby, nil}} {
 		t.Run(tc.name, func(t *testing.T) {
 			native := nativeMDSRoleMessage(t, vectors, tc.name)
 			b, err := DecodeBeacon(native, wire.DefaultLimit)
@@ -149,7 +150,7 @@ func TestMDSRoleControlMatchesNativeEncoder(t *testing.T) {
 			incompat := b.Compat.Incompatible
 			if b.FSID != fsid || b.GlobalID != 4242 || b.Name != "go-a0" || b.LastEpochSeen != 12 || b.State != tc.state || b.Seq != 7 ||
 				b.MDSFeatures != 0x3fff || b.FS != "cephfs" || !reflect.DeepEqual(b.Health, health) || !reflect.DeepEqual(b.SysInfo, tc.sysInfo) ||
-				incompat.Mask&(1<<62) == 0 || incompat.Names[len(incompat.Names)-1] != (NamedFeature{ID: 62, Name: "opaque-wire-feature"}) {
+				incompat.Mask&(1<<62) == 0 || incompat.Names[len(incompat.Names)-1] != (cephmds.NamedFeature{ID: 62, Name: "opaque-wire-feature"}) {
 				t.Fatalf("native beacon decodes to %+v", b)
 			}
 			got, err := EncodeBeacon(b, wire.DefaultLimit)
@@ -168,20 +169,20 @@ func TestMDSRoleControlMatchesNativeEncoder(t *testing.T) {
 			t.Fatal("native reply receipt", err)
 		}
 		b, err := DecodeBeacon(native, wire.DefaultLimit)
-		if err != nil || b.GlobalID != 4242 || b.Seq != 7 || b.LastEpochSeen != 31 || b.State != StateStandby ||
+		if err != nil || b.GlobalID != 4242 || b.Seq != 7 || b.LastEpochSeen != 31 || b.State != cephmds.StateStandby ||
 			b.MDSFeatures != receipt.Features || len(b.Health) != 0 || b.FS != "" || b.SysInfo != nil {
 			t.Fatalf("native beacon reply decodes to %+v %v", b, err)
 		}
 	})
 	t.Run("load-targets", func(t *testing.T) {
-		got, err := EncodeLoadTargets(LoadTargets{GlobalID: 4242, Targets: []int32{0, 2}}, wire.DefaultLimit)
+		got, err := EncodeLoadTargets(cephmds.LoadTargets{GlobalID: 4242, Targets: []int32{0, 2}}, wire.DefaultLimit)
 		if err != nil {
 			t.Fatal(err)
 		}
 		sameMDSRoleMessage(t, "load-targets", got, nativeMDSRoleMessage(t, vectors, "load-targets"))
 	})
 	want := map[int32][]uint64{1: {2}, 3: {9, 4}}
-	got, err := EncodeRemoveSnaps(RemoveSnaps{Snaps: want}, wire.DefaultLimit)
+	got, err := EncodeRemoveSnaps(cephmds.RemoveSnaps{Snaps: want}, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +218,7 @@ func TestMDSRoleControlMatchesNativeEncoder(t *testing.T) {
 				t.Fatalf("native standby map: epoch %d, %d daemons", m.Epoch, len(m.Map.Daemons))
 			}
 			d := m.Map.Daemons[0]
-			if d.GID != 4242 || d.Name != "go-a0" || d.Rank != -1 || d.State != StateStandby || d.StateSequence != 3 ||
+			if d.GID != 4242 || d.Name != "go-a0" || d.Rank != -1 || d.State != cephmds.StateStandby || d.StateSequence != 3 ||
 				!reflect.DeepEqual(d.Addresses, []ceph.Address{address}) || d.MDSFeatures != 0x3fff || d.JoinFSCID != -1 {
 				t.Fatalf("native standby entry decodes to %+v", d)
 			}

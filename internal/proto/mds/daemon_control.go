@@ -1,12 +1,13 @@
 package mds
 
 import (
-	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"slices"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -26,11 +27,6 @@ import (
 // could not have written is refused with ErrDaemonControlContent before
 // anything is sent, and on receipt with ErrMap.
 
-// ErrDaemonControlContent refuses consumer content of an MDS daemon-role
-// message that the pinned encoder could not have written, or that would make
-// the encoded message exceed the frame limit. Nothing was sent.
-var ErrDaemonControlContent = errors.New("ceph mds: invalid MDS daemon control content")
-
 // Fixed fields of MMDSBeacon::encode_payload: standby_for_rank is
 // MDS_RANK_NONE, standby_for_name empty, standby_for_fscid
 // FS_CLUSTER_ID_NONE and standby_replay false in every pinned encoding.
@@ -46,57 +42,6 @@ const (
 	MaxHealthMetrics uint32 = 1024
 	MaxSnapEntries   uint32 = 1 << 16
 )
-
-// Health severities (health_status_t in include/health.h).
-const (
-	HealthError uint8 = 0
-	HealthWarn  uint8 = 1
-	HealthOK    uint8 = 2
-)
-
-// HealthMetric is one MDSHealthMetric 1/1: its mds_metric_t type (never
-// MDS_HEALTH_NULL, which the pinned encoder and decoder assert against), its
-// health_status_t severity, message and metadata.
-type HealthMetric struct {
-	Type     uint16
-	Severity uint8
-	Message  string
-	Metadata map[string]string
-}
-
-// Beacon is the content of one MMDSBeacon. LastEpochSeen is the
-// PaxosServiceMessage version: the last MDSMap epoch the sender saw, or in a
-// MON reply the effective epoch. SysInfo is encoded, and decoded, only in the
-// boot state (StateBoot), as the pinned encoder does; it must be empty in
-// every other state. Compat masks are the wire masks, whose lowest bit the
-// pinned encoder always clears.
-type Beacon struct {
-	LastEpochSeen uint32
-	FSID          ceph.FSID
-	GlobalID      uint64
-	State         int32
-	Seq           uint64
-	Name          string
-	Compat        CompatSet
-	Health        []HealthMetric
-	SysInfo       map[string]string
-	MDSFeatures   uint64
-	FS            string
-}
-
-// LoadTargets is one MMDSLoadTargets: the sender's global ID and the set of
-// ranks it exports load to, in ascending order without repeats (a
-// std::set<mds_rank_t>).
-type LoadTargets struct {
-	GlobalID uint64
-	Targets  []int32
-}
-
-// RemoveSnaps is one MRemoveSnaps: snapshot IDs by pool, each pool's list in
-// the order given (a std::vector), pools ascending (a std::map).
-type RemoveSnaps struct {
-	Snaps map[int32][]uint64
-}
 
 func encodePaxos(e *wire.Encoder, version uint64) {
 	e.U64(version)
@@ -137,12 +82,12 @@ func decodeStringMap(d *wire.Decoder) map[string]string {
 
 func checkStringMap(m map[string]string) error {
 	if uint32(len(m)) > MaxMapEntries {
-		return fmt.Errorf("%w: map of %d entries", ErrDaemonControlContent, len(m))
+		return fmt.Errorf("%w: map of %d entries", cephmds.ErrDaemonControlContent, len(m))
 	}
 	return nil
 }
 
-func encodeFeatureSet(e *wire.Encoder, f FeatureSet) {
+func encodeFeatureSet(e *wire.Encoder, f cephmds.FeatureSet) {
 	e.U64(f.Mask)
 	e.U32(uint32(len(f.Names)))
 	for _, n := range f.Names {
@@ -154,38 +99,38 @@ func encodeFeatureSet(e *wire.Encoder, f FeatureSet) {
 // checkFeatureSet refuses a set the pinned encoder could not write: a mask
 // with its lowest bit set (CompatSet::FeatureSet::encode clears it) or names
 // that are not strictly ascending by ID (a std::map).
-func checkFeatureSet(f FeatureSet) error {
+func checkFeatureSet(f cephmds.FeatureSet) error {
 	if f.Mask&1 != 0 || uint32(len(f.Names)) > MaxFeatureNames {
-		return fmt.Errorf("%w: compat feature set mask or size", ErrDaemonControlContent)
+		return fmt.Errorf("%w: compat feature set mask or size", cephmds.ErrDaemonControlContent)
 	}
 	for i := 1; i < len(f.Names); i++ {
 		if f.Names[i].ID <= f.Names[i-1].ID {
-			return fmt.Errorf("%w: compat feature names out of order", ErrDaemonControlContent)
+			return fmt.Errorf("%w: compat feature names out of order", cephmds.ErrDaemonControlContent)
 		}
 	}
 	return nil
 }
 
 // checkBeacon applies the content rules of EncodeBeacon.
-func checkBeacon(b Beacon) error {
-	for _, f := range []FeatureSet{b.Compat.Compatible, b.Compat.ReadOnlyCompatible, b.Compat.Incompatible} {
+func checkBeacon(b cephmds.Beacon) error {
+	for _, f := range []cephmds.FeatureSet{b.Compat.Compatible, b.Compat.ReadOnlyCompatible, b.Compat.Incompatible} {
 		if err := checkFeatureSet(f); err != nil {
 			return err
 		}
 	}
 	if uint32(len(b.Health)) > MaxHealthMetrics {
-		return fmt.Errorf("%w: %d health metrics", ErrDaemonControlContent, len(b.Health))
+		return fmt.Errorf("%w: %d health metrics", cephmds.ErrDaemonControlContent, len(b.Health))
 	}
 	for _, h := range b.Health {
-		if h.Type == 0 || h.Severity > HealthOK {
-			return fmt.Errorf("%w: health metric type %d severity %d", ErrDaemonControlContent, h.Type, h.Severity)
+		if h.Type == 0 || h.Severity > cephmds.HealthOK {
+			return fmt.Errorf("%w: health metric type %d severity %d", cephmds.ErrDaemonControlContent, h.Type, h.Severity)
 		}
 		if err := checkStringMap(h.Metadata); err != nil {
 			return err
 		}
 	}
-	if b.State != StateBoot && len(b.SysInfo) != 0 {
-		return fmt.Errorf("%w: sys_info outside the boot state", ErrDaemonControlContent)
+	if b.State != cephmds.StateBoot && len(b.SysInfo) != 0 {
+		return fmt.Errorf("%w: sys_info outside the boot state", cephmds.ErrDaemonControlContent)
 	}
 	return checkStringMap(b.SysInfo)
 }
@@ -193,7 +138,7 @@ func checkBeacon(b Beacon) error {
 // EncodeBeacon builds MMDSBeacon 8/6 from b as MMDSBeacon::encode_payload
 // writes it. Every field is the caller's and is carried unchanged; the
 // standby fields are the pinned constants.
-func EncodeBeacon(b Beacon, limit uint32) (message.Message, error) {
+func EncodeBeacon(b cephmds.Beacon, limit uint32) (message.Message, error) {
 	if err := checkBeacon(b); err != nil {
 		return message.Message{}, err
 	}
@@ -206,7 +151,7 @@ func EncodeBeacon(b Beacon, limit uint32) (message.Message, error) {
 	e.String(b.Name)
 	e.U32(rankNone)
 	e.String("")
-	for _, f := range []FeatureSet{b.Compat.Compatible, b.Compat.ReadOnlyCompatible, b.Compat.Incompatible} {
+	for _, f := range []cephmds.FeatureSet{b.Compat.Compatible, b.Compat.ReadOnlyCompatible, b.Compat.Incompatible} {
 		encodeFeatureSet(&e, f)
 	}
 	health := wire.Encoder{}
@@ -220,7 +165,7 @@ func EncodeBeacon(b Beacon, limit uint32) (message.Message, error) {
 		health.Struct(1, 1, metric.Data)
 	}
 	e.Struct(1, 1, health.Data)
-	if b.State == StateBoot {
+	if b.State == cephmds.StateBoot {
 		encodeStringMap(&e, b.SysInfo)
 	}
 	e.U64(b.MDSFeatures)
@@ -240,7 +185,7 @@ func fitsLimit(front []byte, limit uint32) error {
 		limit = wire.DefaultLimit
 	}
 	if uint64(len(front))+41 > uint64(limit) {
-		return fmt.Errorf("%w: %w", ErrDaemonControlContent, wire.ErrLimit)
+		return fmt.Errorf("%w: %w", cephmds.ErrDaemonControlContent, wire.ErrLimit)
 	}
 	return nil
 }
@@ -262,12 +207,12 @@ func controlFront(m message.Message, typ, version, compat uint16, limit uint32) 
 // standby fields must hold the pinned constants, the epoch fit an epoch_t,
 // and each health metric be a 1/1 structure with a type other than
 // MDS_HEALTH_NULL.
-func DecodeBeacon(m message.Message, limit uint32) (Beacon, error) {
+func DecodeBeacon(m message.Message, limit uint32) (cephmds.Beacon, error) {
 	d, err := controlFront(m, ceph.MDSBeaconMessage, beaconVersion, beaconCompat, limit)
 	if err != nil {
-		return Beacon{}, err
+		return cephmds.Beacon{}, err
 	}
-	var b Beacon
+	var b cephmds.Beacon
 	version := decodePaxos(d)
 	if version > 0xffffffff {
 		d.Fail(ErrMap)
@@ -286,15 +231,15 @@ func DecodeBeacon(m message.Message, limit uint32) (Beacon, error) {
 	n := health.Count(6, MaxHealthMetrics)
 	for range n {
 		metric := currentStruct(health, 1, 1)
-		h := HealthMetric{Type: metric.U16(), Severity: metric.U8(), Message: metric.String(), Metadata: decodeStringMap(metric)}
-		if h.Type == 0 || h.Severity > HealthOK {
+		h := cephmds.HealthMetric{Type: metric.U16(), Severity: metric.U8(), Message: metric.String(), Metadata: decodeStringMap(metric)}
+		if h.Type == 0 || h.Severity > cephmds.HealthOK {
 			metric.Fail(ErrMap)
 		}
 		health.Fail(metric.Done())
 		b.Health = append(b.Health, h)
 	}
 	d.Fail(health.Done())
-	if b.State == StateBoot {
+	if b.State == cephmds.StateBoot {
 		b.SysInfo = decodeStringMap(d)
 	}
 	b.MDSFeatures = d.U64()
@@ -303,19 +248,19 @@ func DecodeBeacon(m message.Message, limit uint32) (Beacon, error) {
 	}
 	b.FS = d.String()
 	if err := d.Done(); err != nil {
-		return Beacon{}, err
+		return cephmds.Beacon{}, err
 	}
 	return b, nil
 }
 
 // EncodeLoadTargets builds MMDSLoadTargets 1/1 with version 0.
-func EncodeLoadTargets(t LoadTargets, limit uint32) (message.Message, error) {
+func EncodeLoadTargets(t cephmds.LoadTargets, limit uint32) (message.Message, error) {
 	if uint32(len(t.Targets)) > MaxMapEntries {
-		return message.Message{}, fmt.Errorf("%w: %d load targets", ErrDaemonControlContent, len(t.Targets))
+		return message.Message{}, fmt.Errorf("%w: %d load targets", cephmds.ErrDaemonControlContent, len(t.Targets))
 	}
 	for i := 1; i < len(t.Targets); i++ {
 		if t.Targets[i] <= t.Targets[i-1] {
-			return message.Message{}, fmt.Errorf("%w: load targets out of order or repeated", ErrDaemonControlContent)
+			return message.Message{}, fmt.Errorf("%w: load targets out of order or repeated", cephmds.ErrDaemonControlContent)
 		}
 	}
 	e := wire.Encoder{}
@@ -332,13 +277,13 @@ func EncodeLoadTargets(t LoadTargets, limit uint32) (message.Message, error) {
 }
 
 // EncodeRemoveSnaps builds MRemoveSnaps 1/1 with version 0.
-func EncodeRemoveSnaps(r RemoveSnaps, limit uint32) (message.Message, error) {
+func EncodeRemoveSnaps(r cephmds.RemoveSnaps, limit uint32) (message.Message, error) {
 	total := uint64(len(r.Snaps))
 	for _, snaps := range r.Snaps {
 		total += uint64(len(snaps))
 	}
 	if uint32(len(r.Snaps)) > MaxSnapEntries || total > uint64(MaxSnapEntries) {
-		return message.Message{}, fmt.Errorf("%w: %d snapshot entries", ErrDaemonControlContent, total)
+		return message.Message{}, fmt.Errorf("%w: %d snapshot entries", cephmds.ErrDaemonControlContent, total)
 	}
 	e := wire.Encoder{}
 	encodePaxos(&e, 0)
@@ -358,14 +303,14 @@ func EncodeRemoveSnaps(r RemoveSnaps, limit uint32) (message.Message, error) {
 
 // DecodeRemoveSnaps reads an MRemoveSnaps 1/1: pools strictly ascending, as
 // a std::map encodes them. The answering MON copies the request's map.
-func DecodeRemoveSnaps(m message.Message, limit uint32) (RemoveSnaps, uint64, error) {
+func DecodeRemoveSnaps(m message.Message, limit uint32) (cephmds.RemoveSnaps, uint64, error) {
 	d, err := controlFront(m, ceph.RemoveSnapsMessage, 1, 1, limit)
 	if err != nil {
-		return RemoveSnaps{}, 0, err
+		return cephmds.RemoveSnaps{}, 0, err
 	}
 	version := decodePaxos(d)
 	n := d.Count(8, MaxSnapEntries)
-	r := RemoveSnaps{Snaps: make(map[int32][]uint64, n)}
+	r := cephmds.RemoveSnaps{Snaps: make(map[int32][]uint64, n)}
 	var previous int32
 	for i := range n {
 		pool := int32(d.U32())
@@ -381,7 +326,7 @@ func DecodeRemoveSnaps(m message.Message, limit uint32) (RemoveSnaps, uint64, er
 		r.Snaps[pool] = snaps
 	}
 	if err := d.Done(); err != nil {
-		return RemoveSnaps{}, 0, err
+		return cephmds.RemoveSnaps{}, 0, err
 	}
 	return r, version, nil
 }

@@ -3,6 +3,7 @@ package mds
 import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"time"
@@ -20,7 +21,7 @@ func (s *Session) pushEventLocked(event SessionEvent) error {
 
 // dispatch runs on the transport read loop and never blocks. An error fails
 // the MDS transport (and with it the session as Lost).
-func (s *Session) dispatch(update mdsproto.ClientSession, received time.Time) error {
+func (s *Session) dispatch(update cephmds.ClientSession, received time.Time) error {
 	s.mu.Lock()
 	if s.state.terminal() {
 		s.mu.Unlock()
@@ -34,7 +35,7 @@ func (s *Session) dispatch(update mdsproto.ClientSession, received time.Time) er
 	renew := false
 	var err error
 	switch update.Op {
-	case mdsproto.SessionOpen:
+	case cephmds.SessionOpen:
 		info := SessionOpenInfo{Sequence: update.Sequence, SupportedFeatures: update.SupportedFeatures, MetricFlags: update.MetricFlags,
 			Flags: update.Flags, Metadata: update.Metadata, CapAuths: publicCapAuths(update.CapAuths)}
 		if s.push == 0 && update.Sequence != 0 {
@@ -75,7 +76,7 @@ func (s *Session) dispatch(update mdsproto.ClientSession, received time.Time) er
 		} else if update.Sequence == 0 || update.Sequence > s.renewSeq {
 			err = fmt.Errorf("%w: MDS RENEWCAPS for an unsent sequence", message.ErrFrame)
 		}
-	case mdsproto.SessionStale:
+	case cephmds.SessionStale:
 		if s.state == SessionOpening {
 			err = fmt.Errorf("%w: MDS STALE before OPEN", message.ErrFrame)
 			break
@@ -85,13 +86,13 @@ func (s *Session) dispatch(update mdsproto.ClientSession, received time.Time) er
 		}
 		renew = true
 		err = s.pushEventLocked(event)
-	case mdsproto.SessionRecallState, mdsproto.SessionFlushMessage:
+	case cephmds.SessionRecallState, cephmds.SessionFlushMessage:
 		if s.state == SessionOpening {
 			err = fmt.Errorf("%w: MDS session control before OPEN", message.ErrFrame)
 			break
 		}
 		err = s.pushEventLocked(event)
-	case mdsproto.SessionForceReadOnly:
+	case cephmds.SessionForceReadOnly:
 		s.readOnly = true
 		err = s.pushEventLocked(event)
 	default:
@@ -116,7 +117,7 @@ func (s *Session) dispatch(update mdsproto.ClientSession, received time.Time) er
 	return nil
 }
 
-func publicCapAuths(in []mdsproto.CapAuth) []CapAuth {
+func publicCapAuths(in []cephmds.CapAuth) []CapAuth {
 	out := make([]CapAuth, len(in))
 	for i, a := range in {
 		out[i] = CapAuth{UID: a.UID, GIDs: slices.Clone(a.GIDs), Path: a.Path, FilesystemName: a.FilesystemName, RootSquash: a.RootSquash, Readable: a.Readable, Writeable: a.Writeable}

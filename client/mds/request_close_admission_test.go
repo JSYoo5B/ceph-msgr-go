@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -67,7 +68,7 @@ func TestMDSSubmitSlotWaitCannotEnterClosingSession(t *testing.T) {
 	}
 	resultCh := make(chan result, 1)
 	go func() {
-		call, err := s.Submit(ctx, Request{Op: OpSetFileLock})
+		call, err := s.Submit(ctx, Request{Op: cephmds.OpSetFileLock})
 		resultCh <- result{call, err}
 	}()
 	mdsAdmissionAwait(t, ctx.entered)
@@ -155,7 +156,7 @@ func TestMDSCloseFailedQueueAdmissionAllowsNewRequest(t *testing.T) {
 	base, stop := context.WithTimeout(context.Background(), 3*time.Second)
 	observed := mdsAdmissionObserve(base)
 	result := make(chan error, 1)
-	go func() { _, err := s.Submit(observed, Request{Op: OpGetattr}); result <- err }()
+	go func() { _, err := s.Submit(observed, Request{Op: cephmds.OpGetattr}); result <- err }()
 	mdsAdmissionAwait(t, observed.entered)
 	// The shared-slot select may be the first boundary; wait for registration
 	// to prove the failed Close did not prevent a new request from entering.
@@ -252,7 +253,7 @@ func TestMDSAdmissionConfirmedClosePreservesOtherOwners(t *testing.T) {
 			mdsAdmissionAwait(t, ctx.entered)
 			// Exercise the actual CLOSE handler rather than inventing terminal
 			// state: it stores ErrSessionClosed and wakes admission waiters.
-			if err := s.dispatch(mdsproto.ClientSession{Op: mdsproto.SessionClose}, time.Now()); err != nil {
+			if err := s.dispatch(cephmds.ClientSession{Op: mdsproto.SessionClose}, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 			select {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -123,8 +124,8 @@ type replayTakeoverEvidence struct {
 	ReconnectAfterFireMillis int64
 	ReconnectMicros          int64
 	ReconnectTarget          mds.Target
-	ReconnectCaps            []mds.CapReconnect
-	ReconnectRealms          []mds.RealmReconnect
+	ReconnectCaps            []cephmds.CapReconnect
+	ReconnectRealms          []cephmds.RealmReconnect
 	Reopened                 *mdsSessionEvidence
 	ActiveAfterFireMillis    int64
 	Adopted                  *nativeMDSCephFSRanksTopology
@@ -213,7 +214,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		dials      = newRecoveryDials(false, endpoints...)
 		facts      = map[string]any{}
 		caseTimes  = map[string]int64{}
-		realms     = map[uint64]mds.SnapRealm{}
+		realms     = map[uint64]cephmds.SnapRealm{}
 		started    = time.Now()
 	)
 	agent := func(rank int32) *cephfsCapAgent {
@@ -355,7 +356,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 	// destination rank's session (ResubmitForwarded). The reply is applied to
 	// the answering rank's agent; an unsafe reply is followed by a journal
 	// flush and the safe reply.
-	finish := func(t *testing.T, rank int32, call *mds.RequestCall, e *replayRequestEvidence, maxForwards int) (mds.Reply, mds.Reply, mds.Trace) {
+	finish := func(t *testing.T, rank int32, call *mds.RequestCall, e *replayRequestEvidence, maxForwards int) (mds.Reply, mds.Reply, cephmds.Trace) {
 		t.Helper()
 		waitCtx, stop := context.WithTimeout(ctx, 60*time.Second)
 		defer stop()
@@ -394,7 +395,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			rank, call, sent, e.FinalRank = forwarded.DestinationMDS, next, uint32(forwarded.Forward), forwarded.DestinationMDS
 		}
 		e.FirstMicros, e.FirstOp, e.FirstSafe, e.FirstResult, e.FirstArrival = first.Received.Sub(e.submitted).Microseconds(), first.Op, first.Safe, first.Result, first.Arrival
-		var trace mds.Trace
+		var trace cephmds.Trace
 		if first.IsDentry || first.IsTarget {
 			var err error
 			if trace, _, err = agent(rank).applyReply(e.Name, first); err != nil {
@@ -432,17 +433,17 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		}
 		return first, safe, trace
 	}
-	send := func(t *testing.T, rank int32, name string, request mds.Request, maxForwards int) (mds.Reply, mds.Reply, mds.Trace, *replayRequestEvidence) {
+	send := func(t *testing.T, rank int32, name string, request mds.Request, maxForwards int) (mds.Reply, mds.Reply, cephmds.Trace, *replayRequestEvidence) {
 		t.Helper()
 		call, e := submit(t, rank, name, request)
 		first, safe, trace := finish(t, rank, call, e, maxForwards)
 		return first, safe, trace, e
 	}
-	createRequest := func(path mds.FilePath) mds.Request {
-		return mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: path}
+	createRequest := func(path cephmds.FilePath) mds.Request {
+		return mds.Request{Op: cephmds.OpCreate, Flags: cephmds.RequestFlagWantDentry, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: path}
 	}
-	mkdirRequest := func(path mds.FilePath) mds.Request {
-		return mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: path}
+	mkdirRequest := func(path cephmds.FilePath) mds.Request {
+		return mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: path}
 	}
 	// closeCreated closes the read-write handle a CREATE opened, as an
 	// application would, on the rank that answered it.
@@ -454,12 +455,12 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			t.Fatal("close created file", e.Name, err)
 		}
 	}
-	created := func(t *testing.T, first, safe mds.Reply, trace mds.Trace, e *replayRequestEvidence, name string) uint64 {
+	created := func(t *testing.T, first, safe mds.Reply, trace cephmds.Trace, e *replayRequestEvidence, name string) uint64 {
 		t.Helper()
 		if first.Result != 0 || safe.Result != 0 || trace.Target == nil || trace.DentryName != name {
 			t.Fatalf("%s differs: %+v", e.Name, e)
 		}
-		if e.Op == mds.OpCreate {
+		if e.Op == cephmds.OpCreate {
 			if e.ExtraIno != trace.Target.Ino {
 				t.Fatalf("%s extra inode differs: %+v", e.Name, e)
 			}
@@ -469,12 +470,12 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 	}
 	mkdir := func(t *testing.T, rank int32, parent uint64, name string) uint64 {
 		t.Helper()
-		first, safe, trace, e := send(t, rank, "mkdir "+name, mkdirRequest(mds.FilePath{Ino: parent, Path: name}), 0)
+		first, safe, trace, e := send(t, rank, "mkdir "+name, mkdirRequest(cephmds.FilePath{Ino: parent, Path: name}), 0)
 		return created(t, first, safe, trace, e, name)
 	}
 	create := func(t *testing.T, rank int32, parent uint64, name string) uint64 {
 		t.Helper()
-		first, safe, trace, e := send(t, rank, "create "+name, createRequest(mds.FilePath{Ino: parent, Path: name}), 0)
+		first, safe, trace, e := send(t, rank, "create "+name, createRequest(cephmds.FilePath{Ino: parent, Path: name}), 0)
 		return created(t, first, safe, trace, e, name)
 	}
 	// settle waits until the agents hold every listed inode's cap only on rank
@@ -654,8 +655,8 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			name string
 			req  mds.Request
 		}{
-			{"forwarded-file", createRequest(mds.FilePath{Ino: 1, Path: plan.Directory + "/chain/hop/forwarded-file"})},
-			{"forwarded-dir", mkdirRequest(mds.FilePath{Ino: 1, Path: plan.Directory + "/chain/hop/forwarded-dir"})},
+			{"forwarded-file", createRequest(cephmds.FilePath{Ino: 1, Path: plan.Directory + "/chain/hop/forwarded-file"})},
+			{"forwarded-dir", mkdirRequest(cephmds.FilePath{Ino: 1, Path: plan.Directory + "/chain/hop/forwarded-dir"})},
 		} {
 			// The source's nonzero retry belongs to that rank. The explicit
 			// forward API starts each destination at zero, as natively; peer
@@ -752,8 +753,8 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			name string
 			req  mds.Request
 		}{
-			{"held-file", createRequest(mds.FilePath{Ino: inflightIno, Path: "held-file"})},
-			{"held-dir", mkdirRequest(mds.FilePath{Ino: inflightIno, Path: "held-dir"})},
+			{"held-file", createRequest(cephmds.FilePath{Ino: inflightIno, Path: "held-file"})},
+			{"held-dir", mkdirRequest(cephmds.FilePath{Ino: inflightIno, Path: "held-dir"})},
 		} {
 			call, e := submit(t, 0, "frozen "+h.name, h.req)
 			inflight.SubmittedAfterMs = append(inflight.SubmittedAfterMs, time.Since(f.Received).Milliseconds())
@@ -801,7 +802,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		settle(t, 1, []uint64{inflightAnchor})
 		e.MigrationEvents, e.AgentCapsAfter = migrationSince(marks), agentCaps(inflightAnchor)
 		for _, m := range e.MigrationEvents {
-			if m.Op == mds.CapOpExport && m.Ino == inflightAnchor && m.Rank == 0 {
+			if m.Op == cephmds.CapOpExport && m.Ino == inflightAnchor && m.Rank == 0 {
 				inflight.ExportArrival = m.Arrival
 				if m.Arrival <= f.Arrival {
 					t.Fatal("EXPORT arrived before the held FLUSHMSG", m, f)
@@ -847,8 +848,8 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			name string
 			req  mds.Request
 		}{
-			{"inflight-file", createRequest(mds.FilePath{Ino: replayIno, Path: "inflight-file"})},
-			{"inflight-dir", mkdirRequest(mds.FilePath{Ino: replayIno, Path: "inflight-dir"})},
+			{"inflight-file", createRequest(cephmds.FilePath{Ino: replayIno, Path: "inflight-file"})},
+			{"inflight-dir", mkdirRequest(cephmds.FilePath{Ino: replayIno, Path: "inflight-dir"})},
 		} {
 			call, e := submit(t, 0, "paused "+h.name, h.req)
 			waitCtx, stop := context.WithTimeout(ctx, 30*time.Second)
@@ -1106,8 +1107,8 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 				t.Fatal("the new rank-0 daemon did not execute the resubmitted request with REPLAY", p.name, op)
 			}
 		}
-		first, _, trace, _ := send(t, 0, "getattr "+plan.Directory+" after takeover", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll),
-			Path: mds.FilePath{Ino: dirIno}}, 0)
+		first, _, trace, _ := send(t, 0, "getattr "+plan.Directory+" after takeover", mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll),
+			Path: cephmds.FilePath{Ino: dirIno}}, 0)
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != dirIno {
 			t.Fatal("getattr on the new rank-0 daemon differs")
 		}
@@ -1129,12 +1130,12 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 			}
 		}
 		remove := func(rank int32, parent uint64, name string, op uint32) {
-			first, safe, _, e := send(t, rank, "remove "+name, mds.Request{Op: op, Path: mds.FilePath{Ino: parent, Path: name}}, 3)
+			first, safe, _, e := send(t, rank, "remove "+name, mds.Request{Op: op, Path: cephmds.FilePath{Ino: parent, Path: name}}, 3)
 			if first.Result != 0 || safe.Result != 0 {
 				t.Fatalf("remove %s differs: %+v", name, e)
 			}
 		}
-		unlink, rmdir := mds.OpUnlink, mds.OpRmdir
+		unlink, rmdir := cephmds.OpUnlink, cephmds.OpRmdir
 		remove(2, hopIno, "anchor", unlink)
 		remove(2, hopIno, "forwarded-file", unlink)
 		remove(2, hopIno, "forwarded-dir", rmdir)
@@ -1232,7 +1233,7 @@ func recordChainedForwardOp(perRank map[string]any, rank int32, gid uint64, dire
 		return nil
 	}
 	operation := "create"
-	if e.Op == mds.OpMkdir {
+	if e.Op == cephmds.OpMkdir {
 		operation = "mkdir"
 	}
 	path := "/" + directory + "/chain/hop/" + strings.TrimPrefix(e.Name, "chained ") + " "
@@ -1249,7 +1250,7 @@ func recordChainedForwardOp(perRank map[string]any, rank int32, gid uint64, dire
 }
 
 func TestChainedForwardFailureRetainsPartialNativeEvidence(t *testing.T) {
-	e := &replayRequestEvidence{Name: "chained forwarded-dir", Op: mds.OpMkdir, Transaction: 6, InitialRetry: 3, StartRank: 0, FinalRank: 2,
+	e := &replayRequestEvidence{Name: "chained forwarded-dir", Op: cephmds.OpMkdir, Transaction: 6, InitialRetry: 3, StartRank: 0, FinalRank: 2,
 		Hops: []ranksHop{{FromRank: 0, ForwardedTo: 1}, {FromRank: 1, ForwardedTo: 2}}}
 	perRank := map[string]any{}
 	facts := map[string]any{"historic_ops": perRank, "requests": []*replayRequestEvidence{e}}

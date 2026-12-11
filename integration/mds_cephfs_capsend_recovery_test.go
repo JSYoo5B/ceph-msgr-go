@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"path/filepath"
@@ -71,7 +72,7 @@ func capSendIncomingDrop(log *nativeMDSCephFSCompletionLog, ino, tid, follows ui
 //     both FLUSH_ACKs must correlate. No object request is repeated.
 func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCephFSDataControl,
 	client *control.Client, dials *recoveryDials, oldConnection *mds.Connection,
-	oldSession *mds.Session, oldAgent *cephfsCapAgent, realms map[uint64]mds.SnapRealm,
+	oldSession *mds.Session, oldAgent *cephfsCapAgent, realms map[uint64]cephmds.SnapRealm,
 	metadata map[string]string, io *cephfsDataIO, uncertain *cephfsHeadFlush, prepareRefused func() *cephfsHeadFlush, facts map[string]any,
 ) (*mds.Connection, *mds.Session, *cephfsCapAgent, mds.Target, *cephfsHeadFlush) {
 	t.Helper()
@@ -195,7 +196,7 @@ func recoverUncertainCapSends(t *testing.T, ctx context.Context, control *mdsCep
 		t.Fatal("cap-send reconnect target is not a new owned incarnation", next)
 	}
 	caps, realmState, err := oldAgent.reconnectState(realms)
-	if err != nil || !slices.ContainsFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == ino }) {
+	if err != nil || !slices.ContainsFunc(caps, func(c cephmds.CapReconnect) bool { return c.Ino == ino }) {
 		t.Fatal("cap-send reconnect state", caps, err)
 	}
 	facts["reconnect_caps"], facts["reconnect_realms"] = caps, realmState

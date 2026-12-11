@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"maps"
@@ -253,7 +254,7 @@ func checkNativeCephFSSessionDeclaring(n *nativeMDSSession, identity string, met
 // nativeStatxNLink is what the pinned Client::fill_statx reports for an
 // InodeStat: a linked directory (wire nlink 1) is presented as
 // 2 + nsubdirs, any other inode with its wire nlink.
-func nativeStatxNLink(s *mds.InodeStat) uint32 {
+func nativeStatxNLink(s *cephmds.InodeStat) uint32 {
 	if s.Mode&0o170000 == 0o040000 && s.NLink == 1 {
 		return 2 + uint32(s.Subdirs)
 	}
@@ -264,17 +265,17 @@ type mdsCephFSInode struct {
 	Ino, Version, XattrVersion  uint64
 	Mode, UID, GID, NLink       uint32
 	Size, MaxSize               uint64
-	Cap                         mds.ReplyCap
+	Cap                         cephmds.ReplyCap
 	CapString, CapWantedString  string
-	Layout                      mds.FileLayout
+	Layout                      cephmds.FileLayout
 	Files, Subdirs, RBytes      int64
 	XattrBytes, OptionalBytes   int
 	InlineVersion, ChangeAttr   uint64
-	FragTree                    []mds.FragSplit `json:",omitempty"`
+	FragTree                    []cephmds.FragSplit `json:",omitempty"`
 	QuotaMaxBytes, QuotaMaxFile int64
 }
 
-func summarizeInode(s *mds.InodeStat) *mdsCephFSInode {
+func summarizeInode(s *cephmds.InodeStat) *mdsCephFSInode {
 	if s == nil {
 		return nil
 	}
@@ -300,11 +301,11 @@ type mdsCephFSRequestEvidence struct {
 	SafeExtraBytes            int
 	ExtraHex                  string `json:",omitempty"`
 	DentryName                string `json:",omitempty"`
-	Lease                     *mds.LeaseStat
+	Lease                     *cephmds.LeaseStat
 	Dir                       *mdsCephFSInode
 	Target                    *mdsCephFSInode
-	DirStat                   *mds.DirStat
-	Realms                    []mds.SnapRealm
+	DirStat                   *cephmds.DirStat
+	Realms                    []cephmds.SnapRealm
 	PushBefore, PushAfter     uint64
 	ReaddirFlags              uint16
 	ReaddirEntries            []string `json:",omitempty"`
@@ -472,7 +473,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 	var epoch uint32
 	// submit sends one request and applies its first reply to the agent, as
 	// the native client inserts only the first reply's trace.
-	submit := func(t *testing.T, name string, request mds.Request, afterSubmit func()) (mds.Reply, mds.Reply, mds.Trace, *mds.Readdir, *mdsCephFSRequestEvidence) {
+	submit := func(t *testing.T, name string, request mds.Request, afterSubmit func()) (mds.Reply, mds.Reply, cephmds.Trace, *cephmds.Readdir, *mdsCephFSRequestEvidence) {
 		t.Helper()
 		request.MDSMapEpoch = epoch
 		e := &mdsCephFSRequestEvidence{Name: name, Op: request.Op, MDSMapEpoch: epoch, PushBefore: session.Status().PushSequence}
@@ -590,8 +591,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 	}
 
 	if !leaf("mkdir_matches_native_stat", func(t *testing.T) {
-		first, safe, trace, _, e := submit(t, "mkdir", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
-			Path: mds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
+		first, safe, trace, _, e := submit(t, "mkdir", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755),
+			Path: cephmds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
 		if first.Result != 0 || safe.Result != 0 || !first.IsDentry || !first.IsTarget || trace.DirInode == nil || trace.DirInode.Ino != 1 || trace.DentryName != plan.Directory || trace.Target == nil {
 			t.Fatalf("mkdir reply differs: %+v", e)
 		}
@@ -614,8 +615,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 	}
 
 	if !leaf("create_reports_created_inode", func(t *testing.T) {
-		first, safe, trace, _, e := submit(t, "create", mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry,
-			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.FilePath{Ino: dirIno, Path: plan.GoFile}}, nil)
+		first, safe, trace, _, e := submit(t, "create", mds.Request{Op: cephmds.OpCreate, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmds.FilePath{Ino: dirIno, Path: plan.GoFile}}, nil)
 		if first.Result != 0 || safe.Result != 0 || !first.IsTarget || trace.Target == nil || trace.DirInode == nil || trace.DirInode.Ino != dirIno || trace.DentryName != plan.GoFile {
 			t.Fatalf("create reply differs: %+v", e)
 		}
@@ -654,8 +655,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 	}
 
 	if !leaf("setxattr_matches_native_getxattr", func(t *testing.T) {
-		_, safe, _, _, e := submit(t, "setxattr", mds.Request{Op: mds.OpSetxattr, Args: cephfsSetxattrArgs(0, 0), Path: mds.FilePath{Ino: fileIno},
-			Path2: mds.FilePath{Path: plan.XattrName}, Data: xattrValue}, nil)
+		_, safe, _, _, e := submit(t, "setxattr", mds.Request{Op: cephmds.OpSetxattr, Args: cephfsSetxattrArgs(0, 0), Path: cephmds.FilePath{Ino: fileIno},
+			Path2: cephmds.FilePath{Path: plan.XattrName}, Data: xattrValue}, nil)
 		if safe.Result != 0 || e.FirstResult != 0 {
 			t.Fatalf("setxattr reply differs: %+v", e)
 		}
@@ -667,7 +668,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		if native.Native.ValueHex != plan.XattrValueHex {
 			t.Fatalf("native getxattr differs: %s", native.Native.ValueHex)
 		}
-		first, _, trace, _, e := submit(t, "getattr-xattrs", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: fileIno}}, nil)
+		first, _, trace, _, e := submit(t, "getattr-xattrs", mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: fileIno}}, nil)
 		if first.Result != 0 || !first.Safe || trace.Target == nil || trace.Target.Ino != fileIno {
 			t.Fatalf("getattr reply differs: %+v", e)
 		}
@@ -692,8 +693,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		for _, entry := range created.Native.Created {
 			nativeInos[entry.Name] = entry.Stat.Ino
 		}
-		first, _, trace, listing, e := submit(t, "readdir", mds.Request{Op: mds.OpReaddir, Args: cephfsReaddirArgs(0, 1024, 0, cephReaddirReplyBitflags, 0),
-			Path: mds.FilePath{Ino: dirIno}}, nil)
+		first, _, trace, listing, e := submit(t, "readdir", mds.Request{Op: cephmds.OpReaddir, Args: cephfsReaddirArgs(0, 1024, 0, cephReaddirReplyBitflags, 0),
+			Path: cephmds.FilePath{Ino: dirIno}}, nil)
 		if first.Result != 0 || !first.Safe || listing == nil || trace.Target == nil || trace.Target.Ino != dirIno {
 			t.Fatalf("readdir reply differs: %+v", e)
 		}
@@ -705,7 +706,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		goEntries := map[string]mds.InodeStat{}
+		goEntries := map[string]cephmds.InodeStat{}
 		for _, entry := range listing.Entries {
 			goEntries[entry.Name] = entry.Inode
 		}
@@ -759,8 +760,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 	}
 
 	if !leaf("lookup_existing_and_missing", func(t *testing.T) {
-		first, _, trace, _, e := submit(t, "lookup", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
-			Path: mds.FilePath{Ino: dirIno, Path: "native-0"}}, nil)
+		first, _, trace, _, e := submit(t, "lookup", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
+			Path: cephmds.FilePath{Ino: dirIno, Path: "native-0"}}, nil)
 		if first.Result != 0 || !first.Safe || trace.Target == nil || trace.Target.Ino != nativeInos["native-0"] || trace.DentryName != "native-0" {
 			t.Fatalf("lookup reply differs: %+v", e)
 		}
@@ -771,8 +772,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		if !native.Exists || native.Ino != trace.Target.Ino || native.Mode != trace.Target.Mode || native.UID != trace.Target.UID || native.GID != trace.Target.GID || native.NLink != nativeStatxNLink(trace.Target) {
 			t.Fatalf("lookup target differs from native stat: %+v %+v", native, summarizeInode(trace.Target))
 		}
-		missing, _, trace, _, e := submit(t, "lookup-missing", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
-			Path: mds.FilePath{Ino: dirIno, Path: plan.Missing}}, nil)
+		missing, _, trace, _, e := submit(t, "lookup-missing", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
+			Path: cephmds.FilePath{Ino: dirIno, Path: plan.Missing}}, nil)
 		if missing.Result != -2 || !missing.Safe || missing.IsTarget || trace.Target != nil {
 			t.Fatalf("missing lookup differs: %+v", e)
 		}
@@ -803,8 +804,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 			}
 			if !unlockSelected {
 				unlockSelected = true
-				unlockCall, unlockErr = session.Submit(wait, mds.Request{Op: mds.OpSetFileLock, MDSMapEpoch: epoch,
-					Path: mds.FilePath{Ino: fileIno}, Args: cephfsFlockArgs(cephFlockUnlock, cephFlockGoOwner)})
+				unlockCall, unlockErr = session.Submit(wait, mds.Request{Op: cephmds.OpSetFileLock, MDSMapEpoch: epoch,
+					Path: cephmds.FilePath{Ino: fileIno}, Args: cephfsFlockArgs(cephFlockUnlock, cephFlockGoOwner)})
 			}
 			if unlockCall == nil {
 				return unlockErr
@@ -838,8 +839,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 				}
 			}
 		})
-		_, _, trace, _, _ := submit(t, "flock-open", mds.Request{Op: mds.OpOpen,
-			Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0), Path: mds.FilePath{Ino: fileIno}}, nil)
+		_, _, trace, _, _ := submit(t, "flock-open", mds.Request{Op: cephmds.OpOpen,
+			Args: cephfsOpenArgs(cephOpenReadWrite, 0, 0), Path: cephmds.FilePath{Ino: fileIno}}, nil)
 		if trace.Target == nil || trace.Target.Ino != fileIno {
 			t.Fatal("flock open did not return the owned inode")
 		}
@@ -880,8 +881,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		acquire := func(name string, kind byte) {
 			t.Helper()
 			attempted, unlockSelected, unlockCall, unlockErr = true, false, nil, nil
-			first, safe, _, _, _ := submit(t, name, mds.Request{Op: mds.OpSetFileLock,
-				Path: mds.FilePath{Ino: fileIno}, Args: cephfsFlockArgs(kind, cephFlockGoOwner)}, nil)
+			first, safe, _, _, _ := submit(t, name, mds.Request{Op: cephmds.OpSetFileLock,
+				Path: cephmds.FilePath{Ino: fileIno}, Args: cephfsFlockArgs(kind, cephFlockGoOwner)}, nil)
 			if first.Result != 0 || safe.Result != 0 {
 				t.Fatal("Go nonblocking flock acquire failed", first.Result, safe.Result)
 			}
@@ -889,8 +890,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		acquire("flock-exclusive", cephFlockExclusive)
 		probe("flock-ex-nb", 11)
 		probe("flock-sh-nb", 11)
-		first, _, _, _, _ := submit(t, "flock-get-conflict", mds.Request{Op: mds.OpGetFileLock,
-			Path: mds.FilePath{Ino: fileIno}, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner+1)}, nil)
+		first, _, _, _, _ := submit(t, "flock-get-conflict", mds.Request{Op: cephmds.OpGetFileLock,
+			Path: cephmds.FilePath{Ino: fileIno}, Args: cephfsFlockArgs(cephFlockExclusive, cephFlockGoOwner+1)}, nil)
 		lock, err := cephfsDecodeFilelock(first.Extra)
 		if first.Result != 0 || err != nil || lock != (cephfsFilelock{Client: gid, Owner: cephFlockGoOwner, Type: cephFlockExclusive}) {
 			t.Fatal("GETFILELOCK raw conflict does not identify the owned Go lock", lock, err)
@@ -906,8 +907,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		probe("flock-ex-nb", 0)
-		_, _, after, _, _ := submit(t, "flock-getattr-after", mds.Request{Op: mds.OpGetattr,
-			Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: fileIno}}, nil)
+		_, _, after, _, _ := submit(t, "flock-getattr-after", mds.Request{Op: cephmds.OpGetattr,
+			Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: fileIno}}, nil)
 		// Save complete timestamps and counters before checking them, including
 		// on failure. A summary omits the nanosecond-resolution MTime.
 		facts["flock_mds_inode_after"] = after.Target
@@ -944,7 +945,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		const holdFor = 2 * time.Second
 		pushBefore := session.Status().PushSequence
 		agent.open(fileIno, cephFileModeRD)
-		first, _, trace, _, e := submit(t, "open-read", mds.Request{Op: mds.OpOpen, Args: cephfsOpenArgs(cephOpenReadOnly, 0, 0), Path: mds.FilePath{Ino: fileIno}}, nil)
+		first, _, trace, _, e := submit(t, "open-read", mds.Request{Op: cephmds.OpOpen, Args: cephfsOpenArgs(cephOpenReadOnly, 0, 0), Path: cephmds.FilePath{Ino: fileIno}}, nil)
 		if first.Result != 0 || !first.Safe || trace.Target == nil || trace.Target.Ino != fileIno {
 			t.Fatalf("open reply differs: %+v", e)
 		}
@@ -1046,8 +1047,8 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		idle.ClosedAt = time.Now()
 		relay.Close()
 		awaitResume(t, idle)
-		first, _, trace, _, e := submit(t, "lookup-after-resume", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
-			Path: mds.FilePath{Ino: dirIno, Path: "native-1"}}, nil)
+		first, _, trace, _, e := submit(t, "lookup-after-resume", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
+			Path: cephmds.FilePath{Ino: dirIno, Path: "native-1"}}, nil)
 		if first.Result != 0 || !first.Safe || trace.Target == nil || trace.Target.Ino != nativeInos["native-1"] {
 			t.Fatalf("lookup after resume differs: %+v", e)
 		}
@@ -1058,7 +1059,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		inflight := mdsCephFSResumeEvidence{Case: "in-flight request", ResumesBefore: conn.Resumes(), MDSDialsBefore: dials.MDS.Load()}
 		relay = dials.latest(t)
 		relay.ArmReadPause()
-		first, _, trace, _, e = submit(t, "getattr-across-resume", mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: dirIno}}, func() {
+		first, _, trace, _, e = submit(t, "getattr-across-resume", mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: dirIno}}, func() {
 			inflight.ClosedAt = time.Now()
 			select {
 			case <-relay.ReadBlocked:
@@ -1092,12 +1093,12 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		begin := time.Now()
 		defer func() { caseTimes["cleanup_unlink_release_close"] = time.Since(begin).Milliseconds() }()
 		for _, name := range append([]string{plan.GoFile}, plan.NativeFiles...) {
-			_, safe, _, _, e := submit(t, "unlink "+name, mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: dirIno, Path: name}}, nil)
+			_, safe, _, _, e := submit(t, "unlink "+name, mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: dirIno, Path: name}}, nil)
 			if safe.Result != 0 || e.FirstResult != 0 {
 				t.Fatalf("unlink differs: %+v", e)
 			}
 		}
-		_, safe, _, _, e := submit(t, "rmdir", mds.Request{Op: mds.OpRmdir, Path: mds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
+		_, safe, _, _, e := submit(t, "rmdir", mds.Request{Op: cephmds.OpRmdir, Path: cephmds.FilePath{Ino: 1, Path: plan.Directory}}, nil)
 		if safe.Result != 0 || e.FirstResult != 0 {
 			t.Fatalf("rmdir differs: %+v", e)
 		}

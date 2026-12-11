@@ -16,6 +16,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
@@ -240,7 +241,7 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 			send(m.Transaction, cephmon.MonCommandAck{Result: 0, Command: v.Command, Output: output})
 		case mon.GetMapRequest:
 			send(0, mon.MapPush{MonMap: f.monmap})
-		case presence.MDSBeacon:
+		case cephmds.Beacon:
 			send(0, v)
 		}
 	}
@@ -373,7 +374,7 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 				t.Fatalf("stock OSD: received %v; log %v", fake.received, receipt.Tail)
 			}
 		case "mds":
-			if fake.seen(monKind(presence.MDSBeacon{})) == 0 {
+			if fake.seen(monKind(cephmds.Beacon{})) == 0 {
 				t.Fatalf("stock MDS: received %v; log %v", fake.received, receipt.Tail)
 			}
 		case "mgr":

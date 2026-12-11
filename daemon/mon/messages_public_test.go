@@ -4,9 +4,9 @@ import (
 	"slices"
 	"testing"
 
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
-	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // loadTargets is how a consumer outside the module reads a delivered
@@ -27,7 +27,7 @@ func TestMonLoadTargetsPublicSwitch(t *testing.T) {
 	}
 	// The MDS role's load-targets value (mds.LoadTargets, the codec's
 	// type) is a different type.
-	if _, _, _, ok := loadTargets(mon.InboundMessage{Decoded: mdsproto.LoadTargets{}}); ok {
+	if _, _, _, ok := loadTargets(mon.InboundMessage{Decoded: cephmds.LoadTargets{}}); ok {
 		t.Fatal("the MDS role's LoadTargets matched mon.LoadTargets")
 	}
 }

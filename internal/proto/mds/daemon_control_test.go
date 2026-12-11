@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"errors"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -14,26 +15,26 @@ import (
 // Native byte parity is checked against the pinned encoder's vectors in
 // daemon_control_native_test.go.
 
-func testBeacon(state int32) Beacon {
-	b := Beacon{
+func testBeacon(state int32) cephmds.Beacon {
+	b := cephmds.Beacon{
 		LastEpochSeen: 12, GlobalID: 4242, State: state, Seq: 7, Name: "go-a0",
-		Compat: CompatSet{
-			Compatible:         FeatureSet{Names: []NamedFeature{}},
-			ReadOnlyCompatible: FeatureSet{Names: []NamedFeature{}},
-			Incompatible:       FeatureSet{Mask: 0x6, Names: []NamedFeature{{ID: 1, Name: "base v0.20"}, {ID: 2, Name: "client writeable ranges"}}},
+		Compat: cephmds.CompatSet{
+			Compatible:         cephmds.FeatureSet{Names: []cephmds.NamedFeature{}},
+			ReadOnlyCompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}},
+			Incompatible:       cephmds.FeatureSet{Mask: 0x6, Names: []cephmds.NamedFeature{{ID: 1, Name: "base v0.20"}, {ID: 2, Name: "client writeable ranges"}}},
 		},
-		Health:      []HealthMetric{{Type: 3, Severity: HealthWarn, Message: "slow", Metadata: map[string]string{"b": "2", "a": "1"}}},
+		Health:      []cephmds.HealthMetric{{Type: 3, Severity: cephmds.HealthWarn, Message: "slow", Metadata: map[string]string{"b": "2", "a": "1"}}},
 		MDSFeatures: 0x3fff, FS: "cephfs",
 	}
 	b.FSID[0], b.FSID[15] = 0xaa, 0x55
-	if state == StateBoot {
+	if state == cephmds.StateBoot {
 		b.SysInfo = map[string]string{"hostname": "h", "arch": "x86_64"}
 	}
 	return b
 }
 
 func TestBeaconRoundTripsWithAndWithoutSysInfo(t *testing.T) {
-	for _, state := range []int32{StateBoot, StateStandby} {
+	for _, state := range []int32{cephmds.StateBoot, cephmds.StateStandby} {
 		b := testBeacon(state)
 		m, err := EncodeBeacon(b, 0)
 		if err != nil {
@@ -50,34 +51,34 @@ func TestBeaconRoundTripsWithAndWithoutSysInfo(t *testing.T) {
 			t.Fatalf("state %d: %+v != %+v", state, got, b)
 		}
 		// The boot beacon carries a sys_info map the standby one has not.
-		other := testBeacon(StateBoot + StateStandby - state)
+		other := testBeacon(cephmds.StateBoot + cephmds.StateStandby - state)
 		om, _ := EncodeBeacon(other, 0)
-		if (state == StateBoot) != (len(m.Front) > len(om.Front)) {
+		if (state == cephmds.StateBoot) != (len(m.Front) > len(om.Front)) {
 			t.Fatalf("sys_info presence in state %d", state)
 		}
 	}
 }
 
 func TestBeaconRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
-	for name, mutate := range map[string]func(*Beacon){
-		"compat bit 0":          func(b *Beacon) { b.Compat.Compatible.Mask = 1 },
-		"names out of order":    func(b *Beacon) { b.Compat.Incompatible.Names[1].ID = 1 },
-		"health null type":      func(b *Beacon) { b.Health[0].Type = 0 },
-		"health severity":       func(b *Beacon) { b.Health[0].Severity = 3 },
-		"sys_info in standby":   func(b *Beacon) { b.State = StateStandby },
-		"too many metrics":      func(b *Beacon) { b.Health = make([]HealthMetric, MaxHealthMetrics+1) },
-		"exceeds a frame limit": func(b *Beacon) { b.Name = string(make([]byte, 5000)) },
+	for name, mutate := range map[string]func(*cephmds.Beacon){
+		"compat bit 0":          func(b *cephmds.Beacon) { b.Compat.Compatible.Mask = 1 },
+		"names out of order":    func(b *cephmds.Beacon) { b.Compat.Incompatible.Names[1].ID = 1 },
+		"health null type":      func(b *cephmds.Beacon) { b.Health[0].Type = 0 },
+		"health severity":       func(b *cephmds.Beacon) { b.Health[0].Severity = 3 },
+		"sys_info in standby":   func(b *cephmds.Beacon) { b.State = cephmds.StateStandby },
+		"too many metrics":      func(b *cephmds.Beacon) { b.Health = make([]cephmds.HealthMetric, MaxHealthMetrics+1) },
+		"exceeds a frame limit": func(b *cephmds.Beacon) { b.Name = string(make([]byte, 5000)) },
 	} {
-		b := testBeacon(StateBoot)
+		b := testBeacon(cephmds.StateBoot)
 		mutate(&b)
-		if _, err := EncodeBeacon(b, 4096); !errors.Is(err, ErrDaemonControlContent) {
+		if _, err := EncodeBeacon(b, 4096); !errors.Is(err, cephmds.ErrDaemonControlContent) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
 
 func TestBeaconDecodeRefusesNonPinnedFields(t *testing.T) {
-	m, err := EncodeBeacon(testBeacon(StateStandby), 0)
+	m, err := EncodeBeacon(testBeacon(cephmds.StateStandby), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func TestBeaconDecodeRefusesNonPinnedFields(t *testing.T) {
 }
 
 func TestLoadTargetsEncodesAnOrderedRankSet(t *testing.T) {
-	m, err := EncodeLoadTargets(LoadTargets{GlobalID: 4242, Targets: []int32{0, 2}}, 0)
+	m, err := EncodeLoadTargets(cephmds.LoadTargets{GlobalID: 4242, Targets: []int32{0, 2}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,14 +123,14 @@ func TestLoadTargetsEncodesAnOrderedRankSet(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	for _, targets := range [][]int32{{2, 0}, {1, 1}} {
-		if _, err := EncodeLoadTargets(LoadTargets{Targets: targets}, 0); !errors.Is(err, ErrDaemonControlContent) {
+		if _, err := EncodeLoadTargets(cephmds.LoadTargets{Targets: targets}, 0); !errors.Is(err, cephmds.ErrDaemonControlContent) {
 			t.Fatalf("%v: %v", targets, err)
 		}
 	}
 }
 
 func TestRemoveSnapsRoundTripsAndRefusesUnorderedPools(t *testing.T) {
-	r := RemoveSnaps{Snaps: map[int32][]uint64{3: {9, 4}, 1: {2}}}
+	r := cephmds.RemoveSnaps{Snaps: map[int32][]uint64{3: {9, 4}, 1: {2}}}
 	m, err := EncodeRemoveSnaps(r, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -145,8 +146,8 @@ func TestRemoveSnapsRoundTripsAndRefusesUnorderedPools(t *testing.T) {
 	if _, _, err := DecodeRemoveSnaps(message.Message{Type: 90, Version: 1, CompatVersion: 1, Front: swapped}, 0); !errors.Is(err, ErrMap) {
 		t.Fatalf("unordered pools: %v", err)
 	}
-	big := RemoveSnaps{Snaps: map[int32][]uint64{0: make([]uint64, MaxSnapEntries)}}
-	if _, err := EncodeRemoveSnaps(big, 0); !errors.Is(err, ErrDaemonControlContent) {
+	big := cephmds.RemoveSnaps{Snaps: map[int32][]uint64{0: make([]uint64, MaxSnapEntries)}}
+	if _, err := EncodeRemoveSnaps(big, 0); !errors.Is(err, cephmds.ErrDaemonControlContent) {
 		t.Fatalf("bound: %v", err)
 	}
 }

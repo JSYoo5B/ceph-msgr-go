@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 // first-sends the second, without repeating either data writeback.
 func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCephFSDataControl,
 	client *control.Client, dials *recoveryDials, oldConnection *mds.Connection,
-	oldSession *mds.Session, oldAgent *cephfsCapAgent, realms map[uint64]mds.SnapRealm,
+	oldSession *mds.Session, oldAgent *cephfsCapAgent, realms map[uint64]cephmds.SnapRealm,
 	metadata map[string]string, io *cephfsDataIO, ino, replaySnapshot uint64, facts map[string]any,
 ) (*mds.Connection, *mds.Session, *cephfsCapAgent, mds.Target) {
 	t.Helper()
@@ -143,7 +144,7 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 	if err != nil {
 		t.Fatal("cap-snap reconnect state", err)
 	}
-	i := slices.IndexFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == ino })
+	i := slices.IndexFunc(caps, func(c cephmds.CapReconnect) bool { return c.Ino == ino })
 	if i < 0 || len(before.CapSnaps) != 2 || caps[i].SnapFollows != before.CapSnaps[0].Context.Sequence {
 		t.Fatal("reconnect omitted the first pending cap-snap follows", caps, before.CapSnaps)
 	}

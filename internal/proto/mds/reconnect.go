@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 
@@ -23,33 +24,15 @@ const (
 	MaxReconnectRealms    = 1 << 16
 )
 
-// CapReconnect is one cap_reconnect_t: the caller's capability on a head
-// inode, its short path (base inode and relative path), the snap realm, the
-// first pending cap snap and an opaque encoded file-lock blob.
-type CapReconnect struct {
-	Ino, CapID     uint64
-	Wanted, Issued uint32
-	SnapRealm      uint64
-	PathBase       uint64
-	Path           string
-	SnapFollows    uint64
-	Flock          []byte
-}
-
-// RealmReconnect is one snaprealm_reconnect_t.
-type RealmReconnect struct {
-	Ino, Seq, Parent uint64
-}
-
 // EncodeReconnect builds one MClientReconnect v5/compat4. The payload is in
 // the data segment, as natively; caps are ordered by inode (std::map).
 // Duplicate inodes are refused.
-func EncodeReconnect(caps []CapReconnect, realms []RealmReconnect, more bool) (message.Message, error) {
+func EncodeReconnect(caps []cephmds.CapReconnect, realms []cephmds.RealmReconnect, more bool) (message.Message, error) {
 	if len(caps) > MaxReconnectCaps || len(realms) > MaxReconnectRealms {
 		return message.Message{}, wire.ErrLimit
 	}
 	ordered := slices.Clone(caps)
-	slices.SortFunc(ordered, func(a, b CapReconnect) int {
+	slices.SortFunc(ordered, func(a, b cephmds.CapReconnect) int {
 		switch {
 		case a.Ino < b.Ino:
 			return -1
@@ -83,7 +66,7 @@ func EncodeReconnect(caps []CapReconnect, realms []RealmReconnect, more bool) (m
 
 // DecodeReconnect decodes the exact v5 layout EncodeReconnect produces
 // (vector comparison and synthetic MDS peers).
-func DecodeReconnect(m message.Message, limit uint32) ([]CapReconnect, []RealmReconnect, bool, error) {
+func DecodeReconnect(m message.Message, limit uint32) ([]cephmds.CapReconnect, []cephmds.RealmReconnect, bool, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -100,13 +83,13 @@ func DecodeReconnect(m message.Message, limit uint32) ([]CapReconnect, []RealmRe
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
 	caps := decodeReconnectCaps(d)
 	n := d.Count(6+24, MaxReconnectRealms)
-	var realms []RealmReconnect
+	var realms []cephmds.RealmReconnect
 	if n != 0 {
-		realms = make([]RealmReconnect, n)
+		realms = make([]cephmds.RealmReconnect, n)
 	}
 	for i := range realms {
 		b := currentStruct(d, 1, 1)
-		realms[i] = RealmReconnect{Ino: b.U64(), Seq: b.U64(), Parent: b.U64()}
+		realms[i] = cephmds.RealmReconnect{Ino: b.U64(), Seq: b.U64(), Parent: b.U64()}
 		d.Fail(b.Done())
 	}
 	more := d.Bool()
@@ -119,14 +102,14 @@ func DecodeReconnect(m message.Message, limit uint32) ([]CapReconnect, []RealmRe
 // decodeReconnectCaps reads the std::map<inodeno_t, cap_reconnect_t> both
 // the v5 and the v3 forms start with: ascending unique inodes, each with a
 // cap_reconnect_t 2/1.
-func decodeReconnectCaps(d *wire.Decoder) []CapReconnect {
+func decodeReconnectCaps(d *wire.Decoder) []cephmds.CapReconnect {
 	n := d.Count(8+6+4+capReconnectInfoBytes+8, MaxReconnectCaps)
-	var caps []CapReconnect
+	var caps []cephmds.CapReconnect
 	if n != 0 {
-		caps = make([]CapReconnect, n)
+		caps = make([]cephmds.CapReconnect, n)
 	}
 	for i := range caps {
-		c := CapReconnect{Ino: d.U64()}
+		c := cephmds.CapReconnect{Ino: d.U64()}
 		if i > 0 && c.Ino <= caps[i-1].Ino {
 			d.Fail(ErrRequest) // std::map keys are unique and ordered
 		}
@@ -143,7 +126,7 @@ func decodeReconnectCaps(d *wire.Decoder) []CapReconnect {
 
 // encodeReconnectCaps writes caps, already ordered by unique inode, as the
 // std::map<inodeno_t, cap_reconnect_t> both the v5 and v3 forms start with.
-func encodeReconnectCaps(e *wire.Encoder, caps []CapReconnect) {
+func encodeReconnectCaps(e *wire.Encoder, caps []cephmds.CapReconnect) {
 	e.U32(uint32(len(caps)))
 	for _, c := range caps {
 		e.U64(c.Ino)

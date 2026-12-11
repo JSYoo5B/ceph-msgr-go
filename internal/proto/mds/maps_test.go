@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
@@ -19,7 +20,7 @@ func testFSMap() message.Message {
 	body.U32(17)
 	body.U32(1)
 	body.U32(2)
-	for _, f := range []Filesystem{{1, "one"}, {7, "binary\x00name"}} {
+	for _, f := range []cephmds.Filesystem{{ID: 1, Name: "one"}, {ID: 7, Name: "binary\x00name"}} {
 		item := wire.Encoder{}
 		item.U32(uint32(f.ID))
 		item.String(f.Name)
@@ -143,7 +144,7 @@ func testMDSMessage(blob []byte) message.Message {
 func TestFSMapUserWireIdentityAndOwnership(t *testing.T) {
 	m := testFSMap()
 	got, err := DecodeFSMapUser(m, 4096)
-	if err != nil || got.Epoch != 17 || got.LegacyClientFSCID != 1 || !reflect.DeepEqual(got.Filesystems, []Filesystem{{1, "one"}, {7, "binary\x00name"}}) {
+	if err != nil || got.Epoch != 17 || got.LegacyClientFSCID != 1 || !reflect.DeepEqual(got.Filesystems, []cephmds.Filesystem{{ID: 1, Name: "one"}, {ID: 7, Name: "binary\x00name"}}) {
 		t.Fatal(got, err)
 	}
 	if !bytes.Equal(got.RawFront, m.Front) || !bytes.Equal(got.RawMap, m.Front[4:]) {
@@ -173,7 +174,7 @@ func TestCurrentMDSMapPreservesFieldsWithoutPolicyFixups(t *testing.T) {
 	if got.Epoch != 23 || got.Flags != 0x80000112 || got.Root != 0 || got.SessionTimeout != 61 || got.SessionAutoclose != 301 || got.MaxFileSize != 1<<42 || got.MaxMDS != 3 || got.MetadataPool != 10 || got.CASPool != -1 || !reflect.DeepEqual(got.DataPools, []int64{12, 11}) {
 		t.Fatal("base map fields lost", got)
 	}
-	if got.Created != (Time{1700000000, 123456789}) || got.Modified != (Time{1700000001, 987654321}) || got.TableServer != 1 || got.LastFailure != 19 || got.LastFailureOSDEpoch != 31 || got.StandbyCountWanted != -1 || got.OldMaxMDS != 2 || got.Name != "native-fs" || got.Balancer != "balance-policy" || got.BalanceRankMask != "0-2" || got.MaxXattrSize != 131072 {
+	if got.Created != (cephmds.Time{Seconds: 1700000000, Nanoseconds: 123456789}) || got.Modified != (cephmds.Time{Seconds: 1700000001, Nanoseconds: 987654321}) || got.TableServer != 1 || got.LastFailure != 19 || got.LastFailureOSDEpoch != 31 || got.StandbyCountWanted != -1 || got.OldMaxMDS != 2 || got.Name != "native-fs" || got.Balancer != "balance-policy" || got.BalanceRankMask != "0-2" || got.MaxXattrSize != 131072 {
 		t.Fatal("map metadata lost", got)
 	}
 	if !got.InlineDataEnabled || !got.Enabled || got.EverAllowedFeatures != 0xb2 || got.ExplicitlyAllowedFeatures != 0xa2 || got.QuiesceLeader != 50 || !reflect.DeepEqual(got.QuiesceMembers, []uint64{51, 50}) || len(got.RequiredClientFeatures) != 16 || got.RequiredClientFeatures[8] != 2 {
@@ -186,10 +187,10 @@ func TestCurrentMDSMapPreservesFieldsWithoutPolicyFixups(t *testing.T) {
 		t.Fatal(got.Daemons)
 	}
 	daemon := got.Daemons[0]
-	if daemon.GID != 50 || daemon.Rank != 0 || daemon.Incarnation != 7 || daemon.State != 777 || daemon.Flags != 1<<63|1 || daemon.MDSFeatures != 1<<63|5 || daemon.JoinFSCID != 7 || len(daemon.Addresses) != 2 || daemon.Addresses[1].Endpoint != netip.MustParseAddrPort("[2001:db8::10]:6801") || daemon.StandbyForRank != -1 || daemon.LaggySince != (Time{1700000002, 1}) || !reflect.DeepEqual(daemon.ExportTargets, []int32{2, 3}) {
+	if daemon.GID != 50 || daemon.Rank != 0 || daemon.Incarnation != 7 || daemon.State != 777 || daemon.Flags != 1<<63|1 || daemon.MDSFeatures != 1<<63|5 || daemon.JoinFSCID != 7 || len(daemon.Addresses) != 2 || daemon.Addresses[1].Endpoint != netip.MustParseAddrPort("[2001:db8::10]:6801") || daemon.StandbyForRank != -1 || daemon.LaggySince != (cephmds.Time{Seconds: 1700000002, Nanoseconds: 1}) || !reflect.DeepEqual(daemon.ExportTargets, []int32{2, 3}) {
 		t.Fatal("daemon raw state/features/addresses lost", daemon)
 	}
-	if !reflect.DeepEqual(got.Incarnations, []RankIncarnation{{0, -1}}) || !reflect.DeepEqual(got.Up, []RankGID{{0, 50}, {1, 51}}) || !reflect.DeepEqual(got.Damaged, []int32{4}) {
+	if !reflect.DeepEqual(got.Incarnations, []cephmds.RankIncarnation{{Rank: 0, Incarnation: -1}}) || !reflect.DeepEqual(got.Up, []cephmds.RankGID{{Rank: 0, GID: 50}, {Rank: 1, GID: 51}}) || !reflect.DeepEqual(got.Damaged, []int32{4}) {
 		t.Fatal("rank metadata lost")
 	}
 	expected := bytes.Clone(got.Raw)

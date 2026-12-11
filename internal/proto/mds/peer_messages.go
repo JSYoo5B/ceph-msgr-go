@@ -3,11 +3,12 @@ package mds
 import (
 	"bytes"
 	"cmp"
-	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -90,18 +91,6 @@ const MaxPeerEntries uint32 = 1 << 20
 // peerPriority is CEPH_MSG_PRIO_DEFAULT, the priority of every message here.
 const peerPriority uint16 = 127
 
-var (
-	// ErrPeerMessageContent refuses cache or migrator message content the
-	// pinned encoder could not have written, or that would make the encoded
-	// message exceed the frame limit. An encoder returning it built nothing;
-	// a decoder returning it received such content.
-	ErrPeerMessageContent = errors.New("ceph mds: invalid MDS peer message content")
-	// ErrPeerMessageVersion refuses a cache or migrator message whose
-	// header version or compat is not the one the pinned class writes. It
-	// wraps wire.ErrVersion.
-	ErrPeerMessageVersion = fmt.Errorf("ceph mds: MDS peer message header version not admitted: %w", wire.ErrVersion)
-)
-
 // peerHeaders holds each message's admitted header version and compat as
 // they appear on the wire.
 var peerHeaders = map[uint16][2]uint16{
@@ -118,58 +107,6 @@ var peerHeaders = map[uint16][2]uint16{
 	ceph.MDSGatherCapsMessage: {1, 1},
 }
 
-// DirFrag is a dirfrag_t: a directory inode number and an encoded frag_t
-// (bit count in the top byte, value in the low 24 bits, include/ceph_frag.h).
-// std::map and std::set order it by inode number, then as frag_t::operator<
-// does (include/frag.h): by the frag's value, then by its bit count, which is
-// not the order of the encoded word.
-type DirFrag struct {
-	// Ino is the directory's inode number.
-	Ino uint64
-	// Frag is the frag_t as encoded (_enc).
-	Frag uint32
-}
-
-// EntityName is an entity_name_t: an entity type (CEPH_ENTITY_TYPE_*) and a
-// number. std::map orders it by type, then by the signed number.
-type EntityName struct {
-	// Type is the entity type, for example 0x02 for an MDS or 0x08 for a
-	// client.
-	Type uint8
-	// Num is the entity number: a rank, client or global ID.
-	Num int64
-}
-
-// MetaReqID is a metareqid_t, the identity of a metadata request: the
-// requesting entity and its transaction ID. std::map orders it by name, then
-// by TID.
-type MetaReqID struct {
-	// Name is the entity that issued the request.
-	Name EntityName
-	// TID is the request's transaction ID at that entity.
-	TID uint64
-}
-
-// Authority is an mds_authority_t (std::pair<mds_rank_t, mds_rank_t>): the
-// authoritative rank and, during a migration, the second rank. -1 is
-// CDIR_AUTH_PARENT's rank and -2 CDIR_AUTH_UNKNOWN's.
-type Authority struct {
-	// First is the authoritative rank.
-	First int32
-	// Second is the other rank of an ambiguous authority, or -2 (unknown).
-	Second int32
-}
-
-// Backpointer is an inode_backpointer_t 2/2: one ancestor link of an inode.
-type Backpointer struct {
-	// DirIno is the containing directory's inode number.
-	DirIno uint64
-	// Name is the linking dentry name.
-	Name string
-	// Version is the child's version when the backpointer was created.
-	Version uint64
-}
-
 // peerFront checks a received peer message's envelope and returns a decoder
 // over an owned copy of its front.
 func peerFront(m message.Message, typ uint16, limit uint32) (*wire.Decoder, []byte, error) {
@@ -183,7 +120,7 @@ func peerFront(m message.Message, typ uint16, limit uint32) (*wire.Decoder, []by
 		return nil, nil, message.ErrFrame
 	}
 	if h := peerHeaders[typ]; m.Version != h[0] || m.CompatVersion != h[1] {
-		return nil, nil, fmt.Errorf("%w: type %#x header %d/%d", ErrPeerMessageVersion, typ, m.Version, m.CompatVersion)
+		return nil, nil, fmt.Errorf("%w: type %#x header %d/%d", cephmds.ErrPeerMessageVersion, typ, m.Version, m.CompatVersion)
 	}
 	front := bytes.Clone(m.Front)
 	return wire.NewDecoderLimit(front, limit), front, nil
@@ -206,7 +143,7 @@ func peerWithinSize(limit uint32, size uint64) error {
 		limit = wire.DefaultLimit
 	}
 	if size+41 > uint64(limit) {
-		return fmt.Errorf("%w: %w", ErrPeerMessageContent, wire.ErrLimit)
+		return fmt.Errorf("%w: %w", cephmds.ErrPeerMessageContent, wire.ErrLimit)
 	}
 	return nil
 }
@@ -217,14 +154,14 @@ func peerMessage(typ uint16, tid uint64, front []byte, limit uint32) (message.Me
 		limit = wire.DefaultLimit
 	}
 	if uint64(len(front))+41 > uint64(limit) {
-		return message.Message{}, fmt.Errorf("%w: %w", ErrPeerMessageContent, wire.ErrLimit)
+		return message.Message{}, fmt.Errorf("%w: %w", cephmds.ErrPeerMessageContent, wire.ErrLimit)
 	}
 	h := peerHeaders[typ]
 	return message.Message{Type: typ, Transaction: tid, Version: h[0], CompatVersion: h[1], Priority: peerPriority, Front: front}, nil
 }
 
 func contentError(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{ErrPeerMessageContent}, args...)...)
+	return fmt.Errorf("%w: "+format, append([]any{cephmds.ErrPeerMessageContent}, args...)...)
 }
 
 // orNil returns nil for an empty slice, so decoded empty bodies compare
@@ -238,28 +175,30 @@ func orNil(b []byte) []byte {
 	return b[:len(b):len(b)]
 }
 
-func encodeDirFrag(e *wire.Encoder, f DirFrag) {
+func encodeDirFrag(e *wire.Encoder, f cephmds.DirFrag) {
 	e.U64(f.Ino)
 	e.U32(f.Frag)
 }
 
-func decodeDirFrag(d *wire.Decoder) DirFrag { return DirFrag{Ino: d.U64(), Frag: d.U32()} }
+func decodeDirFrag(d *wire.Decoder) cephmds.DirFrag {
+	return cephmds.DirFrag{Ino: d.U64(), Frag: d.U32()}
+}
 
-func dirFragKey(f DirFrag) orderKey {
+func dirFragKey(f cephmds.DirFrag) orderKey {
 	return orderKey{a: f.Ino, b: uint64(f.Frag&0xffffff)<<8 | uint64(f.Frag>>24)}
 }
 
-func encodeReqID(e *wire.Encoder, r MetaReqID) {
+func encodeReqID(e *wire.Encoder, r cephmds.MetaReqID) {
 	e.U8(r.Name.Type)
 	e.U64(uint64(r.Name.Num))
 	e.U64(r.TID)
 }
 
-func decodeReqID(d *wire.Decoder) MetaReqID {
-	return MetaReqID{Name: EntityName{Type: d.U8(), Num: int64(d.U64())}, TID: d.U64()}
+func decodeReqID(d *wire.Decoder) cephmds.MetaReqID {
+	return cephmds.MetaReqID{Name: cephmds.EntityName{Type: d.U8(), Num: int64(d.U64())}, TID: d.U64()}
 }
 
-func reqIDKey(r MetaReqID) orderKey {
+func reqIDKey(r cephmds.MetaReqID) orderKey {
 	return orderKey{a: uint64(r.Name.Type), b: uint64(r.Name.Num) ^ 1<<63, c: r.TID}
 }
 
@@ -275,12 +214,12 @@ func encodeBool(e *wire.Encoder, v bool) {
 func decodeBool(d *wire.Decoder) bool {
 	v := d.U8()
 	if v > 1 {
-		d.Fail(ErrPeerMessageContent)
+		d.Fail(cephmds.ErrPeerMessageContent)
 	}
 	return v == 1
 }
 
-func encodeDirFrags(e *wire.Encoder, frags []DirFrag) {
+func encodeDirFrags(e *wire.Encoder, frags []cephmds.DirFrag) {
 	e.U32(uint32(len(frags)))
 	for _, f := range frags {
 		encodeDirFrag(e, f)
@@ -288,12 +227,12 @@ func encodeDirFrags(e *wire.Encoder, frags []DirFrag) {
 }
 
 // decodeDirFrags reads a std::vector or std::list of dirfrag_t in order.
-func decodeDirFrags(d *wire.Decoder) []DirFrag {
+func decodeDirFrags(d *wire.Decoder) []cephmds.DirFrag {
 	n := d.Count(12, MaxPeerEntries)
 	if n == 0 {
 		return nil
 	}
-	out := make([]DirFrag, n)
+	out := make([]cephmds.DirFrag, n)
 	for i := range out {
 		out[i] = decodeDirFrag(d)
 	}
@@ -343,7 +282,7 @@ func decodePeerRankSet(d *wire.Decoder) []int32 {
 	for i := range out {
 		out[i] = int32(d.U32())
 		if i > 0 && out[i] <= out[i-1] {
-			d.Fail(ErrPeerMessageContent)
+			d.Fail(cephmds.ErrPeerMessageContent)
 		}
 	}
 	return out
@@ -403,7 +342,7 @@ func walkMap(d *wire.Decoder, minEntry uint32, key keyReader, value valueReader)
 	for i := 0; i < n && d.Err() == nil; i++ {
 		k := key(d)
 		if i > 0 && compareKeys(k, previous) <= 0 {
-			d.Fail(ErrPeerMessageContent)
+			d.Fail(cephmds.ErrPeerMessageContent)
 		}
 		previous = k
 		if value != nil {
@@ -440,7 +379,7 @@ func skipBytes(d *wire.Decoder) { d.Bytes() }
 // errNestedVersion refuses a nested structure whose version or compat is not
 // the pinned one; it is content, so it wraps ErrPeerMessageContent as well
 // as wire.ErrVersion.
-var errNestedVersion = fmt.Errorf("%w: nested structure version: %w", ErrPeerMessageContent, wire.ErrVersion)
+var errNestedVersion = fmt.Errorf("%w: nested structure version: %w", cephmds.ErrPeerMessageContent, wire.ErrVersion)
 
 // peerNested reads a nested ENCODE_START envelope that must carry exactly
 // version and compat and returns a decoder over its body.
@@ -456,11 +395,11 @@ func peerNested(d *wire.Decoder, version, compat uint8) *wire.Decoder {
 }
 
 // decodePeerFilePath reads a filepath, whose encoder writes struct_v 1.
-func decodePeerFilePath(d *wire.Decoder) FilePath {
+func decodePeerFilePath(d *wire.Decoder) cephmds.FilePath {
 	if d.U8() != 1 {
 		d.Fail(errNestedVersion)
 	}
-	return FilePath{Ino: d.U64(), Path: d.String()}
+	return cephmds.FilePath{Ino: d.U64(), Path: d.String()}
 }
 
 // structOf checks a nested ENCODE_START envelope with the pinned version and
@@ -481,7 +420,7 @@ func structOf(version, compat uint8, body valueReader) valueReader {
 func skipEntityInst(d *wire.Decoder) {
 	d.Raw(9)
 	if d.U8() != 1 {
-		d.Fail(ErrPeerMessageContent)
+		d.Fail(cephmds.ErrPeerMessageContent)
 	}
 	structOf(1, 1, nil)(d)
 }
@@ -533,41 +472,6 @@ func putCollection(e *wire.Encoder, what string, raw []byte, walk valueReader) e
 	return nil
 }
 
-// PeerMessage holds exactly one decoded cache or migrator message.
-type PeerMessage struct {
-	// Cache port.
-	Resolve           *Resolve
-	ResolveAck        *ResolveAck
-	CacheRejoin       *CacheRejoin
-	Discover          *Discover
-	DiscoverReply     *DiscoverReply
-	DirUpdate         *DirUpdate
-	CacheExpire       *CacheExpire
-	DentryUnlink      *DentryUnlink
-	DentryLink        *DentryLink
-	FragmentNotify    *FragmentNotify
-	FragmentNotifyAck *FragmentNotifyAck
-	FindIno           *FindIno
-	FindInoReply      *FindInoReply
-	OpenIno           *OpenIno
-	OpenInoReply      *OpenInoReply
-	SnapUpdate        *SnapUpdate
-	// Migrator port.
-	ExportDirDiscover    *ExportDirDiscover
-	ExportDirDiscoverAck *ExportDirDiscoverAck
-	ExportDirCancel      *ExportDirCancel
-	ExportDirPrep        *ExportDirPrep
-	ExportDirPrepAck     *ExportDirPrepAck
-	ExportDir            *ExportDir
-	ExportDirAck         *ExportDirAck
-	ExportDirNotify      *ExportDirNotify
-	ExportDirNotifyAck   *ExportDirNotifyAck
-	ExportDirFinish      *ExportDirFinish
-	ExportCaps           *ExportCaps
-	ExportCapsAck        *ExportCapsAck
-	GatherCaps           *GatherCaps
-}
-
 func decodeInto[T any](dst **T, decode func(message.Message, uint32) (T, error), m message.Message, limit uint32) error {
 	v, err := decode(m, limit)
 	if err != nil {
@@ -581,7 +485,7 @@ func decodeInto[T any](dst **T, decode func(message.Message, uint32) (T, error),
 // port messages above; known=false (and no error) for any other type, which
 // the caller delivers raw. MMDSMap is not part of this inventory: it is
 // decoded by DecodeMDSMapMessage.
-func DecodePeerMessage(m message.Message, limit uint32) (p PeerMessage, known bool, err error) {
+func DecodePeerMessage(m message.Message, limit uint32) (p cephmds.PeerMessage, known bool, err error) {
 	switch m.Type {
 	case ceph.MDSResolveMessage:
 		err = decodeInto(&p.Resolve, DecodeResolve, m, limit)
@@ -642,10 +546,10 @@ func DecodePeerMessage(m message.Message, limit uint32) (p PeerMessage, known bo
 	case ceph.MDSGatherCapsMessage:
 		err = decodeInto(&p.GatherCaps, DecodeGatherCaps, m, limit)
 	default:
-		return PeerMessage{}, false, nil
+		return cephmds.PeerMessage{}, false, nil
 	}
 	if err != nil {
-		return PeerMessage{}, true, err
+		return cephmds.PeerMessage{}, true, err
 	}
 	return p, true, nil
 }
@@ -653,7 +557,7 @@ func DecodePeerMessage(m message.Message, limit uint32) (p PeerMessage, known bo
 // EncodePeerMessage encodes the one set field of p with its message's
 // encoder; a PeerMessage with no field or more than one set is refused with
 // ErrPeerMessageContent.
-func EncodePeerMessage(p PeerMessage, limit uint32) (message.Message, error) {
+func EncodePeerMessage(p cephmds.PeerMessage, limit uint32) (message.Message, error) {
 	var set []func() (message.Message, error)
 	add := func(present bool, encode func() (message.Message, error)) {
 		if present {

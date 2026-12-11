@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 // These are deterministic synthetic wire captures, not native lock tests.
 // Client.cc:2131 and 2277 exclude only SETFILELOCK from oldest_tid. The MDS
 // likewise excludes it from journaled completed requests (Server.cc:2365).
-func filelockOldestSubmit(t *testing.T, ctx context.Context, s *Session, p *mdsTestPeer, request Request) (*RequestCall, mdsproto.ClientRequest) {
+func filelockOldestSubmit(t *testing.T, ctx context.Context, s *Session, p *mdsTestPeer, request Request) (*RequestCall, cephmds.ClientRequest) {
 	t.Helper()
 	call, err := s.Submit(ctx, request)
 	if err != nil {
@@ -24,7 +25,7 @@ func filelockOldestSubmit(t *testing.T, ctx context.Context, s *Session, p *mdsT
 	return call, filelockOldestCapture(t, p, call)
 }
 
-func filelockOldestCapture(t *testing.T, p *mdsTestPeer, call *RequestCall) mdsproto.ClientRequest {
+func filelockOldestCapture(t *testing.T, p *mdsTestPeer, call *RequestCall) cephmds.ClientRequest {
 	t.Helper()
 	message := p.next(t)
 	request, err := mdsproto.DecodeClientRequest(message, 0)
@@ -46,7 +47,7 @@ func filelockOldestComplete(t *testing.T, ctx context.Context, p *mdsTestPeer, c
 	}
 }
 
-func filelockOldestWant(t *testing.T, label string, got mdsproto.ClientRequest, want uint64) {
+func filelockOldestWant(t *testing.T, label string, got cephmds.ClientRequest, want uint64) {
 	t.Helper()
 	if got.OldestClientTID != want {
 		t.Errorf("%s: wire oldest_client_tid=%d, want %d (op %#x)", label, got.OldestClientTID, want, got.Op)
@@ -55,26 +56,26 @@ func filelockOldestWant(t *testing.T, label string, got mdsproto.ClientRequest, 
 
 func TestMDSFilelockOldestSkipsOnlySetFilelock(t *testing.T) {
 	_, _, s, p, ctx := cephfsOpen(t)
-	lock1, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpSetFileLock})
+	lock1, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: cephmds.OpSetFileLock})
 	filelockOldestWant(t, "lock alone", request, 0)
-	ordinary1, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpSetxattr})
+	ordinary1, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: cephmds.OpSetxattr})
 	filelockOldestWant(t, "ordinary after older lock", request, ordinary1.Transaction())
-	lock2, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpSetFileLock})
+	lock2, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: cephmds.OpSetFileLock})
 	filelockOldestWant(t, "lock while ordinary pending", request, ordinary1.Transaction())
-	ordinary2, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpGetattr})
+	ordinary2, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: cephmds.OpGetattr})
 	filelockOldestWant(t, "two ordinary pending", request, ordinary1.Transaction())
 	filelockOldestComplete(t, ctx, p, ordinary1)
-	ordinary3, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpGetFileLock})
+	ordinary3, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: cephmds.OpGetFileLock})
 	filelockOldestWant(t, "GETFILELOCK remains ordinary", request, ordinary2.Transaction())
 	filelockOldestComplete(t, ctx, p, ordinary2)
 	filelockOldestComplete(t, ctx, p, ordinary3)
 	// A read-only operation still participates, including WANT_DENTRY. The
 	// product's existing refusal of caller ASYNC is outside this correction.
-	ordinary4, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpGetattr, Flags: RequestFlagWantDentry})
+	ordinary4, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: cephmds.OpGetattr, Flags: cephmds.RequestFlagWantDentry})
 	filelockOldestWant(t, "ordinary after completed requests", request, ordinary4.Transaction())
 	filelockOldestComplete(t, ctx, p, ordinary4)
 	filelockOldestComplete(t, ctx, p, lock1)
-	lock3, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: OpSetFileLock})
+	lock3, request := filelockOldestSubmit(t, ctx, s, p, Request{Op: cephmds.OpSetFileLock})
 	filelockOldestWant(t, "only locks remain", request, 0)
 	filelockOldestComplete(t, ctx, p, lock2)
 	filelockOldestComplete(t, ctx, p, lock3)
@@ -84,8 +85,8 @@ func TestMDSFilelockOldestForwardedOrdinarySkipsDestinationLock(t *testing.T) {
 	c, peers, ctx := forwardBindingClient(t)
 	source, p0 := openForwardBindingSession(t, c, peers, ctx, 7, 0, "17")
 	destination, p1 := openForwardBindingSession(t, c, peers, ctx, 7, 1, "0")
-	lock, _ := filelockOldestSubmit(t, ctx, destination, p1, Request{Op: OpSetFileLock})
-	call, original := filelockOldestSubmit(t, ctx, source, p0, Request{Op: OpGetattr, Stamp: Time{Seconds: 7, Nanoseconds: 11}})
+	lock, _ := filelockOldestSubmit(t, ctx, destination, p1, Request{Op: cephmds.OpSetFileLock})
+	call, original := filelockOldestSubmit(t, ctx, source, p0, Request{Op: cephmds.OpGetattr, Stamp: cephmds.Time{Seconds: 7, Nanoseconds: 11}})
 	f := wire.Encoder{}
 	f.U32(1)
 	f.U32(1)
@@ -110,8 +111,8 @@ func TestMDSFilelockOldestForwardedOrdinarySkipsDestinationLock(t *testing.T) {
 func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	c, peers, ctx := cephfsTestClient(t)
 	previous, p0 := openForwardBindingSession(t, c, peers, ctx, 7, 0, "17")
-	lock, _ := filelockOldestSubmit(t, ctx, previous, p0, Request{Op: OpSetFileLock})
-	ordinary, original := filelockOldestSubmit(t, ctx, previous, p0, Request{Op: OpSetxattr, Stamp: Time{Seconds: 17, Nanoseconds: 23}})
+	lock, _ := filelockOldestSubmit(t, ctx, previous, p0, Request{Op: cephmds.OpSetFileLock})
+	ordinary, original := filelockOldestSubmit(t, ctx, previous, p0, Request{Op: cephmds.OpSetxattr, Stamp: cephmds.Time{Seconds: 17, Nanoseconds: 23}})
 	p0.send(t, cephfsReply(ordinary.op, ordinary.Transaction(), 0, false, nil))
 	if reply, err := ordinary.Wait(ctx); err != nil || reply.Safe {
 		t.Fatal("could not establish the unsafe ordinary request", reply, err)
@@ -168,7 +169,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	if reconnect := peer.next(t); reconnect.Type != ceph.ClientReconnectMessage {
 		t.Fatal("explicit resubmissions did not precede reconnect", reconnect.Type)
 	}
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 	var got result
 	select {
 	case got = <-done:

@@ -18,9 +18,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -203,7 +203,7 @@ func monInboundNames(vectors map[string]monServiceVector) []string {
 func monEchoValue(v any) any {
 	switch v := v.(type) {
 	case cephmon.MonProbe, cephmon.MonSync, cephmon.MonElection, cephmon.MonPing, cephmon.MonPaxos, cephmon.MonJoin, cephmon.MonForward, cephmon.MonRoute, cephmon.MonTimeCheck2,
-		cephmon.MonScrub, cephmon.MonGlobalID, cephmon.MonUsedPendingKeys, cephmon.MonHealthChecks, cephmon.LogAck, cephosd.OSDMarkMeDown, presence.MDSBeacon:
+		cephmon.MonScrub, cephmon.MonGlobalID, cephmon.MonUsedPendingKeys, cephmon.MonHealthChecks, cephmon.LogAck, cephosd.OSDMarkMeDown, cephmds.Beacon:
 		return v
 	case cephmon.LogBatch:
 		return LogPush{Batch: v}
@@ -270,7 +270,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 			DeviceClass: "ssd"},
 		"get-version":      cephmon.MonGetVersionRequest{Handle: 37, What: "osdmap"},
 		"mds-load-targets": cephmon.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
-		"remove-snaps":     RemoveSnaps{Snaps: presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
+		"remove-snaps":     RemoveSnaps{Snaps: cephmds.RemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
 		"osd-beacon": cephosd.OSDBeacon{PaxosVersion: 44, PGs: []cephosd.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
 			LastPurgedSnapsScrub: ceph.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
 		"osd-pg-temp": cephosd.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
@@ -286,7 +286,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 		}
 		return
 	case "mds-beacon":
-		b, ok := v.(presence.MDSBeacon)
+		b, ok := v.(cephmds.Beacon)
 		if !ok || b.FSID != monNativeFSID || b.GlobalID != 4300 || b.Name != "a" || b.Seq != 6 || b.LastEpochSeen != 50 {
 			t.Errorf("%s: decoded %+v", name, v)
 		}
@@ -348,7 +348,7 @@ func TestMonMessagesEncodeNative(t *testing.T) {
 		{"mgr-digest", policy.MonMgrPeerFeatures, MgrDigest{MonStatus: []byte(`{"quorum":[0]}`),
 			Health: []byte(`{"status":"HEALTH_OK"}`)}},
 		{"nvmeof-map", policy.MonClientPeerFeatures, NVMeofGwMap{Epoch: 10, Map: []byte{1, 1, 4, 0, 0, 0, 0, 0, 0, 0}}},
-		{"remove-snaps-push", policy.MonOSDPeerFeatures, presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {6}}}},
+		{"remove-snaps-push", policy.MonOSDPeerFeatures, cephmds.RemoveSnaps{Snaps: map[int32][]uint64{3: {6}}}},
 	}
 	for _, c := range cases {
 		want := monServiceMessage(t, vectors, c.name)

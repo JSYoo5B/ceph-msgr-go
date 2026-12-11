@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"maps"
 	"slices"
@@ -61,15 +62,6 @@ const (
 )
 
 func (s SessionState) terminal() bool { return s >= SessionClosed }
-
-// Raw MClientSession operations delivered as events.
-const (
-	SessionOpOpen          = mdsproto.SessionOpen
-	SessionOpStale         = mdsproto.SessionStale
-	SessionOpRecallState   = mdsproto.SessionRecallState
-	SessionOpFlushMessage  = mdsproto.SessionFlushMessage
-	SessionOpForceReadOnly = mdsproto.SessionForceReadOnly
-)
 
 // SessionClientFeatures is the CephFS client feature bitset a session
 // declares without EnableCephFS: bits 0-8 and 10 (raw little-endian
@@ -155,10 +147,10 @@ type SessionEvent struct {
 	Arrival            uint64
 	Type               uint16
 	Transaction        uint64
-	Caps               *Caps
-	Lease              *Lease
-	Snap               *Snap
-	Quota              *Quota
+	Caps               *cephmds.Caps
+	Lease              *cephmds.Lease
+	Snap               *cephmds.Snap
+	Quota              *cephmds.Quota
 	Op                 uint32
 	Sequence           uint64
 	MaxCaps, MaxLeases uint32
@@ -239,7 +231,7 @@ type Session struct {
 	// uuid is the client metadata "uuid" this session opened with, which
 	// Reclaim refuses to target; reclaim holds the one pending reclaim wait.
 	uuid    string
-	reclaim chan mdsproto.ReclaimReply
+	reclaim chan cephmds.ReclaimReply
 	// reclaimUncertain is set when a reclaim wait ended without its reply. The
 	// reply carries no request identity, so a late one could not be told from
 	// the answer to a new reclaim; further reclaims on this session are refused.

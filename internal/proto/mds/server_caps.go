@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -22,20 +23,20 @@ func checkCapsForm(features uint64) error {
 // and unused field and a non-negative pool; an EXPORT carries only the cap
 // peer in its body (zero padding follows), a peer exists only for EXPORT and
 // IMPORT, and without MDS_INLINE_DATA the inline data is empty.
-func checkCaps(c Caps, features uint64) error {
+func checkCaps(c cephmds.Caps, features uint64) error {
 	if c.Layout.CASHash != 0 || c.Layout.ObjectStripeUnit != 0 || c.Layout.Unused != 0 || c.Layout.Pool < 0 {
 		return serverContent("MClientCaps legacy layout carries fields to_legacy does not write")
 	}
-	if c.Op == CapOpExport {
-		body := Caps{Op: c.Op, Size: c.Size, MaxSize: c.MaxSize, TruncateSize: c.TruncateSize, TruncateSeq: c.TruncateSeq,
+	if c.Op == cephmds.CapOpExport {
+		body := cephmds.Caps{Op: c.Op, Size: c.Size, MaxSize: c.MaxSize, TruncateSize: c.TruncateSize, TruncateSeq: c.TruncateSeq,
 			MTime: c.MTime, ATime: c.ATime, CTime: c.CTime, TimeWarpSeq: c.TimeWarpSeq}
 		body.Layout = c.Layout
 		body.Layout.PoolNamespace = ""
-		if body.Size != 0 || body.MaxSize != 0 || body.TruncateSize != 0 || body.TruncateSeq != 0 || body.MTime != (Time{}) ||
-			body.ATime != (Time{}) || body.CTime != (Time{}) || body.TimeWarpSeq != 0 || body.Layout != (FileLayout{}) {
+		if body.Size != 0 || body.MaxSize != 0 || body.TruncateSize != 0 || body.TruncateSeq != 0 || body.MTime != (cephmds.Time{}) ||
+			body.ATime != (cephmds.Time{}) || body.CTime != (cephmds.Time{}) || body.TimeWarpSeq != 0 || body.Layout != (cephmds.FileLayout{}) {
 			return serverContent("MClientCaps EXPORT carries non-export body fields")
 		}
-	} else if c.Op != CapOpImport && c.Peer != (CapPeer{}) {
+	} else if c.Op != cephmds.CapOpImport && c.Peer != (cephmds.CapPeer{}) {
 		return serverContent("MClientCaps op %d carries a cap peer", c.Op)
 	}
 	if features&featureMDSInlineData == 0 && len(c.InlineData) != 0 {
@@ -50,7 +51,7 @@ func checkCaps(c Caps, features uint64) error {
 // tid as the header TID (the client's flush TID on a FLUSH_ACK or
 // FLUSHSNAP_ACK, 0 otherwise). Xattrs is the middle segment. checkCaps'
 // content rules apply.
-func EncodeServerCaps(c Caps, tid uint64, features uint64, limit uint32) (message.Message, error) {
+func EncodeServerCaps(c cephmds.Caps, tid uint64, features uint64, limit uint32) (message.Message, error) {
 	if err := checkCapsForm(features); err != nil {
 		return message.Message{}, err
 	}
@@ -67,46 +68,39 @@ func EncodeServerCaps(c Caps, tid uint64, features uint64, limit uint32) (messag
 // decodeServerCaps decodes a client's MClientCaps 12/1 (UPDATE, FLUSH,
 // FLUSHSNAP, RELEASE, DROP and the rest) on a session with FLOCK and
 // EXPORT_PEER; the xattr blob must exactly fill the middle segment.
-func decodeServerCaps(m message.Message, features uint64, limit uint32) (Caps, error) {
+func decodeServerCaps(m message.Message, features uint64, limit uint32) (cephmds.Caps, error) {
 	if err := serverEnvelope(m, ceph.ClientCapsMessage, limit, true, false, [2]uint16{capsVersion, 1}); err != nil {
-		return Caps{}, err
+		return cephmds.Caps{}, err
 	}
 	if err := checkCapsForm(features); err != nil {
-		return Caps{}, err
+		return cephmds.Caps{}, err
 	}
 	c, err := DecodeCaps(m, limit)
 	if err != nil {
-		return Caps{}, serverDecoded(err)
+		return cephmds.Caps{}, serverDecoded(err)
 	}
 	if err := checkCaps(c, features); err != nil {
-		return Caps{}, err
+		return cephmds.Caps{}, err
 	}
 	return c, nil
 }
 
-// CapRelease is a decoded MClientCapRelease: the released capabilities and
-// the client's OSD epoch barrier.
-type CapRelease struct {
-	Items           []CapItem
-	OSDEpochBarrier uint32
-}
-
-func decodeServerCapRelease(m message.Message, limit uint32) (CapRelease, error) {
+func decodeServerCapRelease(m message.Message, limit uint32) (cephmds.CapRelease, error) {
 	if err := serverEnvelope(m, ceph.ClientCapReleaseMessage, limit, false, false, [2]uint16{2, 1}); err != nil {
-		return CapRelease{}, err
+		return cephmds.CapRelease{}, err
 	}
 	items, barrier, err := DecodeCapRelease(m, limit)
 	if err != nil {
-		return CapRelease{}, serverDecoded(err)
+		return cephmds.CapRelease{}, serverDecoded(err)
 	}
-	return CapRelease{Items: items, OSDEpochBarrier: barrier}, nil
+	return cephmds.CapRelease{Items: items, OSDEpochBarrier: barrier}, nil
 }
 
 // decodeServerLease decodes a client's MClientLease 1/1 (a stock client
 // sends RELEASE and RENEW).
-func decodeServerLease(m message.Message, limit uint32) (Lease, error) {
+func decodeServerLease(m message.Message, limit uint32) (cephmds.Lease, error) {
 	if err := serverEnvelope(m, ceph.ClientLeaseMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
-		return Lease{}, err
+		return cephmds.Lease{}, err
 	}
 	l, err := DecodeLease(m, limit)
 	return l, serverDecoded(err)
@@ -114,7 +108,7 @@ func decodeServerLease(m message.Message, limit uint32) (Lease, error) {
 
 // EncodeServerLease builds the MClientLease 1/1 an MDS sends (a REVOKE, or a
 // RENEW answer that copies the client's lease); TID 0.
-func EncodeServerLease(l Lease, limit uint32) (message.Message, error) {
+func EncodeServerLease(l cephmds.Lease, limit uint32) (message.Message, error) {
 	if err := serverWithin(limit, uint64(len(l.DentryName))); err != nil {
 		return message.Message{}, err
 	}
@@ -123,7 +117,7 @@ func EncodeServerLease(l Lease, limit uint32) (message.Message, error) {
 
 // EncodeSnap builds MClientSnap 1/1 (ceph_mds_snap_head, the split inodes and
 // realms, then the consumer's snap trace blob); TID 0.
-func EncodeSnap(s Snap, limit uint32) (message.Message, error) {
+func EncodeSnap(s cephmds.Snap, limit uint32) (message.Message, error) {
 	if uint64(len(s.SplitInos)) > MaxSnapSplitEntries || uint64(len(s.SplitRealms)) > MaxSnapSplitEntries {
 		return message.Message{}, serverContent("%d split inodes, %d split realms", len(s.SplitInos), len(s.SplitRealms))
 	}
@@ -148,7 +142,7 @@ func EncodeSnap(s Snap, limit uint32) (message.Message, error) {
 
 // EncodeQuota builds MClientQuota 1/1 (the inode, its recursive statistics
 // and quota_info_t 1/1); TID 0.
-func EncodeQuota(q Quota, limit uint32) (message.Message, error) {
+func EncodeQuota(q cephmds.Quota, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	e.U64(q.Ino)
 	encodeTime(&e, q.RCTime)
@@ -160,20 +154,6 @@ func EncodeQuota(q Quota, limit uint32) (message.Message, error) {
 	b.U64(uint64(q.MaxFiles))
 	e.Struct(1, 1, b.Data)
 	return serverMessage(ceph.ClientQuotaMessage, 1, 1, 0, e.Data, nil, nil, limit)
-}
-
-// ClientMetric is one ClientMetricMessage: the metric type and its
-// ENCODE_START envelope (version, compat, raw body), which the consumer
-// interprets.
-type ClientMetric struct {
-	Type            uint32
-	Version, Compat uint8
-	Payload         []byte
-}
-
-// ClientMetrics is a decoded MClientMetrics.
-type ClientMetrics struct {
-	Updates []ClientMetric
 }
 
 // clientMetricVersions is each metric type a pinned client encodes (0 CAP_INFO
@@ -189,17 +169,17 @@ var clientMetricVersions = map[uint32][2]uint8{
 // priority CEPH_MSG_PRIO_HIGH-1): a std::vector of ClientMetricMessage, each
 // a u32 type and the payload's envelope at that type's pinned version and
 // compat. Payload bodies stay raw, bounded by the frame.
-func decodeClientMetrics(m message.Message, limit uint32) (ClientMetrics, error) {
+func decodeClientMetrics(m message.Message, limit uint32) (cephmds.ClientMetrics, error) {
 	if err := serverEnvelope(m, ceph.ClientMetricsMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
-		return ClientMetrics{}, err
+		return cephmds.ClientMetrics{}, err
 	}
 	d := cloneFront(m)
-	var out ClientMetrics
+	var out cephmds.ClientMetrics
 	if n := d.Count(4+6, MaxClientMetrics); n != 0 {
-		out.Updates = make([]ClientMetric, n)
+		out.Updates = make([]cephmds.ClientMetric, n)
 	}
 	for i := range out.Updates {
-		u := ClientMetric{Type: d.U32(), Version: d.U8(), Compat: d.U8()}
+		u := cephmds.ClientMetric{Type: d.U32(), Version: d.U8(), Compat: d.U8()}
 		u.Payload = cloneOrNil(d.Bytes())
 		if v, ok := clientMetricVersions[u.Type]; d.Err() == nil && (!ok || v != [2]uint8{u.Version, u.Compat}) {
 			d.Fail(serverContent("client metric type %d at %d/%d", u.Type, u.Version, u.Compat))
@@ -207,51 +187,38 @@ func decodeClientMetrics(m message.Message, limit uint32) (ClientMetrics, error)
 		out.Updates[i] = u
 	}
 	if err := d.Done(); err != nil {
-		return ClientMetrics{}, serverDecoded(err)
+		return cephmds.ClientMetrics{}, serverDecoded(err)
 	}
 	return out, nil
-}
-
-// InboundReconnect is a decoded MClientReconnect. Version is the header
-// version: 5 (compat 4) with realms and the "more" flag, or 3 (compat 3,
-// the form a stock client lets an MDSENC session select when the MDS lacks
-// MULTI_RECONNECT), which holds only the capabilities: the pinned v3 encoder
-// writes no realms (its realm loop sits in the version-1 branch) and no
-// "more" flag.
-type InboundReconnect struct {
-	Version uint16
-	Caps    []CapReconnect
-	Realms  []RealmReconnect
-	More    bool
 }
 
 // decodeServerReconnect decodes a client's MClientReconnect from its data
 // segment: 5/4, or 3/3 on a session with MDSENC. The v2 and v1 forms of
 // sessions without MDSENC are not implemented.
-func decodeServerReconnect(m message.Message, features uint64, limit uint32) (InboundReconnect, error) {
+func decodeServerReconnect(m message.Message, features uint64, limit uint32) (cephmds.InboundReconnect, error) {
 	if err := serverEnvelope(m, ceph.ClientReconnectMessage, limit, false, true, [2]uint16{reconnectVersion, reconnectCompat}, [2]uint16{3, 3}); err != nil {
-		return InboundReconnect{}, err
+		return cephmds.InboundReconnect{}, err
 	}
 	if len(m.Front) != 0 {
-		return InboundReconnect{}, message.ErrFrame
+		return cephmds.InboundReconnect{}, message.ErrFrame
 	}
 	if m.Version == reconnectVersion {
 		caps, realms, more, err := DecodeReconnect(m, limit)
 		if err != nil {
-			return InboundReconnect{}, serverDecoded(err)
+			return cephmds.InboundReconnect{}, serverDecoded(err)
 		}
-		return InboundReconnect{Version: m.Version, Caps: caps, Realms: realms, More: more}, nil
+		return cephmds.InboundReconnect{Version: m.Version, Caps: caps, Realms: realms, More: more}, nil
 	}
 	if features&featureMDSEnc == 0 {
-		return InboundReconnect{}, serverVersion("MClientReconnect header 3 on a session without MDSENC")
+		return cephmds.InboundReconnect{}, serverVersion("MClientReconnect header 3 on a session without MDSENC")
 	}
 	raw := bytes.Clone(m.Data)
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
 	caps := decodeReconnectCaps(d)
 	if err := d.Done(); err != nil {
-		return InboundReconnect{}, serverDecoded(err)
+		return cephmds.InboundReconnect{}, serverDecoded(err)
 	}
-	return InboundReconnect{Version: 3, Caps: caps}, nil
+	return cephmds.InboundReconnect{Version: 3, Caps: caps}, nil
 }
 
 // CheckReconnectVersion refuses, with ErrServerMessageVersion, a
@@ -270,22 +237,14 @@ func CheckReconnectVersion(version uint16, mdsFeatures []byte) error {
 	return nil
 }
 
-// Reclaim is a decoded MClientReclaim: the uuid of the session to reclaim
-// and the flags (ReclaimReset, ReclaimFinish), whose meaning the consumer
-// checks.
-type Reclaim struct {
-	UUID  string
-	Flags uint32
-}
-
-func decodeServerReclaim(m message.Message, limit uint32) (Reclaim, error) {
+func decodeServerReclaim(m message.Message, limit uint32) (cephmds.Reclaim, error) {
 	if err := serverEnvelope(m, ceph.ClientReclaimMessage, limit, false, false, [2]uint16{1, 1}); err != nil {
-		return Reclaim{}, err
+		return cephmds.Reclaim{}, err
 	}
 	d := cloneFront(m)
-	r := Reclaim{UUID: d.String(), Flags: d.U32()}
+	r := cephmds.Reclaim{UUID: d.String(), Flags: d.U32()}
 	if err := d.Done(); err != nil {
-		return Reclaim{}, serverDecoded(err)
+		return cephmds.Reclaim{}, serverDecoded(err)
 	}
 	return r, nil
 }
@@ -298,7 +257,7 @@ const maxReclaimAddresses = 64
 // in its versioned form: the result, the OSD map epoch and the reclaimed
 // session's addresses. Each address needs an IPv4 or IPv6 endpoint (the
 // native AF_UNSPEC form is not written); TID 0.
-func EncodeReclaimReply(r ReclaimReply, features uint64, limit uint32) (message.Message, error) {
+func EncodeReclaimReply(r cephmds.ReclaimReply, features uint64, limit uint32) (message.Message, error) {
 	if features&featureMsgAddr2 == 0 || features&featureServerNautilus != featureServerNautilus {
 		return message.Message{}, serverVersion("MClientReclaimReply addresses for a session without MSG_ADDR2 or SERVER_NAUTILUS are not implemented")
 	}

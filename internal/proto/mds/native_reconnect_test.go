@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -141,38 +142,38 @@ func nativeFilelockBlob(fcntl, flock []nativeFilelockReceipt) []byte {
 // 0x400, FILE_RD 0x800, FILE_WR 0x1000, FILE_BUFFER 0x2000.
 var nativeReconnectInputs = []struct {
 	name   string
-	caps   []CapReconnect
-	realms []RealmReconnect
+	caps   []cephmds.CapReconnect
+	realms []cephmds.RealmReconnect
 	more   bool
 }{
 	{name: "mds-reconnect-native-reconnect-two-caps",
-		caps: []CapReconnect{
+		caps: []cephmds.CapReconnect{
 			{Ino: 0x10000000005, CapID: 0x7002, Wanted: 0x3c00, Issued: 0x3d55, SnapRealm: 0x10000000004, PathBase: 0x10000000004,
 				Path: "data.bin", SnapFollows: 9, Flock: nativeFilelockBlob(nativeReconnectLocks.fcntl, nativeReconnectLocks.flock)},
 			{Ino: 0x10000000003, CapID: 0x7001, Wanted: 0x100, Issued: 0x115, SnapRealm: 1, PathBase: 1, Path: "dir"},
 		},
-		realms: []RealmReconnect{{Ino: 0x10000000004, Seq: 9, Parent: 1}, {Ino: 1, Seq: 3}}},
+		realms: []cephmds.RealmReconnect{{Ino: 0x10000000004, Seq: 9, Parent: 1}, {Ino: 1, Seq: 3}}},
 	{name: "mds-reconnect-native-reconnect-more",
-		caps: []CapReconnect{{Ino: 0x10000000006, CapID: 0x7003, Wanted: 0xc00, Issued: 0xd01, SnapRealm: 1, PathBase: 0x10000000003, Path: "notes.txt"}},
+		caps: []cephmds.CapReconnect{{Ino: 0x10000000006, CapID: 0x7003, Wanted: 0xc00, Issued: 0xd01, SnapRealm: 1, PathBase: 0x10000000003, Path: "notes.txt"}},
 		more: true},
 	{name: "mds-reconnect-native-reconnect-empty",
-		realms: []RealmReconnect{{Ino: 1, Seq: 3}}},
+		realms: []cephmds.RealmReconnect{{Ino: 1, Seq: 3}}},
 }
 
-func reconnectFromReceipt(t *testing.T, r *nativeReconnectReceipt) ([]CapReconnect, []RealmReconnect) {
+func reconnectFromReceipt(t *testing.T, r *nativeReconnectReceipt) ([]cephmds.CapReconnect, []cephmds.RealmReconnect) {
 	t.Helper()
-	var caps []CapReconnect
+	var caps []cephmds.CapReconnect
 	for _, c := range r.Caps {
 		flock := nilIfEmpty(mustHex(t, c.Flock))
 		if int(c.FlockLen) != len(flock) {
 			t.Fatal("native flock_len differs from the flock blob", c.FlockLen, len(flock))
 		}
-		caps = append(caps, CapReconnect{Ino: c.Ino, CapID: c.CapID, Wanted: c.Wanted, Issued: c.Issued, SnapRealm: c.SnapRealm,
+		caps = append(caps, cephmds.CapReconnect{Ino: c.Ino, CapID: c.CapID, Wanted: c.Wanted, Issued: c.Issued, SnapRealm: c.SnapRealm,
 			PathBase: c.PathBase, Path: c.Path, SnapFollows: c.SnapFollows, Flock: flock})
 	}
-	var realms []RealmReconnect
+	var realms []cephmds.RealmReconnect
 	for _, r := range r.Realms {
-		realms = append(realms, RealmReconnect{Ino: r.Ino, Seq: r.Seq, Parent: r.Parent})
+		realms = append(realms, cephmds.RealmReconnect{Ino: r.Ino, Seq: r.Seq, Parent: r.Parent})
 	}
 	return caps, realms
 }

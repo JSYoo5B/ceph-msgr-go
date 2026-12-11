@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
@@ -84,16 +85,16 @@ func testMDSMap(t *testing.T, epoch uint32) message.Message {
 	return message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: front}
 }
 
-func testMDSBeacon(gid uint64, state int32) presence.MDSBeacon {
-	b := presence.MDSBeacon{LastEpochSeen: 3, FSID: [16]byte{1}, GlobalID: gid, State: state, Seq: 4, Name: "a",
-		Compat: CompatSet{
-			Compatible:         FeatureSet{Names: []NamedFeature{}},
-			ReadOnlyCompatible: FeatureSet{Names: []NamedFeature{}},
-			Incompatible:       FeatureSet{Mask: 2, Names: []NamedFeature{{ID: 1, Name: "base v0.20"}}},
+func testMDSBeacon(gid uint64, state int32) cephmds.Beacon {
+	b := cephmds.Beacon{LastEpochSeen: 3, FSID: [16]byte{1}, GlobalID: gid, State: state, Seq: 4, Name: "a",
+		Compat: cephmds.CompatSet{
+			Compatible:         cephmds.FeatureSet{Names: []cephmds.NamedFeature{}},
+			ReadOnlyCompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}},
+			Incompatible:       cephmds.FeatureSet{Mask: 2, Names: []cephmds.NamedFeature{{ID: 1, Name: "base v0.20"}}},
 		},
 		MDSFeatures: 0x3fff,
 	}
-	if state == StateBoot {
+	if state == cephmds.StateBoot {
 		b.SysInfo = map[string]string{"hostname": "h"}
 	}
 	return b
@@ -197,23 +198,23 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	}
 
 	// A beacon naming another GID is refused before anything is sent.
-	if err := h.SendBeacon(ctx, testMDSBeacon(51, StateBoot)); !errors.Is(err, ErrBeaconIdentity) {
+	if err := h.SendBeacon(ctx, testMDSBeacon(51, cephmds.StateBoot)); !errors.Is(err, ErrBeaconIdentity) {
 		t.Fatal("foreign GID beacon", err)
 	}
-	if err := h.SendBeacon(ctx, presence.MDSBeacon{GlobalID: 50, State: StateStandby, SysInfo: map[string]string{"a": "b"}}); !errors.Is(err, ErrControlContent) {
+	if err := h.SendBeacon(ctx, cephmds.Beacon{GlobalID: 50, State: cephmds.StateStandby, SysInfo: map[string]string{"a": "b"}}); !errors.Is(err, cephmds.ErrDaemonControlContent) {
 		t.Fatal("sys_info outside boot", err)
 	}
-	boot := testMDSBeacon(50, StateBoot)
+	boot := testMDSBeacon(50, cephmds.StateBoot)
 	if err := h.SendBeacon(ctx, boot); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Subscribe(ctx, []cephmon.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SendLoadTargets(ctx, LoadTargets{GlobalID: 50, Targets: []int32{1, 3}}); err != nil {
+	if err := h.SendLoadTargets(ctx, cephmds.LoadTargets{GlobalID: 50, Targets: []int32{1, 3}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SendRemoveSnaps(ctx, presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}); err != nil {
+	if err := h.SendRemoveSnaps(ctx, cephmds.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.SendCommand(ctx, 9, []string{`{"prefix":"osd blocklist"}`}, []byte("in")); err != nil {
@@ -234,7 +235,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 		t.Fatal("consumer subscription")
 	}
 	targets := receivedOf(t, &f.Mu, &f.Received, ceph.MDSLoadTargetsMessage, 1)[0]
-	if want, _ := mdsproto.EncodeLoadTargets(mdsproto.LoadTargets{GlobalID: 50, Targets: []int32{1, 3}}, 0); string(targets.Front) != string(want.Front) {
+	if want, _ := mdsproto.EncodeLoadTargets(cephmds.LoadTargets{GlobalID: 50, Targets: []int32{1, 3}}, 0); string(targets.Front) != string(want.Front) {
 		t.Fatal("load targets")
 	}
 	snaps := receivedOf(t, &f.Mu, &f.Received, ceph.RemoveSnapsMessage, 1)[0]
@@ -247,13 +248,13 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	}
 
 	// Inbound: every type in arrival order, decoded where the role decodes.
-	reply := testMDSBeacon(50, StateStandby)
-	reply.Compat = CompatSet{Compatible: FeatureSet{Names: []NamedFeature{}}, ReadOnlyCompatible: FeatureSet{Names: []NamedFeature{}}, Incompatible: FeatureSet{Names: []NamedFeature{}}}
+	reply := testMDSBeacon(50, cephmds.StateStandby)
+	reply.Compat = cephmds.CompatSet{Compatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}, ReadOnlyCompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}, Incompatible: cephmds.FeatureSet{Names: []cephmds.NamedFeature{}}}
 	replyMessage, err := mdsproto.EncodeBeacon(reply, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapReply, _ := mdsproto.EncodeRemoveSnaps(mdsproto.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
+	snapReply, _ := mdsproto.EncodeRemoveSnaps(cephmds.RemoveSnaps{Snaps: map[int32][]uint64{2: {5, 4}}}, 0)
 	null := testMDSMap(t, math.MaxUint32)
 	osdMap := message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
 	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), daemontest.MgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
@@ -305,7 +306,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if _, err := h.Next(ctx); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("expired handle", err)
 	}
-	if err := h.SendBeacon(ctx, testMDSBeacon(50, StateStandby)); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+	if err := h.SendBeacon(ctx, testMDSBeacon(50, cephmds.StateStandby)); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send through an expired handle", err)
 	}
 	// The daemon reconnects; the new session needs a new handle.
@@ -450,7 +451,7 @@ func TestMDSDaemonDeliversNativeNullAndStandbyMaps(t *testing.T) {
 	if err != nil || standby.MDSMap == nil || standby.MDSMap.NullEpoch || standby.MDSMap.Update.Epoch != 12 {
 		t.Fatalf("native standby map delivered as %+v %v", standby.MDSMap, err)
 	}
-	if self := standby.MDSMap.Self; self == nil || self.GID != 4242 || self.Name != "go-a0" || self.Rank != -1 || self.State != StateStandby || self.StateSequence != 3 {
+	if self := standby.MDSMap.Self; self == nil || self.GID != 4242 || self.Name != "go-a0" || self.Rank != -1 || self.State != cephmds.StateStandby || self.StateSequence != 3 {
 		t.Fatalf("own standby entry %+v", standby.MDSMap.Self)
 	}
 	other, err := decodeMDSControl(native("mdsmap-standby"), uint8(ceph.EntityTypeMon), 3, 4243, 1<<20)

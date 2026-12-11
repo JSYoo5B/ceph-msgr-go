@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"slices"
 	"testing"
@@ -38,7 +39,7 @@ type cephfsHeadFlushAttempt struct {
 
 type cephfsHeadFlush struct {
 	Ino, Transaction uint64
-	Caps             mds.Caps
+	Caps             cephmds.Caps
 	Prepared         time.Time
 	Attempts         []cephfsHeadFlushAttempt `json:",omitempty"`
 }
@@ -63,7 +64,7 @@ func (f *cephfsHeadFlush) admitted() bool {
 // registers one flush TID for it (mark_caps_flushing) without sending. Both
 // happen under one agent lock so no concurrent check_caps can flush the same
 // dirty bits with another TID.
-func (a *cephfsCapAgent) prepareHeadFlush(ino, size uint64, mtime mds.Time, follows uint64) (*cephfsHeadFlush, error) {
+func (a *cephfsCapAgent) prepareHeadFlush(ino, size uint64, mtime cephmds.Time, follows uint64) (*cephfsHeadFlush, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err := a.markDirtyLocked(ino, size, mtime, follows, false, 0, nil); err != nil {
@@ -82,7 +83,7 @@ func (a *cephfsCapAgent) prepareHeadFlush(ino, size uint64, mtime mds.Time, foll
 	d.Flushing |= dirty
 	d.Dirty = 0
 	const flagSync = 1 // MClientCaps::FLAG_SYNC, as fsync's check_caps
-	msg := mds.Caps{Op: mds.CapOpUpdate, Ino: c.Ino, CapID: c.CapID, Seq: c.Seq, IssueSeq: c.IssueSeq, Caps: c.Implemented, Wanted: wanted, MigrateSeq: c.MSeq,
+	msg := cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: c.Ino, CapID: c.CapID, Seq: c.Seq, IssueSeq: c.IssueSeq, Caps: c.Implemented, Wanted: wanted, MigrateSeq: c.MSeq,
 		UID: c.UID, GID: c.GID, Mode: c.Mode, NLink: c.NLink, Size: c.Size, MaxSize: maxSize, TruncateSize: c.TruncateSize, TruncateSeq: c.TruncateSeq,
 		MTime: c.MTime, ATime: c.ATime, CTime: c.CTime, TimeWarpSeq: c.TimeWarpSeq, OSDEpochBarrier: a.barrier, CallerUID: ^uint32(0), CallerGID: ^uint32(0),
 		BTime: c.BTime, ChangeAttr: c.ChangeAttr, Flags: flagSync, Files: -1, Subdirs: -1, Dirty: dirty, SnapFollows: d.Follows, InlineVersion: c.InlineVersion,
@@ -114,7 +115,7 @@ func (a *cephfsCapAgent) headFlushOutcome(f *cephfsHeadFlush) string {
 
 // sendHeadFlushLocked sends the retained identity and metadata with the
 // current cap envelope and records the classified attempt.
-func (a *cephfsCapAgent) sendHeadFlushLocked(f *cephfsHeadFlush, kind string, status mds.SessionStatus, send func(context.Context, mds.Caps, uint64) error) error {
+func (a *cephfsCapAgent) sendHeadFlushLocked(f *cephfsHeadFlush, kind string, status mds.SessionStatus, send func(context.Context, cephmds.Caps, uint64) error) error {
 	c := a.caps[f.Ino]
 	if c == nil || c.CapID == 0 || c.Released {
 		return fmt.Errorf("head flush %d on %d lacks its current cap", f.Transaction, f.Ino)
@@ -143,7 +144,7 @@ func (a *cephfsCapAgent) sendHeadFlushLocked(f *cephfsHeadFlush, kind string, st
 
 // firstSendHeadFlush sends a prepared flush that was never admitted. An
 // admitted send is never repeated through this path; a refused one may be.
-func (a *cephfsCapAgent) firstSendHeadFlush(f *cephfsHeadFlush, status mds.SessionStatus, send func(context.Context, mds.Caps, uint64) error) error {
+func (a *cephfsCapAgent) firstSendHeadFlush(f *cephfsHeadFlush, status mds.SessionStatus, send func(context.Context, cephmds.Caps, uint64) error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.headFlushPendingLocked(f) || f.admitted() {
@@ -158,7 +159,7 @@ func (a *cephfsCapAgent) firstSendHeadFlush(f *cephfsHeadFlush, status mds.Sessi
 // flush whose earlier sends were all refused is first-sent. A flush already
 // admitted in this generation or acknowledged is refused, and the first
 // refused send stops the remaining selection.
-func (a *cephfsCapAgent) recoverHeadFlushesWith(flushes []*cephfsHeadFlush, status mds.SessionStatus, send func(context.Context, mds.Caps, uint64) error) error {
+func (a *cephfsCapAgent) recoverHeadFlushesWith(flushes []*cephfsHeadFlush, status mds.SessionStatus, send func(context.Context, cephmds.Caps, uint64) error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if len(flushes) == 0 || status.State != mds.SessionOpen || status.ReconnectedFrom == 0 || status.Generation <= status.ReconnectedFrom {
@@ -169,7 +170,7 @@ func (a *cephfsCapAgent) recoverHeadFlushesWith(flushes []*cephfsHeadFlush, stat
 		if f == nil || f.Transaction == 0 || i > 0 && f.Transaction <= flushes[i-1].Transaction {
 			return errors.New("head flush recovery TIDs must be distinct and in original order")
 		}
-		if f.Caps.Op != mds.CapOpUpdate || f.Caps.Ino != f.Ino || f.Caps.Dirty == 0 || f.Caps.OldestFlushTID == 0 || f.Caps.OldestFlushTID > f.Transaction {
+		if f.Caps.Op != cephmds.CapOpUpdate || f.Caps.Ino != f.Ino || f.Caps.Dirty == 0 || f.Caps.OldestFlushTID == 0 || f.Caps.OldestFlushTID > f.Transaction {
 			return fmt.Errorf("head flush %d lacks its original UPDATE identity", f.Transaction)
 		}
 		if !a.headFlushPendingLocked(f) {
@@ -210,12 +211,12 @@ func headFlushTestAgent(t *testing.T) *cephfsCapAgent {
 }
 
 type headFlushSend struct {
-	caps mds.Caps
+	caps cephmds.Caps
 	tid  uint64
 }
 
-func recordHeadFlushSends(sent *[]headFlushSend, fail error) func(context.Context, mds.Caps, uint64) error {
-	return func(_ context.Context, caps mds.Caps, tid uint64) error {
+func recordHeadFlushSends(sent *[]headFlushSend, fail error) func(context.Context, cephmds.Caps, uint64) error {
+	return func(_ context.Context, caps cephmds.Caps, tid uint64) error {
 		if fail != nil {
 			return fail
 		}
@@ -226,11 +227,11 @@ func recordHeadFlushSends(sent *[]headFlushSend, fail error) func(context.Contex
 
 func TestCephFSHeadFlushPrepareRetainsIdentity(t *testing.T) {
 	a := headFlushTestAgent(t)
-	first, err := a.prepareHeadFlush(17, 200, mds.Time{Seconds: 10}, 2)
+	first, err := a.prepareHeadFlush(17, 200, cephmds.Time{Seconds: 10}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := a.prepareHeadFlush(17, 300, mds.Time{Seconds: 11}, 2)
+	second, err := a.prepareHeadFlush(17, 300, cephmds.Time{Seconds: 11}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +250,7 @@ func TestCephFSHeadFlushPrepareRetainsIdentity(t *testing.T) {
 
 func TestCephFSHeadFlushRefusedSendIsKnownUnsentAndAdmittedIsUncertain(t *testing.T) {
 	a := headFlushTestAgent(t)
-	f, err := a.prepareHeadFlush(17, 200, mds.Time{Seconds: 10}, 2)
+	f, err := a.prepareHeadFlush(17, 200, cephmds.Time{Seconds: 10}, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,8 +277,8 @@ func TestCephFSHeadFlushRefusedSendIsKnownUnsentAndAdmittedIsUncertain(t *testin
 
 func TestCephFSHeadFlushRecoveryClassifiesAndKeepsIdentity(t *testing.T) {
 	a := headFlushTestAgent(t)
-	uncertain, _ := a.prepareHeadFlush(17, 200, mds.Time{Seconds: 10}, 2)
-	refused, _ := a.prepareHeadFlush(17, 300, mds.Time{Seconds: 11}, 2)
+	uncertain, _ := a.prepareHeadFlush(17, 200, cephmds.Time{Seconds: 10}, 2)
+	refused, _ := a.prepareHeadFlush(17, 300, cephmds.Time{Seconds: 11}, 2)
 	lostGeneration := mds.SessionStatus{State: mds.SessionOpen, Generation: 1}
 	var sent []headFlushSend
 	if err := a.firstSendHeadFlush(uncertain, lostGeneration, recordHeadFlushSends(&sent, nil)); err != nil {
@@ -347,11 +348,11 @@ func TestCephFSHeadFlushRecoveryClassifiesAndKeepsIdentity(t *testing.T) {
 
 func TestCephFSHeadFlushRecoveryFailureStopsLaterFlushes(t *testing.T) {
 	a := headFlushTestAgent(t)
-	first, _ := a.prepareHeadFlush(17, 200, mds.Time{Seconds: 10}, 2)
-	second, _ := a.prepareHeadFlush(17, 300, mds.Time{Seconds: 11}, 2)
+	first, _ := a.prepareHeadFlush(17, 200, cephmds.Time{Seconds: 10}, 2)
+	second, _ := a.prepareHeadFlush(17, 300, cephmds.Time{Seconds: 11}, 2)
 	reconnected := mds.SessionStatus{State: mds.SessionOpen, Generation: 2, ReconnectedFrom: 1}
 	calls := 0
-	failing := func(context.Context, mds.Caps, uint64) error { calls++; return errors.New("refused") }
+	failing := func(context.Context, cephmds.Caps, uint64) error { calls++; return errors.New("refused") }
 	if err := a.recoverHeadFlushesWith([]*cephfsHeadFlush{first, second}, reconnected, failing); err == nil || calls != 1 || len(second.Attempts) != 0 {
 		t.Fatal("refused recovery send did not stop the selection", err, calls, second.Attempts)
 	}

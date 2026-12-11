@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
@@ -238,7 +239,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	var epoch uint32
 	var dirIno, cIno, linkIno, renameIno uint64
 	inodes := map[string]uint64{}
-	realms := map[uint64]mds.SnapRealm{}
+	realms := map[uint64]cephmds.SnapRealm{}
 	facts := map[string]any{"global_id": snap.GlobalID, "shared_nonce": snap.AddressNonce, "declared_hex": hex.EncodeToString(mds.ClientFeatures(client)), "wire_names": charmapWireNames}
 	var replies []charmapReply
 	caseTimes := map[string]int64{}
@@ -275,7 +276,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	// submit sends one request on s and waits for its first reply; a
 	// successful unsafe reply is then made safe. It never fails on the
 	// result: the caller checks it.
-	submit := func(t *testing.T, label string, s *mds.Session, a *cephfsCapAgent, name string, r mds.Request) (mds.Reply, mds.Trace) {
+	submit := func(t *testing.T, label string, s *mds.Session, a *cephfsCapAgent, name string, r mds.Request) (mds.Reply, cephmds.Trace) {
 		t.Helper()
 		r.MDSMapEpoch = epoch
 		e := charmapReply{Name: name, Session: label, Op: r.Op}
@@ -297,7 +298,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		}
 		trace, _, err := a.applyReply(name, first)
 		if err == nil {
-			var rs []mds.SnapRealm
+			var rs []cephmds.SnapRealm
 			if rs, err = first.DecodeSnapTrace(); err == nil {
 				for _, realm := range rs {
 					realms[realm.Ino] = realm
@@ -325,9 +326,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		}
 		return first, trace
 	}
-	getattr := func(t *testing.T, name string, ino uint64) mds.OptionalMetadata {
+	getattr := func(t *testing.T, name string, ino uint64) cephmds.OptionalMetadata {
 		t.Helper()
-		first, trace := submit(t, "charmap", session, agent, name, mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: ino}})
+		first, trace := submit(t, "charmap", session, agent, name, mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: ino}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != ino {
 			t.Fatal("getattr differs", name, first.Result)
 		}
@@ -337,14 +338,14 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		}
 		return opt
 	}
-	wantCharmap := mds.Charmap{CaseSensitive: false, Normalization: plan.Normalization, Encoding: "utf8"}
+	wantCharmap := cephmds.Charmap{CaseSensitive: false, Normalization: plan.Normalization, Encoding: "utf8"}
 	nativeCharmap := nativeMDSCephFSCharmapText{CaseSensitive: "0", Normalization: plan.Normalization, Encoding: "utf8"}
-	hasCharmap := func(opt mds.OptionalMetadata) bool {
-		return opt.Charmap != nil && *opt.Charmap == wantCharmap && len(opt.Options) == 1 && opt.Options[0].Kind == mds.OptionalMetadataCharmap
+	hasCharmap := func(opt cephmds.OptionalMetadata) bool {
+		return opt.Charmap != nil && *opt.Charmap == wantCharmap && len(opt.Options) == 1 && opt.Options[0].Kind == cephmds.OptionalMetadataCharmap
 	}
 	// created checks a successful entry-creating reply: the dentry is the
 	// wire name in the charmap directory and its lease carries the original.
-	created := func(t *testing.T, name string, first mds.Reply, trace mds.Trace, wire, original string, mode uint32) uint64 {
+	created := func(t *testing.T, name string, first mds.Reply, trace cephmds.Trace, wire, original string, mode uint32) uint64 {
 		t.Helper()
 		if first.Result != 0 || trace.Target == nil || trace.DirInode == nil || trace.DirInode.Ino != cIno || trace.DentryName != wire || trace.Lease == nil ||
 			string(trace.Lease.AlternateName) != original || trace.Target.Mode&0o170000 != mode {
@@ -394,14 +395,14 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		if err := checkNativeCephFSCharmapSession(observe(t, snap.GlobalID), identity, options.Metadata); err != nil {
 			t.Fatal(err)
 		}
-		first, trace := submit(t, "charmap", session, agent, "mkdir owned directory", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
+		first, trace := submit(t, "charmap", session, agent, "mkdir owned directory", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: 1, Path: oracle.Plan.Directory}})
 		if first.Result != 0 || trace.Target == nil {
 			t.Fatal("owned directory mkdir differs", first.Result)
 		}
 		dirIno = trace.Target.Ino
-		first, trace = submit(t, "charmap", session, agent, "mkdir charmap directory", mds.Request{Op: mds.OpMkdir, Flags: mds.RequestFlagWantDentry,
-			Args: cephfsMkdirArgs(0o40755), Path: mds.FilePath{Ino: dirIno, Path: plan.Dir}})
+		first, trace = submit(t, "charmap", session, agent, "mkdir charmap directory", mds.Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: dirIno, Path: plan.Dir}})
 		if first.Result != 0 || trace.Target == nil || trace.DentryName != plan.Dir {
 			t.Fatal("charmap directory mkdir differs", first.Result)
 		}
@@ -422,8 +423,8 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			name string
 			ino  *uint64
 		}{{"link-source", &linkIno}, {"rename-source", &renameIno}} {
-			first, trace := submit(t, "charmap", session, agent, "create "+source.name, mds.Request{Op: mds.OpCreate, Flags: mds.RequestFlagWantDentry,
-				Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: mds.FilePath{Ino: dirIno, Path: source.name}})
+			first, trace := submit(t, "charmap", session, agent, "create "+source.name, mds.Request{Op: cephmds.OpCreate, Flags: cephmds.RequestFlagWantDentry,
+				Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: cephmds.FilePath{Ino: dirIno, Path: source.name}})
 			if first.Result != 0 || trace.Target == nil || trace.DentryName != source.name || !cephfsCreated(first.Extra, trace.Target.Ino) {
 				t.Fatal("source create differs", source.name, first.Result)
 			}
@@ -441,16 +442,16 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 	// requests builds the six entry-creating requests of one name in the
 	// charmap directory.
 	requests := func(wire string, alternate []byte, symlinkTarget string) map[string]mds.Request {
-		at := mds.FilePath{Ino: cIno, Path: wire}
-		flags := uint32(mds.RequestFlagWantDentry)
+		at := cephmds.FilePath{Ino: cIno, Path: wire}
+		flags := uint32(cephmds.RequestFlagWantDentry)
 		return map[string]mds.Request{
-			"mkdir":  {Op: mds.OpMkdir, Flags: flags, Args: cephfsMkdirArgs(0o40755), Path: at, AlternateName: alternate},
-			"create": {Op: mds.OpCreate, Flags: flags, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: at, AlternateName: alternate},
-			"mknod":  {Op: mds.OpMknod, Flags: flags, Args: cephfsMknodArgs(0o100644, 0), Path: at, AlternateName: alternate},
+			"mkdir":  {Op: cephmds.OpMkdir, Flags: flags, Args: cephfsMkdirArgs(0o40755), Path: at, AlternateName: alternate},
+			"create": {Op: cephmds.OpCreate, Flags: flags, Args: cephfsOpenArgs(cephOpenCreate|cephOpenExclusive|cephOpenReadWrite, 0o644, 0), Path: at, AlternateName: alternate},
+			"mknod":  {Op: cephmds.OpMknod, Flags: flags, Args: cephfsMknodArgs(0o100644, 0), Path: at, AlternateName: alternate},
 			// The target is the symlink's data: the MDS stores it unchanged.
-			"symlink": {Op: mds.OpSymlink, Flags: flags, Path: at, Path2: mds.FilePath{Path: symlinkTarget}, AlternateName: alternate},
-			"link":    {Op: mds.OpLink, Flags: flags, Path: at, Path2: mds.FilePath{Ino: dirIno, Path: "link-source"}, AlternateName: alternate},
-			"rename":  {Op: mds.OpRename, Flags: flags, Path: at, Path2: mds.FilePath{Ino: dirIno, Path: "rename-source"}, AlternateName: alternate},
+			"symlink": {Op: cephmds.OpSymlink, Flags: flags, Path: at, Path2: cephmds.FilePath{Path: symlinkTarget}, AlternateName: alternate},
+			"link":    {Op: cephmds.OpLink, Flags: flags, Path: at, Path2: cephmds.FilePath{Ino: dirIno, Path: "link-source"}, AlternateName: alternate},
+			"rename":  {Op: cephmds.OpRename, Flags: flags, Path: at, Path2: cephmds.FilePath{Ino: dirIno, Path: "rename-source"}, AlternateName: alternate},
 		}
 	}
 	symlinkTarget := plan.Entries[1].Name
@@ -489,15 +490,15 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal("default CephFS mknod in the charmap directory differs from the ungated native handler", first.Result)
 		}
 		facts["plain_mknod_ino"] = trace.Target.Ino
-		if first, _ := submit(t, "plain", s, a, "plain unlink mknod", mds.Request{Op: mds.OpUnlink, Path: mds.FilePath{Ino: cIno, Path: "refused"}}); first.Result != 0 {
+		if first, _ := submit(t, "plain", s, a, "plain unlink mknod", mds.Request{Op: cephmds.OpUnlink, Path: cephmds.FilePath{Ino: cIno, Path: "refused"}}); first.Result != 0 {
 			t.Fatal("remove the default CephFS mknod entry", first.Result)
 		}
 		listed := names(t)
 		if len(listed.Entries) != 0 {
 			t.Fatal("a refused request left an entry in the charmap directory", listed.Entries)
 		}
-		first, trace = submit(t, "plain", s, a, "plain lookup rename source", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
-			Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: dirIno, Path: "rename-source"}})
+		first, trace = submit(t, "plain", s, a, "plain lookup rename source", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: dirIno, Path: "rename-source"}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != renameIno {
 			t.Fatal("the refused rename moved its source", first.Result)
 		}
@@ -555,13 +556,13 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		// The MDS resolves only the wire name; the original is ENOENT.
 		for _, e := range plan.Entries[:6] {
 			wire := charmapWireNames[e.Name]
-			first, trace := submit(t, "charmap", session, agent, "lookup "+wire, mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
-				Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno, Path: wire}})
+			first, trace := submit(t, "charmap", session, agent, "lookup "+wire, mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry,
+				Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: cIno, Path: wire}})
 			if first.Result != 0 || trace.Target == nil || trace.Target.Ino != inodes[e.Name] || trace.Lease == nil || string(trace.Lease.AlternateName) != e.Name {
 				t.Fatal("lookup by the wire name differs", wire, first.Result)
 			}
-			if first, _ := submit(t, "charmap", session, agent, "lookup original "+wire, mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
-				Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno, Path: e.Name}}); first.Result != -2 {
+			if first, _ := submit(t, "charmap", session, agent, "lookup original "+wire, mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry,
+				Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: cIno, Path: e.Name}}); first.Result != -2 {
 				t.Fatal("the MDS resolved an original spelling", e.Name, first.Result)
 			}
 		}
@@ -619,13 +620,13 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		nativeIno = made.Stat.Ino
 		facts["native_before_restart"] = checkNative(t, 6, nativeIno)
 		wire := charmapWireNames[plan.Native.Name]
-		first, trace := submit(t, "charmap", session, agent, "lookup native entry", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
-			Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno, Path: wire}})
+		first, trace := submit(t, "charmap", session, agent, "lookup native entry", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: cIno, Path: wire}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != nativeIno || trace.DentryName != wire || trace.Lease == nil || string(trace.Lease.AlternateName) != plan.Native.Name {
 			t.Fatal("Go lookup of the native entry by its wire name differs", first.Result, trace.Lease)
 		}
-		if first, _ := submit(t, "charmap", session, agent, "lookup native original", mds.Request{Op: mds.OpLookup, Flags: mds.RequestFlagWantDentry,
-			Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno, Path: plan.Native.Name}}); first.Result != -2 {
+		if first, _ := submit(t, "charmap", session, agent, "lookup native original", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry,
+			Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: cIno, Path: plan.Native.Name}}); first.Result != -2 {
 			t.Fatal("the MDS resolved the native original spelling", first.Result)
 		}
 		inodes[plan.Native.Name] = nativeIno
@@ -679,7 +680,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		// its first dentry, link-source.
 		for _, i := range []int{0, 1, 2, 5} {
 			ino, wire := inodes[plan.Entries[i].Name], charmapWireNames[plan.Entries[i].Name]
-			if !slices.ContainsFunc(caps, func(c mds.CapReconnect) bool { return c.Ino == ino && c.PathBase == cIno && c.Path == wire }) {
+			if !slices.ContainsFunc(caps, func(c cephmds.CapReconnect) bool { return c.Ino == ino && c.PathBase == cIno && c.Path == wire }) {
 				t.Fatal("reconnect state lacks the wire path of a held cap", wire, ino)
 			}
 		}
@@ -807,7 +808,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		first, trace := submit(t, "missing", held, heldAgent, "getattr charmap directory held across the restart",
-			mds.Request{Op: mds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: mds.FilePath{Ino: cIno}})
+			mds.Request{Op: cephmds.OpGetattr, Args: cephfsGetattrArgs(cephStatAll), Path: cephmds.FilePath{Ino: cIno}})
 		if first.Result != 0 || trace.Target == nil || trace.Target.Ino != cIno {
 			t.Fatal("held session getattr differs", first.Result)
 		}
@@ -852,7 +853,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			}
 		}
 		heldCaps, heldRealms, err := heldAgent.reconnectState(realms)
-		if err != nil || !slices.ContainsFunc(heldCaps, func(c mds.CapReconnect) bool { return c.Ino == cIno }) {
+		if err != nil || !slices.ContainsFunc(heldCaps, func(c cephmds.CapReconnect) bool { return c.Ino == cIno }) {
 			t.Fatal("the held session has no reconnect cap on the charmap directory", heldCaps, err)
 		}
 		var next *nativeMDSCephFSDaemon
@@ -948,12 +949,12 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 
 	leaf("cleanup_unlink_release_close", func(t *testing.T) {
 		for _, e := range append(slices.Clone(plan.Entries), plan.Native) {
-			op := mds.OpUnlink
+			op := cephmds.OpUnlink
 			if e.Name == plan.Entries[0].Name || e.Name == plan.Entries[6].Name {
-				op = mds.OpRmdir
+				op = cephmds.OpRmdir
 			}
 			wire := charmapWireNames[e.Name]
-			if first, _ := submit(t, "charmap", session, agent, "remove "+wire, mds.Request{Op: op, Path: mds.FilePath{Ino: cIno, Path: wire}}); first.Result != 0 {
+			if first, _ := submit(t, "charmap", session, agent, "remove "+wire, mds.Request{Op: op, Path: cephmds.FilePath{Ino: cIno, Path: wire}}); first.Result != 0 {
 				t.Fatal("remove charmap entry", wire, first.Result)
 			}
 		}
@@ -961,8 +962,8 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			op   uint32
 			base uint64
 			name string
-		}{{mds.OpUnlink, dirIno, "link-source"}, {mds.OpRmdir, dirIno, plan.Dir}, {mds.OpRmdir, 1, oracle.Plan.Directory}} {
-			if first, _ := submit(t, "charmap", session, agent, "remove "+step.name, mds.Request{Op: step.op, Path: mds.FilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
+		}{{cephmds.OpUnlink, dirIno, "link-source"}, {cephmds.OpRmdir, dirIno, plan.Dir}, {cephmds.OpRmdir, 1, oracle.Plan.Directory}} {
+			if first, _ := submit(t, "charmap", session, agent, "remove "+step.name, mds.Request{Op: step.op, Path: cephmds.FilePath{Ino: step.base, Path: step.name}}); first.Result != 0 {
 				t.Fatal("remove", step.name, first.Result)
 			}
 		}

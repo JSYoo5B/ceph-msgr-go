@@ -7,6 +7,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -92,7 +93,7 @@ type MgrBeacon struct {
 // version 0, as the pinned MON constructs it).
 type RemoveSnaps struct {
 	PaxosVersion uint64
-	Snaps        presence.MDSRemoveSnaps
+	Snaps        cephmds.RemoveSnaps
 }
 
 // PingReply is the MPing reply 1/0 a MON writes: the payload the
@@ -318,9 +319,9 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 		return osdproto.EncodeOSDPGCreate2(m, limit)
 	case cephosd.OSDMarkMeDown:
 		return osdproto.EncodeOSDMarkMeDown(m, limit)
-	case presence.MDSBeacon:
+	case cephmds.Beacon:
 		return mdsproto.EncodeBeacon(m, limit)
-	case presence.MDSRemoveSnaps:
+	case cephmds.RemoveSnaps:
 		return mdsproto.EncodeRemoveSnaps(m, limit)
 	}
 	return message.Message{}, fmt.Errorf("%w: %T", ErrMessageType, v)

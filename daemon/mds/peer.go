@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -23,51 +24,6 @@ import (
 // messages are the codec's (internal/proto/mds peer_messages.go, peer_cache.go
 // and peer_migrator.go), whose comments name the pinned encoders, the
 // versions admitted and what stays raw.
-
-// Cache and migrator message content (internal/proto/mds).
-type (
-	DirFrag              = mdsproto.DirFrag
-	EntityName           = mdsproto.EntityName
-	MetaReqID            = mdsproto.MetaReqID
-	Authority            = mdsproto.Authority
-	Backpointer          = mdsproto.Backpointer
-	SubtreeBounds        = mdsproto.SubtreeBounds
-	Resolve              = mdsproto.Resolve
-	ResolveCommit        = mdsproto.ResolveCommit
-	ResolveAck           = mdsproto.ResolveAck
-	CacheRejoin          = mdsproto.CacheRejoin
-	Discover             = mdsproto.Discover
-	DiscoverReply        = mdsproto.DiscoverReply
-	DirUpdate            = mdsproto.DirUpdate
-	ExpireInode          = mdsproto.ExpireInode
-	ExpireDir            = mdsproto.ExpireDir
-	ExpireDentry         = mdsproto.ExpireDentry
-	ExpireDentries       = mdsproto.ExpireDentries
-	ExpireRealm          = mdsproto.ExpireRealm
-	CacheExpire          = mdsproto.CacheExpire
-	DentryUnlink         = mdsproto.DentryUnlink
-	DentryLink           = mdsproto.DentryLink
-	FragmentNotify       = mdsproto.FragmentNotify
-	FragmentNotifyAck    = mdsproto.FragmentNotifyAck
-	FindIno              = mdsproto.FindIno
-	FindInoReply         = mdsproto.FindInoReply
-	OpenIno              = mdsproto.OpenIno
-	OpenInoReply         = mdsproto.OpenInoReply
-	SnapUpdate           = mdsproto.SnapUpdate
-	ExportDirDiscover    = mdsproto.ExportDirDiscover
-	ExportDirDiscoverAck = mdsproto.ExportDirDiscoverAck
-	ExportDirCancel      = mdsproto.ExportDirCancel
-	ExportDirPrep        = mdsproto.ExportDirPrep
-	ExportDirPrepAck     = mdsproto.ExportDirPrepAck
-	ExportDir            = mdsproto.ExportDir
-	ExportDirAck         = mdsproto.ExportDirAck
-	ExportDirNotify      = mdsproto.ExportDirNotify
-	ExportDirNotifyAck   = mdsproto.ExportDirNotifyAck
-	ExportDirFinish      = mdsproto.ExportDirFinish
-	ExportCaps           = mdsproto.ExportCaps
-	ExportCapsAck        = mdsproto.ExportCapsAck
-	GatherCaps           = mdsproto.GatherCaps
-)
 
 // Message types of the cache and migrator messages, and of MMDSMap.
 const (
@@ -101,27 +57,6 @@ const (
 	ExportCapsAckMessage        = ceph.MDSExportCapsAckMessage
 	GatherCapsMessage           = ceph.MDSGatherCapsMessage
 	MapMessage                  = ceph.MDSMapMessage
-)
-
-// MMDSCacheRejoin ops.
-const (
-	CacheRejoinWeak   = mdsproto.CacheRejoinWeak
-	CacheRejoinStrong = mdsproto.CacheRejoinStrong
-	CacheRejoinAck    = mdsproto.CacheRejoinAck
-)
-
-// PeerContent holds exactly one decoded cache or migrator message.
-type PeerContent = mdsproto.PeerMessage
-
-var (
-	// ErrPeerContent refuses MDS-peer content the pinned encoder could
-	// not have written, or an outbound message with not exactly one field
-	// set; nothing was sent. A received message the decoder refuses this
-	// way ends its session (ErrMalformedMessage).
-	ErrPeerContent = mdsproto.ErrPeerMessageContent
-	// ErrPeerVersion identifies an MDS-peer message whose header version
-	// is not the one the pinned encoder writes.
-	ErrPeerVersion = mdsproto.ErrPeerMessageVersion
 )
 
 // PeerIdentity is what an MDS peer's current session established. It
@@ -181,7 +116,7 @@ func (n *Messenger) peerIdentity(id messenger.LinkIdentity) PeerIdentity {
 
 // mdsPeerDecoded is a received message's decoded form.
 type mdsPeerDecoded struct {
-	content *PeerContent
+	content *cephmds.PeerMessage
 	mdsMap  *mdsclient.MapUpdate
 }
 
@@ -269,7 +204,7 @@ type PeerMessage struct {
 	Type, Priority, Version, CompatVersion uint16
 	Front, Middle, Data                    []byte
 
-	Content *PeerContent
+	Content *cephmds.PeerMessage
 	MDSMap  *mdsclient.MapUpdate
 
 	peer       *Peer
@@ -314,7 +249,7 @@ type PeerMap struct {
 // Raw is any other message, sent as given (the library assigns its
 // sequence).
 type PeerOutbound struct {
-	Content *PeerContent
+	Content *cephmds.PeerMessage
 	MDSMap  *PeerMap
 	Raw     *presence.OutboundMessage
 }
@@ -328,7 +263,7 @@ func (o PeerOutbound) encode(limit uint32) (message.Message, error) {
 	}
 	switch {
 	case n != 1:
-		return message.Message{}, fmt.Errorf("%w: an outbound MDS-peer message needs exactly one field, %d set", ErrPeerContent, n)
+		return message.Message{}, fmt.Errorf("%w: an outbound MDS-peer message needs exactly one field, %d set", cephmds.ErrPeerMessageContent, n)
 	case o.Content != nil:
 		return mdsproto.EncodePeerMessage(*o.Content, limit)
 	case o.MDSMap != nil:

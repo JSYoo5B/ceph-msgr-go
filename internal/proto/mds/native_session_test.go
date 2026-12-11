@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -161,15 +162,15 @@ func TestDecodeFreshNativeServerSessions(t *testing.T) {
 	metrics := []byte{0xff, 0xff, 0, 0, 0, 0, 0, 0} // CEPHFS_METRIC_FEATURES_ALL: bits 0-15
 	for _, tc := range []struct {
 		name string
-		want ClientSession
+		want cephmds.ClientSession
 	}{
-		{"open", ClientSession{Version: 7, Op: SessionOpen, Metadata: map[string]string{}, SupportedFeatures: all, MetricFlags: metrics,
-			CapAuths: []CapAuth{{UID: -1, GIDs: []uint32{1000, 1001}, Path: "volumes/a", FilesystemName: "cephfs", RootSquash: true, Readable: true}}, OldestClientTID: NoOldestClientTID}},
-		{"reject", ClientSession{Version: 7, Op: SessionReject, Metadata: map[string]string{"error_string": "blocklisted (blacklisted)"},
-			Flags: SessionFlagBlocklisted, CapAuths: []CapAuth{}, OldestClientTID: NoOldestClientTID}},
-		{"renewcaps", ClientSession{Version: 1, Op: SessionRenewCaps, Sequence: 5, OldestClientTID: NoOldestClientTID}},
-		{"recall-state", ClientSession{Version: 1, Op: SessionRecallState, MaxCaps: 100, MaxLeases: 7, OldestClientTID: NoOldestClientTID}},
-		{"stale", ClientSession{Version: 1, Op: SessionStale, OldestClientTID: NoOldestClientTID}},
+		{"open", cephmds.ClientSession{Version: 7, Op: cephmds.SessionOpen, Metadata: map[string]string{}, SupportedFeatures: all, MetricFlags: metrics,
+			CapAuths: []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1000, 1001}, Path: "volumes/a", FilesystemName: "cephfs", RootSquash: true, Readable: true}}, OldestClientTID: NoOldestClientTID}},
+		{"reject", cephmds.ClientSession{Version: 7, Op: SessionReject, Metadata: map[string]string{"error_string": "blocklisted (blacklisted)"},
+			Flags: SessionFlagBlocklisted, CapAuths: []cephmds.CapAuth{}, OldestClientTID: NoOldestClientTID}},
+		{"renewcaps", cephmds.ClientSession{Version: 1, Op: SessionRenewCaps, Sequence: 5, OldestClientTID: NoOldestClientTID}},
+		{"recall-state", cephmds.ClientSession{Version: 1, Op: cephmds.SessionRecallState, MaxCaps: 100, MaxLeases: 7, OldestClientTID: NoOldestClientTID}},
+		{"stale", cephmds.ClientSession{Version: 1, Op: cephmds.SessionStale, OldestClientTID: NoOldestClientTID}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			name := "mds-session-native-" + tc.name
@@ -183,7 +184,7 @@ func TestDecodeFreshNativeServerSessions(t *testing.T) {
 			}
 			cmp, want := got, tc.want
 			cmp.SupportedFeatures, cmp.MetricFlags, want.SupportedFeatures, want.MetricFlags = nil, nil, nil, nil
-			if !reflect.DeepEqual(cmp, want) || got.Stamp != (Time{}) {
+			if !reflect.DeepEqual(cmp, want) || got.Stamp != (cephmds.Time{}) {
 				t.Fatalf("decoded\n got %+v\nwant %+v", got, tc.want)
 			}
 			// Bind every decoded field to the independent native decoder receipt.
@@ -199,7 +200,7 @@ func TestDecodeFreshNativeServerSessions(t *testing.T) {
 				}
 			}
 			for i, auth := range receipt.CapAuths {
-				if !reflect.DeepEqual(got.CapAuths[i], CapAuth{UID: auth.UID, GIDs: auth.GIDs, Path: auth.Path, FilesystemName: auth.FSName, RootSquash: auth.RootSquash, Readable: auth.Readable, Writeable: auth.Writeable}) {
+				if !reflect.DeepEqual(got.CapAuths[i], cephmds.CapAuth{UID: auth.UID, GIDs: auth.GIDs, Path: auth.Path, FilesystemName: auth.FSName, RootSquash: auth.RootSquash, Readable: auth.Readable, Writeable: auth.Writeable}) {
 					t.Fatal("native cap auth differs", got.CapAuths[i], auth)
 				}
 			}

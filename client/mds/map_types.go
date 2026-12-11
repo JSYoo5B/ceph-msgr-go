@@ -2,6 +2,7 @@ package mds
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -201,7 +202,7 @@ func publicMDSMap(m mdsproto.MDSMapMessage, filesystemID int32, generation uint6
 	return result
 }
 
-func publicMDSCompat(c mdsproto.CompatSet) MapCompatSet {
+func publicMDSCompat(c cephmds.CompatSet) MapCompatSet {
 	return MapCompatSet{
 		Compatible:         publicMDSFeatures(c.Compatible),
 		ReadOnlyCompatible: publicMDSFeatures(c.ReadOnlyCompatible),
@@ -209,7 +210,7 @@ func publicMDSCompat(c mdsproto.CompatSet) MapCompatSet {
 	}
 }
 
-func publicMDSFeatures(f mdsproto.FeatureSet) MapFeatureSet {
+func publicMDSFeatures(f cephmds.FeatureSet) MapFeatureSet {
 	result := MapFeatureSet{Mask: f.Mask}
 	if f.Names != nil {
 		result.Names = make([]MapNamedFeature, len(f.Names))

@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"io"
 	"net"
 	"net/netip"
@@ -15,6 +12,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -81,7 +82,7 @@ type cephfsOutcomesState struct {
 	Images    map[uint64][]byte
 	Versions  [2]uint64
 	Committed uint64
-	MTime     mds.Time
+	MTime     cephmds.Time
 }
 
 // cephfsWritersCommittedEnd is the size the writers' metadata flushes may

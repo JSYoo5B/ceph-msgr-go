@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
@@ -188,7 +189,7 @@ func TestMDSPeerMapMatchesNativeEncoder(t *testing.T) {
 		t.Fatalf("native peer MMDSMap decodes to epoch %d: %v", m.Epoch, err)
 	}
 	if len(m.Map.Daemons) != 1 || m.Map.Daemons[0].Rank != 1 || m.Map.Daemons[0].State != StateActive ||
-		!reflect.DeepEqual(m.Map.Up, []RankGID{{Rank: 1, GID: 4242}}) || !reflect.DeepEqual(m.Map.In, []int32{0, 1}) {
+		!reflect.DeepEqual(m.Map.Up, []cephmds.RankGID{{Rank: 1, GID: 4242}}) || !reflect.DeepEqual(m.Map.In, []int32{0, 1}) {
 		t.Fatalf("native peer map content %+v", m.Map)
 	}
 	got, err := EncodeMDSMapMessage(m.FSID, m.Map.Raw, m.MapFSName, wire.DefaultLimit)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -25,7 +26,7 @@ func sessionHead(op uint32, seq uint64, maxCaps, maxLeases uint32) *wire.Encoder
 
 func serverOpen(t *testing.T) []byte {
 	t.Helper()
-	e := sessionHead(SessionOpen, 0, 0, 0)
+	e := sessionHead(cephmds.SessionOpen, 0, 0, 0)
 	e.U32(1)
 	e.String("error_string")
 	e.String("")
@@ -83,7 +84,7 @@ func TestEncodeSessionControlHeadOnly(t *testing.T) {
 			t.Fatalf("op %d head = %x", op, m.Front)
 		}
 	}
-	for _, op := range []uint32{SessionRequestOpen, SessionOpen, SessionReject, 99} {
+	for _, op := range []uint32{SessionRequestOpen, cephmds.SessionOpen, SessionReject, 99} {
 		if _, err := EncodeSessionControl(op, 0); !errors.Is(err, ErrSession) {
 			t.Fatalf("op %d accepted", op)
 		}
@@ -91,12 +92,12 @@ func TestEncodeSessionControlHeadOnly(t *testing.T) {
 }
 
 func TestDecodeClientSessionVersions(t *testing.T) {
-	head := sessionHead(SessionRecallState, 3, 100, 7)
+	head := sessionHead(cephmds.SessionRecallState, 3, 100, 7)
 	got, err := DecodeClientSession(message.Message{Type: ceph.ClientSessionMessage, Version: 1, CompatVersion: 1, Front: head.Data}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ClientSession{Version: 1, Op: SessionRecallState, Sequence: 3, Stamp: Time{1700000000, 5}, MaxCaps: 100, MaxLeases: 7, OldestClientTID: NoOldestClientTID}
+	want := cephmds.ClientSession{Version: 1, Op: cephmds.SessionRecallState, Sequence: 3, Stamp: cephmds.Time{Seconds: 1700000000, Nanoseconds: 5}, MaxCaps: 100, MaxLeases: 7, OldestClientTID: NoOldestClientTID}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("v1 = %+v", got)
 	}
@@ -104,17 +105,17 @@ func TestDecodeClientSessionVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Op != SessionOpen || got.Metadata["error_string"] != "" || len(got.Metadata) != 1 || !FeatureBitsetHas(got.SupportedFeatures, 23) || FeatureBitsetHas(got.MetricFlags, 0) || !FeatureBitsetHas(got.MetricFlags, 1) || got.Flags != SessionFlagBlocklisted || got.OldestClientTID != 42 {
+	if got.Op != cephmds.SessionOpen || got.Metadata["error_string"] != "" || len(got.Metadata) != 1 || !FeatureBitsetHas(got.SupportedFeatures, 23) || FeatureBitsetHas(got.MetricFlags, 0) || !FeatureBitsetHas(got.MetricFlags, 1) || got.Flags != SessionFlagBlocklisted || got.OldestClientTID != 42 {
 		t.Fatalf("v7 = %+v", got)
 	}
-	if !reflect.DeepEqual(got.CapAuths, []CapAuth{{UID: -1, GIDs: []uint32{1000, 1001}, Path: "volumes/a", FilesystemName: "cephfs", RootSquash: true, Readable: true}}) {
+	if !reflect.DeepEqual(got.CapAuths, []cephmds.CapAuth{{UID: -1, GIDs: []uint32{1000, 1001}, Path: "volumes/a", FilesystemName: "cephfs", RootSquash: true, Readable: true}}) {
 		t.Fatalf("cap auths = %+v", got.CapAuths)
 	}
 }
 
 func TestDecodeClientSessionRefusesUnpinnedShapes(t *testing.T) {
 	open := serverOpen(t)
-	head := sessionHead(SessionStale, 0, 0, 0).Data
+	head := sessionHead(cephmds.SessionStale, 0, 0, 0).Data
 	cases := map[string]struct {
 		m    message.Message
 		want error
@@ -180,7 +181,7 @@ func TestDecodeClientSessionOwnsInput(t *testing.T) {
 
 func FuzzDecodeClientSession(f *testing.F) {
 	f.Add(uint16(7), serverOpen(&testing.T{}))
-	f.Add(uint16(1), sessionHead(SessionStale, 1, 0, 0).Data)
+	f.Add(uint16(1), sessionHead(cephmds.SessionStale, 1, 0, 0).Data)
 	f.Fuzz(func(t *testing.T, version uint16, front []byte) {
 		got, err := DecodeClientSession(message.Message{Type: 22, Version: version, CompatVersion: 1, Front: front}, 1<<20)
 		if err == nil && got.Version != version {

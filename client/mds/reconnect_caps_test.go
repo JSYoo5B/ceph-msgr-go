@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -19,9 +20,9 @@ import (
 // FLUSHSNAP in the caller's retained flush order.
 func reconnectTestCapFlushes() []ReconnectCapFlush {
 	return []ReconnectCapFlush{
-		{FlushTID: 19, Caps: Caps{Op: CapOpUpdate, Ino: 17, CapID: 25, Caps: 4096, Dirty: 4096, OldestFlushTID: 7, SnapFollows: 2, Flags: 4, Size: 123, MTime: Time{Seconds: 100, Nanoseconds: 17},
-			SnapTrace: []byte{1, 2}, Xattrs: []byte{3, 4}, Flock: []byte{5}, InlineData: []byte{6}, Layout: FileLayout{PoolNamespace: "ns"}, FscryptAuth: []byte{7}, FscryptFile: []byte{8}}},
-		{FlushTID: 21, Caps: Caps{Op: CapOpFlushSnap, Ino: 17, Realm: 33, Caps: 4096, Dirty: 4096, OldestFlushTID: 7, SnapFollows: 3, Size: 120, MTime: Time{Seconds: 99, Nanoseconds: 18}}},
+		{FlushTID: 19, Caps: cephmds.Caps{Op: cephmds.CapOpUpdate, Ino: 17, CapID: 25, Caps: 4096, Dirty: 4096, OldestFlushTID: 7, SnapFollows: 2, Flags: 4, Size: 123, MTime: cephmds.Time{Seconds: 100, Nanoseconds: 17},
+			SnapTrace: []byte{1, 2}, Xattrs: []byte{3, 4}, Flock: []byte{5}, InlineData: []byte{6}, Layout: cephmds.FileLayout{PoolNamespace: "ns"}, FscryptAuth: []byte{7}, FscryptFile: []byte{8}}},
+		{FlushTID: 21, Caps: cephmds.Caps{Op: cephmds.CapOpFlushSnap, Ino: 17, Realm: 33, Caps: 4096, Dirty: 4096, OldestFlushTID: 7, SnapFollows: 3, Size: 120, MTime: cephmds.Time{Seconds: 99, Nanoseconds: 18}}},
 	}
 }
 
@@ -33,7 +34,7 @@ func TestReconnectCapFlushOwnershipAndFrameBudgets(t *testing.T) {
 		t.Fatal(frames, err)
 	}
 	actual := uint64(0)
-	var expected []Caps
+	var expected []cephmds.Caps
 	for _, frame := range frames {
 		actual += uint64(41 + len(frame.Front) + len(frame.Middle) + len(frame.Data))
 		caps, err := mdsproto.DecodeCaps(frame, 0)
@@ -82,8 +83,8 @@ func TestCephFSReconnectPrevalidatesEveryCapFlush(t *testing.T) {
 	}
 	peer := <-peers
 	cases := map[string]func(*ReconnectCapFlush){
-		"FLUSH alias":            func(f *ReconnectCapFlush) { f.Caps.Op = CapOpFlush },
-		"server opcode":          func(f *ReconnectCapFlush) { f.Caps.Op = CapOpGrant },
+		"FLUSH alias":            func(f *ReconnectCapFlush) { f.Caps.Op = cephmds.CapOpFlush },
+		"server opcode":          func(f *ReconnectCapFlush) { f.Caps.Op = cephmds.CapOpGrant },
 		"clean":                  func(f *ReconnectCapFlush) { f.Caps.Dirty = 0 },
 		"inode":                  func(f *ReconnectCapFlush) { f.Caps.Ino = 0 },
 		"zero tid":               func(f *ReconnectCapFlush) { f.FlushTID = 0 },
@@ -156,7 +157,7 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 		t.Fatal("cancelled wait caused an automatic cap resend", frame.Type)
 	default:
 	}
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, nil, 0, false))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, nil, 0, false))
 	if _, err := result.session.WaitOpen(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -166,11 +167,11 @@ func TestCephFSReconnectCapFlushCancellationKeepsChosenFrames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		op := CapOpFlushAck
+		op := cephmds.CapOpFlushAck
 		if i == 1 {
-			op = CapOpFlushSnapAck
+			op = cephmds.CapOpFlushSnapAck
 		}
-		peer.send(t, mdsproto.EncodeCaps(Caps{Op: op, Ino: caps.Ino, CapID: caps.CapID, Dirty: caps.Dirty, SnapFollows: caps.SnapFollows}, frame.Transaction))
+		peer.send(t, mdsproto.EncodeCaps(cephmds.Caps{Op: op, Ino: caps.Ino, CapID: caps.CapID, Dirty: caps.Dirty, SnapFollows: caps.SnapFollows}, frame.Transaction))
 		event, err := result.session.Next(ctx)
 		if err != nil || event.Transaction != frame.Transaction || event.Caps == nil || event.Caps.Op != op || event.Caps.Ino != caps.Ino || event.Caps.SnapFollows != caps.SnapFollows || event.Caps.Dirty != caps.Dirty {
 			t.Fatal("cap ACK identity lost across reconnect", event, err)

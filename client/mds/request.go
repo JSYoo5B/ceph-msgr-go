@@ -5,80 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-)
-
-// CephFS wire structures shared with the internal codecs. They are raw wire
-// values: the library interprets none of them as filesystem state.
-type (
-	Time           = mdsproto.Time
-	FilePath       = mdsproto.FilePath
-	RequestRelease = mdsproto.RequestRelease
-	ReplyCap       = mdsproto.ReplyCap
-	FileLayout     = mdsproto.FileLayout
-	FragSplit      = mdsproto.FragSplit
-	InodeStat      = mdsproto.InodeStat
-	DirStat        = mdsproto.DirStat
-	LeaseStat      = mdsproto.LeaseStat
-	Trace          = mdsproto.Trace
-	ReaddirEntry   = mdsproto.ReaddirEntry
-	Readdir        = mdsproto.Readdir
-	SnapRealm      = mdsproto.SnapRealm
-	InodeRange     = mdsproto.InodeRange
-	CreateExtra    = mdsproto.CreateExtra
-	// OptionalMetadata is the decoded option vector of an InodeStat (see
-	// DecodeOptionalMetadata): every option raw in wire order and
-	// the typed charmap of a directory that has one.
-	OptionalMetadata       = mdsproto.OptionalMetadata
-	OptionalMetadataOption = mdsproto.OptionalMetadataOption
-	Charmap                = mdsproto.Charmap
-)
-
-// OptionalMetadataCharmap is the option kind of a directory charmap.
-// Reading it needs no CHARMAP client feature: the MDS reports a charmap to
-// every REPLY_ENCODING session, and refuses only the creation of an entry in
-// such a directory (-EPERM) by a session without that feature, which only
-// control.Options.EnableCephFSCharmap declares. Name validation, normalization and
-// folding stay with the caller.
-const OptionalMetadataCharmap = mdsproto.OptionalMetadataCharmap
-
-// Metadata operation codes and request flags (CEPH_MDS_OP_*, CEPH_MDS_FLAG_*).
-const (
-	OpLookup       = mdsproto.OpLookup
-	OpGetattr      = mdsproto.OpGetattr
-	OpLookupHash   = mdsproto.OpLookupHash
-	OpLookupParent = mdsproto.OpLookupParent
-	OpLookupIno    = mdsproto.OpLookupIno
-	OpLookupName   = mdsproto.OpLookupName
-	OpSetxattr     = mdsproto.OpSetxattr
-	OpRmxattr      = mdsproto.OpRmxattr
-	OpSetlayout    = mdsproto.OpSetlayout
-	OpSetattr      = mdsproto.OpSetattr
-	OpSetFileLock  = mdsproto.OpSetFileLock
-	OpGetFileLock  = mdsproto.OpGetFileLock
-	OpSetDirLayout = mdsproto.OpSetDirLayout
-	OpMknod        = mdsproto.OpMknod
-	OpLink         = mdsproto.OpLink
-	OpUnlink       = mdsproto.OpUnlink
-	OpRename       = mdsproto.OpRename
-	OpMkdir        = mdsproto.OpMkdir
-	OpRmdir        = mdsproto.OpRmdir
-	OpSymlink      = mdsproto.OpSymlink
-	OpCreate       = mdsproto.OpCreate
-	OpOpen         = mdsproto.OpOpen
-	OpReaddir      = mdsproto.OpReaddir
-	OpLookupSnap   = mdsproto.OpLookupSnap
-	OpMksnap       = mdsproto.OpMksnap
-	OpRmsnap       = mdsproto.OpRmsnap
-	OpLssnap       = mdsproto.OpLssnap
-	OpRenamesnap   = mdsproto.OpRenamesnap
-
-	RequestFlagWantDentry = mdsproto.RequestFlagWantDentry
 )
 
 var (
@@ -136,13 +69,13 @@ type Request struct {
 	CallerUID, CallerGID uint32
 	OwnerUID, OwnerGID   uint32
 	GIDs                 []uint64
-	Args                 [mdsproto.RequestArgsBytes]byte
-	Path, Path2          FilePath
-	Releases             []RequestRelease
+	Args                 [cephmds.RequestArgsBytes]byte
+	Path, Path2          cephmds.FilePath
+	Releases             []cephmds.RequestRelease
 	AlternateName        []byte
 	FscryptAuth          []byte
 	FscryptFile          []byte
-	Stamp                Time
+	Stamp                cephmds.Time
 	// Data is the data segment: a setxattr value or a create's encoded
 	// xattr map. It is copied before Submit returns.
 	Data []byte
@@ -170,12 +103,12 @@ type Reply struct {
 	Received                 time.Time
 }
 
-func (r Reply) DecodeTrace() (Trace, error) {
+func (r Reply) DecodeTrace() (cephmds.Trace, error) {
 	return mdsproto.DecodeTrace(r.Trace, r.IsDentry, r.IsTarget)
 }
 
 // DecodeReaddir decodes the Extra blob of a successful readdir reply.
-func (r Reply) DecodeReaddir() (Readdir, error) { return mdsproto.DecodeReaddir(r.Extra) }
+func (r Reply) DecodeReaddir() (cephmds.Readdir, error) { return mdsproto.DecodeReaddir(r.Extra) }
 
 // DecodeCreateExtra decodes the Extra blob of a reply to an inode-creating
 // request: a CREATE reply, or a completed-request reply answered from the
@@ -185,21 +118,21 @@ func (r Reply) DecodeReaddir() (Readdir, error) { return mdsproto.DecodeReaddir(
 // for asynchronous creates; the library neither allocates from them nor
 // submits asynchronous requests, and the MDS drops them when the session
 // ends. Other replies carry no created inode and fail to decode.
-func (r Reply) DecodeCreateExtra() (CreateExtra, error) {
+func (r Reply) DecodeCreateExtra() (cephmds.CreateExtra, error) {
 	return mdsproto.DecodeCreateExtra(r.Extra)
 }
 
-func (r Reply) DecodeSnapTrace() ([]SnapRealm, error) {
+func (r Reply) DecodeSnapTrace() ([]cephmds.SnapRealm, error) {
 	return mdsproto.DecodeSnapTrace(r.SnapTrace)
 }
 
 // DecodeSnapTrace decodes a SnapRealmInfoNew snap trace blob, such as
 // Snap.Trace or Caps.SnapTrace from a push.
-func DecodeSnapTrace(raw []byte) ([]SnapRealm, error) { return mdsproto.DecodeSnapTrace(raw) }
+func DecodeSnapTrace(raw []byte) ([]cephmds.SnapRealm, error) { return mdsproto.DecodeSnapTrace(raw) }
 
 // DecodeOptionalMetadata decodes an InodeStat optional-metadata blob
 // (InodeStat.OptionalMetadata).
-func DecodeOptionalMetadata(raw []byte) (OptionalMetadata, error) {
+func DecodeOptionalMetadata(raw []byte) (cephmds.OptionalMetadata, error) {
 	return mdsproto.DecodeOptionalMetadata(raw)
 }
 
@@ -281,7 +214,7 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 	if !s.conn.client.options.EnableCephFS {
 		return nil, ErrCephFSDisabled
 	}
-	if request.Flags&^mdsproto.RequestFlagWantDentry != 0 {
+	if request.Flags&^cephmds.RequestFlagWantDentry != 0 {
 		return nil, errors.New("ceph: MDS request flags other than WANT_DENTRY are unsupported")
 	}
 	s.mu.Lock()
@@ -338,8 +271,8 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 		return nil, fmt.Errorf("ceph: MDS request releases or GIDs: %w", messenger.ErrLimitExceeded)
 	}
 	call := &RequestCall{session: s, transaction: transaction, op: request.Op, submitted: time.Now()}
-	if request.Stamp == (Time{}) {
-		request.Stamp = Time{Seconds: uint32(call.submitted.Unix()), Nanoseconds: uint32(call.submitted.Nanosecond())}
+	if request.Stamp == (cephmds.Time{}) {
+		request.Stamp = cephmds.Time{Seconds: uint32(call.submitted.Unix()), Nanoseconds: uint32(call.submitted.Nanosecond())}
 	}
 	request.GIDs, request.Releases, request.AlternateName = slices.Clone(request.GIDs), slices.Clone(request.Releases), slices.Clone(request.AlternateName)
 	request.FscryptAuth, request.FscryptFile, request.Data = slices.Clone(request.FscryptAuth), slices.Clone(request.FscryptFile), slices.Clone(request.Data)
@@ -375,12 +308,12 @@ func (s *Session) submit(ctx context.Context, request Request, features []byte, 
 	// and unregister_request exclude it from the completed-request trim cursor.
 	var oldest uint64
 	for tid, pending := range s.requests {
-		if pending.op != mdsproto.OpSetFileLock && (oldest == 0 || tid < oldest) {
+		if pending.op != cephmds.OpSetFileLock && (oldest == 0 || tid < oldest) {
 			oldest = tid
 		}
 	}
 	s.mu.Unlock()
-	wire := mdsproto.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
+	wire := cephmds.ClientRequest{OldestClientTID: oldest, MDSMapEpoch: request.MDSMapEpoch, Flags: request.Flags, Retry: request.Retry, Forward: request.Forward,
 		Op: request.Op, CallerUID: request.CallerUID, CallerGID: request.CallerGID, Ino: request.ino, Args: request.Args, OwnerUID: request.OwnerUID, OwnerGID: request.OwnerGID,
 		Path: request.Path, Path2: request.Path2, Releases: request.Releases, Stamp: request.Stamp, GIDs: request.GIDs,
 		AlternateName: request.AlternateName, FscryptAuth: request.FscryptAuth, FscryptFile: request.FscryptFile, Data: request.Data}
@@ -511,14 +444,14 @@ func convertedCompletedReply(request Request, op uint32) bool {
 		return false
 	}
 	switch request.Op {
-	case mdsproto.OpMknod, mdsproto.OpMkdir, mdsproto.OpSymlink:
+	case cephmds.OpMknod, cephmds.OpMkdir, cephmds.OpSymlink:
 	default:
 		return false
 	}
-	if request.Flags&mdsproto.RequestFlagWantDentry != 0 {
-		return op == mdsproto.OpLookup
+	if request.Flags&cephmds.RequestFlagWantDentry != 0 {
+		return op == cephmds.OpLookup
 	}
-	return op == mdsproto.OpGetattr
+	return op == cephmds.OpGetattr
 }
 
 func (s *Session) dispatchReplyLocked(msg message.Message, received time.Time) error {

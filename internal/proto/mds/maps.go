@@ -3,6 +3,7 @@ package mds
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -42,7 +43,9 @@ func currentStruct(d *wire.Decoder, version, compat uint8) *wire.Decoder {
 	return body
 }
 
-func decodeTime(d *wire.Decoder) Time { return Time{Seconds: d.U32(), Nanoseconds: d.U32()} }
+func decodeTime(d *wire.Decoder) cephmds.Time {
+	return cephmds.Time{Seconds: d.U32(), Nanoseconds: d.U32()}
+}
 
 func DecodeFSMapUser(m message.Message, limit uint32) (FSMapUser, error) {
 	var result FSMapUser
@@ -60,11 +63,11 @@ func DecodeFSMapUser(m message.Message, limit uint32) (FSMapUser, error) {
 	innerEpoch := body.U32()
 	result.LegacyClientFSCID = int32(body.U32())
 	n := body.Count(14, MaxMapEntries)
-	result.Filesystems = make([]Filesystem, n)
+	result.Filesystems = make([]cephmds.Filesystem, n)
 	seen := make(map[int32]struct{}, n)
 	for i := range result.Filesystems {
 		entry := currentStruct(body, 1, 1)
-		fs := Filesystem{ID: int32(entry.U32()), Name: entry.String()}
+		fs := cephmds.Filesystem{ID: int32(entry.U32()), Name: entry.String()}
 		if _, exists := seen[fs.ID]; exists {
 			entry.Fail(ErrMap)
 		}
@@ -168,18 +171,18 @@ func decodeMDSMap(data []byte, limit uint32) (MDSMap, error) {
 	result.TableServer = int32(body.U32())
 	result.In = decodeRankSet(body)
 	n = body.Count(8, MaxMapEntries)
-	result.Incarnations = make([]RankIncarnation, n)
+	result.Incarnations = make([]cephmds.RankIncarnation, n)
 	for i := range result.Incarnations {
-		entry := RankIncarnation{Rank: int32(body.U32()), Incarnation: int32(body.U32())}
+		entry := cephmds.RankIncarnation{Rank: int32(body.U32()), Incarnation: int32(body.U32())}
 		if i > 0 && entry.Rank <= result.Incarnations[i-1].Rank {
 			body.Fail(ErrMap)
 		}
 		result.Incarnations[i] = entry
 	}
 	n = body.Count(12, MaxMapEntries)
-	result.Up = make([]RankGID, n)
+	result.Up = make([]cephmds.RankGID, n)
 	for i := range result.Up {
-		entry := RankGID{Rank: int32(body.U32()), GID: body.U64()}
+		entry := cephmds.RankGID{Rank: int32(body.U32()), GID: body.U64()}
 		if i > 0 && entry.Rank <= result.Up[i-1].Rank {
 			body.Fail(ErrMap)
 		}
@@ -254,15 +257,15 @@ func decodeRankSet(d *wire.Decoder) []int32 {
 	}
 	return ranks
 }
-func decodeCompat(d *wire.Decoder) CompatSet {
-	return CompatSet{Compatible: decodeFeatureSet(d), ReadOnlyCompatible: decodeFeatureSet(d), Incompatible: decodeFeatureSet(d)}
+func decodeCompat(d *wire.Decoder) cephmds.CompatSet {
+	return cephmds.CompatSet{Compatible: decodeFeatureSet(d), ReadOnlyCompatible: decodeFeatureSet(d), Incompatible: decodeFeatureSet(d)}
 }
-func decodeFeatureSet(d *wire.Decoder) FeatureSet {
-	result := FeatureSet{Mask: d.U64()}
+func decodeFeatureSet(d *wire.Decoder) cephmds.FeatureSet {
+	result := cephmds.FeatureSet{Mask: d.U64()}
 	n := d.Count(12, MaxFeatureNames)
-	result.Names = make([]NamedFeature, n)
+	result.Names = make([]cephmds.NamedFeature, n)
 	for i := range result.Names {
-		entry := NamedFeature{ID: d.U64(), Name: d.String()}
+		entry := cephmds.NamedFeature{ID: d.U64(), Name: d.String()}
 		if i > 0 && entry.ID <= result.Names[i-1].ID {
 			d.Fail(ErrMap)
 		}

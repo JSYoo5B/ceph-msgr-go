@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
@@ -49,8 +50,8 @@ func TestDecodeFreshNativeFSMapUserMessages(t *testing.T) {
 		name    string
 		epoch   uint32
 		legacy  int32
-		entries []Filesystem
-	}{{"empty", 0, -1, []Filesystem{}}, {"multi", 17, 1, []Filesystem{{1, "cephfs-a"}, {7, "binary\x00name"}}}} {
+		entries []cephmds.Filesystem
+	}{{"empty", 0, -1, []cephmds.Filesystem{}}, {"multi", 17, 1, []cephmds.Filesystem{{ID: 1, Name: "cephfs-a"}, {ID: 7, Name: "binary\x00name"}}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := nativeMapMessage(t, "mds-map-native-fsmap-"+tc.name)
 			got, err := DecodeFSMapUser(m, wire.DefaultLimit)
@@ -96,10 +97,10 @@ func TestDecodeFreshNativeMDSMapMessages(t *testing.T) {
 			if md.Flags != 0x80000032 || !md.Enabled || !md.InlineDataEnabled || md.LastFailure != 19 || md.LastFailureOSDEpoch != 31 || md.MaxMDS != 3 || md.TableServer != 1 || md.Root != 0 || md.SessionTimeout != 61 || md.SessionAutoclose != 301 || md.MaxFileSize != 1<<42 || md.MetadataPool != 10 || md.CASPool != -1 || !reflect.DeepEqual(md.DataPools, []int64{11, 12}) || md.MaxXattrSize != 131072 || md.BalanceRankMask != "0-2" || md.Balancer != "balance-policy" || md.StandbyCountWanted != -1 || md.OldMaxMDS != 2 {
 				t.Fatal("native map body differs", md)
 			}
-			if md.Created != (Time{1700000000, 123456789}) || md.Modified != (Time{1700000001, 987654321}) || md.EverAllowedFeatures != 0xb2 || md.ExplicitlyAllowedFeatures != 0xa2 || !reflect.DeepEqual(md.In, []int32{0, 1, 2}) || !reflect.DeepEqual(md.Up, []RankGID{{0, 50}, {1, 51}}) || !reflect.DeepEqual(md.Failed, []int32{2}) || !reflect.DeepEqual(md.Stopped, []int32{3}) || !reflect.DeepEqual(md.Damaged, []int32{4}) {
+			if md.Created != (cephmds.Time{Seconds: 1700000000, Nanoseconds: 123456789}) || md.Modified != (cephmds.Time{Seconds: 1700000001, Nanoseconds: 987654321}) || md.EverAllowedFeatures != 0xb2 || md.ExplicitlyAllowedFeatures != 0xa2 || !reflect.DeepEqual(md.In, []int32{0, 1, 2}) || !reflect.DeepEqual(md.Up, []cephmds.RankGID{{Rank: 0, GID: 50}, {Rank: 1, GID: 51}}) || !reflect.DeepEqual(md.Failed, []int32{2}) || !reflect.DeepEqual(md.Stopped, []int32{3}) || !reflect.DeepEqual(md.Damaged, []int32{4}) {
 				t.Fatal("native rank/time metadata differs", md)
 			}
-			if md.Compat.Incompatible.Mask&(1<<62) == 0 || md.Compat.Incompatible.Names[len(md.Compat.Incompatible.Names)-1] != (NamedFeature{62, "opaque-wire-feature"}) {
+			if md.Compat.Incompatible.Mask&(1<<62) == 0 || md.Compat.Incompatible.Names[len(md.Compat.Incompatible.Names)-1] != (cephmds.NamedFeature{ID: 62, Name: "opaque-wire-feature"}) {
 				t.Fatal("unknown compatibility bit/name lost")
 			}
 			wantBytes := 16

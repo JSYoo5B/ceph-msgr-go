@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -99,25 +100,12 @@ const (
 
 const serverPriority uint16 = 127
 
-var (
-	// ErrServerMessageContent refuses client-traffic content the pinned
-	// encoder could not have written, content the selected form would drop,
-	// or content that would make the encoded message exceed the frame limit.
-	// An encoder returning it built nothing.
-	ErrServerMessageContent = errors.New("ceph mds: invalid client traffic content at an accepting MDS")
-	// ErrServerMessageVersion refuses a client-traffic header version or
-	// compat the pinned encoder does not write for the session's features
-	// and the message's content, or a form those features select that is not
-	// implemented. It wraps wire.ErrVersion.
-	ErrServerMessageVersion = fmt.Errorf("ceph mds: client traffic header version not admitted at an accepting MDS: %w", wire.ErrVersion)
-)
-
 func serverContent(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{ErrServerMessageContent}, args...)...)
+	return fmt.Errorf("%w: "+format, append([]any{cephmds.ErrServerMessageContent}, args...)...)
 }
 
 func serverVersion(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{ErrServerMessageVersion}, args...)...)
+	return fmt.Errorf("%w: "+format, append([]any{cephmds.ErrServerMessageVersion}, args...)...)
 }
 
 func serverLimit(limit uint32) uint32 {
@@ -148,10 +136,10 @@ func serverEnvelope(m message.Message, typ uint16, limit uint32, middle, data bo
 // serverDecoded maps a body decoder's error: the envelope was already
 // admitted, so anything left is content.
 func serverDecoded(err error) error {
-	if err == nil || errors.Is(err, ErrServerMessageContent) || errors.Is(err, ErrServerMessageVersion) {
+	if err == nil || errors.Is(err, cephmds.ErrServerMessageContent) || errors.Is(err, cephmds.ErrServerMessageVersion) {
 		return err
 	}
-	return fmt.Errorf("%w: %w", ErrServerMessageContent, err)
+	return fmt.Errorf("%w: %w", cephmds.ErrServerMessageContent, err)
 }
 
 // serverMessage frames an encoded payload with the class's header after
@@ -184,14 +172,14 @@ type ClientInbound struct {
 	// message's flush TID, 0 where the client sets none.
 	TID uint64
 
-	Session    *ClientSession
-	Reconnect  *InboundReconnect
-	Reclaim    *Reclaim
-	Request    *InboundRequest
-	Caps       *Caps
-	CapRelease *CapRelease
-	Lease      *Lease
-	Metrics    *ClientMetrics
+	Session    *cephmds.ClientSession
+	Reconnect  *cephmds.InboundReconnect
+	Reclaim    *cephmds.Reclaim
+	Request    *cephmds.InboundRequest
+	Caps       *cephmds.Caps
+	CapRelease *cephmds.CapRelease
+	Lease      *cephmds.Lease
+	Metrics    *cephmds.ClientMetrics
 }
 
 // DecodeClientInbound decodes m when its type is one a client sends an MDS
@@ -206,17 +194,17 @@ func DecodeClientInbound(m message.Message, features uint64, limit uint32) (Clie
 	case ceph.ClientSessionMessage:
 		err = decodeInto(&in.Session, decodeServerSession, m, limit)
 	case ceph.ClientReconnectMessage:
-		err = decodeInto(&in.Reconnect, func(m message.Message, limit uint32) (InboundReconnect, error) {
+		err = decodeInto(&in.Reconnect, func(m message.Message, limit uint32) (cephmds.InboundReconnect, error) {
 			return decodeServerReconnect(m, features, limit)
 		}, m, limit)
 	case ceph.ClientReclaimMessage:
 		err = decodeInto(&in.Reclaim, decodeServerReclaim, m, limit)
 	case ceph.ClientRequestMessage:
-		err = decodeInto(&in.Request, func(m message.Message, limit uint32) (InboundRequest, error) {
+		err = decodeInto(&in.Request, func(m message.Message, limit uint32) (cephmds.InboundRequest, error) {
 			return decodeServerRequest(m, features, limit)
 		}, m, limit)
 	case ceph.ClientCapsMessage:
-		err = decodeInto(&in.Caps, func(m message.Message, limit uint32) (Caps, error) {
+		err = decodeInto(&in.Caps, func(m message.Message, limit uint32) (cephmds.Caps, error) {
 			return decodeServerCaps(m, features, limit)
 		}, m, limit)
 	case ceph.ClientCapReleaseMessage:
@@ -234,28 +222,11 @@ func DecodeClientInbound(m message.Message, features uint64, limit uint32) (Clie
 	return in, true, nil
 }
 
-// ClientOutbound holds exactly one message an MDS sends a client.
-type ClientOutbound struct {
-	// TID is the header transaction ID: the request's TID for Reply and
-	// Forward, the client's flush TID (or 0) for Caps. It must be 0 for every
-	// other message, whose pinned senders set none.
-	TID uint64
-
-	Session      *ClientSession
-	Reply        *ClientReply
-	Forward      *RequestForward
-	Caps         *Caps
-	Lease        *Lease
-	Snap         *Snap
-	Quota        *Quota
-	ReclaimReply *ReclaimReply
-}
-
 // EncodeClientOutbound encodes the one set field of o with its encoder for a
 // client session with the given negotiated features. A ClientOutbound with
 // no field or more than one set, or with a TID on a message that carries
 // none, is refused with ErrServerMessageContent.
-func EncodeClientOutbound(o ClientOutbound, features uint64, limit uint32) (message.Message, error) {
+func EncodeClientOutbound(o cephmds.ClientOutbound, features uint64, limit uint32) (message.Message, error) {
 	var set []func() (message.Message, error)
 	tid := false
 	add := func(present, carriesTID bool, encode func() (message.Message, error)) {

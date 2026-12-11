@@ -3,19 +3,20 @@ package mds
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"slices"
+	"sync"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
-	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net/netip"
-	"slices"
-	"sync"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -43,41 +44,6 @@ import (
 // after an MDS failover a stock client reconnects to the new instance with
 // the features the previous instance sent it, which this session never
 // saw.
-
-// Client-traffic content at an accepting MDS (internal/proto/mds). The other
-// shared types (mds.Caps, mds.Lease, mds.Snap, mds.Quota, mds.CapItem,
-// mds.CapReconnect, mds.RealmReconnect, mds.Time) are those of the CLIENT side.
-type (
-	// SessionMessage is an MClientSession payload, either direction.
-	SessionMessage   = mdsproto.ClientSession
-	ServerCapAuth    = mdsproto.CapAuth
-	InboundReconnect = mdsproto.InboundReconnect
-	Reclaim          = mdsproto.Reclaim
-	InboundRequest   = mdsproto.InboundRequest
-	ClientRequest    = mdsproto.ClientRequest
-	CapRelease       = mdsproto.CapRelease
-	ClientMetric     = mdsproto.ClientMetric
-	ClientMetrics    = mdsproto.ClientMetrics
-	ReplyHead        = mdsproto.ReplyHead
-	ClientReply      = mdsproto.ClientReply
-	RequestForward   = mdsproto.RequestForward
-	// ServerReclaimReply is the MClientReclaimReply an MDS sends.
-	ServerReclaimReply = mdsproto.ReclaimReply
-	// ClientOutbound is one message to a client: exactly one field set,
-	// and a header TID only on Reply, Forward and Caps.
-	ClientOutbound = mdsproto.ClientOutbound
-)
-
-var (
-	// ErrServerContent refuses client-traffic content the pinned encoder
-	// could not have written; nothing was sent. A received message the
-	// decoder refuses this way ends its session (ErrMalformedMessage).
-	ErrServerContent = mdsproto.ErrServerMessageContent
-	// ErrServerVersion identifies a client message whose header version
-	// the session's features (or, for a reconnect, the recorded CephFS
-	// features) do not select. It wraps wire.ErrVersion.
-	ErrServerVersion = mdsproto.ErrServerMessageVersion
-)
 
 // mdsReconnectRecord is the CephFS features of the last MClientSession
 // OPEN a CLIENT session's consumer sent, with its generation.
@@ -229,14 +195,14 @@ type ClientMessage struct {
 	Type, Priority, Version, CompatVersion uint16
 	Front, Middle, Data                    []byte
 
-	Session    *SessionMessage
-	Reconnect  *InboundReconnect
-	Reclaim    *Reclaim
-	Request    *InboundRequest
-	Caps       *mdsclient.Caps
-	CapRelease *CapRelease
-	Lease      *mdsclient.Lease
-	Metrics    *ClientMetrics
+	Session    *cephmds.ClientSession
+	Reconnect  *cephmds.InboundReconnect
+	Reclaim    *cephmds.Reclaim
+	Request    *cephmds.InboundRequest
+	Caps       *cephmds.Caps
+	CapRelease *cephmds.CapRelease
+	Lease      *cephmds.Lease
+	Metrics    *cephmds.ClientMetrics
 	Command    *ClientCommand
 
 	reply *mdsClientReply
@@ -301,7 +267,7 @@ func (s *ClientSession) Next(ctx context.Context) (*ClientMessage, error) {
 // it before any write, wrapping messenger.ErrNotSent. An MClientSession OPEN records
 // its supported_features as the session's reconnect selector (see above).
 // ctx bounds only that decision.
-func (s *ClientSession) Send(ctx context.Context, generation uint64, o ClientOutbound) (*Send, error) {
+func (s *ClientSession) Send(ctx context.Context, generation uint64, o cephmds.ClientOutbound) (*Send, error) {
 	id := s.link.Identity()
 	if id.Generation != generation {
 		return nil, daemon.NotSent(presence.ErrStaleGeneration)
@@ -309,13 +275,13 @@ func (s *ClientSession) Send(ctx context.Context, generation uint64, o ClientOut
 	return s.send(ctx, generation, id.Features, o)
 }
 
-func (s *ClientSession) send(ctx context.Context, generation, features uint64, o ClientOutbound) (*Send, error) {
+func (s *ClientSession) send(ctx context.Context, generation, features uint64, o cephmds.ClientOutbound) (*Send, error) {
 	n := s.messenger
 	data, err := mdsproto.EncodeClientOutbound(o, features, n.options.MaxFrameSize)
 	if err != nil {
 		return nil, daemon.NotSent(err)
 	}
-	if o.Session == nil || o.Session.Op != mdsproto.SessionOpen {
+	if o.Session == nil || o.Session.Op != cephmds.SessionOpen {
 		return sendLink(ctx, s.link, generation, data)
 	}
 	s.opens.Lock()
@@ -343,7 +309,7 @@ func (s *ClientSession) send(ctx context.Context, generation, features uint64, o
 // is no longer current it is refused with presence.ErrStaleGeneration. The header
 // TID is o's (MClientReply and MClientRequestForward carry the request's
 // TID, which is m.Transaction as received).
-func (m *ClientMessage) Reply(ctx context.Context, o ClientOutbound) (*Send, error) {
+func (m *ClientMessage) Reply(ctx context.Context, o cephmds.ClientOutbound) (*Send, error) {
 	h := m.reply
 	if h == nil {
 		return nil, daemon.NotSent(errors.New("ceph: not a received client message"))

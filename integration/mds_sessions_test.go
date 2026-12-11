@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -588,7 +589,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		}
 		e := describeMDSSession("B-stale", identity, sB)
 		e.Metadata, e.ObservedNonOpenDuringStale = metaB, anomalies
-		if got.err != nil || got.event.Op != mds.SessionOpStale || got.event.Received.Before(opened.LastRenewal.Confirmed) {
+		if got.err != nil || got.event.Op != cephmds.SessionStale || got.event.Received.Before(opened.LastRenewal.Confirmed) {
 			sessions = append(sessions, e)
 			t.Fatal("no STALE event within the bounded window", got.err, got.event.Op)
 		}
@@ -1327,7 +1328,7 @@ func TestMDSSessionNativeOpenImages(t *testing.T) {
 		t.Fatal("native OPEN vector header differs", hex.EncodeToString(header))
 	}
 	open, err := mdsproto.DecodeClientSession(message.Message{Type: 22, Priority: 127, Version: 7, CompatVersion: 1, Front: front}, 0)
-	if err != nil || open.Op != mdsproto.SessionOpen || hex.EncodeToString(open.SupportedFeatures) != mdsSessionNativeSupportedHex || hex.EncodeToString(open.MetricFlags) != mdsSessionNativeMetricHex {
+	if err != nil || open.Op != cephmds.SessionOpen || hex.EncodeToString(open.SupportedFeatures) != mdsSessionNativeSupportedHex || hex.EncodeToString(open.MetricFlags) != mdsSessionNativeMetricHex {
 		t.Fatal("native OPEN vector feature images differ from the acceptance constants", open, err)
 	}
 	if got := nativeFeatureBits(mds.SessionClientFeatures()); got != "0x00000000000005ff" {

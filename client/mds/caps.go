@@ -5,48 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-)
-
-// Capability, lease, snapshot-realm and quota wire messages. The caller owns
-// every capability and cache decision: the library delivers MDS pushes as
-// session events and sends client messages only when asked.
-type (
-	Caps    = mdsproto.Caps
-	CapPeer = mdsproto.CapPeer
-	CapItem = mdsproto.CapItem
-	Lease   = mdsproto.Lease
-	Snap    = mdsproto.Snap
-	Quota   = mdsproto.Quota
-)
-
-const (
-	CapOpGrant        = mdsproto.CapOpGrant
-	CapOpRevoke       = mdsproto.CapOpRevoke
-	CapOpTrunc        = mdsproto.CapOpTrunc
-	CapOpExport       = mdsproto.CapOpExport
-	CapOpImport       = mdsproto.CapOpImport
-	CapOpUpdate       = mdsproto.CapOpUpdate
-	CapOpDrop         = mdsproto.CapOpDrop
-	CapOpFlush        = mdsproto.CapOpFlush
-	CapOpFlushAck     = mdsproto.CapOpFlushAck
-	CapOpFlushSnap    = mdsproto.CapOpFlushSnap
-	CapOpFlushSnapAck = mdsproto.CapOpFlushSnapAck
-	CapOpRelease      = mdsproto.CapOpRelease
-	CapOpRenew        = mdsproto.CapOpRenew
-
-	LeaseRevoke  = mdsproto.LeaseRevoke
-	LeaseRelease = mdsproto.LeaseRelease
-	LeaseRenew   = mdsproto.LeaseRenew
-
-	SnapOpUpdate  = mdsproto.SnapOpUpdate
-	SnapOpCreate  = mdsproto.SnapOpCreate
-	SnapOpDestroy = mdsproto.SnapOpDestroy
-	SnapOpSplit   = mdsproto.SnapOpSplit
 )
 
 // sendable reports whether the session can carry a client CephFS message.
@@ -93,7 +57,7 @@ func (s *Session) sendMessage(ctx context.Context, message message.Message) erro
 // or dropped with the session, and the MDS may or may not have applied it;
 // only a correlated ACK resolves that uncertainty. The library never resends
 // an admitted or refused message on another session by itself.
-func (s *Session) SendCaps(ctx context.Context, caps Caps, flushTID uint64) error {
+func (s *Session) SendCaps(ctx context.Context, caps cephmds.Caps, flushTID uint64) error {
 	message, err := encodeMDSCaps(caps, flushTID, s.conn.client.options.MaxFrameSize)
 	if err != nil {
 		return err
@@ -105,16 +69,16 @@ func (s *Session) SendCaps(ctx context.Context, caps Caps, flushTID uint64) erro
 // field before allocating the encoded front or cloning the xattr middle.
 // The encoder supplies the fixed v12 size rather than maintaining a
 // second copy of that layout here.
-func mdsCapsFrameBytes(caps Caps) uint64 {
-	base := mdsproto.EncodeCaps(Caps{}, 0)
+func mdsCapsFrameBytes(caps cephmds.Caps) uint64 {
+	base := mdsproto.EncodeCaps(cephmds.Caps{}, 0)
 	return uint64(41+len(base.Front)) + uint64(len(caps.SnapTrace)) + uint64(len(caps.Xattrs)) +
 		uint64(len(caps.Flock)) + uint64(len(caps.InlineData)) + uint64(len(caps.Layout.PoolNamespace)) +
 		uint64(len(caps.FscryptAuth)) + uint64(len(caps.FscryptFile))
 }
 
-func encodeMDSCaps(caps Caps, flushTID uint64, limit uint32) (message.Message, error) {
+func encodeMDSCaps(caps cephmds.Caps, flushTID uint64, limit uint32) (message.Message, error) {
 	switch caps.Op {
-	case mdsproto.CapOpUpdate, mdsproto.CapOpDrop, mdsproto.CapOpFlush, mdsproto.CapOpFlushSnap, mdsproto.CapOpRelease, mdsproto.CapOpRenew:
+	case cephmds.CapOpUpdate, cephmds.CapOpDrop, cephmds.CapOpFlush, cephmds.CapOpFlushSnap, cephmds.CapOpRelease, cephmds.CapOpRenew:
 	default:
 		return message.Message{}, fmt.Errorf("ceph: MDS capability operation %d is not a client operation", caps.Op)
 	}
@@ -128,7 +92,7 @@ func encodeMDSCaps(caps Caps, flushTID uint64, limit uint32) (message.Message, e
 
 // ReleaseCaps sends one MClientCapRelease batch. osdEpochBarrier is the
 // caller's OSD map barrier for the released capabilities.
-func (s *Session) ReleaseCaps(ctx context.Context, items []CapItem, osdEpochBarrier uint32) error {
+func (s *Session) ReleaseCaps(ctx context.Context, items []cephmds.CapItem, osdEpochBarrier uint32) error {
 	msg, err := mdsproto.EncodeCapRelease(slices.Clone(items), osdEpochBarrier)
 	if err != nil {
 		return fmt.Errorf("ceph: MDS capability release: %w", messenger.ErrLimitExceeded)
@@ -137,8 +101,8 @@ func (s *Session) ReleaseCaps(ctx context.Context, items []CapItem, osdEpochBarr
 }
 
 // SendLease sends a client MClientLease (RELEASE or RENEW).
-func (s *Session) SendLease(ctx context.Context, lease Lease) error {
-	if lease.Action != mdsproto.LeaseRelease && lease.Action != mdsproto.LeaseRenew {
+func (s *Session) SendLease(ctx context.Context, lease cephmds.Lease) error {
+	if lease.Action != cephmds.LeaseRelease && lease.Action != cephmds.LeaseRenew {
 		return fmt.Errorf("ceph: MDS lease action %d is not a client action", lease.Action)
 	}
 	return s.sendMessage(ctx, mdsproto.EncodeLease(lease))
@@ -151,10 +115,10 @@ func decodePush(msg message.Message, limit uint32) (SessionEvent, error) {
 	var err error
 	switch msg.Type {
 	case ceph.ClientCapsMessage:
-		var caps mdsproto.Caps
+		var caps cephmds.Caps
 		caps, err = mdsproto.DecodeCaps(msg, limit)
 		switch caps.Op {
-		case mdsproto.CapOpGrant, mdsproto.CapOpRevoke, mdsproto.CapOpTrunc, mdsproto.CapOpExport, mdsproto.CapOpImport, mdsproto.CapOpFlushAck, mdsproto.CapOpFlushSnapAck:
+		case cephmds.CapOpGrant, cephmds.CapOpRevoke, cephmds.CapOpTrunc, cephmds.CapOpExport, cephmds.CapOpImport, cephmds.CapOpFlushAck, cephmds.CapOpFlushSnapAck:
 		default:
 			if err == nil {
 				err = fmt.Errorf("client capability operation %d from MDS", caps.Op)
@@ -162,18 +126,18 @@ func decodePush(msg message.Message, limit uint32) (SessionEvent, error) {
 		}
 		event.Caps = &caps
 	case ceph.ClientLeaseMessage:
-		var lease mdsproto.Lease
+		var lease cephmds.Lease
 		lease, err = mdsproto.DecodeLease(msg, limit)
-		if err == nil && lease.Action != mdsproto.LeaseRevoke && lease.Action != mdsproto.LeaseRenew {
+		if err == nil && lease.Action != cephmds.LeaseRevoke && lease.Action != cephmds.LeaseRenew {
 			err = fmt.Errorf("client lease action %d from MDS", lease.Action)
 		}
 		event.Lease = &lease
 	case ceph.ClientSnapMessage:
-		var snap mdsproto.Snap
+		var snap cephmds.Snap
 		snap, err = mdsproto.DecodeSnap(msg, limit)
 		event.Snap = &snap
 	case ceph.ClientQuotaMessage:
-		var quota mdsproto.Quota
+		var quota cephmds.Quota
 		quota, err = mdsproto.DecodeQuota(msg, limit)
 		event.Quota = &quota
 	default:

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net/netip"
@@ -30,7 +31,7 @@ func mdsOpenUUIDSession(t *testing.T, ctx context.Context, m *Connection, peer *
 	if request := peer.next(t); request.Type != ceph.ClientSessionMessage || request.Version != 7 {
 		t.Fatal("REQUEST_OPEN envelope", request.Type, request.Version)
 	}
-	peer.send(t, mdsSessionV7(mdsproto.SessionOpen, 0, map[string]string{}, 0, true))
+	peer.send(t, mdsSessionV7(cephmds.SessionOpen, 0, map[string]string{}, 0, true))
 	got := <-pending
 	if got.err != nil {
 		t.Fatal(got.err)
@@ -143,7 +144,7 @@ func TestMDSReclaimRequiresAnOpenSessionWithTheFeature(t *testing.T) {
 	pending := mdsStartSession(m, ctx, SessionOptions{Metadata: map[string]string{"entity_id": "test"}, RenewInterval: time.Hour})
 	peer.next(t)
 	// An OPEN advertising only the low features lacks RECLAIM_CLIENT.
-	open := mdsSessionV7(mdsproto.SessionOpen, 0, map[string]string{}, 0, true)
+	open := mdsSessionV7(cephmds.SessionOpen, 0, map[string]string{}, 0, true)
 	open.Front = bytes.Replace(open.Front, []byte{8, 0, 0, 0, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0}, []byte{8, 0, 0, 0, 0xff, 0x01, 0, 0, 0, 0, 0, 0}, 1)
 	peer.send(t, open)
 	got := <-pending

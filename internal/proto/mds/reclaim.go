@@ -2,6 +2,7 @@ package mds
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -45,18 +46,9 @@ func EncodeReclaim(uuid string, flags uint32) (message.Message, error) {
 	return message.Message{Type: ceph.ClientReclaimMessage, Priority: 127, Version: 1, CompatVersion: 1, Front: e.Data}, nil
 }
 
-// ReclaimReply is a decoded MClientReclaimReply: the signed result, the OSD
-// map epoch the MDS had when the target was removed, and the target's
-// addresses (empty when the MDS found no session with that uuid).
-type ReclaimReply struct {
-	Result    int32
-	Epoch     uint32
-	Addresses []ceph.Address
-}
-
 // DecodeReclaimReply decodes one server reply and refuses trailing bytes.
-func DecodeReclaimReply(m message.Message, limit uint32) (ReclaimReply, error) {
-	var r ReclaimReply
+func DecodeReclaimReply(m message.Message, limit uint32) (cephmds.ReclaimReply, error) {
+	var r cephmds.ReclaimReply
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -71,7 +63,7 @@ func DecodeReclaimReply(m message.Message, limit uint32) (ReclaimReply, error) {
 	r.Epoch = d.U32()
 	r.Addresses = ceph.DecodeAddresses(d)
 	if err := d.Done(); err != nil {
-		return ReclaimReply{}, err
+		return cephmds.ReclaimReply{}, err
 	}
 	return r, nil
 }
