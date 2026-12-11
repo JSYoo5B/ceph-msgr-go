@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"slices"
 
@@ -107,25 +108,16 @@ func ServiceMapSubscribe(next uint64, hostname string) message.Message {
 	return message.Message{Type: ceph.SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
 }
 
-// SubscribeItem is one MMonSubscribe entry (ceph_mon_subscribe_item): the
-// map name, the first epoch wanted (0: the latest) and the flags
-// (CEPH_SUBSCRIBE_ONETIME 1).
-type SubscribeItem struct {
-	What  string
-	Start uint64
-	Flags uint8
-}
-
 // SubscribeItems builds MMonSubscribe 3/1 (messages/MMonSubscribe.h) for
 // exactly items, written in std::map key order, and the hostname. The MON
 // updates only the named subscriptions of the session (Monitor::
 // handle_subscribe). Names must be nonempty and distinct.
-func SubscribeItems(items []SubscribeItem, hostname string, limit uint32) (message.Message, error) {
+func SubscribeItems(items []cephmon.SubscribeItem, hostname string, limit uint32) (message.Message, error) {
 	if len(items) > MaxSubscribeItems {
 		return message.Message{}, fmt.Errorf("%w: %d subscription items", codec.ErrDaemonClientContent, len(items))
 	}
 	sorted := slices.Clone(items)
-	slices.SortFunc(sorted, func(a, b SubscribeItem) int { return cmp.Compare(a.What, b.What) })
+	slices.SortFunc(sorted, func(a, b cephmon.SubscribeItem) int { return cmp.Compare(a.What, b.What) })
 	for i, item := range sorted {
 		if item.What == "" || (i > 0 && sorted[i-1].What == item.What) {
 			return message.Message{}, fmt.Errorf("%w: subscription names must be nonempty and distinct", codec.ErrDaemonClientContent)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -176,7 +177,7 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 	}
 	// The daemon itself subscribes to the MonMap alone.
 	subscribe := receivedOf(t, &f.Mu, &f.Received, ceph.SubscribeMessage, 1)[0]
-	if want, _ := mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, "", 0); string(subscribe.Front) != string(want.Front) {
+	if want, _ := mon.SubscribeItems([]cephmon.SubscribeItem{{What: "monmap"}}, "", 0); string(subscribe.Front) != string(want.Front) {
 		t.Fatalf("daemon subscription %x, want %x", subscribe.Front, want.Front)
 	}
 }
@@ -206,7 +207,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	if err := h.SendBeacon(ctx, boot); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Subscribe(ctx, []presence.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}); err != nil {
+	if err := h.Subscribe(ctx, []cephmon.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.SendLoadTargets(ctx, LoadTargets{GlobalID: 50, Targets: []int32{1, 3}}); err != nil {
@@ -229,7 +230,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 		t.Fatalf("beacon %#v, want %#v: %v", got, boot, err)
 	}
 	subscriptions := receivedOf(t, &f.Mu, &f.Received, ceph.SubscribeMessage, 2)
-	if want, _ := mon.SubscribeItems([]mon.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}, "", 0); string(subscriptions[1].Front) != string(want.Front) {
+	if want, _ := mon.SubscribeItems([]cephmon.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}, {What: "osdmap", Start: 7, Flags: 1}}, "", 0); string(subscriptions[1].Front) != string(want.Front) {
 		t.Fatal("consumer subscription")
 	}
 	targets := receivedOf(t, &f.Mu, &f.Received, ceph.MDSLoadTargetsMessage, 1)[0]

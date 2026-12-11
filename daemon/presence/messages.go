@@ -2,7 +2,6 @@ package presence
 
 import (
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -25,8 +24,3 @@ type OutboundMessage struct {
 	Type, Priority, Version, CompatVersion uint16
 	Front, Middle, Data                    []byte
 }
-
-// SubscribeItem is one MMonSubscribe entry of a daemon role's
-// Subscribe: the map name, the first epoch wanted (0: the latest) and the
-// flags (1: one time).
-type SubscribeItem = mon.SubscribeItem

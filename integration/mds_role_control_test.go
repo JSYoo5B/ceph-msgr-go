@@ -23,6 +23,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
@@ -229,7 +230,7 @@ func (c *mdsRoleConsumer) run(ctx context.Context) {
 		c.handle = h
 		c.sessions = append(c.sessions, h.Generation())
 		c.mu.Unlock()
-		if err := h.Subscribe(ctx, []presence.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}}); err != nil && ctx.Err() == nil {
+		if err := h.Subscribe(ctx, []cephmon.SubscribeItem{{What: "mdsmap"}, {What: "mgrmap"}}); err != nil && ctx.Err() == nil {
 			c.t.Log("subscribe on MON session", h.Generation(), err)
 		}
 		for {

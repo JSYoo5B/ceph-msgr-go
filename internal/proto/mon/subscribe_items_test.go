@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestSubscribeItemsWritesMapOrderAndRefusesRepeats(t *testing.T) {
-	m, err := SubscribeItems([]SubscribeItem{{What: "osdmap", Start: 5}, {What: "mdsmap", Flags: 1}}, "h", 0)
+	m, err := SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap", Start: 5}, {What: "mdsmap", Flags: 1}}, "h", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +21,7 @@ func TestSubscribeItemsWritesMapOrderAndRefusesRepeats(t *testing.T) {
 		d.String() != "h" || d.Done() != nil {
 		t.Fatalf("%+v", m)
 	}
-	for _, items := range [][]SubscribeItem{{{What: ""}}, {{What: "a"}, {What: "a"}}, make([]SubscribeItem, MaxSubscribeItems+1)} {
+	for _, items := range [][]cephmon.SubscribeItem{{{What: ""}}, {{What: "a"}, {What: "a"}}, make([]cephmon.SubscribeItem, MaxSubscribeItems+1)} {
 		if _, err := SubscribeItems(items, "", 0); !errors.Is(err, codec.ErrDaemonClientContent) {
 			t.Fatal(items, err)
 		}

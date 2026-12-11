@@ -24,6 +24,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
@@ -1068,7 +1069,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		return m
 	}
 	monitor := mon()
-	if err := monitor.Subscribe(ctx, []presence.SubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
+	if err := monitor.Subscribe(ctx, []cephmon.SubscribeItem{{What: "osdmap", Start: 1}, {What: "mgrmap"}, {What: "osd_pg_creates"}}); err != nil {
 		t.Fatal(err)
 	}
 	log.until(t, time.Minute, "an OSDMap and a MgrMap", func() bool { return log.newest >= before.Epoch && log.mgr != nil && log.mgr.Available })

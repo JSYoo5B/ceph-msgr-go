@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
@@ -394,7 +395,7 @@ func (c *mdsRankConsumer) run(ctx context.Context) {
 		c.mu.Lock()
 		c.handle = h
 		c.mu.Unlock()
-		if err := h.Subscribe(ctx, []presence.SubscribeItem{{What: "mdsmap"}}); err != nil && ctx.Err() == nil {
+		if err := h.Subscribe(ctx, []cephmon.SubscribeItem{{What: "mdsmap"}}); err != nil && ctx.Err() == nil {
 			c.t.Log("subscribe on MON session", h.Generation(), err)
 		}
 		for {

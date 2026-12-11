@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -223,7 +224,7 @@ func (r *presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
 // to everything else (MonitorSession.Subscribe).
 func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
-	return mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, hostname, limit)
+	return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "monmap"}}, hostname, limit)
 }
 
 // Daemon is one MDS identity's MON control channel. Its methods are safe
@@ -572,7 +573,7 @@ func (s *MonitorSession) send(ctx context.Context, message message.Message, err 
 // mdsmap subscription with the map of the filesystem whose entry carries
 // this session's address vector, or a null map holding only the daemon's
 // own standby entry (MDSMonitor::check_sub).
-func (s *MonitorSession) Subscribe(ctx context.Context, items []presence.SubscribeItem) error {
+func (s *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
 	message, err := mon.SubscribeItems(items, s.daemon.core.Options().Hostname, s.limit())
 	return s.send(ctx, message, err)
 }

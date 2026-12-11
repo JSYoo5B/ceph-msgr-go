@@ -10,6 +10,7 @@ import (
 	"time"
 
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 
@@ -531,7 +532,7 @@ func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
 	if err := osdContent(nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := mon.SubscribeItems([]mon.SubscribeItem{{What: "osdmap"}, {What: "osdmap"}}, "", 0)
+	_, err := mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap"}, {What: "osdmap"}}, "", 0)
 	if err := osdContent(err); !errors.Is(err, cephosd.ErrOSDControlContent) || !errors.Is(err, codec.ErrDaemonClientContent) {
 		t.Fatal("subscribe refusal", err)
 	}

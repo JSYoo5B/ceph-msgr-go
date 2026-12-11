@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
@@ -163,7 +164,7 @@ func (r *presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
 // to everything else (MonitorSession.Subscribe).
 func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
-	return mon.SubscribeItems([]mon.SubscribeItem{{What: "monmap"}}, hostname, limit)
+	return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "monmap"}}, hostname, limit)
 }
 
 // uint8(ceph.EntityTypeOSD) and uint8(ceph.EntityTypeMon) are CEPH_ENTITY_TYPE_OSD and _MON.
@@ -478,7 +479,7 @@ func (m *MonitorSession) send(ctx context.Context, message message.Message, err 
 // the session's other subscriptions. Items the shared encoder refuses
 // (empty or repeated names, more than 64, a frame over MaxFrameSize) are
 // refused with ErrControlContent before anything is sent.
-func (m *MonitorSession) Subscribe(ctx context.Context, items []presence.SubscribeItem) error {
+func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
 	message, err := mon.SubscribeItems(items, m.daemon.core.Options().Hostname, m.limit())
 	return m.send(ctx, message, osdContent(err))
 }

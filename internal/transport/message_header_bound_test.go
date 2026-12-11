@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -75,7 +76,7 @@ func TestBoundedEncodersCountTheMessageHeader(t *testing.T) {
 			return osd.EncodeMonGetPurgedSnaps(cephosd.MonGetPurgedSnaps{Start: 1, Last: 9}, limit)
 		}},
 		{"MMonSubscribe", func(limit uint32) (message.Message, error) {
-			return mon.SubscribeItems([]mon.SubscribeItem{{What: "osdmap", Start: 5}}, "host", limit)
+			return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap", Start: 5}}, "host", limit)
 		}},
 	}
 	for _, r := range rows {

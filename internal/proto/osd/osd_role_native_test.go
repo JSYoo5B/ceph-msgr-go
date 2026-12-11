@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -167,7 +168,7 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 			return osd.EncodeMonGetPurgedSnaps(cephosd.MonGetPurgedSnaps{Start: 10, Last: 20}, 1<<20)
 		},
 		"subscribe": func() (message.Message, error) {
-			return mon.SubscribeItems([]mon.SubscribeItem{{What: "osdmap", Start: 42}, {What: "osd_pg_creates"}, {What: "mgrmap", Flags: 1}}, "go-osd", 1<<20)
+			return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap", Start: 42}, {What: "osd_pg_creates"}, {What: "mgrmap", Flags: 1}}, "go-osd", 1<<20)
 		},
 	}
 	for name, encode := range cases {

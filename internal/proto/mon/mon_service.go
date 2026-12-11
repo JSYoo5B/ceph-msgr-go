@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -44,18 +45,8 @@ import (
 // received 11/8; MMonMgrReport 0x706 received 3/1; MMonGetVersion 19
 // received 1/1; MMonGetVersionReply 20 sent 2/2.
 
-// MonAuth is a received MAuth 1/1: the CephX protocol and the auth payload
-// (answered with daemon/mon Peer.CephX in this repository's API), and the MonMap
-// epoch the client holds.
-type MonAuth struct {
-	PaxosVersion uint64
-	Protocol     uint32
-	Payload      []byte
-	MonMapEpoch  uint32
-}
-
 // DecodeMonAuth reads MAuth 1/1.
-func DecodeMonAuth(m message.Message, limit uint32) (a MonAuth, err error) {
+func DecodeMonAuth(m message.Message, limit uint32) (a cephmon.MonAuth, err error) {
 	defer codec.MonWrap("MAuth", &err)
 	d, err := codec.MonDecoder(m, ceph.AuthMessage, 1, 1, false, false, limit)
 	if err != nil {
@@ -68,17 +59,8 @@ func DecodeMonAuth(m message.Message, limit uint32) (a MonAuth, err error) {
 	return a, codec.MonDone(d)
 }
 
-// MonAuthReply is MAuthReply 1/1. Result is the wire error code.
-type MonAuthReply struct {
-	Protocol uint32
-	Result   int32
-	GlobalID uint64
-	Payload  []byte
-	Message  string
-}
-
 // EncodeMonAuthReply builds MAuthReply 1/1.
-func EncodeMonAuthReply(r MonAuthReply, limit uint32) (message.Message, error) {
+func EncodeMonAuthReply(r cephmon.MonAuthReply, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.U32(r.Protocol)
 	e.U32(uint32(r.Result))
@@ -117,16 +99,8 @@ func DecodeMonGetMap(m message.Message, limit uint32) (err error) {
 	return codec.MonDone(d)
 }
 
-// MonGetOSDMap is a received MMonGetOSDMap 1/1: inclusive full and
-// incremental epoch ranges (zero for none).
-type MonGetOSDMap struct {
-	PaxosVersion                      uint64
-	FullFirst, FullLast               uint32
-	IncrementalFirst, IncrementalLast uint32
-}
-
 // DecodeMonGetOSDMap reads MMonGetOSDMap 1/1.
-func DecodeMonGetOSDMap(m message.Message, limit uint32) (g MonGetOSDMap, err error) {
+func DecodeMonGetOSDMap(m message.Message, limit uint32) (g cephmon.MonGetOSDMap, err error) {
 	defer codec.MonWrap("MMonGetOSDMap", &err)
 	d, err := codec.MonDecoder(m, ceph.MonGetOSDMapMessage, 1, 1, false, false, limit)
 	if err != nil {
@@ -137,35 +111,17 @@ func DecodeMonGetOSDMap(m message.Message, limit uint32) (g MonGetOSDMap, err er
 	return g, codec.MonDone(d)
 }
 
-// MonSubscription is one MMonSubscribe entry: the topic, the requested
-// start (0 for the latest full map, otherwise the next epoch wanted) and
-// the raw flags (CEPH_SUBSCRIBE_ONETIME is 1).
-type MonSubscription struct {
-	Topic string
-	Start uint64
-	Flags uint8
-}
-
-// MonSubscribe is a received MMonSubscribe 3/1 (SUBSCRIBE2, which every
-// session of this role negotiates): entries in ascending topic order and
-// the sender's hostname. A stock MON adds or replaces only the named
-// topics; an omitted topic is not an unsubscription.
-type MonSubscribe struct {
-	Entries  []MonSubscription
-	Hostname string
-}
-
 // DecodeMonSubscribe reads MMonSubscribe 3/1.
-func DecodeMonSubscribe(m message.Message, limit uint32) (s MonSubscribe, err error) {
+func DecodeMonSubscribe(m message.Message, limit uint32) (s cephmon.MonSubscribe, err error) {
 	defer codec.MonWrap("MMonSubscribe", &err)
 	d, err := codec.MonDecoder(m, ceph.SubscribeMessage, 3, 1, false, false, limit)
 	if err != nil {
 		return s, err
 	}
 	n := d.Count(4+9, codec.MaxMonEntries)
-	s.Entries = make([]MonSubscription, 0, n)
+	s.Entries = make([]cephmon.MonSubscription, 0, n)
 	for i := 0; i < n && d.Err() == nil; i++ {
-		e := MonSubscription{Topic: d.String(), Start: d.U64(), Flags: d.U8()}
+		e := cephmon.MonSubscription{Topic: d.String(), Start: d.U64(), Flags: d.U8()}
 		if i > 0 && e.Topic <= s.Entries[i-1].Topic {
 			d.Fail(fmt.Errorf("%w: topics are not strictly ascending", message.ErrFrame))
 		}
@@ -175,32 +131,16 @@ func DecodeMonSubscribe(m message.Message, limit uint32) (s MonSubscribe, err er
 	return s, codec.MonDone(d)
 }
 
-// MonSubscribeAck is MMonSubscribeAck 1/1: the renewal interval in seconds
-// and the FSID. It names no topic: it neither accepts nor refuses one.
-type MonSubscribeAck struct {
-	Interval uint32
-	FSID     ceph.FSID
-}
-
 // EncodeMonSubscribeAck builds MMonSubscribeAck 1/1.
-func EncodeMonSubscribeAck(a MonSubscribeAck, limit uint32) (message.Message, error) {
+func EncodeMonSubscribeAck(a cephmon.MonSubscribeAck, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.U32(a.Interval)
 	e.Raw(a.FSID[:])
 	return e.Message(ceph.SubscribeAckMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
-// MonCommandRequest is a received MMonCommand 1/1: the FSID, the command
-// strings and the input (the data segment, which aliases m).
-type MonCommandRequest struct {
-	PaxosVersion uint64
-	FSID         ceph.FSID
-	Command      []string
-	Input        []byte
-}
-
 // DecodeMonCommandRequest reads MMonCommand 1/1.
-func DecodeMonCommandRequest(m message.Message, limit uint32) (c MonCommandRequest, err error) {
+func DecodeMonCommandRequest(m message.Message, limit uint32) (c cephmon.MonCommandRequest, err error) {
 	defer codec.MonWrap("MMonCommand", &err)
 	d, err := codec.MonDecoder(m, ceph.MonCommandMessage, 1, 1, false, true, limit)
 	if err != nil {
@@ -213,19 +153,8 @@ func DecodeMonCommandRequest(m message.Message, limit uint32) (c MonCommandReque
 	return c, codec.MonDone(d)
 }
 
-// MonCommandAck is MMonCommandAck 1/1: the result code and status string,
-// the command echoed, and the output in the data segment. PaxosVersion is
-// the version the MON reports with its answer.
-type MonCommandAck struct {
-	PaxosVersion uint64
-	Result       int32
-	Status       string
-	Command      []string
-	Output       []byte
-}
-
 // EncodeMonCommandAck builds MMonCommandAck 1/1.
-func EncodeMonCommandAck(a MonCommandAck, limit uint32) (message.Message, error) {
+func EncodeMonCommandAck(a cephmon.MonCommandAck, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit, len(a.Output))
 	e.Paxos(a.PaxosVersion)
 	e.U32(uint32(a.Result))
@@ -244,15 +173,8 @@ func EncodeMonCommandReply(result int32, status string, output []byte, limit uin
 	return e.Message(ceph.TellCommandReplyMessage, 1, 1, codec.MonPriorityDefault, nil, output, limit)
 }
 
-// MonStatfs is a received MStatfs 2/1: the FSID and an optional data pool.
-type MonStatfs struct {
-	PaxosVersion uint64
-	FSID         ceph.FSID
-	DataPool     *int64
-}
-
 // DecodeMonStatfs reads MStatfs 2/1.
-func DecodeMonStatfs(m message.Message, limit uint32) (s MonStatfs, err error) {
+func DecodeMonStatfs(m message.Message, limit uint32) (s cephmon.MonStatfs, err error) {
 	defer codec.MonWrap("MStatfs", &err)
 	d, err := codec.MonDecoder(m, ceph.StatfsMessage, 2, 1, false, false, limit)
 	if err != nil {
@@ -269,7 +191,7 @@ func DecodeMonStatfs(m message.Message, limit uint32) (s MonStatfs, err error) {
 
 // EncodeMonStatfsReply builds MStatfsReply 1/1: the packed
 // ceph_mon_statfs_reply (include/ceph_fs.h).
-func EncodeMonStatfsReply(r StatfsReplyResult, limit uint32) (message.Message, error) {
+func EncodeMonStatfsReply(r cephmon.StatfsReplyResult, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Raw(r.FSID[:])
 	e.U64(r.Version)
@@ -280,19 +202,8 @@ func EncodeMonStatfsReply(r StatfsReplyResult, limit uint32) (message.Message, e
 	return e.Message(ceph.StatfsReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
-// MonPoolOp is a received MPoolOp 4/2. The obsolete auid is ignored, as the
-// pinned decoder ignores it, and the v4 padding byte skipped.
-type MonPoolOp struct {
-	PaxosVersion uint64
-	FSID         ceph.FSID
-	Pool, Op     uint32
-	SnapID       uint64
-	Name         string
-	CrushRule    int16
-}
-
 // DecodeMonPoolOp reads MPoolOp 4/2.
-func DecodeMonPoolOp(m message.Message, limit uint32) (p MonPoolOp, err error) {
+func DecodeMonPoolOp(m message.Message, limit uint32) (p cephmon.MonPoolOp, err error) {
 	defer codec.MonWrap("MPoolOp", &err)
 	d, err := codec.MonDecoder(m, ceph.PoolOpMessage, 4, 2, false, false, limit)
 	if err != nil {
@@ -309,19 +220,8 @@ func DecodeMonPoolOp(m message.Message, limit uint32) (p MonPoolOp, err error) {
 	return p, codec.MonDone(d)
 }
 
-// MonPoolOpReply is MPoolOpReply 1/1: the result code, the OSDMap epoch
-// and optional response data (written only when nonempty, as the pinned
-// encoder does).
-type MonPoolOpReply struct {
-	PaxosVersion uint64
-	FSID         ceph.FSID
-	Code         uint32
-	Epoch        uint32
-	Response     []byte
-}
-
 // EncodeMonPoolOpReply builds MPoolOpReply 1/1.
-func EncodeMonPoolOpReply(r MonPoolOpReply, limit uint32) (message.Message, error) {
+func EncodeMonPoolOpReply(r cephmon.MonPoolOpReply, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(r.PaxosVersion)
 	e.Raw(r.FSID[:])
@@ -334,15 +234,8 @@ func EncodeMonPoolOpReply(r MonPoolOpReply, limit uint32) (message.Message, erro
 	return e.Message(ceph.PoolOpReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
-// MonGetPoolStats is a received MGetPoolStats 1/1.
-type MonGetPoolStats struct {
-	PaxosVersion uint64
-	FSID         ceph.FSID
-	Pools        []string
-}
-
 // DecodeMonGetPoolStats reads MGetPoolStats 1/1.
-func DecodeMonGetPoolStats(m message.Message, limit uint32) (g MonGetPoolStats, err error) {
+func DecodeMonGetPoolStats(m message.Message, limit uint32) (g cephmon.MonGetPoolStats, err error) {
 	defer codec.MonWrap("MGetPoolStats", &err)
 	d, err := codec.MonDecoder(m, ceph.GetPoolStatsMessage, 1, 1, false, false, limit)
 	if err != nil {
@@ -352,17 +245,6 @@ func DecodeMonGetPoolStats(m message.Message, limit uint32) (g MonGetPoolStats, 
 	g.FSID = codec.DecodeFSID(d)
 	g.Pools = codec.DecodeStrings(d, codec.MaxMonEntries)
 	return g, codec.MonDone(d)
-}
-
-// MonGetPoolStatsReply is MGetPoolStatsReply 2/1. PoolStats is the
-// consumer's complete encoding of the pool name to pool_stat_t map (u32
-// count, then each name and pool_stat_t structure, names ascending),
-// encoded for the session's features as the pinned encoder encodes it.
-type MonGetPoolStatsReply struct {
-	PaxosVersion uint64
-	FSID         ceph.FSID
-	PoolStats    []byte
-	PerPool      bool
 }
 
 // poolStatVersion is the newest pool_stat_t compat version admitted: the
@@ -385,7 +267,7 @@ func checkPoolStats(b []byte) bool {
 }
 
 // EncodeMonGetPoolStatsReply builds MGetPoolStatsReply 2/1.
-func EncodeMonGetPoolStatsReply(r MonGetPoolStatsReply, limit uint32) (message.Message, error) {
+func EncodeMonGetPoolStatsReply(r cephmon.MonGetPoolStatsReply, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(r.PaxosVersion)
 	e.Raw(r.FSID[:])
@@ -399,15 +281,15 @@ func EncodeMonGetPoolStatsReply(r MonGetPoolStatsReply, limit uint32) (message.M
 
 // DecodeMonLog reads a received MLog 1/1 (the batch a daemon or client
 // sends to its MON) with DecodeLog's entry rules.
-func DecodeMonLog(m message.Message, limit uint32) (LogBatch, error) {
+func DecodeMonLog(m message.Message, limit uint32) (cephmon.LogBatch, error) {
 	if m.Type != ceph.LogMessage || m.Version != 1 || m.CompatVersion != 1 {
-		return LogBatch{}, fmt.Errorf("MLog: %w: header %d/%d, admitted 1/1", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
+		return cephmon.LogBatch{}, fmt.Errorf("MLog: %w: header %d/%d, admitted 1/1", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
 	if m.FrameSize() > uint64(limit) {
-		return LogBatch{}, fmt.Errorf("MLog: %w", wire.ErrLimit)
+		return cephmon.LogBatch{}, fmt.Errorf("MLog: %w", wire.ErrLimit)
 	}
 	if len(m.Middle) != 0 || len(m.Data) != 0 {
-		return LogBatch{}, message.ErrFrame
+		return cephmon.LogBatch{}, message.ErrFrame
 	}
 	return DecodeLog(m, limit)
 }
@@ -415,7 +297,7 @@ func DecodeMonLog(m message.Message, limit uint32) (LogBatch, error) {
 // EncodeMonLog builds MLog 1/1: each entry is a LogEntry 5/5 (the encoding
 // the pinned LogEntry::encode writes with SERVER_NAUTILUS, which this role
 // negotiates).
-func EncodeMonLog(b LogBatch, limit uint32) (message.Message, error) {
+func EncodeMonLog(b cephmon.LogBatch, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(b.Version)
 	e.Raw(b.FSID[:])
@@ -438,16 +320,8 @@ func EncodeMonLog(b LogBatch, limit uint32) (message.Message, error) {
 	return e.Message(ceph.LogMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
-// MonGetConfig is a received MGetConfig 1/1: the entity, host and device
-// class the sender asks configuration for.
-type MonGetConfig struct {
-	Entity      ceph.EntityName
-	Host        string
-	DeviceClass string
-}
-
 // DecodeMonGetConfig reads MGetConfig 1/1.
-func DecodeMonGetConfig(m message.Message, limit uint32) (g MonGetConfig, err error) {
+func DecodeMonGetConfig(m message.Message, limit uint32) (g cephmon.MonGetConfig, err error) {
 	defer codec.MonWrap("MGetConfig", &err)
 	d, err := codec.MonDecoder(m, ceph.GetConfigMessage, 1, 1, false, false, limit)
 	if err != nil {
@@ -466,14 +340,8 @@ func EncodeMonConfig(config map[string]string, limit uint32) (message.Message, e
 	return e.Message(ceph.ConfigMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
-// MonGetVersionRequest is a received MMonGetVersion 1/1.
-type MonGetVersionRequest struct {
-	Handle uint64
-	What   string
-}
-
 // DecodeMonGetVersion reads MMonGetVersion 1/1.
-func DecodeMonGetVersion(m message.Message, limit uint32) (g MonGetVersionRequest, err error) {
+func DecodeMonGetVersion(m message.Message, limit uint32) (g cephmon.MonGetVersionRequest, err error) {
 	defer codec.MonWrap("MMonGetVersion", &err)
 	d, err := codec.MonDecoder(m, ceph.MonGetVersionMessage, 1, 1, false, false, limit)
 	if err != nil {
@@ -505,19 +373,8 @@ func EncodeMonMap(monmap []byte, features uint64, limit uint32) (message.Message
 	return e.Message(ceph.MonMapMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
-// MonMDSMap is MMDSMap 2/1: the FSID, the epoch, the consumer's MDSMap
-// encoding and the file system name. The pinned encoder re-encodes the map
-// for a session without PGID64, MDSENC, MSG_ADDR2 or SERVER_NAUTILUS;
-// such a session is refused with ErrMonMessageFeature.
-type MonMDSMap struct {
-	FSID   ceph.FSID
-	Epoch  uint32
-	Map    []byte
-	FSName string
-}
-
 // EncodeMonMDSMap builds MMDSMap 2/1.
-func EncodeMonMDSMap(m MonMDSMap, features uint64, limit uint32) (message.Message, error) {
+func EncodeMonMDSMap(m cephmon.MonMDSMap, features uint64, limit uint32) (message.Message, error) {
 	need := uint64(codec.MonFeaturePGID64 | codec.MonFeatureMDSEnc | codec.MonFeatureMsgAddr2 | codec.MonFeatureServerNautilus)
 	if features&need != need {
 		return message.Message{}, ceph.ErrMonMessageFeature
@@ -567,21 +424,8 @@ func EncodeMonNVMeofGwMap(epoch uint32, gwmap []byte, limit uint32) (message.Mes
 	return e.Message(ceph.NVMeofGwMapMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
 }
 
-// NVMeofGwBeacon is a received MNVMeofGwBeacon. It is delivered raw: its
-// gateway subsystem and availability state are mon/NVMeofGwTypes.h
-// structures without a versioned envelope, whose layout the beacon's own
-// header version (1 or 2, chosen by the gateway's constructor argument, not
-// by session features) selects; the library decodes only the Paxos prefix
-// and the gateway identity strings and keeps the rest as Body.
-type NVMeofGwBeacon struct {
-	Version                uint16
-	PaxosVersion           uint64
-	GatewayID, Pool, Group string
-	Body                   []byte
-}
-
 // DecodeNVMeofGwBeacon reads MNVMeofGwBeacon 1/1 or 2/2.
-func DecodeNVMeofGwBeacon(m message.Message, limit uint32) (b NVMeofGwBeacon, err error) {
+func DecodeNVMeofGwBeacon(m message.Message, limit uint32) (b cephmon.NVMeofGwBeacon, err error) {
 	defer codec.MonWrap("MNVMeofGwBeacon", &err)
 	version := m.Version
 	if version != 1 && version != 2 {
@@ -600,16 +444,8 @@ func DecodeNVMeofGwBeacon(m message.Message, limit uint32) (b NVMeofGwBeacon, er
 	return b, codec.MonDone(d)
 }
 
-// MonLoadTargets is a received MMDSLoadTargets 1/1: the sender's GID and
-// its export targets, ranks ascending.
-type MonLoadTargets struct {
-	PaxosVersion uint64
-	GlobalID     uint64
-	Targets      []int32
-}
-
 // DecodeMonLoadTargets reads MMDSLoadTargets 1/1.
-func DecodeMonLoadTargets(m message.Message, limit uint32) (t MonLoadTargets, err error) {
+func DecodeMonLoadTargets(m message.Message, limit uint32) (t cephmon.MonLoadTargets, err error) {
 	defer codec.MonWrap("MMDSLoadTargets", &err)
 	d, err := codec.MonDecoder(m, ceph.MDSLoadTargetsMessage, 1, 1, false, false, limit)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -71,50 +72,7 @@ var (
 
 // MON-to-MON messages (internal/proto/mon mon_quorum.go).
 type (
-	EntityInst        = monproto.EntityInst
-	EntityName        = ceph.EntityName
-	Probe             = monproto.MonProbe
-	Sync              = monproto.MonSync
-	Election          = monproto.MonElection
-	Ping              = monproto.MonPing
-	Paxos             = monproto.MonPaxos
-	PaxosValue        = monproto.MonPaxosValue
-	Join              = monproto.MonJoin
-	NestedMessage     = monproto.MonNestedMessage
-	Forward           = monproto.MonForward
-	Route             = monproto.MonRoute
-	TimeCheck2        = monproto.MonTimeCheck2
-	TimeValue         = monproto.MonTimeValue
-	Scrub             = monproto.MonScrub
-	ScrubCRC          = monproto.MonScrubCRC
-	ScrubKeys         = monproto.MonScrubKeys
-	GlobalID          = monproto.MonGlobalID
-	CryptoKey         = monproto.CryptoKey
-	UsedPendingKey    = monproto.MonUsedPendingKey
-	UsedPendingKeys   = monproto.MonUsedPendingKeys
-	HealthChecks      = monproto.MonHealthChecks
-	LogAck            = monproto.LogAck
-	LogBatch          = monproto.LogBatch
-	LogEntry          = monproto.LogEntry
-	AuthRequest       = monproto.MonAuth
-	AuthReply         = monproto.MonAuthReply
-	GetOSDMap         = monproto.MonGetOSDMap
-	SubscribeRequest  = monproto.MonSubscribe
-	Subscription      = monproto.MonSubscription
-	SubscribeAck      = monproto.MonSubscribeAck
-	CommandRequest    = monproto.MonCommandRequest
-	CommandAck        = monproto.MonCommandAck
-	StatfsRequest     = monproto.MonStatfs
-	StatfsReply       = monproto.StatfsReplyResult
-	PoolOpRequest     = monproto.MonPoolOp
-	PoolOpReply       = monproto.MonPoolOpReply
-	GetPoolStats      = monproto.MonGetPoolStats
-	GetPoolStatsReply = monproto.MonGetPoolStatsReply
-	GetConfigRequest  = monproto.MonGetConfig
-	GetVersion        = monproto.MonGetVersionRequest
-	MDSMap            = monproto.MonMDSMap
-	NVMeofGwBeacon    = monproto.NVMeofGwBeacon
-	LoadTargets       = monproto.MonLoadTargets
+	EntityName = ceph.EntityName
 )
 
 // PingRequest is a received CEPH_MSG_PING request (empty payload).
@@ -185,7 +143,7 @@ type NVMeofGwMap struct {
 
 // LogPush is MLog 1/1 sent by a MON (the log service's push to a
 // subscriber).
-type LogPush struct{ Batch LogBatch }
+type LogPush struct{ Batch cephmon.LogBatch }
 
 // decodeMessage decodes m for the MON role. A type the role does not
 // decode is reported with ErrMessageType; the envelope stays usable.
@@ -288,49 +246,49 @@ func decodeMessage(m message.Message, limit uint32) (any, error) {
 // encodeMessage encodes v for a session with features.
 func encodeMessage(v any, features uint64, limit uint32) (message.Message, error) {
 	switch m := v.(type) {
-	case Probe:
+	case cephmon.MonProbe:
 		return monproto.EncodeMonProbe(m, features, limit)
-	case Sync:
+	case cephmon.MonSync:
 		return monproto.EncodeMonSync(m, limit)
-	case Election:
+	case cephmon.MonElection:
 		return monproto.EncodeMonElection(m, limit)
-	case Ping:
+	case cephmon.MonPing:
 		return monproto.EncodeMonPing(m, limit)
-	case Paxos:
+	case cephmon.MonPaxos:
 		return monproto.EncodeMonPaxos(m, limit)
-	case Join:
+	case cephmon.MonJoin:
 		return monproto.EncodeMonJoin(m, features, limit)
-	case Forward:
+	case cephmon.MonForward:
 		return monproto.EncodeMonForward(m, features, limit)
-	case Route:
+	case cephmon.MonRoute:
 		return monproto.EncodeMonRoute(m, limit)
-	case TimeCheck2:
+	case cephmon.MonTimeCheck2:
 		return monproto.EncodeMonTimeCheck2(m, limit)
-	case Scrub:
+	case cephmon.MonScrub:
 		return monproto.EncodeMonScrub(m, limit)
-	case GlobalID:
+	case cephmon.MonGlobalID:
 		return monproto.EncodeMonGlobalID(m, limit)
-	case UsedPendingKeys:
+	case cephmon.MonUsedPendingKeys:
 		return monproto.EncodeMonUsedPendingKeys(m, limit)
-	case HealthChecks:
+	case cephmon.MonHealthChecks:
 		return monproto.EncodeMonHealthChecks(m, limit)
-	case LogAck:
+	case cephmon.LogAck:
 		return monproto.EncodeLogAck(m, limit)
-	case AuthReply:
+	case cephmon.MonAuthReply:
 		return monproto.EncodeMonAuthReply(m, limit)
 	case PingReply:
 		return monproto.EncodeMonPingReply(m.Payload, limit)
-	case SubscribeAck:
+	case cephmon.MonSubscribeAck:
 		return monproto.EncodeMonSubscribeAck(m, limit)
-	case CommandAck:
+	case cephmon.MonCommandAck:
 		return monproto.EncodeMonCommandAck(m, limit)
 	case TellCommandReply:
 		return monproto.EncodeMonCommandReply(m.Result, m.Status, m.Output, limit)
-	case StatfsReply:
+	case cephmon.StatfsReplyResult:
 		return monproto.EncodeMonStatfsReply(m, limit)
-	case PoolOpReply:
+	case cephmon.MonPoolOpReply:
 		return monproto.EncodeMonPoolOpReply(m, limit)
-	case GetPoolStatsReply:
+	case cephmon.MonGetPoolStatsReply:
 		return monproto.EncodeMonGetPoolStatsReply(m, limit)
 	case LogPush:
 		return monproto.EncodeMonLog(m.Batch, limit)
@@ -342,7 +300,7 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 		return monproto.EncodeMonMap(m.MonMap, features, limit)
 	case cephmaps.OSDMessage:
 		return monproto.EncodeMonOSDMap(func(limit uint32) (message.Message, error) { return maps.EncodeOSDMessage(m, limit) }, features, limit)
-	case MDSMap:
+	case cephmon.MonMDSMap:
 		return monproto.EncodeMonMDSMap(m, features, limit)
 	case FSMap:
 		return monproto.EncodeMonFSMap(m.User, m.Epoch, m.Map, limit)
