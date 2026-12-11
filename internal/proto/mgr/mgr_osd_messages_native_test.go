@@ -1,6 +1,7 @@
 package mgr
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"testing"
@@ -72,7 +73,7 @@ func splitPGStats(t *testing.T, front []byte) PGStatsData {
 		s.PGs = append(s.PGs, RawPGStat{PG: pg, Stat: codec.RawStructure(d, osd.PGStatVersion)})
 	}
 	s.Epoch = d.U32()
-	if stamp := codec.DecodeUTime(d); stamp != (codec.UTime{}) {
+	if stamp := codec.DecodeUTime(d); stamp != (ceph.UTime{}) {
 		t.Fatal("native stamp is not zero", stamp)
 	}
 	for n := d.U32(); n > 0 && d.Err() == nil; n-- {

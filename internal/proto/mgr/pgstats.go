@@ -74,27 +74,27 @@ type PGStat struct {
 	Parent                         osd.PGID
 	ParentSplitBits                uint32
 	LastScrub                      osd.EVersion
-	LastScrubStamp                 codec.UTime
+	LastScrubStamp                 ceph.UTime
 	Sum                            ObjectStatSum
 	LogSize, OnDiskLogSize         int64
 	Up, Acting                     []int32
-	LastFresh, LastChange          codec.UTime
-	LastActive, LastClean          codec.UTime
-	LastUnstale                    codec.UTime
+	LastFresh, LastChange          ceph.UTime
+	LastActive, LastClean          ceph.UTime
+	LastUnstale                    ceph.UTime
 	MappingEpoch                   uint32
 	LastDeepScrub                  osd.EVersion
-	LastDeepScrubStamp             codec.UTime
+	LastDeepScrubStamp             ceph.UTime
 	StatsInvalid                   bool
-	LastCleanScrubStamp            codec.UTime
-	LastBecameActive               codec.UTime
+	LastCleanScrubStamp            ceph.UTime
+	LastBecameActive               ceph.UTime
 	DirtyStatsInvalid              bool
 	UpPrimary, ActingPrimary       int32
 	OmapStatsInvalid               bool
 	HitSetStatsInvalid             bool
 	BlockedBy                      []int32
-	LastUndegraded, LastFullsized  codec.UTime
+	LastUndegraded, LastFullsized  ceph.UTime
 	HitSetBytesStatsInvalid        bool
-	LastPeered, LastBecamePeered   codec.UTime
+	LastPeered, LastBecamePeered   ceph.UTime
 	PinStatsInvalid                bool
 	SnapTrimQueueLen               uint32
 	PurgedSnaps                    []osd.SnapInterval
@@ -102,7 +102,7 @@ type PGStat struct {
 	AvailNoMissing                 []osd.PGShard
 	ObjectLocationCounts           []PGLocationCount
 	LastScrubDuration              int32
-	ScrubScheduledAt               codec.UTime
+	ScrubScheduledAt               ceph.UTime
 	ScrubDurationSeconds           int32
 	ScrubSchedStatus               uint16
 	ScrubActive, ScrubDeep         bool
@@ -191,7 +191,7 @@ type PGStats struct {
 	OSD                OSDStat
 	PGs                []PGStatEntry
 	Epoch              uint32
-	Stamp              codec.UTime
+	Stamp              ceph.UTime
 	PoolStats          []PoolStatfs
 }
 
@@ -486,7 +486,7 @@ func EncodePGStatsRaw(s PGStatsData, limit uint32) (message.Message, error) {
 		e.Raw(pg.Stat)
 	}
 	e.U32(s.Epoch)
-	codec.EncodeUTime(&e, codec.UTime{})
+	codec.EncodeUTime(&e, ceph.UTime{})
 	e.U32(uint32(len(s.PoolStats)))
 	for _, pool := range s.PoolStats {
 		if !codec.CheckRawStructure(pool.Statfs, storeStatfsVersion) {

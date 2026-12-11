@@ -389,7 +389,7 @@ func EncodeMonGetPoolStatsReply(r MonGetPoolStatsReply, limit uint32) (message.M
 	e.Paxos(r.PaxosVersion)
 	e.Raw(r.FSID[:])
 	if e.Err() == nil && uint64(len(r.PoolStats)) <= e.Room() && !checkPoolStats(r.PoolStats) {
-		return message.Message{}, fmt.Errorf("%w: pool stats are not one name to pool_stat_t map", codec.ErrMonMessageContent)
+		return message.Message{}, fmt.Errorf("%w: pool stats are not one name to pool_stat_t map", ceph.ErrMonMessageContent)
 	}
 	e.Raw(r.PoolStats)
 	e.Bool(r.PerPool)
@@ -400,7 +400,7 @@ func EncodeMonGetPoolStatsReply(r MonGetPoolStatsReply, limit uint32) (message.M
 // sends to its MON) with DecodeLog's entry rules.
 func DecodeMonLog(m message.Message, limit uint32) (LogBatch, error) {
 	if m.Type != ceph.LogMessage || m.Version != 1 || m.CompatVersion != 1 {
-		return LogBatch{}, fmt.Errorf("MLog: %w: header %d/%d, admitted 1/1", codec.ErrMonMessageVersion, m.Version, m.CompatVersion)
+		return LogBatch{}, fmt.Errorf("MLog: %w: header %d/%d, admitted 1/1", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
 	if m.FrameSize() > uint64(limit) {
 		return LogBatch{}, fmt.Errorf("MLog: %w", wire.ErrLimit)
@@ -497,7 +497,7 @@ func EncodeMonGetVersionReply(handle, version, oldest uint64, limit uint32) (mes
 // is refused with ErrMonMessageFeature).
 func EncodeMonMap(monmap []byte, features uint64, limit uint32) (message.Message, error) {
 	if features&(codec.MonFeatureMonEnc|codec.MonFeatureMsgAddr2) != codec.MonFeatureMonEnc|codec.MonFeatureMsgAddr2 {
-		return message.Message{}, codec.ErrMonMessageFeature
+		return message.Message{}, ceph.ErrMonMessageFeature
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Bytes(monmap)
@@ -519,7 +519,7 @@ type MonMDSMap struct {
 func EncodeMonMDSMap(m MonMDSMap, features uint64, limit uint32) (message.Message, error) {
 	need := uint64(codec.MonFeaturePGID64 | codec.MonFeatureMDSEnc | codec.MonFeatureMsgAddr2 | codec.MonFeatureServerNautilus)
 	if features&need != need {
-		return message.Message{}, codec.ErrMonMessageFeature
+		return message.Message{}, ceph.ErrMonMessageFeature
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Raw(m.FSID[:])
@@ -584,7 +584,7 @@ func DecodeNVMeofGwBeacon(m message.Message, limit uint32) (b NVMeofGwBeacon, er
 	defer codec.MonWrap("MNVMeofGwBeacon", &err)
 	version := m.Version
 	if version != 1 && version != 2 {
-		return b, fmt.Errorf("%w: header %d/%d, admitted 1/1 and 2/2", codec.ErrMonMessageVersion, m.Version, m.CompatVersion)
+		return b, fmt.Errorf("%w: header %d/%d, admitted 1/1 and 2/2", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
 	d, err := codec.MonDecoder(m, ceph.NVMeofGwBeaconMessage, version, version, false, false, limit)
 	if err != nil {
@@ -627,7 +627,7 @@ func DecodeMonLoadTargets(m message.Message, limit uint32) (t MonLoadTargets, er
 // header included, by limit before reading.
 func DecodeMonTellCommand(m message.Message, limit uint32) (command.MgrCommandRequest, error) {
 	if m.Type == ceph.TellCommandMessage && (m.Version != 1 || m.CompatVersion != 1) {
-		return command.MgrCommandRequest{}, fmt.Errorf("MCommand %d/%d: %w", m.Version, m.CompatVersion, codec.ErrMonMessageVersion)
+		return command.MgrCommandRequest{}, fmt.Errorf("MCommand %d/%d: %w", m.Version, m.CompatVersion, ceph.ErrMonMessageVersion)
 	}
 	if m.Type != ceph.TellCommandMessage {
 		return command.MgrCommandRequest{}, message.ErrFrame
@@ -646,7 +646,7 @@ func DecodeMonTellCommand(m message.Message, limit uint32) (command.MgrCommandRe
 func EncodeMonOSDMap(encode func(limit uint32) (message.Message, error), features uint64, limit uint32) (message.Message, error) {
 	need := uint64(codec.MonFeaturePGID64 | codec.MonFeaturePGPool3 | codec.MonFeatureOSDEnc)
 	if features&need != need {
-		return message.Message{}, codec.ErrMonMessageFeature
+		return message.Message{}, ceph.ErrMonMessageFeature
 	}
 	m, err := encode(limit)
 	if err != nil {

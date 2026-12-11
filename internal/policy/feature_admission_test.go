@@ -130,7 +130,7 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode m
 		if got := peerTransport.Features; got != supported&profile.supported {
 			t.Fatalf("negotiation inherited unimplemented peer bits: %#x", got)
 		}
-	} else if peerTransport != nil || !errors.Is(err, transport.ErrFeatures) {
+	} else if peerTransport != nil || !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatalf("missing/unsupported requirement: transport=%v err=%v", peerTransport != nil, err)
 	}
 	if err := <-done; err != nil {

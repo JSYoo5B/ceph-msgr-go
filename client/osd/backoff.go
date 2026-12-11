@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sync"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -215,7 +215,7 @@ func (o *Connection) NextBackoff(ctx context.Context) (BackoffEvent, error) {
 		return BackoffEvent{}, err
 	}
 	if !o.client.options.OSDProfile.ReplicatedPG() {
-		return BackoffEvent{}, control.ErrUnsupportedFeatures
+		return BackoffEvent{}, ceph.ErrFeatures
 	}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -322,7 +322,7 @@ func (o *Connection) AckBackoff(ctx context.Context, event BackoffEvent) error {
 	}
 	if !b.gateInstalled {
 		b.mu.Unlock()
-		return control.ErrUnsupportedFeatures
+		return ceph.ErrFeatures
 	}
 	if current.acked || current.acking {
 		b.mu.Unlock()

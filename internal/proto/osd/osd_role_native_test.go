@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
@@ -152,7 +151,7 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 			return osd.EncodeOSDFull(osd.OSDFull{PaxosVersion: 47, MapEpoch: 47, State: 1<<5 | 1<<6}, 1<<20)
 		},
 		"beacon": func() (message.Message, error) {
-			return osd.EncodeOSDBeacon(osd.OSDBeacon{PaxosVersion: 48, PGs: []osd.PGID{{1, 0}, {1, 3}, {2, 0x1f}}, MinLastEpochClean: 30, LastPurgedSnapsScrub: codec.UTime{Seconds: 1700000100, Nanoseconds: 7}, ReportInterval: 300}, 1<<20)
+			return osd.EncodeOSDBeacon(osd.OSDBeacon{PaxosVersion: 48, PGs: []osd.PGID{{1, 0}, {1, 3}, {2, 0x1f}}, MinLastEpochClean: 30, LastPurgedSnapsScrub: ceph.UTime{Seconds: 1700000100, Nanoseconds: 7}, ReportInterval: 300}, 1<<20)
 		},
 		"pg-temp": func() (message.Message, error) {
 			return osd.EncodeOSDPGTemp(osd.OSDPGTemp{PaxosVersion: 49, MapEpoch: 49, PGTemp: []osd.PGTempEntry{{osd.PGID{1, 2}, []int32{7, 3}}, {osd.PGID{1, 5}, nil}, {osd.PGID{3, 1}, []int32{4, 7, 2}}}, Forced: true}, 1<<20)
@@ -209,8 +208,8 @@ func TestOSDControlDecodersMatchNative(t *testing.T) {
 	}
 	create, err := osd.DecodeOSDPGCreate2(osdRoleMessage(t, vectors, "pg-create2"), 1<<20)
 	wantCreate := osd.OSDPGCreate2{Epoch: 60, PGs: []osd.PGCreate{
-		{PG: osd.SPGID{osd.PGID{1, 2}, -1}, Epoch: 55, Stamp: codec.UTime{Seconds: 1700000200, Nanoseconds: 8}},
-		{PG: osd.SPGID{osd.PGID{2, 1}, 1}, Epoch: 56, Stamp: codec.UTime{Seconds: 1700000300, Nanoseconds: 9}},
+		{PG: osd.SPGID{osd.PGID{1, 2}, -1}, Epoch: 55, Stamp: ceph.UTime{Seconds: 1700000200, Nanoseconds: 8}},
+		{PG: osd.SPGID{osd.PGID{2, 1}, 1}, Epoch: 56, Stamp: ceph.UTime{Seconds: 1700000300, Nanoseconds: 9}},
 	}, Extra: []osd.PGCreateExtra{{PG: osd.SPGID{osd.PGID{1, 2}, -1}, History: prototest.Hex(t, vectors["pg-create2.history"].Structure), PastIntervals: prototest.Hex(t, vectors["pg-create2.past_intervals"].Structure)}}}
 	if err != nil || !reflect.DeepEqual(create, wantCreate) {
 		t.Fatalf("pg-create2 %+v %v", create, err)
@@ -292,7 +291,7 @@ func TestOSDPingMatchesNative(t *testing.T) {
 		"you-died":    {Op: osd.OSDPingYouDied, MonoPingStamp: osd.Span{-12, -345}, MonoSendStamp: osd.Span{-13, -678}, Padding: osd.OSDPingPadding(64)},
 	}
 	for name, w := range want {
-		w.FSID, w.MapEpoch, w.PingStamp, w.UpFrom = nativeOSDFSID, 70, codec.UTime{Seconds: 1700000400, Nanoseconds: 11}, 65
+		w.FSID, w.MapEpoch, w.PingStamp, w.UpFrom = nativeOSDFSID, 70, ceph.UTime{Seconds: 1700000400, Nanoseconds: 11}, 65
 		native := osdRoleMessage(t, vectors, name)
 		got, err := osd.DecodeOSDPing(native, 1<<20)
 		if err != nil || !reflect.DeepEqual(got, w) {

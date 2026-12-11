@@ -106,7 +106,7 @@ func TestReplicatedPGV8MONHandshakeRequiresHashPSPoolWithoutDefaultDowngrade(t *
 						peerTransport.Conn.Close()
 						t.Fatal("unsupported MON pool capability produced a transport")
 					}
-					if !errors.Is(err, transport.ErrFeatures) {
+					if !errors.Is(err, ceph.ErrFeatures) {
 						t.Fatal("MON profile requirement was silently downgraded", err)
 					}
 				} else {

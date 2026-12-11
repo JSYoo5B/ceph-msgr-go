@@ -7,7 +7,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -64,16 +63,6 @@ import (
 
 // Errors of MON-role message codecs.
 var (
-	// ErrMessageVersion refuses a header version other than the one a
-	// pinned encoder writes for the session (an older version inside the
-	// compat range included).
-	ErrMessageVersion = codec.ErrMonMessageVersion
-	// ErrMessageContent refuses content a pinned encoder cannot produce
-	// (unsorted sets, keys out of order, inconsistent nested lengths).
-	ErrMessageContent = codec.ErrMonMessageContent
-	// ErrMessageFeature refuses an encoding the session's negotiated
-	// features do not select.
-	ErrMessageFeature = codec.ErrMonMessageFeature
 	// ErrMessageType marks a delivered message whose type this role does
 	// not decode, and refuses SendMessage of a value it does not encode.
 	ErrMessageType = errors.New("ceph: not a MON-role message type")

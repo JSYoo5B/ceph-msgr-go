@@ -98,11 +98,11 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 		{"rank_zero_is_checked", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 1 }, nil},
 		{"rank_mismatch", 1, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 0 }, nil},
 		{"gid_is_not_rank", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 42 }, nil},
-		{"zero_cookie", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Cookie = 0 }, transport.ErrFeatures},
-		{"lossy_server", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 1 }, transport.ErrFeatures},
-		{"unknown_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 2 }, transport.ErrFeatures},
-		{"mixed_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 3 }, transport.ErrFeatures},
-		{"missing_MSG_ADDR2", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Supported &^= 1 << 59 }, transport.ErrFeatures},
+		{"zero_cookie", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Cookie = 0 }, ceph.ErrFeatures},
+		{"lossy_server", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 1 }, ceph.ErrFeatures},
+		{"unknown_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 2 }, ceph.ErrFeatures},
+		{"mixed_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 3 }, ceph.ErrFeatures},
+		{"missing_MSG_ADDR2", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Supported &^= 1 << 59 }, ceph.ErrFeatures},
 		{"empty_addresses", 0, func(c *messengertest.FreshMDSPeerConfig) {
 			c.Addresses = func(ceph.Address) []ceph.Address { return nil }
 		}, transport.ErrAuthentication},
@@ -126,7 +126,7 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 			func(c *messengertest.FreshMDSPeerConfig) {
 				c.Required |= uint64(1) << feature
 				c.Supported |= uint64(1) << feature
-			}, transport.ErrFeatures})
+			}, ceph.ErrFeatures})
 	}
 	for _, truncated := range []int{1, 8, 32} {
 		cases = append(cases, testCase{fmt.Sprintf("truncated_ident%d", truncated), 0,
@@ -299,7 +299,7 @@ func TestFreshMDSDoesNotChangeOriginalHandshakeLossyPolicy(t *testing.T) {
 			})
 		}()
 		tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 2, 0, fixture, mode, 4096, time.Second)
-		if tr != nil || !errors.Is(err, transport.ErrFeatures) {
+		if tr != nil || !errors.Is(err, ceph.ErrFeatures) {
 			t.Fatal("ordinary Handshake admitted stateful ServerIdent", err)
 		}
 		if err := <-done; err != nil {

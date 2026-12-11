@@ -99,7 +99,7 @@ func Open(ctx context.Context, owner *control.Client, target Target) (*Connectio
 		return nil, control.ErrOSDDisabled
 	}
 	if !c.options.OSDProfile.Valid() {
-		return nil, fmt.Errorf("%w: unknown OSD profile", control.ErrUnsupportedFeatures)
+		return nil, fmt.Errorf("%w: unknown OSD profile", ceph.ErrFeatures)
 	}
 	_, address, err := connect.SeedAddress(target.Address)
 	if err != nil || target.ID < 0 || !address.Endpoint.IsValid() {
@@ -229,7 +229,7 @@ func (o *Connection) open(ctx context.Context) error {
 				return o.handleBackoff(s, m)
 			}
 			// Other routing and backoff instructions remain unsupported.
-			return fmt.Errorf("%w: unsupported OSD control message %d", transport.ErrFeatures, m.Type)
+			return fmt.Errorf("%w: unsupported OSD control message %d", ceph.ErrFeatures, m.Type)
 		}, func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) })
 		c.core.Mu.Lock()
 		stale := c.core.Closed || o.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID

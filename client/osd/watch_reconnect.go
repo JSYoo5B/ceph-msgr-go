@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -131,7 +131,7 @@ func (o *Connection) preflightWatchReconnect(request Request, cookie uint64) err
 		_, err = osdproto.EncodeRequest(input, o.features, o.client.options.MaxFrameSize)
 	}
 	if errors.Is(err, osdproto.ErrFeatures) {
-		return fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
+		return fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
 	}
 	return err
 }

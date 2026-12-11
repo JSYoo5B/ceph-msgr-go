@@ -55,7 +55,7 @@ type OSDPing struct {
 	FSID                         ceph.FSID
 	MapEpoch                     uint32
 	Op                           uint8
-	PingStamp                    codec.UTime
+	PingStamp                    ceph.UTime
 	UpFrom                       uint32
 	MonoPingStamp, MonoSendStamp Span
 	DeltaUB                      *Span

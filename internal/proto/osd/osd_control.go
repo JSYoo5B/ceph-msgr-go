@@ -125,7 +125,7 @@ type OSDBeacon struct {
 	PaxosVersion         uint64
 	PGs                  []PGID
 	MinLastEpochClean    uint32
-	LastPurgedSnapsScrub codec.UTime
+	LastPurgedSnapsScrub ceph.UTime
 	ReportInterval       int32
 }
 
@@ -181,7 +181,7 @@ type MonGetPurgedSnapsReply struct {
 type PGCreate struct {
 	PG    SPGID
 	Epoch uint32
-	Stamp codec.UTime
+	Stamp ceph.UTime
 }
 
 // PGCreateExtra is one MOSDPGCreate2 pg_extra entry: complete pg_history_t

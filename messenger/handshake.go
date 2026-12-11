@@ -742,7 +742,7 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 		if err := d.Done(); err != nil {
 			return admission{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
 		}
-		return admission{}, fmt.Errorf("%w: peer requires 0x%016x", transport.ErrFeatures, missing)
+		return admission{}, fmt.Errorf("%w: peer requires 0x%016x", ceph.ErrFeatures, missing)
 	}
 	if f.Tag != transport.ServerIdent {
 		return admission{}, fmt.Errorf("%w: expected server ident, got %d", message.ErrFrame, f.Tag)
@@ -764,7 +764,7 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 		return admission{}, errors.New("ceph messenger: unexpected daemon ID")
 	}
 	if requiredFeatures&^supported != 0 || required&^supportedFeatures != 0 {
-		return admission{}, transport.ErrFeatures
+		return admission{}, ceph.ErrFeatures
 	}
 	// SERVER_IDENT is authoritative. A lossy session admits only a lossy
 	// answer. A stateful one admits a single stateful transport, retaining
@@ -775,15 +775,15 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 		// A MGR's DaemonServer answers a MON lossy_client: the session is
 		// lossy from here, as native handle_server_ident makes it.
 		if serverFlags != sessionFlagLossy {
-			return admission{}, fmt.Errorf("%w: mon-mgrc requires a lossy MGR session, got flags %#x", transport.ErrFeatures, serverFlags)
+			return admission{}, fmt.Errorf("%w: mon-mgrc requires a lossy MGR session, got flags %#x", ceph.ErrFeatures, serverFlags)
 		}
 	case StatefulClient:
 		if serverFlags != 0 || serverCookie == 0 {
-			return admission{}, fmt.Errorf("%w: fresh MDS requires stateful flags 0 and a nonzero server cookie", transport.ErrFeatures)
+			return admission{}, fmt.Errorf("%w: fresh MDS requires stateful flags 0 and a nonzero server cookie", ceph.ErrFeatures)
 		}
 	default:
 		if serverFlags != sessionFlagLossy {
-			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", transport.ErrFeatures, serverFlags)
+			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", ceph.ErrFeatures, serverFlags)
 		}
 	}
 	admitted := admission{features: supported & supportedFeatures}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -76,7 +77,7 @@ func TestOSDBackoffIdentityAndNoImplicitAck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := o.AckBackoff(context.Background(), event); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if err := o.AckBackoff(context.Background(), event); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("ACK sent without verified writer gate", err)
 	}
 	if b.active[1].acked || b.active[1].acking {

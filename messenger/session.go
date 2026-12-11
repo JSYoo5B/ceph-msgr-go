@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -843,7 +844,7 @@ func (s *Session) keepaliveLoop(epoch uint64, stop <-chan struct{}, loops *sync.
 func resumableFault(err error) bool {
 	switch {
 	case err == nil, errors.Is(err, message.ErrFrame), errors.Is(err, transport.ErrCRC), errors.Is(err, transport.ErrAuthentication),
-		errors.Is(err, transport.ErrFeatures), errors.Is(err, wire.ErrLimit), errors.Is(err, wire.ErrVersion),
+		errors.Is(err, ceph.ErrFeatures), errors.Is(err, wire.ErrLimit), errors.Is(err, wire.ErrVersion),
 		errors.Is(err, ErrSessionReset), errors.Is(err, ErrClosed), errors.Is(err, context.Canceled):
 		return false
 	}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"testing"
@@ -46,7 +45,7 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 				}
 				tr.Conn.Close()
 			}
-			if test.name == "unsupported-crush" && !errors.Is(err, transport.ErrFeatures) {
+			if test.name == "unsupported-crush" && !errors.Is(err, ceph.ErrFeatures) {
 				t.Fatal("unsupported feature error classification", err)
 			}
 			// The peer waits for the next frame; connection cleanup ends its wait.

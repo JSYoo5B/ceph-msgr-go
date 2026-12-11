@@ -296,7 +296,7 @@ func TestOSDBackoffDefaultProfileRejectsConsumerImmediately(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-peers
-	if _, err := o.NextBackoff(context.Background()); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if _, err := o.NextBackoff(context.Background()); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("unsupported backoff consumer waited or claimed support", err)
 	}
 }

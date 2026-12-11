@@ -18,7 +18,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -272,7 +271,7 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 		"mds-load-targets": monproto.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
 		"remove-snaps":     RemoveSnaps{Snaps: presence.MDSRemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
 		"osd-beacon": osdproto.OSDBeacon{PaxosVersion: 44, PGs: []osdproto.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
-			LastPurgedSnapsScrub: codec.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
+			LastPurgedSnapsScrub: ceph.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
 		"osd-pg-temp": osdproto.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
 			PGTemp: []osdproto.PGTempEntry{{PG: osdproto.PGID{Pool: 2, Seed: 1}, OSDs: []int32{3, 4}}}},
 		"osd-mark-me-down": osdproto.OSDMarkMeDown{PaxosVersion: 45, FSID: monNativeFSID, TargetOSD: 7,
@@ -418,7 +417,7 @@ func TestMonMessagesRefuseNative(t *testing.T) {
 		}
 		m := monServiceMessage(t, vectors, name)
 		_, err := decodeMessage(m, uint32(m.FrameSize()))
-		if err == nil || (name != "mds-beacon-older" && !errors.Is(err, ErrMessageVersion)) {
+		if err == nil || (name != "mds-beacon-older" && !errors.Is(err, ceph.ErrMonMessageVersion)) {
 			t.Errorf("%s: older form %d/%d: %v", name, v.Version, v.Compat, err)
 		}
 	}

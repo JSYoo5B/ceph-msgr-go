@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -51,7 +52,7 @@ func TestOSDTierOperationPreflight(t *testing.T) {
 	if err := o.validateCacheOperation(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreOverlay: true}); !errors.Is(err, osdproto.ErrRequest) {
 		t.Fatal("IgnoreOverlay admitted on a READ", err)
 	}
-	if err := o.validateIgnoreCache(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreCache: true}); !errors.Is(err, control.ErrUnsupportedFeatures) {
+	if err := o.validateIgnoreCache(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreCache: true}); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("IgnoreCache READ admitted without EnableOSDCachePools", err)
 	}
 }

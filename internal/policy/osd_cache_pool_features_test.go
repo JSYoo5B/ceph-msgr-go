@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"testing"
@@ -95,7 +94,7 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 							tr.Conn.Close()
 							t.Fatal("unsupported cache capability admitted")
 						}
-						if !errors.Is(err, transport.ErrFeatures) {
+						if !errors.Is(err, ceph.ErrFeatures) {
 							t.Fatal("feature refusal changed", err)
 						}
 					} else {

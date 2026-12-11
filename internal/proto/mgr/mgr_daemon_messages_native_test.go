@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -404,7 +403,7 @@ func TestPGStatsDecodeNativeEncodings(t *testing.T) {
 		"num_omap_bytes": func(s ObjectStatSum) int64 { return s.NumOmapBytes }, "num_omap_keys": func(s ObjectStatSum) int64 { return s.NumOmapKeys },
 		"num_objects_repaired": func(s ObjectStatSum) int64 { return s.NumObjectsRepaired },
 	}
-	stamp := func(u codec.UTime) string { return fmt.Sprintf("%d.%06d", u.Seconds, u.Nanoseconds/1000) }
+	stamp := func(u ceph.UTime) string { return fmt.Sprintf("%d.%06d", u.Seconds, u.Nanoseconds/1000) }
 	for name, perfVersion := range map[string]uint8{"pgstats": 1, "pgstats-acceptor": 1} {
 		var fields struct {
 			Epoch uint32            `json:"epoch"`

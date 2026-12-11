@@ -52,7 +52,7 @@ func TestOSDHandshakeRejectsCombinedBackoffRequirementBeforeApplication(t *testi
 		tr.Conn.Close()
 		t.Fatal("unsupported backoff feature produced a usable OSD transport")
 	}
-	if !errors.Is(err, transport.ErrFeatures) {
+	if !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("combined backoff requirement did not fail feature admission", err)
 	}
 	select {

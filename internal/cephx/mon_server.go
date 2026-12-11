@@ -115,9 +115,6 @@ func (s GlobalIDStatus) String() string {
 	return [...]string{"none", "new_pending", "new_ok", "new_not_exposed", "reclaim_pending", "reclaim_ok", "reclaim_insecure"}[min(int(s), 6)]
 }
 
-// ErrMonAuthBusy, returned by StartSession, refuses a session with -EBUSY.
-var ErrMonAuthBusy = errors.New("cephx: MON auth service not ready or no global ID available")
-
 // MonAuthError is a refused AUTH_MODE_MON request with its native return
 // code. Reason names the failed check without key or ticket material.
 type MonAuthError struct {
@@ -262,7 +259,7 @@ func (s *MonAuthServer) start(payload []byte) ([]byte, error) {
 	}
 	id, err := s.keys.StartSession(entity, claimed)
 	if err != nil || id == 0 {
-		if errors.Is(err, ErrMonAuthBusy) {
+		if errors.Is(err, ceph.ErrMonAuthBusy) {
 			return nil, monRefuse(CodeEBUSY, "auth service busy")
 		}
 		return nil, monRefuse(CodeEACCES, "session refused by the key server")

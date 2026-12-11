@@ -422,7 +422,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 		t.Fatal("dialed identity", cid)
 	}
 	delta := osdproto.SpanOf(-2500 * time.Microsecond)
-	ping := Ping{FSID: [16]byte{1}, MapEpoch: 9, Op: PingOpPing, PingStamp: UTime{Seconds: 5, Nanoseconds: 6}, UpFrom: 8,
+	ping := Ping{FSID: [16]byte{1}, MapEpoch: 9, Op: PingOpPing, PingStamp: ceph.UTime{Seconds: 5, Nanoseconds: 6}, UpFrom: 8,
 		MonoPingStamp: osdproto.SpanOf(time.Second), MonoSendStamp: osdproto.SpanOf(2 * time.Second), DeltaUB: &delta, Padding: HeartbeatPadding(2000)}
 	if err := client.SendPing(daemontest.Bounded(t), ping); err != nil {
 		t.Fatal(err)

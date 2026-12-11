@@ -4,14 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"sync/atomic"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -269,7 +269,7 @@ func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.R
 	m, err := osdproto.EncodeRequest(input, s.features, s.limit)
 	if err != nil {
 		if errors.Is(err, osdproto.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
+			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
 		}
 		return result, err
 	}

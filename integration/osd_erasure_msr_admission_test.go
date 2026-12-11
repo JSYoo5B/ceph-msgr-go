@@ -57,7 +57,7 @@ func judgeMissingCRUSHMSR(err error) error {
 		return errors.New("the session was admitted")
 	}
 	want := fmt.Sprintf("peer requires 0x%016x", crushMSRFeature)
-	if !errors.Is(err, control.ErrUnsupportedFeatures) || !strings.Contains(err.Error(), want) {
+	if !errors.Is(err, ceph.ErrFeatures) || !strings.Contains(err.Error(), want) {
 		return fmt.Errorf("not the feature refusal %q: %w", want, err)
 	}
 	return nil
@@ -320,17 +320,17 @@ func judgeBaselineGuard(r *msrRuleRefusal) error {
 // the attempt loop refuses an admission after a refusal and an unbounded
 // admission, and the guard judgement needs a client missing CRUSH_MSR.
 func TestErasureMSRAdmissionJudgement(t *testing.T) {
-	refusal := fmt.Errorf("dial mon: %w: peer requires 0x%016x", control.ErrUnsupportedFeatures, crushMSRFeature)
+	refusal := fmt.Errorf("dial mon: %w: peer requires 0x%016x", ceph.ErrFeatures, crushMSRFeature)
 	if err := judgeMissingCRUSHMSR(refusal); err != nil {
 		t.Fatal("the CRUSH_MSR refusal was not accepted", err)
 	}
 	for name, err := range map[string]error{
 		"admitted":      nil,
-		"another bit":   fmt.Errorf("%w: peer requires 0x%016x", control.ErrUnsupportedFeatures, uint64(1)<<50),
-		"two bits":      fmt.Errorf("%w: peer requires 0x%016x", control.ErrUnsupportedFeatures, crushMSRFeature|1<<50),
+		"another bit":   fmt.Errorf("%w: peer requires 0x%016x", ceph.ErrFeatures, uint64(1)<<50),
+		"two bits":      fmt.Errorf("%w: peer requires 0x%016x", ceph.ErrFeatures, crushMSRFeature|1<<50),
 		"other error":   errors.New("peer requires 0x0000004000000000"),
 		"timeout":       context.DeadlineExceeded,
-		"no mask named": control.ErrUnsupportedFeatures,
+		"no mask named": ceph.ErrFeatures,
 	} {
 		if judgeMissingCRUSHMSR(err) == nil {
 			t.Fatal("accepted as the CRUSH_MSR refusal:", name)

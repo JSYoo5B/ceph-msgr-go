@@ -76,7 +76,7 @@ func DecodeMonOSDMarkMeDown(m message.Message, limit uint32) (OSDMarkMeDown, err
 		return OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w", wire.ErrLimit)
 	}
 	if m.Type == ceph.OSDMarkMeDownMessage && (m.Version != 4 || m.CompatVersion != 3) {
-		return OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w: header %d/%d, admitted 4/3", codec.ErrMonMessageVersion, m.Version, m.CompatVersion)
+		return OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w: header %d/%d, admitted 4/3", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
 	return DecodeOSDMarkMeDown(m, limit)
 }
@@ -195,7 +195,7 @@ func DecodeMonGetPurgedSnaps(m message.Message, limit uint32) (g MonGetPurgedSna
 // pools and intervals each strictly ascending by key, as their maps encode.
 func EncodeMonGetPurgedSnapsReply(r MonGetPurgedSnapsReply, limit uint32) (message.Message, error) {
 	if !codec.Ascending(r.Epochs, func(a, b PurgedSnapsEpoch) int { return cmp.Compare(a.Epoch, b.Epoch) }) {
-		return message.Message{}, fmt.Errorf("%w: epochs are not strictly ascending", codec.ErrMonMessageContent)
+		return message.Message{}, fmt.Errorf("%w: epochs are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(r.PaxosVersion)
@@ -204,13 +204,13 @@ func EncodeMonGetPurgedSnapsReply(r MonGetPurgedSnapsReply, limit uint32) (messa
 	e.U32(uint32(len(r.Epochs)))
 	for _, epoch := range r.Epochs {
 		if !codec.Ascending(epoch.Pools, func(a, b PurgedSnapsPool) int { return cmp.Compare(a.Pool, b.Pool) }) {
-			return message.Message{}, fmt.Errorf("%w: pools are not strictly ascending", codec.ErrMonMessageContent)
+			return message.Message{}, fmt.Errorf("%w: pools are not strictly ascending", ceph.ErrMonMessageContent)
 		}
 		e.U32(epoch.Epoch)
 		e.U32(uint32(len(epoch.Pools)))
 		for _, pool := range epoch.Pools {
 			if !codec.Ascending(pool.Snaps, func(a, b SnapInterval) int { return cmp.Compare(a.Start, b.Start) }) {
-				return message.Message{}, fmt.Errorf("%w: snapshot intervals are not strictly ascending", codec.ErrMonMessageContent)
+				return message.Message{}, fmt.Errorf("%w: snapshot intervals are not strictly ascending", ceph.ErrMonMessageContent)
 			}
 			e.U64(uint64(pool.Pool))
 			e.U32(uint32(len(pool.Snaps)))
@@ -228,7 +228,7 @@ func EncodeMonGetPurgedSnapsReply(r MonGetPurgedSnapsReply, limit uint32) (messa
 func EncodeOSDPGCreate2(c OSDPGCreate2, limit uint32) (message.Message, error) {
 	if !codec.Ascending(c.PGs, func(a, b PGCreate) int { return compareSPGID(a.PG, b.PG) }) ||
 		!codec.Ascending(c.Extra, func(a, b PGCreateExtra) int { return compareSPGID(a.PG, b.PG) }) {
-		return message.Message{}, fmt.Errorf("%w: PGs are not strictly ascending", codec.ErrMonMessageContent)
+		return message.Message{}, fmt.Errorf("%w: PGs are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U32(c.Epoch)

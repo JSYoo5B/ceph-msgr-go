@@ -261,7 +261,7 @@ func TestCephOSDUnsupportedFeaturesIntegration(t *testing.T) {
 	target := osd.Target{ID: oracle.ID, Address: oracle.Address}
 	for {
 		o, err := osd.Open(ctx, c, target)
-		if errors.Is(err, control.ErrUnsupportedFeatures) {
+		if errors.Is(err, ceph.ErrFeatures) {
 			t.Log("native OSD rejected unsupported CRUSH requirements before object request")
 			return
 		}

@@ -377,7 +377,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	lossless := a.lossless()
 	if lossless && (a.peer.PeerFlags&sessionFlagLossy != 0 || a.peer.PeerCookie == 0) {
 		*refused = true
-		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", transport.ErrFeatures)
+		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", ceph.ErrFeatures)
 	}
 	*stage = AcceptAuthorization
 	if err := a.policy.Authorize(ctx, a.peer); err != nil {
@@ -684,7 +684,7 @@ func (a *acceptor) identify(refused *bool) error {
 		}
 		if missing := a.masks.Required &^ p.PeerSupported; missing != 0 {
 			*refused = true
-			refusal = fmt.Errorf("%w: peer lacks 0x%016x", transport.ErrFeatures, missing)
+			refusal = fmt.Errorf("%w: peer lacks 0x%016x", ceph.ErrFeatures, missing)
 			if err := a.write(transport.IdentMissingFeatures, identMissingFeaturesPayload(missing)); err != nil {
 				return err
 			}
@@ -692,7 +692,7 @@ func (a *acceptor) identify(refused *bool) error {
 		}
 		if unsupported := p.PeerRequired &^ a.masks.Supported; unsupported != 0 {
 			*refused = true
-			return fmt.Errorf("%w: peer requires unsupported 0x%016x", transport.ErrFeatures, unsupported)
+			return fmt.Errorf("%w: peer requires unsupported 0x%016x", ceph.ErrFeatures, unsupported)
 		}
 		if err := a.policy.CheckIdentity(*p); err != nil {
 			*refused = true

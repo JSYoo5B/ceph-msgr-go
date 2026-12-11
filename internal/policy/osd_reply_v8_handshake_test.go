@@ -123,7 +123,7 @@ func TestReplicatedPGReplyV8HandshakeAdmission(t *testing.T) {
 					if peerTransport.Features != advertised&tc.supported {
 						t.Fatal("negotiated features differ from intersection", peerTransport.Features)
 					}
-				} else if peerTransport != nil || !errors.Is(err, transport.ErrFeatures) {
+				} else if peerTransport != nil || !errors.Is(err, ceph.ErrFeatures) {
 					t.Fatal("unsupported or missing capability permitted downgrade", err)
 				}
 				if err := <-done; err != nil {
@@ -199,7 +199,7 @@ func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *test
 				if peerTransport != nil {
 					peerTransport.Conn.Close()
 				}
-				if peerTransport != nil || !errors.Is(err, transport.ErrFeatures) {
+				if peerTransport != nil || !errors.Is(err, ceph.ErrFeatures) {
 					t.Fatal("OSD reply selector enabled a different daemon role", err)
 				}
 				if err := <-done; err != nil {

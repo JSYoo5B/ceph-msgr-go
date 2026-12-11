@@ -5,8 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -363,7 +363,7 @@ func (o *Connection) handleWatch(source *messenger.Session, m message.Message) e
 		return nil
 	}
 	if !enabled {
-		return fmt.Errorf("%w: unsolicited watch event without a local consumer", control.ErrUnsupportedFeatures)
+		return fmt.Errorf("%w: unsolicited watch event without a local consumer", ceph.ErrFeatures)
 	}
 	e, err := osdproto.DecodeWatchEvent(m, c.options.MaxFrameSize)
 	if err != nil {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
@@ -178,7 +177,7 @@ func decodePush(msg message.Message, limit uint32) (SessionEvent, error) {
 		quota, err = mdsproto.DecodeQuota(msg, limit)
 		event.Quota = &quota
 	default:
-		return event, fmt.Errorf("%w: unsupported MDS message %d", transport.ErrFeatures, msg.Type)
+		return event, fmt.Errorf("%w: unsupported MDS message %d", ceph.ErrFeatures, msg.Type)
 	}
 	if err != nil {
 		return SessionEvent{}, fmt.Errorf("%w: invalid MDS push: %w", message.ErrFrame, err)

@@ -3,7 +3,6 @@ package mds
 import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"time"
@@ -171,7 +170,7 @@ func (m *Connection) dispatchCephFS(msg message.Message) error {
 		cephfs = false
 	}
 	if !cephfs {
-		return fmt.Errorf("%w: unsupported MDS message %d", transport.ErrFeatures, msg.Type)
+		return fmt.Errorf("%w: unsupported MDS message %d", ceph.ErrFeatures, msg.Type)
 	}
 	c.core.Mu.Lock()
 	s := m.cephfs

@@ -60,11 +60,11 @@ func monCodecCases() []monCodecCase {
 		Sharing: []byte("s"), MonFeatures: 0xfff, Metadata: map[string]string{"a": "b"}, MonRelease: 20, Scoring: []byte("c"), Strategy: 1},
 		func(v any, l uint32) (message.Message, error) { return EncodeMonElection(v.(MonElection), l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonElection(m, l) })
-	add("ping", MonPing{Op: MonPingOpReply, Stamp: codec.UTime{Seconds: 1700000000, Nanoseconds: 5}, Tracker: []byte("t"), MinMessageSize: 64, Padding: 64 - 1 - 8 - 4 - 1},
+	add("ping", MonPing{Op: MonPingOpReply, Stamp: ceph.UTime{Seconds: 1700000000, Nanoseconds: 5}, Tracker: []byte("t"), MinMessageSize: 64, Padding: 64 - 1 - 8 - 4 - 1},
 		func(v any, l uint32) (message.Message, error) { return EncodeMonPing(v.(MonPing), l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonPing(m, l) })
 	add("paxos", MonPaxos{Epoch: 9, Op: MonPaxosOpBegin, FirstCommitted: 100, LastCommitted: 121, PNFrom: 300, PN: 403,
-		LeaseTimestamp: codec.UTime{Seconds: 1, Nanoseconds: 2}, SentTimestamp: codec.UTime{Seconds: 3, Nanoseconds: 4}, LatestVersion: 122, LatestValue: []byte("l"),
+		LeaseTimestamp: ceph.UTime{Seconds: 1, Nanoseconds: 2}, SentTimestamp: ceph.UTime{Seconds: 3, Nanoseconds: 4}, LatestVersion: 122, LatestValue: []byte("l"),
 		Values: []MonPaxosValue{{Version: 121, Value: []byte("v")}, {Version: 122, Value: []byte{}}}, FeatureMap: []byte("f")},
 		func(v any, l uint32) (message.Message, error) { return EncodeMonPaxos(v.(MonPaxos), l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonPaxos(m, l) })
@@ -81,7 +81,7 @@ func monCodecCases() []monCodecCase {
 	add("route-none", MonRoute{SessionMonTID: 78},
 		func(v any, l uint32) (message.Message, error) { return EncodeMonRoute(v.(MonRoute), l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonRoute(m, l) })
-	add("timecheck", MonTimeCheck2{Op: MonTimeCheckOpReport, Epoch: 9, Round: 7, Timestamp: codec.UTime{Seconds: 1, Nanoseconds: 2},
+	add("timecheck", MonTimeCheck2{Op: MonTimeCheckOpReport, Epoch: 9, Round: 7, Timestamp: ceph.UTime{Seconds: 1, Nanoseconds: 2},
 		Skews: []MonTimeValue{{0, 0}, {1, -0.0125}}, Latencies: []MonTimeValue{{0, 0}, {1, 0.5}}},
 		func(v any, l uint32) (message.Message, error) { return EncodeMonTimeCheck2(v.(MonTimeCheck2), l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonTimeCheck2(m, l) })
@@ -93,7 +93,7 @@ func monCodecCases() []monCodecCase {
 		func(v any, l uint32) (message.Message, error) { return EncodeMonGlobalID(v.(MonGlobalID), l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeMonGlobalID(m, l) })
 	add("used-pending-keys", MonUsedPendingKeys{PaxosVersion: 1, Keys: []MonUsedPendingKey{
-		{Entity: ceph.EntityName{Type: 4, ID: "3"}, Key: CryptoKey{Type: 1, Created: codec.UTime{Seconds: 1, Nanoseconds: 2}, Secret: bytes.Repeat([]byte{7}, 16)}},
+		{Entity: ceph.EntityName{Type: 4, ID: "3"}, Key: CryptoKey{Type: 1, Created: ceph.UTime{Seconds: 1, Nanoseconds: 2}, Secret: bytes.Repeat([]byte{7}, 16)}},
 		{Entity: ceph.EntityName{Type: 8, ID: "admin"}, Key: CryptoKey{Type: 1, Secret: bytes.Repeat([]byte{8}, 16)}}}},
 		func(v any, l uint32) (message.Message, error) {
 			return EncodeMonUsedPendingKeys(v.(MonUsedPendingKeys), l)
@@ -153,7 +153,7 @@ func TestMonCodecsRoundTripAndRefuse(t *testing.T) {
 			}
 			above := m
 			above.CompatVersion = m.Version + 1
-			if _, err := c.decode(above, monTestLimit); !errors.Is(err, codec.ErrMonMessageVersion) {
+			if _, err := c.decode(above, monTestLimit); !errors.Is(err, ceph.ErrMonMessageVersion) {
 				t.Fatal("compat above head", err)
 			}
 			if m.Version > 1 {
@@ -162,7 +162,7 @@ func TestMonCodecsRoundTripAndRefuse(t *testing.T) {
 				if older.Version == m.Version {
 					older.Version--
 				}
-				if _, err := c.decode(older, monTestLimit); !errors.Is(err, codec.ErrMonMessageVersion) {
+				if _, err := c.decode(older, monTestLimit); !errors.Is(err, ceph.ErrMonMessageVersion) {
 					t.Fatal("older version", err)
 				}
 			}
@@ -242,19 +242,19 @@ func TestMonDecodedValues(t *testing.T) {
 
 // TestMonContentRefusals covers content a pinned encoder cannot produce.
 func TestMonContentRefusals(t *testing.T) {
-	if _, err := EncodeMonPaxos(MonPaxos{Values: []MonPaxosValue{{Version: 2}, {Version: 1}}}, monTestLimit); !errors.Is(err, codec.ErrMonMessageContent) {
+	if _, err := EncodeMonPaxos(MonPaxos{Values: []MonPaxosValue{{Version: 2}, {Version: 1}}}, monTestLimit); !errors.Is(err, ceph.ErrMonMessageContent) {
 		t.Fatal("unsorted Paxos values", err)
 	}
-	if _, err := EncodeMonProbe(MonProbe{MonMap: []byte{1}}, 0, monTestLimit); !errors.Is(err, codec.ErrMonMessageFeature) {
+	if _, err := EncodeMonProbe(MonProbe{MonMap: []byte{1}}, 0, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
 		t.Fatal("probe MonMap without MONENC", err)
 	}
-	if _, err := EncodeMonMap(nil, codec.MonFeatureMonEnc, monTestLimit); !errors.Is(err, codec.ErrMonMessageFeature) {
+	if _, err := EncodeMonMap(nil, codec.MonFeatureMonEnc, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
 		t.Fatal("monmap without MSG_ADDR2", err)
 	}
-	if _, err := EncodeMonMDSMap(MonMDSMap{}, codec.MonFeaturePGID64|codec.MonFeatureMsgAddr2|codec.MonFeatureServerNautilus, monTestLimit); !errors.Is(err, codec.ErrMonMessageFeature) {
+	if _, err := EncodeMonMDSMap(MonMDSMap{}, codec.MonFeaturePGID64|codec.MonFeatureMsgAddr2|codec.MonFeatureServerNautilus, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
 		t.Fatal("mdsmap without MDSENC", err)
 	}
-	if _, err := EncodeMonOSDMap(nil, codec.MonFeaturePGID64|codec.MonFeatureOSDEnc, monTestLimit); !errors.Is(err, codec.ErrMonMessageFeature) {
+	if _, err := EncodeMonOSDMap(nil, codec.MonFeaturePGID64|codec.MonFeatureOSDEnc, monTestLimit); !errors.Is(err, ceph.ErrMonMessageFeature) {
 		t.Fatal("osdmap without PGPOOL3", err)
 	}
 }

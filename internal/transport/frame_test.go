@@ -203,7 +203,7 @@ func TestBannerFixtureAndFeatureRejection(t *testing.T) {
 		t.Fatal("banner fixture")
 	}
 	for _, peer := range []Banner{{Supported: 0}, {Supported: 3, Required: 2}, {Supported: 1, Required: 4}} {
-		if _, err := ReadBanner(bytes.NewReader(peer.Encode()), b); !errors.Is(err, ErrFeatures) {
+		if _, err := ReadBanner(bytes.NewReader(peer.Encode()), b); !errors.Is(err, ceph.ErrFeatures) {
 			t.Fatal("feature mismatch accepted")
 		}
 	}

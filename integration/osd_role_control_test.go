@@ -1218,7 +1218,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	osdRoleUntil(t, ctx, admin, 60*time.Second, entity+" up_thru", func(d nativeOSDRoleDump) bool { e, _ := d.osd(id); return e.UpThru >= want })
 
 	// MON control: beacon and full.
-	scrub := osd.UTime{Seconds: uint32(time.Now().Unix())}
+	scrub := ceph.UTime{Seconds: uint32(time.Now().Unix())}
 	if err := mon().SendBeacon(ctx, osd.Beacon{PaxosVersion: uint64(log.epoch()), MinLastEpochClean: log.epoch(), LastPurgedSnapsScrub: scrub, ReportInterval: 600}); err != nil {
 		t.Fatal("beacon", err)
 	}
@@ -1310,7 +1310,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	stockTargets := map[osd.HeartbeatChannel]osd.Address{osd.HeartbeatBack: nativeV2Address(t, stockNow.HBBack.Addrvec), osd.HeartbeatFront: nativeV2Address(t, stockNow.HBFront.Addrvec)}
 	presented := []osd.Address{{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, 0)}}
 	newPing := func(epoch uint32, nanos uint32) osd.Ping {
-		return osd.Ping{FSID: fsid, MapEpoch: epoch, Op: osd.PingOpPing, PingStamp: osd.UTime{Seconds: uint32(time.Now().Unix()), Nanoseconds: nanos}, UpFrom: upFromCached(),
+		return osd.Ping{FSID: fsid, MapEpoch: epoch, Op: osd.PingOpPing, PingStamp: ceph.UTime{Seconds: uint32(time.Now().Unix()), Nanoseconds: nanos}, UpFrom: upFromCached(),
 			MonoPingStamp: osd.PingSpan{Seconds: 1}, MonoSendStamp: osd.PingSpan{Seconds: 1}, DeltaUB: &osd.PingSpan{}, Padding: osd.HeartbeatPadding(2000)}
 	}
 	answered := func(what string, s *osd.HeartbeatSession, ping osd.Ping) osd.Ping {

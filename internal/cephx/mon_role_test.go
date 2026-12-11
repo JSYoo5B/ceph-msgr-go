@@ -146,7 +146,7 @@ type testKeyServer struct {
 
 func (k *testKeyServer) StartSession(entity ceph.EntityName, id uint64) (uint64, error) {
 	if k.busy {
-		return 0, ErrMonAuthBusy
+		return 0, ceph.ErrMonAuthBusy
 	}
 	if id == 0 {
 		k.nextID++

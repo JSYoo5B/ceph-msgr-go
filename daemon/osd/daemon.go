@@ -11,7 +11,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -95,7 +94,6 @@ type (
 	PGID              = osdproto.PGID
 	SPGID             = osdproto.SPGID
 	EVersion          = osdproto.EVersion
-	UTime             = codec.UTime
 	SnapInterval      = osdproto.SnapInterval
 	Boot              = osdproto.OSDBoot
 	Alive             = osdproto.OSDAlive

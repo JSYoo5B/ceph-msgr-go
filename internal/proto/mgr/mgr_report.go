@@ -182,7 +182,7 @@ type PGMapDigest struct {
 	PoolDeltas                                []PGMapDigestDelta
 	PoolDeltaStamps                           []PGMapDigestStamp
 	SumDelta                                  PoolStat
-	StampDelta                                codec.UTime
+	StampDelta                                ceph.UTime
 	AvailableByRule                           []PGMapDigestCount
 	PurgedSnaps                               []PGMapDigestSnaps
 	OSDSumByClass                             []PGMapDigestClass
@@ -217,13 +217,13 @@ type PGMapDigestCount struct {
 type PGMapDigestDelta struct {
 	Pool  int64
 	Stat  PoolStat
-	Stamp codec.UTime
+	Stamp ceph.UTime
 }
 
 // PGMapDigestStamp is one per_pool_sum_deltas_stamps entry.
 type PGMapDigestStamp struct {
 	Pool  int64
-	Stamp codec.UTime
+	Stamp ceph.UTime
 }
 
 // PGMapDigestSnaps is one purged_snaps entry.

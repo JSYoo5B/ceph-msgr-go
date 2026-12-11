@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -148,7 +148,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	}
 	if err != nil {
 		if errors.Is(err, osdproto.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
+			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
 		}
 		return result, err
 	}

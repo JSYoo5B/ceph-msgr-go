@@ -253,9 +253,9 @@ func TestAcceptBindsIdentityTargetAndFeatures(t *testing.T) {
 		{"target nonce", osdIdent{id: 3, target: &other}, "3", AcceptIdentification, true, ErrPeerIdentity, 0},
 		{"no address", osdIdent{id: 3, empty: true}, "3", AcceptIdentification, false, message.ErrFrame, 0},
 		{"blank address", osdIdent{id: 3, addresses: []ceph.Address{{}}}, "3", AcceptIdentification, false, message.ErrFrame, 0},
-		{"lacks SERVER_LUMINOUS", osdIdent{id: 3, supported: ^uint64(1 << 21)}, "3", AcceptIdentification, true, transport.ErrFeatures, transport.IdentMissingFeatures},
-		{"lacks MSG_ADDR2", osdIdent{id: 3, supported: ^uint64(1 << 59)}, "3", AcceptIdentification, true, transport.ErrFeatures, transport.IdentMissingFeatures},
-		{"requires CRUSH_MSR", osdIdent{id: 3, required: RequiredFeatures | 1<<38}, "3", AcceptIdentification, true, transport.ErrFeatures, 0},
+		{"lacks SERVER_LUMINOUS", osdIdent{id: 3, supported: ^uint64(1 << 21)}, "3", AcceptIdentification, true, ceph.ErrFeatures, transport.IdentMissingFeatures},
+		{"lacks MSG_ADDR2", osdIdent{id: 3, supported: ^uint64(1 << 59)}, "3", AcceptIdentification, true, ceph.ErrFeatures, transport.IdentMissingFeatures},
+		{"requires CRUSH_MSR", osdIdent{id: 3, required: RequiredFeatures | 1<<38}, "3", AcceptIdentification, true, ceph.ErrFeatures, 0},
 	} {
 		f := newAcceptFixture(t, cephx.AES, CRCMode)
 		f.EntityID = c.osdID

@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -178,7 +179,7 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 	m, err := encode(c.options.OSDProfile.RequestV9(), c.options.OSDProfile.ReplicatedPG())
 	if err != nil {
 		if errors.Is(err, osdproto.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", control.ErrUnsupportedFeatures, err)
+			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
 		}
 		return result, osdproto.Reply{}, err
 	}

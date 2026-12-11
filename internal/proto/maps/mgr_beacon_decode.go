@@ -3,7 +3,6 @@ package maps
 import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -30,7 +29,7 @@ func DecodeMgrBeacon(m message.Message, limit uint32) (b MgrBeacon, paxosVersion
 		return b, 0, wire.ErrLimit
 	}
 	if m.Version != 11 || m.CompatVersion != 8 {
-		return b, 0, fmt.Errorf("%w: header %d/%d, admitted 11/8", codec.ErrMonMessageVersion, m.Version, m.CompatVersion)
+		return b, 0, fmt.Errorf("%w: header %d/%d, admitted 11/8", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
 	d := wire.NewDecoderLimit(m.Front, limit)
 	paxosVersion = d.U64()

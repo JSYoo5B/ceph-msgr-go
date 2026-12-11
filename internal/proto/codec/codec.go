@@ -122,19 +122,6 @@ func WrapDecode(what string, err *error) {
 	}
 }
 
-// ErrMonMessageVersion refuses a MON-role message header other than the
-// admitted one.
-var ErrMonMessageVersion = fmt.Errorf("%w: MON-role message header not admitted", wire.ErrVersion)
-
-// ErrMonMessageContent refuses consumer content a pinned encoder could not
-// have produced: keys out of order or repeated, a malformed raw structure,
-// or a field out of its wire range.
-var ErrMonMessageContent = errors.New("ceph messenger: invalid MON-role message content")
-
-// ErrMonMessageFeature refuses an encoding the session's negotiated
-// features do not select (the pinned encoder would write another form).
-var ErrMonMessageFeature = errors.New("ceph messenger: session features do not select this MON-role message encoding")
-
 // Message priorities (msg/Message.h).
 const (
 	MonPriorityDefault uint16 = 127
@@ -168,7 +155,7 @@ func MonDecoder(m message.Message, typ, version, compat uint16, middle, data boo
 		return nil, wire.ErrLimit
 	}
 	if m.Version != version || m.CompatVersion != compat {
-		return nil, fmt.Errorf("%w: type %d header %d/%d, admitted %d/%d", ErrMonMessageVersion, typ, m.Version, m.CompatVersion, version, compat)
+		return nil, fmt.Errorf("%w: type %d header %d/%d, admitted %d/%d", ceph.ErrMonMessageVersion, typ, m.Version, m.CompatVersion, version, compat)
 	}
 	return wire.NewDecoderLimit(m.Front, limit), nil
 }
@@ -290,7 +277,7 @@ func (e *MonEncoder) Struct(version, compat uint8, build func(*MonEncoder)) {
 
 func (e *MonEncoder) Addresses(addrs []ceph.Address) {
 	if len(addrs) > 64 {
-		e.Fail(fmt.Errorf("%w: more than 64 addresses", ErrMonMessageContent))
+		e.Fail(fmt.Errorf("%w: more than 64 addresses", ceph.ErrMonMessageContent))
 		return
 	}
 	var w wire.Encoder
@@ -326,12 +313,12 @@ func (e *MonEncoder) Strings(v []string) {
 
 func (e *MonEncoder) Paxos(version uint64) { e.U64(version); e.U16(0xffff); e.U64(0) }
 
-func (e *MonEncoder) UTime(t UTime) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
+func (e *MonEncoder) UTime(t ceph.UTime) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
 
 // Int32Set writes a std::set<int32_t>; values must be strictly ascending.
 func (e *MonEncoder) Int32Set(v []int32) {
 	if !Ascending(v, cmp.Compare[int32]) {
-		e.Fail(fmt.Errorf("%w: set values are not strictly ascending", ErrMonMessageContent))
+		e.Fail(fmt.Errorf("%w: set values are not strictly ascending", ceph.ErrMonMessageContent))
 		return
 	}
 	e.U32(uint32(len(v)))
@@ -343,7 +330,7 @@ func (e *MonEncoder) Int32Set(v []int32) {
 // RawStructure writes one consumer-supplied complete structure.
 func (e *MonEncoder) RawStructure(what string, b []byte, known uint8) {
 	if !CheckRawStructure(b, known) {
-		e.Fail(fmt.Errorf("%w: %s is not one complete structure", ErrMonMessageContent, what))
+		e.Fail(fmt.Errorf("%w: %s is not one complete structure", ceph.ErrMonMessageContent, what))
 		return
 	}
 	e.Raw(b)
@@ -387,7 +374,7 @@ func EncodeFloat64(e *MonEncoder, v float64) { e.U64(math.Float64bits(v)) }
 func DecodeFloat64(d *wire.Decoder) float64 { return math.Float64frombits(d.U64()) }
 
 func MonWrap(what string, err *error) {
-	if *err != nil && !errors.Is(*err, ErrMonMessageVersion) && !errors.Is(*err, wire.ErrLimit) {
+	if *err != nil && !errors.Is(*err, ceph.ErrMonMessageVersion) && !errors.Is(*err, wire.ErrLimit) {
 		*err = fmt.Errorf("%w: invalid %s: %w", message.ErrFrame, what, *err)
 	} else if *err != nil {
 		*err = fmt.Errorf("%s: %w", what, *err)
@@ -412,10 +399,9 @@ func DecodePaxos(d *wire.Decoder) uint64 {
 	return version
 }
 
-// UTime is a utime_t: seconds and nanoseconds.
-type UTime struct{ Seconds, Nanoseconds uint32 }
-
-func DecodeUTime(d *wire.Decoder) UTime { return UTime{Seconds: d.U32(), Nanoseconds: d.U32()} }
+func DecodeUTime(d *wire.Decoder) ceph.UTime {
+	return ceph.UTime{Seconds: d.U32(), Nanoseconds: d.U32()}
+}
 
 // MaxMgrMapEntries caps the entries of a decoded string map.
 const MaxMgrMapEntries = 1 << 16
@@ -425,7 +411,7 @@ const MaxMgrMapEntries = 1 << 16
 // version 0.
 func PaxosPrefix(e *wire.Encoder, version uint64) { e.U64(version); e.U16(0xffff); e.U64(0) }
 
-func EncodeUTime(e *wire.Encoder, t UTime) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
+func EncodeUTime(e *wire.Encoder, t ceph.UTime) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
 
 func FrontDecoder(m message.Message, typ uint16, minVersion, maxVersion uint16, limit uint32) (*wire.Decoder, error) {
 	if m.Type != typ || len(m.Middle) != 0 {

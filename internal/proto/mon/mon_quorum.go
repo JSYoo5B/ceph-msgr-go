@@ -119,7 +119,7 @@ type MonProbe struct {
 // EncodeMonProbe builds MMonProbe 8/5.
 func EncodeMonProbe(p MonProbe, features uint64, limit uint32) (message.Message, error) {
 	if len(p.MonMap) > 0 && features&(codec.MonFeatureMonEnc|codec.MonFeatureMsgAddr2) != codec.MonFeatureMonEnc|codec.MonFeatureMsgAddr2 {
-		return message.Message{}, codec.ErrMonMessageFeature
+		return message.Message{}, ceph.ErrMonMessageFeature
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Raw(p.FSID[:])
@@ -273,7 +273,7 @@ func DecodeMonElection(msg message.Message, limit uint32) (m MonElection, err er
 // without reading it, and so does this one).
 type MonPing struct {
 	Op             uint8
-	Stamp          codec.UTime
+	Stamp          ceph.UTime
 	Tracker        []byte
 	MinMessageSize uint32
 	Padding        uint32
@@ -330,7 +330,7 @@ type MonPaxos struct {
 	Op                            int32
 	FirstCommitted, LastCommitted uint64
 	PNFrom, PN, UncommittedPN     uint64
-	LeaseTimestamp, SentTimestamp codec.UTime
+	LeaseTimestamp, SentTimestamp ceph.UTime
 	LatestVersion                 uint64
 	LatestValue                   []byte
 	Values                        []MonPaxosValue
@@ -340,7 +340,7 @@ type MonPaxos struct {
 // EncodeMonPaxos builds MMonPaxos 4/3.
 func EncodeMonPaxos(p MonPaxos, limit uint32) (message.Message, error) {
 	if !codec.Ascending(p.Values, func(a, b MonPaxosValue) int { return cmp.Compare(a.Version, b.Version) }) {
-		return message.Message{}, fmt.Errorf("%w: Paxos value versions are not strictly ascending", codec.ErrMonMessageContent)
+		return message.Message{}, fmt.Errorf("%w: Paxos value versions are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U32(p.Epoch)
@@ -403,7 +403,7 @@ type MonJoin struct {
 // SERVER_NAUTILUS.
 func EncodeMonJoin(j MonJoin, features uint64, limit uint32) (message.Message, error) {
 	if features&codec.MonFeatureServerNautilus != codec.MonFeatureServerNautilus {
-		return message.Message{}, codec.ErrMonMessageFeature
+		return message.Message{}, ceph.ErrMonMessageFeature
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(j.PaxosVersion)
@@ -535,7 +535,7 @@ type MonForward struct {
 // consumer encoded it, for features & ConFeatures.
 func EncodeMonForward(f MonForward, features uint64, limit uint32) (message.Message, error) {
 	if features&codec.MonFeatureServerNautilus != codec.MonFeatureServerNautilus {
-		return message.Message{}, codec.ErrMonMessageFeature
+		return message.Message{}, ceph.ErrMonMessageFeature
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U64(f.TID)
@@ -627,7 +627,7 @@ type MonTimeValue struct {
 type MonTimeCheck2 struct {
 	Op               int32
 	Epoch, Round     uint64
-	Timestamp        codec.UTime
+	Timestamp        ceph.UTime
 	Skews, Latencies []MonTimeValue
 }
 
@@ -636,7 +636,7 @@ func byRank(a, b MonTimeValue) int { return cmp.Compare(a.Rank, b.Rank) }
 // EncodeMonTimeCheck2 builds MTimeCheck2 1/1.
 func EncodeMonTimeCheck2(t MonTimeCheck2, limit uint32) (message.Message, error) {
 	if !codec.Ascending(t.Skews, byRank) || !codec.Ascending(t.Latencies, byRank) {
-		return message.Message{}, fmt.Errorf("%w: ranks are not strictly ascending", codec.ErrMonMessageContent)
+		return message.Message{}, fmt.Errorf("%w: ranks are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U32(uint32(t.Op))
@@ -703,7 +703,7 @@ type MonScrub struct {
 func EncodeMonScrub(s MonScrub, limit uint32) (message.Message, error) {
 	if !codec.Ascending(s.PrefixCRC, func(a, b MonScrubCRC) int { return strings.Compare(a.Prefix, b.Prefix) }) ||
 		!codec.Ascending(s.PrefixKeys, func(a, b MonScrubKeys) int { return strings.Compare(a.Prefix, b.Prefix) }) {
-		return message.Message{}, fmt.Errorf("%w: scrub prefixes are not strictly ascending", codec.ErrMonMessageContent)
+		return message.Message{}, fmt.Errorf("%w: scrub prefixes are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.U8(s.Op)
@@ -785,7 +785,7 @@ func DecodeMonGlobalID(m message.Message, limit uint32) (g MonGlobalID, err erro
 // creation time and secret (u16 length).
 type CryptoKey struct {
 	Type    uint16
-	Created codec.UTime
+	Created ceph.UTime
 	Secret  []byte
 }
 
@@ -806,14 +806,14 @@ type MonUsedPendingKeys struct {
 // EncodeMonUsedPendingKeys builds MMonUsedPendingKeys 1/1.
 func EncodeMonUsedPendingKeys(u MonUsedPendingKeys, limit uint32) (message.Message, error) {
 	if !codec.Ascending(u.Keys, func(a, b MonUsedPendingKey) int { return compareEntityName(a.Entity, b.Entity) }) {
-		return message.Message{}, fmt.Errorf("%w: entity names are not strictly ascending", codec.ErrMonMessageContent)
+		return message.Message{}, fmt.Errorf("%w: entity names are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Paxos(u.PaxosVersion)
 	e.U32(uint32(len(u.Keys)))
 	for _, k := range u.Keys {
 		if len(k.Key.Secret) > 0xffff {
-			return message.Message{}, fmt.Errorf("%w: secret longer than 65535 bytes", codec.ErrMonMessageContent)
+			return message.Message{}, fmt.Errorf("%w: secret longer than 65535 bytes", ceph.ErrMonMessageContent)
 		}
 		e.U32(k.Entity.Type)
 		e.String(k.Entity.ID)
