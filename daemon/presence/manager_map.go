@@ -5,8 +5,8 @@ import (
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
 // ManagerAddress is one entity_addr_t of a MgrMap or beacon address vector:
@@ -75,7 +75,7 @@ func ManagerAddresses(addresses []ceph.Address) []ManagerAddress {
 	return out
 }
 
-func managerModules(modules []maps.ModuleInfo) []control.ManagerModule {
+func managerModules(modules []cephmaps.ModuleInfo) []control.ManagerModule {
 	var out []control.ManagerModule
 	for _, module := range modules {
 		reported := control.ManagerModule{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
@@ -90,7 +90,7 @@ func managerModules(modules []maps.ModuleInfo) []control.ManagerModule {
 	return out
 }
 
-func NewManagerMap(m maps.Mgr) ManagerMap {
+func NewManagerMap(m cephmaps.Mgr) ManagerMap {
 	out := ManagerMap{
 		Epoch: m.Epoch, ActiveGlobalID: m.GlobalID, ActiveName: m.Name, Available: m.Available,
 		ActiveAddresses: ManagerAddresses(m.ActiveAddresses), EnabledModules: slices.Clone(m.EnabledModules),

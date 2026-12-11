@@ -3,6 +3,7 @@ package maps
 import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -16,7 +17,7 @@ import (
 // parallel address and name lists must have equal lengths and are paired.
 // The whole message, the 41-byte header included, is bounded by limit
 // before decoding.
-func DecodeMgrBeacon(m message.Message, limit uint32) (b MgrBeacon, paxosVersion uint64, err error) {
+func DecodeMgrBeacon(m message.Message, limit uint32) (b cephmaps.MgrBeacon, paxosVersion uint64, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("MMgrBeacon: %w", err)
@@ -49,7 +50,7 @@ func DecodeMgrBeacon(m message.Message, limit uint32) (b MgrBeacon, paxosVersion
 	n := d.Count(6, 65536)
 	for i := 0; i < n && d.Err() == nil; i++ {
 		_, p := d.Struct(1)
-		c := MgrCommand{Command: p.String(), Help: p.String(), Module: p.String(), Permissions: p.String()}
+		c := cephmaps.MgrCommand{Command: p.String(), Help: p.String(), Module: p.String(), Permissions: p.String()}
 		_ = p.String() // availability, removed
 		c.Flags = p.U64()
 		d.Fail(p.Err())
@@ -69,10 +70,10 @@ func DecodeMgrBeacon(m message.Message, limit uint32) (b MgrBeacon, paxosVersion
 		d.Fail(fmt.Errorf("%w: client names and addresses differ in length", message.ErrFrame))
 	}
 	for i := 0; i < len(names) && i < len(addrs); i++ {
-		b.Clients = append(b.Clients, MgrClient{Name: names[i], Addresses: addrs[i]})
+		b.Clients = append(b.Clients, cephmaps.MgrClient{Name: names[i], Addresses: addrs[i]})
 	}
 	if err := d.Done(); err != nil {
-		return MgrBeacon{}, 0, err
+		return cephmaps.MgrBeacon{}, 0, err
 	}
 	return b, paxosVersion, nil
 }

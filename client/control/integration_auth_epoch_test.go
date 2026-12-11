@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -391,7 +392,7 @@ func TestEpochAuthObservationDoesNotRetainSecrets(t *testing.T) {
 	c := &client.Core{Auth: &cephx.Client{GlobalID: 42, Tickets: map[uint32]cephx.Ticket{
 		ceph.EntityTypeAuth: {SecretID: 5, Blob: []byte("never-log-auth-proof"), Expires: time.Unix(400, 0), RenewAfter: time.Unix(300, 0)},
 		ceph.EntityTypeMgr:  {SecretID: 2, Blob: replacement, Expires: time.Unix(400, 0), RenewAfter: time.Unix(300, 0)},
-	}}, MonMap: maps.Mon{Epoch: 7, AuthEpoch: 11}, MgrMap: maps.Mgr{Epoch: 8, Name: "a", GlobalID: 99, Available: true}}
+	}}, MonMap: maps.Mon{Epoch: 7, AuthEpoch: 11}, MgrMap: cephmaps.Mgr{Epoch: 8, Name: "a", GlobalID: 99, Available: true}}
 	got := observeEpochAuth(c, old, replacement)
 	if got.MgrBlobSameBefore || !got.MgrBlobSameRenewed || !got.MgrRenewedReferencePresent || got.MgrSecretID != 2 || got.AuthSecretID != 5 || got.AuthEpoch != 11 || got.MonEpoch != 7 || got.ClientID != 42 || got.MgrID != 99 {
 		t.Fatal("non-secret observation lost provenance fields")
@@ -447,7 +448,7 @@ func TestEpochDialHistoriesAreIndependentAndOwned(t *testing.T) {
 }
 
 func TestEpochAuthObservationKeepsConcurrentFieldsConsistent(t *testing.T) {
-	c := &client.Core{Auth: &cephx.Client{GlobalID: 100, Tickets: map[uint32]cephx.Ticket{}}, MgrMap: maps.Mgr{GlobalID: 200}}
+	c := &client.Core{Auth: &cephx.Client{GlobalID: 100, Tickets: map[uint32]cephx.Ticket{}}, MgrMap: cephmaps.Mgr{GlobalID: 200}}
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
@@ -576,7 +577,7 @@ func (r *epochTrace) hooks(owner string) *client.AuthTraceHooks {
 			close(r.changed)
 			r.changed = make(chan struct{})
 		},
-		Manager: func(cycle int, auth *cephx.Client, target maps.Mgr, address ceph.Address, underlying messenger.Authenticator) (messenger.Authenticator, func(error)) {
+		Manager: func(cycle int, auth *cephx.Client, target cephmaps.Mgr, address ceph.Address, underlying messenger.Authenticator) (messenger.Authenticator, func(error)) {
 			ticket := auth.Tickets[ceph.EntityTypeMgr]
 			r.mu.Lock()
 			a := &epochMgrAttempt{receipt: ticket.ReceiptIdentity(), Client: owner, Cycle: cycle, Attempt: uint64(len(r.attempts) + 1),
@@ -789,7 +790,7 @@ func TestEpochTraceRejectsWrongCycleIssuerAndReusedSecretID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(2, current, maps.Mgr{Name: "a", GlobalID: 77, Epoch: 8}, ceph.Address{}, policy.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(2, current, cephmaps.Mgr{Name: "a", GlobalID: 77, Epoch: 8}, ceph.Address{}, policy.ServiceAuth{Authorizer: underlying})
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}
@@ -826,7 +827,7 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(1, selected, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, policy.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, selected, cephmaps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, policy.ServiceAuth{Authorizer: underlying})
 	// Installation callback delivery can race selection. Join by opaque receipt,
 	// not callback delivery order or a later cached c.auth pointer.
 	hooks.Installed(epochTestIssuer(1, 1, "first-monitor:3300"), selected)
@@ -855,7 +856,7 @@ func TestEpochTraceFreezesSelectionAcrossReplacementAndLateInstallDelivery(t *te
 	ticket := tampered.Tickets[ceph.EntityTypeMgr]
 	ticket.Blob = []byte("different-private-ticket")
 	tampered.Tickets[ceph.EntityTypeMgr] = ticket
-	wrapped, _ := hooks.Manager(1, tampered, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, policy.ServiceAuth{Authorizer: wrong})
+	wrapped, _ := hooks.Manager(1, tampered, cephmaps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, policy.ServiceAuth{Authorizer: wrong})
 	if _, err := wrapped.Initial(); err != nil {
 		t.Fatal(err)
 	}
@@ -875,7 +876,7 @@ func TestEpochTraceRedactionAndPartialWriteFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, policy.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, client, cephmaps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, policy.ServiceAuth{Authorizer: underlying})
 	payload, err := auth.Initial()
 	if err != nil {
 		t.Fatal(err)
@@ -990,7 +991,7 @@ func TestEpochTraceManagerCallbackCanReenterSnapshot(t *testing.T) {
 	manager := hooks.Manager
 	var owner atomic.Pointer[control.Client]
 	var reentered atomic.Bool
-	hooks.Manager = func(cycle int, auth *cephx.Client, target maps.Mgr, address ceph.Address, underlying messenger.Authenticator) (messenger.Authenticator, func(error)) {
+	hooks.Manager = func(cycle int, auth *cephx.Client, target cephmaps.Mgr, address ceph.Address, underlying messenger.Authenticator) (messenger.Authenticator, func(error)) {
 		if c := owner.Load(); c != nil {
 			state := c.Snapshot()
 			if state.Manager.GlobalID != target.GlobalID {
@@ -1141,7 +1142,7 @@ func TestEpochTraceKeepsExplicitRefusalSeparateFromCompletedWrite(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, finish := hooks.Manager(1, client, maps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, policy.ServiceAuth{Authorizer: underlying})
+	auth, finish := hooks.Manager(1, client, cephmaps.Mgr{Name: "a", GlobalID: 77}, ceph.Address{}, policy.ServiceAuth{Authorizer: underlying})
 	if _, err := auth.Initial(); err != nil {
 		t.Fatal(err)
 	}

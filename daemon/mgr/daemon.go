@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
@@ -258,7 +259,7 @@ type monSession struct {
 	daemon    *Daemon
 	admission *presence.Admission
 	released  bool // The session was published; guarded by the core's lock.
-	buffered  *maps.Mgr
+	buffered  *cephmaps.Mgr
 }
 
 // release delivers a MgrMap that arrived before admission. Core lock held.
@@ -311,7 +312,7 @@ func (h *monSession) handle(m message.Message) error {
 }
 
 // acceptMgrMapLocked applies the delivery rules of MapEvent. daemon.mu held.
-func (d *Daemon) acceptMgrMapLocked(m maps.Mgr, generation uint64) error {
+func (d *Daemon) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error {
 	null := m.Epoch == maps.NullMgrEpoch
 	if !null && m.Epoch <= d.mgrEpoch {
 		d.staleMaps++
@@ -329,7 +330,7 @@ func (d *Daemon) acceptMgrMapLocked(m maps.Mgr, generation uint64) error {
 		switch {
 		case gid != 0 && m.GlobalID == gid:
 			event.Role = RoleActive
-		case slices.ContainsFunc(m.Standbys, func(s maps.Standby) bool { return s.GlobalID == gid }):
+		case slices.ContainsFunc(m.Standbys, func(s cephmaps.Standby) bool { return s.GlobalID == gid }):
 			event.Role = RoleStandby
 		}
 	} else {
@@ -447,7 +448,7 @@ func (d *Daemon) SendBeacon(ctx context.Context, beacon Beacon) error {
 	if beaconLowerBound(beacon, nameBytes)+41 > uint64(limit) {
 		return fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit)
 	}
-	content := maps.MgrBeacon{
+	content := cephmaps.MgrBeacon{
 		Available: beacon.Available, ServerAddresses: presence.WireAddresses(beacon.Addresses), Features: beacon.Features,
 		Metadata: beacon.Metadata, Services: beacon.Services,
 	}
@@ -455,10 +456,10 @@ func (d *Daemon) SendBeacon(ctx context.Context, beacon Beacon) error {
 		content.Modules = append(content.Modules, wireModule(module))
 	}
 	for _, command := range beacon.Commands {
-		content.Commands = append(content.Commands, maps.MgrCommand{Command: command.Command, Help: command.Help, Module: command.Module, Permissions: command.Permissions, Flags: command.Flags})
+		content.Commands = append(content.Commands, cephmaps.MgrCommand{Command: command.Command, Help: command.Help, Module: command.Module, Permissions: command.Permissions, Flags: command.Flags})
 	}
 	for _, client := range beacon.Clients {
-		content.Clients = append(content.Clients, maps.MgrClient{Name: client.Name, Addresses: presence.WireAddresses(client.Addresses)})
+		content.Clients = append(content.Clients, cephmaps.MgrClient{Name: client.Name, Addresses: presence.WireAddresses(client.Addresses)})
 	}
 	for {
 		d.core.Lock()
@@ -604,12 +605,12 @@ func (d *Daemon) Close() error { return d.core.Close() }
 // wireModule converts one beacon module. Its option sets are shared, not
 // copied: the beacon encoder only reads them and deduplicates into its own
 // bounded index, so repeats are never copied.
-func wireModule(module control.ManagerModule) maps.ModuleInfo {
-	info := maps.ModuleInfo{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
+func wireModule(module control.ManagerModule) cephmaps.ModuleInfo {
+	info := cephmaps.ModuleInfo{Name: module.Name, CanRun: module.CanRun, ErrorString: module.ErrorString}
 	if len(module.Options) != 0 {
-		info.Options = make(map[string]maps.ModuleOption, len(module.Options))
+		info.Options = make(map[string]cephmaps.ModuleOption, len(module.Options))
 		for key, o := range module.Options {
-			info.Options[key] = maps.ModuleOption{Name: o.Name, Type: o.Type, Level: o.Level, Flags: o.Flags, DefaultValue: o.DefaultValue, Min: o.Min, Max: o.Max, EnumAllowed: o.EnumAllowed, Description: o.Description, LongDescription: o.LongDescription, Tags: o.Tags, SeeAlso: o.SeeAlso}
+			info.Options[key] = cephmaps.ModuleOption{Name: o.Name, Type: o.Type, Level: o.Level, Flags: o.Flags, DefaultValue: o.DefaultValue, Min: o.Min, Max: o.Max, EnumAllowed: o.EnumAllowed, Description: o.Description, LongDescription: o.LongDescription, Tags: o.Tags, SeeAlso: o.SeeAlso}
 		}
 	}
 	return info

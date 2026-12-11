@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -15,33 +16,13 @@ const osdMapMessage uint16 = 41
 // entries in one message, independently of the total byte limit.
 const MaxOSDMapBlobs = 4096
 
-// OSDBlob retains one map's container epoch and opaque native encoding.
-// Data borrows from the returned OSDMessage's owned RawFront.
-type OSDBlob struct {
-	Epoch uint32
-	Data  []byte
-}
-
-// OSDMessage preserves a MOSDMap envelope without decoding or applying its
-// nested OSDMap/Incremental objects. Each container is in ascending epoch order.
-type OSDMessage struct {
-	FSID ceph.FSID
-	// OldestMap is Tentacle's cluster_osdmap_trim_lower_bound, not a promise
-	// that the message contains the sender's entire retained history.
-	// Both bounds are absent (zero) in the negotiated version-1 envelope.
-	OldestMap, NewestMap uint32
-	FullMaps             []OSDBlob
-	IncrementalMaps      []OSDBlob
-	RawFront             []byte
-}
-
 // DecodeOSDMessage reads the v1 and v4 envelopes selected by the fixed Tentacle
 // encoder for this client's current features. Supporting the v1 wire branch
 // does not add support for Ceph release families earlier than Tentacle.
 // Reference: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/messages/MOSDMap.h. Its LGPL-2.1 source is not copied here.
-func DecodeOSDMessage(m message.Message, limit uint32) (OSDMessage, error) {
-	var result OSDMessage
+func DecodeOSDMessage(m message.Message, limit uint32) (cephmaps.OSDMessage, error) {
+	var result cephmaps.OSDMessage
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -77,15 +58,15 @@ func DecodeOSDMessage(m message.Message, limit uint32) (OSDMessage, error) {
 	return result, d.Done()
 }
 
-func decodeOSDBlobs(d *wire.Decoder, maximum uint32) []OSDBlob {
+func decodeOSDBlobs(d *wire.Decoder, maximum uint32) []cephmaps.OSDBlob {
 	n := d.Count(8, maximum) // epoch + byte-length prefix, before allocation.
 	if n == 0 {
 		return nil
 	}
-	result := make([]OSDBlob, 0, n)
+	result := make([]cephmaps.OSDBlob, 0, n)
 	var previous uint32
 	for i := 0; i < n && d.Err() == nil; i++ {
-		blob := OSDBlob{Epoch: d.U32(), Data: d.Bytes()}
+		blob := cephmaps.OSDBlob{Epoch: d.U32(), Data: d.Bytes()}
 		if blob.Epoch == 0 || blob.Epoch <= previous || len(blob.Data) == 0 {
 			d.Fail(message.ErrFrame)
 		}

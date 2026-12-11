@@ -2,6 +2,7 @@ package control
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sort"
@@ -12,7 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func serviceStateMap(active maps.Mgr, epoch uint32, services map[string]string) message.Message {
+func serviceStateMap(active cephmaps.Mgr, epoch uint32, services map[string]string) message.Message {
 	base := mockMgrMapWithStandbys(active, epoch, nil)
 	e := wire.Encoder{}
 	e.Raw(base.Front[6 : len(base.Front)-12-clienttest.MgrMapTailBytes]) // Replace the three empty collections.

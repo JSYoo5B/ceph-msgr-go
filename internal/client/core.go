@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
@@ -76,7 +77,7 @@ type Core struct {
 	authTraceNext  uint64
 	FSID           ceph.FSID
 	MonMap         maps.Mon
-	MgrMap         maps.Mgr
+	MgrMap         cephmaps.Mgr
 	Mon, Mgr       *messenger.Session
 	MonReady       bool
 	monTarget      connect.MonTarget              // dial target that admitted Mon

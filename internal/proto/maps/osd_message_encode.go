@@ -2,6 +2,7 @@ package maps
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -21,7 +22,7 @@ import (
 // role reports), and the older forms are refused by the caller.
 // Reference: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/messages/MOSDMap.h; no LGPL-2.1 source is copied.
-func EncodeOSDMessage(m OSDMessage, limit uint32) (message.Message, error) {
+func EncodeOSDMessage(m cephmaps.OSDMessage, limit uint32) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -29,7 +30,7 @@ func EncodeOSDMessage(m OSDMessage, limit uint32) (message.Message, error) {
 		return message.Message{}, message.ErrFrame
 	}
 	size := uint64(41 + 16 + 4 + 4 + 12)
-	for _, blobs := range [][]OSDBlob{m.IncrementalMaps, m.FullMaps} {
+	for _, blobs := range [][]cephmaps.OSDBlob{m.IncrementalMaps, m.FullMaps} {
 		var previous uint32
 		for _, b := range blobs {
 			if b.Epoch == 0 || b.Epoch <= previous || len(b.Data) == 0 {
@@ -44,7 +45,7 @@ func EncodeOSDMessage(m OSDMessage, limit uint32) (message.Message, error) {
 	}
 	e := wire.Encoder{Data: make([]byte, 0, size-41)}
 	e.Raw(m.FSID[:])
-	for _, blobs := range [][]OSDBlob{m.IncrementalMaps, m.FullMaps} {
+	for _, blobs := range [][]cephmaps.OSDBlob{m.IncrementalMaps, m.FullMaps} {
 		e.U32(uint32(len(blobs)))
 		for _, b := range blobs {
 			e.U32(b.Epoch)

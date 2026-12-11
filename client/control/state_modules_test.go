@@ -2,6 +2,7 @@ package control
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
@@ -11,7 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func moduleStateMap(active maps.Mgr, epoch uint32, standbys []StandbyManager, enabled []string, available []ManagerModule) message.Message {
+func moduleStateMap(active cephmaps.Mgr, epoch uint32, standbys []StandbyManager, enabled []string, available []ManagerModule) message.Message {
 	base := mockMgrMapWithStandbys(active, epoch, standbys)
 	e := wire.Encoder{}
 	// Replace the helper's three empty collections inside its 6-byte envelope.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -362,14 +363,14 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 		if m.Version != 4 || m.CompatVersion != 3 {
 			return out, fmt.Errorf("%w: MOSDMap %d/%d is not written to this session", message.ErrFrame, m.Version, m.CompatVersion)
 		}
-		var decoded maps.OSDMessage
+		var decoded cephmaps.OSDMessage
 		if decoded, err = maps.DecodeOSDMessage(m, limit); err == nil {
 			batch := osdConversions.MapBatch(m, decoded)
 			out.OSDMap = &batch
 		}
 	case ceph.MgrMapMessage:
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
-			var mgr maps.Mgr
+			var mgr cephmaps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
 				mapped := presence.NewManagerMap(mgr)
 				out.MgrMap = &mapped

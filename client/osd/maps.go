@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
@@ -162,7 +163,7 @@ func (o *Connection) handleMap(source *messenger.Session, m message.Message) err
 	return nil
 }
 
-func publicOSDMapBatch(m message.Message, decoded maps.OSDMessage) MapBatch {
+func publicOSDMapBatch(m message.Message, decoded cephmaps.OSDMessage) MapBatch {
 	return MapBatch{FSID: decoded.FSID, Version: m.Version, CompatVersion: m.CompatVersion, OldestMap: decoded.OldestMap, NewestMap: decoded.NewestMap, RawFront: decoded.RawFront, FullMaps: publicOSDMapBlobs(decoded.FullMaps), IncrementalMaps: publicOSDMapBlobs(decoded.IncrementalMaps)}
 }
 
@@ -170,7 +171,7 @@ func osdMapBatchBytes(batch MapBatch) uint64 {
 	return 512 + uint64(len(batch.RawFront)) + 64*uint64(len(batch.FullMaps)+len(batch.IncrementalMaps))
 }
 
-func publicOSDMapBlobs(blobs []maps.OSDBlob) []MapBlob {
+func publicOSDMapBlobs(blobs []cephmaps.OSDBlob) []MapBlob {
 	if len(blobs) == 0 {
 		return nil
 	}

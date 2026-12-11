@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -114,12 +115,6 @@ type (
 	NVMeofGwBeacon    = monproto.NVMeofGwBeacon
 	MgrReport         = mgr.MonMgrReport
 	LoadTargets       = monproto.MonLoadTargets
-	OSDMap            = maps.OSDMessage
-	OSDMapBlob        = maps.OSDBlob
-	MgrBeaconContent  = maps.MgrBeacon
-	MgrBeaconCommand  = maps.MgrCommand
-	MgrBeaconModule   = maps.ModuleInfo
-	MgrBeaconClient   = maps.MgrClient
 )
 
 // PingRequest is a received CEPH_MSG_PING request (empty payload).
@@ -131,7 +126,7 @@ type GetMapRequest struct{}
 // MgrBeacon is a received MMgrBeacon 11/8 with its Paxos version.
 type MgrBeacon struct {
 	PaxosVersion uint64
-	Beacon       MgrBeaconContent
+	Beacon       cephmaps.MgrBeacon
 }
 
 // RemoveSnaps is a received MRemoveSnaps 1/1 with its Paxos version. A
@@ -345,7 +340,7 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 		return monproto.EncodeMonGetVersionReply(m.Handle, m.Version, m.OldestVersion, limit)
 	case MapPush:
 		return monproto.EncodeMonMap(m.MonMap, features, limit)
-	case OSDMap:
+	case cephmaps.OSDMessage:
 		return monproto.EncodeMonOSDMap(func(limit uint32) (message.Message, error) { return maps.EncodeOSDMessage(m, limit) }, features, limit)
 	case MDSMap:
 		return monproto.EncodeMonMDSMap(m, features, limit)

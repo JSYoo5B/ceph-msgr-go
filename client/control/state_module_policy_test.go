@@ -2,6 +2,7 @@ package control
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
@@ -9,13 +10,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Build a complete current MgrMap independently of the metadata helpers, whose
 // prefixes do not describe the fields between module reports and policy.
-func modulePolicyStateMap(active maps.Mgr, epoch uint32, always map[uint32][]string, disabled []string) message.Message {
+func modulePolicyStateMap(active cephmaps.Mgr, epoch uint32, always map[uint32][]string, disabled []string) message.Message {
 	e := wire.Encoder{}
 	e.U32(epoch)
 	ceph.EncodeAddresses(&e, active.Addresses)

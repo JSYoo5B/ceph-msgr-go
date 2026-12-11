@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -121,8 +122,8 @@ func vectorAddress(t *testing.T, kind uint32, endpoint string) ceph.Address {
 	return ceph.Address{Type: kind, Nonce: 1234, Endpoint: netip.MustParseAddrPort(endpoint)}
 }
 
-func vectorModules() []ModuleInfo {
-	return []ModuleInfo{{Name: "zeta", CanRun: true}, {Name: "alpha", ErrorString: "missing dep", Options: map[string]ModuleOption{"opt": {
+func vectorModules() []cephmaps.ModuleInfo {
+	return []cephmaps.ModuleInfo{{Name: "zeta", CanRun: true}, {Name: "alpha", ErrorString: "missing dep", Options: map[string]cephmaps.ModuleOption{"opt": {
 		Name: "opt", Type: 4, Level: 2, Flags: 1, DefaultValue: "on", Min: "0", Max: "9",
 		EnumAllowed: []string{"on", "off"}, Description: "d", LongDescription: "long",
 		Tags: []string{"t2", "t1"}, SeeAlso: []string{"x"},
@@ -138,7 +139,7 @@ var vectorFSID = [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 
 // families, and clients with a repeated name and an empty vector).
 func TestMgrBeaconMatchesNativeEncoder(t *testing.T) {
 	vectors := mgrDaemonVectors(t)
-	standby, err := EncodeMgrBeacon(MgrBeacon{GlobalID: 4242, Name: "x", FSID: vectorFSID}, 1<<20)
+	standby, err := EncodeMgrBeacon(cephmaps.MgrBeacon{GlobalID: 4242, Name: "x", FSID: vectorFSID}, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,17 +147,17 @@ func TestMgrBeaconMatchesNativeEncoder(t *testing.T) {
 	sixOne.Nonce = 77
 	sixTwo := sixOne
 	sixTwo.Nonce = 78
-	active, err := EncodeMgrBeacon(MgrBeacon{
+	active, err := EncodeMgrBeacon(cephmaps.MgrBeacon{
 		GlobalID: 4242, Name: "x", FSID: vectorFSID, Available: true,
 		ServerAddresses: []ceph.Address{vectorAddress(t, 2, "10.0.0.5:6800"), vectorAddress(t, 1, "10.0.0.5:6801"), vectorAddress(t, 2, "[fd00::5]:6802")},
-		Commands: []MgrCommand{
+		Commands: []cephmaps.MgrCommand{
 			{Command: "gotest status name=x,type=CephString,req=false", Help: "show", Module: "mgr", Permissions: "r", Flags: 24},
 			{Command: "gotest reset", Module: "mgr", Permissions: "rw"},
 		},
 		Metadata: map[string]string{"binary": "\x00\xff", "addr": "10.0.0.5"},
 		Services: map[string]string{"dashboard": "https://10.0.0.5:8443/"},
 		Modules:  vectorModules(), Features: 0x3f,
-		Clients: []MgrClient{{Name: "rbd_support"}, {Name: "libcephsqlite", Addresses: []ceph.Address{sixOne}}, {Name: "libcephsqlite", Addresses: []ceph.Address{sixTwo}}},
+		Clients: []cephmaps.MgrClient{{Name: "rbd_support"}, {Name: "libcephsqlite", Addresses: []ceph.Address{sixOne}}, {Name: "libcephsqlite", Addresses: []ceph.Address{sixTwo}}},
 	}, 1<<20)
 	if err != nil {
 		t.Fatal(err)
@@ -196,15 +197,15 @@ func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 	activeAddresses := []ceph.Address{vectorAddress(t, 2, "10.0.0.5:6800"), vectorAddress(t, 1, "10.0.0.5:6801")}
 	modules := vectorModules()
 	// Sets decode sorted, as the native encoder wrote them.
-	modules[1].Options["opt"] = ModuleOption{Name: "opt", Type: 4, Level: 2, Flags: 1, DefaultValue: "on", Min: "0", Max: "9", EnumAllowed: []string{"off", "on"}, Description: "d", LongDescription: "long", Tags: []string{"t1", "t2"}, SeeAlso: []string{"x"}}
-	want := Mgr{
+	modules[1].Options["opt"] = cephmaps.ModuleOption{Name: "opt", Type: 4, Level: 2, Flags: 1, DefaultValue: "on", Min: "0", Max: "9", EnumAllowed: []string{"off", "on"}, Description: "d", LongDescription: "long", Tags: []string{"t1", "t2"}, SeeAlso: []string{"x"}}
+	want := cephmaps.Mgr{
 		Epoch: 12, GlobalID: 4242, Available: true, Name: "x",
 		Addresses: activeAddresses[:1], ActiveAddresses: activeAddresses,
-		Standbys:       []Standby{{Name: "y", GlobalID: 4300, Modules: []ModuleInfo{{Name: "zeta", CanRun: true}}, Features: 0x3f}, {Name: "z", GlobalID: 4400}},
+		Standbys:       []cephmaps.Standby{{Name: "y", GlobalID: 4300, Modules: []cephmaps.ModuleInfo{{Name: "zeta", CanRun: true}}, Features: 0x3f}, {Name: "z", GlobalID: 4400}},
 		EnabledModules: []string{"balancer", "pg_autoscaler"}, Services: map[string]string{"dashboard": "https://10.0.0.5:8443/"},
 		AvailableModules: modules, AlwaysOnModules: map[uint32][]string{20: {"balancer", "crash"}},
 		ForceDisabledModules: []string{"telemetry"}, ActiveChange: [2]uint32{1700000000, 5}, ActiveFeatures: 0x3f,
-		LastFailureOSDEpoch: 9, Clients: []MgrClient{{Name: "libcephsqlite", Addresses: []ceph.Address{sixOne}}}, Flags: 1,
+		LastFailureOSDEpoch: 9, Clients: []cephmaps.MgrClient{{Name: "libcephsqlite", Addresses: []ceph.Address{sixOne}}}, Flags: 1,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("populated MgrMap differs from the native decoder's fields:\n got  %+v\n want %+v", got, want)

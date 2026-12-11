@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -425,12 +426,12 @@ func (s *PeerSession) SendOSDMap(ctx context.Context, share MapShare) error {
 	if len(share.IncrementalMaps)+len(share.FullMaps) > maps.MaxOSDMapBlobs {
 		return daemon.NotSent(fmt.Errorf("%w: more than %d maps", message.ErrFrame, maps.MaxOSDMapBlobs))
 	}
-	message := maps.OSDMessage{FSID: share.FSID, OldestMap: share.OldestMap, NewestMap: share.NewestMap}
+	message := cephmaps.OSDMessage{FSID: share.FSID, OldestMap: share.OldestMap, NewestMap: share.NewestMap}
 	for _, b := range share.IncrementalMaps {
-		message.IncrementalMaps = append(message.IncrementalMaps, maps.OSDBlob{Epoch: b.Epoch, Data: b.Data})
+		message.IncrementalMaps = append(message.IncrementalMaps, cephmaps.OSDBlob{Epoch: b.Epoch, Data: b.Data})
 	}
 	for _, b := range share.FullMaps {
-		message.FullMaps = append(message.FullMaps, maps.OSDBlob{Epoch: b.Epoch, Data: b.Data})
+		message.FullMaps = append(message.FullMaps, cephmaps.OSDBlob{Epoch: b.Epoch, Data: b.Data})
 	}
 	m, err := maps.EncodeOSDMessage(message, s.peer.limit)
 	if err != nil {

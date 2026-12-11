@@ -8,7 +8,7 @@
 package clientconv
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -27,7 +27,7 @@ type OSD[Op, Reply, Cursor, Batch any] struct {
 	// PGCursor copies a decoded PG cursor, such as a backoff range bound.
 	PGCursor func(osdproto.PGCursor) Cursor
 	// MapBatch copies a decoded MOSDMap with its header versions.
-	MapBatch func(message.Message, maps.OSDMessage) Batch
+	MapBatch func(message.Message, cephmaps.OSDMessage) Batch
 }
 
 var osdConversions any

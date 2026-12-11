@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
@@ -213,8 +214,8 @@ func TestServerEncodersMatchNative(t *testing.T) {
 			return command.CommandReplyFor(ceph.TellCommandMessage, 0x55, -13, "permission denied", []byte("out"), 1<<20)
 		},
 		"osdmap": func() (message.Message, error) {
-			return maps.EncodeOSDMessage(maps.OSDMessage{FSID: [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff},
-				OldestMap: 60, NewestMap: 80, IncrementalMaps: []maps.OSDBlob{{Epoch: 79, Data: []byte("incremental-79")}}, FullMaps: []maps.OSDBlob{{Epoch: 80, Data: []byte("full-map-80")}}}, 0)
+			return maps.EncodeOSDMessage(cephmaps.OSDMessage{FSID: [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff},
+				OldestMap: 60, NewestMap: 80, IncrementalMaps: []cephmaps.OSDBlob{{Epoch: 79, Data: []byte("incremental-79")}}, FullMaps: []cephmaps.OSDBlob{{Epoch: 80, Data: []byte("full-map-80")}}}, 0)
 		},
 	}
 	for name, encode := range cases {

@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -182,13 +182,13 @@ type ManagerBinding struct {
 }
 
 // BindManager binds the active daemon of m for the authenticated clientID.
-func BindManager(m maps.Mgr, clientID uint64) ManagerBinding {
+func BindManager(m cephmaps.Mgr, clientID uint64) ManagerBinding {
 	return ManagerBinding{m.Name, m.GlobalID, append([]ceph.Address(nil), m.Addresses...), clientID}
 }
 
 // Matches reports whether m still names the bound available active daemon at
 // the same address vector, for the same client identity.
-func (b ManagerBinding) Matches(m maps.Mgr, clientID uint64) bool {
+func (b ManagerBinding) Matches(m cephmaps.Mgr, clientID uint64) bool {
 	return m.Available && m.Name == b.name && m.GlobalID == b.gid &&
 		clientID == b.clientID && reflect.DeepEqual(m.Addresses, b.addresses)
 }

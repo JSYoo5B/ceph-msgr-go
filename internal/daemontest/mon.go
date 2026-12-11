@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -38,7 +38,7 @@ type FakeMon struct {
 	Rings      func(n int) []cephx.RotatingKey
 	Rotations  int
 	Renewals   int
-	Beacons    []maps.MgrBeacon
+	Beacons    []cephmaps.MgrBeacon
 	Hello      []uint8
 	Reclaims   []uint64
 	AuthTTL    time.Duration
@@ -307,8 +307,8 @@ func (f *FakeMon) Next(t *testing.T) *FakeMonConn {
 
 // DecodeMgrBeacon reads an MMgrBeacon v11 front for the tests; the
 // product only encodes beacons.
-func DecodeMgrBeacon(m message.Message) (maps.MgrBeacon, error) {
-	var b maps.MgrBeacon
+func DecodeMgrBeacon(m message.Message) (cephmaps.MgrBeacon, error) {
+	var b cephmaps.MgrBeacon
 	if m.Type != ceph.MgrBeaconMessage || m.Version != 11 || m.CompatVersion != 8 || m.Priority != 196 {
 		return b, message.ErrFrame
 	}
@@ -326,7 +326,7 @@ func DecodeMgrBeacon(m message.Message) (maps.MgrBeacon, error) {
 	n = d.Count(6, 1024)
 	for range n {
 		_, c := d.Struct(1)
-		command := maps.MgrCommand{Command: c.String(), Help: c.String(), Module: c.String(), Permissions: c.String()}
+		command := cephmaps.MgrCommand{Command: c.String(), Help: c.String(), Module: c.String(), Permissions: c.String()}
 		_ = c.String()
 		command.Flags = c.U64()
 		d.Fail(c.Done())
@@ -343,12 +343,12 @@ func DecodeMgrBeacon(m message.Message) (maps.MgrBeacon, error) {
 	n = d.Count(6, 1024)
 	for range n {
 		_, info := d.Struct(2)
-		b.Modules = append(b.Modules, maps.ModuleInfo{Name: info.String(), CanRun: info.Bool(), ErrorString: info.String()})
+		b.Modules = append(b.Modules, cephmaps.ModuleInfo{Name: info.String(), CanRun: info.Bool(), ErrorString: info.String()})
 	}
 	b.Features = d.U64()
 	n = d.Count(5, 1024)
 	for range n {
-		b.Clients = append(b.Clients, maps.MgrClient{Addresses: ceph.DecodeAddresses(d)})
+		b.Clients = append(b.Clients, cephmaps.MgrClient{Addresses: ceph.DecodeAddresses(d)})
 	}
 	if names := d.Count(4, 1024); names != n {
 		return b, message.ErrFrame

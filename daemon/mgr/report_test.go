@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
@@ -427,11 +428,11 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		t.Errorf("65,536 repeats of one tag allocated %d bytes per call", bytes)
 	}
 	t.Logf("65,536 repeats of one tag: sent with %d bytes per call", bytes)
-	single, err := maps.EncodeMgrBeacon(maps.MgrBeacon{Modules: []maps.ModuleInfo{wireModule(optionWith(control.ManagerModuleOption{Tags: []string{"t"}})[0])}}, 1<<20)
+	single, err := maps.EncodeMgrBeacon(cephmaps.MgrBeacon{Modules: []cephmaps.ModuleInfo{wireModule(optionWith(control.ManagerModuleOption{Tags: []string{"t"}})[0])}}, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deduplicated, err := maps.EncodeMgrBeacon(maps.MgrBeacon{Modules: []maps.ModuleInfo{wireModule(repeated.Modules[0])}}, 1<<20)
+	deduplicated, err := maps.EncodeMgrBeacon(cephmaps.MgrBeacon{Modules: []cephmaps.ModuleInfo{wireModule(repeated.Modules[0])}}, 1<<20)
 	if err != nil || !slices.Equal(single.Front, deduplicated.Front) {
 		t.Fatal("65,536 repeats of one tag did not encode as the single tag", err)
 	}
@@ -461,15 +462,15 @@ func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
 			Commands: []CommandDescriptor{{Command: "c", Help: "h", Module: "m", Permissions: "r", Flags: 1}},
 			Clients:  []presence.MgrBeaconClient{{Name: "c", Addresses: []presence.ManagerAddress{address}}, {Name: "b"}}},
 	} {
-		content := maps.MgrBeacon{Available: b.Available, ServerAddresses: presence.WireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x"}
+		content := cephmaps.MgrBeacon{Available: b.Available, ServerAddresses: presence.WireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x"}
 		for _, m := range b.Modules {
 			content.Modules = append(content.Modules, wireModule(m))
 		}
 		for _, c := range b.Commands {
-			content.Commands = append(content.Commands, maps.MgrCommand{Command: c.Command, Help: c.Help, Module: c.Module, Permissions: c.Permissions, Flags: c.Flags})
+			content.Commands = append(content.Commands, cephmaps.MgrCommand{Command: c.Command, Help: c.Help, Module: c.Module, Permissions: c.Permissions, Flags: c.Flags})
 		}
 		for _, c := range b.Clients {
-			content.Clients = append(content.Clients, maps.MgrClient{Name: c.Name, Addresses: presence.WireAddresses(c.Addresses)})
+			content.Clients = append(content.Clients, cephmaps.MgrClient{Name: c.Name, Addresses: presence.WireAddresses(c.Addresses)})
 		}
 		m, err := maps.EncodeMgrBeacon(content, 1<<20)
 		if err != nil {

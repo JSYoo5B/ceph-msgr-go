@@ -2,6 +2,7 @@ package maps
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
@@ -9,38 +10,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// MgrCommand is one MonCommand descriptor a MGR daemon advertises in its
-// beacon (ceph/ceph/blob/v20.2.4/src/mon/MonCommand.h). The strings are raw
-// descriptors; this package neither parses nor executes them.
-type MgrCommand struct {
-	Command, Help, Module, Permissions string
-	Flags                              uint64
-}
-
-// MgrClient is one RADOS client a MGR daemon reports for blocklisting: a
-// name and its address vector, which may be empty.
-type MgrClient struct {
-	Name      string
-	Addresses []ceph.Address
-}
-
-// MgrBeacon is the caller-supplied content of one MMgrBeacon. Every field is
-// the consumer's: availability, advertised (not bound) addresses, modules,
-// command descriptors, metadata, services, features and clients.
-type MgrBeacon struct {
-	GlobalID        uint64
-	ServerAddresses []ceph.Address
-	Available       bool
-	Name            string // The bare MGR ID, without "mgr.".
-	FSID            ceph.FSID
-	Commands        []MgrCommand
-	Metadata        map[string]string
-	Services        map[string]string
-	Modules         []ModuleInfo
-	Features        uint64
-	Clients         []MgrClient
-}
 
 // mgrBeaconPriority is CEPH_MSG_PRIO_HIGH, the MMgrBeacon constructor's.
 const mgrBeaconPriority uint16 = 196
@@ -62,7 +31,7 @@ const mgrBeaconPriority uint16 = 196
 // encoded the beacon is refused as wire.ErrLimit (the frame could not fit).
 // The caller bounds every other collection before calling, from its
 // constant per-element size; the encoded front is the caller's to check.
-func EncodeMgrBeacon(b MgrBeacon, limit uint32) (message.Message, error) {
+func EncodeMgrBeacon(b cephmaps.MgrBeacon, limit uint32) (message.Message, error) {
 	sets := &setBudget{remaining: uint64(limit)}
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, 0)
@@ -99,7 +68,7 @@ func EncodeMgrBeacon(b MgrBeacon, limit uint32) (message.Message, error) {
 	}
 	e.U64(b.Features)
 	clients := slices.Clone(b.Clients)
-	slices.SortStableFunc(clients, func(a, b MgrClient) int {
+	slices.SortStableFunc(clients, func(a, b cephmaps.MgrClient) int {
 		switch {
 		case a.Name < b.Name:
 			return -1
@@ -169,7 +138,7 @@ func encodeStringMap(e *wire.Encoder, values map[string]string) {
 
 // encodeModuleInfo is MgrMap::ModuleInfo::encode, envelope 2/1, with its
 // options map sorted by key.
-func encodeModuleInfo(e *wire.Encoder, module ModuleInfo, sets *setBudget) {
+func encodeModuleInfo(e *wire.Encoder, module cephmaps.ModuleInfo, sets *setBudget) {
 	body := wire.Encoder{}
 	body.String(module.Name)
 	if module.CanRun {
@@ -187,7 +156,7 @@ func encodeModuleInfo(e *wire.Encoder, module ModuleInfo, sets *setBudget) {
 }
 
 // encodeModuleOption is MgrMap::ModuleOption::encode, envelope 1/1.
-func encodeModuleOption(e *wire.Encoder, option ModuleOption, sets *setBudget) {
+func encodeModuleOption(e *wire.Encoder, option cephmaps.ModuleOption, sets *setBudget) {
 	body := wire.Encoder{}
 	body.String(option.Name)
 	body.U8(option.Type)

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -213,8 +214,8 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 				case "config":
 					send(0, mon.Config{Config: map[string]string{}})
 				case "osdmap":
-					send(0, mon.OSDMap{FSID: f.fsid, OldestMap: 1, NewestMap: f.osdEpoch,
-						FullMaps: []mon.OSDMapBlob{{Epoch: f.osdEpoch, Data: f.osdmap}}})
+					send(0, cephmaps.OSDMessage{FSID: f.fsid, OldestMap: 1, NewestMap: f.osdEpoch,
+						FullMaps: []cephmaps.OSDBlob{{Epoch: f.osdEpoch, Data: f.osdmap}}})
 				}
 			}
 		case mon.GetVersion:

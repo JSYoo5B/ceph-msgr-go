@@ -3,6 +3,7 @@ package maps
 import (
 	"encoding/hex"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"net/netip"
 	"reflect"
 	"testing"
@@ -41,7 +42,7 @@ func TestMgrModulesNativeLayout(t *testing.T) {
 		tail      string
 		enabled   []string
 		services  map[string]string
-		available []ModuleInfo
+		available []cephmaps.ModuleInfo
 	}{
 		{name: "empty collections", tail: "000000000000000000000000", services: map[string]string{}},
 		{name: "enabled only", tail: modules + "0000000000000000", enabled: []string{"iostat", "nfs"}, services: map[string]string{}},
@@ -51,8 +52,8 @@ func TestMgrModulesNativeLayout(t *testing.T) {
 			tail:     modules + services + available,
 			enabled:  []string{"iostat", "nfs"},
 			services: map[string]string{"dashboard": "https://example.invalid"},
-			available: []ModuleInfo{
-				{Name: "zeta", CanRun: false, ErrorString: "missing package", Options: map[string]ModuleOption{"interval": {Name: "interval"}}},
+			available: []cephmaps.ModuleInfo{
+				{Name: "zeta", CanRun: false, ErrorString: "missing package", Options: map[string]cephmaps.ModuleOption{"interval": {Name: "interval"}}},
 				{Name: "alpha", CanRun: true},
 			},
 		},

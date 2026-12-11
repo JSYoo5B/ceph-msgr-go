@@ -17,6 +17,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -336,9 +337,9 @@ func TestMonMessagesEncodeNative(t *testing.T) {
 		{"config", policy.MonClientPeerFeatures, Config{Config: map[string]string{"debug_ms": "1", "osd_pool_default_size": "1"}}},
 		{"get-version-reply", policy.MonClientPeerFeatures, GetVersionReply{Handle: 37, Version: 45, OldestVersion: 1}},
 		{"monmap", policy.MonClientPeerFeatures, MapPush{MonMap: structure("monmap")}},
-		{"osdmap", policy.MonOSDPeerFeatures, OSDMap{FSID: monNativeFSID, OldestMap: 30, NewestMap: 42,
-			FullMaps:        []OSDMapBlob{{Epoch: 41, Data: []byte("full-osdmap-41")}},
-			IncrementalMaps: []OSDMapBlob{{Epoch: 42, Data: []byte("incremental-42")}}}},
+		{"osdmap", policy.MonOSDPeerFeatures, cephmaps.OSDMessage{FSID: monNativeFSID, OldestMap: 30, NewestMap: 42,
+			FullMaps:        []cephmaps.OSDBlob{{Epoch: 41, Data: []byte("full-osdmap-41")}},
+			IncrementalMaps: []cephmaps.OSDBlob{{Epoch: 42, Data: []byte("incremental-42")}}}},
 		{"mdsmap", policy.MonMDSPeerFeatures, MDSMap{FSID: monNativeFSID, Epoch: 2, Map: structure("mdsmap"), FSName: "cephfs"}},
 		{"fsmap", policy.MonMgrPeerFeatures, FSMap{Epoch: 1, Map: structure("fsmap")}},
 		{"fsmap-user", policy.MonClientPeerFeatures, FSMap{User: true, Epoch: 5, Map: structure("fsmap-user")}},

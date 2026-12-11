@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -469,7 +470,7 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 		}
 	case m.Type == ceph.MgrMapMessage && peer == uint8(ceph.EntityTypeMon):
 		if err = connect.ValidateMapMessageHeader(m); err == nil {
-			var mgr maps.Mgr
+			var mgr cephmaps.Mgr
 			if mgr, err = maps.DecodeMgr(m.Front); err == nil {
 				mapped := presence.NewManagerMap(mgr)
 				out.MgrMap = &mapped
