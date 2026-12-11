@@ -224,7 +224,7 @@ func TestOSDDaemonRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 	if err := m.SendBoot(daemontest.Bounded(t), cephosd.OSDBoot{Superblock: []byte{11, 5, 9, 0, 0, 0}}); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("truncated superblock", err)
 	}
-	pg := cephosd.PGID{Pool: 1, Seed: 2}
+	pg := ceph.PGID{Pool: 1, Seed: 2}
 	if err := m.SendPGTemp(daemontest.Bounded(t), cephosd.OSDPGTemp{PGTemp: []cephosd.PGTempEntry{{PG: pg}, {PG: pg}}}); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("duplicate pg_temp key", err)
 	}

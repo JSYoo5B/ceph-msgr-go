@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
 // ErrOSDPeerVersion reports an OSD peering or replication message whose
@@ -77,7 +78,7 @@ const (
 // query. History is a complete pg_history_t structure.
 type PGQuery struct {
 	Type      int32
-	Since     EVersion
+	Since     ceph.EVersion
 	History   []byte
 	EpochSent uint32
 	To, From  int8
@@ -128,7 +129,7 @@ type OSDPGLog struct {
 type OSDPGTrim struct {
 	Epoch  uint32
 	PG     SPGID
-	TrimTo EVersion
+	TrimTo ceph.EVersion
 }
 
 // OSDPGLease is MOSDPGLease 1/1.

@@ -167,13 +167,13 @@ func decodeExactSPGID(d *wire.Decoder) cephosd.SPGID {
 	return pg
 }
 
-func encodePGShard(e *wire.Encoder, s cephosd.PGShard) {
+func encodePGShard(e *wire.Encoder, s ceph.PGShard) {
 	encodeStructure(e, 1, 1, func(e *wire.Encoder) { e.U32(uint32(s.OSD)); e.U8(uint8(s.Shard)) })
 }
 
-func decodeExactPGShard(d *wire.Decoder) cephosd.PGShard {
+func decodeExactPGShard(d *wire.Decoder) ceph.PGShard {
 	p := exactStructure(d, 1, 1)
-	s := cephosd.PGShard{OSD: int32(p.U32()), Shard: int8(p.U8())}
+	s := ceph.PGShard{OSD: int32(p.U32()), Shard: int8(p.U8())}
 	exactEnd(d, p)
 	return s
 }
@@ -281,15 +281,15 @@ func cloneRaw(b []byte) []byte {
 
 // PGInfoPG returns the pg_t at the start of a complete pg_info_t structure
 // (pg_info_t::encode writes pgid.pgid first).
-func PGInfoPG(info []byte) (cephosd.PGID, error) {
+func PGInfoPG(info []byte) (ceph.PGID, error) {
 	d := wire.NewDecoder(info)
 	if !codec.CheckRawStructure(info, pgInfoVersion) {
-		return cephosd.PGID{}, fmt.Errorf("%w: info is not one pg_info_t structure", cephosd.ErrOSDPeerContent)
+		return ceph.PGID{}, fmt.Errorf("%w: info is not one pg_info_t structure", cephosd.ErrOSDPeerContent)
 	}
 	_, p := d.Struct(pgInfoVersion)
 	pg := DecodePGID(p)
 	if err := p.Err(); err != nil {
-		return cephosd.PGID{}, fmt.Errorf("%w: %w", cephosd.ErrOSDPeerContent, err)
+		return ceph.PGID{}, fmt.Errorf("%w: %w", cephosd.ErrOSDPeerContent, err)
 	}
 	return pg, nil
 }

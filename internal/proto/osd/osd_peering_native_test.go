@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -156,7 +157,7 @@ type peeringCase struct {
 // Values the native producer chose as raw nested structures are its
 // structure files; segments are the native message's own.
 func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
-	pgEC, pgRep := cephosd.PGID{Pool: 6, Seed: 3}, cephosd.PGID{Pool: 5, Seed: 0x15}
+	pgEC, pgRep := ceph.PGID{Pool: 6, Seed: 3}, ceph.PGID{Pool: 5, Seed: 0x15}
 	rep := cephosd.SPGID{PG: pgRep, Shard: -1}
 	reqID := cephosd.OSDReqID{NameType: 8, NameNum: 4123, TID: 0x1122, Inc: 7} // entity_name_t::CLIENT(4123)
 	repObject := cephosd.HObject{Name: "go-obj", Snap: 0xfffffffffffffffe, Hash: 0x8c3d2115, Namespace: "ns", Pool: 5}
@@ -177,7 +178,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 	}
 	for name, q := range map[string]cephosd.PGQuery{
 		"query2-info": {Type: cephosd.PGQueryInfo, EpochSent: 42},
-		"query2-log":  {Type: cephosd.PGQueryLog, Since: cephosd.EVersion{Version: 7, Epoch: 40}, EpochSent: 43},
+		"query2-log":  {Type: cephosd.PGQueryLog, Since: ceph.EVersion{Version: 7, Epoch: 40}, EpochSent: 43},
 	} {
 		cases[name] = peeringCase{
 			want: func(message.Message) any {
@@ -220,7 +221,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 	}
 	cases["trim"] = peeringCase{
 		want: func(message.Message) any {
-			return cephosd.OSDPGTrim{Epoch: 47, PG: cephosd.SPGID{PG: pgEC, Shard: 1}, TrimTo: cephosd.EVersion{Version: 20, Epoch: 46}}
+			return cephosd.OSDPGTrim{Epoch: 47, PG: cephosd.SPGID{PG: pgEC, Shard: 1}, TrimTo: ceph.EVersion{Version: 20, Epoch: 46}}
 		},
 		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGTrim(m, l) },
 		encode: func(v any) (message.Message, error) { return EncodeOSDPGTrim(v.(cephosd.OSDPGTrim), limit) },
@@ -248,9 +249,9 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 		cases[name] = peeringCase{
 			want: func(m message.Message) any {
 				op := cephosd.OSDRepOp{TID: 0x7788, MapEpoch: 50, MinEpoch: 48, ReqID: reqID, PG: rep, Object: repObject, AcksWanted: cephosd.OSDFlagAck | cephosd.OSDFlagOnDisk,
-					Version: cephosd.EVersion{Version: 13, Epoch: 50}, LogEntries: p.structure(t, "repop.logbl"), PGStats: p.structure(t, "repop.pg-stats"),
-					PGTrimTo: cephosd.EVersion{Version: 2, Epoch: 40}, NewTempObject: p.structure(t, "repop.no-temp"), DiscardTempObject: p.structure(t, "repop.no-temp"),
-					From: cephosd.PGShard{OSD: 1, Shard: -1}, PGCommittedTo: cephosd.EVersion{Version: 12, Epoch: 50}, Middle: m.Middle, Data: m.Data}
+					Version: ceph.EVersion{Version: 13, Epoch: 50}, LogEntries: p.structure(t, "repop.logbl"), PGStats: p.structure(t, "repop.pg-stats"),
+					PGTrimTo: ceph.EVersion{Version: 2, Epoch: 40}, NewTempObject: p.structure(t, "repop.no-temp"), DiscardTempObject: p.structure(t, "repop.no-temp"),
+					From: ceph.PGShard{OSD: 1, Shard: -1}, PGCommittedTo: ceph.EVersion{Version: 12, Epoch: 50}, Middle: m.Middle, Data: m.Data}
 				if name == "repop-middle" {
 					op.NewTempObject, op.HitSetHistory = p.structure(t, "repop.new-temp"), p.structure(t, "repop.hit-set")
 				}
@@ -268,8 +269,8 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 			want: func(message.Message) any {
 				// The native constructor's correlation, rebuilt by Reply
 				// from the request the producer answered.
-				request := cephosd.OSDRepOp{TID: 0x99aa, MapEpoch: 51, MinEpoch: 49, ReqID: reqID, PG: cephosd.SPGID{PG: pgEC, Shard: 2}, From: cephosd.PGShard{OSD: 1, Shard: 0}}
-				r := request.Reply(cephosd.PGShard{OSD: 4, Shard: 2}, 0, 52, cephosd.OSDFlagOnDisk, cephosd.EVersion{Version: 1, Epoch: 51})
+				request := cephosd.OSDRepOp{TID: 0x99aa, MapEpoch: 51, MinEpoch: 49, ReqID: reqID, PG: cephosd.SPGID{PG: pgEC, Shard: 2}, From: ceph.PGShard{OSD: 1, Shard: 0}}
+				r := request.Reply(ceph.PGShard{OSD: 4, Shard: 2}, 0, 52, cephosd.OSDFlagOnDisk, ceph.EVersion{Version: 1, Epoch: 51})
 				if traced(name) {
 					r.Trace = trace
 				}
@@ -281,7 +282,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 	}
 	cases["pct"] = peeringCase{
 		want: func(message.Message) any {
-			return cephosd.OSDPGPCT{MapEpoch: 53, MinEpoch: 51, PG: rep, PGCommittedTo: cephosd.EVersion{Version: 20, Epoch: 53}}
+			return cephosd.OSDPGPCT{MapEpoch: 53, MinEpoch: 51, PG: rep, PGCommittedTo: ceph.EVersion{Version: 20, Epoch: 53}}
 		},
 		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGPCT(m, l) },
 		encode: func(v any) (message.Message, error) { return EncodeOSDPGPCT(v.(cephosd.OSDPGPCT), limit) },
@@ -289,7 +290,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 	update := func() cephosd.OSDPGUpdateLogMissing {
 		return cephosd.OSDPGUpdateLogMissing{MapEpoch: 54, PG: cephosd.SPGID{PG: pgEC, Shard: 1}, From: 0, RepTID: 0x55aa,
 			Entries:  [][]byte{p.structure(t, "update-log-missing.entry0"), p.structure(t, "update-log-missing.entry1")},
-			MinEpoch: 52, PGTrimTo: cephosd.EVersion{Version: 2, Epoch: 40}, PGCommittedTo: cephosd.EVersion{Version: 30, Epoch: 54}}
+			MinEpoch: 52, PGTrimTo: ceph.EVersion{Version: 2, Epoch: 40}, PGCommittedTo: ceph.EVersion{Version: 30, Epoch: 54}}
 	}
 	cases["update-log-missing"] = peeringCase{
 		want:   func(message.Message) any { return update() },
@@ -299,7 +300,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 		},
 	}
 	cases["update-log-missing-reply"] = peeringCase{
-		want:   func(message.Message) any { return update().Reply(1, cephosd.EVersion{Version: 31, Epoch: 54}) },
+		want:   func(message.Message) any { return update().Reply(1, ceph.EVersion{Version: 31, Epoch: 54}) },
 		decode: func(m message.Message, l uint32) (any, error) { return DecodeOSDPGUpdateLogMissingReply(m, l) },
 		encode: func(v any) (message.Message, error) {
 			return EncodeOSDPGUpdateLogMissingReply(v.(cephosd.OSDPGUpdateLogMissingReply), limit)
@@ -313,7 +314,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 		cases[name] = peeringCase{
 			want: func(m message.Message) any {
 				w := cephosd.OSDECSubOpWrite{PG: cephosd.SPGID{PG: pgEC, Shard: 2}, MapEpoch: 55, MinEpoch: 53, Data: m.Data,
-					Op: cephosd.ECSubWrite{Version: form.version, From: cephosd.PGShard{OSD: 1, Shard: 0}, TID: 0x6611, ReqID: reqID,
+					Op: cephosd.ECSubWrite{Version: form.version, From: ceph.PGShard{OSD: 1, Shard: 0}, TID: 0x6611, ReqID: reqID,
 						Rest: nestedRest(t, p.structure(t, form.op), form.version, form.compat, 11+8+27)}}
 				if traced(name) {
 					w.Trace = trace
@@ -328,7 +329,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 		cases[name] = peeringCase{
 			want: func(message.Message) any {
 				r := cephosd.OSDECSubOpWriteReply{PG: cephosd.SPGID{PG: pgEC, Shard: 0}, MapEpoch: 55, MinEpoch: 53,
-					Op: cephosd.ECSubWriteReply{From: cephosd.PGShard{OSD: 3, Shard: 2}, TID: 0x6611, LastComplete: cephosd.EVersion{Version: 40, Epoch: 55}, Committed: true, Applied: true}}
+					Op: cephosd.ECSubWriteReply{From: ceph.PGShard{OSD: 3, Shard: 2}, TID: 0x6611, LastComplete: ceph.EVersion{Version: 40, Epoch: 55}, Committed: true, Applied: true}}
 				if traced(name) {
 					r.Trace = trace
 				}
@@ -348,7 +349,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 		cases[name] = peeringCase{
 			want: func(message.Message) any {
 				r := cephosd.OSDECSubOpRead{PG: cephosd.SPGID{PG: pgEC, Shard: 2}, MapEpoch: 56, MinEpoch: 53, Cost: 4096,
-					Op: cephosd.ECSubRead{Version: form.version, From: cephosd.PGShard{OSD: 1, Shard: 0}, TID: 0x6622, Rest: nestedRest(t, p.structure(t, form.op), form.version, form.compat, 11+8)}}
+					Op: cephosd.ECSubRead{Version: form.version, From: ceph.PGShard{OSD: 1, Shard: 0}, TID: 0x6622, Rest: nestedRest(t, p.structure(t, form.op), form.version, form.compat, 11+8)}}
 				if traced(name) {
 					r.Trace = trace
 				}
@@ -365,7 +366,7 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 		cases[name] = peeringCase{
 			want: func(m message.Message) any {
 				r := cephosd.OSDECSubOpReadReply{PG: cephosd.SPGID{PG: pgEC, Shard: 0}, MapEpoch: 56, MinEpoch: 53, Data: m.Data,
-					Op: cephosd.ECSubReadReply{Version: form.version, From: cephosd.PGShard{OSD: 3, Shard: 2}, TID: 0x6622, Rest: nestedRest(t, p.structure(t, form.op), form.version, form.compat, 11+8)}}
+					Op: cephosd.ECSubReadReply{Version: form.version, From: ceph.PGShard{OSD: 3, Shard: 2}, TID: 0x6622, Rest: nestedRest(t, p.structure(t, form.op), form.version, form.compat, 11+8)}}
 				if traced(name) {
 					r.Trace = trace
 				}

@@ -433,7 +433,7 @@ func (m *ClusterMessage) answer(ctx context.Context, family uint16, ok func(*osd
 // shard) come from the request; from, result, mapEpoch, ackType and the
 // last complete version on disk are the consumer's. A stock primary counts
 // the write committed on a reply with cephosd.OSDFlagOnDisk.
-func (m *ClusterMessage) ReplyRepOp(ctx context.Context, from cephosd.PGShard, result int32, mapEpoch uint32, ackType uint8, lastCompleteOnDisk cephosd.EVersion) (*ClusterSend, error) {
+func (m *ClusterMessage) ReplyRepOp(ctx context.Context, from ceph.PGShard, result int32, mapEpoch uint32, ackType uint8, lastCompleteOnDisk ceph.EVersion) (*ClusterSend, error) {
 	return m.answer(ctx, RepOpMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		return osdproto.EncodeOSDRepOpReply(r.repOp.Reply(from, result, mapEpoch, ackType, lastCompleteOnDisk), limit)
 	})
@@ -441,7 +441,7 @@ func (m *ClusterMessage) ReplyRepOp(ctx context.Context, from cephosd.PGShard, r
 
 // ReplyUpdateLogMissing answers a MOSDPGUpdateLogMissing as
 // PrimaryLogPG::do_update_log_missing does (cephosd.OSDPGUpdateLogMissing.Reply).
-func (m *ClusterMessage) ReplyUpdateLogMissing(ctx context.Context, from int8, lastCompleteOnDisk cephosd.EVersion) (*ClusterSend, error) {
+func (m *ClusterMessage) ReplyUpdateLogMissing(ctx context.Context, from int8, lastCompleteOnDisk ceph.EVersion) (*ClusterSend, error) {
 	return m.answer(ctx, PGUpdateLogMissingMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		return osdproto.EncodeOSDPGUpdateLogMissingReply(r.updateLogMissing.Reply(from, lastCompleteOnDisk), limit)
 	})
@@ -494,7 +494,7 @@ func (m *ClusterMessage) AckLease(ctx context.Context, epoch uint32, primaryShar
 // does: the PG with the primary's shard (Op.From.Shard), the request's
 // minimum epoch and the sub-operation TID; from, mapEpoch and the rest of
 // reply are the consumer's.
-func (m *ClusterMessage) ReplyECWrite(ctx context.Context, from cephosd.PGShard, mapEpoch uint32, reply cephosd.ECSubWriteReply) (*ClusterSend, error) {
+func (m *ClusterMessage) ReplyECWrite(ctx context.Context, from ceph.PGShard, mapEpoch uint32, reply cephosd.ECSubWriteReply) (*ClusterSend, error) {
 	return m.answer(ctx, ECSubOpWriteMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		w := r.ecWrite
 		reply.From, reply.TID = from, w.Op.TID
@@ -507,7 +507,7 @@ func (m *ClusterMessage) ReplyECWrite(ctx context.Context, from cephosd.PGShard,
 // does: the PG with the primary's shard, the request's minimum epoch and
 // the TID; from, mapEpoch, the reply's version and rest, and data (the
 // buffers of a version-2 reply) are the consumer's.
-func (m *ClusterMessage) ReplyECRead(ctx context.Context, from cephosd.PGShard, mapEpoch uint32, reply cephosd.ECSubReadReply, data []byte) (*ClusterSend, error) {
+func (m *ClusterMessage) ReplyECRead(ctx context.Context, from ceph.PGShard, mapEpoch uint32, reply cephosd.ECSubReadReply, data []byte) (*ClusterSend, error) {
 	return m.answer(ctx, ECSubOpReadMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		e := r.ecRead
 		reply.From, reply.TID = from, e.Op.TID

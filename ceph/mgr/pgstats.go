@@ -2,7 +2,6 @@ package mgr
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
 
 // ObjectStatSum is object_stat_sum_t version 20, in its field order.
@@ -22,7 +21,7 @@ type ObjectStatSum struct {
 // PGLocationCount is one object_location_counts entry: a set of shards
 // and its count.
 type PGLocationCount struct {
-	Shards []cephosd.PGShard
+	Shards []ceph.PGShard
 	Count  int32
 }
 
@@ -30,15 +29,15 @@ type PGLocationCount struct {
 // encoded halves joined). The scrub schedule fields are pg_scrubbing_status_t's.
 type PGStat struct {
 	StructVersion                  uint8
-	Version                        cephosd.EVersion
+	Version                        ceph.EVersion
 	ReportedSeq                    uint64
 	ReportedEpoch                  uint32
 	State                          uint64
-	LogStart, OnDiskLogStart       cephosd.EVersion
+	LogStart, OnDiskLogStart       ceph.EVersion
 	Created, LastEpochClean        uint32
-	Parent                         cephosd.PGID
+	Parent                         ceph.PGID
 	ParentSplitBits                uint32
-	LastScrub                      cephosd.EVersion
+	LastScrub                      ceph.EVersion
 	LastScrubStamp                 ceph.UTime
 	Sum                            ObjectStatSum
 	LogSize, OnDiskLogSize         int64
@@ -47,7 +46,7 @@ type PGStat struct {
 	LastActive, LastClean          ceph.UTime
 	LastUnstale                    ceph.UTime
 	MappingEpoch                   uint32
-	LastDeepScrub                  cephosd.EVersion
+	LastDeepScrub                  ceph.EVersion
 	LastDeepScrubStamp             ceph.UTime
 	StatsInvalid                   bool
 	LastCleanScrubStamp            ceph.UTime
@@ -62,9 +61,9 @@ type PGStat struct {
 	LastPeered, LastBecamePeered   ceph.UTime
 	PinStatsInvalid                bool
 	SnapTrimQueueLen               uint32
-	PurgedSnaps                    []cephosd.SnapInterval
+	PurgedSnaps                    []ceph.SnapInterval
 	ManifestStatsInvalid           bool
-	AvailNoMissing                 []cephosd.PGShard
+	AvailNoMissing                 []ceph.PGShard
 	ObjectLocationCounts           []PGLocationCount
 	LastScrubDuration              int32
 	ScrubScheduledAt               ceph.UTime
@@ -135,7 +134,7 @@ type OSDStat struct {
 
 // PGStatEntry is one pg_stat map entry.
 type PGStatEntry struct {
-	PG   cephosd.PGID
+	PG   ceph.PGID
 	Stat PGStat
 }
 
@@ -162,7 +161,7 @@ type PGStats struct {
 
 // RawPGStat is one MPGStats pg_stat entry: a complete pg_stat_t structure.
 type RawPGStat struct {
-	PG   cephosd.PGID
+	PG   ceph.PGID
 	Stat []byte
 }
 

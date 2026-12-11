@@ -153,16 +153,16 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 			return osd.EncodeOSDFull(cephosd.OSDFull{PaxosVersion: 47, MapEpoch: 47, State: 1<<5 | 1<<6}, 1<<20)
 		},
 		"beacon": func() (message.Message, error) {
-			return osd.EncodeOSDBeacon(cephosd.OSDBeacon{PaxosVersion: 48, PGs: []cephosd.PGID{{Pool: 1, Seed: 0}, {Pool: 1, Seed: 3}, {Pool: 2, Seed: 0x1f}}, MinLastEpochClean: 30, LastPurgedSnapsScrub: ceph.UTime{Seconds: 1700000100, Nanoseconds: 7}, ReportInterval: 300}, 1<<20)
+			return osd.EncodeOSDBeacon(cephosd.OSDBeacon{PaxosVersion: 48, PGs: []ceph.PGID{{Pool: 1, Seed: 0}, {Pool: 1, Seed: 3}, {Pool: 2, Seed: 0x1f}}, MinLastEpochClean: 30, LastPurgedSnapsScrub: ceph.UTime{Seconds: 1700000100, Nanoseconds: 7}, ReportInterval: 300}, 1<<20)
 		},
 		"pg-temp": func() (message.Message, error) {
-			return osd.EncodeOSDPGTemp(cephosd.OSDPGTemp{PaxosVersion: 49, MapEpoch: 49, PGTemp: []cephosd.PGTempEntry{{PG: cephosd.PGID{Pool: 1, Seed: 2}, OSDs: []int32{7, 3}}, {PG: cephosd.PGID{Pool: 1, Seed: 5}, OSDs: nil}, {PG: cephosd.PGID{Pool: 3, Seed: 1}, OSDs: []int32{4, 7, 2}}}, Forced: true}, 1<<20)
+			return osd.EncodeOSDPGTemp(cephosd.OSDPGTemp{PaxosVersion: 49, MapEpoch: 49, PGTemp: []cephosd.PGTempEntry{{PG: ceph.PGID{Pool: 1, Seed: 2}, OSDs: []int32{7, 3}}, {PG: ceph.PGID{Pool: 1, Seed: 5}, OSDs: nil}, {PG: ceph.PGID{Pool: 3, Seed: 1}, OSDs: []int32{4, 7, 2}}}, Forced: true}, 1<<20)
 		},
 		"pg-created": func() (message.Message, error) {
-			return osd.EncodeOSDPGCreated(cephosd.OSDPGCreated{PG: cephosd.PGID{Pool: 4, Seed: 9}}, 1<<20)
+			return osd.EncodeOSDPGCreated(cephosd.OSDPGCreated{PG: ceph.PGID{Pool: 4, Seed: 9}}, 1<<20)
 		},
 		"pg-ready-to-merge": func() (message.Message, error) {
-			return osd.EncodeOSDPGReadyToMerge(cephosd.OSDPGReadyToMerge{PaxosVersion: 54, PG: cephosd.PGID{Pool: 4, Seed: 3}, SourceVersion: cephosd.EVersion{Version: 1001, Epoch: 50}, TargetVersion: cephosd.EVersion{Version: 1002, Epoch: 51}, LastEpochStarted: 52, LastEpochClean: 53}, 1<<20)
+			return osd.EncodeOSDPGReadyToMerge(cephosd.OSDPGReadyToMerge{PaxosVersion: 54, PG: ceph.PGID{Pool: 4, Seed: 3}, SourceVersion: ceph.EVersion{Version: 1001, Epoch: 50}, TargetVersion: ceph.EVersion{Version: 1002, Epoch: 51}, LastEpochStarted: 52, LastEpochClean: 53}, 1<<20)
 		},
 		"get-purged-snaps": func() (message.Message, error) {
 			return osd.EncodeMonGetPurgedSnaps(cephosd.MonGetPurgedSnaps{Start: 10, Last: 20}, 1<<20)
@@ -201,8 +201,8 @@ func TestOSDControlDecodersMatchNative(t *testing.T) {
 	vectors := osdRoleVectors(t)
 	reply, err := osd.DecodeMonGetPurgedSnapsReply(osdRoleMessage(t, vectors, "purged-snaps-reply"), 1<<20)
 	want := cephosd.MonGetPurgedSnapsReply{Start: 10, Last: 20, Epochs: []cephosd.PurgedSnapsEpoch{
-		{Epoch: 11, Pools: []cephosd.PurgedSnapsPool{{Pool: 1, Snaps: []cephosd.SnapInterval{{Start: 2, Length: 3}, {Start: 9, Length: 1}}}, {Pool: 3, Snaps: []cephosd.SnapInterval{{Start: 4, Length: 2}}}}},
-		{Epoch: 15, Pools: []cephosd.PurgedSnapsPool{{Pool: 1, Snaps: []cephosd.SnapInterval{{Start: 100, Length: 50}}}}},
+		{Epoch: 11, Pools: []cephosd.PurgedSnapsPool{{Pool: 1, Snaps: []ceph.SnapInterval{{Start: 2, Length: 3}, {Start: 9, Length: 1}}}, {Pool: 3, Snaps: []ceph.SnapInterval{{Start: 4, Length: 2}}}}},
+		{Epoch: 15, Pools: []cephosd.PurgedSnapsPool{{Pool: 1, Snaps: []ceph.SnapInterval{{Start: 100, Length: 50}}}}},
 		{Epoch: 16},
 	}}
 	if err != nil || !reflect.DeepEqual(reply, want) {
@@ -210,18 +210,18 @@ func TestOSDControlDecodersMatchNative(t *testing.T) {
 	}
 	create, err := osd.DecodeOSDPGCreate2(osdRoleMessage(t, vectors, "pg-create2"), 1<<20)
 	wantCreate := cephosd.OSDPGCreate2{Epoch: 60, PGs: []cephosd.PGCreate{
-		{PG: cephosd.SPGID{PG: cephosd.PGID{Pool: 1, Seed: 2}, Shard: -1}, Epoch: 55, Stamp: ceph.UTime{Seconds: 1700000200, Nanoseconds: 8}},
-		{PG: cephosd.SPGID{PG: cephosd.PGID{Pool: 2, Seed: 1}, Shard: 1}, Epoch: 56, Stamp: ceph.UTime{Seconds: 1700000300, Nanoseconds: 9}},
-	}, Extra: []cephosd.PGCreateExtra{{PG: cephosd.SPGID{PG: cephosd.PGID{Pool: 1, Seed: 2}, Shard: -1}, History: prototest.Hex(t, vectors["pg-create2.history"].Structure), PastIntervals: prototest.Hex(t, vectors["pg-create2.past_intervals"].Structure)}}}
+		{PG: cephosd.SPGID{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, Epoch: 55, Stamp: ceph.UTime{Seconds: 1700000200, Nanoseconds: 8}},
+		{PG: cephosd.SPGID{PG: ceph.PGID{Pool: 2, Seed: 1}, Shard: 1}, Epoch: 56, Stamp: ceph.UTime{Seconds: 1700000300, Nanoseconds: 9}},
+	}, Extra: []cephosd.PGCreateExtra{{PG: cephosd.SPGID{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, History: prototest.Hex(t, vectors["pg-create2.history"].Structure), PastIntervals: prototest.Hex(t, vectors["pg-create2.past_intervals"].Structure)}}}
 	if err != nil || !reflect.DeepEqual(create, wantCreate) {
 		t.Fatalf("pg-create2 %+v %v", create, err)
 	}
 	scrub, err := osd.DecodeOSDScrub2(osdRoleMessage(t, vectors, "scrub2"), 1<<20)
-	if err != nil || !reflect.DeepEqual(scrub, cephosd.OSDScrub2{FSID: nativeOSDFSID, Epoch: 61, PGs: []cephosd.SPGID{{PG: cephosd.PGID{Pool: 1, Seed: 2}, Shard: -1}, {PG: cephosd.PGID{Pool: 2, Seed: 1}, Shard: 2}}, Repair: true}) {
+	if err != nil || !reflect.DeepEqual(scrub, cephosd.OSDScrub2{FSID: nativeOSDFSID, Epoch: 61, PGs: []cephosd.SPGID{{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, {PG: ceph.PGID{Pool: 2, Seed: 1}, Shard: 2}}, Repair: true}) {
 		t.Fatalf("scrub2 %+v %v", scrub, err)
 	}
 	force, err := osd.DecodeOSDForceRecovery(osdRoleMessage(t, vectors, "force-recovery"), 1<<20)
-	if err != nil || !reflect.DeepEqual(force, cephosd.OSDForceRecovery{FSID: nativeOSDFSID, PGs: []cephosd.SPGID{{PG: cephosd.PGID{Pool: 1, Seed: 2}, Shard: -1}, {PG: cephosd.PGID{Pool: 3, Seed: 4}, Shard: -1}}, Options: 1 | 4}) {
+	if err != nil || !reflect.DeepEqual(force, cephosd.OSDForceRecovery{FSID: nativeOSDFSID, PGs: []cephosd.SPGID{{PG: ceph.PGID{Pool: 1, Seed: 2}, Shard: -1}, {PG: ceph.PGID{Pool: 3, Seed: 4}, Shard: -1}}, Options: 1 | 4}) {
 		t.Fatalf("force recovery %+v %v", force, err)
 	}
 	if _, err := osd.DecodeOSDForceRecovery(osdRoleMessage(t, vectors, "force-recovery-v1"), 1<<20); err == nil {

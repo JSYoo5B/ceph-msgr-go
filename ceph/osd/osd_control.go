@@ -13,13 +13,13 @@ var ErrOSDControlContent = errors.New("ceph messenger: invalid OSD control messa
 // SPGID is an spg_t (structure 1/1): a pg_t and an erasure-code shard, -1
 // (NO_SHARD) for a replicated PG.
 type SPGID struct {
-	PG    PGID
+	PG    ceph.PGID
 	Shard int8
 }
 
 // PGTempEntry is one MOSDPGTemp pg_temp entry: the requested acting set.
 type PGTempEntry struct {
-	PG   PGID
+	PG   ceph.PGID
 	OSDs []int32
 }
 
@@ -89,7 +89,7 @@ type OSDFull struct {
 // OSDBeacon is MOSDBeacon 3/1.
 type OSDBeacon struct {
 	PaxosVersion         uint64
-	PGs                  []PGID
+	PGs                  []ceph.PGID
 	MinLastEpochClean    uint32
 	LastPurgedSnapsScrub ceph.UTime
 	ReportInterval       int32
@@ -106,14 +106,14 @@ type OSDPGTemp struct {
 // OSDPGCreated is MOSDPGCreated 1/1.
 type OSDPGCreated struct {
 	PaxosVersion uint64
-	PG           PGID
+	PG           ceph.PGID
 }
 
 // OSDPGReadyToMerge is MOSDPGReadyToMerge 1/1.
 type OSDPGReadyToMerge struct {
 	PaxosVersion                     uint64
-	PG                               PGID
-	SourceVersion, TargetVersion     EVersion
+	PG                               ceph.PGID
+	SourceVersion, TargetVersion     ceph.EVersion
 	LastEpochStarted, LastEpochClean uint32
 	Ready                            bool
 }
@@ -127,7 +127,7 @@ type MonGetPurgedSnaps struct {
 // PurgedSnapsPool is one pool's purged snapshot intervals of one epoch.
 type PurgedSnapsPool struct {
 	Pool  int64
-	Snaps []SnapInterval
+	Snaps []ceph.SnapInterval
 }
 
 // PurgedSnapsEpoch is the purged snapshots of one epoch.

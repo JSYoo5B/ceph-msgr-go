@@ -66,7 +66,7 @@ type osdPeeringResult struct {
 // ENCODE_START(34, 26) header (u8, u8, u32 length) followed by the pg_t
 // (u8 version 1, u64 pool, u32 seed, i32 -1). The default spg_t shard is
 // NO_SHARD, a replicated PG's.
-func emptyPGInfo(template []byte, pg cephosd.PGID) ([]byte, error) {
+func emptyPGInfo(template []byte, pg ceph.PGID) ([]byte, error) {
 	if len(template) < 23 || template[0] != 34 || template[1] != 26 || template[6] != 1 ||
 		int(binary.LittleEndian.Uint32(template[2:6])) != len(template)-6 || binary.LittleEndian.Uint32(template[19:23]) != 0xffffffff {
 		return nil, errors.New("native pg_info_t template is not a pg_info_t 34/26 with a pg_t 1")
@@ -80,12 +80,12 @@ func emptyPGInfo(template []byte, pg cephosd.PGID) ([]byte, error) {
 func TestEmptyPGInfoSetsOnlyThePG(t *testing.T) {
 	template := append([]byte{34, 26, 22, 0, 0, 0, 1}, make([]byte, 12)...)
 	template = append(template, 0xff, 0xff, 0xff, 0xff, 9, 9, 9, 9, 9)
-	info, err := emptyPGInfo(template, cephosd.PGID{Pool: 5, Seed: 3})
+	info, err := emptyPGInfo(template, ceph.PGID{Pool: 5, Seed: 3})
 	if err != nil || binary.LittleEndian.Uint64(info[7:]) != 5 || binary.LittleEndian.Uint32(info[15:]) != 3 || !bytes.Equal(info[19:], template[19:]) || !bytes.Equal(info[:7], template[:7]) {
 		t.Fatal(info, err)
 	}
 	for _, bad := range [][]byte{template[:20], append([]byte{33}, template[1:]...), append(slices.Clone(template[:6]), append([]byte{2}, template[7:]...)...)} {
-		if _, err := emptyPGInfo(bad, cephosd.PGID{}); err == nil {
+		if _, err := emptyPGInfo(bad, ceph.PGID{}); err == nil {
 			t.Fatal("accepted", bad)
 		}
 	}
@@ -124,7 +124,7 @@ type peeringRepOp struct {
 	TID        uint64
 	Generation uint64
 	ReqID      cephosd.OSDReqID
-	Version    cephosd.EVersion
+	Version    ceph.EVersion
 	Held       bool
 }
 
@@ -161,7 +161,7 @@ func (r *peeringReplica) serve(c *osd.Cluster) {
 func (r *peeringReplica) epoch(at uint32) uint32 { return max(r.maps.newest(), at) }
 
 func (r *peeringReplica) peer(p *osd.ClusterPeer) {
-	self := cephosd.PGShard{OSD: r.id, Shard: -1}
+	self := ceph.PGShard{OSD: r.id, Shard: -1}
 	for {
 		m, err := p.Next(r.ctx)
 		if err != nil {
@@ -247,7 +247,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 			s, err := m.ReplyRepOp(r.ctx, self, 0, r.epoch(op.MapEpoch), cephosd.OSDFlagOnDisk, op.Version)
 			r.sent(s, err, "repop reply")
 		case m.UpdateLogMissing != nil:
-			s, err := m.ReplyUpdateLogMissing(r.ctx, -1, cephosd.EVersion{})
+			s, err := m.ReplyUpdateLogMissing(r.ctx, -1, ceph.EVersion{})
 			r.sent(s, err, "log-missing reply")
 		default:
 			r.mu.Lock()
@@ -310,7 +310,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := emptyPGInfo(pgInfo, cephosd.PGID{}); err != nil {
+	if _, err := emptyPGInfo(pgInfo, ceph.PGID{}); err != nil {
 		t.Fatal(err)
 	}
 

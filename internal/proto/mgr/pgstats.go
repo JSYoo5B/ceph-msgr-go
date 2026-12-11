@@ -53,9 +53,9 @@ func decodeInt32s(d *wire.Decoder) []int32 {
 	return out
 }
 
-func decodePGShard(d *wire.Decoder) cephosd.PGShard {
+func decodePGShard(d *wire.Decoder) ceph.PGShard {
 	v, p := codec.Structure(d, 1)
-	s := cephosd.PGShard{OSD: int32(p.U32()), Shard: int8(p.U8())}
+	s := ceph.PGShard{OSD: int32(p.U32()), Shard: int8(p.U8())}
 	codec.End(d, v, 1, p)
 	return s
 }
@@ -159,7 +159,7 @@ func decodePGStat(d *wire.Decoder) cephmgr.PGStat {
 	s.State = uint64(low) | uint64(p.U32())<<32
 	n := p.Count(16, maxPGStatEntries)
 	for i := 0; i < n && p.Err() == nil; i++ {
-		s.PurgedSnaps = append(s.PurgedSnaps, cephosd.SnapInterval{Start: p.U64(), Length: p.U64()})
+		s.PurgedSnaps = append(s.PurgedSnaps, ceph.SnapInterval{Start: p.U64(), Length: p.U64()})
 	}
 	s.ManifestStatsInvalid = p.Bool()
 	n = p.Count(11, maxPGStatEntries)

@@ -117,7 +117,7 @@ func DecodeOSDBeacon(m message.Message, limit uint32) (b cephosd.OSDBeacon, err 
 	}
 	b.PaxosVersion = codec.DecodePaxos(d)
 	n := d.Count(17, codec.MaxMonEntries)
-	b.PGs = make([]cephosd.PGID, 0, n)
+	b.PGs = make([]ceph.PGID, 0, n)
 	for i := 0; i < n && d.Err() == nil; i++ {
 		b.PGs = append(b.PGs, DecodePGID(d))
 	}
@@ -173,8 +173,8 @@ func DecodeOSDPGReadyToMerge(m message.Message, limit uint32) (r cephosd.OSDPGRe
 	}
 	r.PaxosVersion = codec.DecodePaxos(d)
 	r.PG = DecodePGID(d)
-	r.SourceVersion = cephosd.EVersion{Version: d.U64(), Epoch: d.U32()}
-	r.TargetVersion = cephosd.EVersion{Version: d.U64(), Epoch: d.U32()}
+	r.SourceVersion = ceph.EVersion{Version: d.U64(), Epoch: d.U32()}
+	r.TargetVersion = ceph.EVersion{Version: d.U64(), Epoch: d.U32()}
 	r.LastEpochStarted, r.LastEpochClean = d.U32(), d.U32()
 	r.Ready = d.Bool()
 	return r, codec.MonDone(d)
@@ -210,7 +210,7 @@ func EncodeMonGetPurgedSnapsReply(r cephosd.MonGetPurgedSnapsReply, limit uint32
 		e.U32(epoch.Epoch)
 		e.U32(uint32(len(epoch.Pools)))
 		for _, pool := range epoch.Pools {
-			if !codec.Ascending(pool.Snaps, func(a, b cephosd.SnapInterval) int { return cmp.Compare(a.Start, b.Start) }) {
+			if !codec.Ascending(pool.Snaps, func(a, b ceph.SnapInterval) int { return cmp.Compare(a.Start, b.Start) }) {
 				return message.Message{}, fmt.Errorf("%w: snapshot intervals are not strictly ascending", ceph.ErrMonMessageContent)
 			}
 			e.U64(uint64(pool.Pool))

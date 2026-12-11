@@ -1,4 +1,4 @@
-package osd
+package ceph
 
 // PGID is a pg_t: pool and placement seed.
 type PGID struct {

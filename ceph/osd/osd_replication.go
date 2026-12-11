@@ -1,5 +1,7 @@
 package osd
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 // Acknowledgement flags of MOSDRepOp.acks_wanted and MOSDRepOpReply.ack_type
 // (include/rados.h). A stock primary asks for ACK and ONDISK
 // (ReplicatedBackend::generate_subop) and advances its commit wait only on a
@@ -46,14 +48,14 @@ type OSDRepOp struct {
 	PG                               SPGID
 	Object                           HObject
 	AcksWanted                       uint8
-	Version                          EVersion
+	Version                          ceph.EVersion
 	LogEntries                       []byte
 	PGStats                          []byte
-	PGTrimTo                         EVersion
+	PGTrimTo                         ceph.EVersion
 	NewTempObject, DiscardTempObject []byte
-	From                             PGShard
+	From                             ceph.PGShard
 	HitSetHistory                    []byte
-	PGCommittedTo                    EVersion
+	PGCommittedTo                    ceph.EVersion
 	Middle, Data                     []byte
 }
 
@@ -70,8 +72,8 @@ type OSDRepOpReply struct {
 	PG                 SPGID
 	AckType            uint8
 	Result             int32
-	LastCompleteOnDisk EVersion
-	From               PGShard
+	LastCompleteOnDisk ceph.EVersion
+	From               ceph.PGShard
 }
 
 // Reply builds the reply to op as the MOSDRepOpReply constructor does: the
@@ -81,7 +83,7 @@ type OSDRepOpReply struct {
 // ReplicatedBackend::repop_commit passes it. AckType, Result, MapEpoch and
 // LastCompleteOnDisk are the consumer's: a stock replica replies
 // OSDFlagOnDisk once its store committed the transaction.
-func (op OSDRepOp) Reply(from PGShard, result int32, mapEpoch uint32, ackType uint8, lastCompleteOnDisk EVersion) OSDRepOpReply {
+func (op OSDRepOp) Reply(from ceph.PGShard, result int32, mapEpoch uint32, ackType uint8, lastCompleteOnDisk ceph.EVersion) OSDRepOpReply {
 	return OSDRepOpReply{TID: op.TID, MapEpoch: mapEpoch, MinEpoch: op.MinEpoch, ReqID: op.ReqID,
 		PG: SPGID{PG: op.PG.PG, Shard: op.From.Shard}, AckType: ackType, Result: result, LastCompleteOnDisk: lastCompleteOnDisk, From: from}
 }
@@ -90,7 +92,7 @@ func (op OSDRepOp) Reply(from PGShard, result int32, mapEpoch uint32, ackType ui
 type OSDPGPCT struct {
 	MapEpoch, MinEpoch uint32
 	PG                 SPGID
-	PGCommittedTo      EVersion
+	PGCommittedTo      ceph.EVersion
 }
 
 // OSDPGUpdateLogMissing is MOSDPGUpdateLogMissing 3/1; versions 1 and 2 are
@@ -104,7 +106,7 @@ type OSDPGUpdateLogMissing struct {
 	RepTID                  uint64
 	Entries                 [][]byte
 	MinEpoch                uint32
-	PGTrimTo, PGCommittedTo EVersion
+	PGTrimTo, PGCommittedTo ceph.EVersion
 }
 
 // OSDPGUpdateLogMissingReply is MOSDPGUpdateLogMissingReply 3/1; versions 1
@@ -116,14 +118,14 @@ type OSDPGUpdateLogMissingReply struct {
 	From               int8
 	RepTID             uint64
 	MinEpoch           uint32
-	LastCompleteOnDisk EVersion
+	LastCompleteOnDisk ceph.EVersion
 }
 
 // Reply builds the reply a stock replica sends
 // (PrimaryLogPG::do_update_log_missing): the PG with the primary's shard,
 // the request's map epoch, minimum epoch and replication TID, and the
 // replying shard from.
-func (u OSDPGUpdateLogMissing) Reply(from int8, lastCompleteOnDisk EVersion) OSDPGUpdateLogMissingReply {
+func (u OSDPGUpdateLogMissing) Reply(from int8, lastCompleteOnDisk ceph.EVersion) OSDPGUpdateLogMissingReply {
 	return OSDPGUpdateLogMissingReply{MapEpoch: u.MapEpoch, PG: SPGID{PG: u.PG.PG, Shard: u.From}, From: from, RepTID: u.RepTID,
 		MinEpoch: u.MinEpoch, LastCompleteOnDisk: lastCompleteOnDisk}
 }

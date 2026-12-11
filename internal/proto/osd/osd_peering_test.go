@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -25,7 +26,7 @@ func testStructure(version, compat uint8, payload ...byte) []byte {
 	return e.Data
 }
 
-func testPGInfo(pg cephosd.PGID) []byte {
+func testPGInfo(pg ceph.PGID) []byte {
 	e := wire.Encoder{}
 	EncodePGID(&e, pg)
 	e.Raw([]byte{1, 2, 3})
@@ -55,10 +56,10 @@ type osdPeerCase struct {
 }
 
 func osdPeerCases() map[string]osdPeerCase {
-	ec := cephosd.SPGID{PG: cephosd.PGID{Pool: 6, Seed: 3}, Shard: 2}
-	rep := cephosd.SPGID{PG: cephosd.PGID{Pool: 5, Seed: 0x15}, Shard: -1}
-	notify := cephosd.OSDPGNotify2{PG: cephosd.SPGID{PG: cephosd.PGID{Pool: 6, Seed: 3}, Shard: 1}, Notify: cephosd.PGNotify{QueryEpoch: 40, EpochSent: 41, Info: testPGInfo(cephosd.PGID{Pool: 6, Seed: 3}), To: 1, From: 2, PastIntervals: testPastIntervals, PGFeatures: 1}}
-	query := cephosd.OSDPGQuery2{PG: ec, Query: cephosd.PGQuery{Type: cephosd.PGQueryLog, Since: cephosd.EVersion{Version: 7, Epoch: 40}, History: testHistory, EpochSent: 43, To: 2, From: 1}}
+	ec := cephosd.SPGID{PG: ceph.PGID{Pool: 6, Seed: 3}, Shard: 2}
+	rep := cephosd.SPGID{PG: ceph.PGID{Pool: 5, Seed: 0x15}, Shard: -1}
+	notify := cephosd.OSDPGNotify2{PG: cephosd.SPGID{PG: ceph.PGID{Pool: 6, Seed: 3}, Shard: 1}, Notify: cephosd.PGNotify{QueryEpoch: 40, EpochSent: 41, Info: testPGInfo(ceph.PGID{Pool: 6, Seed: 3}), To: 1, From: 2, PastIntervals: testPastIntervals, PGFeatures: 1}}
+	query := cephosd.OSDPGQuery2{PG: ec, Query: cephosd.PGQuery{Type: cephosd.PGQueryLog, Since: ceph.EVersion{Version: 7, Epoch: 40}, History: testHistory, EpochSent: 43, To: 2, From: 1}}
 	info := cephosd.OSDPGInfo2{PG: rep, EpochSent: 45, MinEpoch: 44, Info: testPGInfo(rep.PG)}
 	infoBoth := info
 	infoBoth.Lease, infoBoth.LeaseAck = &testLease, &testLeaseAck
@@ -68,22 +69,22 @@ func osdPeerCases() map[string]osdPeerCase {
 	logLease := log
 	logLease.Lease = &testLease
 	repop := cephosd.OSDRepOp{TID: 0x7788, MapEpoch: 50, MinEpoch: 48, ReqID: testReqID, PG: rep, Object: testObject, AcksWanted: cephosd.OSDFlagAck | cephosd.OSDFlagOnDisk,
-		Version: cephosd.EVersion{Version: 13, Epoch: 50}, LogEntries: []byte("entries"), PGStats: testStructure(30, 22, 4), PGTrimTo: cephosd.EVersion{Version: 2, Epoch: 40},
+		Version: ceph.EVersion{Version: 13, Epoch: 50}, LogEntries: []byte("entries"), PGStats: testStructure(30, 22, 4), PGTrimTo: ceph.EVersion{Version: 2, Epoch: 40},
 		NewTempObject: testHObject(cephosd.HObject{Name: "temp_go-obj", Pool: 5}), DiscardTempObject: testHObject(cephosd.HObject{Pool: -1 << 63}),
-		From: cephosd.PGShard{OSD: 1, Shard: -1}, PGCommittedTo: cephosd.EVersion{Version: 12, Epoch: 50}, Middle: []byte("txn-meta"), Data: []byte("txn-data")}
+		From: ceph.PGShard{OSD: 1, Shard: -1}, PGCommittedTo: ceph.EVersion{Version: 12, Epoch: 50}, Middle: []byte("txn-meta"), Data: []byte("txn-data")}
 	repopTraced := repop
 	repopTraced.Trace, repopTraced.HitSetHistory, repopTraced.Middle = testTrace, testStructure(1, 1, 5), nil
 	reply := cephosd.OSDRepOpReply{TID: 0x99aa, MapEpoch: 52, MinEpoch: 49, Trace: testTrace, ReqID: testReqID, PG: cephosd.SPGID{PG: ec.PG, Shard: 0}, AckType: cephosd.OSDFlagOnDisk, Result: -5,
-		LastCompleteOnDisk: cephosd.EVersion{Version: 1, Epoch: 51}, From: cephosd.PGShard{OSD: 4, Shard: 2}}
+		LastCompleteOnDisk: ceph.EVersion{Version: 1, Epoch: 51}, From: ceph.PGShard{OSD: 4, Shard: 2}}
 	ulm := cephosd.OSDPGUpdateLogMissing{MapEpoch: 54, PG: cephosd.SPGID{PG: ec.PG, Shard: 1}, From: 0, RepTID: 0x55aa, Entries: [][]byte{testStructure(15, 4, 1), testStructure(15, 4, 2)},
-		MinEpoch: 52, PGTrimTo: cephosd.EVersion{Version: 2, Epoch: 40}, PGCommittedTo: cephosd.EVersion{Version: 30, Epoch: 54}}
-	ulmReply := ulm.Reply(1, cephosd.EVersion{Version: 31, Epoch: 54})
-	write := cephosd.OSDECSubOpWrite{PG: ec, MapEpoch: 55, MinEpoch: 53, Op: cephosd.ECSubWrite{Version: 5, From: cephosd.PGShard{OSD: 1, Shard: 0}, TID: 0x6611, ReqID: testReqID, Rest: []byte("rest")}, Trace: testTrace, Data: []byte("data")}
+		MinEpoch: 52, PGTrimTo: ceph.EVersion{Version: 2, Epoch: 40}, PGCommittedTo: ceph.EVersion{Version: 30, Epoch: 54}}
+	ulmReply := ulm.Reply(1, ceph.EVersion{Version: 31, Epoch: 54})
+	write := cephosd.OSDECSubOpWrite{PG: ec, MapEpoch: 55, MinEpoch: 53, Op: cephosd.ECSubWrite{Version: 5, From: ceph.PGShard{OSD: 1, Shard: 0}, TID: 0x6611, ReqID: testReqID, Rest: []byte("rest")}, Trace: testTrace, Data: []byte("data")}
 	write4 := write
 	write4.Op.Version, write4.Data = 4, nil
-	writeReply := cephosd.OSDECSubOpWriteReply{PG: cephosd.SPGID{PG: ec.PG, Shard: 0}, MapEpoch: 55, MinEpoch: 53, Op: cephosd.ECSubWriteReply{From: cephosd.PGShard{OSD: 3, Shard: 2}, TID: 0x6611, LastComplete: cephosd.EVersion{Version: 40, Epoch: 55}, Committed: true, Applied: true}}
-	read := cephosd.OSDECSubOpRead{PG: ec, MapEpoch: 56, MinEpoch: 53, Op: cephosd.ECSubRead{Version: 3, From: cephosd.PGShard{OSD: 1, Shard: 0}, TID: 0x6622, Rest: []byte("extents")}, Trace: testTrace, Cost: 4096}
-	readReply := cephosd.OSDECSubOpReadReply{PG: cephosd.SPGID{PG: ec.PG, Shard: 0}, MapEpoch: 56, MinEpoch: 53, Op: cephosd.ECSubReadReply{Version: 2, From: cephosd.PGShard{OSD: 3, Shard: 2}, TID: 0x6622, Rest: []byte("lengths")}, Data: []byte("buffers")}
+	writeReply := cephosd.OSDECSubOpWriteReply{PG: cephosd.SPGID{PG: ec.PG, Shard: 0}, MapEpoch: 55, MinEpoch: 53, Op: cephosd.ECSubWriteReply{From: ceph.PGShard{OSD: 3, Shard: 2}, TID: 0x6611, LastComplete: ceph.EVersion{Version: 40, Epoch: 55}, Committed: true, Applied: true}}
+	read := cephosd.OSDECSubOpRead{PG: ec, MapEpoch: 56, MinEpoch: 53, Op: cephosd.ECSubRead{Version: 3, From: ceph.PGShard{OSD: 1, Shard: 0}, TID: 0x6622, Rest: []byte("extents")}, Trace: testTrace, Cost: 4096}
+	readReply := cephosd.OSDECSubOpReadReply{PG: cephosd.SPGID{PG: ec.PG, Shard: 0}, MapEpoch: 56, MinEpoch: 53, Op: cephosd.ECSubReadReply{Version: 2, From: ceph.PGShard{OSD: 3, Shard: 2}, TID: 0x6622, Rest: []byte("lengths")}, Data: []byte("buffers")}
 	readReply1 := readReply
 	readReply1.Op.Version, readReply1.Data = 1, nil
 
@@ -103,7 +104,7 @@ func osdPeerCases() map[string]osdPeerCase {
 		add(name, v, func(l uint32) (message.Message, error) { return EncodeOSDPGLog(v, l) },
 			func(m message.Message, l uint32) (any, error) { return DecodeOSDPGLog(m, l) })
 	}
-	trim := cephosd.OSDPGTrim{Epoch: 47, PG: cephosd.SPGID{PG: ec.PG, Shard: 1}, TrimTo: cephosd.EVersion{Version: 20, Epoch: 46}}
+	trim := cephosd.OSDPGTrim{Epoch: 47, PG: cephosd.SPGID{PG: ec.PG, Shard: 1}, TrimTo: ceph.EVersion{Version: 20, Epoch: 46}}
 	add("trim", trim, func(l uint32) (message.Message, error) { return EncodeOSDPGTrim(trim, l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGTrim(m, l) })
 	lease := cephosd.OSDPGLease{Epoch: 48, PG: rep, Lease: testLease}
@@ -121,7 +122,7 @@ func osdPeerCases() map[string]osdPeerCase {
 	}
 	add("repop-reply", reply, func(l uint32) (message.Message, error) { return EncodeOSDRepOpReply(reply, l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeOSDRepOpReply(m, l) })
-	pct := cephosd.OSDPGPCT{MapEpoch: 53, MinEpoch: 51, PG: rep, PGCommittedTo: cephosd.EVersion{Version: 20, Epoch: 53}}
+	pct := cephosd.OSDPGPCT{MapEpoch: 53, MinEpoch: 51, PG: rep, PGCommittedTo: ceph.EVersion{Version: 20, Epoch: 53}}
 	add("pct", pct, func(l uint32) (message.Message, error) { return EncodeOSDPGPCT(pct, l) },
 		func(m message.Message, l uint32) (any, error) { return DecodeOSDPGPCT(m, l) })
 	add("update-log-missing", ulm, func(l uint32) (message.Message, error) { return EncodeOSDPGUpdateLogMissing(ulm, l) },
@@ -265,9 +266,9 @@ func TestOSDPeerSegments(t *testing.T) {
 // does: header TID and request ID from the request, PG from the request's
 // pg_t and the requesting primary's shard, not the request's target shard.
 func TestOSDRepOpReplyCorrelation(t *testing.T) {
-	op := cephosd.OSDRepOp{TID: 0x99aa, MapEpoch: 51, MinEpoch: 49, ReqID: testReqID, PG: cephosd.SPGID{PG: cephosd.PGID{Pool: 6, Seed: 3}, Shard: 2}, From: cephosd.PGShard{OSD: 1, Shard: 0}}
-	r := op.Reply(cephosd.PGShard{OSD: 4, Shard: 2}, 0, 52, cephosd.OSDFlagOnDisk, cephosd.EVersion{Version: 1, Epoch: 51})
-	want := cephosd.OSDRepOpReply{TID: 0x99aa, MapEpoch: 52, MinEpoch: 49, ReqID: testReqID, PG: cephosd.SPGID{PG: cephosd.PGID{Pool: 6, Seed: 3}, Shard: 0}, AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: cephosd.EVersion{Version: 1, Epoch: 51}, From: cephosd.PGShard{OSD: 4, Shard: 2}}
+	op := cephosd.OSDRepOp{TID: 0x99aa, MapEpoch: 51, MinEpoch: 49, ReqID: testReqID, PG: cephosd.SPGID{PG: ceph.PGID{Pool: 6, Seed: 3}, Shard: 2}, From: ceph.PGShard{OSD: 1, Shard: 0}}
+	r := op.Reply(ceph.PGShard{OSD: 4, Shard: 2}, 0, 52, cephosd.OSDFlagOnDisk, ceph.EVersion{Version: 1, Epoch: 51})
+	want := cephosd.OSDRepOpReply{TID: 0x99aa, MapEpoch: 52, MinEpoch: 49, ReqID: testReqID, PG: cephosd.SPGID{PG: ceph.PGID{Pool: 6, Seed: 3}, Shard: 0}, AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: ceph.EVersion{Version: 1, Epoch: 51}, From: ceph.PGShard{OSD: 4, Shard: 2}}
 	if r != want {
 		t.Fatalf("%+v", r)
 	}
@@ -275,8 +276,8 @@ func TestOSDRepOpReplyCorrelation(t *testing.T) {
 	if err != nil || m.Transaction != 0x99aa || m.Priority != 196 {
 		t.Fatal(m, err)
 	}
-	u := cephosd.OSDPGUpdateLogMissing{MapEpoch: 54, PG: cephosd.SPGID{PG: cephosd.PGID{Pool: 6, Seed: 3}, Shard: 1}, From: 0, RepTID: 0x55aa, MinEpoch: 52}
-	if got := u.Reply(1, cephosd.EVersion{Version: 31, Epoch: 54}); got != (cephosd.OSDPGUpdateLogMissingReply{MapEpoch: 54, PG: cephosd.SPGID{PG: cephosd.PGID{Pool: 6, Seed: 3}, Shard: 0}, From: 1, RepTID: 0x55aa, MinEpoch: 52, LastCompleteOnDisk: cephosd.EVersion{Version: 31, Epoch: 54}}) {
+	u := cephosd.OSDPGUpdateLogMissing{MapEpoch: 54, PG: cephosd.SPGID{PG: ceph.PGID{Pool: 6, Seed: 3}, Shard: 1}, From: 0, RepTID: 0x55aa, MinEpoch: 52}
+	if got := u.Reply(1, ceph.EVersion{Version: 31, Epoch: 54}); got != (cephosd.OSDPGUpdateLogMissingReply{MapEpoch: 54, PG: cephosd.SPGID{PG: ceph.PGID{Pool: 6, Seed: 3}, Shard: 0}, From: 1, RepTID: 0x55aa, MinEpoch: 52, LastCompleteOnDisk: ceph.EVersion{Version: 31, Epoch: 54}}) {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -368,10 +369,10 @@ func TestOSDPeerMalformedNested(t *testing.T) {
 			return EncodeOSDPGQuery2(cephosd.OSDPGQuery2{Query: cephosd.PGQuery{History: testStructure(11, 11)}}, 1<<20)
 		},
 		"info2 trailing": func() (message.Message, error) {
-			return EncodeOSDPGInfo2(cephosd.OSDPGInfo2{Info: append(testPGInfo(cephosd.PGID{}), 0)}, 1<<20)
+			return EncodeOSDPGInfo2(cephosd.OSDPGInfo2{Info: append(testPGInfo(ceph.PGID{}), 0)}, 1<<20)
 		},
 		"log missing": func() (message.Message, error) {
-			return EncodeOSDPGLog(cephosd.OSDPGLog{Info: testPGInfo(cephosd.PGID{}), Log: testStructure(7, 3), PastIntervals: testPastIntervals}, 1<<20)
+			return EncodeOSDPGLog(cephosd.OSDPGLog{Info: testPGInfo(ceph.PGID{}), Log: testStructure(7, 3), PastIntervals: testPastIntervals}, 1<<20)
 		},
 		"repop stats": func() (message.Message, error) {
 			return EncodeOSDRepOp(cephosd.OSDRepOp{NewTempObject: testHObject(cephosd.HObject{}), DiscardTempObject: testHObject(cephosd.HObject{})}, 1<<20)
@@ -402,8 +403,8 @@ func TestOSDPeerMalformedNested(t *testing.T) {
 
 // TestOSDPGLogSPG reads the PG a stock receiver files MOSDPGLog under.
 func TestOSDPGLogSPG(t *testing.T) {
-	l := cephosd.OSDPGLog{Info: testPGInfo(cephosd.PGID{Pool: 5, Seed: 0x15}), To: 1}
-	if spg, err := PGLogSPG(l); err != nil || spg != (cephosd.SPGID{PG: cephosd.PGID{Pool: 5, Seed: 0x15}, Shard: 1}) {
+	l := cephosd.OSDPGLog{Info: testPGInfo(ceph.PGID{Pool: 5, Seed: 0x15}), To: 1}
+	if spg, err := PGLogSPG(l); err != nil || spg != (cephosd.SPGID{PG: ceph.PGID{Pool: 5, Seed: 0x15}, Shard: 1}) {
 		t.Fatal(spg, err)
 	}
 	if _, err := PGLogSPG(cephosd.OSDPGLog{Info: []byte{34, 26, 0, 0, 0, 0}}); err == nil {

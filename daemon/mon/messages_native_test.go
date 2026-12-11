@@ -271,10 +271,10 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 		"get-version":      cephmon.MonGetVersionRequest{Handle: 37, What: "osdmap"},
 		"mds-load-targets": cephmon.MonLoadTargets{GlobalID: 4300, Targets: []int32{1, 2}},
 		"remove-snaps":     RemoveSnaps{Snaps: cephmds.RemoveSnaps{Snaps: map[int32][]uint64{3: {4, 5}, 4: {}}}},
-		"osd-beacon": cephosd.OSDBeacon{PaxosVersion: 44, PGs: []cephosd.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
+		"osd-beacon": cephosd.OSDBeacon{PaxosVersion: 44, PGs: []ceph.PGID{{Pool: 2, Seed: 1}}, MinLastEpochClean: 40,
 			LastPurgedSnapsScrub: ceph.UTime{Seconds: 1700000040, Nanoseconds: 11}, ReportInterval: 600},
 		"osd-pg-temp": cephosd.OSDPGTemp{PaxosVersion: 45, MapEpoch: 45,
-			PGTemp: []cephosd.PGTempEntry{{PG: cephosd.PGID{Pool: 2, Seed: 1}, OSDs: []int32{3, 4}}}},
+			PGTemp: []cephosd.PGTempEntry{{PG: ceph.PGID{Pool: 2, Seed: 1}, OSDs: []int32{3, 4}}}},
 		"osd-mark-me-down": cephosd.OSDMarkMeDown{PaxosVersion: 45, FSID: monNativeFSID, TargetOSD: 7,
 			TargetAddrs: monNativeAddrs(6800), Epoch: 45, RequestAck: true},
 	}[name]

@@ -61,7 +61,7 @@ func TestBoundedEncodersCountTheMessageHeader(t *testing.T) {
 			return osd.EncodeOSDFull(cephosd.OSDFull{MapEpoch: 2}, limit)
 		}},
 		{"MOSDBeacon", func(limit uint32) (message.Message, error) {
-			return osd.EncodeOSDBeacon(cephosd.OSDBeacon{PGs: make([]cephosd.PGID, 64)}, limit)
+			return osd.EncodeOSDBeacon(cephosd.OSDBeacon{PGs: make([]ceph.PGID, 64)}, limit)
 		}},
 		{"MOSDPGTemp", func(limit uint32) (message.Message, error) {
 			return osd.EncodeOSDPGTemp(cephosd.OSDPGTemp{MapEpoch: 2}, limit)

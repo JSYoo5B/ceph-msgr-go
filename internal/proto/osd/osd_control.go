@@ -56,7 +56,7 @@ func decodeSPGID(d *wire.Decoder) cephosd.SPGID {
 	return pg
 }
 
-func encodeEVersion(e *wire.Encoder, v cephosd.EVersion) { e.U64(v.Version); e.U32(v.Epoch) }
+func encodeEVersion(e *wire.Encoder, v ceph.EVersion) { e.U64(v.Version); e.U32(v.Epoch) }
 
 func compareSPGID(a, b cephosd.SPGID) int {
 	return cmp.Or(ComparePGID(a.PG, b.PG), cmp.Compare(a.Shard, b.Shard))
@@ -291,7 +291,7 @@ func DecodeMonGetPurgedSnapsReply(m message.Message, limit uint32) (r cephosd.Mo
 			pool := cephosd.PurgedSnapsPool{Pool: int64(d.U64())}
 			intervals := d.Count(16, MaxOSDControlEntries)
 			for k := 0; k < intervals && d.Err() == nil; k++ {
-				pool.Snaps = append(pool.Snaps, cephosd.SnapInterval{Start: d.U64(), Length: d.U64()})
+				pool.Snaps = append(pool.Snaps, ceph.SnapInterval{Start: d.U64(), Length: d.U64()})
 			}
 			epoch.Pools = append(epoch.Pools, pool)
 		}
