@@ -342,8 +342,23 @@ COMPILE = re.compile(r"(?:^|[/\\])compile(?:\.exe)?\s.*?\s-p\s+(\S+)")
 
 
 def compiled_packages(text):
-    """The import paths `go build -n` would compile, one per invocation."""
-    return [match.group(1) for match in (COMPILE.search(line) for line in text.splitlines()) if match]
+    """The import paths `go build -n` would compile, one per invocation.
+
+    The compiler's -p is `main` for every command package, so each
+    invocation takes the import path of the package header `go build`
+    prints before that package's commands (`#`, `# <import path>`, `#`),
+    and -p only where no header precedes it."""
+    lines = text.splitlines()
+    found, header = [], None
+    for index, line in enumerate(lines):
+        if line == "#" and index + 2 < len(lines) and lines[index + 1].startswith("# ") and lines[index + 2] == "#":
+            header = lines[index + 1][2:]
+            continue
+        match = COMPILE.search(line)
+        if match:
+            found.append(header or match.group(1))
+            header = None
+    return found
 
 
 def run_go(directory, arguments):

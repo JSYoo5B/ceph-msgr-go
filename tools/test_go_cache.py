@@ -325,11 +325,26 @@ class DropTest(unittest.TestCase):
                 go_cache.drop("o/r", namespace, refuse, refuse)
 
 
-COMPILE_PLAN = r"""mkdir -p $WORK/b001/
-cat >/tmp/importcfg << 'EOF' # internal
-packagefile example.invalid/leaf=$WORK/b002/_pkg_.a
+COMPILE_PLAN = r"""mkdir -p $WORK/b002/
+
+#
+# example.invalid/leaf
+#
+
+cat >$WORK/b002/importcfg << 'EOF' # internal
+# import config
 EOF
 /usr/local/go/pkg/tool/linux_amd64/compile -o $WORK/b002/_pkg_.a -trimpath "$WORK/b002=>" -p example.invalid/leaf -lang=go1.25 -complete
+mkdir -p $WORK/b001/
+
+#
+# example.invalid/cmd/one
+#
+
+cat >$WORK/b001/importcfg << 'EOF' # internal
+# import config
+packagefile example.invalid/leaf=$WORK/b002/_pkg_.a
+EOF
 /usr/local/go/pkg/tool/linux_amd64/compile -o $WORK/b001/_pkg_.a -trimpath "$WORK/b001=>" -p main -lang=go1.25
 C:\hostedtoolcache\go\pkg\tool\windows_amd64\compile.exe -o $WORK\b003\_pkg_.a -p example.invalid/win
 /usr/local/go/pkg/tool/linux_amd64/link -o $WORK/b001/exe/a.out -importcfg $WORK/b001/importcfg.link -p main
@@ -339,8 +354,10 @@ C:\hostedtoolcache\go\pkg\tool\windows_amd64\compile.exe -o $WORK\b003\_pkg_.a -
 
 class ProbeTest(unittest.TestCase):
     def test_compile_lines_only(self):
+        # A command package is named by its header, not the compiler's -p
+        # main; an invocation without a header keeps -p.
         self.assertEqual(go_cache.compiled_packages(COMPILE_PLAN),
-                         ["example.invalid/leaf", "main", "example.invalid/win"])
+                         ["example.invalid/leaf", "example.invalid/cmd/one", "example.invalid/win"])
         self.assertEqual(go_cache.compiled_packages(""), [])
 
     def test_summary_and_outputs(self):
@@ -354,10 +371,11 @@ class ProbeTest(unittest.TestCase):
         result = go_cache.probe(["."], run)
         self.assertEqual(calls, [(".", ["list", "-deps", "./..."]), (".", ["build", "-n", "./..."])])
         self.assertEqual(result, {".": {"packages": 3,
-                                        "compile": ["example.invalid/leaf", "example.invalid/win", "main"]}})
+                                        "compile": ["example.invalid/cmd/one", "example.invalid/leaf",
+                                                    "example.invalid/win"]}})
         text = go_cache.probe_summary(result, listed=2)
         self.assertIn("| . | 3 | 3 | 0 |", text)
-        self.assertIn("`example.invalid/leaf`, `example.invalid/win` and 1 more", text)
+        self.assertIn("`example.invalid/cmd/one`, `example.invalid/leaf` and 1 more", text)
 
     def test_a_failed_probe_warns_and_never_fails_the_job(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -375,7 +393,9 @@ class ProbeBuildTest(unittest.TestCase):
                                ("leaf/leaf.go", "package leaf\n\nconst A = 1\n"),
                                ("mid/mid.go", 'package mid\n\nimport "example.invalid/tested/leaf"\n\n'
                                               "const B = leaf.A\n"),
-                               ("other/other.go", "package other\n\nconst C = 3\n")):
+                               ("other/other.go", "package other\n\nconst C = 3\n"),
+                               ("cmd/one/main.go", "package main\n\nfunc main() {}\n"),
+                               ("cmd/two/main.go", "package main\n\nfunc main() {}\n")):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(text)
             env = {"GOCACHE": str(Path(directory) / "cache"), "GOFLAGS": "", "GOWORK": "off", "GOPROXY": "off"}
@@ -384,7 +404,9 @@ class ProbeBuildTest(unittest.TestCase):
                     return go_cache.probe([str(root)])[str(root)]["compile"]
                 cold = planned()
                 self.assertTrue({"example.invalid/tested/leaf", "example.invalid/tested/mid",
-                                 "example.invalid/tested/other"} <= set(cold), cold)
+                                 "example.invalid/tested/other", "example.invalid/tested/cmd/one",
+                                 "example.invalid/tested/cmd/two"} <= set(cold), cold)
+                self.assertNotIn("main", cold)
                 subprocess.run(["go", "build", "./..."], cwd=root, check=True, capture_output=True)
                 self.assertEqual(planned(), [])
                 # The plan itself wrote nothing: a second plan of the changed
@@ -392,6 +414,10 @@ class ProbeBuildTest(unittest.TestCase):
                 (root / "leaf" / "leaf.go").write_text("package leaf\n\nconst A = 2\n")
                 self.assertEqual(planned(), ["example.invalid/tested/leaf", "example.invalid/tested/mid"])
                 self.assertEqual(planned(), ["example.invalid/tested/leaf", "example.invalid/tested/mid"])
+                subprocess.run(["go", "build", "./..."], cwd=root, check=True, capture_output=True)
+                # Of two commands, only the edited one is named.
+                (root / "cmd" / "two" / "main.go").write_text("package main\n\nfunc main() { _ = 2 }\n")
+                self.assertEqual(planned(), ["example.invalid/tested/cmd/two"])
 
 
 class CensusTest(unittest.TestCase):
