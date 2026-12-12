@@ -208,8 +208,11 @@ func DecodeWatchEvent(m message.Message, limit uint32) (WatchEvent, error) {
 			return event, message.ErrFrame
 		}
 		data := wire.NewDecoderLimit(event.RawData, limit)
+		// No replies or missed watchers decode as nil.
 		n := data.Count(20, 65536)
-		event.Replies = make([]cephosd.NotifyReply, n)
+		if n > 0 {
+			event.Replies = make([]cephosd.NotifyReply, n)
+		}
 		var previous cephosd.NotifyIdentity
 		for i := range event.Replies {
 			id := cephosd.NotifyIdentity{GlobalID: data.U64(), Cookie: data.U64()}
@@ -220,7 +223,9 @@ func DecodeWatchEvent(m message.Message, limit uint32) (WatchEvent, error) {
 			previous = id
 		}
 		n = data.Count(16, 65536)
-		event.Missed = make([]cephosd.NotifyIdentity, n)
+		if n > 0 {
+			event.Missed = make([]cephosd.NotifyIdentity, n)
+		}
 		for i := range event.Missed {
 			event.Missed[i] = cephosd.NotifyIdentity{GlobalID: data.U64(), Cookie: data.U64()}
 		}
