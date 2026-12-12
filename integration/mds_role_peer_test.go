@@ -23,7 +23,6 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -111,7 +110,7 @@ func awaitSubtree(t *testing.T, ctx context.Context, controlDir, label, path str
 }
 
 // managerAddresses converts an MDSMap address vector.
-func mdsMapManagerAddresses(addresses []control.MDSMapAddress) []presence.ManagerAddress {
+func mdsMapManagerAddresses(addresses []ceph.Address) []presence.ManagerAddress {
 	out := make([]presence.ManagerAddress, len(addresses))
 	for i, a := range addresses {
 		out[i] = presence.ManagerAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID}
@@ -121,9 +120,9 @@ func mdsMapManagerAddresses(addresses []control.MDSMapAddress) []presence.Manage
 
 // mdsMapRank returns the daemon holding rank in m and whether the rank is
 // up (MDSMap::is_up: present in the up set).
-func mdsMapRank(m *mdsclient.MapMetadata, rank int32) (mdsclient.MapDaemon, bool) {
+func mdsMapRank(m *cephmds.MDSMap, rank int32) (cephmds.Daemon, bool) {
 	if m == nil {
-		return mdsclient.MapDaemon{}, false
+		return cephmds.Daemon{}, false
 	}
 	for _, u := range m.Up {
 		if u.Rank != rank {
@@ -135,7 +134,7 @@ func mdsMapRank(m *mdsclient.MapMetadata, rank int32) (mdsclient.MapDaemon, bool
 			}
 		}
 	}
-	return mdsclient.MapDaemon{}, false
+	return cephmds.Daemon{}, false
 }
 
 // Stale-source verdicts of mdsPeerStale.
@@ -157,7 +156,7 @@ const (
 // the current one for the rank's address vector in m. A stale MMDSMap is
 // still read, and so is a stale MCacheExpire whose source address vector is
 // the rank's current one; every other stale message is dropped.
-func mdsPeerStale(m *mdsclient.MapMetadata, name uint64, addresses []presence.ManagerAddress, current bool, kind uint16) string {
+func mdsPeerStale(m *cephmds.MDSMap, name uint64, addresses []presence.ManagerAddress, current bool, kind uint16) string {
 	verdict := mdsPeerFresh
 	sameVector := false
 	if name > 1<<31-1 {
@@ -201,8 +200,8 @@ type mdsPeerRankConsumer struct {
 	hold      bool
 	seq       uint64
 	epoch     uint32
-	current   *mdsclient.MapMetadata
-	self      *mdsclient.MapDaemon
+	current   *cephmds.MDSMap
+	self      *cephmds.Daemon
 	notes     []string
 	markDowns []string
 	errors    []error
@@ -216,7 +215,7 @@ func (c *mdsPeerRankConsumer) note(format string, args ...any) {
 
 // adopt takes m as the newest map when its epoch is newer; source names
 // where it came from. mu held.
-func (c *mdsPeerRankConsumer) adopt(m mdsclient.MapMetadata, source string) {
+func (c *mdsPeerRankConsumer) adopt(m cephmds.MDSMap, source string) {
 	if m.Epoch <= c.epoch && c.current != nil {
 		return
 	}
@@ -1222,15 +1221,15 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 // MDSRank::is_stale_message.
 func TestMDSPeerStaleSourceRule(t *testing.T) {
 	endpoint := netip.MustParseAddrPort("192.0.2.10:6800")
-	current := []control.MDSMapAddress{{Type: 2, Nonce: 7, Endpoint: endpoint}}
-	m := &mdsclient.MapMetadata{Up: []cephmds.RankGID{{Rank: 0, GID: 41}},
-		Daemons: []mdsclient.MapDaemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
+	current := []ceph.Address{{Type: 2, Nonce: 7, Endpoint: endpoint}}
+	m := &cephmds.MDSMap{Up: []cephmds.RankGID{{Rank: 0, GID: 41}},
+		Daemons: []cephmds.Daemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
 	same := mdsMapManagerAddresses(current)
 	old := []presence.ManagerAddress{{Type: 2, Nonce: 6, Endpoint: endpoint}}
 	resolve, expire, mdsMap := mds.ResolveMessage, mds.CacheExpireMessage, mds.MapMessage
 	for _, c := range []struct {
 		name      string
-		m         *mdsclient.MapMetadata
+		m         *cephmds.MDSMap
 		rank      uint64
 		addresses []presence.ManagerAddress
 		current   bool

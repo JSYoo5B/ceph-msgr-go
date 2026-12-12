@@ -319,7 +319,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.Send(daemontest.Bounded(t), 1, PeerOutbound{MDSMap: &PeerMap{FSID: decoded.FSID, Map: decoded.Map.Raw}}); err != nil {
+	if _, err := server.Send(daemontest.Bounded(t), 1, PeerOutbound{MDSMap: &PeerMap{FSID: decoded.FSID, Map: decoded.RawMap}}); err != nil {
 		t.Fatal(err)
 	}
 	out = nextPeer(t, client)
