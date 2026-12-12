@@ -6,10 +6,17 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
-var ErrAuthentication = errors.New("ceph messenger: frame authentication failed")
-var ErrNonce = errors.New("ceph messenger: nonce counter exhausted")
+// ErrAuthentication is ceph.ErrAuthentication: a frame or peer that failed a
+// local authentication check.
+var ErrAuthentication = ceph.ErrAuthentication
+
+// ErrNonce is a frame-layer sentinel; messenger declares the public kind it
+// matches (ErrorKinds).
+var ErrNonce error = &connectionError{msg: "ceph messenger: nonce counter exhausted"}
 
 type gcmState struct {
 	aead      cipher.AEAD
