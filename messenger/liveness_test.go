@@ -16,7 +16,7 @@ func TestKeepaliveAcknowledgmentsKeepAnIdleSessionAlive(t *testing.T) {
 	client, peer := net.Pipe()
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
 	config := Config{Replies: testReplies, WriteTimeout: time.Second, KeepaliveInterval: 20 * time.Millisecond, KeepaliveTimeout: 200 * time.Millisecond}
-	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, config, nil, nil)
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, config, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
 	r, w := transport.NewReader(peer, 0), transport.NewWriter(peer, 0)
@@ -57,7 +57,7 @@ func TestKeepaliveAcknowledgmentsKeepAnIdleSessionAlive(t *testing.T) {
 func TestWriteStallSeparatesStartedAndQueuedOutcomes(t *testing.T) {
 	client, peer := net.Pipe()
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
-	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 200 * time.Millisecond}, nil, nil)
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 200 * time.Millisecond}, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

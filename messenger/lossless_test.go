@@ -629,7 +629,7 @@ func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
 		lb.mu.Unlock()
 		t.Fatal("the message was not written")
 	}
-	if err := lb.transport.Writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{u64Payload(written + 1)}}); err != nil {
+	if err := lb.transport.writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{u64Payload(written + 1)}}); err != nil {
 		lb.mu.Unlock()
 		t.Fatal(err)
 	}

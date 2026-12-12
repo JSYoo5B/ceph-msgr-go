@@ -103,7 +103,7 @@ func TestAbortedFrameCountsAsActivityWithoutDispatch(t *testing.T) {
 				}
 			}
 			var dispatched atomic.Int32
-			s := New(&Transport{Conn: client, Reader: reader, Writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second, KeepaliveInterval: time.Hour, KeepaliveTimeout: 2 * time.Hour}, func(message.Message) error {
+			s := New(&Transport{Conn: client, reader: reader, writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second, KeepaliveInterval: time.Hour, KeepaliveTimeout: 2 * time.Hour}, func(message.Message) error {
 				dispatched.Add(1)
 				return nil
 			}, nil)

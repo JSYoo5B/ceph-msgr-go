@@ -567,7 +567,7 @@ func (s *Session) writeFrame(t *Transport, f transport.Frame) error {
 	if err := t.Conn.SetWriteDeadline(time.Now().Add(s.config.WriteTimeout)); err != nil {
 		return err
 	}
-	return t.Writer.Write(f)
+	return t.writer.Write(f)
 }
 
 // retain records a message about to be written so a stateful resume can
@@ -710,7 +710,7 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 	defer s.wg.Done()
 	defer loops.Done()
 	for {
-		f, err := t.Reader.Read()
+		f, err := t.reader.Read()
 		aborted := errors.Is(err, transport.ErrAborted)
 		if err != nil && !aborted {
 			select {

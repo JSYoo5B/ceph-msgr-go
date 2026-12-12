@@ -162,7 +162,7 @@ func newResumableSession(t *testing.T, resume func(context.Context, ResumeState)
 	t.Helper()
 	client, peer := net.Pipe()
 	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 1}}, ClientCookie: 1, ServerCookie: 2, GlobalSeq: 3, GlobalID: 42}
-	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0), Resume: state}, Config{Replies: testReplies, WriteTimeout: time.Second, Resume: resume, ResumeTimeout: 2 * time.Second, MaxUnacked: maxUnacked}, nil, nil)
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0), Resume: state}, Config{Replies: testReplies, WriteTimeout: time.Second, Resume: resume, ResumeTimeout: 2 * time.Second, MaxUnacked: maxUnacked}, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	return s, resumablePeer{r: transport.NewReader(peer, 0), w: transport.NewWriter(peer, 0), c: peer}
 }
@@ -176,7 +176,7 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 		next <- resumablePeer{r: transport.NewReader(peer, 0), w: transport.NewWriter(peer, 0), c: peer}
 		resumed := state
 		resumed.ConnectSeq++
-		return &Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0), Resume: resumed, PeerSequence: 1}, nil
+		return &Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0), Resume: resumed, PeerSequence: 1}, nil
 	}
 	s, first := newResumableSession(t, resume, 0)
 	s.Start()

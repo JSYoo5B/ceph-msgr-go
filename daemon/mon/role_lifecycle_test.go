@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -92,7 +93,7 @@ func nextTransportMessage(t *testing.T, tr *messenger.Transport) message.Message
 		t.Fatal(err)
 	}
 	for {
-		f, err := tr.Reader.Read()
+		f, err := framelink.Reader(tr).Read()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -436,7 +437,7 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 	tr := mgrTransport(t, mgrAccepted)
 	for seq := uint64(1); seq <= 2; seq++ {
 		m := message.Message{Sequence: seq, Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{byte(seq)}}
-		if err := tr.Writer.Write(transport.MessageFrame(m)); err != nil {
+		if err := framelink.Writer(tr).Write(transport.MessageFrame(m)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -484,7 +485,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		}
 		defer tr.Conn.Close()
 		p := accepted(t, f.listener)
-		if err := tr.Writer.Write(transport.MessageFrame(largest())); err != nil {
+		if err := framelink.Writer(tr).Write(transport.MessageFrame(largest())); err != nil {
 			t.Fatal(err)
 		}
 		in, err := p.Next(ctx)
@@ -501,7 +502,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		tr := mgrTransport(t, mgrAccepted)
-		if err := tr.Writer.Write(transport.MessageFrame(largest())); err != nil {
+		if err := framelink.Writer(tr).Write(transport.MessageFrame(largest())); err != nil {
 			t.Fatal(err)
 		}
 		in, err := mgr.Next(ctx)
@@ -717,7 +718,7 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 	}
 	tr := mgrTransport(t, mgrAccepted)
 	m := message.Message{Sequence: 1, Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{9}}
-	if err := tr.Writer.Write(transport.MessageFrame(m)); err != nil {
+	if err := framelink.Writer(tr).Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	for {

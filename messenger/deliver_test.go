@@ -21,7 +21,7 @@ func pipeSessionWith(t *testing.T, config Config) (*Session, net.Conn) {
 	t.Helper()
 	client, peer := net.Pipe()
 	peer.SetDeadline(time.Now().Add(5 * time.Second))
-	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, config, nil, nil)
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, config, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
 	return s, peer

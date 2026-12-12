@@ -165,7 +165,7 @@ func TestBeforeWriteStartedObjectPrecedesQueuedBackoffAck(t *testing.T) {
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
 	var blocked atomic.Bool
 	refusal := errors.New("backoff active")
-	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 2 * time.Second, BeforeWrite: func(m message.Message) error {
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 2 * time.Second, BeforeWrite: func(m message.Message) error {
 		if m.Type == ceph.OSDOpMessage && blocked.Load() {
 			return refusal
 		}
@@ -234,7 +234,7 @@ func TestBeforeWriteCompletedRejectionWinsLaterCancellation(t *testing.T) {
 func TestSendControlQueuedCallerCancellationCannotDiscardProtocolMessage(t *testing.T) {
 	client, peer := net.Pipe()
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
-	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 2 * time.Second}, nil, nil)
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 2 * time.Second}, nil, nil)
 	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 	s.Start()
 	// Hold one started frame so the control remains queued when ctx cancels.
@@ -268,7 +268,7 @@ func TestBeforeWriteLateAckTurnRejectsAheadObjectBeforeOpeningGate(t *testing.T)
 	peer.SetDeadline(time.Now().Add(3 * time.Second))
 	var blocked atomic.Bool
 	refusal := errors.New("released backoff pending ACK writer turn")
-	s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 2 * time.Second, BeforeWrite: func(m message.Message) error {
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 2 * time.Second, BeforeWrite: func(m message.Message) error {
 		if m.Type == 61 {
 			blocked.Store(false)
 			return nil

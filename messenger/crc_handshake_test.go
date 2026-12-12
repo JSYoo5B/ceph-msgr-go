@@ -77,13 +77,13 @@ func TestCRCHandshakeAuthenticatesAndRetainsCRCFraming(t *testing.T) {
 				t.Fatal("CRC skipped authentication completion")
 			}
 			cancel() // The setup context must not close an established CRC transport.
-			if err := tr.Writer.Write(data); err != nil {
+			if err := tr.writer.Write(data); err != nil {
 				t.Fatal(err)
 			}
-			if f, err := tr.Reader.Read(); err != nil || f.Tag != data.Tag || !bytes.Equal(f.Segments[3], data.Segments[3]) {
+			if f, err := tr.reader.Read(); err != nil || f.Tag != data.Tag || !bytes.Equal(f.Segments[3], data.Segments[3]) {
 				t.Fatal("post-authentication CRC frame failed", err)
 			}
-			if _, err := tr.Reader.Read(); !errors.Is(err, transport.ErrCRC) {
+			if _, err := tr.reader.Read(); !errors.Is(err, transport.ErrCRC) {
 				t.Fatal("damaged authenticated CRC frame was accepted", err)
 			}
 			if err := <-peerDone; err != nil {
