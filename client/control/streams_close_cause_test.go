@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"io"
 	"net"
 	"sync"
@@ -76,7 +77,7 @@ func newStreamCloseFixture(t *testing.T) *streamCloseFixture {
 	logGate.Armed.Store(true)
 	config := newConfigStream(c, configGate, func() { c.Snapshot(); configCancel() }, 1024)
 	config.watch.source, config.watch.observed, config.pending = source, source, map[string]string{"accepted": "before source failure"}
-	logs := &LogStream{client: c, ctx: logGate, cancel: func() { c.Snapshot(); logCancel() }, done: make(chan struct{}), source: source, observed: source, queue: []queuedLogBatch{{batch: LogBatch{Version: 7}, bytes: 512}}, bufferedBytes: 512, changed: make(chan struct{}), limit: 1024}
+	logs := &LogStream{client: c, ctx: logGate, cancel: func() { c.Snapshot(); logCancel() }, done: make(chan struct{}), source: source, observed: source, queue: []queuedLogBatch{{batch: cephmon.LogBatch{Version: 7}, bytes: 512}}, bufferedBytes: 512, changed: make(chan struct{}), limit: 1024}
 	c.monWatches().config, c.monWatches().log = config, logs
 	c.core.WG.Add(2)
 	go config.watch.run()

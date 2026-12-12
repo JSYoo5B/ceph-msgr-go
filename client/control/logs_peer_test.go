@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -38,7 +39,7 @@ func logTestEnvelope(version, compat byte, p []byte) []byte {
 	return append(logTestU32([]byte{version, compat}, uint32(len(p))), p...)
 }
 
-func logTestAddress(a LogAddress) []byte {
+func logTestAddress(a ceph.Address) []byte {
 	var sock []byte
 	if a.Endpoint.Addr().Is4() {
 		sock = make([]byte, 16)
@@ -60,7 +61,7 @@ func logTestAddress(a LogAddress) []byte {
 	return append([]byte{1}, logTestEnvelope(1, 1, p)...)
 }
 
-func logTestEntry(e LogEntry) []byte {
+func logTestEntry(e cephmon.LogEntry) []byte {
 	p := logTestString(logTestU32(nil, e.NameType), e.NameID)
 	p = logTestU64(append(p, e.RankType), uint64(e.RankNumber))
 	p = logTestU32(append(p, 2), uint32(len(e.Addresses)))
@@ -73,7 +74,7 @@ func logTestEntry(e LogEntry) []byte {
 	return logTestEnvelope(5, 5, p)
 }
 
-func logTestMessage(fsid [16]byte, version uint64, entries ...LogEntry) message.Message {
+func logTestMessage(fsid [16]byte, version uint64, entries ...cephmon.LogEntry) message.Message {
 	p := logTestU64(logTestU16(logTestU64(nil, version), 0xffff), 0)
 	p = append(p, fsid[:]...)
 	p = logTestU32(p, uint32(len(entries)))
@@ -83,10 +84,10 @@ func logTestMessage(fsid [16]byte, version uint64, entries ...LogEntry) message.
 	return message.Message{Type: 52, Version: 1, Front: p}
 }
 
-func logTestRawEntry(message string) LogEntry {
-	return LogEntry{
+func logTestRawEntry(message string) cephmon.LogEntry {
+	return cephmon.LogEntry{
 		NameType: 0x12345678, NameID: "opaque\x00name\xff", RankType: 0xfe, RankNumber: -3,
-		Addresses: []LogAddress{
+		Addresses: []ceph.Address{
 			{Type: 2, Nonce: 0x11223344, Endpoint: netip.MustParseAddrPort("192.0.2.9:1234")},
 			{Type: 2, Nonce: 0xaabbccdd, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.10]:5678"), FlowInfo: 0x10203040, ScopeID: 0x50607080},
 		},
@@ -345,7 +346,7 @@ func logTestBarrier(t *testing.T, ctx context.Context, c *Client) {
 	}
 }
 
-func logTestBatch(t *testing.T, ctx context.Context, stream *LogStream, version uint64, entries ...LogEntry) {
+func logTestBatch(t *testing.T, ctx context.Context, stream *LogStream, version uint64, entries ...cephmon.LogEntry) {
 	t.Helper()
 	batch, err := stream.Next(ctx)
 	if err != nil || batch.FSID.String() != "01000000-0000-0000-0000-000000000000" || batch.Version != version || len(batch.Entries) != len(entries) || len(entries) != 0 && !reflect.DeepEqual(batch.Entries, entries) {
