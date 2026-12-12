@@ -983,7 +983,7 @@ func (l *Link) connect(ctx context.Context, attempt uint64, admit func(context.C
 			}
 			channel.r.SetLimit(cfg.MessageLimit)
 			channel.w.SetLimit(cfg.MessageLimit)
-			t.Conn, t.Reader, t.Writer = conn, channel.r, channel.w
+			t.Conn, t.reader, t.writer = conn, channel.r, channel.w
 			l.commitLocked()
 			l.installLocked(t)
 			published = true
@@ -1506,7 +1506,7 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 			l.fault(attempt)
 			return
 		}
-		if err := t.Writer.Write(*f); err != nil {
+		if err := t.writer.Write(*f); err != nil {
 			l.fault(attempt)
 			return
 		}
@@ -1516,7 +1516,7 @@ func (l *Link) writeLoop(t *Transport, attempt uint64, stop chan struct{}) {
 func (l *Link) readLoop(t *Transport, attempt uint64) {
 	defer l.reg.wg.Done()
 	for {
-		f, err := t.Reader.Read()
+		f, err := t.reader.Read()
 		if errors.Is(err, transport.ErrAborted) {
 			continue
 		}

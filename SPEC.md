@@ -235,6 +235,7 @@ client/mds/           CLIENT -> MDS (imports control)
 daemon/presence/      daemon-role core: one daemon identity's presence on the messenger
 daemon/mon/ daemon/mgr/ daemon/osd/ daemon/mds/
 internal/transport/   banner, frame, secure, compression
+internal/framelink/   frame reader and writer of a messenger.Transport, installed by messenger
 internal/cephx/       CephX, an authentication plugin of messenger
 internal/policy/      Ceph role feature masks, admission bits, session policies
 internal/client/      client core
@@ -310,6 +311,14 @@ never re-exported from an internal one. No exported identifier outside
 value is an internal identifier (`ceph/public_api_test.go` refuses one). A
 public constant of a public type converted from an internal value is its own
 declaration. Encode and decode logic is never public.
+
+No exported function, method, field, variable, constant or type outside
+`internal/` has a type from an internal package in its signature, its type or
+its fields, including fields and methods promoted from unexported types
+(`ceph/public_types_test.go` refuses one). The frame reader and writer of a
+`messenger.Transport` are unexported; the packages of this module reach them
+through `internal/framelink`, which `messenger` installs at initialization,
+and the negotiated compression is reported as `messenger.Compression`.
 
 ### Public error kinds
 

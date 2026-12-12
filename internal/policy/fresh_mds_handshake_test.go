@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -71,10 +72,10 @@ func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 						t.Fatal("fresh MDS admitted unrelated policy or lost identity", tr.GlobalID, tr.Features)
 					}
 					cancel() // Setup cancellation must not close the admitted connection.
-					if err := tr.Writer.Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{payload}}); err != nil {
+					if err := framelink.Writer(tr).Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{payload}}); err != nil {
 						t.Fatal("admitted connection did not outlive setup context", err)
 					}
-					f, err := tr.Reader.Read()
+					f, err := framelink.Reader(tr).Read()
 					if err != nil || f.Tag != transport.KeepaliveAck || !bytes.Equal(f.Segments[0], payload) {
 						t.Fatal("post-authentication framing failed", err)
 					}

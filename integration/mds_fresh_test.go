@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
@@ -184,12 +185,12 @@ func mdsFreshKeepalive(ctx context.Context, tr *messenger.Transport, evidence *m
 	binary.LittleEndian.PutUint32(stamp, uint32(now.Unix()))
 	binary.LittleEndian.PutUint32(stamp[4:], uint32(now.Nanosecond()))
 	evidence.KeepaliveHex = hex.EncodeToString(stamp)
-	if err := tr.Writer.Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{stamp}}); err != nil {
+	if err := framelink.Writer(tr).Write(transport.Frame{Tag: transport.Keepalive, Segments: [][]byte{stamp}}); err != nil {
 		return err
 	}
 	evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(transport.Keepalive))
 	for i := 0; i < 8; i++ {
-		frame, err := tr.Reader.Read()
+		frame, err := framelink.Reader(tr).Read()
 		if err != nil {
 			return err
 		}
@@ -199,7 +200,7 @@ func mdsFreshKeepalive(ctx context.Context, tr *messenger.Transport, evidence *m
 		}
 		switch frame.Tag {
 		case transport.Keepalive:
-			if err := tr.Writer.Write(transport.Frame{Tag: transport.KeepaliveAck, Segments: frame.Segments}); err != nil {
+			if err := framelink.Writer(tr).Write(transport.Frame{Tag: transport.KeepaliveAck, Segments: frame.Segments}); err != nil {
 				return err
 			}
 			evidence.SentFrameTags = append(evidence.SentFrameTags, uint16(transport.KeepaliveAck))

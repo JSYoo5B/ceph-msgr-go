@@ -12,6 +12,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -167,7 +168,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 		t.Fatalf("identity %+v", id)
 	}
 	m := message.Message{Sequence: 1, Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: []byte{7}}
-	if err := tr.Writer.Write(transport.MessageFrame(m)); err != nil {
+	if err := framelink.Writer(tr).Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -69,7 +70,7 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 		t.Errorf("negotiated %#x", tr.Features)
 	}
 	defer tr.Conn.Close()
-	if err := tr.Writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
+	if err := framelink.Writer(tr).Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-peerDone; err != nil {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -110,13 +111,14 @@ func (w *recordingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Transport is an established connection: the socket, its frame reader and
-// writer in the selected mode, the authenticated global ID and the
-// negotiated features. Its owner closes Conn.
+// Transport is an established connection: the socket, the authenticated
+// global ID and the negotiated features. It also holds the frame reader and
+// writer in the selected mode, which a Session created by New uses; they are
+// not part of the exported API. Its owner closes Conn.
 type Transport struct {
 	Conn     net.Conn
-	Reader   *transport.Reader
-	Writer   *transport.Writer
+	reader   *transport.Reader
+	writer   *transport.Writer
 	GlobalID uint64
 	Features uint64 // Intersection of local and peer Messenger feature sets.
 	// Resume is the stateful Messenger identity of a fresh MDS/CephFS
@@ -125,9 +127,33 @@ type Transport struct {
 	// PeerSequence is the peer's last received message sequence reported by
 	// SESSION_RECONNECT_OK on a resumed transport.
 	PeerSequence uint64
-	// Compression is the negotiated onwire method (CompAlgNone when none). The
-	// Reader/Writer already carry it; this is for observation.
-	Compression transport.CompressionAlgorithm
+	// Compression is the negotiated onwire method (CompressionNone when
+	// none). The frame reader and writer already carry it; this is for
+	// observation.
+	Compression Compression
+}
+
+// Compression is a msgr2.1 onwire compression method, numbered as Ceph's
+// Compressor::CompressionAlgorithm (src/compressor/Compressor.h): the id a
+// client lists in CompressionRequest and the server echoes in
+// CompressionDone. Only CompressionSnappy and CompressionZstd have a codec
+// here and are ever negotiated.
+type Compression uint32
+
+const (
+	CompressionNone   = Compression(transport.CompAlgNone)
+	CompressionSnappy = Compression(transport.CompAlgSnappy)
+	CompressionZlib   = Compression(transport.CompAlgZlib)
+	CompressionZstd   = Compression(transport.CompAlgZstd)
+	CompressionLZ4    = Compression(transport.CompAlgLZ4)
+	CompressionBrotli = Compression(transport.CompAlgBrotli)
+)
+
+func init() {
+	framelink.Install(func(t any) (*transport.Reader, *transport.Writer) {
+		tr := t.(*Transport)
+		return tr.reader, tr.writer
+	})
 }
 
 // ResumeState identifies a stateful Messenger session for SESSION_RECONNECT
@@ -379,9 +405,9 @@ func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, 
 		return nil, err
 	}
 	return &Transport{
-		Conn: conn, Reader: channel.r, Writer: channel.w, GlobalID: channel.globalID,
+		Conn: conn, reader: channel.r, writer: channel.w, GlobalID: channel.globalID,
 		Features: admitted.features, Resume: admitted.resume, PeerSequence: admitted.peerSequence,
-		Compression: channel.compression,
+		Compression: Compression(channel.compression),
 	}, nil
 }
 

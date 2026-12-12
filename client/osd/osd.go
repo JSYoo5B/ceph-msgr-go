@@ -71,7 +71,7 @@ type Connection struct {
 	session      *messenger.Session
 	setupErr     error
 	features     uint64
-	compression  transport.CompressionAlgorithm // negotiated onwire compression
+	compression  messenger.Compression // negotiated onwire compression
 	globalID     uint64
 	watchState   *osdWatchState   // guarded by client.mu
 	backoffState *osdBackoffState // guarded by client.mu; inactive until writer gate is installed

@@ -25,7 +25,7 @@ func TestAuthenticatedHandshakeAndContextLifetime(t *testing.T) {
 	}
 	defer tr.Conn.Close()
 	cancel()
-	if err := tr.Writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
+	if err := tr.writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 		t.Fatal("Dial context closed established connection", err)
 	}
 	if err := <-peerDone; err != nil {

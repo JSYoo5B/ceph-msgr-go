@@ -38,7 +38,7 @@ func TestCompletedQueuedCallsReleaseBulkMemory(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			client, peer := net.Pipe()
-			s := New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Minute}, nil, nil)
+			s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Minute}, nil, nil)
 			t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
 			s.Start()
 			first := make(chan error, 1)

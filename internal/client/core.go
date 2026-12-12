@@ -6,7 +6,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"sync"
@@ -80,9 +79,9 @@ type Core struct {
 	MgrMap         cephmaps.Mgr
 	Mon, Mgr       *messenger.Session
 	MonReady       bool
-	monTarget      connect.MonTarget              // dial target that admitted Mon
-	MonCompression transport.CompressionAlgorithm // negotiated onwire compression on the MON connection
-	AuthErr        error                          // Explicit MON reauthentication rejection, until recovery.
+	monTarget      connect.MonTarget     // dial target that admitted Mon
+	MonCompression messenger.Compression // negotiated onwire compression on the MON connection
+	AuthErr        error                 // Explicit MON reauthentication rejection, until recovery.
 	// authBarrier is the highest auth epoch learned as an increase over a
 	// known MonMap. authRefreshed holds, per MON endpoint, the auth epoch of
 	// the first MonMap a session to it received: that map answers our

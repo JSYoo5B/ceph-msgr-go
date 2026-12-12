@@ -164,14 +164,14 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 			if err := channel.w.Write(transport.MessageFrame(m)); err != nil {
 				t.Fatal(err)
 			}
-			got, err := result.transport.Reader.Read()
+			got, err := result.transport.reader.Read()
 			if err != nil {
 				t.Fatal(err)
 			}
 			if decoded, err := transport.DecodeMessage(got); err != nil || string(decoded.Front) != "open" {
 				t.Fatal("inbound message", err)
 			}
-			if err := result.transport.Writer.Write(transport.MessageFrame(message.Message{Sequence: 1, Type: 0x701, Version: 1, CompatVersion: 1})); err != nil {
+			if err := result.transport.writer.Write(transport.MessageFrame(message.Message{Sequence: 1, Type: 0x701, Version: 1, CompatVersion: 1})); err != nil {
 				t.Fatal(err)
 			}
 			if back, err := channel.r.Read(); err != nil || back.Tag != transport.Message {

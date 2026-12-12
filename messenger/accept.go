@@ -264,7 +264,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 	}
 	a.r.SetLimit(policy.MessageLimit)
 	a.w.SetLimit(policy.MessageLimit)
-	t := &Transport{Conn: conn, Reader: a.r, Writer: a.w, GlobalID: a.peer.Auth.GlobalID, Features: a.peer.Features}
+	t := &Transport{Conn: conn, reader: a.r, writer: a.w, GlobalID: a.peer.Auth.GlobalID, Features: a.peer.Features}
 	if a.claim != nil {
 		claim := a.claim
 		a.claim = nil

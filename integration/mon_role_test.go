@@ -20,6 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -190,14 +191,14 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 	defer tr.Conn.Close()
 	request := monproto.AuthMessageRequest(cephx.RotatingRequest(), 0)
 	request.Sequence = 1
-	if err := tr.Writer.Write(transport.MessageFrame(request)); err != nil {
+	if err := framelink.Writer(tr).Write(transport.MessageFrame(request)); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Conn.SetReadDeadline(time.Now().Add(20 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	for {
-		f, err := tr.Reader.Read()
+		f, err := framelink.Reader(tr).Read()
 		if err != nil {
 			t.Fatal("rotating MGR secrets", err)
 		}

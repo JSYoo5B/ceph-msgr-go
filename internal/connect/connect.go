@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -157,13 +156,13 @@ func Mode(mode messenger.ConnectionMode) messenger.ConnectionMode {
 
 // CompressionName renders a negotiated onwire compression method as the
 // public state reports it: "" (none), "snappy", "zstd" or "zlib".
-func CompressionName(method transport.CompressionAlgorithm) string {
+func CompressionName(method messenger.Compression) string {
 	switch method {
-	case transport.CompAlgSnappy:
+	case messenger.CompressionSnappy:
 		return "snappy"
-	case transport.CompAlgZstd:
+	case messenger.CompressionZstd:
 		return "zstd"
-	case transport.CompAlgZlib:
+	case messenger.CompressionZlib:
 		return "zlib"
 	default:
 		return ""

@@ -19,10 +19,10 @@ func TestPeerKeepaliveEchoPreservesSecureCommandSequences(t *testing.T) {
 	clientNonce, peerNonce := make([]byte, 12), make([]byte, 12)
 	clientNonce[0], peerNonce[0] = 1, 2
 	for _, setup := range []func() error{
-		func() error { return s.transport.Writer.EnableSecure(key, clientNonce) },
+		func() error { return s.transport.writer.EnableSecure(key, clientNonce) },
 		func() error { return reader.EnableSecure(key, clientNonce) },
 		func() error { return writer.EnableSecure(key, peerNonce) },
-		func() error { return s.transport.Reader.EnableSecure(key, peerNonce) },
+		func() error { return s.transport.reader.EnableSecure(key, peerNonce) },
 	} {
 		if err := setup(); err != nil {
 			t.Fatal(err)

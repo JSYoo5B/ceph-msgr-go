@@ -60,14 +60,14 @@ func TestCRCHandshakePublishesAndUsesTheSelectedCompression(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer tr.Conn.Close()
-			if tr.Compression != method {
+			if tr.Compression != Compression(method) {
 				t.Fatalf("published compression %d, want %d", tr.Compression, method)
 			}
-			if err := tr.Writer.Write(large); err != nil {
+			if err := tr.writer.Write(large); err != nil {
 				t.Fatal(err)
 			}
 			for _, want := range []transport.Frame{large, small} {
-				f, err := tr.Reader.Read()
+				f, err := tr.reader.Read()
 				if err != nil || !bytes.Equal(f.Segments[0], want.Segments[0]) {
 					t.Fatalf("peer frame of %d bytes: %v", len(want.Segments[0]), err)
 				}
@@ -99,7 +99,7 @@ func TestHandshakeSkipsCompressionWhenPeerBannerLacksIt(t *testing.T) {
 		if err != nil {
 			t.Fatalf("mode %d: %v", mode, err)
 		}
-		if tr.Compression != transport.CompAlgNone {
+		if tr.Compression != CompressionNone {
 			t.Fatalf("mode %d published compression %d", mode, tr.Compression)
 		}
 		tr.Conn.Close()

@@ -38,7 +38,7 @@ func newTellTestPeer(t *testing.T) *tellTestPeer {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &tellTestPeer{
-		session: New(&Transport{Conn: client, Reader: transport.NewReader(client, 0), Writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 10 * time.Second}, nil, nil),
+		session: New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 10 * time.Second}, nil, nil),
 		conn:    peer, reader: transport.NewReader(peer, 0), writer: transport.NewWriter(peer, 0), ctx: ctx,
 	}
 	t.Cleanup(func() {
