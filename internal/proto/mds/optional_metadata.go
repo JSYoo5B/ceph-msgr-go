@@ -2,7 +2,6 @@ package mds
 
 import (
 	"bytes"
-	"errors"
 
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -20,7 +19,8 @@ import (
 // pinned release defines one known kind and the MDS never repeats a kind.
 const MaxOptionalMetadataOptions uint32 = 64
 
-var ErrOptionalMetadata = errors.New("ceph mds: invalid InodeStat optional metadata")
+// ErrOptionalMetadata is ceph/mds ErrOptionalMetadata.
+var ErrOptionalMetadata = cephmds.ErrOptionalMetadata
 
 // DecodeOptionalMetadata decodes the option vector of a REPLY_ENCODING
 // InodeStat (InodeStat.OptionalMetadata: the payload of the optmetadata

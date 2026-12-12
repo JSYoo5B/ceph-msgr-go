@@ -2,7 +2,6 @@ package osd
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -27,9 +26,10 @@ import (
 // each operation's input is the data-segment slice its payload_len names,
 // and a reply's operation results and output are the consumer's.
 
-// ErrRequestVersion refuses an MOSDOp header version that no pinned
-// Tentacle encoder writes for the session's negotiated features.
-var ErrRequestVersion = errors.New("ceph osd: MOSDOp version not written to this session")
+// ErrRequestVersion is ceph/osd ErrRequestVersion: an MOSDOp header version
+// that no pinned Tentacle encoder writes for the session's negotiated
+// features.
+var ErrRequestVersion = cephosd.ErrRequestVersion
 
 // OperationUnionSize is the size of the ceph_osd_op union (include/rados.h):
 // the extent arm, offset, length, truncate_size and truncate_seq, is the

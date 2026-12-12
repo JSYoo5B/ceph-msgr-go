@@ -10,7 +10,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-var ErrRelease = errors.New("ceph: monitor minimum release is earlier than Tentacle")
+// ErrRelease is ceph.ErrRelease.
+var ErrRelease = ceph.ErrRelease
 
 type Mon struct {
 	FSID           ceph.FSID

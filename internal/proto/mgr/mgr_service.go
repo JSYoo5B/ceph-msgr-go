@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"strings"
@@ -24,7 +25,8 @@ const (
 	MaxServiceMessageSize = 1 << 20
 )
 
-var ErrServiceRegistration = errors.New("ceph messenger: invalid MGR service registration data")
+// ErrServiceRegistration is ceph/mgr ErrServiceRegistration.
+var ErrServiceRegistration = cephmgr.ErrServiceRegistration
 
 func validateServiceName(kind, name string) error {
 	if name == "" || len(name) > MaxServiceNameBytes || strings.ContainsRune(name, 0) {

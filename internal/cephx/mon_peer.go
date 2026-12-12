@@ -3,7 +3,6 @@ package cephx
 import (
 	"crypto/rand"
 	"encoding/binary"
-	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"time"
@@ -49,9 +48,9 @@ type AuthorizerTicket struct {
 	TTL      time.Duration
 }
 
-// ErrMonPeerSecret reports a MON-role authorizer secret that cannot seal a
-// ticket.
-var ErrMonPeerSecret = errors.New("cephx: invalid MON-role authorizer secret")
+// ErrMonPeerSecret is ceph.ErrMonPeerSecret: a MON-role authorizer secret
+// that cannot seal a ticket.
+var ErrMonPeerSecret = ceph.ErrMonPeerSecret
 
 // MonName is the shared entity name every MON presents in its own tickets.
 var MonName = ceph.EntityName{Type: ceph.EntityTypeMon}

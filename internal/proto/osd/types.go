@@ -1,8 +1,6 @@
 package osd
 
 import (
-	"errors"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
@@ -38,8 +36,10 @@ const (
 )
 
 var (
-	ErrFeatures = errors.New("ceph osd: unsupported negotiated encoding features")
-	ErrRequest  = errors.New("ceph osd: invalid object request")
+	// ErrFeatures is ceph/osd ErrFeatures.
+	ErrFeatures = cephosd.ErrFeatures
+	// ErrRequest is ceph/osd ErrRequest.
+	ErrRequest = cephosd.ErrRequest
 )
 
 type Locator struct {

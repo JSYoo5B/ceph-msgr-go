@@ -438,8 +438,6 @@ func FitsFrame(front []byte, limit uint32) error {
 	return nil
 }
 
-// ErrDaemonClientContent refuses daemon content the pinned encoder could not
-// have written: a malformed raw structure, subscription names that are
-// empty or repeated, too many entries, or a frame over the limit. Nothing
-// was sent.
-var ErrDaemonClientContent = errors.New("ceph messenger: invalid daemon MGR or subscription content")
+// ErrDaemonClientContent is ceph.ErrDaemonClientContent: daemon content the
+// pinned encoder could not have written. Nothing was sent.
+var ErrDaemonClientContent = ceph.ErrDaemonClientContent

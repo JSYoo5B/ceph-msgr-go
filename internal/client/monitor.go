@@ -262,7 +262,16 @@ func (c *Core) restoreMonitor(candidate, old *messenger.Session, wasReady bool, 
 
 // errAuthRefreshBarrier discards a MON session whose tickets may predate the
 // auth epoch's key refresh on that MON; it is retried, never returned alone.
-var errAuthRefreshBarrier = errors.New("ceph: MON tickets may predate the auth epoch key refresh")
+// It reaches a caller only joined with the other failures when the context
+// ends right after a retry, so it matches ceph.ErrTicket there.
+var errAuthRefreshBarrier error = staleTicketError{}
+
+type staleTicketError struct{}
+
+func (staleTicketError) Error() string {
+	return "ceph: MON tickets may predate the auth epoch key refresh"
+}
+func (staleTicketError) Unwrap() error { return ceph.ErrTicket }
 
 // WaitMonitorAdmission ends when ready closes or s ends, and returns the
 // session error. When ctx ends first it fails s with the context error.

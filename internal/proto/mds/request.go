@@ -2,7 +2,6 @@ package mds
 
 import (
 	"bytes"
-	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -53,7 +52,8 @@ const (
 	OpFileBlockdiff   uint32 = 0x01405
 )
 
-var ErrRequest = errors.New("ceph mds: invalid client request or reply wire data")
+// ErrRequest is ceph/mds ErrRequest.
+var ErrRequest = cephmds.ErrRequest
 
 // EncodeClientRequest builds the current MClientRequest front. tid is placed
 // in the Messenger header by the caller. The MDS's advertised CephFS features

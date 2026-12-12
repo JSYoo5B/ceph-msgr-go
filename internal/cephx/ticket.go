@@ -2,7 +2,6 @@ package cephx
 
 import (
 	"crypto/rand"
-	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"math"
@@ -52,9 +51,9 @@ const (
 	maxIssuedTicketsInReply        = 6
 )
 
-// ErrTicketIssue reports ticket material that cannot be issued: an invalid
-// key, a lifetime outside utime_t or caps beyond their bound.
-var ErrTicketIssue = errors.New("cephx: ticket cannot be issued")
+// ErrTicketIssue is ceph.ErrTicketIssue: ticket material that cannot be
+// issued.
+var ErrTicketIssue = ceph.ErrTicketIssue
 
 // GenerateKey returns a fresh random key of kind (AES or AES256K), as
 // KeyServer::generate_secret does for session keys.
