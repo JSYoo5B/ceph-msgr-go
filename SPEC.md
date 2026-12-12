@@ -313,10 +313,11 @@ declaration. Encode and decode logic is never public.
 
 ### Public error kinds
 
-Every error kind a public package returns can be matched with `errors.Is`
-against a public sentinel or with `errors.As` against a public type. An
-internal sentinel that can reach a caller is that public sentinel or wraps
-it, and keeps its own message. Errors with a Ceph-defined meaning
+An exported sentinel of an internal package that can reach a caller of a
+public package, through an exported function, method or field, is a public
+sentinel or wraps one, and keeps its own message, so the caller can match
+it with `errors.Is`. Errors built where they are returned, without a
+sentinel, are outside this rule. Errors with a Ceph-defined meaning
 (authentication, tickets and keys, release, request and content refusals,
 missing features) are declared in `ceph` when more than one protocol returns
 them and in `ceph/<protocol>` otherwise. Connection-layer errors (CRC, nonce,

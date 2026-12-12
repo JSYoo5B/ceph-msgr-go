@@ -6,13 +6,16 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
-// Connection-layer errors. A connection error wraps the matching sentinel;
-// the peer's frames are not trusted after it.
+// Connection-layer errors. An error a connection returns wraps the matching
+// sentinel.
 var (
 	// ErrCRC means a received frame failed its CRC check (crc mode).
 	ErrCRC = errors.New("ceph messenger: CRC mismatch")
-	// ErrAborted means the peer marked a received frame aborted in its
-	// epilogue; the frame is discarded.
+	// ErrAborted means the peer marked a complete received frame aborted in
+	// its epilogue. It ends a handshake (Dial and Accept return it). An
+	// established Session or Link discards the frame, counts it as receive
+	// activity and reads the next frame from the same connection; a caller
+	// reading a Transport's frames itself can do the same.
 	ErrAborted = errors.New("ceph messenger: aborted frame")
 	// ErrNonce means a secure-mode connection exhausted its nonce counter
 	// and can send or receive no more frames.
