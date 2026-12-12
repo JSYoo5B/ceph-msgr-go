@@ -311,6 +311,22 @@ value is an internal identifier (`ceph/public_api_test.go` refuses one). A
 public constant of a public type converted from an internal value is its own
 declaration. Encode and decode logic is never public.
 
+### Public error kinds
+
+Every error kind a public package returns can be matched with `errors.Is`
+against a public sentinel or with `errors.As` against a public type. An
+internal sentinel that can reach a caller is that public sentinel or wraps
+it, and keeps its own message. Errors with a Ceph-defined meaning
+(authentication, tickets and keys, release, request and content refusals,
+missing features) are declared in `ceph` when more than one protocol returns
+them and in `ceph/<protocol>` otherwise. Connection-layer errors (CRC, nonce,
+aborted frames, compression, session faults) are declared in `messenger`;
+`internal/transport` cannot import `messenger`, so `messenger` installs the
+kinds its frame-layer sentinels wrap at initialization. Entry-point errors
+specific to one API are declared with it (`client/*`, `daemon/*`).
+`ceph/public_errors_test.go` refuses an exported sentinel of an internal
+package without a public counterpart.
+
 ### Messenger scope
 
 `messenger` is public and supported for Ceph communication only. Its shape is

@@ -219,7 +219,7 @@ func (s *ManagerSession) SendOpen(ctx context.Context, config, configDefaults []
 // the values of the resulting paths in ascending order. A stock MGR decodes
 // that buffer in its dispatcher without catching a decode error, so a
 // report that fails there, an empty Packed included, aborts the MGR; such a
-// report is refused here with an error wrapping codec.ErrDaemonClientContent
+// report is refused here with an error wrapping ceph.ErrDaemonClientContent
 // and nothing is sent. A report the encoder refuses (a frame over the
 // limit, an invalid metric payload) is refused the same way. The session's
 // declarations advance only when the report's frame was written (nil) or
