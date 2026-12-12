@@ -16,7 +16,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
@@ -193,7 +192,7 @@ func (r *presenceRole) MonitorIdentity() (daemoncore.MonitorIdentity, bool) {
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
 // to everything else (MonitorSession.Subscribe).
 func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
-	return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "monmap"}}, hostname, limit)
+	return daemoncore.SubscribeMonMap(hostname, limit)
 }
 
 // Daemon is one MDS identity's MON control channel. Its methods are safe
@@ -466,17 +465,10 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 // the entry of the global ID the transport authenticated. Overflow ends the
 // daemon (presence.TerminalError), so no MDSMap transition is dropped.
 func (r *presenceRole) MonitorInbound(admission *daemoncore.Admission, transport *messenger.Transport) daemoncore.Delivery {
-	queue, globalID := daemon.NewQueue[ControlMessage](r.maxInboundBytes), transport.GlobalID
-	return daemoncore.Delivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
-		out, err := decodeMDSControl(m, uint8(ceph.EntityTypeMon), admission.Generation, globalID, admission.MaxFrameSize)
-		if err != nil {
-			return err
-		}
-		if !queue.Push(out, daemon.Cost(m)) {
-			return &presence.TerminalError{Err: ErrInboundOverflow}
-		}
-		return nil
-	}}
+	globalID := transport.GlobalID
+	return daemoncore.QueueDelivery(r.maxInboundBytes, func(m message.Message) (ControlMessage, error) {
+		return decodeMDSControl(m, uint8(ceph.EntityTypeMon), admission.Generation, globalID, admission.MaxFrameSize)
+	}, func() error { return &presence.TerminalError{Err: ErrInboundOverflow} })
 }
 
 // MonitorSession is a handle bound to one admitted MON session of an
@@ -486,12 +478,9 @@ func (r *presenceRole) MonitorInbound(admission *daemoncore.Admission, transport
 // through Next), an messenger.OutcomeUnknownError when the write started and then
 // failed. Nothing is resent on a replacement session.
 type MonitorSession struct {
-	daemon     *Daemon
-	session    *messenger.Session
-	inbound    *daemon.Queue[ControlMessage]
-	generation uint64
-	endpoint   string
-	features   uint64
+	daemon *Daemon
+	// monitor is the role-neutral part every daemon role's handle shares.
+	monitor *daemoncore.MonitorSession[ControlMessage]
 }
 
 func mdsMonitorExpired(cause error) error {
@@ -501,39 +490,36 @@ func mdsMonitorExpired(cause error) error {
 // Monitor waits under ctx for an admitted MON session and returns a handle
 // bound to it.
 func (m *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
-	h, err := m.core.Monitor(ctx)
+	monitor, err := daemoncore.OpenMonitor[ControlMessage](ctx, m.core, mdsMonitorExpired)
 	if err != nil {
 		return nil, err
 	}
-	return &MonitorSession{daemon: m, session: h.Session, inbound: h.Inbound.(*daemon.Queue[ControlMessage]), generation: h.Generation, features: h.Features, endpoint: h.Endpoint}, nil
+	return &MonitorSession{daemon: m, monitor: monitor}, nil
 }
 
 // Generation is the MON session's local admission count.
-func (s *MonitorSession) Generation() uint64 { return s.generation }
+func (s *MonitorSession) Generation() uint64 { return s.monitor.Generation() }
 
 // Endpoint is the MON session's peer address.
-func (s *MonitorSession) Endpoint() string { return s.endpoint }
+func (s *MonitorSession) Endpoint() string { return s.monitor.Endpoint() }
 
 // Features are the session's negotiated features.
-func (s *MonitorSession) Features() uint64 { return s.features }
+func (s *MonitorSession) Features() uint64 { return s.monitor.Features() }
 
 // Done is closed once the MON session has ended.
-func (s *MonitorSession) Done() <-chan struct{} { return s.session.Done() }
+func (s *MonitorSession) Done() <-chan struct{} { return s.monitor.Done() }
 
 // Next returns the session's oldest undelivered inbound message. After the
 // session ended and its queue drained it returns ErrMonitorExpired with
 // the session's cause. ctx bounds only this wait.
 func (s *MonitorSession) Next(ctx context.Context) (ControlMessage, error) {
-	return s.inbound.Next(ctx, s.session, mdsMonitorExpired)
+	return s.monitor.Next(ctx)
 }
 
-func (s *MonitorSession) limit() uint32 { return s.daemon.core.Options().MaxFrameSize }
+func (s *MonitorSession) limit() uint32 { return s.monitor.Limit() }
 
 func (s *MonitorSession) send(ctx context.Context, message message.Message, err error) error {
-	if err != nil {
-		return err
-	}
-	return s.daemon.core.MonitorSend(ctx, s.session, message, mdsMonitorExpired)
+	return s.monitor.Send(ctx, message, err)
 }
 
 // Subscribe sends MMonSubscribe 3/1 for exactly items (a stock MDS
@@ -543,8 +529,7 @@ func (s *MonitorSession) send(ctx context.Context, message message.Message, err 
 // this session's address vector, or a null map holding only the daemon's
 // own standby entry (MDSMonitor::check_sub).
 func (s *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
-	message, err := mon.SubscribeItems(items, s.daemon.core.Options().Hostname, s.limit())
-	return s.send(ctx, message, err)
+	return s.monitor.Subscribe(ctx, items, nil)
 }
 
 // SendBeacon sends MMDSBeacon 8/6 with b as given. b.GlobalID must be this

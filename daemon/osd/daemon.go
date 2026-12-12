@@ -156,7 +156,7 @@ func (r *presenceRole) MonitorIdentity() (daemoncore.MonitorIdentity, bool) {
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
 // to everything else (MonitorSession.Subscribe).
 func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
-	return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "monmap"}}, hostname, limit)
+	return daemoncore.SubscribeMonMap(hostname, limit)
 }
 
 // uint8(ceph.EntityTypeOSD) and uint8(ceph.EntityTypeMon) are CEPH_ENTITY_TYPE_OSD and _MON.
@@ -392,14 +392,9 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 // monitorInbound queues the OSD role's MON session messages; overflow ends
 // the session with ErrInboundOverflow.
 func (r *presenceRole) MonitorInbound(admission *daemoncore.Admission, _ *messenger.Transport) daemoncore.Delivery {
-	queue := daemon.NewQueue[ControlMessage](r.maxInboundBytes)
-	return daemoncore.Delivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
-		out, err := decodeOSDControl(m, uint8(ceph.EntityTypeMon), admission.Generation, admission.MaxFrameSize)
-		if err != nil {
-			return err
-		}
-		return pushOSD(queue, out, m)
-	}}
+	return daemoncore.QueueDelivery(r.maxInboundBytes, func(m message.Message) (ControlMessage, error) {
+		return decodeOSDControl(m, uint8(ceph.EntityTypeMon), admission.Generation, admission.MaxFrameSize)
+	}, func() error { return ErrInboundOverflow })
 }
 
 // pushOSD queues out, the delivered form of m, refusing it with
@@ -418,12 +413,8 @@ func pushOSD(queue *daemon.Queue[ControlMessage], out ControlMessage, m message.
 // reply), an messenger.OutcomeUnknownError when the write started and then failed.
 // Nothing is resent on a replacement session.
 type MonitorSession struct {
-	daemon     *Daemon
-	session    *messenger.Session
-	inbound    *daemon.Queue[ControlMessage]
-	generation uint64
-	endpoint   string
-	features   uint64
+	// monitor is the role-neutral part every daemon role's handle shares.
+	monitor *daemoncore.MonitorSession[ControlMessage]
 }
 
 func osdMonitorExpired(cause error) error {
@@ -433,37 +424,34 @@ func osdMonitorExpired(cause error) error {
 // Monitor waits under ctx for an admitted MON session and returns a handle
 // bound to it.
 func (o *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
-	h, err := o.core.Monitor(ctx)
+	monitor, err := daemoncore.OpenMonitor[ControlMessage](ctx, o.core, osdMonitorExpired)
 	if err != nil {
 		return nil, err
 	}
-	return &MonitorSession{daemon: o, session: h.Session, inbound: h.Inbound.(*daemon.Queue[ControlMessage]), generation: h.Generation, features: h.Features, endpoint: h.Endpoint}, nil
+	return &MonitorSession{monitor: monitor}, nil
 }
 
 // Generation is the MON session's local admission count.
-func (m *MonitorSession) Generation() uint64 { return m.generation }
+func (m *MonitorSession) Generation() uint64 { return m.monitor.Generation() }
 
 // Endpoint is the MON session's peer address.
-func (m *MonitorSession) Endpoint() string { return m.endpoint }
+func (m *MonitorSession) Endpoint() string { return m.monitor.Endpoint() }
 
 // Features are the session's negotiated features, for consumer encodings.
-func (m *MonitorSession) Features() uint64 { return m.features }
+func (m *MonitorSession) Features() uint64 { return m.monitor.Features() }
 
 // Done is closed once the MON session has ended.
-func (m *MonitorSession) Done() <-chan struct{} { return m.session.Done() }
+func (m *MonitorSession) Done() <-chan struct{} { return m.monitor.Done() }
 
 // Next returns the session's oldest undelivered inbound message. After the
 // session ended and its queue drained it returns ErrMonitorExpired with
 // the session's cause. ctx bounds only this wait.
 func (m *MonitorSession) Next(ctx context.Context) (ControlMessage, error) {
-	return m.inbound.Next(ctx, m.session, osdMonitorExpired)
+	return m.monitor.Next(ctx)
 }
 
 func (m *MonitorSession) send(ctx context.Context, message message.Message, err error) error {
-	if err != nil {
-		return err
-	}
-	return m.daemon.core.MonitorSend(ctx, m.session, message, osdMonitorExpired)
+	return m.monitor.Send(ctx, message, err)
 }
 
 // Subscribe sends MMonSubscribe for exactly items (a stock OSD subscribes
@@ -472,8 +460,7 @@ func (m *MonitorSession) send(ctx context.Context, message message.Message, err 
 // (empty or repeated names, more than 64, a frame over MaxFrameSize) are
 // refused with cephosd.ErrOSDControlContent before anything is sent.
 func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
-	message, err := mon.SubscribeItems(items, m.daemon.core.Options().Hostname, m.limit())
-	return m.send(ctx, message, osdContent(err))
+	return m.monitor.Subscribe(ctx, items, osdContent)
 }
 
 // osdContent marks a refusal of a daemon encoder the OSD role shares with
@@ -490,7 +477,7 @@ func (m *MonitorSession) GetOSDMaps(ctx context.Context, fullFirst, fullLast, in
 	return m.send(ctx, mon.GetOSDMaps(fullFirst, fullLast, incrementalFirst, incrementalLast), nil)
 }
 
-func (m *MonitorSession) limit() uint32 { return m.daemon.core.Options().MaxFrameSize }
+func (m *MonitorSession) limit() uint32 { return m.monitor.Limit() }
 
 // SendBoot sends MOSDBoot 7/7. OSDFeatures is the consumer's claim, carried
 // unchanged; a stock MON ignores a boot whose claim lacks the full
