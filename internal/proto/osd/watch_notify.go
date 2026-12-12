@@ -13,7 +13,7 @@ import (
 // include/rados.h, osdc/Objecter.h, messages/MWatchNotify.h and osd/Watch.cc.
 // Upstream sources are LGPL-2.1; no implementation is copied.
 
-// Data carries the notification or ACK blob; this structure holds wire metadata.
+// Data carries the notification or ACK blob; cephosd.WatchInput holds the wire metadata.
 // The WATCH union is cookie u64, unused version u64 (zero), action u8,
 // registration generation u32, timeout u32 and zeros; NOTIFY carries the
 // cookie and an input of protocol u32 (1), timeout u32 and a length-prefixed
