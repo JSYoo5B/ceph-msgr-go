@@ -395,13 +395,9 @@ func (p *osdPeer) decodeOSDPublic(m message.Message) (ControlMessage, error) {
 			ReqID:          ReqID(r.ReqID),
 			EffectiveReqID: ReqID(r.EffectiveReqID(p.peer, p.peerID, m.Transaction)),
 			Trace:          r.Trace, OTEL: r.OTEL, ClientInc: r.ClientInc, MTimeSeconds: r.MTimeSeconds, MTimeNanoseconds: r.MTimeNanoseconds,
-			Locator: cephosd.Locator(r.Locator), Object: r.Object, SnapID: r.SnapID, SnapSeq: r.SnapSeq, Snaps: r.Snaps,
+			Locator: r.Locator, Object: r.Object, Operations: r.Operations, SnapID: r.SnapID, SnapSeq: r.SnapSeq, Snaps: r.Snaps,
 			RetryAttempt: r.RetryAttempt, Features: r.Features,
 			handle: &osdReply{peer: p, family: m.Type, transaction: m.Transaction},
-		}
-		op.Operations = make([]cephosd.RawOperation, len(r.Operations))
-		for i, o := range r.Operations {
-			op.Operations[i] = cephosd.RawOperation(o)
 		}
 		out.ClientOp = op
 	case ceph.OSDBackoffMessage:
