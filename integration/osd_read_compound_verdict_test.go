@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"runtime"
@@ -111,7 +112,7 @@ func rcVerdictOmapCall() rcVerdictCase {
 	m := rcVerdictModel()
 	page := []byte{2, 0, 0, 0, 2, 0, 0, 0, 'k', '2', 1, 0, 0, 0, 0, 2, 0, 0, 0, 'k', '3', 2, 0, 0, 0, 'v', '3', 0}
 	hello := rcHello("x")
-	c := rcVerdictCase{ops: []readCompoundOp{rcVals("k1", "k", 8), rcRead(8, 8), rcCall("hello", "say_hello", []byte("x"), hello), rcOmapCmp("k1", []byte("no"), osd.OmapEqual)},
+	c := rcVerdictCase{ops: []readCompoundOp{rcVals("k1", "k", 8), rcRead(8, 8), rcCall("hello", "say_hello", []byte("x"), hello), rcOmapCmp("k1", []byte("no"), cephosd.OmapEqual)},
 		code: -125, failing: 3, model: m, err: &osd.Error{Code: -125}}
 	c.reply = osd.Reply{Submission: osd.Submission{Transaction: 6}, Transaction: 6, Object: "o", Code: -125, Operations: []osd.OperationResult{
 		{Code: osd.GetOmapValues, PayloadLength: uint32(len(page)), Data: page},

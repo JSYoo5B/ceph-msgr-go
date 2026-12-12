@@ -25,11 +25,6 @@ import (
 // unknown opcodes or malformed fields fail the session. The event carries no
 // registration generation or object, so the receiver binds it to the
 // authenticated source session.
-type WatchInput struct {
-	Cookie, Version, NotifyID                   uint64
-	Generation, TimeoutSeconds, ProtocolVersion uint32
-	Action                                      uint8
-}
 
 func IsWatchOperation(code uint16) bool {
 	return code == ceph.OSDOpWatch || code == ceph.OSDOpNotify || code == ceph.OSDOpNotifyAck
@@ -42,7 +37,7 @@ func ValidateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	if op.Flags != 0 {
 		return 0, 0, cephosd.ErrOperation
 	}
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || op.Snap != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (ChecksumInput{}) {
+	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || op.Snap != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (cephosd.ChecksumInput{}) {
 		return 0, 0, ErrRequest
 	}
 	w := op.Watch
@@ -94,8 +89,8 @@ func EncodeWatchUnion(e *wire.Encoder, op Operation) {
 	}
 }
 
-func DecodeWatchUnion(d *wire.Decoder, code uint16) WatchInput {
-	var w WatchInput
+func DecodeWatchUnion(d *wire.Decoder, code uint16) cephosd.WatchInput {
+	var w cephosd.WatchInput
 	n := uint32(28)
 	if code == ceph.OSDOpWatch {
 		w.Cookie = d.U64()
@@ -145,10 +140,10 @@ func WatchDataBytes(op Operation) uint64 {
 func ValidateWatchReply(requested Operation, reply OperationResult, success bool) error {
 	w := requested.Watch
 	if requested.Code == ceph.OSDOpNotify {
-		w = WatchInput{Cookie: w.Cookie}
+		w = cephosd.WatchInput{Cookie: w.Cookie}
 	}
 	if requested.Code == ceph.OSDOpNotifyAck {
-		w = WatchInput{}
+		w = cephosd.WatchInput{}
 	}
 	if reply.Code != requested.Code || reply.Watch != w || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 {
 		return errors.New("OSD watch operation reply differs from request")
@@ -163,18 +158,13 @@ func ValidateWatchReply(requested Operation, reply OperationResult, success bool
 	return nil
 }
 
-type NotifyIdentity struct{ GlobalID, Cookie uint64 }
-type NotifyReply struct {
-	NotifyIdentity
-	Data []byte
-}
 type WatchEvent struct {
 	Opcode                                      uint8
 	Cookie, Version, NotifyID, NotifierGlobalID uint64
 	ReturnCode                                  int32
 	Payload, RawFront, RawData                  []byte
-	Replies                                     []NotifyReply
-	Missed                                      []NotifyIdentity
+	Replies                                     []cephosd.NotifyReply
+	Missed                                      []cephosd.NotifyIdentity
 }
 
 // DecodeWatchEvent accepts only the current Tentacle v3 event envelope and
@@ -219,20 +209,20 @@ func DecodeWatchEvent(m message.Message, limit uint32) (WatchEvent, error) {
 		}
 		data := wire.NewDecoderLimit(event.RawData, limit)
 		n := data.Count(20, 65536)
-		event.Replies = make([]NotifyReply, n)
-		var previous NotifyIdentity
+		event.Replies = make([]cephosd.NotifyReply, n)
+		var previous cephosd.NotifyIdentity
 		for i := range event.Replies {
-			id := NotifyIdentity{GlobalID: data.U64(), Cookie: data.U64()}
+			id := cephosd.NotifyIdentity{GlobalID: data.U64(), Cookie: data.U64()}
 			if i > 0 && (id.GlobalID < previous.GlobalID || id.GlobalID == previous.GlobalID && id.Cookie <= previous.Cookie) {
 				data.Fail(message.ErrFrame)
 			}
-			event.Replies[i] = NotifyReply{NotifyIdentity: id, Data: data.Bytes()}
+			event.Replies[i] = cephosd.NotifyReply{NotifyIdentity: id, Data: data.Bytes()}
 			previous = id
 		}
 		n = data.Count(16, 65536)
-		event.Missed = make([]NotifyIdentity, n)
+		event.Missed = make([]cephosd.NotifyIdentity, n)
 		for i := range event.Missed {
-			event.Missed[i] = NotifyIdentity{GlobalID: data.U64(), Cookie: data.U64()}
+			event.Missed[i] = cephosd.NotifyIdentity{GlobalID: data.U64(), Cookie: data.U64()}
 		}
 		if err := data.Done(); err != nil {
 			return event, err

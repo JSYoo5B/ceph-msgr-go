@@ -37,10 +37,10 @@ func publicOSDReply(r osdproto.Reply) Reply {
 		result.Operations[i] = OperationResult{WriteSamePatternLength: op.WriteSamePatternLength, CopyFromVersion: op.CopyFrom.Version, CopyFromSnapshot: op.CopyFrom.Snap, Code: Opcode(op.Code), Flags: op.Flags,
 			Offset: op.Offset, Length: op.Length, TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence,
 			PayloadLength: op.PayloadLength, Result: op.Result, Data: op.Data,
-			Xattr:     XattrResult{NameLength: op.Xattr.NameLength, ValueLength: op.Xattr.ValueLength, ComparisonOp: op.Xattr.ComparisonOp, ComparisonMode: op.Xattr.ComparisonMode},
-			Class:     ClassResult{ClassLength: op.Class.ClassLength, MethodLength: op.Class.MethodLength, Argc: op.Class.Argc, InputLength: op.Class.InputLength, OutputLength: op.Class.OutputLength},
+			Xattr:     op.Xattr,
+			Class:     op.Class,
 			AllocHint: AllocHint{ExpectedObjectSize: op.AllocHint.ExpectedObjectSize, ExpectedWriteSize: op.AllocHint.ExpectedWriteSize, Flags: AllocHintFlags(op.AllocHint.Flags)},
-			Watch:     WatchInput{Cookie: op.Watch.Cookie, Version: op.Watch.Version, NotifyID: op.Watch.NotifyID, Generation: op.Watch.Generation, TimeoutSeconds: op.Watch.TimeoutSeconds, ProtocolVersion: op.Watch.ProtocolVersion, Action: op.Watch.Action},
+			Watch:     op.Watch,
 			Snapshot:  op.Snap, Checksum: ChecksumResult{ChunkSize: op.Checksum.ChunkSize, Type: op.Checksum.Type}}
 		if op.Code == ceph.OSDOpSparseRead && r.Result >= 0 && op.Result >= 0 && r.Redirect.Empty() {
 			result.Operations[i].SparseRead = publicSparseRead(op.Data)

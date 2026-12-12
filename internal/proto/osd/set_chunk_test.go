@@ -16,8 +16,8 @@ import (
 var setChunkFeatures = map[uint16]uint64{6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
 
 func setChunkUnitRequest() Request {
-	return Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "set-chunk-codec", Hash: 0x11223344,
-		Operations: []Operation{{Code: ceph.OSDOpSetChunk, Flags: OpWithReference, SetChunk: SetChunkInput{SourceLength: 8, Target: Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target"}}}}
+	return Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "set-chunk-codec", Hash: 0x11223344,
+		Operations: []Operation{{Code: ceph.OSDOpSetChunk, Flags: OpWithReference, SetChunk: SetChunkInput{SourceLength: 8, Target: cephosd.Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target"}}}}
 }
 
 func setChunkEncode(r Request, version uint16, shard int8) error {
@@ -86,7 +86,7 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 		},
 		"self target by named key": func(r *Request) {
 			r.Locator.Key = r.Object
-			op(r).SetChunk.Target, op(r).SetChunk.TargetObject = Locator{Pool: 7, Namespace: "tenant", Hash: -1}, r.Object
+			op(r).SetChunk.Target, op(r).SetChunk.TargetObject = cephosd.Locator{Pool: 7, Namespace: "tenant", Hash: -1}, r.Object
 		},
 		"extent":          func(r *Request) { op(r).Length = 1 },
 		"offset":          func(r *Request) { op(r).Offset = 1 },
@@ -131,7 +131,7 @@ func TestSetChunkRefusalsBeforeEncoding(t *testing.T) {
 		t.Fatal("SET_CHUNK encoded for an erasure-code shard", err)
 	}
 	// WITH_REFERENCE and the chunk input belong to SET_CHUNK alone.
-	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1, Flags: OpWithReference}}}
+	read := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1, Flags: OpWithReference}}}
 	if _, err := EncodeRequest(read, setChunkFeatures[6], wire.DefaultLimit); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("WITH_REFERENCE admitted outside SET_CHUNK", err)
 	}

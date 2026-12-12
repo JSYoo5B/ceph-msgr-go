@@ -44,7 +44,7 @@ func sparseReadCompoundAdmitted() map[string][]Operation {
 }
 
 func sparseReadCompoundRequest(ops []Operation) Request {
-	return Request{MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "object", Operations: ops}
+	return Request{MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Hash: -1}, Object: "object", Operations: ops}
 }
 
 func TestSparseReadCompoundAdmittedAcrossEncoders(t *testing.T) {
@@ -70,8 +70,8 @@ func TestSparseReadCompoundStillRefusedShapes(t *testing.T) {
 		"cmpext":        {Code: ceph.OSDOpCompareExtent, Length: 1, Data: []byte{1}},
 		"getxattr":      {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}},
 		"cmpxattr":      {Code: ceph.OSDOpCompareXattr, Data: []byte{1}, Xattr: XattrInput{Name: "a", ComparisonOp: 1, ComparisonMode: 1}},
-		"omap-header":   {Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}},
-		"checksum":      {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C}},
+		"omap-header":   {Code: ceph.OSDOpOmapGetHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 64}},
+		"checksum":      {Code: ceph.OSDOpChecksum, Length: 8, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C}},
 		"mapext":        {Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}},
 		"write":         {Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}},
 		"writefull":     {Code: ceph.OSDOpWriteFull, Length: 1, Data: []byte{1}},
@@ -269,7 +269,7 @@ func TestSparseReadCompoundReplicaReadKeepsRefusals(t *testing.T) {
 		"mapext":      {{Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}, compoundRead(0, 8)},
 		"sparse-map":  {sparse, {Code: ceph.OSDOpMapExt, Length: 8, MapExt: MapExtInput{MaxOutputBytes: 64}}},
 		"stat":        {sparse, {Code: ceph.OSDOpStat}},
-		"checksum":    {sparse, {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C}}},
+		"checksum":    {sparse, {Code: ceph.OSDOpChecksum, Length: 8, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C}}},
 		"isdirty":     {sparse, {Code: ceph.OSDOpIsdirty}},
 		"undirty":     {sparse, {Code: ceph.OSDOpUndirty}},
 		"getxattr":    {sparse, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
@@ -297,7 +297,7 @@ func TestSparseReadCompoundReplicaReadKeepsRefusals(t *testing.T) {
 	}
 }
 
-func sparseReadCompoundData(extents []Extent, data []byte) []byte {
+func sparseReadCompoundData(extents []cephosd.Extent, data []byte) []byte {
 	e := wire.Encoder{}
 	e.U32(uint32(len(extents)))
 	for _, x := range extents {
@@ -317,7 +317,7 @@ func sparseReadCompoundReply(ops []Operation) Reply {
 		switch op.Code {
 		case ceph.OSDOpSparseRead:
 			got.Length = 4
-			got.Data = sparseReadCompoundData([]Extent{{Offset: op.Offset, Length: 4}}, []byte{0, 255, 'A', '\n'})
+			got.Data = sparseReadCompoundData([]cephosd.Extent{{Offset: op.Offset, Length: 4}}, []byte{0, 255, 'A', '\n'})
 		case ceph.OSDOpRead:
 			got.Data = bytes.Repeat([]byte{0x80}, int(op.Length))
 		}
@@ -363,7 +363,7 @@ func TestSparseReadCompoundReplySuccessPrefixAndAmbiguity(t *testing.T) {
 		"prefix-read-long":   func(r *Reply) { r.Operations[1].Data, r.Operations[1].PayloadLength = make([]byte, 9), 9 },
 		"prefix-read-length": func(r *Reply) { r.Operations[1].Length = 7 },
 		"prefix-sparse-range": func(r *Reply) {
-			r.Operations[0].Data = sparseReadCompoundData([]Extent{{Offset: 62, Length: 4}}, []byte{1, 2, 3, 4})
+			r.Operations[0].Data = sparseReadCompoundData([]cephosd.Extent{{Offset: 62, Length: 4}}, []byte{1, 2, 3, 4})
 		},
 		"prefix-failok": func(r *Reply) {
 			r.Operations[0].Flags |= OpFailOK

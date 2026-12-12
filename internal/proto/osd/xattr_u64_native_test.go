@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -13,7 +14,7 @@ import (
 func TestXattrU64MatchesFreshNativeEncoder(t *testing.T) {
 	for _, write := range []bool{false, true} {
 		op := u64XattrOperation(0xfedcba9876543210)
-		r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "u64-xattr-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{op}}
+		r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "u64-xattr-codec", Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{op}}
 		name := "u64-xattr-native-request-v6-read"
 		if write {
 			name = "u64-xattr-native-request-v6-write"

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"io"
@@ -94,13 +95,13 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
 	page := func(code osd.Opcode, start, prefix string, count uint64) osd.Operation {
-		return osd.Operation{Code: code, Omap: osd.OmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
+		return osd.Operation{Code: code, Omap: cephosd.OmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
 	}
 	keysPage := func(start string) osd.Operation { return page(osd.GetOmapKeys, start, "", 10) }
 	valsPage := func(start, prefix string) osd.Operation {
 		return page(osd.GetOmapValues, start, prefix, 10)
 	}
-	bykeys := osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: names, MaxOutputBytes: 64 << 10}}
+	bykeys := osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: names, MaxOutputBytes: 64 << 10}}
 	actions := func(ops []osd.Operation) []omapNativeAction {
 		result := make([]omapNativeAction, 0, len(ops))
 		for _, op := range ops {

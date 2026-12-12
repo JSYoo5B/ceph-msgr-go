@@ -11,7 +11,7 @@ import (
 )
 
 func TestScrubListArgumentAndEnvelope(t *testing.T) {
-	r := ScrubListRequest{ClientInc: 1, MapEpoch: 11, PG: PG{Pool: 7, Seed: 3}, Interval: 9, Snapsets: true, StartAfter: ScrubObject{Name: "o", Namespace: "n", Snap: 4}, MaxReturn: 5, MaxOutputBytes: 1024}
+	r := ScrubListRequest{ClientInc: 1, MapEpoch: 11, PG: PG{Pool: 7, Seed: 3}, Interval: 9, Snapsets: true, StartAfter: cephosd.ScrubObject{Name: "o", Namespace: "n", Snap: 4}, MaxReturn: 5, MaxOutputBytes: 1024}
 	want := []byte{1, 1, 34, 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 'o', 1, 0, 0, 0, 'n', 4, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0}
 	if got := scrubListArg(r); !bytes.Equal(got, want) {
 		t.Fatalf("scrub_ls_arg_t %x", got)

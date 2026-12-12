@@ -13,15 +13,15 @@ import (
 
 func inactiveCopyFromOperations() map[string]Operation {
 	return map[string]Operation{
-		"watch register":  {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchRegister}},
-		"watch reconnect": {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchReconnect}},
-		"watch ping":      {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchPing}},
-		"unwatch":         {Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchUnwatch}},
-		"notify":          {Code: ceph.OSDOpNotify, Watch: WatchInput{Cookie: 1, ProtocolVersion: 1}},
-		"notify ack":      {Code: ceph.OSDOpNotifyAck, Watch: WatchInput{Cookie: 1, NotifyID: 1}},
+		"watch register":  {Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: 1, Action: cephosd.WatchRegister}},
+		"watch reconnect": {Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: 1, Action: cephosd.WatchReconnect}},
+		"watch ping":      {Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: 1, Action: cephosd.WatchPing}},
+		"unwatch":         {Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: 1, Action: cephosd.WatchUnwatch}},
+		"notify":          {Code: ceph.OSDOpNotify, Watch: cephosd.WatchInput{Cookie: 1, ProtocolVersion: 1}},
+		"notify ack":      {Code: ceph.OSDOpNotifyAck, Watch: cephosd.WatchInput{Cookie: 1, NotifyID: 1}},
 		"sparse read":     {Code: ceph.OSDOpSparseRead, Length: 1, SparseRead: SparseReadInput{MaxOutputBytes: 32}},
 		"mapext":          {Code: ceph.OSDOpMapExt, Length: 1, MapExt: MapExtInput{MaxOutputBytes: 32}},
-		"checksum":        {Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C}},
+		"checksum":        {Code: ceph.OSDOpChecksum, Length: 1, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C}},
 		"list watchers":   {Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 32}},
 		"rollback":        {Code: ceph.OSDOpRollback, Snap: 1},
 		"list snapshots":  {Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 32}},
@@ -33,10 +33,10 @@ func inactiveCopyFromOperations() map[string]Operation {
 func inactiveCopyFromFields() map[string]CopyFromInput {
 	return map[string]CopyFromInput{
 		"object":            {Object: "unexpected"},
-		"pool":              {Locator: Locator{Pool: 1}},
-		"key":               {Locator: Locator{Key: "key"}},
-		"namespace":         {Locator: Locator{Namespace: "namespace"}},
-		"hash":              {Locator: Locator{Hash: -1}},
+		"pool":              {Locator: cephosd.Locator{Pool: 1}},
+		"key":               {Locator: cephosd.Locator{Key: "key"}},
+		"namespace":         {Locator: cephosd.Locator{Namespace: "namespace"}},
+		"hash":              {Locator: cephosd.Locator{Hash: -1}},
 		"snapshot":          {Snap: 1},
 		"version":           {Version: 1},
 		"flags":             {Flags: CopyFromTruncateSequence},
@@ -63,7 +63,7 @@ func inactiveCopyFromEncoders() map[string]func(Request) (message.Message, error
 func TestInactiveCopyFromRejectedBeforeStandaloneBranches(t *testing.T) {
 	for name, op := range inactiveCopyFromOperations() {
 		t.Run(name, func(t *testing.T) {
-			r := Request{MapEpoch: 11, Object: "destination", Locator: Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
+			r := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
 			if _, _, err := ValidateOperations(r.Operations, wire.DefaultLimit); err != nil {
 				t.Fatal("baseline operation must be valid", err)
 			}
@@ -105,7 +105,7 @@ func TestActiveCopyFromAndRedirectStillEncode(t *testing.T) {
 		"redirect":        {redirect},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := Request{MapEpoch: 11, Object: "destination", Locator: Locator{Pool: 7, Hash: -1}, Operations: ops}
+			r := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: ops}
 			for version, encode := range inactiveCopyFromEncoders() {
 				t.Run(version, func(t *testing.T) {
 					m, err := encode(r)

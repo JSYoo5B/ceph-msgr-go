@@ -2,6 +2,7 @@ package osd
 
 import (
 	"context"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -19,15 +20,9 @@ type InconsistentRequest struct {
 	PG                          PGListTarget
 	Interval                    uint32
 	Snapsets                    bool
-	StartAfter                  ScrubObject
+	StartAfter                  cephosd.ScrubObject
 	MaxReturn                   uint64
 	MaxOutputBytes              uint32
-}
-
-// ScrubObject names an object in a scrub listing.
-type ScrubObject struct {
-	Name, Namespace string
-	Snap            uint64
 }
 
 // InconsistentReply carries the PG interval the errors belong to and each
@@ -46,7 +41,7 @@ func (o *Connection) ListInconsistent(ctx context.Context, request InconsistentR
 	var result InconsistentReply
 	input := osdproto.ScrubListRequest{ClientInc: request.ClientIncarnation, MapEpoch: request.MapEpoch, PG: osdproto.PG{Pool: request.PG.Pool, Seed: request.PG.Seed},
 		Erasure: request.PG.Erasure, Shard: primaryFirstShard(request.PG.Shard, request.PG.PrimaryFirst), Interval: request.Interval, Snapsets: request.Snapsets,
-		StartAfter: osdproto.ScrubObject{Name: request.StartAfter.Name, Namespace: request.StartAfter.Namespace, Snap: request.StartAfter.Snap}, MaxReturn: request.MaxReturn, MaxOutputBytes: request.MaxOutputBytes}
+		StartAfter: request.StartAfter, MaxReturn: request.MaxReturn, MaxOutputBytes: request.MaxOutputBytes}
 	encode := func(v9, v8 bool) (message.Message, error) {
 		switch {
 		case v9:

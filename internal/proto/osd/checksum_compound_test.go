@@ -14,7 +14,7 @@ import (
 )
 
 func compoundChecksumOperation() Operation {
-	return Operation{Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}}
+	return Operation{Code: ceph.OSDOpChecksum, Length: 8, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}}
 }
 
 func compoundChecksumData(algorithm uint8, values ...uint64) []byte {
@@ -81,7 +81,7 @@ func TestChecksumCompoundShapeAndAggregateWorkInput(t *testing.T) {
 	}
 	many := make([]Operation, 16)
 	for i := range many {
-		many[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64}}
+		many[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumXXHash64}}
 	}
 	if _, _, err := ValidateOperations(many, 127); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("aggregate seed input bound ignored", err)
@@ -117,8 +117,8 @@ func TestChecksumCompoundRequestScopeAndStandaloneUnchanged(t *testing.T) {
 }
 
 func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
-	ops := []Operation{{Code: ceph.OSDOpChecksum, Length: 4, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, Seed: 0x12345678}}, {Code: ceph.OSDOpCompareExtent, Length: 3, Data: []byte{0, 255, 128}}, {Code: ceph.OSDOpChecksum, Length: 4, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64, Seed: 0xfedcba9876543210}}}
-	base := Request{MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "object", Operations: ops}
+	ops := []Operation{{Code: ceph.OSDOpChecksum, Length: 4, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, Seed: 0x12345678}}, {Code: ceph.OSDOpCompareExtent, Length: 3, Data: []byte{0, 255, 128}}, {Code: ceph.OSDOpChecksum, Length: 4, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumXXHash64, Seed: 0xfedcba9876543210}}}
+	base := Request{MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Hash: -1}, Object: "object", Operations: ops}
 	v6 := featureObjectLocator | featurePGID64
 	v8 := v6 | featureNewOSDOp | featureResendOnSplitMask
 	encoders := []struct {
@@ -155,7 +155,7 @@ func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
 			budget := base
 			budget.Operations = make([]Operation, 16)
 			for i := range budget.Operations {
-				budget.Operations[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C}}
+				budget.Operations[i] = Operation{Code: ceph.OSDOpChecksum, Length: 1, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C}}
 			}
 			if _, _, err := ValidateOperations(budget.Operations, 950); err != nil {
 				t.Fatal("reply-only bound failed request validation", err)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -32,14 +33,9 @@ type ScrubListRequest struct {
 	Shard               uint8
 	Interval            uint32
 	Snapsets            bool
-	StartAfter          ScrubObject
+	StartAfter          cephosd.ScrubObject
 	MaxReturn           uint64
 	MaxOutputBytes      uint32
-}
-
-type ScrubObject struct {
-	Name, Namespace string
-	Snap            uint64
 }
 
 // ScrubListPage keeps every value as the raw encoded inconsistent object or

@@ -51,15 +51,6 @@ type XattrInput struct {
 	MaxOutputBytes uint32
 }
 
-// XattrResult preserves the packed reply union. NameLength is an echoed
-// length, not a returned name. GetXattr normalizes ValueLength to its output
-// length. Operation Data retains raw values or the encoded GetXattrs map;
-// this layer does not normalize names or interpret that map as storage policy.
-type XattrResult struct {
-	NameLength, ValueLength      uint32
-	ComparisonOp, ComparisonMode uint8
-}
-
 func xattrWireInput(input XattrInput) osdproto.XattrInput {
 	result := osdproto.XattrInput{Name: input.Name, ComparisonOp: uint8(input.Comparison), ComparisonMode: uint8(input.Mode), MaxOutputBytes: input.MaxOutputBytes}
 	return result

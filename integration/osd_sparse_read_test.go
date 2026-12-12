@@ -25,7 +25,7 @@ type nativeSparseRead struct {
 	Offset  uint64             `json:"offset"`
 	Length  uint64             `json:"length"`
 	Snap    *uint64            `json:"snap"`
-	Extents []osd.Extent       `json:"extents"`
+	Extents []cephosd.Extent   `json:"extents"`
 	Data    []byte             `json:"data"`
 	Version uint64             `json:"version"`
 	Before  omapNativeSnapshot `json:"before"`

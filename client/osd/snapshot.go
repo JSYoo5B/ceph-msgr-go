@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
@@ -45,11 +46,9 @@ type SnapshotList struct {
 type Clone struct {
 	ID        uint64
 	Snapshots []uint64
-	Overlap   []Extent
+	Overlap   []cephosd.Extent
 	Size      uint64
 }
-
-type Extent struct{ Offset, Length uint64 }
 
 func publicSnapshotList(data []byte) SnapshotList {
 	list, err := osdproto.DecodeSnapList(data)
@@ -58,11 +57,7 @@ func publicSnapshotList(data []byte) SnapshotList {
 	}
 	result := SnapshotList{Sequence: list.Seq, Clones: make([]Clone, len(list.Clones))}
 	for i, c := range list.Clones {
-		clone := Clone{ID: c.ID, Snapshots: c.Snaps, Size: c.Size, Overlap: make([]Extent, len(c.Overlap))}
-		for j, e := range c.Overlap {
-			clone.Overlap[j] = Extent{Offset: e.Offset, Length: e.Length}
-		}
-		result.Clones[i] = clone
+		result.Clones[i] = Clone{ID: c.ID, Snapshots: c.Snaps, Size: c.Size, Overlap: c.Overlap}
 	}
 	return result
 }

@@ -77,9 +77,9 @@ func decodeVersion(d *wire.Decoder) Version {
 	return Version{Version: d.U64(), Epoch: d.U32()}
 }
 
-func decodeLocator(d *wire.Decoder) Locator {
+func decodeLocator(d *wire.Decoder) cephosd.Locator {
 	v, body := d.Struct(6)
-	loc := Locator{Pool: int64(body.U64())}
+	loc := cephosd.Locator{Pool: int64(body.U64())}
 	preferred := body.U32()
 	loc.Key, loc.Namespace = body.String(), body.String()
 	loc.Hash = int64(body.U64())

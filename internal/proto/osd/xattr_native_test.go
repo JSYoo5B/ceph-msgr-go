@@ -34,7 +34,7 @@ func xattrNativeOperations() []Operation {
 
 func xattrNativeRequest() Request {
 	return Request{ClientInc: 1, MapEpoch: 11,
-		Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+		Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		Object:  "xattr-codec", Hash: 0x11223344,
 		MTimeSeconds: 1700000000, MTimeNanoseconds: 123456789,
 		Operations: xattrNativeOperations()}
@@ -124,7 +124,7 @@ func TestDecodeFreshNativeEncoderXattrReplies(t *testing.T) {
 				if requested.Code == ceph.OSDOpGetXattr {
 					valueLength = 4
 				}
-				want := XattrResult{NameLength: uint32(len(requested.Xattr.Name)), ValueLength: valueLength, ComparisonOp: requested.Xattr.ComparisonOp, ComparisonMode: requested.Xattr.ComparisonMode}
+				want := cephosd.XattrResult{NameLength: uint32(len(requested.Xattr.Name)), ValueLength: valueLength, ComparisonOp: requested.Xattr.ComparisonOp, ComparisonMode: requested.Xattr.ComparisonMode}
 				var output []byte
 				if tc.outputs != nil {
 					output = tc.outputs[i]
@@ -191,7 +191,7 @@ func TestNativeXattrDecoderReceiptMatchesGoMetadata(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if op.Code != native.Code || op.Flags != native.Flags || op.Xattr != (XattrResult{NameLength: native.NameLength, ValueLength: native.ValueLength, ComparisonOp: native.ComparisonOp, ComparisonMode: native.ComparisonMode}) || op.PayloadLength != native.PayloadLength || op.Result != native.Result || !bytes.Equal(op.Data, output) {
+			if op.Code != native.Code || op.Flags != native.Flags || op.Xattr != (cephosd.XattrResult{NameLength: native.NameLength, ValueLength: native.ValueLength, ComparisonOp: native.ComparisonOp, ComparisonMode: native.ComparisonMode}) || op.PayloadLength != native.PayloadLength || op.Result != native.Result || !bytes.Equal(op.Data, output) {
 				t.Fatal("Go metadata differs from separately run native decoder", name, i)
 			}
 		}

@@ -45,11 +45,11 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		default:
 		}
 	}
-	valid := OmapAssertion{Key: "k", Value: []byte{0x80}, Comparison: OmapLess}
-	compare := Operation{Code: CompareOmap, Omap: OmapInput{Assertions: []OmapAssertion{valid}}}
-	for _, id := range []OmapComparison{0, 2, 4, 6, -1} {
+	valid := cephosd.OmapAssertion{Key: "k", Value: []byte{0x80}, Comparison: cephosd.OmapLess}
+	compare := Operation{Code: CompareOmap, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{valid}}}
+	for _, id := range []cephosd.OmapComparison{0, 2, 4, 6, -1} {
 		op := compare
-		op.Omap.Assertions = []OmapAssertion{valid, {Key: "z", Comparison: id}}
+		op.Omap.Assertions = []cephosd.OmapAssertion{valid, {Key: "z", Comparison: id}}
 		check("unsupported comparison identifier", cephosd.ErrOperation, op)
 	}
 	for _, edit := range []func(*Operation){
@@ -58,18 +58,18 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		func(op *Operation) { op.Omap.Header = []byte{} },
 		func(op *Operation) { op.Data = []byte{1} },
 		func(op *Operation) {
-			op.Omap.Assertions = []OmapAssertion{valid, {Key: "k", Comparison: OmapEqual}}
+			op.Omap.Assertions = []cephosd.OmapAssertion{valid, {Key: "k", Comparison: cephosd.OmapEqual}}
 		},
 	} {
 		op := compare
 		edit(&op)
 		check("comparison variant or duplicate", osdproto.ErrRequest, op)
 	}
-	check("assertions on another opcode", osdproto.ErrRequest, Operation{Code: Stat, Omap: OmapInput{Assertions: []OmapAssertion{}}})
-	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k"}}}}
+	check("assertions on another opcode", osdproto.ErrRequest, Operation{Code: Stat, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{}}})
+	set := Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k"}}}}
 	check("comparison after staged OMAP write", cephosd.ErrOperation, set, compare)
 	check("comparison after staged DELETE", cephosd.ErrOperation, Operation{Code: Delete}, compare)
-	if err := osdOmapEntryBound([]Operation{{Code: CompareOmap, Omap: OmapInput{Assertions: make([]OmapAssertion, 6)}}}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
+	if err := osdOmapEntryBound([]Operation{{Code: CompareOmap, Omap: cephosd.OmapInput{Assertions: make([]cephosd.OmapAssertion, 6)}}}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("impossible assertion count was copied before encoding", err)
 	}
 	if o.session.Err() != nil || dials.Load() != 1 {
@@ -78,11 +78,11 @@ func TestOSDOmapCompareInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 }
 
 func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
-	assertions := []OmapAssertion{{Key: "z", Value: []byte("Z"), Comparison: OmapEqual}, {Key: "\x00", Value: []byte{0x80}, Comparison: OmapLess}}
-	compare := Operation{Code: CompareOmap, Omap: OmapInput{Assertions: assertions}}
+	assertions := []cephosd.OmapAssertion{{Key: "z", Value: []byte("Z"), Comparison: cephosd.OmapEqual}, {Key: "\x00", Value: []byte{0x80}, Comparison: cephosd.OmapLess}}
+	compare := Operation{Code: CompareOmap, Omap: cephosd.OmapInput{Assertions: assertions}}
 	failOK := compare
 	failOK.Flags = FailOK
-	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}}
+	set := Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}}
 	ondisk := uint64(cephosd.FlagOnDisk | cephosd.FlagAck)
 	// Source-derived literals are synthetic inputs, not native encoder proof.
 	for _, tc := range []struct {
@@ -122,7 +122,7 @@ func TestOSDOmapCompareSentRepliesAndTerminalFaults(t *testing.T) {
 			if len(tc.ops) > 1 {
 				input.ModificationTime = Time{Seconds: 1700000000, Nanoseconds: 9}
 			}
-			callerAssertions := append([]OmapAssertion(nil), assertions...)
+			callerAssertions := append([]cephosd.OmapAssertion(nil), assertions...)
 			type response struct {
 				reply Reply
 				err   error

@@ -157,8 +157,8 @@ type osdClientNotify struct {
 	object   string
 	notifier *osd.PeerSession
 	cookie   uint64
-	waiting  map[osdclient.NotifyIdentity]bool
-	replies  []osdclient.NotifyReply
+	waiting  map[cephosd.NotifyIdentity]bool
+	replies  []cephosd.NotifyReply
 }
 
 // osdClientRecord is one operation the consumer received.
@@ -341,12 +341,12 @@ func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 	}
 	var result int32
 	var after []func()
-	replies := make([]osd.OpReplyOperation, len(op.Operations))
+	replies := make([]cephosd.ReplyOperation, len(op.Operations))
 	object := c.objects[key]
 	stamp := [2]uint32{op.MTimeSeconds, op.MTimeNanoseconds}
 	wrote := false
 	for i, o := range op.Operations {
-		r := osd.OpReplyOperation{Code: o.Code, Flags: o.Flags, Union: o.Union}
+		r := cephosd.ReplyOperation{Code: o.Code, Flags: o.Flags, Union: o.Union}
 		offset, length := binary.LittleEndian.Uint64(o.Union[0:8]), binary.LittleEndian.Uint64(o.Union[8:16])
 		switch o.Code {
 		case ceph.OSDOpWriteFull:
@@ -423,11 +423,11 @@ func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 			}
 			c.nextID++
 			notifyID := c.nextID
-			n := &osdClientNotify{object: key, notifier: s, cookie: binary.LittleEndian.Uint64(o.Union[0:8]), waiting: map[osdclient.NotifyIdentity]bool{}}
+			n := &osdClientNotify{object: key, notifier: s, cookie: binary.LittleEndian.Uint64(o.Union[0:8]), waiting: map[cephosd.NotifyIdentity]bool{}}
 			c.notifies[notifyID] = n
 			watchers := slices.Clone(c.watchers[key])
 			for _, w := range watchers {
-				n.waiting[osdclient.NotifyIdentity{GlobalID: w.gid, Cookie: w.cookie}] = true
+				n.waiting[cephosd.NotifyIdentity{GlobalID: w.gid, Cookie: w.cookie}] = true
 			}
 			e := wire.Encoder{}
 			e.U64(notifyID)
@@ -435,7 +435,7 @@ func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 			notifier := id.GlobalID
 			after = append(after, func() {
 				for _, w := range watchers {
-					if err := w.session.SendWatchNotify(c.ctx, osd.WatchNotifyMessage{Opcode: cephosd.WatchEventNotify, Cookie: w.cookie,
+					if err := w.session.SendWatchNotify(c.ctx, cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Cookie: w.cookie,
 						Version: versionOf(object), NotifyID: notifyID, Payload: bytes.Clone(payload), NotifierGlobalID: notifier}); err != nil {
 						c.fail("notify to watcher: %v", err)
 					}
@@ -451,10 +451,10 @@ func (c *osdClientConsumer) operation(s *osd.PeerSession, op *osd.ClientOp) {
 				break
 			}
 			if n := c.notifies[notifyID]; n != nil {
-				who := osdclient.NotifyIdentity{GlobalID: id.GlobalID, Cookie: cookie}
+				who := cephosd.NotifyIdentity{GlobalID: id.GlobalID, Cookie: cookie}
 				if n.waiting[who] {
 					delete(n.waiting, who)
-					n.replies = append(n.replies, osdclient.NotifyReply{NotifyIdentity: who, Data: bytes.Clone(reply)})
+					n.replies = append(n.replies, cephosd.NotifyReply{NotifyIdentity: who, Data: bytes.Clone(reply)})
 					c.ackSession = id.Generation
 					after = append(after, func() { c.completeNotify(notifyID) })
 				}
@@ -513,7 +513,7 @@ func (c *osdClientConsumer) completeNotify(id uint64) {
 	delete(c.notifies, id)
 	replies := slices.Clone(n.replies)
 	c.mu.Unlock()
-	if err := n.notifier.SendWatchNotify(c.ctx, osd.WatchNotifyMessage{Opcode: cephosd.WatchEventComplete, Cookie: n.cookie,
+	if err := n.notifier.SendWatchNotify(c.ctx, cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Cookie: n.cookie,
 		NotifyID: id, Replies: replies}); err != nil {
 		c.fail("notify completion: %v", err)
 	}

@@ -19,19 +19,13 @@ import (
 // MaxPGListFilterName bounds a filter name: "plain" or "<class>.<filter>".
 const MaxPGListFilterName = 256
 
-// PGListFilter names an OSD-side PGNLS filter and its raw parameters. The
+// cephosd.PGListFilter names an OSD-side PGNLS filter and its raw parameters. The
 // OSD decodes Input with the filter's own init (for "plain": an attribute key
 // and a value, each a length-prefixed string); entries the filter rejects are
 // skipped but still advance the cursor.
-type PGListFilter struct {
-	Name  string
-	Input []byte
-}
 
 const flagPGOp uint64 = 0x0400
 const MinPGListBytes uint32 = 49
-
-type PGListEntry struct{ Namespace, Object, Key string }
 
 // PGListPage is one pg_nls_response_t v1: the next cursor and the entries in
 // server order, embedded NULs kept. The aggregate result is 0 to continue and
@@ -41,7 +35,7 @@ type PGListEntry struct{ Namespace, Object, Key string }
 // later pages observe.
 type PGListPage struct {
 	Cursor  cephosd.PGCursor
-	Entries []PGListEntry
+	Entries []cephosd.PGListEntry
 }
 
 // PGListRequest is one dedicated PGNLS page on an explicit PG. The request
@@ -69,7 +63,7 @@ type PGListRequest struct {
 	Erasure bool
 	Shard   uint8
 	// Filter, when set, sends PGNLS_FILTER instead of PGNLS.
-	Filter *PGListFilter
+	Filter *cephosd.PGListFilter
 	// scrub, when set, makes the PG operation SCRUBLS with this encoded
 	// scrub_ls_arg_t as indata (EncodeScrubListRequest*); Count, StartEpoch,
 	// Cursor and Filter are then unused and zero.
@@ -171,9 +165,9 @@ func DecodePGList(data []byte, count uint64) (PGListPage, error) {
 	if b.Err() != nil {
 		return page, b.Err()
 	}
-	page.Entries = make([]PGListEntry, n)
+	page.Entries = make([]cephosd.PGListEntry, n)
 	for i := range page.Entries {
-		page.Entries[i] = PGListEntry{Namespace: b.String(), Object: b.String(), Key: b.String()}
+		page.Entries[i] = cephosd.PGListEntry{Namespace: b.String(), Object: b.String(), Key: b.String()}
 	}
 	if err := structDone(b, v, 1); err != nil {
 		d.Fail(err)
@@ -222,7 +216,7 @@ func EncodePGListRequest(r PGListRequest, features uint64, limit uint32) (messag
 	e.U32(0)
 	e.U64(0)
 	e.U32(0)
-	encodeLocator(&e, Locator{Pool: int64(r.PG.Pool), Namespace: r.Namespace, Hash: int64(r.PG.Seed)})
+	encodeLocator(&e, cephosd.Locator{Pool: int64(r.PG.Pool), Namespace: r.Namespace, Hash: int64(r.PG.Seed)})
 	encodePG(&e, r.PG)
 	e.String("")
 	e.U16(1)

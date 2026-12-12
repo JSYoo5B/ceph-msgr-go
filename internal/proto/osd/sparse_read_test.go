@@ -12,7 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func sparseReadBytes(data []byte, extents ...Extent) []byte {
+func sparseReadBytes(data []byte, extents ...cephosd.Extent) []byte {
 	e := wire.Encoder{}
 	e.U32(uint32(len(extents)))
 	for _, x := range extents {
@@ -73,12 +73,12 @@ func TestSparseReadBoundsAndIsolation(t *testing.T) {
 
 func TestSparseReadMalformedAndReplyBounds(t *testing.T) {
 	data := []byte{'A', 0, 'B', 255, 'Z', '1', '2', '3', '4', '5', '6', '7', '8'}
-	valid := sparseReadBytes(data, Extent{3, 5}, Extent{20, 8})
+	valid := sparseReadBytes(data, cephosd.Extent{Offset: 3, Length: 5}, cephosd.Extent{Offset: 20, Length: 8})
 	got, err := DecodeSparseRead(valid)
-	if err != nil || !reflect.DeepEqual(got.Extents, []Extent{{3, 5}, {20, 8}}) || !bytes.Equal(got.Data, data) {
+	if err != nil || !reflect.DeepEqual(got.Extents, []cephosd.Extent{{Offset: 3, Length: 5}, {Offset: 20, Length: 8}}) || !bytes.Equal(got.Data, data) {
 		t.Fatal(got, err)
 	}
-	malformed := [][]byte{nil, append(bytes.Clone(valid), 0), sparseReadBytes(nil, Extent{3, 1}), sparseReadBytes(data), sparseReadBytes([]byte{1}, Extent{3, 0}), sparseReadBytes([]byte{1}, Extent{math.MaxUint64, 1}), sparseReadBytes([]byte{1, 2}, Extent{3, 1}, Extent{3, 1}), sparseReadBytes([]byte{1, 2}, Extent{4, 1}, Extent{3, 1})}
+	malformed := [][]byte{nil, append(bytes.Clone(valid), 0), sparseReadBytes(nil, cephosd.Extent{Offset: 3, Length: 1}), sparseReadBytes(data), sparseReadBytes([]byte{1}, cephosd.Extent{Offset: 3, Length: 0}), sparseReadBytes([]byte{1}, cephosd.Extent{Offset: math.MaxUint64, Length: 1}), sparseReadBytes([]byte{1, 2}, cephosd.Extent{Offset: 3, Length: 1}, cephosd.Extent{Offset: 3, Length: 1}), sparseReadBytes([]byte{1, 2}, cephosd.Extent{Offset: 4, Length: 1}, cephosd.Extent{Offset: 3, Length: 1})}
 	for cut := 0; cut < len(valid); cut++ {
 		malformed = append(malformed, valid[:cut])
 	}
@@ -96,12 +96,12 @@ func TestSparseReadMalformedAndReplyBounds(t *testing.T) {
 		func(r *OperationResult) { r.Offset++ }, func(r *OperationResult) { r.Length-- }, func(r *OperationResult) { r.TruncateSize = 1 },
 		func(r *OperationResult) { r.PayloadLength-- },
 		func(r *OperationResult) {
-			r.Data = sparseReadBytes([]byte{1}, Extent{2, 1})
+			r.Data = sparseReadBytes([]byte{1}, cephosd.Extent{Offset: 2, Length: 1})
 			r.PayloadLength = 25
 			r.Length = 1
 		},
 		func(r *OperationResult) {
-			r.Data = sparseReadBytes([]byte{1}, Extent{100, 1})
+			r.Data = sparseReadBytes([]byte{1}, cephosd.Extent{Offset: 100, Length: 1})
 			r.PayloadLength = 25
 			r.Length = 1
 		},
@@ -136,7 +136,7 @@ func TestSparseReadMalformedAndReplyBounds(t *testing.T) {
 }
 
 func sparseReadNativeRequest() Request {
-	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "sparse-read-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: ceph.OSDOpSparseRead, Offset: 3, Length: 97, SparseRead: SparseReadInput{MaxOutputBytes: 512}}}}
+	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "sparse-read-codec", Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: ceph.OSDOpSparseRead, Offset: 3, Length: 97, SparseRead: SparseReadInput{MaxOutputBytes: 512}}}}
 }
 
 func TestSparseReadRequestMatchesFreshNativeEncoder(t *testing.T) {
@@ -161,9 +161,9 @@ func TestDecodeFreshNativeSparseReadReplies(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		code    int32
-		extents []Extent
+		extents []cephosd.Extent
 		length  uint64
-	}{{"populated", 0, []Extent{{3, 5}, {20, 8}}, 13}, {"empty", 0, []Extent{}, 0}, {"enoent", -2, nil, 97}, {"eacces", -13, nil, 97}} {
+	}{{"populated", 0, []cephosd.Extent{{Offset: 3, Length: 5}, {Offset: 20, Length: 8}}, 13}, {"empty", 0, []cephosd.Extent{}, 0}, {"enoent", -2, nil, 97}, {"eacces", -13, nil, 97}} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, "sparse-read-native-reply-v6-"+tc.name)
 			r, err := DecodeReply(m, wire.DefaultLimit)

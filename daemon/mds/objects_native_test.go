@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -136,14 +137,14 @@ func TestMDSObjectRequestsMatchNativeEncoder(t *testing.T) {
 			{Code: osd.Write, Offset: 4194304, Length: 21, Data: []byte("journal entry payload")}}}},
 		{"mds-osd-dirfrag-commit", osd.Request{Object: object("10000000000.00000000"), ModificationTime: mtime, Operations: []osd.Operation{
 			{Code: osd.Create},
-			{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("fnode\x00\x01")}},
-			{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "a_head", Value: []byte("A")}, {Key: "c_head", Value: []byte("CC")}}}},
-			{Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{"b_head"}}}}}},
+			{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("fnode\x00\x01")}},
+			{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "a_head", Value: []byte("A")}, {Key: "c_head", Value: []byte("CC")}}}},
+			{Code: osd.RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"b_head"}}}}}},
 		{"mds-osd-backtrace-store", osd.Request{Object: object("10000000001.00000000"), ModificationTime: mtime, Operations: []osd.Operation{
 			{Code: osd.SetXattr, Data: []byte("\x05\x04backtrace"), Xattr: osd.XattrInput{Name: "parent"}}}}},
 		{"mds-osd-dirfrag-fetch", osd.Request{Object: object("10000000000.00000000"), Operations: []osd.Operation{
-			{Code: osd.GetOmapHeader, Omap: osd.OmapInput{MaxOutputBytes: 4096}},
-			{Code: osd.GetOmapValues, Omap: osd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}},
+			{Code: osd.GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 4096}},
+			{Code: osd.GetOmapValues, Omap: cephosd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}},
 			{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "parent", MaxOutputBytes: 4096}}}}},
 	} {
 		v, ok := vectors[c.name]

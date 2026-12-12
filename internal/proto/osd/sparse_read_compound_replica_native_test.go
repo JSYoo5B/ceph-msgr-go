@@ -55,7 +55,7 @@ func sparseReadCompoundReplicaNativeRequest(shape string) Request {
 	if !ok || !admitted {
 		panic("outside closed native replica compound request inventory")
 	}
-	return Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "sparse-read-compound-replica-codec", Hash: 0x11223344, ReadSnap: closed.snap, BalanceReads: closed.balance, LocalizeReads: closed.localize, Operations: ops}
+	return Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "sparse-read-compound-replica-codec", Hash: 0x11223344, ReadSnap: closed.snap, BalanceReads: closed.balance, LocalizeReads: closed.localize, Operations: ops}
 }
 
 // TestSparseReadCompoundReplicaMatches12FreshNativeRequests compares the 12

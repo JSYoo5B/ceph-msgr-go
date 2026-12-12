@@ -38,7 +38,7 @@ func copyFromFlagCell(t *testing.T, code uint16, flag int, snap uint64) {
 		}
 		readFlags := flag &^ 32
 		admitted := readFlags&^0x0e == 0 && (flag&32 == 0 || code == ceph.OSDOpCopyFrom2) && (flag&8 == 0 || snap == 5)
-		r := Request{MapEpoch: 11, Object: "destination", Locator: Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
+		r := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
 		for name, encode := range inactiveCopyFromEncoders() {
 			m, err := encode(r)
 			// A clone id at the head is a refused input, not a refused flag.
@@ -70,7 +70,7 @@ func TestCopyFromSnapshotVersionClassification(t *testing.T) {
 				op := copyFromOperation(code)
 				op.CopyFrom.Snap = snap
 				op.CopyFrom.Version = version
-				r := Request{MapEpoch: 11, Object: "destination", Locator: Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
+				r := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
 				for name, encode := range inactiveCopyFromEncoders() {
 					m, err := encode(r)
 					if snap == SnapDir {
@@ -91,9 +91,9 @@ func TestCopyFromSnapshotVersionClassification(t *testing.T) {
 // on its own blocked head. Identity follows hobject_t: a key equal to the name
 // is no key, and any differing pool, namespace, name or key is another object.
 func TestCopyFromSelfSourceClassification(t *testing.T) {
-	dst := Request{MapEpoch: 11, Object: "destination", Locator: Locator{Pool: 7, Key: "", Namespace: "ns", Hash: -1}}
+	dst := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Key: "", Namespace: "ns", Hash: -1}}
 	self := func(snap uint64) CopyFromInput {
-		return CopyFromInput{Object: "destination", Locator: Locator{Pool: 7, Namespace: "ns", Hash: -1}, Snap: snap}
+		return CopyFromInput{Object: "destination", Locator: cephosd.Locator{Pool: 7, Namespace: "ns", Hash: -1}, Snap: snap}
 	}
 	edit := func(snap uint64, f func(*CopyFromInput)) CopyFromInput { in := self(snap); f(&in); return in }
 	cases := []struct {

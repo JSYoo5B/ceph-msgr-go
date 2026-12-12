@@ -86,11 +86,9 @@ type SnapList struct {
 type Clone struct {
 	ID      uint64
 	Snaps   []uint64
-	Overlap []Extent
+	Overlap []cephosd.Extent
 	Size    uint64
 }
-
-type Extent struct{ Offset, Length uint64 }
 
 func validateSnapOperation(op Operation, limit uint32) (uint64, error) {
 	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) {
@@ -207,7 +205,7 @@ func ValidateRollbackReply(requested Operation, reply OperationResult) error {
 	if requested.Code != ceph.OSDOpRollback {
 		return cephosd.ErrOperation
 	}
-	if reply.Code != ceph.OSDOpRollback || reply.Snap != requested.Snap || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.PayloadLength != 0 || len(reply.Data) != 0 {
+	if reply.Code != ceph.OSDOpRollback || reply.Snap != requested.Snap || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (cephosd.XattrResult{}) || reply.Class != (cephosd.ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.PayloadLength != 0 || len(reply.Data) != 0 {
 		return errors.New("OSD rollback reply differs from submitted operation")
 	}
 	return nil
@@ -253,9 +251,9 @@ func DecodeSnapList(data []byte) (SnapList, error) {
 		for j := range c.Snaps {
 			c.Snaps[j] = entry.U64()
 		}
-		c.Overlap = make([]Extent, entry.Count(16, math.MaxUint32))
+		c.Overlap = make([]cephosd.Extent, entry.Count(16, math.MaxUint32))
 		for j := range c.Overlap {
-			c.Overlap[j] = Extent{Offset: entry.U64(), Length: entry.U64()}
+			c.Overlap[j] = cephosd.Extent{Offset: entry.U64(), Length: entry.U64()}
 		}
 		c.Size = entry.U64()
 		if err := structDone(entry, cloneVersion, 1); err != nil {

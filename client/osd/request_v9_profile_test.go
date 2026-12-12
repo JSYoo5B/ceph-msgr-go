@@ -44,7 +44,7 @@ func TestOSDRequestV9WatchReconnectPreflightPreservesOwnerAndSendsV9(t *testing.
 	client.Of(c).Mu.Unlock()
 	replyWatch := func(peer *osdTestPeer, req message.Message, input Request, action uint8, generation uint32) {
 		t.Helper()
-		input.Operations = []Operation{{Code: WatchOperation, Watch: WatchInput{Cookie: cookie, Action: action, Generation: generation}}}
+		input.Operations = []Operation{{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: cookie, Action: action, Generation: generation}}}
 		reply := replyV8ProfileMessage(input, [][]byte{nil}, []int32{0}, 0, cephosd.FlagAck|cephosd.FlagOnDisk, false)
 		reply.Transaction = req.Transaction
 		if err := osdMapsWrite(peer, reply); err != nil {

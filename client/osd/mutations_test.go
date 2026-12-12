@@ -12,7 +12,7 @@ import (
 )
 
 func TestOSDMutationCompletionRequiresOnDisk(t *testing.T) {
-	input := osdproto.Request{MapEpoch: 5, Locator: osdproto.Locator{Pool: 1}, Object: "object", Operations: []osdproto.Operation{{Code: ceph.OSDOpAppend, Length: 1, Data: []byte{1}}}}
+	input := osdproto.Request{MapEpoch: 5, Locator: cephosd.Locator{Pool: 1}, Object: "object", Operations: []osdproto.Operation{{Code: ceph.OSDOpAppend, Length: 1, Data: []byte{1}}}}
 	reply := osdproto.Reply{Object: "object", PG: osdproto.PG{Pool: 1}, Operations: []osdproto.OperationResult{{Code: ceph.OSDOpAppend, Length: 1}}}
 	for _, flags := range []uint64{0, cephosd.FlagAck, cephosd.FlagOnNVRAM, cephosd.FlagAck | cephosd.FlagOnNVRAM} {
 		reply.Flags = flags
@@ -124,7 +124,7 @@ func TestUnsafeOSDCompoundRejectedBeforeTransmission(t *testing.T) {
 }
 
 func TestOSDCompareExtentReplyMayShortenAtEOF(t *testing.T) {
-	input := osdproto.Request{Locator: osdproto.Locator{Pool: 1}, Object: "object", Operations: []osdproto.Operation{{Code: ceph.OSDOpCompareExtent, Offset: 8, Length: 4, Data: []byte{128, 10, 0, 0}}}}
+	input := osdproto.Request{Locator: cephosd.Locator{Pool: 1}, Object: "object", Operations: []osdproto.Operation{{Code: ceph.OSDOpCompareExtent, Offset: 8, Length: 4, Data: []byte{128, 10, 0, 0}}}}
 	reply := osdproto.Reply{Object: "object", PG: osdproto.PG{Pool: 1}, Operations: []osdproto.OperationResult{{Code: ceph.OSDOpCompareExtent, Offset: 8}}}
 	for _, length := range []uint64{0, 2, 4} {
 		reply.Operations[0].Length = length

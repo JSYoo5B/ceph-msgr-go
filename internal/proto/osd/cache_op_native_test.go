@@ -35,7 +35,7 @@ var cacheOpNativeShapes = []struct {
 }
 
 func cacheOpNativeRequest(code uint16, write, ignoreCache, overlay, skipLocks bool) Request {
-	r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "cache-op-codec", Hash: 0x11223344,
+	r := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "cache-op-codec", Hash: 0x11223344,
 		Operations: []Operation{{Code: code}}, IgnoreCache: ignoreCache, IgnoreOverlay: overlay, SkipRWLocks: skipLocks}
 	if write {
 		r.MTimeSeconds, r.MTimeNanoseconds = 1700000000, 123456789

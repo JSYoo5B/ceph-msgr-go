@@ -17,7 +17,7 @@ func pgListTestPage() []byte {
 	b := wire.Encoder{}
 	b.Data = append(b.Data, initialPGCursor()...)
 	b.U32(2)
-	for _, e := range []PGListEntry{{"tenant", "one", ""}, {"tenant", "two", "route"}} {
+	for _, e := range []cephosd.PGListEntry{{Namespace: "tenant", Object: "one", Key: ""}, {Namespace: "tenant", Object: "two", Key: "route"}} {
 		b.String(e.Namespace)
 		b.String(e.Object)
 		b.String(e.Key)

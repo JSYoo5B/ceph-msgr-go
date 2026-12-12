@@ -52,7 +52,7 @@ func oracleBytes(t *testing.T, name string) []byte {
 }
 
 func oracleRequest() Request {
-	return Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "osd-codec", Hash: 0x11223344,
+	return Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "osd-codec", Hash: 0x11223344,
 		Operations: []Operation{{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 2, Length: 4}}}
 }
 
@@ -137,7 +137,7 @@ func TestDecodeNativeCephReplies(t *testing.T) {
 			m := oracleReply(t, name)
 			r, err := DecodeReply(m, wire.DefaultLimit)
 			if name == "reply-v6-redirect" {
-				if !errors.Is(err, cephosd.ErrRedirect) || r.Redirect.Locator != (Locator{Pool: 9, Key: "redirect", Namespace: "tenant", Hash: -1}) || r.Redirect.Object != "next-object" {
+				if !errors.Is(err, cephosd.ErrRedirect) || r.Redirect.Locator != (cephosd.Locator{Pool: 9, Key: "redirect", Namespace: "tenant", Hash: -1}) || r.Redirect.Object != "next-object" {
 					t.Fatal("redirect must be preserved and rejected", r.Redirect, err)
 				}
 			} else if err != nil {

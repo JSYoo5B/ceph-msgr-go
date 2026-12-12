@@ -173,7 +173,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 				t.Fatal("native PG inventory pool differs")
 			}
 			request := osd.PGListRequest{ClientIncarnation: 81, MapEpoch: tc.route.Epoch, PG: osd.PGListTarget{Pool: uint64(tc.route.Pool), Seed: tc.route.PG, Primary: tc.route.ID}, Namespace: tc.namespace, Count: 1, StartEpoch: tc.route.Epoch, MaxOutputBytes: 8192}
-			var got []osd.PGListEntry
+			var got []cephosd.PGListEntry
 			seen := map[string]bool{}
 			for n := 0; n < 128; n++ {
 				reply, err := tc.conn.ListPG(ctx, request)

@@ -21,7 +21,7 @@ func checksumCompoundInput() Request {
 	r := osdValidationRequest()
 	r.ClientIncarnation = 51
 	r.Operations = []Operation{
-		{Code: Checksum, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}},
+		{Code: Checksum, Length: 8, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 4, Seed: 0x12345678}},
 		{Code: AssertVersion, Version: 19},
 		{Code: Read, Length: 4},
 	}

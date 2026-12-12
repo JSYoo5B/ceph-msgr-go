@@ -52,7 +52,7 @@ func DecodeReplyV8(m message.Message, limit uint32) (Reply, error) {
 	r.UserVersion = d.U64()
 	// v8 alone replaces v6's always-present redirect structure with a bool
 	// and a conditional structure. The native empty locator uses pool -1.
-	r.Redirect = Redirect{Locator: Locator{Pool: -1, Hash: -1}}
+	r.Redirect = Redirect{Locator: cephosd.Locator{Pool: -1, Hash: -1}}
 	redirect := d.Bool()
 	if redirect {
 		r.Redirect = decodeRedirect(d)

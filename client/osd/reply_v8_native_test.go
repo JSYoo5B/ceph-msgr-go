@@ -84,7 +84,7 @@ func TestOSDReplyV8ProfilePreservesFreshNativeReplies(t *testing.T) {
 					{Code: Read, Offset: 2, Length: 5, Data: []byte{}},
 				},
 			}
-			request := osdproto.Request{Object: "reply-v8-codec", Locator: osdproto.Locator{Pool: 7}, Hash: 0x44,
+			request := osdproto.Request{Object: "reply-v8-codec", Locator: cephosd.Locator{Pool: 7}, Hash: 0x44,
 				Operations: []osdproto.Operation{{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 2, Length: 5}}}
 			if tc.name == "success" {
 				want.Operations[0].PayloadLength = 16

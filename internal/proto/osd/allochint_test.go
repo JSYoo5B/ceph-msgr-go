@@ -32,7 +32,7 @@ func TestAllocHintSourceLiteralEncodingAndAdmission(t *testing.T) {
 		{Code: ceph.OSDOpSetAllocHint, Data: []byte{1}},
 		{Code: ceph.OSDOpSetAllocHint, Version: 1},
 		{Code: ceph.OSDOpSetAllocHint, Xattr: XattrInput{Name: "x"}},
-		{Code: ceph.OSDOpSetAllocHint, Omap: OmapInput{Header: []byte{}}},
+		{Code: ceph.OSDOpSetAllocHint, Omap: cephosd.OmapInput{Header: []byte{}}},
 		{Code: ceph.OSDOpSetAllocHint, Class: ClassInput{Class: "hello"}},
 		{Code: ceph.OSDOpStat, AllocHint: AllocHintInput{ExpectedObjectSize: 1}},
 		{Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}, AllocHint: AllocHintInput{Flags: 1}},

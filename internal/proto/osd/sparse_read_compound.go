@@ -166,7 +166,7 @@ func ValidateSparseReadCompoundReply(requested []Operation, reply Reply) error {
 			return errors.New("OSD sparse-read compound operation differs from request or payload metadata")
 		}
 		if ambiguous || terminal >= 0 && i > terminal {
-			if op.Result != 0 || op.PayloadLength != 0 || op.Offset != requested.Offset || op.Length != requested.Length || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (XattrResult{}) {
+			if op.Result != 0 || op.PayloadLength != 0 || op.Offset != requested.Offset || op.Length != requested.Length || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (cephosd.XattrResult{}) {
 				return errors.New("OSD sparse-read compound unexecuted or ambiguous operation changed its input or returned output")
 			}
 			continue
@@ -178,7 +178,7 @@ func ValidateSparseReadCompoundReply(requested []Operation, reply Reply) error {
 			}
 			continue
 		}
-		if op.Offset != requested.Offset || op.Length > requested.Length || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (XattrResult{}) {
+		if op.Offset != requested.Offset || op.Length > requested.Length || op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (cephosd.XattrResult{}) {
 			return errors.New("OSD sparse-read compound read extent differs from request")
 		}
 		// A local read sets the extent length to the bytes returned (pinned

@@ -58,14 +58,6 @@ type ClassInput struct {
 	MaxOutputBytes uint32
 }
 
-// ClassResult preserves the echoed cls union and the OSD's output length
-// (the reply's extent.length bytes). Argc is always zero in Tentacle.
-type ClassResult struct {
-	ClassLength, MethodLength, Argc uint8
-	InputLength                     uint32
-	OutputLength                    uint64
-}
-
 func validateClassOperation(op Operation, limit uint32) (uint64, uint64, error) {
 	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) {
 		return 0, 0, ErrRequest
@@ -107,8 +99,8 @@ func encodeClassUnion(e *wire.Encoder, op Operation) {
 	e.Raw(make([]byte, 21))
 }
 
-func decodeClassUnion(d *wire.Decoder) ClassResult {
-	c := ClassResult{ClassLength: d.U8(), MethodLength: d.U8(), Argc: d.U8(), InputLength: d.U32()}
+func decodeClassUnion(d *wire.Decoder) cephosd.ClassResult {
+	c := cephosd.ClassResult{ClassLength: d.U8(), MethodLength: d.U8(), Argc: d.U8(), InputLength: d.U32()}
 	if d.U8() != 0 { // high byte of the overlapping extent.offset
 		d.Fail(message.ErrFrame)
 	}
@@ -126,7 +118,7 @@ func ValidateClassReply(requested Operation, reply OperationResult) error {
 		return cephosd.ErrOperation
 	}
 	c := reply.Class
-	if reply.Code != ceph.OSDOpCall || c.ClassLength != uint8(len(requested.Class.Class)) || c.MethodLength != uint8(len(requested.Class.Method)) || c.InputLength != uint32(len(requested.Data)) || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) {
+	if reply.Code != ceph.OSDOpCall || c.ClassLength != uint8(len(requested.Class.Class)) || c.MethodLength != uint8(len(requested.Class.Method)) || c.InputLength != uint32(len(requested.Data)) || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (cephosd.XattrResult{}) {
 		return errors.New("OSD CALL reply union differs from submitted operation")
 	}
 	if reply.PayloadLength > requested.Class.MaxOutputBytes {

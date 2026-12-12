@@ -96,9 +96,9 @@ func loadChecksumCompoundNativeProof(t *testing.T) checksumCompoundNativeProof {
 
 func checksumCompoundNativeRequest(shape string) Request {
 	c := func(algorithm uint8, offset, length uint64, chunk uint32, seed uint64) Operation {
-		return Operation{Code: ceph.OSDOpChecksum, Offset: offset, Length: length, Checksum: ChecksumInput{Type: algorithm, ChunkSize: chunk, Seed: seed}}
+		return Operation{Code: ceph.OSDOpChecksum, Offset: offset, Length: length, Checksum: cephosd.ChecksumInput{Type: algorithm, ChunkSize: chunk, Seed: seed}}
 	}
-	r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "checksum-compound-codec", Hash: 0x11223344}
+	r := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "checksum-compound-codec", Hash: 0x11223344}
 	switch shape {
 	case "mixed":
 		r.Operations = []Operation{c(cephosd.ChecksumCRC32C, 0, 8, 4, 0x1234), {Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 4, Length: 8}, c(cephosd.ChecksumXXHash64, 0, 16, 0, 0xfedcba9876543210)}

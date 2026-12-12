@@ -79,7 +79,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 		return selected, connections[selected.ID]
 	}
 	rmrange := func(flags osd.OperationFlags, begin, end string) osd.Operation {
-		return osd.Operation{Code: osd.RemoveOmapKeyRange, Flags: flags, Omap: osd.OmapInput{RangeBegin: begin, RangeEnd: end}}
+		return osd.Operation{Code: osd.RemoveOmapKeyRange, Flags: flags, Omap: cephosd.OmapInput{RangeBegin: begin, RangeEnd: end}}
 	}
 	nativeActions := func(ops []osd.Operation) []omapWriteAction {
 		var actions []omapWriteAction
@@ -188,7 +188,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 	main, absent := owned.Objects[0], owned.Objects[1:]
 	header := []byte{0, 0xff, 'h'}
 	steps := []step{
-		{name: "set header before range removals", object: main, ops: []osd.Operation{{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}}},
+		{name: "set header before range removals", object: main, ops: []osd.Operation{{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}}},
 			apply: func(map[string][]byte) { headers[main] = header }},
 		{name: "half-open middle range keeps header", object: main, mirror: true, ops: []osd.Operation{rmrange(0, "b", "c")},
 			apply: func(m map[string][]byte) { delete(m, "b"); delete(m, "b\x00x"); delete(m, "b0") }},
@@ -199,7 +199,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 			apply: func(m map[string][]byte) { delete(m, "c"); delete(m, "c0"); delete(m, "\xff") }},
 		{name: "range removal on absent object is ENOENT", object: absent[0], code: -2, results: []int32{-2}, mirror: true, ops: []osd.Operation{rmrange(0, "a", "b")}},
 		{name: "FAILOK range removal on absent object then set creates", object: absent[1], mirror: true, results: []int32{-2, 0},
-			ops:   []osd.Operation{rmrange(osd.FailOK, "a", "b"), {Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "created", Value: []byte("1")}}}}},
+			ops:   []osd.Operation{rmrange(osd.FailOK, "a", "b"), {Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "created", Value: []byte("1")}}}}},
 			apply: func(m map[string][]byte) { m["created"] = []byte("1") }},
 	}
 	for _, tc := range steps {
