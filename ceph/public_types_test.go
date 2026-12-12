@@ -124,6 +124,13 @@ func internalTypeUses(fset *token.FileSet, pkg *types.Package) []string {
 			}
 			return first(t.Elem())
 		case *types.Signature:
+			// Type parameters of a generic function are part of its
+			// signature even when no value parameter uses them.
+			for i := range t.TypeParams().Len() {
+				if m := first(t.TypeParams().At(i)); m != nil {
+					return m
+				}
+			}
 			if m := first(t.Params()); m != nil {
 				return m
 			}
@@ -156,6 +163,12 @@ func internalTypeUses(fset *token.FileSet, pkg *types.Package) []string {
 				}
 			}
 		case *types.TypeParam:
+			// A constraint may mention its own parameter, as in
+			// [T interface{ Next() T }]; visit each parameter once.
+			if seen[t] {
+				return nil
+			}
+			seen[t] = true
 			return first(t.Constraint())
 		case *types.Union:
 			for i := range t.Len() {
@@ -317,6 +330,17 @@ func Plain(net.Conn) error { return nil }
 type Compression uint8
 
 const Zstd = Compression(transport.CompAlgZstd)
+
+func GenericFunc[T transport.Tag]() {}
+
+type Recursive[T interface{ Next() T }] struct{}
+
+type RecursiveInternal[T interface {
+	Next() T
+	Frame() transport.Frame
+}] struct{}
+
+func RecursiveFunc[T interface{ Next() T }](T) {}
 `
 	exports, _ := moduleExports(t)
 	fset := token.NewFileSet()
@@ -330,7 +354,7 @@ const Zstd = Compression(transport.CompAlgZstd)
 		t.Fatal(err)
 	}
 	got := internalTypeUses(fset, pkg)
-	want := []string{"type Callback", "type Embedded", "type Field", "type Generic", "type Iface", "type Method", "func Open", "func Param", "type Promoted", "type Slice", "const Typed", "var Inferred"}
+	want := []string{"type Callback", "type Embedded", "type Field", "type Generic", "type Iface", "type Method", "func Open", "func Param", "type Promoted", "type Slice", "const Typed", "var Inferred", "func GenericFunc", "type RecursiveInternal"}
 	sort.Strings(want)
 	var names []string
 	for _, g := range got {
