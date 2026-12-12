@@ -24,7 +24,6 @@
 package mds
 
 import (
-	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 )
@@ -35,7 +34,8 @@ const (
 	MaxClientFeatureBytes uint32 = 64 << 10
 )
 
-var ErrMap = errors.New("ceph mds: invalid current map wire data")
+// ErrMap is ceph/mds ErrMap.
+var ErrMap = cephmds.ErrMap
 
 const (
 	StateDNE          int32 = 0

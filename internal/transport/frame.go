@@ -138,9 +138,11 @@ const (
 // compressed with the negotiated method.
 const FrameEarlyDataCompressed byte = 0x1
 
+// ErrCRC and ErrAborted are frame-layer sentinels; messenger declares the
+// public kinds they match (ErrorKinds).
 var (
-	ErrCRC     = errors.New("ceph messenger: CRC mismatch")
-	ErrAborted = errors.New("ceph messenger: aborted frame")
+	ErrCRC     error = &connectionError{msg: "ceph messenger: CRC mismatch"}
+	ErrAborted error = &connectionError{msg: "ceph messenger: aborted frame"}
 )
 
 type Frame struct {

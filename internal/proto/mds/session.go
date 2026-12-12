@@ -2,7 +2,6 @@ package mds
 
 import (
 	"bytes"
-	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -93,7 +92,8 @@ var CephFSCharmapClientFeatures = []byte{0xff, 0xb7, 0x5c, 0, 0, 0, 0, 0}
 // for completed-request trimming; no metadata request exists in this stage.
 const NoOldestClientTID = ^uint64(0)
 
-var ErrSession = errors.New("ceph mds: invalid client session wire data")
+// ErrSession is ceph/mds ErrSession.
+var ErrSession = cephmds.ErrSession
 
 // FeatureBitsetHas tests bit in a raw feature_bitset_t byte image.
 func FeatureBitsetHas(raw []byte, bit uint) bool {

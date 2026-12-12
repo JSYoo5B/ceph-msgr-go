@@ -41,7 +41,6 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -56,8 +55,17 @@ const (
 	magic   uint64 = 0xff009cad8826aa55
 )
 
-var ErrKey = errors.New("cephx: invalid or unsupported key")
-var ErrIntegrity = errors.New("cephx: ciphertext integrity check failed")
+// ErrKey keeps its own message and matches ceph.ErrKey, which has the same
+// meaning.
+var ErrKey error = &keyError{msg: "cephx: invalid or unsupported key"}
+
+// ErrIntegrity is ceph.ErrIntegrity.
+var ErrIntegrity = ceph.ErrIntegrity
+
+type keyError struct{ msg string }
+
+func (e *keyError) Error() string { return e.msg }
+func (e *keyError) Unwrap() error { return ceph.ErrKey }
 
 // Key is immutable. Credentials are never included in String or error output.
 type Key struct {

@@ -1,7 +1,6 @@
 package mgr
 
 import (
-	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
@@ -37,14 +36,15 @@ import (
 // and the metric payload variants are kept opaque, each as its complete
 // length-delimited encoding, whose boundary the decoder proves.
 
-// ErrMgrCounterSchema reports packed counters that do not match the
-// declarations of their connection.
-var ErrMgrCounterSchema = errors.New("ceph messenger: MGR report counters do not match their declarations")
+// ErrMgrCounterSchema is ceph/mgr ErrMgrCounterSchema: packed counters that
+// do not match the declarations of their connection.
+var ErrMgrCounterSchema = cephmgr.ErrMgrCounterSchema
 
 // ErrMgrCounterSchemaLimit refuses a report whose new declarations would
 // take one connection's retained counter types past MaxMgrCounterSchemaTypes
-// or MaxMgrCounterSchemaPathBytes. It wraps wire.ErrLimit.
-var ErrMgrCounterSchemaLimit = errors.New("ceph messenger: MGR counter declarations exceed the connection's bound")
+// or MaxMgrCounterSchemaPathBytes. It is ceph/mgr ErrMgrCounterSchemaLimit;
+// the refusal also wraps wire.ErrLimit.
+var ErrMgrCounterSchemaLimit = cephmgr.ErrMgrCounterSchemaLimit
 
 // The retained counter-type bounds of one connection (MgrCounterSchema).
 const (

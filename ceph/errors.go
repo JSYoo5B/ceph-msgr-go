@@ -31,3 +31,39 @@ var ErrMonMessageContent = errors.New("ceph messenger: invalid MON-role message 
 // negotiated features do not select (the pinned encoder would write another
 // form).
 var ErrMonMessageFeature = errors.New("ceph messenger: session features do not select this MON-role message encoding")
+
+// ErrAuthentication means a local authentication check failed on a
+// connection: a secure frame or the AUTH_SIGNATURE exchange did not
+// authenticate, or the peer authenticated an identity, FSID or address other
+// than the one the session was opened for. It is not a server rejection,
+// which is an AuthenticationError.
+var ErrAuthentication = errors.New("ceph messenger: frame authentication failed")
+
+// ErrIntegrity means a CephX ciphertext failed its integrity check: the key
+// does not decrypt it, or it was altered.
+var ErrIntegrity = errors.New("cephx: ciphertext integrity check failed")
+
+// ErrTicket means a CephX ticket the session needs is missing, expired or
+// malformed, or may predate the auth epoch's key refresh on a MON.
+var ErrTicket = errors.New("cephx: missing, expired or malformed ticket")
+
+// ErrTicketIssue refuses CephX ticket material that cannot be issued: an
+// invalid key, a lifetime outside utime_t or caps beyond their bound.
+var ErrTicketIssue = errors.New("cephx: ticket cannot be issued")
+
+// ErrRotating marks a rotating-secret reply that is not a
+// CEPHX_GET_ROTATING_KEY response or whose encrypted set does not decode.
+var ErrRotating = errors.New("cephx: invalid rotating secrets reply")
+
+// ErrMonPeerSecret refuses a MON-role authorizer secret that cannot seal a
+// ticket.
+var ErrMonPeerSecret = errors.New("cephx: invalid MON-role authorizer secret")
+
+// ErrRelease refuses a monitor whose minimum release is earlier than
+// Tentacle, the earliest release family this library supports.
+var ErrRelease = errors.New("ceph: monitor minimum release is earlier than Tentacle")
+
+// ErrDaemonClientContent refuses daemon content the pinned encoder could not
+// have written: a malformed raw structure, subscription names that are empty
+// or repeated, too many entries, or a frame over the limit. Nothing was sent.
+var ErrDaemonClientContent = errors.New("ceph messenger: invalid daemon MGR or subscription content")

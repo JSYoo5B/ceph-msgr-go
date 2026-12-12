@@ -49,7 +49,7 @@ import (
 // advertises the MOSDOp and MOSDOpReply selectors (OSDPublicFeatures), so a
 // Tentacle peer writes MOSDOp 9/3; a session without the full SERVER_SQUID
 // mask is admitted MOSDOp 8/3 only, and any other version ends the
-// session with osdproto.ErrRequestVersion. Replies are written 8/2 and MOSDMap
+// session with ceph/osd ErrRequestVersion. Replies are written 8/2 and MOSDMap
 // 4/3; a session that lacks a bit selecting them refuses the send with
 // ErrPeerFeature before any write.
 //

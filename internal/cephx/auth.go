@@ -31,7 +31,8 @@ const (
 	OSDDaemonServices = ceph.EntityTypeMon | ceph.EntityTypeOSD | ceph.EntityTypeMgr | ceph.EntityTypeAuth
 )
 
-var ErrTicket = errors.New("cephx: missing, expired or malformed ticket")
+// ErrTicket is ceph.ErrTicket.
+var ErrTicket = ceph.ErrTicket
 
 type Ticket struct {
 	Key                 Key

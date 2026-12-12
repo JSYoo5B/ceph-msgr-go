@@ -1,7 +1,6 @@
 package cephx
 
 import (
-	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"slices"
 	"time"
@@ -35,9 +34,9 @@ const (
 	maxRotatingKeys = 16
 )
 
-// ErrRotating marks a rotating-secret reply that is not a CEPHX_GET_ROTATING_KEY
-// response or whose encrypted set does not decode.
-var ErrRotating = errors.New("cephx: invalid rotating secrets reply")
+// ErrRotating is ceph.ErrRotating: a rotating-secret reply that is not a
+// CEPHX_GET_ROTATING_KEY response or whose encrypted set does not decode.
+var ErrRotating = ceph.ErrRotating
 
 // RotatingRequest is the MAuth auth_payload of a rotating-secret request: the
 // CephX request header alone.

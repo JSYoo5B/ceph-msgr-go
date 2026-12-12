@@ -65,8 +65,9 @@ func compressionSupported(method CompressionAlgorithm) bool {
 func CompressionSupported(method CompressionAlgorithm) bool { return compressionSupported(method) }
 
 // ErrCompression marks a compression or decompression failure. A decode failure
-// is a framing error from the caller's point of view.
-var ErrCompression = errors.New("ceph messenger: compression")
+// is a framing error from the caller's point of view. Messenger declares the
+// public kind it matches (ErrorKinds).
+var ErrCompression error = &connectionError{msg: "ceph messenger: compression"}
 
 // defaultCompressMinSize is the smallest total segment size this client
 // compresses; smaller frames go onwire uncompressed (flag clear). It is a
