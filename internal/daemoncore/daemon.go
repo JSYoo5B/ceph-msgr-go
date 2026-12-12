@@ -185,7 +185,6 @@ type Daemon struct {
 	changed  chan struct{}
 	closed   bool
 	failure  error
-	auth     *cephx.Client // Published snapshots are immutable.
 	identity presence.Identity
 	fsid     [16]byte
 	monMap   maps.Mon
@@ -196,16 +195,9 @@ type Daemon struct {
 	monGeneration uint64
 	sessions      map[*messenger.Session]struct{}
 	pending       []daemonAuthRequest
-	lastRenewal   time.Time
-	lastRotating  time.Time
-	renewals      uint64
 
-	ring           cephx.RotatingSecrets
-	ringGeneration uint64
-	invalidations  uint64
-	ringSession    uint64
-	ringReceived   time.Time
-	staleRotating  uint64
+	// cred are the daemon's tickets and rotating secrets.
+	cred credentials
 
 	listeners map[*Acceptor]struct{}
 	globalSeq atomic.Uint64
@@ -275,7 +267,7 @@ func CheckOptions(options *Options) error {
 func New(ctx context.Context, options Options, auth *cephx.Client, role Role) (*Daemon, error) {
 	var err error
 	base, cancel := context.WithCancel(context.Background())
-	d := &Daemon{options: options, role: role, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), auth: auth, sessions: make(map[*messenger.Session]struct{}), sends: make(map[*daemonMonitorSend]struct{})}
+	d := &Daemon{options: options, role: role, ctx: base, cancel: cancel, wake: make(chan struct{}, 1), changed: make(chan struct{}), cred: credentials{auth: auth}, sessions: make(map[*messenger.Session]struct{}), sends: make(map[*daemonMonitorSend]struct{})}
 	if d.hooks = daemon.HooksFrom(ctx); d.hooks != nil {
 		d.hooks.PendingSends = func() int {
 			d.mu.Lock()
@@ -524,8 +516,8 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	stop := context.AfterFunc(d.ctx, release)
 	defer func() { stop(); release() }()
 	d.mu.Lock()
-	auth := connect.CopyAuth(d.auth)
-	gid, invalidations := d.identity.GlobalID, d.invalidations
+	auth := d.cred.ticket()
+	gid, invalidations := d.identity.GlobalID, d.cred.invalidations
 	d.mu.Unlock()
 	conn, err := d.options.DialContext(linked, "tcp", target.Endpoint)
 	if err != nil {
@@ -638,12 +630,12 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	if d.identity.GlobalID == 0 {
 		d.identity.GlobalID = transport.GlobalID
 	}
-	if d.invalidations != invalidations {
+	if d.cred.invalidations != invalidations {
 		// An auth epoch increased while this session authenticated; its
 		// handshake tickets may predate the wipe. Renew them in session.
 		auth = connect.InvalidateAuthTickets(auth)
 	}
-	d.auth = auth
+	d.cred.auth = auth
 	d.monReady = true
 	if delivery.Release != nil {
 		delivery.Release()
@@ -770,16 +762,16 @@ func (d *Daemon) maintain(s *messenger.Session) {
 	outstanding := func(rotating bool) bool {
 		return slices.ContainsFunc(d.pending, func(r daemonAuthRequest) bool { return r.rotating == rotating })
 	}
-	if !outstanding(false) && now.Sub(d.lastRenewal) >= time.Second && ticketsNeedRenewal(d.auth, now) {
-		if payload, err := d.auth.RenewalRequest(); err == nil {
-			d.pending = append(d.pending, daemonAuthRequest{deadline: deadline, generation: d.monGeneration, authEpoch: d.monMap.AuthEpoch, invalidations: d.invalidations})
-			d.lastRenewal = now
+	if !outstanding(false) && now.Sub(d.cred.lastRenewal) >= time.Second && ticketsNeedRenewal(d.cred.auth, now) {
+		if payload, err := d.cred.auth.RenewalRequest(); err == nil {
+			d.pending = append(d.pending, daemonAuthRequest{deadline: deadline, generation: d.monGeneration, authEpoch: d.monMap.AuthEpoch, invalidations: d.cred.invalidations})
+			d.cred.lastRenewal = now
 			messages = append(messages, mon.AuthMessageRequest(payload, d.monMap.Epoch))
 		}
 	}
-	if !outstanding(true) && now.Sub(d.lastRotating) >= time.Second && d.ring.NeedsRefresh(now, d.options.ServiceTicketTTL) {
-		d.pending = append(d.pending, daemonAuthRequest{rotating: true, deadline: deadline, generation: d.monGeneration, authEpoch: d.monMap.AuthEpoch, invalidations: d.invalidations})
-		d.lastRotating = now
+	if !outstanding(true) && now.Sub(d.cred.lastRotating) >= time.Second && d.cred.ring.NeedsRefresh(now, d.options.ServiceTicketTTL) {
+		d.pending = append(d.pending, daemonAuthRequest{rotating: true, deadline: deadline, generation: d.monGeneration, authEpoch: d.monMap.AuthEpoch, invalidations: d.cred.invalidations})
+		d.cred.lastRotating = now
 		messages = append(messages, mon.AuthMessageRequest(cephx.RotatingRequest(), d.monMap.Epoch))
 	}
 	d.mu.Unlock()
@@ -852,9 +844,7 @@ func (h *daemonSession) handle(m message.Message) error {
 			// A service-key wipe committed a new auth epoch. Discard the
 			// held set and service tickets; requests sent before this
 			// point can no longer publish (daemonAuthRequest.authEpoch).
-			d.ring = cephx.RotatingSecrets{}
-			d.invalidations++
-			d.auth = connect.InvalidateAuthTickets(d.auth)
+			d.cred.invalidate()
 			d.wakeWorker()
 		}
 		d.monMap = mon
@@ -884,7 +874,7 @@ func (h *daemonSession) authReply(m message.Message) error {
 	}
 	request := d.pending[0]
 	d.pending = d.pending[1:]
-	auth := connect.CopyAuth(d.auth)
+	auth := d.cred.ticket()
 	gid := d.identity.GlobalID
 	d.mu.Unlock()
 	if reply.Result != 0 {
@@ -905,9 +895,8 @@ func (h *daemonSession) authReply(m message.Message) error {
 			return err
 		}
 		d.mu.Lock()
-		if d.OwnsLocked(h.admission.Session) && request.authEpoch == d.monMap.AuthEpoch && request.invalidations == d.invalidations {
-			d.auth = auth
-			d.renewals++
+		if d.OwnsLocked(h.admission.Session) && request.authEpoch == d.monMap.AuthEpoch && request.invalidations == d.cred.invalidations {
+			d.cred.renewed(auth)
 			d.SignalLocked()
 		}
 		d.mu.Unlock()
@@ -922,15 +911,12 @@ func (h *daemonSession) authReply(m message.Message) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.OwnsLocked(h.admission.Session) || request.generation != d.monGeneration || request.authEpoch != d.monMap.AuthEpoch || request.invalidations != d.invalidations {
-		d.staleRotating++
+	if !d.OwnsLocked(h.admission.Session) || request.generation != d.monGeneration || request.authEpoch != d.monMap.AuthEpoch || request.invalidations != d.cred.invalidations {
+		d.cred.staleRotating++
 		d.wakeWorker()
 		return nil
 	}
-	d.ring = ring
-	d.ringGeneration++
-	d.ringSession = request.generation
-	d.ringReceived = time.Now()
+	d.cred.publish(ring, request.generation)
 	d.SignalLocked()
 	return nil
 }
@@ -944,14 +930,14 @@ func (d *Daemon) RotatingKey(id uint64) (cephx.Key, bool) {
 }
 
 // RotatingKeyLocked is RotatingKey with the daemon's lock held.
-func (d *Daemon) RotatingKeyLocked(id uint64) (cephx.Key, bool) { return d.ring.Lookup(id) }
+func (d *Daemon) RotatingKeyLocked(id uint64) (cephx.Key, bool) { return d.cred.rotatingKey(id) }
 
 // Ticket returns a copy of the held authentication state for building
 // service authorizers.
 func (d *Daemon) Ticket() *cephx.Client {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return connect.CopyAuth(d.auth)
+	return d.cred.ticket()
 }
 
 // Identity returns the admitted identity.
@@ -997,24 +983,11 @@ func (d *Daemon) StateLocked() presence.State {
 		}
 	}
 	state.Monitor.Generation, state.Monitor.MapEpoch, state.Monitor.AuthEpoch = d.monGeneration, d.monMap.Epoch, d.monMap.AuthEpoch
-	names := map[uint32]string{ceph.EntityTypeAuth: "auth", ceph.EntityTypeMon: "mon", ceph.EntityTypeOSD: "osd", ceph.EntityTypeMDS: "mds", ceph.EntityTypeMgr: "mgr"}
-	for _, service := range []uint32{ceph.EntityTypeAuth, ceph.EntityTypeMon, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMgr} {
-		if ticket, ok := d.auth.Tickets[service]; ok {
-			state.Tickets = append(state.Tickets, presence.Ticket{Service: names[service], SecretID: ticket.SecretID, Expires: ticket.Expires, RenewAfter: ticket.RenewAfter})
-		}
-	}
-	state.Renewals = d.renewals
-	state.RotatingKeys = d.rotatingKeysLocked()
-	state.StaleRotatingReplies = d.staleRotating
+	state.Tickets = d.cred.tickets()
+	state.Renewals = d.cred.renewals
+	state.RotatingKeys = d.cred.rotatingKeys()
+	state.StaleRotatingReplies = d.cred.staleRotating
 	return state
-}
-
-func (d *Daemon) rotatingKeysLocked() presence.RotatingKeys {
-	keys := presence.RotatingKeys{MaxVersion: d.ring.MaxVersion, Generation: d.ringGeneration, Invalidations: d.invalidations, MonitorGeneration: d.ringSession, Received: d.ringReceived}
-	for _, key := range d.ring.Keys {
-		keys.Keys = append(keys.Keys, presence.RotatingKey{ID: key.ID, Expires: key.Expires})
-	}
-	return keys
 }
 
 // TerminalLocked is the cause that ends waits. Lock held.
@@ -1040,8 +1013,7 @@ func (d *Daemon) Terminal() error {
 func (d *Daemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.RotatingKeys, error) {
 	for {
 		d.mu.Lock()
-		if d.ringGeneration > after && len(d.ring.Keys) > 0 {
-			keys := d.rotatingKeysLocked()
+		if keys, ok := d.cred.published(after); ok {
 			d.mu.Unlock()
 			return keys, nil
 		}
