@@ -58,7 +58,8 @@ import (
 // MON control channel. Authentication, in-session ticket renewal,
 // rotating-secret refresh (the MDS service's rotating secrets, which verify
 // the authorizers of peers dialing this MDS) and MON reconnection are those
-// of the daemon core (Daemon), including which causes end the daemon. The daemon itself subscribes only to the MonMap; the consumer
+// of the daemon core (internal/daemoncore), including which causes end the
+// daemon. The daemon itself subscribes only to the MonMap; the consumer
 // subscribes to mdsmap, mgrmap and osdmap (MonitorSession.Subscribe), as
 // a stock MDS does. Nothing is sent on the consumer's behalf: no beacon
 // schedule, no beacon-seq bookkeeping, no resend after reconnection.

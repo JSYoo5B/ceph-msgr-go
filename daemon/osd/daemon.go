@@ -52,7 +52,7 @@ import (
 // MON control channel. The authentication, in-session ticket renewal,
 // rotating-secret refresh (the OSD service's rotating secrets, which verify
 // heartbeat authorizers) and MON reconnection are those of the daemon core
-// (Daemon), including which causes end the daemon. The daemon
+// (internal/daemoncore), including which causes end the daemon. The daemon
 // itself subscribes only to the MonMap; the consumer subscribes to osdmap,
 // osd_pg_creates and mgrmap (MonitorSession.Subscribe). No message is
 // sent on the consumer's behalf: no boot, beacon, alive or failure report,
