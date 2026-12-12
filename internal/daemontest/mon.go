@@ -15,9 +15,9 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -102,9 +102,9 @@ func NewFakeMon(t *testing.T) *FakeMon {
 
 // Options returns daemon options whose MON is f: identity mgr.x with the
 // test credential, short timeouts and every dial served by f.
-func (f *FakeMon) Options() presence.Options {
+func (f *FakeMon) Options() daemoncore.Options {
 	key, _ := clienttest.CredentialKey()
-	return presence.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "mgr.x", Key: key, ConnectTimeout: time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second, DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+	return daemoncore.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "mgr.x", Key: key, ConnectTimeout: time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second, DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		client, peer := net.Pipe()
 		go f.Serve(peer)
 		return client, nil

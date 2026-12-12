@@ -12,7 +12,7 @@ import (
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -24,10 +24,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// presenceCore reaches the daemon core's constructor and CephX state, which
-// package presence keeps out of its API.
-var presenceCore = daemon.PresenceOf[presence.Daemon, presence.Options, presence.Role]()
 
 // MGR daemon-role MON control channel (protocol stage 3, SPEC.md "Protocol
 // stages").
@@ -157,7 +153,7 @@ type State struct {
 // Daemon is one MGR daemon identity's MON control channel. Its methods are
 // safe for concurrent use. Close releases its connection and worker.
 type Daemon struct {
-	core            *presence.Daemon
+	core            *daemoncore.Daemon
 	subscribeDigest bool
 	maxBufferedMaps int
 
@@ -176,8 +172,8 @@ type Daemon struct {
 // selected), and the MgrMap and MMgrDigest deliveries.
 type presenceRole struct{ daemon *Daemon }
 
-func (r presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
-	return presence.MonitorIdentity{}, false
+func (r presenceRole) MonitorIdentity() (daemoncore.MonitorIdentity, bool) {
+	return daemoncore.MonitorIdentity{}, false
 }
 
 func (r presenceRole) MonitorSubscribe(hostname string, _ uint32) (message.Message, error) {
@@ -188,9 +184,9 @@ func (r presenceRole) MonitorSubscribe(hostname string, _ uint32) (message.Messa
 	return subscribe, nil
 }
 
-func (r presenceRole) MonitorInbound(admission *presence.Admission, _ *messenger.Transport) presence.Delivery {
+func (r presenceRole) MonitorInbound(admission *daemoncore.Admission, _ *messenger.Transport) daemoncore.Delivery {
 	h := &monSession{daemon: r.daemon, admission: admission}
-	return presence.Delivery{Deliver: h.handle, Release: h.release}
+	return daemoncore.Delivery{Deliver: h.handle, Release: h.release}
 }
 
 // Dial authenticates options.Identity to a MON as the MGR entity
@@ -218,13 +214,13 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	core := presence.Options{
+	core := daemoncore.Options{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, Hostname: options.Hostname, ServiceTicketTTL: options.ServiceTicketTTL,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
 		KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize, DialContext: options.DialContext,
 	}
-	if err := presence.CheckOptions(&core); err != nil {
+	if err := daemoncore.CheckOptions(&core); err != nil {
 		return nil, err
 	}
 	if options.MaxBufferedMaps == 0 {
@@ -238,7 +234,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 		return nil, err
 	}
 	d := &Daemon{subscribeDigest: options.SubscribeDigest, maxBufferedMaps: options.MaxBufferedMaps}
-	if d.core, err = presenceCore.New(ctx, core, auth, presenceRole{d}); err != nil {
+	if d.core, err = daemoncore.New(ctx, core, auth, presenceRole{d}); err != nil {
 		return nil, err
 	}
 	if err := d.core.Start(ctx); err != nil {
@@ -250,7 +246,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 // mgrSession is the MGR role's delivery of one MON session.
 type monSession struct {
 	daemon    *Daemon
-	admission *presence.Admission
+	admission *daemoncore.Admission
 	released  bool // The session was published; guarded by the core's lock.
 	buffered  *cephmaps.Mgr
 }
@@ -600,11 +596,24 @@ func (d *Daemon) Close() error { return d.core.Close() }
 func (d *Daemon) Listen(options presence.ListenerOptions) (*presence.Listener, error) {
 	gid := d.core.Identity().GlobalID
 	role := presence.ListenerRole{
-		Self: uint8(ceph.EntityTypeMgr), Service: ceph.EntityTypeMgr, ServerID: func() uint64 { return gid },
+		Self: uint8(ceph.EntityTypeMgr), ServerID: func() uint64 { return gid },
 		Peers: map[uint8]messenger.AcceptPeerFeatures{
 			uint8(ceph.EntityTypeOSD):    {Supported: policy.MgrOSDPeerFeatures, Required: policy.MgrOSDPeerRequiredFeatures},
 			uint8(ceph.EntityTypeClient): {Supported: policy.MgrClientPeerFeatures, Required: policy.MgrClientPeerRequiredFeatures},
 		},
 	}
-	return d.core.Listen(options, role)
+	core := d.core.Options()
+	host := presence.ListenerHost{
+		Verifier: policy.ServiceVerifier(ceph.EntityTypeMgr, d.core.RotatingKey), GlobalSeq: d.core.NextGlobalSeq,
+		KeepaliveInterval: core.KeepaliveInterval, KeepaliveTimeout: core.KeepaliveTimeout, MaxFrameSize: core.MaxFrameSize,
+		Acceptor: d.core.Register,
+	}
+	l, err := presence.Listen(host, options, role)
+	if err != nil {
+		return nil, err
+	}
+	if hooks := d.core.Hooks(); hooks != nil && hooks.AfterListenerPublished != nil {
+		hooks.AfterListenerPublished(l)
+	}
+	return l, nil
 }

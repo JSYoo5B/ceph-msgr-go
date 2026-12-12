@@ -13,6 +13,7 @@ import (
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -30,10 +31,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// presenceCore reaches the daemon core's constructor and CephX state, which
-// package presence keeps out of its API.
-var presenceCore = daemon.PresenceOf[presence.Daemon, presence.Options, presence.Role]()
 
 // OSD daemon role, part 1 (internal/osdrole states the source facts it rests
 // on; these doc comments are its contract): an OSD identity's MON control
@@ -152,8 +149,8 @@ type presenceRole struct {
 	maxInboundBytes uint64
 }
 
-func (r *presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
-	return presence.MonitorIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: policy.OSDMonFeatures, Required: policy.OSDPeerRequiredFeatures}, true
+func (r *presenceRole) MonitorIdentity() (daemoncore.MonitorIdentity, bool) {
+	return daemoncore.MonitorIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(r.id), Addresses: r.public, Supported: policy.OSDMonFeatures, Required: policy.OSDPeerRequiredFeatures}, true
 }
 
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
@@ -168,7 +165,7 @@ const ()
 // Daemon is one OSD identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connection and worker.
 type Daemon struct {
-	core *presence.Daemon
+	core *daemoncore.Daemon
 	role *presenceRole
 	id   int32
 	// generations counts the MGR and heartbeat sessions this daemon dialed.
@@ -211,14 +208,14 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err := checkOSDAddresses(options.PublicAddresses); err != nil {
 		return nil, err
 	}
-	core := presence.Options{
+	core := daemoncore.Options{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, Hostname: options.Hostname, ServiceTicketTTL: options.ServiceTicketTTL,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
 		KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize,
 	}
 	core.DialContext = options.DialContext
-	if err := presence.CheckOptions(&core); err != nil {
+	if err := daemoncore.CheckOptions(&core); err != nil {
 		return nil, err
 	}
 	limit, err := daemon.Limit(options.MaxInboundBytes, core.MaxFrameSize)
@@ -230,7 +227,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 		return nil, err
 	}
 	role := &presenceRole{id: id, public: slices.Clone(options.PublicAddresses), maxInboundBytes: limit}
-	d, err := presenceCore.New(ctx, core, auth, role)
+	d, err := daemoncore.New(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
 	}
@@ -273,13 +270,13 @@ func (o *Daemon) Close() error { return o.core.Close() }
 
 // rotatingKey is the exact-ID lookup of a held rotating OSD secret.
 func (o *Daemon) rotatingKey(id uint64) (cephx.Key, bool) {
-	return presenceCore.RotatingKey(o.core, id)
+	return o.core.RotatingKey(id)
 }
 
 // ticket returns a copy of the held authentication state for building
 // service authorizers.
 func (o *Daemon) ticket() *cephx.Client {
-	return presenceCore.Ticket(o.core)
+	return o.core.Ticket()
 }
 
 // ControlMessage is one inbound message of an OSD-role session, in arrival
@@ -394,9 +391,9 @@ func decodeOSDControl(m message.Message, peer uint8, generation uint64, limit ui
 
 // monitorInbound queues the OSD role's MON session messages; overflow ends
 // the session with ErrInboundOverflow.
-func (r *presenceRole) MonitorInbound(admission *presence.Admission, _ *messenger.Transport) presence.Delivery {
+func (r *presenceRole) MonitorInbound(admission *daemoncore.Admission, _ *messenger.Transport) daemoncore.Delivery {
 	queue := daemon.NewQueue[ControlMessage](r.maxInboundBytes)
-	return presence.Delivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
+	return daemoncore.Delivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
 		out, err := decodeOSDControl(m, uint8(ceph.EntityTypeMon), admission.Generation, admission.MaxFrameSize)
 		if err != nil {
 			return err
