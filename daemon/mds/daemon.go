@@ -12,10 +12,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
@@ -29,10 +29,6 @@ import (
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// presenceCore reaches the daemon core's constructor and CephX state, which
-// package presence keeps out of its API.
-var presenceCore = daemon.PresenceOf[presence.Daemon, presence.Options, presence.Role]()
 
 // MDS daemon role, part 1: MON/MGR control and rank identity (protocol stage
 // 3, SPEC.md "Protocol stages"). internal/mdsrole states the source facts
@@ -62,7 +58,8 @@ var presenceCore = daemon.PresenceOf[presence.Daemon, presence.Options, presence
 // MON control channel. Authentication, in-session ticket renewal,
 // rotating-secret refresh (the MDS service's rotating secrets, which verify
 // the authorizers of peers dialing this MDS) and MON reconnection are those
-// of the daemon core (Daemon), including which causes end the daemon. The daemon itself subscribes only to the MonMap; the consumer
+// of the daemon core (internal/daemoncore), including which causes end the
+// daemon. The daemon itself subscribes only to the MonMap; the consumer
 // subscribes to mdsmap, mgrmap and osdmap (MonitorSession.Subscribe), as
 // a stock MDS does. Nothing is sent on the consumer's behalf: no beacon
 // schedule, no beacon-seq bookkeeping, no resend after reconnection.
@@ -188,21 +185,21 @@ func (r *presenceRole) identity(supported, required uint64) policy.DaemonIdentit
 	return policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeMDS), ID: r.naming.Load().name, Addresses: r.addresses, Supported: supported, Required: required}
 }
 
-func (r *presenceRole) MonitorIdentity() (presence.MonitorIdentity, bool) {
+func (r *presenceRole) MonitorIdentity() (daemoncore.MonitorIdentity, bool) {
 	i := r.identity(policy.MDSMonFeatures, policy.MDSMonRequiredFeatures)
-	return presence.MonitorIdentity{EntityType: i.EntityType, ID: i.ID, Addresses: i.Addresses, Supported: i.Supported, Required: i.Required}, true
+	return daemoncore.MonitorIdentity{EntityType: i.EntityType, ID: i.ID, Addresses: i.Addresses, Supported: i.Supported, Required: i.Required}, true
 }
 
 // MonitorSubscribe subscribes to the MonMap only: the consumer subscribes
 // to everything else (MonitorSession.Subscribe).
 func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.Message, error) {
-	return mon.SubscribeItems([]cephmon.SubscribeItem{{What: "monmap"}}, hostname, limit)
+	return daemoncore.SubscribeMonMap(hostname, limit)
 }
 
 // Daemon is one MDS identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connections and workers.
 type Daemon struct {
-	core *presence.Daemon
+	core *daemoncore.Daemon
 	role *presenceRole
 	// generations counts the MGR sessions this daemon dialed,
 	// objectGenerations its OSD sessions; objectTransactions is the TID
@@ -243,13 +240,13 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err := checkMDSAddresses(options.Addresses); err != nil {
 		return nil, err
 	}
-	core := presence.Options{
+	core := daemoncore.Options{
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, ConnectionMode: options.ConnectionMode,
 		ExpectedFSID: options.ExpectedFSID, Hostname: options.Hostname, ServiceTicketTTL: options.ServiceTicketTTL,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
 		KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize, DialContext: options.DialContext,
 	}
-	if err := presence.CheckOptions(&core); err != nil {
+	if err := daemoncore.CheckOptions(&core); err != nil {
 		return nil, err
 	}
 	limit, err := daemon.Limit(options.MaxInboundBytes, core.MaxFrameSize)
@@ -272,7 +269,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	}
 	role := &presenceRole{addresses: presence.WireAddresses(options.Addresses), maxInboundBytes: limit}
 	role.naming.Store(&mdsNaming{name: RankNone})
-	d, err := presenceCore.New(ctx, core, auth, role)
+	d, err := daemoncore.New(ctx, core, auth, role)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +356,7 @@ func (m *Daemon) Close() error { return m.core.Close() }
 // ticket returns a copy of the held authentication state for building
 // service authorizers.
 func (m *Daemon) ticket() *cephx.Client {
-	return presenceCore.Ticket(m.core)
+	return m.core.Ticket()
 }
 
 // RoleMap is a received MMDSMap as this daemon sees it. Update is the map
@@ -468,18 +465,11 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 // MonitorInbound queues the MDS role's MON session messages, an MDSMap with
 // the entry of the global ID the transport authenticated. Overflow ends the
 // daemon (presence.TerminalError), so no MDSMap transition is dropped.
-func (r *presenceRole) MonitorInbound(admission *presence.Admission, transport *messenger.Transport) presence.Delivery {
-	queue, globalID := daemon.NewQueue[ControlMessage](r.maxInboundBytes), transport.GlobalID
-	return presence.Delivery{Queue: queue, Inbound: true, Deliver: func(m message.Message) error {
-		out, err := decodeMDSControl(m, uint8(ceph.EntityTypeMon), admission.Generation, globalID, admission.MaxFrameSize)
-		if err != nil {
-			return err
-		}
-		if !queue.Push(out, daemon.Cost(m)) {
-			return &presence.TerminalError{Err: ErrInboundOverflow}
-		}
-		return nil
-	}}
+func (r *presenceRole) MonitorInbound(admission *daemoncore.Admission, transport *messenger.Transport) daemoncore.Delivery {
+	globalID := transport.GlobalID
+	return daemoncore.QueueDelivery(r.maxInboundBytes, func(m message.Message) (ControlMessage, error) {
+		return decodeMDSControl(m, uint8(ceph.EntityTypeMon), admission.Generation, globalID, admission.MaxFrameSize)
+	}, func() error { return &presence.TerminalError{Err: ErrInboundOverflow} })
 }
 
 // MonitorSession is a handle bound to one admitted MON session of an
@@ -489,12 +479,9 @@ func (r *presenceRole) MonitorInbound(admission *presence.Admission, transport *
 // through Next), an messenger.OutcomeUnknownError when the write started and then
 // failed. Nothing is resent on a replacement session.
 type MonitorSession struct {
-	daemon     *Daemon
-	session    *messenger.Session
-	inbound    *daemon.Queue[ControlMessage]
-	generation uint64
-	endpoint   string
-	features   uint64
+	daemon *Daemon
+	// monitor is the role-neutral part every daemon role's handle shares.
+	monitor *daemoncore.MonitorSession[ControlMessage]
 }
 
 func mdsMonitorExpired(cause error) error {
@@ -504,39 +491,36 @@ func mdsMonitorExpired(cause error) error {
 // Monitor waits under ctx for an admitted MON session and returns a handle
 // bound to it.
 func (m *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
-	h, err := m.core.Monitor(ctx)
+	monitor, err := daemoncore.OpenMonitor[ControlMessage](ctx, m.core, mdsMonitorExpired)
 	if err != nil {
 		return nil, err
 	}
-	return &MonitorSession{daemon: m, session: h.Session, inbound: h.Inbound.(*daemon.Queue[ControlMessage]), generation: h.Generation, features: h.Features, endpoint: h.Endpoint}, nil
+	return &MonitorSession{daemon: m, monitor: monitor}, nil
 }
 
 // Generation is the MON session's local admission count.
-func (s *MonitorSession) Generation() uint64 { return s.generation }
+func (s *MonitorSession) Generation() uint64 { return s.monitor.Generation() }
 
 // Endpoint is the MON session's peer address.
-func (s *MonitorSession) Endpoint() string { return s.endpoint }
+func (s *MonitorSession) Endpoint() string { return s.monitor.Endpoint() }
 
 // Features are the session's negotiated features.
-func (s *MonitorSession) Features() uint64 { return s.features }
+func (s *MonitorSession) Features() uint64 { return s.monitor.Features() }
 
 // Done is closed once the MON session has ended.
-func (s *MonitorSession) Done() <-chan struct{} { return s.session.Done() }
+func (s *MonitorSession) Done() <-chan struct{} { return s.monitor.Done() }
 
 // Next returns the session's oldest undelivered inbound message. After the
 // session ended and its queue drained it returns ErrMonitorExpired with
 // the session's cause. ctx bounds only this wait.
 func (s *MonitorSession) Next(ctx context.Context) (ControlMessage, error) {
-	return s.inbound.Next(ctx, s.session, mdsMonitorExpired)
+	return s.monitor.Next(ctx)
 }
 
-func (s *MonitorSession) limit() uint32 { return s.daemon.core.Options().MaxFrameSize }
+func (s *MonitorSession) limit() uint32 { return s.monitor.Limit() }
 
 func (s *MonitorSession) send(ctx context.Context, message message.Message, err error) error {
-	if err != nil {
-		return err
-	}
-	return s.daemon.core.MonitorSend(ctx, s.session, message, mdsMonitorExpired)
+	return s.monitor.Send(ctx, message, err)
 }
 
 // Subscribe sends MMonSubscribe 3/1 for exactly items (a stock MDS
@@ -546,8 +530,7 @@ func (s *MonitorSession) send(ctx context.Context, message message.Message, err 
 // this session's address vector, or a null map holding only the daemon's
 // own standby entry (MDSMonitor::check_sub).
 func (s *MonitorSession) Subscribe(ctx context.Context, items []cephmon.SubscribeItem) error {
-	message, err := mon.SubscribeItems(items, s.daemon.core.Options().Hostname, s.limit())
-	return s.send(ctx, message, err)
+	return s.monitor.Subscribe(ctx, items, nil)
 }
 
 // SendBeacon sends MMDSBeacon 8/6 with b as given. b.GlobalID must be this

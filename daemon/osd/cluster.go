@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
@@ -220,7 +221,7 @@ type Cluster struct {
 	failed     uint64
 	recent     []ClusterRefusal
 
-	acceptor presence.Acceptor
+	acceptor daemoncore.Acceptor
 }
 
 // Cluster starts this OSD's cluster messenger: it accepts on
@@ -313,7 +314,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true), Lossless: lossless,
 	}
-	c.acceptor = presence.Acceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
+	c.acceptor = daemoncore.Acceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
 	if !d.Publish(&c.acceptor) {
 		c.cancel()
 		lossless.Close()
@@ -350,7 +351,7 @@ func (c *Cluster) record(r ClusterRefusal) { // mu held
 	c.signal()
 }
 
-// start launches the accept worker (presence.Acceptor; daemon lock held).
+// start launches the accept worker (daemoncore.Acceptor; daemon lock held).
 func (c *Cluster) start() {
 	if c.options.Listener != nil {
 		c.wg.Add(1)
@@ -358,7 +359,7 @@ func (c *Cluster) start() {
 	}
 }
 
-// shutdown ends the cluster without blocking (presence.Acceptor).
+// shutdown ends the cluster without blocking (daemoncore.Acceptor).
 func (c *Cluster) shutdown(cause error) {
 	c.mu.Lock()
 	if !c.closed {

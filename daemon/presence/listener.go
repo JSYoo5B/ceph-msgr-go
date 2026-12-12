@@ -212,7 +212,8 @@ const MaxRecentRefusals = 32
 // MGR command peers (CommandListener). Its methods are safe for concurrent
 // use.
 type Listener struct {
-	daemon   *Daemon
+	// remove unregisters the listener from its daemon (ListenerHost.Acceptor).
+	remove   func()
 	options  ListenerOptions
 	listener net.Listener
 	policy   messenger.AcceptPolicy
@@ -238,18 +239,33 @@ type Listener struct {
 	failed     uint64
 	recent     []ListenerRefusal
 	last       PeerIdentity
-
-	acceptor Acceptor
 }
 
 // ListenerRole is what a daemon role's listener presents and admits: its
-// HELLO entity type and CephX service, the SERVER_IDENT numeric name of
-// each handshake and the peer types with their SERVER_IDENT masks.
+// HELLO entity type, the SERVER_IDENT numeric name of each handshake and
+// the peer types with their SERVER_IDENT masks.
 type ListenerRole struct {
 	Self     uint8
-	Service  uint32
 	ServerID func() uint64
 	Peers    map[uint8]messenger.AcceptPeerFeatures
+}
+
+// ListenerHost is the daemon a Listener belongs to, as the daemon role that
+// opens the listener supplies it from its daemon core. Verifier verifies
+// each peer's authorizer with the daemon's rotating secrets of the role's
+// service; GlobalSeq allocates the global sequence the daemon's accepted
+// connections share; KeepaliveInterval, KeepaliveTimeout and MaxFrameSize
+// are the daemon's, the defaults of the listener's own. Acceptor prepares
+// the listener's registration with the daemon: publish registers it and
+// runs start under the daemon's lock, or returns false once the daemon has
+// closed or failed; the daemon's Close and failure then end it with
+// shutdown or close; remove unregisters it once close has joined it.
+type ListenerHost struct {
+	Verifier                            func(peerType uint8, mode messenger.ConnectionMode) messenger.Verifier
+	GlobalSeq                           func() uint64
+	KeepaliveInterval, KeepaliveTimeout time.Duration
+	MaxFrameSize                        uint32
+	Acceptor                            func(start func(), shutdown func(error), close func() error) (publish func() bool, remove func())
 }
 
 func (l *Listener) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
@@ -545,7 +561,9 @@ func (l *Listener) shutdown(cause error) {
 func (l *Listener) Close() error {
 	l.shutdown(messenger.ErrClosed)
 	l.wg.Wait()
-	l.daemon.Remove(&l.acceptor)
+	if l.remove != nil {
+		l.remove()
+	}
 	return nil
 }
 
@@ -788,4 +806,107 @@ func (p *Peer) Configure(ctx context.Context, c cephmgr.MgrConfigureData) error 
 		return daemon.NotSent(cause)
 	}
 	return p.session.Deliver(ctx, m)
+}
+
+// Listen starts accepting sessions on options.Listener as role presents
+// the daemon of host. host.Verifier, the daemon's rotating secrets of the
+// role's service, verifies each authorizer, so a peer can be admitted only once WaitRotatingKeys has
+// returned a set holding its ticket's secret ID. Closing the daemon closes
+// the listener and waits for its workers: a Listen racing the daemon's
+// Close or failure either returns messenger.ErrClosed or a listener that
+// the daemon has closed, never one whose worker outlives the daemon's
+// Close.
+func Listen(host ListenerHost, options ListenerOptions, role ListenerRole) (*Listener, error) {
+	if options.Listener == nil {
+		return nil, errors.New("ceph: MGR listener requires a bound listener")
+	}
+	fail := func(err error) (*Listener, error) {
+		options.Listener.Close()
+		return nil, err
+	}
+	mode := connect.Mode(options.ConnectionMode)
+	if mode == 0 {
+		return fail(errors.New("ceph: invalid connection mode"))
+	}
+	if len(options.Addresses) == 0 || len(options.Addresses) > 16 {
+		return fail(errors.New("ceph: MGR listener needs 1 to 16 advertised addresses"))
+	}
+	for _, a := range options.Addresses {
+		if a.Type != 2 || !a.Endpoint.IsValid() {
+			return fail(errors.New("ceph: every advertised MGR address must be a msgr2 address with an endpoint"))
+		}
+	}
+	options.Addresses = slices.Clone(options.Addresses)
+	defaults := []struct {
+		value      *int
+		def, limit int
+		name       string
+	}{
+		{&options.MaxHandshakes, 16, 1024, "MaxHandshakes"},
+		{&options.MaxPeers, 256, 65536, "MaxPeers"},
+		{&options.MaxBufferedMessages, 64, 4096, "MaxBufferedMessages"},
+	}
+	for _, field := range defaults {
+		if *field.value == 0 {
+			*field.value = field.def
+		}
+		if *field.value < 1 || *field.value > field.limit {
+			return fail(fmt.Errorf("ceph: %s must be between 1 and %d", field.name, field.limit))
+		}
+	}
+	if options.MaxPendingPeers == 0 {
+		options.MaxPendingPeers = min(16, options.MaxPeers)
+	}
+	if options.MaxPendingPeers < 1 || options.MaxPendingPeers > options.MaxPeers {
+		return fail(errors.New("ceph: MaxPendingPeers must be between 1 and MaxPeers"))
+	}
+	if options.HandshakeTimeout == 0 {
+		options.HandshakeTimeout = 10 * time.Second
+	}
+	if options.KeepaliveInterval == 0 {
+		options.KeepaliveInterval = host.KeepaliveInterval
+	}
+	if options.KeepaliveTimeout == 0 {
+		options.KeepaliveTimeout = host.KeepaliveTimeout
+	}
+	if options.MaxFrameSize == 0 {
+		options.MaxFrameSize = host.MaxFrameSize
+	}
+	if options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
+		return fail(errors.New("ceph: invalid MGR listener timeouts"))
+	}
+	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
+		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
+	}
+	if options.MaxBufferedBytes == 0 {
+		options.MaxBufferedBytes = int(options.MaxFrameSize)
+	}
+	if options.MaxBufferedBytes < 1024 || options.MaxBufferedBytes > 1<<30 {
+		return fail(errors.New("ceph: MaxBufferedBytes must be between 1 KiB and 1 GiB"))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l := &Listener{options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*Peer]struct{}),
+		serverID: role.ServerID}
+	l.policy = messenger.AcceptPolicy{
+		Self: role.Self, Addresses: WireAddresses(options.Addresses),
+		Peers:    role.Peers,
+		Mode:     mode,
+		Verifier: host.Verifier, CheckIdentity: policy.CheckIdentity(false),
+		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
+		GlobalSeq: host.GlobalSeq,
+	}
+	publish, remove := host.Acceptor(l.start, l.shutdown, l.Close)
+	l.remove = remove
+	if !publish() {
+		cancel()
+		return fail(messenger.ErrClosed)
+	}
+	return l, nil
+}
+
+// NewCommandListener returns a command listener whose sessions end with
+// ctx. It is not registered with a daemon: its owner shuts it down and
+// joins it.
+func NewCommandListener(ctx context.Context, options ListenerOptions) *CommandListener {
+	return &CommandListener{&Listener{ctx: ctx, cancel: func() {}, changed: make(chan struct{}), peers: make(map[*Peer]struct{}), commandsOnly: true, options: options}}
 }
