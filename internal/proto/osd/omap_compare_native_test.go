@@ -14,19 +14,19 @@ import (
 // equality proves Go's canonical byte order rather than a caller order.
 func omapCompareNativeOperations() []Operation {
 	return []Operation{
-		{Code: ceph.OSDOpOmapCompare, Omap: OmapInput{Assertions: []OmapAssertion{
-			{Key: "z", Value: []byte("Z"), Comparison: OmapCompareEqual},
-			{Key: "b\x80", Value: []byte("\x00\xffA\n"), Comparison: OmapCompareGreater},
-			{Key: "", Comparison: OmapCompareEqual},
-			{Key: "\x00", Value: []byte{0x80}, Comparison: OmapCompareLess},
+		{Code: ceph.OSDOpOmapCompare, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{
+			{Key: "z", Value: []byte("Z"), Comparison: cephosd.OmapEqual},
+			{Key: "b\x80", Value: []byte("\x00\xffA\n"), Comparison: cephosd.OmapGreater},
+			{Key: "", Comparison: cephosd.OmapEqual},
+			{Key: "\x00", Value: []byte{0x80}, Comparison: cephosd.OmapLess},
 		}}},
-		{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
+		{Code: ceph.OSDOpOmapSetValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}},
 	}
 }
 
 func omapCompareNativeRequest() Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "omap-cmp-codec",
-		Locator:      Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+		Locator:      cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		MTimeSeconds: 1700000000, MTimeNanoseconds: 5, Operations: omapCompareNativeOperations()}
 }
 
@@ -47,10 +47,10 @@ func TestOmapCompareRequestMatchesFreshNativeEncoder(t *testing.T) {
 
 func TestDecodeFreshNativeOmapCompareReplies(t *testing.T) {
 	failOK := []Operation{
-		{Code: ceph.OSDOpOmapCompare, Flags: OpFailOK, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Value: []byte("x"), Comparison: OmapCompareEqual}}}},
-		{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
+		{Code: ceph.OSDOpOmapCompare, Flags: OpFailOK, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{{Key: "k", Value: []byte("x"), Comparison: cephosd.OmapEqual}}}},
+		{Code: ceph.OSDOpOmapSetValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}},
 	}
-	missing := []Operation{{Code: ceph.OSDOpOmapCompare, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Comparison: OmapCompareEqual}}}}}
+	missing := []Operation{{Code: ceph.OSDOpOmapCompare, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{{Key: "k", Comparison: cephosd.OmapEqual}}}}}
 	for _, tc := range []struct {
 		name    string
 		ops     []Operation

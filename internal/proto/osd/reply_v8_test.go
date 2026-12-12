@@ -51,7 +51,7 @@ func syntheticReplyV8(result int32, redirect bool) message.Message {
 	if redirect {
 		e.U8(1)
 		body := wire.Encoder{}
-		encodeLocator(&body, Locator{Pool: 9, Namespace: "redirect-namespace", Key: "redirect-key", Hash: -1})
+		encodeLocator(&body, cephosd.Locator{Pool: 9, Namespace: "redirect-namespace", Key: "redirect-key", Hash: -1})
 		body.String("redirect-object")
 		body.Bytes(nil)
 		e.Struct(1, 1, body.Data)
@@ -94,7 +94,7 @@ func TestReplyV8RetainsSignedStatusFlagsAndOwnedPayload(t *testing.T) {
 
 func TestReplyV8ConditionalRedirectPreservesMetadataWithoutFollowing(t *testing.T) {
 	r, err := DecodeReplyV8(syntheticReplyV8(0, true), 4096)
-	if !errors.Is(err, cephosd.ErrRedirect) || r.Redirect.Locator != (Locator{Pool: 9, Namespace: "redirect-namespace", Key: "redirect-key", Hash: -1}) || r.Redirect.Object != "redirect-object" || r.Result != 0 || len(r.RawFront) == 0 {
+	if !errors.Is(err, cephosd.ErrRedirect) || r.Redirect.Locator != (cephosd.Locator{Pool: 9, Namespace: "redirect-namespace", Key: "redirect-key", Hash: -1}) || r.Redirect.Object != "redirect-object" || r.Result != 0 || len(r.RawFront) == 0 {
 		t.Fatal(r, err)
 	}
 	// There is no fallback to an unconditional v6 redirect or intermediate
@@ -147,7 +147,7 @@ func TestReplyV8RejectsMalformedBoundsBooleanAndData(t *testing.T) {
 	// A native v8 producer derives its redirect flag from non-empty redirect
 	// metadata. An asserted flag followed by an empty structure is inconsistent.
 	empty := wire.Encoder{}
-	encodeLocator(&empty, Locator{Pool: -1, Hash: -1})
+	encodeLocator(&empty, cephosd.Locator{Pool: -1, Hash: -1})
 	empty.String("")
 	empty.Bytes(nil)
 	redirect := wire.Encoder{}

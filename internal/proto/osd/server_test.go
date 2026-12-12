@@ -16,7 +16,7 @@ import (
 func serverTestRequest(t *testing.T) message.Message {
 	t.Helper()
 	m, err := EncodeRequestV9(V9Request{PG: PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: Request{
-		ClientInc: 7, MapEpoch: 77, Locator: Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "o", Hash: 0x15,
+		ClientInc: 7, MapEpoch: 77, Locator: cephosd.Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "o", Hash: 0x15,
 		Operations: []Operation{{Code: ceph.OSDOpWrite, Offset: 4096, Length: 3, Data: []byte("abc")}, {Code: ceph.OSDOpRead, Length: 8}},
 	}}, ^uint64(0), 0)
 	if err != nil {
@@ -59,23 +59,23 @@ func TestServerRequestBoundsAndRefusals(t *testing.T) {
 }
 
 func TestServerReplyAndNotifyRefusals(t *testing.T) {
-	if _, err := EncodeServerReply(ServerReply{Operations: []ReplyOperation{{Output: make([]byte, 64)}}}, 1, 100); !errors.Is(err, wire.ErrLimit) {
+	if _, err := EncodeServerReply(ServerReply{Operations: []cephosd.ReplyOperation{{Output: make([]byte, 64)}}}, 1, 100); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("reply over the limit", err)
 	}
-	if _, err := EncodeServerReply(ServerReply{Redirect: &Redirect{Locator: Locator{Pool: -1, Hash: -1}}}, 1, 0); !errors.Is(err, ErrRequest) {
+	if _, err := EncodeServerReply(ServerReply{Redirect: &Redirect{Locator: cephosd.Locator{Pool: -1, Hash: -1}}}, 1, 0); !errors.Is(err, ErrRequest) {
 		t.Fatal("empty redirect", err)
 	}
-	if _, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: 4}, 0); !errors.Is(err, cephosd.ErrOperation) {
+	if _, err := EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: 4}, 0); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("unknown opcode", err)
 	}
-	if _, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Missed: []NotifyIdentity{{}}}, 0); !errors.Is(err, cephosd.ErrOperation) {
+	if _, err := EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Missed: []cephosd.NotifyIdentity{{}}}, 0); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("a notify carries no completion data", err)
 	}
-	unordered := []NotifyReply{{NotifyIdentity: NotifyIdentity{GlobalID: 2}}, {NotifyIdentity: NotifyIdentity{GlobalID: 1}}}
-	if _, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: unordered}, 0); !errors.Is(err, cephosd.ErrOperation) {
+	unordered := []cephosd.NotifyReply{{NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 2}}, {NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 1}}}
+	if _, err := EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: unordered}, 0); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal("unordered replies", err)
 	}
-	m, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: []NotifyReply{{NotifyIdentity: NotifyIdentity{GlobalID: 1, Cookie: 2}, Data: []byte("x")}}}, 0)
+	m, err := EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: []cephosd.NotifyReply{{NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 1, Cookie: 2}, Data: []byte("x")}}}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

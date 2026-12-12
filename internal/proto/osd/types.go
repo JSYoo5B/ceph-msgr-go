@@ -42,25 +42,18 @@ var (
 	ErrRequest = cephosd.ErrRequest
 )
 
-type Locator struct {
-	Pool      int64
-	Key       string
-	Namespace string
-	Hash      int64 // -1 means no explicit locator hash.
-}
-
 type PG struct {
 	Pool uint64
 	Seed uint32
 }
 
 type Operation struct {
-	Omap           OmapInput
+	Omap           cephosd.OmapInput
 	Xattr          XattrInput
 	Class          ClassInput
 	AllocHint      AllocHintInput
-	Checksum       ChecksumInput
-	Watch          WatchInput
+	Checksum       cephosd.ChecksumInput
+	Watch          cephosd.WatchInput
 	SparseRead     SparseReadInput
 	MapExt         MapExtInput
 	ListWatchers   ListWatchersInput
@@ -88,7 +81,7 @@ type Request struct {
 	ClientInc                      uint32
 	MTimeSeconds, MTimeNanoseconds uint32
 	MapEpoch                       uint32
-	Locator                        Locator
+	Locator                        cephosd.Locator
 	Object                         string
 	Hash                           uint32
 	Operations                     []Operation
@@ -129,11 +122,11 @@ type Version struct {
 type OperationResult struct {
 	// WriteSamePatternLength is the WRITESAME union's data_length echo.
 	WriteSamePatternLength       uint64
-	Xattr                        XattrResult
+	Xattr                        cephosd.XattrResult
 	CopyFrom                     CopyFromResult
-	Class                        ClassResult
+	Class                        cephosd.ClassResult
 	AllocHint                    AllocHintInput
-	Watch                        WatchInput
+	Watch                        cephosd.WatchInput
 	Checksum                     ChecksumResult
 	Snap                         uint64 // ROLLBACK union echo.
 	Code                         uint16
@@ -146,7 +139,7 @@ type OperationResult struct {
 }
 
 type Redirect struct {
-	Locator            Locator
+	Locator            cephosd.Locator
 	Object             string
 	LegacyInstructions []byte
 }

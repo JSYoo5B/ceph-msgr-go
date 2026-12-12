@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -23,7 +24,7 @@ type nativeMapExtRange struct {
 	Offset         uint64              `json:"offset"`
 	Length         uint64              `json:"length"`
 	Snap           *uint64             `json:"snap"`
-	Extents        []osd.Extent        `json:"extents"`
+	Extents        []cephosd.Extent    `json:"extents"`
 	Before         nativeXattrSnapshot `json:"before"`
 	After          nativeXattrSnapshot `json:"after"`
 	SelectedBefore nativeXattrSnapshot `json:"selected_before"`

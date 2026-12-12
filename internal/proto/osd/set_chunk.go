@@ -55,7 +55,7 @@ const (
 // OSD's own reference increment would wait on the source it has blocked.
 type SetChunkInput struct {
 	SourceOffset, SourceLength uint64
-	Target                     Locator
+	Target                     cephosd.Locator
 	TargetObject               string
 	TargetOffset               uint64
 }

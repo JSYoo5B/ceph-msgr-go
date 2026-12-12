@@ -185,14 +185,14 @@ func TestMDSPeerMapMatchesNativeEncoder(t *testing.T) {
 	fsid := [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
 	m, err := DecodeMDSMapMessage(native, wire.DefaultLimit)
 	if err != nil || m.FSID != fsid || m.Epoch != receipt.Epoch || m.Epoch != 23 || m.MapFSName != receipt.MapFSName ||
-		!bytes.Equal(m.Map.Raw, mdsRoleHex(t, receipt.Map)) {
+		!bytes.Equal(m.RawMap, mdsRoleHex(t, receipt.Map)) {
 		t.Fatalf("native peer MMDSMap decodes to epoch %d: %v", m.Epoch, err)
 	}
 	if len(m.Map.Daemons) != 1 || m.Map.Daemons[0].Rank != 1 || m.Map.Daemons[0].State != StateActive ||
 		!reflect.DeepEqual(m.Map.Up, []cephmds.RankGID{{Rank: 1, GID: 4242}}) || !reflect.DeepEqual(m.Map.In, []int32{0, 1}) {
 		t.Fatalf("native peer map content %+v", m.Map)
 	}
-	got, err := EncodeMDSMapMessage(m.FSID, m.Map.Raw, m.MapFSName, wire.DefaultLimit)
+	got, err := EncodeMDSMapMessage(m.FSID, m.RawMap, m.MapFSName, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}

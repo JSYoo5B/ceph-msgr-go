@@ -114,7 +114,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	srcRoute := place(src)
 	sourceConn := mutationConnection(t, c, ctx, srcRoute)
 	defer sourceConn.Close()
-	if _, err := sourceConn.Request(ctx, request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("header")}})); err != nil {
+	if _, err := sourceConn.Request(ctx, request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})); err != nil {
 		t.Fatal(err)
 	}
 	snaps := nativeSnapCreate(t, ctx, base, 3)

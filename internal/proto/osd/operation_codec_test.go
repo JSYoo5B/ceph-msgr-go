@@ -22,7 +22,7 @@ import (
 // the logical requests their own tests build. The vectors cover every union
 // family and compound requests whose operations carry distinct input lengths.
 func nativeV6OperationRequests() map[string]Request {
-	base := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}}
+	base := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}}
 	with := func(object string, ops []Operation, seconds, nanoseconds uint32) Request {
 		r := base
 		r.Object, r.Operations, r.MTimeSeconds, r.MTimeNanoseconds = object, ops, seconds, nanoseconds
@@ -62,7 +62,7 @@ func operationVector(t *testing.T, front []byte, start int, r Request) []byte {
 	return front[begin:end]
 }
 
-func locatorWireBytes(loc Locator) int {
+func locatorWireBytes(loc cephosd.Locator) int {
 	return 6 + 8 + 4 + 4 + len(loc.Key) + 4 + len(loc.Namespace) + 8
 }
 

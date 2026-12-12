@@ -126,7 +126,7 @@ func confirmedTestWatch(t *testing.T, ctx context.Context, o *Connection, p *osd
 	for cookie = range o.watchState.streams {
 	}
 	o.client.core.Mu.Unlock()
-	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: cookie, Action: cephosd.WatchRegister, Generation: generation, TimeoutSeconds: 37}}
+	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: cookie, Action: cephosd.WatchRegister, Generation: generation, TimeoutSeconds: 37}}
 	if err := osdMapsWrite(p, watchSyntheticReply(t, req, op, nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func confirmedTestWatch(t *testing.T, ctx context.Context, o *Connection, p *osd
 
 func reconnectReply(t *testing.T, p *osdTestPeer, req message.Message, w *WatchStream, code int32) {
 	t.Helper()
-	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: cephosd.WatchReconnect, Generation: w.options.RegistrationGeneration}}
+	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchReconnect, Generation: w.options.RegistrationGeneration}}
 	e := wire.Encoder{}
 	e.U16(uint16(WatchOperation))
 	e.U32(0)
@@ -302,7 +302,7 @@ func TestOSDWatchReconnectAdmissionRetainsOldOwner(t *testing.T) {
 	pinged := make(chan error, 1)
 	go func() { _, e := watch.Ping(ctx, 11); pinged <- e }()
 	ping := p.next(t)
-	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchPing}}
+	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchPing}}
 	if err := osdMapsWrite(p, watchSyntheticReply(t, ping, op, nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func TestOSDWatchReconnectRequiresConfirmedUnremovedReceipt(t *testing.T) {
 				finished := make(chan error, 1)
 				go func() { _, e := watch.Unwatch(ctx, 11); finished <- e }()
 				req := p.next(t)
-				op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchUnwatch}}
+				op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchUnwatch}}
 				if err := osdMapsWrite(p, watchSyntheticReply(t, req, op, nil)); err != nil {
 					t.Fatal(err)
 				}

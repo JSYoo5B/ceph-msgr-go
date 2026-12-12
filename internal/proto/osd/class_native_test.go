@@ -15,7 +15,7 @@ import (
 // three-argument call(const char*, const char*, buffer::list&) overload.
 func callNativeRequest() Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "call-codec",
-		Locator:      Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+		Locator:      cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		MTimeSeconds: 1700000000, MTimeNanoseconds: 5, Operations: []Operation{
 			{Code: ceph.OSDOpCompareXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a", ComparisonOp: XattrCompareEqual, ComparisonMode: XattrCompareString}},
 			{Code: ceph.OSDOpCall, Data: []byte("T\x00\xff"), Class: ClassInput{Class: "hello", Method: "write_return_data", Mode: ClassWrite, MaxOutputBytes: 64}},
@@ -68,7 +68,7 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 		op            Operation
 		flags         uint64
 		code, result  int32
-		class         ClassResult
+		class         cephosd.ClassResult
 		output        string
 		replay        Version
 		legacy        Version
@@ -76,15 +76,15 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 		executedWrite bool
 	}{
 		{name: "call-native-reply-v6-read-output", op: call("say_hello", "Tester", ClassRead),
-			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagRead | FlagReturnVec, class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagRead | FlagReturnVec, class: cephosd.ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
 			output: "Hello, Tester!", legacy: Version{Version: 19}, user: 19},
 		{name: "call-native-reply-v6-positive", op: call("write_return_data", "", ClassWrite),
-			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, code: 42, result: 42, class: ClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, code: 42, result: 42, class: cephosd.ClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
 			output: "you might see this", replay: Version{Epoch: 11, Version: 20}, legacy: Version{Epoch: 11, Version: 20}, user: 20, executedWrite: true},
 		{name: "call-native-reply-v6-eoverflow", op: call("write_too_much_return_data", "", ClassWrite),
-			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, code: -75, result: -75, class: ClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, code: -75, result: -75, class: cephosd.ClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
 		{name: "call-native-reply-v6-eopnotsupp", op: call("nope", "", ClassRead),
-			flags: cephosd.FlagOnDisk | FlagRead | FlagReturnVec, code: -95, class: ClassResult{ClassLength: 5, MethodLength: 4}},
+			flags: cephosd.FlagOnDisk | FlagRead | FlagReturnVec, code: -95, class: cephosd.ClassResult{ClassLength: 5, MethodLength: 4}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)
@@ -113,7 +113,7 @@ func TestDecodeFreshNativeClassCallReplies(t *testing.T) {
 			op := r.Operations[0]
 			t.Logf("op code=%#x flags=%d result=%d class=%+v payload=%d", op.Code, op.Flags, op.Result, op.Class, op.PayloadLength)
 			if op.Code != ceph.OSDOpCall || op.Flags != 0 || op.Result != tc.result || op.Class != tc.class || op.Offset != 0 || op.Length != 0 ||
-				op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (XattrResult{}) || op.PayloadLength != uint32(len(tc.output)) || string(op.Data) != tc.output {
+				op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Xattr != (cephosd.XattrResult{}) || op.PayloadLength != uint32(len(tc.output)) || string(op.Data) != tc.output {
 				t.Fatal("native CALL reply changed per-op union, result or output", op)
 			}
 			if err := ValidateClassReply(tc.op, op); err != nil {

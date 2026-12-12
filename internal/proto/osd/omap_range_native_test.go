@@ -15,15 +15,15 @@ import (
 // with FAILOK, and an empty begin with a single high-byte end.
 func omapRangeNativeOperations() []Operation {
 	return []Operation{
-		{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: OmapInput{RangeBegin: "b\x00", RangeEnd: "c\xff"}},
+		{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: cephosd.OmapInput{RangeBegin: "b\x00", RangeEnd: "c\xff"}},
 		{Code: ceph.OSDOpOmapRemoveKeyRange, Flags: OpFailOK},
-		{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: OmapInput{RangeEnd: "\xff"}},
+		{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: cephosd.OmapInput{RangeEnd: "\xff"}},
 	}
 }
 
 func omapRangeNativeRequest() Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "omap-range-codec",
-		Locator:      Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+		Locator:      cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		MTimeSeconds: 1700000000, MTimeNanoseconds: 5, Operations: omapRangeNativeOperations()}
 }
 
@@ -51,10 +51,10 @@ func TestOmapRemoveKeyRangeRequestMatchesFreshNativeEncoder(t *testing.T) {
 }
 
 func TestDecodeFreshNativeOmapRemoveKeyRangeReplies(t *testing.T) {
-	single := []Operation{{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: OmapInput{RangeBegin: "a", RangeEnd: "b"}}}
+	single := []Operation{{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: cephosd.OmapInput{RangeBegin: "a", RangeEnd: "b"}}}
 	failOK := []Operation{
-		{Code: ceph.OSDOpOmapRemoveKeyRange, Flags: OpFailOK, Omap: OmapInput{RangeBegin: "a", RangeEnd: "b"}},
-		{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
+		{Code: ceph.OSDOpOmapRemoveKeyRange, Flags: OpFailOK, Omap: cephosd.OmapInput{RangeBegin: "a", RangeEnd: "b"}},
+		{Code: ceph.OSDOpOmapSetValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}},
 	}
 	for _, tc := range []struct {
 		name    string

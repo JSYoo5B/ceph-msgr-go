@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"testing"
@@ -99,11 +100,11 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 		failing int
 	}{
 		{"every-read-kind-succeeds", model, []readCompoundOp{rcRead(0, 16), rcStat(), rcXattrs(), rcCmpXattr("a", osd.XattrEqual, []byte("alpha")),
-			rcKeys("", 8), rcVals("k1", "k", 8), rcByKeys("k2", "k9"), rcOmapCmp("k1", []byte("v1"), osd.OmapEqual)}, 1, -1},
+			rcKeys("", 8), rcVals("k1", "k", 8), rcByKeys("k2", "k9"), rcOmapCmp("k1", []byte("v1"), cephosd.OmapEqual)}, 1, -1},
 		{"cmpxattr-false-after-read-stat", model, []readCompoundOp{rcRead(0, 16), rcStat(), rcCmpXattr("a", osd.XattrEqual, []byte("wrong")), rcRead(16, 16)}, -125, 2},
 		{"assert-lower-after-xattrs-read", model, []readCompoundOp{rcXattrs(), rcRead(8, 24), rcAssert(v - 1), rcStat()}, -34, 2},
 		{"assert-higher-after-xattrs", model, []readCompoundOp{rcXattrs(), rcAssert(v + 1), rcRead(0, 8)}, -75, 1},
-		{"omapcmp-false-after-vals-read", model, []readCompoundOp{rcVals("", "", 8), rcRead(0, 4), rcOmapCmp("k1", []byte("nope"), osd.OmapEqual), rcXattrs()}, -125, 2},
+		{"omapcmp-false-after-vals-read", model, []readCompoundOp{rcVals("", "", 8), rcRead(0, 4), rcOmapCmp("k1", []byte("nope"), cephosd.OmapEqual), rcXattrs()}, -125, 2},
 		{"cmpext-mismatch-after-match-read", model, []readCompoundOp{rcCmpExt(0, data[:4]), rcRead(32, 8), rcCmpExt(4, wrong), rcStat()}, -4096, 2},
 		{"say-hello-einval-after-read", model, []readCompoundOp{rcRead(0, 8), rcCall("hello", "say_hello", long, nil), rcCall("hello", "say_hello", []byte("x"), rcHello("x"))}, -22, 1},
 		{"assert-locked-ebusy-after-omap", model, []readCompoundOp{rcStat(), rcByKeys("k2", "k9"), rcCall("lock", "assert_locked", rbdLockAssertInput("ceph-msgr-read-compound", ""), nil),

@@ -121,7 +121,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 		{"read-cmpxattr-true", []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", osd.XattrEqual, []byte("alpha"))}, 1, -1},
 		{"stat-xattrs-say-hello", []readCompoundOp{rcStat(), rcXattrs(), rcCall("hello", "say_hello", []byte("ec"), rcHello("ec"))}, 0, -1},
 		{"xattrs-cmpxattr-true", []readCompoundOp{rcXattrs(), rcCmpXattr("b", osd.XattrEqual, []byte{0, 255, 'b', 0})}, 1, -1},
-		{"omap-reads-empty", []readCompoundOp{rcKeys("", 8), rcVals("", "", 8), rcByKeys("k1"), rcOmapCmp("k1", nil, osd.OmapEqual)}, 0, -1},
+		{"omap-reads-empty", []readCompoundOp{rcKeys("", 8), rcVals("", "", 8), rcByKeys("k1"), rcOmapCmp("k1", nil, cephosd.OmapEqual)}, 0, -1},
 		{"stat-replay-eopnotsupp", []readCompoundOp{rcStat(), rcCall("hello", "replay", nil, nil)}, -95, 1},
 		{"xattrs-object-prefix-enoent", []readCompoundOp{rcXattrs(), rcCall("rbd", "get_object_prefix", nil, nil), rcCall("hello", "say_hello", []byte("z"), rcHello("z"))}, -2, 1},
 		{"read-cmpxattr-false-assert", []readCompoundOp{rcRead(0, 16), rcCmpXattr("a", osd.XattrEqual, []byte("wrong")), rcAssert(v)}, -125, 1},
@@ -144,7 +144,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundIntegration(t *testing.T) {
 		}
 	}
 	t.Run("omap-write-eopnotsupp", func(t *testing.T) {
-		set := osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "k1", Value: []byte("v1")}}}}
+		set := osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k1", Value: []byte("v1")}}}}
 		r := replicatedPGRequest(route, set)
 		r.ModificationTime = osd.Time{Seconds: 1700000800}
 		reply, err := o.Request(ctx, r)

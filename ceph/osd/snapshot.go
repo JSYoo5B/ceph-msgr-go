@@ -8,3 +8,6 @@ const MaxSnap uint64 = ^uint64(0) - 2
 // orders snapshots and its SnapContext sequence is older than the object's.
 // On Linux 85 is also ERESTART.
 const OldSnapContext int32 = -85
+
+// Extent is one object byte range: an offset and a length.
+type Extent struct{ Offset, Length uint64 }

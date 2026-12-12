@@ -15,7 +15,7 @@ import (
 )
 
 func copyFromOperation(code uint16) Operation {
-	return Operation{Code: code, CopyFrom: CopyFromInput{Object: "src\x01é", Locator: Locator{Pool: 7, Key: "k", Namespace: "ns", Hash: -1}, Version: 0x0102030405060708}}
+	return Operation{Code: code, CopyFrom: CopyFromInput{Object: "src\x01é", Locator: cephosd.Locator{Pool: 7, Key: "k", Namespace: "ns", Hash: -1}, Version: 0x0102030405060708}}
 }
 
 // expectedCopyFromData is the object_t and object_locator_t encoding written

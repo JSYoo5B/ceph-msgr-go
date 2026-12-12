@@ -20,7 +20,7 @@ func TestCopyFromCompoundAdmission(t *testing.T) {
 	}
 	var shapes []shape
 	for _, code := range []uint16{ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2} {
-		copyOp := Operation{Code: code, CopyFrom: CopyFromInput{Object: "src", Locator: Locator{Pool: 1, Hash: -1}}}
+		copyOp := Operation{Code: code, CopyFrom: CopyFromInput{Object: "src", Locator: cephosd.Locator{Pool: 1, Hash: -1}}}
 		for _, test := range []shape{
 			{"copy then xattrs", []Operation{copyOp, setx, rmx}, true},
 			{"xattr prefix", []Operation{setx, copyOp}, false},
@@ -33,7 +33,7 @@ func TestCopyFromCompoundAdmission(t *testing.T) {
 			shapes = append(shapes, test)
 		}
 	}
-	shapes = append(shapes, shape{"redirect with xattr", []Operation{{Code: ceph.OSDOpSetRedirect, CopyFrom: CopyFromInput{Object: "src", Locator: Locator{Pool: 1, Hash: -1}}}, setx}, false})
+	shapes = append(shapes, shape{"redirect with xattr", []Operation{{Code: ceph.OSDOpSetRedirect, CopyFrom: CopyFromInput{Object: "src", Locator: cephosd.Locator{Pool: 1, Hash: -1}}}, setx}, false})
 	// These adjacent opcodes retain standalone guards. Copy/xattr support must
 	// not accidentally admit them to a vector through a shared encoder path.
 	for name, op := range map[string]Operation{
@@ -42,7 +42,7 @@ func TestCopyFromCompoundAdmission(t *testing.T) {
 		"isdirty":     {Code: ceph.OSDOpIsdirty}, "undirty": {Code: ceph.OSDOpUndirty},
 	} {
 		shapes = append(shapes, shape{name + " then stat", []Operation{op, {Code: ceph.OSDOpStat}}, false})
-		r := Request{MapEpoch: 11, Object: "destination", Locator: Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
+		r := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: []Operation{op}}
 		for version, encode := range inactiveCopyFromEncoders() {
 			if _, err := encode(r); err != nil {
 				t.Fatalf("%s standalone %s control: %v", name, version, err)
@@ -54,7 +54,7 @@ func TestCopyFromCompoundAdmission(t *testing.T) {
 			_, _, validation := ValidateOperations(test.ops, wire.DefaultLimit)
 			for version, encode := range inactiveCopyFromEncoders() {
 				t.Run(version, func(t *testing.T) {
-					r := Request{MapEpoch: 11, Object: "destination", Locator: Locator{Pool: 7, Hash: -1}, Operations: test.ops}
+					r := Request{MapEpoch: 11, Object: "destination", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: test.ops}
 					m, err := encode(r)
 					if test.allow {
 						if validation != nil || err != nil || m.Type != ceph.OSDOpMessage || len(m.Front) == 0 || len(m.Data) == 0 {

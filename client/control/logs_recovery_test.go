@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
@@ -90,9 +91,9 @@ func TestLogWatchOverflowIsTerminalAndDoesNotBlockCommands(t *testing.T) {
 			defer stream.Close()
 			p.subscription(t, ctx, "log-info", 0)
 			for i := 1; i <= accepted+1; i++ {
-				var entries []LogEntry
+				var entries []cephmon.LogEntry
 				if text != "" {
-					entries = []LogEntry{logTestRawEntry(text)}
+					entries = []cephmon.LogEntry{logTestRawEntry(text)}
 				}
 				p.send(t, ctx, logTestMessage([16]byte{1}, uint64(i), entries...))
 			}
@@ -100,9 +101,9 @@ func TestLogWatchOverflowIsTerminalAndDoesNotBlockCommands(t *testing.T) {
 			// the sole session reader behind an application that has not called Next.
 			logTestBarrier(t, ctx, c)
 			for i := 1; i <= accepted; i++ {
-				var entries []LogEntry
+				var entries []cephmon.LogEntry
 				if text != "" {
-					entries = []LogEntry{logTestRawEntry(text)}
+					entries = []cephmon.LogEntry{logTestRawEntry(text)}
 				}
 				logTestBatch(t, ctx, stream, uint64(i), entries...)
 			}
@@ -365,7 +366,7 @@ func TestLogWatchPreservesServerGapAndUnknownPriorities(t *testing.T) {
 	// Tentacle LogMonitor can insert a WARN trim notice even for log-error.
 	// It has default entity/address/time fields. Text does not authenticate a
 	// gap classification, and Level cannot justify dropping any delivered entry.
-	gap := LogEntry{Priority: 3, Message: "skipped log messages from 2 to 8"}
+	gap := cephmon.LogEntry{Priority: 3, Message: "skipped log messages from 2 to 8"}
 	otherWarning := logTestRawEntry("an unrelated warning with the same priority")
 	otherWarning.Priority = 3
 	unknown := logTestRawEntry("future priority preserved\x00\xff")

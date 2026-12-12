@@ -90,7 +90,7 @@ func osdSnapListBytes(clones []Clone, seq uint64) []byte {
 
 func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 	ondisk := uint64(cephosd.FlagOnDisk | cephosd.FlagAck)
-	listing := osdSnapListBytes([]Clone{{ID: 2, Snapshots: []uint64{2}, Overlap: []Extent{{0, 3}}, Size: 3}, {ID: cephosd.NoSnap, Size: 9}}, 2)
+	listing := osdSnapListBytes([]Clone{{ID: 2, Snapshots: []uint64{2}, Overlap: []cephosd.Extent{{Offset: 0, Length: 3}}, Size: 3}, {ID: cephosd.NoSnap, Size: 9}}, 2)
 	rollback := Operation{Code: Rollback, Snapshot: 4}
 	list := Operation{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: 256}}
 	for _, tc := range []struct {
@@ -185,7 +185,7 @@ func TestOSDSnapshotSentRequestsPreserveContextAndResults(t *testing.T) {
 				}
 			case ListSnapshots:
 				l := op.Snapshots
-				if l.Sequence != 2 || len(l.Clones) != 2 || l.Clones[0].ID != 2 || l.Clones[0].Overlap[0] != (Extent{0, 3}) || l.Clones[1].ID != cephosd.NoSnap || l.Clones[1].Size != 9 || len(op.Data) != len(listing) {
+				if l.Sequence != 2 || len(l.Clones) != 2 || l.Clones[0].ID != 2 || l.Clones[0].Overlap[0] != (cephosd.Extent{Offset: 0, Length: 3}) || l.Clones[1].ID != cephosd.NoSnap || l.Clones[1].Size != 9 || len(op.Data) != len(listing) {
 					t.Fatalf("snapshot listing not decoded: %+v", l)
 				}
 			}

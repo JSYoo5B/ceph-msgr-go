@@ -47,16 +47,7 @@ type PGListRequest struct {
 	// its named filter accepts. Rejected entries still advance the cursor, so
 	// a filtered page may be empty without being the PG's end. The caller must
 	// not modify Filter.Input until ListPG returns.
-	Filter *PGListFilter
-}
-
-// PGListFilter names an OSD-side PGNLS filter: "plain" (built into the
-// OSD) or "<class>.<filter>" from an object class the OSD loads. Input is the
-// filter's raw parameters, sent unchanged. An unknown class or filter is
-// refused by the OSD with -EINVAL (-EPERM when class loading is denied).
-type PGListFilter struct {
-	Name  string
-	Input []byte
+	Filter *cephosd.PGListFilter
 }
 
 // PlainPGListFilter builds the OSD's built-in "plain" filter, which keeps
@@ -64,16 +55,13 @@ type PGListFilter struct {
 // without that attribute (osd_types.cc PGLSPlainFilter). key is the OSD's
 // attribute key: an xattr set through SETXATTR with name n is stored under
 // "_" + n.
-func PlainPGListFilter(key string, value []byte) PGListFilter {
+func PlainPGListFilter(key string, value []byte) cephosd.PGListFilter {
 	e := wire.Encoder{}
 	e.String(key)
 	e.U32(uint32(len(value)))
 	e.Raw(value)
-	return PGListFilter{Name: "plain", Input: e.Data}
+	return cephosd.PGListFilter{Name: "plain", Input: e.Data}
 }
-
-// PGListEntry is raw naming/locator metadata, in server traversal order.
-type PGListEntry struct{ Namespace, Object, Key string }
 
 // PGListReply preserves the ordinary wire reply plus a decoded PGNLS page.
 // End reports aggregate result 1; result 0 permits another page. Enumeration
@@ -82,7 +70,7 @@ type PGListEntry struct{ Namespace, Object, Key string }
 type PGListReply struct {
 	Reply
 	Cursor  cephosd.PGCursor
-	Entries []PGListEntry
+	Entries []cephosd.PGListEntry
 	End     bool
 }
 
@@ -93,7 +81,8 @@ var ErrPGListTarget = errors.New("ceph: OSD PG listing target differs from its e
 func pgListWireInput(r PGListRequest) osdproto.PGListRequest {
 	input := osdproto.PGListRequest{ClientInc: r.ClientIncarnation, MapEpoch: r.MapEpoch, PG: osdproto.PG{Pool: r.PG.Pool, Seed: r.PG.Seed}, Namespace: r.Namespace, Cursor: r.Cursor, Count: r.Count, StartEpoch: r.StartEpoch, MaxOutputBytes: r.MaxOutputBytes, Erasure: r.PG.Erasure, Shard: primaryFirstShard(r.PG.Shard, r.PG.PrimaryFirst)}
 	if r.Filter != nil {
-		input.Filter = &osdproto.PGListFilter{Name: r.Filter.Name, Input: r.Filter.Input}
+		filter := *r.Filter
+		input.Filter = &filter
 	}
 	return input
 }
@@ -126,10 +115,7 @@ func (o *Connection) ListPG(ctx context.Context, request PGListRequest) (PGListR
 		return result, err
 	} // Already validated; retained as a defensive guard.
 	result.Cursor = page.Cursor
-	result.Entries = make([]PGListEntry, len(page.Entries))
-	for i, e := range page.Entries {
-		result.Entries[i] = PGListEntry{Namespace: e.Namespace, Object: e.Object, Key: e.Key}
-	}
+	result.Entries = page.Entries
 	result.End = result.Code == 1
 	return result, nil
 }

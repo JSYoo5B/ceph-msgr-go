@@ -345,16 +345,16 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	set := func(entries ...osd.OmapEntry) osd.Operation {
-		return osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: entries}}
+	set := func(entries ...cephosd.OmapEntry) osd.Operation {
+		return osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: entries}}
 	}
 	remove := func(keys ...string) osd.Operation {
-		return osd.Operation{Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: keys}}
+		return osd.Operation{Code: osd.RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: keys}}
 	}
 	setHeader := func(header []byte) osd.Operation {
-		return osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}}
+		return osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}}
 	}
-	getHeader := osd.Operation{Code: osd.GetOmapHeader, Omap: osd.OmapInput{MaxOutputBytes: 64 << 10}}
+	getHeader := osd.Operation{Code: osd.GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 64 << 10}}
 	clear := osd.Operation{Code: osd.ClearOmap}
 	// mirror converts the C-expressible part of a Go vector for an
 	// independently constructed native C write vector on a disposable mirror.
@@ -515,7 +515,7 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 	header2 := []byte("h2")
 	steps := []step{
 		{name: "set binary empty NUL keys and replace", object: main, mirror: seed,
-			ops: []osd.Operation{set(osd.OmapEntry{Key: "\xffhigh", Value: []byte{0x80, 0}}, osd.OmapEntry{Key: ""}, osd.OmapEntry{Key: "new-empty", Value: []byte{}}, osd.OmapEntry{Key: "a", Value: []byte("replaced")})},
+			ops: []osd.Operation{set(cephosd.OmapEntry{Key: "\xffhigh", Value: []byte{0x80, 0}}, cephosd.OmapEntry{Key: ""}, cephosd.OmapEntry{Key: "new-empty", Value: []byte{}}, cephosd.OmapEntry{Key: "a", Value: []byte("replaced")})},
 			apply: func(o string) {
 				models[o][""], models[o]["\xffhigh"], models[o]["new-empty"], models[o]["a"] = []byte{}, []byte{0x80, 0}, []byte{}, []byte("replaced")
 			}},
@@ -529,7 +529,7 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 		// successful mutation vector by osd_max_write_op_reply_len (64 bytes by
 		// default), then replies EOVERFLOW without submitting the transaction.
 		{name: "oversized read output refuses mutation vector without commit", object: main, code: -75, cachedAdvance: true,
-			ops: []osd.Operation{getHeader, {Code: osd.GetOmapValues, Omap: osd.OmapInput{MaxEntries: 128, MaxOutputBytes: 64 << 10}}, {Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: []string{"", "a", "never"}, MaxOutputBytes: 64 << 10}}, set(osd.OmapEntry{Key: "c", Value: []byte("c")}), remove("a", "never"), setHeader(header2)},
+			ops: []osd.Operation{getHeader, {Code: osd.GetOmapValues, Omap: cephosd.OmapInput{MaxEntries: 128, MaxOutputBytes: 64 << 10}}, {Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"", "a", "never"}, MaxOutputBytes: 64 << 10}}, set(cephosd.OmapEntry{Key: "c", Value: []byte("c")}), remove("a", "never"), setHeader(header2)},
 			reads: func(t *testing.T, reply osd.Reply, before omapWriteState) {
 				ops := reply.Operations
 				// complete_read_ctx (PrimaryLogPG.cc:9222) adds ACK|ONDISK to
@@ -548,7 +548,7 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 				}
 			}},
 		{name: "small reads precede atomic compound writes", object: main,
-			ops: []osd.Operation{getHeader, {Code: osd.GetOmapKeys, Omap: osd.OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}, {Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: []string{"", "a", "never"}, MaxOutputBytes: 64}}, set(osd.OmapEntry{Key: "c", Value: []byte("c")}), remove("a", "never"), setHeader(header2)},
+			ops: []osd.Operation{getHeader, {Code: osd.GetOmapKeys, Omap: cephosd.OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}, {Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"", "a", "never"}, MaxOutputBytes: 64}}, set(cephosd.OmapEntry{Key: "c", Value: []byte("c")}), remove("a", "never"), setHeader(header2)},
 			reads: func(t *testing.T, reply osd.Reply, before omapWriteState) {
 				if !bytes.Equal(reply.Operations[0].Data, header1) || !bytes.Equal(header1, *before.Header) {
 					t.Fatal("compound header read observed staged writes")
@@ -568,11 +568,11 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 		{name: "empty removal set is an executed mutation", object: main, ops: []osd.Operation{remove()}},
 		{name: "empty header is not clear", object: main, ops: []osd.Operation{setHeader([]byte{})}, apply: func(o string) { headers[o] = []byte{} }},
 		{name: "failed guard rolls back staged OMAP writes", object: main, code: -75,
-			ops: []osd.Operation{set(osd.OmapEntry{Key: "rollback", Value: []byte("x")}), setHeader([]byte("rollback")), {Code: osd.AssertVersion, Version: 1 << 40}}},
+			ops: []osd.Operation{set(cephosd.OmapEntry{Key: "rollback", Value: []byte("x")}), setHeader([]byte("rollback")), {Code: osd.AssertVersion, Version: 1 << 40}}},
 		{name: "set header creates missing object", object: absent[0], ops: []osd.Operation{setHeader([]byte("created-header"))},
 			apply: func(o string) { models[o], headers[o] = map[string][]byte{}, []byte("created-header") }},
 		{name: "FAILOK clear on missing object then set creates", object: absent[1], absent: true, results: []int32{-2, 0},
-			ops:   []osd.Operation{{Code: osd.ClearOmap, Flags: osd.FailOK}, set(osd.OmapEntry{Key: "created", Value: []byte("1")})},
+			ops:   []osd.Operation{{Code: osd.ClearOmap, Flags: osd.FailOK}, set(cephosd.OmapEntry{Key: "created", Value: []byte("1")})},
 			apply: func(o string) { models[o], headers[o] = map[string][]byte{"created": []byte("1")}, []byte{} }},
 		{name: "remove on missing object is known ENOENT", object: absent[2], code: -2, ops: []osd.Operation{remove("a")}},
 		{name: "clear on missing object is known ENOENT", object: absent[2], code: -2, ops: []osd.Operation{clear}},

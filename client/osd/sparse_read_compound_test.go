@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -198,10 +199,10 @@ func TestOSDSparseReadCompoundPublicPrefixAllProfiles(t *testing.T) {
 				if !bytes.Equal(got.RawData, bytes.Join(outputs, nil)) {
 					t.Fatal("compound raw data lost")
 				}
-				wantFirst := SparseReadResult{Extents: []Extent{{Offset: 0, Length: 4}}, Data: []byte{0, 255, 'A', '\n'}}
+				wantFirst := cephosd.SparseReadResult{Extents: []cephosd.Extent{{Offset: 0, Length: 4}}, Data: []byte{0, 255, 'A', '\n'}}
 				switch kind {
 				case "success":
-					if !reflect.DeepEqual(got.Operations[0].SparseRead, wantFirst) || !bytes.Equal(got.Operations[1].Data, read) || !reflect.DeepEqual(got.Operations[2].SparseRead, SparseReadResult{Extents: []Extent{{Offset: 132, Length: 2}}, Data: []byte{9, 8}}) {
+					if !reflect.DeepEqual(got.Operations[0].SparseRead, wantFirst) || !bytes.Equal(got.Operations[1].Data, read) || !reflect.DeepEqual(got.Operations[2].SparseRead, cephosd.SparseReadResult{Extents: []cephosd.Extent{{Offset: 132, Length: 2}}, Data: []byte{9, 8}}) {
 						t.Fatal("validated compound outputs not decoded", got.Operations)
 					}
 				case "terminal":

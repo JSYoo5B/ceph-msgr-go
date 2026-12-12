@@ -2289,12 +2289,12 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 					modified = [2]uint64{e.Offset, e.Length}
 				}
 			}
-			var overlap []osd.Extent
+			var overlap []cephosd.Extent
 			if modified[0] > 0 {
-				overlap = append(overlap, osd.Extent{Offset: 0, Length: min(modified[0], oldSize)})
+				overlap = append(overlap, cephosd.Extent{Offset: 0, Length: min(modified[0], oldSize)})
 			}
 			if end := modified[0] + modified[1]; end < oldSize {
-				overlap = append(overlap, osd.Extent{Offset: end, Length: oldSize - end})
+				overlap = append(overlap, cephosd.Extent{Offset: end, Length: oldSize - end})
 			}
 			if len(list.Clones) != 2 || list.Sequence != snapID {
 				t.Fatalf("object %d clones differ: %+v", objno, list)

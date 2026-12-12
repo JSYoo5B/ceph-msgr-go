@@ -83,7 +83,7 @@ func TestPublicMDSMapPreservesAllNativeMetadata(t *testing.T) {
 			if fields := publicMDSJSONFields(t, got.Map); !reflect.DeepEqual(fields, want) {
 				t.Fatalf("public metadata differs from native decoding\ngot: %#v\nwant: %#v", fields, want)
 			}
-			if !bytes.Equal(got.RawFront, m.RawFront) || !bytes.Equal(got.RawMap, m.Map.Raw) {
+			if !bytes.Equal(got.RawFront, m.RawFront) || !bytes.Equal(got.RawMap, m.RawMap) {
 				t.Fatal("MDS raw encodings lost")
 			}
 			if name == "unknown" && (got.Map.Daemons[0].State != 777 || got.Map.Flags != 0x80000032 || got.Map.Daemons[0].Flags != 1<<63|1 || got.Map.RequiredClientFeatures[63] != 128 || got.Map.Compat.Incompatible.Mask&(1<<62) == 0) {

@@ -113,24 +113,24 @@ func DecodeMDSMapMessage(m message.Message, limit uint32) (MDSMapMessage, error)
 	if result.Map.Epoch != result.Epoch {
 		return MDSMapMessage{}, ErrMap
 	}
-	result.RawFront = raw
+	result.RawFront, result.RawMap = raw, mapBytes
 	return result, nil
 }
 
 // DecodeMDSMap owns one raw MDSMap blob. It does not sanitize pool IDs, infer
 // rank availability, normalize compatibility masks or apply map transitions.
-func DecodeMDSMap(data []byte, limit uint32) (MDSMap, error) {
+func DecodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if uint64(len(data)) > uint64(limit) {
-		return MDSMap{}, wire.ErrLimit
+		return cephmds.MDSMap{}, wire.ErrLimit
 	}
 	return decodeMDSMap(bytes.Clone(data), limit)
 }
 
-func decodeMDSMap(data []byte, limit uint32) (MDSMap, error) {
-	var result MDSMap
+func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
+	var result cephmds.MDSMap
 	d := wire.NewDecoderLimit(data, limit)
 	body := currentStruct(d, 5, 4)
 	result.Epoch = body.U32()
@@ -144,7 +144,7 @@ func decodeMDSMap(data []byte, limit uint32) (MDSMap, error) {
 	// Map key + current info envelope and all mandatory empty collections.
 	// Refuse impossible daemon counts before allocating the decoded table.
 	n := body.Count(128, MaxMapEntries)
-	result.Daemons = make([]Daemon, n)
+	result.Daemons = make([]cephmds.Daemon, n)
 	var previousGID uint64
 	for i := range result.Daemons {
 		gid := body.U64()
@@ -222,15 +222,14 @@ func decodeMDSMap(data []byte, limit uint32) (MDSMap, error) {
 	}
 	d.Fail(body.Done())
 	if err := d.Done(); err != nil {
-		return MDSMap{}, err
+		return cephmds.MDSMap{}, err
 	}
-	result.Raw = data
 	return result, nil
 }
 
-func decodeDaemon(d *wire.Decoder) Daemon {
+func decodeDaemon(d *wire.Decoder) cephmds.Daemon {
 	body := currentStruct(d, 10, 4)
-	result := Daemon{GID: body.U64(), Name: body.String(), Rank: int32(body.U32()), Incarnation: int32(body.U32()), State: int32(body.U32()), StateSequence: body.U64()}
+	result := cephmds.Daemon{GID: body.U64(), Name: body.String(), Rank: int32(body.U32()), Incarnation: int32(body.U32()), State: int32(body.U32()), StateSequence: body.U64()}
 	result.Addresses = ceph.DecodeAddresses(body)
 	result.LaggySince = decodeTime(body)
 	result.StandbyForRank = int32(body.U32())

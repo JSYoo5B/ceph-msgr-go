@@ -102,21 +102,21 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 		mtime          Time
 		flags          uint64
 		code, result   int32
-		class          ClassResult
+		class          cephosd.ClassResult
 		output         string
 		user           uint64
 		replay, legacy Version
 	}{
 		{fixture: "call-native-reply-v6-read-output", op: nativeCallOperation(CallRead, "say_hello", "Tester"),
-			flags: cephosd.FlagAck | cephosd.FlagOnDisk | read | returnVec, class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | read | returnVec, class: cephosd.ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 14},
 			output: "Hello, Tester!", user: 19, legacy: Version{Version: 19}},
 		{fixture: "call-native-reply-v6-positive", op: nativeCallOperation(CallWrite, "write_return_data", ""), mtime: Time{Seconds: 1700000000, Nanoseconds: 5},
-			flags: cephosd.FlagAck | cephosd.FlagOnDisk | write | returnVec, code: 42, result: 42, class: ClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | write | returnVec, code: 42, result: 42, class: cephosd.ClassResult{ClassLength: 5, MethodLength: 17, OutputLength: 18},
 			output: "you might see this", user: 20, replay: Version{Epoch: 11, Version: 20}, legacy: Version{Epoch: 11, Version: 20}},
 		{fixture: "call-native-reply-v6-eoverflow", op: nativeCallOperation(CallWrite, "write_too_much_return_data", ""), mtime: Time{Seconds: 1700000000, Nanoseconds: 5},
-			flags: cephosd.FlagAck | cephosd.FlagOnDisk | write | returnVec, code: -75, result: -75, class: ClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
+			flags: cephosd.FlagAck | cephosd.FlagOnDisk | write | returnVec, code: -75, result: -75, class: cephosd.ClassResult{ClassLength: 5, MethodLength: 26, OutputLength: 520}},
 		{fixture: "call-native-reply-v6-eopnotsupp", op: nativeCallOperation(CallRead, "nope", ""),
-			flags: cephosd.FlagOnDisk | read | returnVec, code: -95, class: ClassResult{ClassLength: 5, MethodLength: 4}},
+			flags: cephosd.FlagOnDisk | read | returnVec, code: -95, class: cephosd.ClassResult{ClassLength: 5, MethodLength: 4}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			front, data := nativeCallFixture(t, tc.fixture, "front"), nativeCallFixture(t, tc.fixture, "data")
@@ -168,7 +168,7 @@ func TestOSDCallPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			}
 			result := got.reply.Operations[0]
 			if result.Code != Call || result.Flags != 0 || result.Result != tc.result || result.Class != tc.class || result.Offset != 0 || result.Length != 0 ||
-				result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.PayloadLength != uint32(len(tc.output)) || string(result.Data) != tc.output {
+				result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.PayloadLength != uint32(len(tc.output)) || string(result.Data) != tc.output {
 				t.Fatal("native per-op CALL result, union echo or output changed", result)
 			}
 			if o.session.Err() != nil {

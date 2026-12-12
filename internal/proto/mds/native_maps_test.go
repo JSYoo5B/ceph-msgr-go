@@ -78,7 +78,7 @@ func TestDecodeFreshNativeMDSMapMessages(t *testing.T) {
 			if !bytes.Equal(got.FSID[:], wantFSID) || got.Epoch != tc.epoch || got.Map.Epoch != tc.epoch || len(got.Map.Daemons) != tc.daemons || got.MapFSName != "" || !bytes.Equal(got.RawFront, m.Front) {
 				t.Fatal("native MDSMap envelope identity lost", got)
 			}
-			rawOnly, err := DecodeMDSMap(got.Map.Raw, wire.DefaultLimit)
+			rawOnly, err := DecodeMDSMap(got.RawMap, wire.DefaultLimit)
 			if err != nil || !reflect.DeepEqual(rawOnly, got.Map) {
 				t.Fatal("standalone native map differs", err)
 			}

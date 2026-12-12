@@ -109,7 +109,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 	}
 	// Give the source an omap header through Go; native observation is the
 	// reference for everything that follows.
-	must(src, osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}})
+	must(src, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}})
 	source := observe(src)
 	if source.Header == nil || !bytes.Equal(*source.Header, header) || !equalOmapModel(omapWriteInventory(t, source), model) {
 		t.Fatal("native source state differs from the seeded inventory and Go header")
@@ -195,7 +195,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 				must(dst,
 					osd.Operation{Code: osd.WriteFull, Length: 5, Data: []byte("stale")},
 					osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "stale-attr"}, Data: []byte("x")},
-					osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "extra", Value: []byte("e")}}}},
+					osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "extra", Value: []byte("e")}}}},
 				)
 			}
 			op := copyOp(tc.code, src, nil)

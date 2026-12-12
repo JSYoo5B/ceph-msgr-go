@@ -86,7 +86,7 @@ func TestCacheOperationRefusalsBeforeEncoding(t *testing.T) {
 		t.Fatal("cache operation encoded without the cache-pool capability", err)
 	}
 	// IgnoreOverlay belongs only to the native flush/try-flush/evict requests.
-	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1}}, IgnoreOverlay: true}
+	read := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1}}, IgnoreOverlay: true}
 	if _, err := EncodeRequest(read, features, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("IgnoreOverlay admitted outside a cache operation", err)
 	}

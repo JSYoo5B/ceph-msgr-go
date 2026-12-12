@@ -29,7 +29,7 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		return r
 	}
 	rmrange := func(flags OperationFlags, begin, end string) Operation {
-		return Operation{Code: RemoveOmapKeyRange, Flags: flags, Omap: OmapInput{RangeBegin: begin, RangeEnd: end}}
+		return Operation{Code: RemoveOmapKeyRange, Flags: flags, Omap: cephosd.OmapInput{RangeBegin: begin, RangeEnd: end}}
 	}
 	for _, tc := range []struct {
 		name string
@@ -37,9 +37,9 @@ func TestOSDOmapRangeRemovalAdmissionAndReplies(t *testing.T) {
 		want error
 	}{
 		{"reversed range", []Operation{rmrange(0, "b", "a")}, osdproto.ErrRequest},
-		{"range output budget", []Operation{{Code: RemoveOmapKeyRange, Omap: OmapInput{MaxOutputBytes: 1}}}, osdproto.ErrRequest},
-		{"range fields on another opcode", []Operation{{Code: RemoveOmapKeys, Omap: OmapInput{RangeBegin: "a"}}}, osdproto.ErrRequest},
-		{"OMAP read after staged range removal", []Operation{rmrange(0, "a", "b"), {Code: GetOmapHeader, Omap: OmapInput{MaxOutputBytes: 8}}}, cephosd.ErrOperation},
+		{"range output budget", []Operation{{Code: RemoveOmapKeyRange, Omap: cephosd.OmapInput{MaxOutputBytes: 1}}}, osdproto.ErrRequest},
+		{"range fields on another opcode", []Operation{{Code: RemoveOmapKeys, Omap: cephosd.OmapInput{RangeBegin: "a"}}}, osdproto.ErrRequest},
+		{"OMAP read after staged range removal", []Operation{rmrange(0, "a", "b"), {Code: GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 8}}}, cephosd.ErrOperation},
 	} {
 		before := refOf(c).osdConns().next.Load()
 		reply, err := o.Request(ctx, request(tc.ops...))

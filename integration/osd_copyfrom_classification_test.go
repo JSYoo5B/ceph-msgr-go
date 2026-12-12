@@ -86,7 +86,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 	defer sourceConn.Close()
 	// Raise the source user version so the lower nonzero assertion is distinct
 	// from version zero, which disables checking.
-	setup := request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("header")}})
+	setup := request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})
 	if _, err := sourceConn.Request(ctx, setup); err != nil {
 		t.Fatal(err)
 	}
@@ -180,8 +180,8 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 							osd.Operation{Code: osd.WriteFull, Length: uint64(len(sentinel)), Data: sentinel},
 							osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: sentinel},
 							osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "destination-only"}, Data: sentinel},
-							osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}},
-							osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "sentinel", Value: sentinel}}}})
+							osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}},
+							osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "sentinel", Value: sentinel}}}})
 						seed.ModificationTime = osd.Time{Seconds: 1700030000, Nanoseconds: uint32(len(receipt.Cells) + 1)}
 						seedReply, seedErr := o.Request(ctx, seed)
 						if seedErr != nil || seedReply.Flags&cephosd.FlagOnDisk == 0 {

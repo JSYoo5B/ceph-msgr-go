@@ -140,7 +140,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 	sourceConn := mutationConnection(t, c, ctx, srcRoute)
 	defer sourceConn.Close()
 	// Raise the source user version first so version 1 is below the clone's.
-	if _, err := sourceConn.Request(ctx, request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("header")}})); err != nil {
+	if _, err := sourceConn.Request(ctx, request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})); err != nil {
 		t.Fatal(err)
 	}
 	// s0 exists but is not in the overwrite's context, so clone s1 does not

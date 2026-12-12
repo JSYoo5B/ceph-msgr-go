@@ -11,10 +11,10 @@ import (
 
 func omapNativeOperations() []Operation {
 	return []Operation{
-		{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{MaxOutputBytes: 64}},
-		{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{StartAfter: "a\x00\xff", MaxEntries: 2, MaxOutputBytes: 64}},
-		{Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{StartAfter: "a\x00\xff", Prefix: "b\x00\x80", MaxEntries: 2, MaxOutputBytes: 64}},
-		{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: OmapInput{Keys: []string{"z", "b\x80", "", "a\x00\xff"}, MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetKeys, Omap: cephosd.OmapInput{MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetKeys, Omap: cephosd.OmapInput{StartAfter: "a\x00\xff", MaxEntries: 2, MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetValues, Omap: cephosd.OmapInput{StartAfter: "a\x00\xff", Prefix: "b\x00\x80", MaxEntries: 2, MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"z", "b\x80", "", "a\x00\xff"}, MaxOutputBytes: 64}},
 	}
 }
 
@@ -22,7 +22,7 @@ func omapNativeOperations() []Operation {
 // Their headers use explicit offline sequence/ACK inputs, not a live session.
 func TestOmapRequestMatchesFreshNativeEncoder(t *testing.T) {
 	r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "omap-codec",
-		Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: omapNativeOperations()}
+		Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: omapNativeOperations()}
 	m, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
@@ -48,9 +48,9 @@ func TestDecodeFreshNativeOmapReplies(t *testing.T) {
 		ops  []Operation
 	}{
 		{"omap-native-reply-v6-read-mixed", omapNativeOperations()},
-		{"omap-native-reply-v6-keys-final", []Operation{{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}}},
-		{"omap-native-reply-v6-vals-empty", []Operation{{Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{MaxEntries: 1, MaxOutputBytes: 64}}}},
-		{"omap-native-reply-v6-bykeys-empty-value", []Operation{{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: OmapInput{Keys: []string{"a\x00\xff"}, MaxOutputBytes: 64}}}},
+		{"omap-native-reply-v6-keys-final", []Operation{{Code: ceph.OSDOpOmapGetKeys, Omap: cephosd.OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}}},
+		{"omap-native-reply-v6-vals-empty", []Operation{{Code: ceph.OSDOpOmapGetValues, Omap: cephosd.OmapInput{MaxEntries: 1, MaxOutputBytes: 64}}}},
+		{"omap-native-reply-v6-bykeys-empty-value", []Operation{{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"a\x00\xff"}, MaxOutputBytes: 64}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, tc.name)

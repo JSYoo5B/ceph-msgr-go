@@ -65,7 +65,7 @@ func ValidateAllocHintReply(requested Operation, reply OperationResult) error {
 	if requested.Code != ceph.OSDOpSetAllocHint {
 		return cephosd.ErrOperation
 	}
-	if reply.Code != ceph.OSDOpSetAllocHint || reply.AllocHint != requested.AllocHint || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.PayloadLength != 0 || len(reply.Data) != 0 {
+	if reply.Code != ceph.OSDOpSetAllocHint || reply.AllocHint != requested.AllocHint || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (cephosd.XattrResult{}) || reply.Class != (cephosd.ClassResult{}) || reply.PayloadLength != 0 || len(reply.Data) != 0 {
 		return errors.New("OSD allocation hint reply differs from submitted operation")
 	}
 	return nil

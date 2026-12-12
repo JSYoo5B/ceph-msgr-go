@@ -142,7 +142,7 @@ func replyV8ProfileMessage(input Request, outputs [][]byte, results []int32, agg
 		e.U16(uint16(op.Code))
 		e.U32(uint32(op.Flags))
 		if osdproto.IsWatchOperation(uint16(op.Code)) {
-			osdproto.EncodeWatchUnion(&e, osdproto.Operation{Code: uint16(op.Code), Watch: watchWireInput(op.Watch)})
+			osdproto.EncodeWatchUnion(&e, osdproto.Operation{Code: uint16(op.Code), Watch: op.Watch})
 		} else {
 			e.U64(op.Offset)
 			length := op.Length

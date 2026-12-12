@@ -19,8 +19,8 @@ func TestErasureShardRefusesReplicaDirectedReads(t *testing.T) {
 		"stat":        {{Code: ceph.OSDOpStat}},
 		"getxattr":    {{Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
 		"getxattrs":   {{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}}},
-		"omap-keys":   {{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}},
-		"omap-header": {{Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}}},
+		"omap-keys":   {{Code: ceph.OSDOpOmapGetKeys, Omap: cephosd.OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}},
+		"omap-header": {{Code: ceph.OSDOpOmapGetHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 64}}},
 		"read-read":   {{Code: ceph.OSDOpRead, Length: 8}, {Code: ceph.OSDOpRead, Offset: 8, Length: 8}},
 	}
 	flags := map[string]func(*Request){

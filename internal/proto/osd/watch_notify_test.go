@@ -71,7 +71,7 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 	m := watchEventInput(cephosd.WatchEventComplete, nil, d.Data)
 	binary.LittleEndian.PutUint32(m.Front[len(m.Front)-12:], uint32(0xffffff92))
 	e, err := DecodeWatchEvent(m, 1024)
-	if err != nil || e.ReturnCode != -110 || len(e.Replies) != 2 || !bytes.Equal(e.Replies[0].Data, []byte{0, 255}) || len(e.Missed) != 1 || e.Missed[0] != (NotifyIdentity{GlobalID: 53, Cookie: 83}) {
+	if err != nil || e.ReturnCode != -110 || len(e.Replies) != 2 || !bytes.Equal(e.Replies[0].Data, []byte{0, 255}) || len(e.Missed) != 1 || e.Missed[0] != (cephosd.NotifyIdentity{GlobalID: 53, Cookie: 83}) {
 		t.Fatal(e, err)
 	}
 	for n := 0; n < len(m.Data); n++ {
@@ -96,7 +96,7 @@ func TestWatchCompletionCollectionBounds(t *testing.T) {
 }
 
 func watchNativeOperation(name string) Operation {
-	op := Operation{Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 71, Generation: 7, Action: cephosd.WatchRegister}}
+	op := Operation{Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: 71, Generation: 7, Action: cephosd.WatchRegister}}
 	switch name {
 	case "register":
 		op.Watch.TimeoutSeconds = 37
@@ -108,9 +108,9 @@ func watchNativeOperation(name string) Operation {
 	case "reconnect":
 		op.Watch.Action = cephosd.WatchReconnect
 	case "notify":
-		op = Operation{Code: ceph.OSDOpNotify, Watch: WatchInput{Cookie: 71, ProtocolVersion: 1, TimeoutSeconds: 3}, Data: []byte{0, 'h', 'e', 'l', 'l', 'o', 255}}
+		op = Operation{Code: ceph.OSDOpNotify, Watch: cephosd.WatchInput{Cookie: 71, ProtocolVersion: 1, TimeoutSeconds: 3}, Data: []byte{0, 'h', 'e', 'l', 'l', 'o', 255}}
 	case "ack":
-		op = Operation{Code: ceph.OSDOpNotifyAck, Watch: WatchInput{Cookie: 71, NotifyID: 99}, Data: []byte{0, 'a', 'c', 'k', 255}}
+		op = Operation{Code: ceph.OSDOpNotifyAck, Watch: cephosd.WatchInput{Cookie: 71, NotifyID: 99}, Data: []byte{0, 'a', 'c', 'k', 255}}
 	}
 	return op
 }
@@ -119,7 +119,7 @@ func TestWatchOperationsMatchFreshNative(t *testing.T) {
 	for _, name := range []string{"register", "unwatch", "ping", "reconnect", "notify", "ack"} {
 		t.Run(name, func(t *testing.T) {
 			op := watchNativeOperation(name)
-			r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "watch-notify-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{op}}
+			r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "watch-notify-codec", Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{op}}
 			got, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

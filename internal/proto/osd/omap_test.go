@@ -21,9 +21,9 @@ func TestOmapSourceLiteralEncodingAndCallerKeyOwnership(t *testing.T) {
 	original := append([]string(nil), keys...)
 	r := oracleRequest()
 	r.Operations = []Operation{
-		{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{StartAfter: "\x00\xff", MaxEntries: math.MaxUint64, MaxOutputBytes: 64}},
-		{Code: ceph.OSDOpOmapGetValues, Flags: OpFailOK, Omap: OmapInput{StartAfter: "a\x00", Prefix: "b\xff", MaxEntries: 2, MaxOutputBytes: 64}},
-		{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: OmapInput{Keys: keys, MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetKeys, Omap: cephosd.OmapInput{StartAfter: "\x00\xff", MaxEntries: math.MaxUint64, MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetValues, Flags: OpFailOK, Omap: cephosd.OmapInput{StartAfter: "a\x00", Prefix: "b\xff", MaxEntries: 2, MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{Keys: keys, MaxOutputBytes: 64}},
 	}
 	m, err := EncodeRequest(r, oracleFeatures, 2048)
 	if err != nil {
@@ -53,7 +53,7 @@ func TestOmapSourceLiteralEncodingAndCallerKeyOwnership(t *testing.T) {
 }
 
 func TestOmapAdmissionBoundsAndVariantIsolation(t *testing.T) {
-	base := Operation{Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{MaxEntries: 1, MaxOutputBytes: 64}}
+	base := Operation{Code: ceph.OSDOpOmapGetValues, Omap: cephosd.OmapInput{MaxEntries: 1, MaxOutputBytes: 64}}
 	for _, tc := range []struct {
 		name string
 		edit func(*Operation)
@@ -107,14 +107,14 @@ func TestOmapAdmissionBoundsAndVariantIsolation(t *testing.T) {
 		})
 	}
 	for _, code := range []uint16{ceph.OSDOpRead, ceph.OSDOpStat, ceph.OSDOpSetXattr, ceph.OSDOpGetXattrs} {
-		op := Operation{Code: code, Omap: OmapInput{Keys: []string{}}}
+		op := Operation{Code: code, Omap: cephosd.OmapInput{Keys: []string{}}}
 		if _, _, err := ValidateOperations([]Operation{op}, 1024); !errors.Is(err, ErrRequest) {
 			t.Fatal("old operation admitted nonzero OMAP variant", code, err)
 		}
 	}
 	for _, code := range []uint16{ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetValuesByKeys} {
 		r := oracleRequest()
-		r.Operations = []Operation{{Code: code, Omap: OmapInput{MaxOutputBytes: 5}}}
+		r.Operations = []Operation{{Code: code, Omap: cephosd.OmapInput{MaxOutputBytes: 5}}}
 		if _, err := EncodeRequest(r, oracleFeatures, 1024); err != nil {
 			t.Fatal("zero requested count/empty keys rejected", code, err)
 		}
@@ -143,12 +143,12 @@ func TestOmapSyntheticSuccessfulCollectionValidation(t *testing.T) {
 		op   Operation
 		hex  string
 	}{
-		{"keys binary ordered more", Operation{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{MaxEntries: 3, MaxOutputBytes: 64}}, "03000000 01000000 00 02000000 6100 01000000 ff 01"},
-		{"values prefix", Operation{Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{StartAfter: "a", Prefix: "b", MaxEntries: 2, MaxOutputBytes: 64}}, "02000000 01000000 62 00000000 02000000 6200 02000000 00ff 00"},
-		{"bykeys empty missing and binary", Operation{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: OmapInput{Keys: []string{"missing", "\xff", "", "\x00"}, MaxOutputBytes: 64}}, "03000000 00000000 00000000 01000000 00 02000000 00ff 01000000 ff 00000000"},
-		{"zero keys page retains true more", Operation{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{MaxOutputBytes: 5}}, "00000000 01"},
-		{"zero values page retains false more", Operation{Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{MaxOutputBytes: 5}}, "00000000 00"},
-		{"empty bykeys", Operation{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: OmapInput{MaxOutputBytes: 4}}, "00000000"},
+		{"keys binary ordered more", Operation{Code: ceph.OSDOpOmapGetKeys, Omap: cephosd.OmapInput{MaxEntries: 3, MaxOutputBytes: 64}}, "03000000 01000000 00 02000000 6100 01000000 ff 01"},
+		{"values prefix", Operation{Code: ceph.OSDOpOmapGetValues, Omap: cephosd.OmapInput{StartAfter: "a", Prefix: "b", MaxEntries: 2, MaxOutputBytes: 64}}, "02000000 01000000 62 00000000 02000000 6200 02000000 00ff 00"},
+		{"bykeys empty missing and binary", Operation{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"missing", "\xff", "", "\x00"}, MaxOutputBytes: 64}}, "03000000 00000000 00000000 01000000 00 02000000 00ff 01000000 ff 00000000"},
+		{"zero keys page retains true more", Operation{Code: ceph.OSDOpOmapGetKeys, Omap: cephosd.OmapInput{MaxOutputBytes: 5}}, "00000000 01"},
+		{"zero values page retains false more", Operation{Code: ceph.OSDOpOmapGetValues, Omap: cephosd.OmapInput{MaxOutputBytes: 5}}, "00000000 00"},
+		{"empty bykeys", Operation{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{MaxOutputBytes: 4}}, "00000000"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := xattrLiteral(t, tc.hex)
@@ -165,7 +165,7 @@ func TestOmapSyntheticSuccessfulCollectionValidation(t *testing.T) {
 }
 
 func TestOmapSyntheticMalformedOutputAndNegativeReply(t *testing.T) {
-	request := Operation{Code: ceph.OSDOpOmapGetKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}
+	request := Operation{Code: ceph.OSDOpOmapGetKeys, Omap: cephosd.OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}
 	for _, literal := range []string{
 		"00000000", // Tentacle requires more suffix, never older compatibility fallback.
 		"00000000 02", "00000000 00 00", "01000000 ffffffff 00",
@@ -178,13 +178,13 @@ func TestOmapSyntheticMalformedOutputAndNegativeReply(t *testing.T) {
 			t.Fatal("malformed keys output admitted", literal)
 		}
 	}
-	values := Operation{Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{StartAfter: "a", Prefix: "b", MaxEntries: 1, MaxOutputBytes: 64}}
+	values := Operation{Code: ceph.OSDOpOmapGetValues, Omap: cephosd.OmapInput{StartAfter: "a", Prefix: "b", MaxEntries: 1, MaxOutputBytes: 64}}
 	for _, literal := range []string{"01000000 01000000 61 00000000 00", "01000000 01000000 63 00000000 00", "01000000 01000000 62 ffffffff 00", "01000000 01000000 62 00000000"} {
 		if err := ValidateOmapReply(values, syntheticOmapReply(t, values, xattrLiteral(t, literal)), true); err == nil {
 			t.Fatal("malformed filtered map admitted", literal)
 		}
 	}
-	bykeys := Operation{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: OmapInput{Keys: []string{"a"}, MaxOutputBytes: 64}}
+	bykeys := Operation{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"a"}, MaxOutputBytes: 64}}
 	for _, literal := range []string{"00000000 00", "01000000 01000000 62 00000000", "02000000 01000000 61 00000000 01000000 61 00000000"} {
 		if err := ValidateOmapReply(bykeys, syntheticOmapReply(t, bykeys, xattrLiteral(t, literal)), true); err == nil {
 			t.Fatal("malformed bykeys map admitted", literal)
@@ -230,7 +230,7 @@ func FuzzOmapReplyBounds(f *testing.F) {
 		f.Add(uint8(3), data)
 	}
 	f.Fuzz(func(t *testing.T, variant uint8, data []byte) {
-		request := Operation{Omap: OmapInput{MaxOutputBytes: 64}}
+		request := Operation{Omap: cephosd.OmapInput{MaxOutputBytes: 64}}
 		switch variant % 4 {
 		case 0:
 			request.Code, request.Omap.MaxEntries = ceph.OSDOpOmapGetKeys, 4

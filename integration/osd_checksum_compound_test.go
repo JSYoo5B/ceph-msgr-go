@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -143,7 +144,7 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 		}
 	}()
 	checksum := func(kind uint8, offset, length uint64, chunk uint32, seed uint64) osd.Operation {
-		return osd.Operation{Code: osd.Checksum, Offset: offset, Length: length, Checksum: osd.ChecksumInput{Type: kind, ChunkSize: chunk, Seed: seed}}
+		return osd.Operation{Code: osd.Checksum, Offset: offset, Length: length, Checksum: cephosd.ChecksumInput{Type: kind, ChunkSize: chunk, Seed: seed}}
 	}
 	read := func(offset, length uint64) osd.Operation {
 		return osd.Operation{Code: osd.Read, Offset: offset, Length: length}

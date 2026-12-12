@@ -446,7 +446,7 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 	fifty, fiftyOut := sayHello(50)
 	sixty, sixtyOut := sayHello(60)
 	invalid, _ := sayHello(101)
-	omapSet := osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "compound-key", Value: []byte("compound-value")}}}}
+	omapSet := osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "compound-key", Value: []byte("compound-value")}}}}
 
 	// An exclusive CREATE of an existing object fails first; the method is
 	// not executed.
