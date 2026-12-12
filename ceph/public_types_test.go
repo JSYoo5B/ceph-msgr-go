@@ -91,11 +91,31 @@ func internalTypeUses(fset *token.FileSet, pkg *types.Package) []string {
 		return p != nil && !n.Obj().Exported() && (p.Path() == modulePath || strings.HasPrefix(p.Path(), modulePath+"/"))
 	}
 	var members func(n *types.Named) types.Type
+	// typeParams checks the constraints of a type parameter list: of a
+	// generic type, alias or function, used or not in what it declares.
+	typeParams := func(list *types.TypeParamList) types.Type {
+		for i := range list.Len() {
+			if m := first(list.At(i)); m != nil {
+				return m
+			}
+		}
+		return nil
+	}
 	first = func(t types.Type) types.Type {
 		switch t := t.(type) {
 		case *types.Alias:
 			if p := t.Obj().Pkg(); p != nil && internalImport(p.Path()) {
 				return t
+			}
+			// The declared type parameters and the type arguments of a
+			// generic alias need not appear in its right-hand side.
+			if m := typeParams(t.TypeParams()); m != nil {
+				return m
+			}
+			for i := range t.TypeArgs().Len() {
+				if m := first(t.TypeArgs().At(i)); m != nil {
+					return m
+				}
 			}
 			return first(types.Unalias(t))
 		case *types.Named:
@@ -126,10 +146,8 @@ func internalTypeUses(fset *token.FileSet, pkg *types.Package) []string {
 		case *types.Signature:
 			// Type parameters of a generic function are part of its
 			// signature even when no value parameter uses them.
-			for i := range t.TypeParams().Len() {
-				if m := first(t.TypeParams().At(i)); m != nil {
-					return m
-				}
+			if m := typeParams(t.TypeParams()); m != nil {
+				return m
 			}
 			if m := first(t.Params()); m != nil {
 				return m
@@ -185,6 +203,9 @@ func internalTypeUses(fset *token.FileSet, pkg *types.Package) []string {
 			return nil
 		}
 		seen[n] = true
+		if m := typeParams(n.TypeParams()); m != nil {
+			return m
+		}
 		if m := first(n.Underlying()); m != nil {
 			return m
 		}
@@ -231,13 +252,6 @@ func internalTypeUses(fset *token.FileSet, pkg *types.Package) []string {
 			n, ok := t.(*types.Named)
 			if !ok {
 				continue
-			}
-			if tp := n.TypeParams(); tp != nil {
-				for i := range tp.Len() {
-					if m := first(tp.At(i)); m != nil {
-						report(obj, "type", m)
-					}
-				}
 			}
 			if m := members(n); m != nil {
 				report(obj, "type", m)
@@ -341,6 +355,20 @@ type RecursiveInternal[T interface {
 }] struct{}
 
 func RecursiveFunc[T interface{ Next() T }](T) {}
+
+type GenericAlias[T transport.Tag] = struct{}
+
+type Drop[T any] = struct{}
+
+type Elements[T any] = []T
+
+var AliasArg Drop[transport.Tag]
+
+var AliasPlain Elements[uint8]
+
+type hiddenGeneric[T transport.Tag | uint8] struct{}
+
+func OpenGeneric() hiddenGeneric[uint8] { return hiddenGeneric[uint8]{} }
 `
 	exports, _ := moduleExports(t)
 	fset := token.NewFileSet()
@@ -354,7 +382,7 @@ func RecursiveFunc[T interface{ Next() T }](T) {}
 		t.Fatal(err)
 	}
 	got := internalTypeUses(fset, pkg)
-	want := []string{"type Callback", "type Embedded", "type Field", "type Generic", "type Iface", "type Method", "func Open", "func Param", "type Promoted", "type Slice", "const Typed", "var Inferred", "func GenericFunc", "type RecursiveInternal"}
+	want := []string{"type Callback", "type Embedded", "type Field", "type Generic", "type Iface", "type Method", "func Open", "func Param", "type Promoted", "type Slice", "const Typed", "var Inferred", "func GenericFunc", "type RecursiveInternal", "type GenericAlias", "var AliasArg", "func OpenGeneric"}
 	sort.Strings(want)
 	var names []string
 	for _, g := range got {
