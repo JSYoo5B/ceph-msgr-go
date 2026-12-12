@@ -44,7 +44,7 @@ var ErrAuthentication = errors.New("ceph messenger: frame authentication failed"
 var ErrIntegrity = errors.New("cephx: ciphertext integrity check failed")
 
 // ErrTicket means a CephX ticket the session needs is missing, expired or
-// malformed.
+// malformed, or may predate the auth epoch's key refresh on a MON.
 var ErrTicket = errors.New("cephx: missing, expired or malformed ticket")
 
 // ErrTicketIssue refuses CephX ticket material that cannot be issued: an

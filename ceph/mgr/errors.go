@@ -13,5 +13,6 @@ var ErrMgrCounterSchemaLimit = errors.New("ceph messenger: MGR counter declarati
 
 // ErrServiceRegistration refuses MGR service registration data the MGR would
 // not accept or that exceeds the registration bounds: a service or daemon
-// name, metadata or status map, or an encoded message out of range.
+// name, metadata or status map, or an encoded message out of range, or a
+// metadata update with empty metadata, which the MGR would ignore.
 var ErrServiceRegistration = errors.New("ceph messenger: invalid MGR service registration data")
