@@ -18,7 +18,7 @@ import (
 // checks, an encoded ServiceMap when it changed, its progress events and its
 // own GID in the front, and a PGMapDigest in the data segment. Here every
 // part is the consumer's: the library encodes what the consumer supplies
-// (internal/proto/mgr report.go), adds this daemon's global ID and carries
+// (internal/proto/mgr mgr_report.go), adds this daemon's global ID and carries
 // it on one MON session. It computes no statistic, aggregates no PGMap,
 // keeps no report schedule and resends nothing. The digest is the
 // consumer's pre-encoded PGMapDigest in the encoding a Tentacle MGR uses
@@ -105,7 +105,7 @@ func expired(cause error) error {
 // it is copied). Then, under the daemon lock, a handle whose session has
 // ended is refused with ErrMonitorExpired and a ctx that has ended with
 // an error wrapping messenger.ErrNotSent. Otherwise the report waits for the session's
-// ordered writer; see the package-level outcomes above. Nothing is retried,
+// ordered writer; see the outcomes on MonitorSession. Nothing is retried,
 // and a report is never sent on another session.
 func (m *MonitorSession) SendReport(ctx context.Context, report MonReport) error {
 	d := m.daemon

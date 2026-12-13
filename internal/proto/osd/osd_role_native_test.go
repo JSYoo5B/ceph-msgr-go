@@ -33,7 +33,7 @@ import (
 // The last JSON line of its output is the provenance file. Every vector
 // comes from a fresh native message through Message::encode, decoded again
 // natively before it was written; the OSD-to-MON messages were encoded for
-// the Go OSD-role MON session mask (session.OSDMonFeatures).
+// the Go OSD-role MON session mask (policy.OSDMonFeatures).
 
 type osdRoleVector struct {
 	Type          uint16 `json:"type"`

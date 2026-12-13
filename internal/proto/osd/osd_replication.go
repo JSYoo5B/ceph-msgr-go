@@ -11,7 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Replicated-backend messages (internal/osdrole part 2): MOSDRepOp and its
+// Replicated-backend messages (daemon/osd part 2): MOSDRepOp and its
 // reply, MOSDPGPCT and the log-missing update and its reply. Sources are
 // named in osd_peering.go; the sending and receiving paths are
 // ceph/ceph/blob/v20.2.4/src/osd/ReplicatedBackend.cc and

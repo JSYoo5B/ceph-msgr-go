@@ -31,7 +31,7 @@ import (
 // The last JSON line of its output is the provenance file. Every vector
 // comes from a fresh native message through Message::encode, decoded again
 // natively before it was written, encoded for the Go public-session mask
-// (session.OSDPublicFeatures, 0x2f06040010a0bb36) or, for the older MOSDOp
+// (policy.OSDPublicFeatures, 0x2f06040010a0bb36) or, for the older MOSDOp
 // forms, for that mask without their selecting bit.
 
 type peerVector struct {

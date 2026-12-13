@@ -135,7 +135,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 // TestCephMDSRoleObjectTrafficIntegration runs the MDS role's object
 // traffic (part 3, daemon/mds/objects.go) against the stock OSD of the
 // one-OSD fixture, in a scratch namespace of the metadata pool of the owned
-// filesystem of mgr-peer-mds, as the internal/mdsrole contract's finite
+// filesystem of mgr-peer-mds, as the daemon/mds contract's finite
 // fixture names.
 //
 // Positive path: a Go MDS daemon authenticated as mds.<unique name> with the

@@ -2,19 +2,19 @@
 // stages"): the messengers, sessions, authentication and messages an OSD
 // endpoint uses with MONs, MGRs, other OSDs and clients, and the boundary
 // between this library and the consumer that implements an OSD above it.
-// Part 1 is implemented in this package, and its contract is the doc
-// comments of that code (see "Part 1" below). Parts 2 to 5 are not
-// implemented; for them this package documentation holds the contract,
-// which the implementation follows and which moves into the doc comments
-// of that code as it lands. The client-side OSD codecs are package
-// internal/proto/osd.
+// Parts 1, 2 and 4 are implemented in this package, and their contract is
+// the doc comments of that code (see "Part 1", "Part 2" and "Part 4"
+// below). Parts 3 and 5 are not implemented; for them this package
+// documentation holds the contract, which the implementation follows and
+// which moves into the doc comments of that code as it lands. The
+// client-side OSD codecs are package internal/proto/osd.
 //
 // The contract has five implementation parts: identity, MON/MGR control and
 // heartbeat; peering and replication; recovery and backfill; client operation
 // traffic at an accepting OSD; and inter-OSD scrub. Statements that are
 // choices rather than source facts are marked Decision. Every other statement
-// is derived from the pinned sources below; no native run was made for it (see
-// "Unverified").
+// is derived from the pinned sources below; the native runs made for parts 1,
+// 2 and 4 are named in their sections and in "Unverified".
 //
 // # Sources
 //
@@ -411,7 +411,7 @@
 // No message of this inventory selects its header version by content. Every
 // conditional header version in the pinned message headers tests the session's
 // features, except MClientSession and MClientReconnect, which are CephFS
-// messages outside this role (package internal/mdsrole). Message bodies may
+// messages outside this role (package daemon/mds). Message bodies may
 // still vary with content, for example MOSDOp's v6 request ID; that changes no
 // header version.
 //
@@ -848,7 +848,7 @@
 // channels, and PeerListener (peer_listener.go) for the public
 // acceptor, which shares the heartbeat listener's accept loop
 // (listener.go); the cluster messenger is part 2's Cluster. Their
-// session masks are messenger osd_role_features.go and their codecs
+// session masks are internal/policy osd_role_features.go and their codecs
 // internal/proto/osd osd_control.go and osd_ping.go. The doc comments of that
 // code are the part's contract: identity binding, send outcomes, inbound
 // ordering and bounds, session ends and Close. The sections above remain
@@ -893,7 +893,7 @@
 //
 // Part 4 is implemented in this package: the public session of
 // PeerListener carries it (client_traffic.go), with the public mask
-// in messenger osd_role_features.go and the accepting-side codecs in
+// in internal/policy osd_role_features.go and the accepting-side codecs in
 // internal/proto/osd server.go and internal/proto/maps osd_message_encode.go. The doc
 // comments of that code are the part's contract: which messages are
 // decoded and delivered, the explicit reply and send calls, the admitted
@@ -933,7 +933,7 @@
 // (Cluster in cluster.go and cluster_messages.go, whose doc
 // comments are this part's public contract) on the shared lossless session
 // code (messenger lossless.go with NoResetCheck), with the cluster
-// masks in messenger osd_role_features.go. Evidence: unit tests of
+// masks in internal/policy osd_role_features.go. Evidence: unit tests of
 // the session decisions (messenger lossless_peer_test.go) and of two
 // Go OSDs (cluster_test.go), and the stock exchange of
 // integration/osd_role_peering_test.go, whose doc comment states what it
@@ -941,18 +941,18 @@
 // faults on the PG fixture, and the erasure-coded exchange (bullets
 // below).
 //
-// Decision (session). The lossless session is new acceptor and connector
-// capability: the repository's Accept implements only the stateless server and
-// answers every reconnect with SESSION_RESET, while the connector already
-// resumes stateful MDS sessions (ResumeState in
+// Decision (session). The lossless session was new acceptor and connector
+// capability: before part 2 the repository's Accept implemented only the
+// stateless server and answered every reconnect with SESSION_RESET, while
+// the connector already resumed stateful MDS sessions (ResumeState in
 // messenger/handshake.go). Part 2 implements the OSD cluster policy
 // (not lossy, standby, no reset check, the connection race of
 // handle_existing_connection) with every continuation of "Cluster-session
 // reset, restart and resumption" on the shared session code, as the stock
 // OSD's lossless_peer policy does; SPEC.md "Messenger and CephX" scopes the
-// absence of cookie resume to CLIENT sessions. The MON role plans the same
-// mechanism for MON peers with a reset check (package internal/monrole);
-// whichever lands first owns the shared part and the other reuses it.
+// absence of cookie resume to CLIENT sessions. The MON role's MON-peer
+// sessions use the same shared session code with a reset check, and the
+// MDS role's peer and client sessions use it as well.
 //
 // Decision (generation). A new generation starts with every session
 // established by CLIENT_IDENT and SERVER_IDENT, including the establishment
@@ -1079,13 +1079,13 @@
 // # Unverified
 //
 // Everything above is source-derived from the pinned files. Native runs were
-// made for parts 1 and 4, and for the part-2 codecs, and what they observed
-// is stated beside their tests; no stock peer exchanged part-2 messages
-// with the Go OSD.
-// Not observed: whether stock MONs, MGRs and OSDs admit a session that
-// advertises exactly the admission-only bits above, and their refusals of the
-// deferred bits; whether assert is active in the release image; the exact
-// peering sequence for a fake replica; the MON's handling of a Go boot with
+// made for parts 1, 2 and 4, and what they observed is stated beside their
+// tests: for part 2, a stock primary exchanged peering and replication
+// messages with the Go OSD as its replica of an empty PG
+// (integration/osd_role_peering_test.go).
+// Not observed: the stock daemons' refusals of the deferred bits; whether
+// assert is active in the release image; a peering sequence other than the
+// empty-PG one above; the MON's handling of a Go boot with
 // partial feature claims; the partial-reset and peer-restart continuations on
 // a stock cluster session; and whether the current client API admits an
 // osd.<id> entity.

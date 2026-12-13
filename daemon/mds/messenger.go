@@ -20,7 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// The MDS messenger (internal/mdsrole parts 2 and 4, and the command peers
+// The MDS messenger (daemon/mds parts 2 and 4, and the command peers
 // of part 1). A stock MDS serves one messenger on its address vector with a
 // policy per peer type (ceph/ceph/blob/v20.2.4/src/ceph_mds.cc main):
 // lossless_peer(UID) for MDS peers (not lossy, not server, standby, no reset
@@ -49,7 +49,7 @@ import (
 // and a MGR's CLIENT_IDENT numeric name must be the ticket's global ID; an
 // MDS peer's numeric name (its messenger name: RankNone, its rank, or its
 // GID in standby-replay) is published as presented and is not covered by
-// authentication (Decision (identity) of internal/mdsrole). SERVER_IDENT
+// authentication (Decision (identity) of daemon/mds). SERVER_IDENT
 // names this daemon by its messenger name at the handshake. A dialed MDS
 // session authenticates with an MDS service authorizer from the daemon's
 // ticket, presents HELLO type MDS, CLIENT_IDENT numeric name the messenger

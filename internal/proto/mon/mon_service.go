@@ -12,7 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Client and daemon service messages at an accepting MON (internal/monrole
+// Client and daemon service messages at an accepting MON (daemon/mon
 // part 3). Monitor::dispatch_op in ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc
 // routes the inbound types; the MON services in ceph/ceph/blob/v20.2.4/src/mon/
 // build the outbound ones. Layouts and header versions are the pinned

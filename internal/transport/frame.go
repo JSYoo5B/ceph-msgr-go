@@ -14,8 +14,12 @@ import (
 // Ceph v20.2.4 (commit 7f793731f1b39eb4f465e960113d2363c311b964); the
 // handshake follows ProtocolV2.cc at the same tag. Each tag's comment states
 // its phase, what the Go client does with it and what it refuses, and then
-// what the MGR acceptor (session.Accept), the only accepting side here, does
-// with it. A tag received outside the phase that expects it is terminal and
+// what the MGR acceptor (messenger.Accept serving the MGR-protocol listener)
+// does with it. The other daemon roles' acceptors use the same Accept, and
+// the lossless daemon-role sessions (MON peers, OSD cluster peers, MDS peers
+// and an accepting MDS's CLIENT sessions) send and answer the resume tags as
+// their stock policy does; messenger/accept.go and messenger/lossless.go
+// state those sessions' handling, which this list does not repeat. A tag received outside the phase that expects it is terminal and
 // never ignored: an ErrFrame, except that any other tag where AUTH_SIGNATURE
 // is expected fails authentication (ErrAuthentication).
 type Tag uint8
@@ -25,8 +29,8 @@ const (
 	// target address; exactly one Hello is received, and its entity type
 	// must equal the requested role. Wrong role, extra segments or trailing
 	// bytes are refused.
-	// The MGR acceptor (session.Accept) sends its own Hello with the peer's
-	// socket address and admits only its one peer entity type.
+	// The MGR acceptor sends its own Hello with the peer's socket address
+	// and admits only the peer entity types it lists.
 	Hello Tag = iota + 1
 	// AuthRequest (authentication) is sent once with CephX method 2 and one
 	// requested connection mode, CRC or secure, never both.
@@ -77,8 +81,9 @@ const (
 	// field). It is always terminal; nothing is silently downgraded.
 	// The MGR acceptor sends it for a missing required feature.
 	IdentMissingFeatures
-	// SessionReconnect (resume) is sent only for an explicit stateful resume
-	// (fresh MDS or CephFS) with the next global and connect sequences.
+	// SessionReconnect (resume) is sent by a CLIENT connection only for an
+	// explicit stateful resume (fresh MDS or CephFS) with the next global and
+	// connect sequences.
 	// The MGR acceptor receives it and answers a full SessionReset: a
 	// lossy server resumes nothing.
 	SessionReconnect
@@ -98,8 +103,8 @@ const (
 	// SessionReconnectOK (resume) is received; the stream resumes and
 	// unacknowledged messages above the peer's sequence are retransmitted.
 	SessionReconnectOK
-	// Wait (resume) is received and refused: no wait or replace policy is
-	// implemented. A pinned MDS, whose CLIENT policy is a server policy,
+	// Wait (resume) is received and refused on a CLIENT connection, which
+	// implements no wait or replace policy. A pinned MDS, whose CLIENT policy is a server policy,
 	// never answers SESSION_RECONNECT with it, and answers CLIENT_IDENT with
 	// it only while it is replacing an existing connection of the same
 	// address, a timing race (TestCephMDSSessionRetryIntegration). The fresh

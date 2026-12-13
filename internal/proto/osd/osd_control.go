@@ -14,7 +14,7 @@ import (
 )
 
 // OSD-role control messages between an OSD and its MON and MGR (protocol
-// stage 3, internal/osdrole part 1). Types are from
+// stage 3, daemon/osd part 1). Types are from
 // ceph/ceph/blob/v20.2.4/src/msg/Message.h; layouts and header versions are
 // the pinned message headers named on each type. Each encoder writes the
 // header version the pinned Tentacle encoder writes on an OSD's MON session,

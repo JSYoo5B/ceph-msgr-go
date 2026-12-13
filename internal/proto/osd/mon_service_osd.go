@@ -11,7 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// OSD control messages at an accepting MON (internal/monrole part 3): the
+// OSD control messages at an accepting MON (daemon/mon part 3): the
 // MON-side decoders of what the OSD role's encoders in osd_control.go write
 // (the same structures and header versions), and the encoders of the MON's
 // MOSDPGCreate2 and MMonGetPurgedSnapsReply, whose OSD-side decoders are

@@ -32,7 +32,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// OSD daemon role, part 1 (internal/osdrole states the source facts it rests
+// OSD daemon role, part 1 (daemon/osd states the source facts it rests
 // on; these doc comments are its contract): an OSD identity's MON control
 // channel, its MGR session (manager.go) and its heartbeat sessions
 // (heartbeat.go). The library is the protocol layer
@@ -84,7 +84,7 @@ var ErrMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired"
 type Address = ceph.Address
 
 // Options configures Dial. Fields mean what they mean on
-// Options unless stated otherwise.
+// control.Options unless stated otherwise.
 type Options struct {
 	Monitors []string
 	// Identity is the programmatic osd.<id> principal, <id> a decimal OSD

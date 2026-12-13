@@ -10,7 +10,7 @@ import (
 )
 
 // DecodeMgrBeacon reads a received MMgrBeacon 11/8 at an accepting MON
-// (internal/monrole part 3): the fields EncodeMgrBeacon writes, in the same
+// (daemon/mon part 3): the fields EncodeMgrBeacon writes, in the same
 // order (ceph/ceph/blob/v20.2.4/src/messages/MMgrBeacon.h). Only 11/8 is
 // admitted. The legacy module-name set is checked for ascending order and
 // otherwise not delivered (Modules carries the names); the clients'

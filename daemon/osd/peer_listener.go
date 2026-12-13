@@ -17,7 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// OSD role public acceptor (internal/osdrole, "Part 1", required scope 1,
+// OSD role public acceptor (daemon/osd, "Part 1", required scope 1,
 // and "Messengers, directions and session policies"). A stock OSD serves
 // ms_public at its public address and ms_cluster at its cluster address
 // (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc). ListenPeers serves ms_public

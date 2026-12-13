@@ -31,7 +31,7 @@ import (
 )
 
 // MDS daemon role, part 1: MON/MGR control and rank identity (protocol stage
-// 3, SPEC.md "Protocol stages"). internal/mdsrole states the source facts
+// 3, SPEC.md "Protocol stages"). daemon/mds states the source facts
 // the role rests on; these doc comments are the part's contract. The
 // library is the protocol layer only: the consumer that implements a
 // metadata server above it decides rank ownership, state, every transition
@@ -107,7 +107,7 @@ var ErrBeaconIdentity = errors.New("ceph: MDS beacon global ID is not the daemon
 const RankNone = math.MaxUint64
 
 // Options configures Dial. Fields mean what they mean on
-// Options unless stated otherwise.
+// control.Options unless stated otherwise.
 type Options struct {
 	Monitors []string
 	// Identity is the programmatic mds.<name> principal (a name not
