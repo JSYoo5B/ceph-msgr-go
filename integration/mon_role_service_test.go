@@ -430,7 +430,7 @@ func monPostJoin(v any, fsid [16]byte) bool {
 // MON session and on every one the listener accepts meanwhile; each
 // session's identity, acceptance and messages are logged.
 func monJoin(t *testing.T, ctx context.Context, admin *control.Client, peer *mon.Peer, listener *mon.Listener,
-	held []monSession, fsid [16]byte, name string, address presence.ManagerAddress, stockRanks map[uint64]string) {
+	held []monSession, fsid [16]byte, name string, address ceph.Address, stockRanks map[uint64]string) {
 	deadline, stop := context.WithTimeout(ctx, 2*time.Minute)
 	defer stop()
 	type observed struct {

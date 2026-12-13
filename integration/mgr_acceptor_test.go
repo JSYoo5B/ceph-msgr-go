@@ -35,7 +35,7 @@ type nativeOSDEntry struct {
 	} `json:"public_addrs"`
 }
 
-func formatAddress(a presence.ManagerAddress) string {
+func formatAddress(a ceph.Address) string {
 	return fmt.Sprintf("v2:%s/%d", a.Endpoint, a.Nonce)
 }
 
@@ -89,7 +89,7 @@ func (l *peerLog) firstMessage(t *testing.T, ctx context.Context) presence.Inbou
 
 // acceptOSD waits for the next published session and checks what does not
 // change between sessions of the stock osd.0.
-func acceptOSD(t *testing.T, ctx context.Context, listener *presence.Listener, label string, gid uint64, advertised presence.ManagerAddress, mode messenger.ConnectionMode, native []nativeMgrAddress) (*presence.Peer, *peerLog) {
+func acceptOSD(t *testing.T, ctx context.Context, listener *presence.Listener, label string, gid uint64, advertised ceph.Address, mode messenger.ConnectionMode, native []nativeMgrAddress) (*presence.Peer, *peerLog) {
 	t.Helper()
 	wait, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -309,7 +309,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
+	advertised := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
 	var authorizedMu sync.Mutex
 	var authorized []presence.PeerIdentity
 	listenerOptions := presence.ListenerOptions{

@@ -19,7 +19,6 @@ import (
 
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -346,9 +345,9 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		}
 		return m
 	}
-	ipv4 := presence.ManagerAddress{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
-	addresses := func(a presence.ManagerAddress) []presence.ManagerAddress {
-		out := make([]presence.ManagerAddress, many)
+	ipv4 := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
+	addresses := func(a ceph.Address) []ceph.Address {
+		out := make([]ceph.Address, many)
 		for i := range out {
 			out[i] = a
 		}
@@ -370,7 +369,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	beacon := func(b Beacon) func() error { return func() error { return d.SendBeacon(ctx, b) } }
 	report := func(r MonReport) func() error { return func() error { return h.SendReport(ctx, r) } }
 	rows := []row{
-		{"beacon Addresses (no endpoint)", beacon(Beacon{Addresses: addresses(presence.ManagerAddress{Type: 2})}), small},
+		{"beacon Addresses (no endpoint)", beacon(Beacon{Addresses: addresses(ceph.Address{Type: 2})}), small},
 		{"beacon Addresses (IPv4)", beacon(Beacon{Addresses: addresses(ipv4)}), small},
 		{"beacon Commands", beacon(Beacon{Commands: make([]cephmaps.MgrCommand, many)}), small},
 		{"beacon Commands[].Help", beacon(Beacon{Commands: []cephmaps.MgrCommand{{Help: big}}}), small},
@@ -386,9 +385,9 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		{"beacon option Tags (1,048,576 distinct)", beacon(Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(1<<20, true)})}), setScratch},
 		{"beacon option SeeAlso (distinct)", beacon(Beacon{Modules: optionWith(cephmaps.ModuleOption{SeeAlso: strs(many, true)})}), setScratch},
 		{"beacon option Tags entry", beacon(Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: []string{big}})}), small},
-		{"beacon Clients", beacon(Beacon{Clients: make([]presence.MgrBeaconClient, many)}), small},
-		{"beacon Clients[].Name", beacon(Beacon{Clients: []presence.MgrBeaconClient{{Name: big}}}), small},
-		{"beacon Clients[].Addresses", beacon(Beacon{Clients: []presence.MgrBeaconClient{{Name: "c", Addresses: addresses(ipv4)}}}), small},
+		{"beacon Clients", beacon(Beacon{Clients: make([]cephmaps.MgrClient, many)}), small},
+		{"beacon Clients[].Name", beacon(Beacon{Clients: []cephmaps.MgrClient{{Name: big}}}), small},
+		{"beacon Clients[].Addresses", beacon(Beacon{Clients: []cephmaps.MgrClient{{Name: "c", Addresses: addresses(ipv4)}}}), small},
 		{"report HealthChecks", report(MonReport{Digest: digest, HealthChecks: make([]cephmgr.HealthCheck, many)}), small},
 		{"report HealthChecks[].Summary", report(MonReport{Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Summary: big}}}), small},
 		{"report HealthChecks[].Detail", report(MonReport{Digest: digest, HealthChecks: []cephmgr.HealthCheck{{Code: "A", Detail: make([]string, many)}}}), small},
@@ -453,18 +452,18 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 // never refuses a beacon whose encoding fits, duplicated set entries
 // included.
 func TestMgrBeaconLowerBoundNeverExceedsTheFrame(t *testing.T) {
-	address := presence.ManagerAddress{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
+	address := ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
 	option := cephmaps.ModuleOption{Name: "o", DefaultValue: "d", EnumAllowed: []string{"a", "a", "bb"}, Tags: []string{"t", "t"}, SeeAlso: []string{"s"}}
 	for name, b := range map[string]Beacon{
 		"empty":     {},
-		"populated": {Available: true, Addresses: []presence.ManagerAddress{address, address, {Type: 2}, {Type: 2, Endpoint: netip.MustParseAddrPort("[fd00::1]:6800")}}, Metadata: map[string]string{"a": "b"}, Services: map[string]string{"x": "y"}, Features: 9},
+		"populated": {Available: true, Addresses: []ceph.Address{address, address, {Type: 2}, {Type: 2, Endpoint: netip.MustParseAddrPort("[fd00::1]:6800")}}, Metadata: map[string]string{"a": "b"}, Services: map[string]string{"x": "y"}, Features: 9},
 		"modules": {Modules: []cephmaps.ModuleInfo{{Name: "m", ErrorString: "e", Options: map[string]cephmaps.ModuleOption{"o": option, "p": {}}}, {Name: "m"}},
 			Commands: []cephmaps.MgrCommand{{Command: "c", Help: "h", Module: "m", Permissions: "r", Flags: 1}},
-			Clients:  []presence.MgrBeaconClient{{Name: "c", Addresses: []presence.ManagerAddress{address}}, {Name: "b"}}},
+			Clients:  []cephmaps.MgrClient{{Name: "c", Addresses: []ceph.Address{address}}, {Name: "b"}}},
 	} {
-		content := cephmaps.MgrBeacon{Available: b.Available, ServerAddresses: presence.WireAddresses(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x", Modules: b.Modules, Commands: b.Commands}
+		content := cephmaps.MgrBeacon{Available: b.Available, ServerAddresses: slices.Clone(b.Addresses), Features: b.Features, Metadata: b.Metadata, Services: b.Services, Name: "x", Modules: b.Modules, Commands: b.Commands}
 		for _, c := range b.Clients {
-			content.Clients = append(content.Clients, cephmaps.MgrClient{Name: c.Name, Addresses: presence.WireAddresses(c.Addresses)})
+			content.Clients = append(content.Clients, cephmaps.MgrClient{Name: c.Name, Addresses: slices.Clone(c.Addresses)})
 		}
 		m, err := maps.EncodeMgrBeacon(content, 1<<20)
 		if err != nil {

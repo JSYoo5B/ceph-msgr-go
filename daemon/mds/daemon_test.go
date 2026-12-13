@@ -9,7 +9,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -20,6 +19,7 @@ import (
 	"net/netip"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -35,7 +35,7 @@ import (
 // ordering and refusals; the native vectors in internal/proto/mds and
 // internal/proto/mgr and the native integration test cover wire compatibility.
 
-var testMDSAddresses = []presence.ManagerAddress{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
+var testMDSAddresses = []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
 
 // newFakeMDSMon is a fake MON that admits mds.a as global ID 50, the GID
 // of the first daemon of the native populated MDSMap vector.
@@ -156,7 +156,7 @@ func TestMDSDaemonPresentsTheMDSIdentityOnItsMonSession(t *testing.T) {
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) {
 		t.Fatal("HELLO entity type", hello)
 	}
-	want := daemontest.ClientIdent{Addresses: presence.WireAddresses(testMDSAddresses), Name: RankNone, Supported: policy.MDSMonFeatures, Required: policy.MDSMonRequiredFeatures}
+	want := daemontest.ClientIdent{Addresses: slices.Clone(testMDSAddresses), Name: RankNone, Supported: policy.MDSMonFeatures, Required: policy.MDSMonRequiredFeatures}
 	if len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("CLIENT_IDENT %+v, want %+v", idents, want)
 	}
@@ -387,13 +387,13 @@ func TestMDSDaemonValidatesItsOptions(t *testing.T) {
 	for name, edit := range map[string]func(*Options){
 		"no addresses": func(o *Options) { o.Addresses = nil },
 		"legacy address": func(o *Options) {
-			o.Addresses = []presence.ManagerAddress{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
+			o.Addresses = []ceph.Address{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")}}
 		},
 		"unspecified IP": func(o *Options) {
-			o.Addresses = []presence.ManagerAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}
+			o.Addresses = []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}
 		},
 		"no port": func(o *Options) {
-			o.Addresses = []presence.ManagerAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:0")}}
+			o.Addresses = []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:0")}}
 		},
 		"MGR identity":       func(o *Options) { o.Identity = "mgr.a" },
 		"numeric name":       func(o *Options) { o.Identity = "mds.0" },

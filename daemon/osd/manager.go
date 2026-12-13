@@ -7,11 +7,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -159,13 +159,15 @@ type ManagerSession struct {
 // addresses (tried in order, msgr2 addresses only), normally the
 // ActiveGlobalID and ActiveAddresses of the latest MgrMap; ctx bounds setup
 // only.
-func (o *Daemon) DialManager(ctx context.Context, globalID uint64, addresses []presence.ManagerAddress) (*ManagerSession, error) {
+func (o *Daemon) DialManager(ctx context.Context, globalID uint64, addresses []ceph.Address) (*ManagerSession, error) {
 	if globalID == 0 {
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
 	self := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: policy.OSDMgrFeatures, Required: policy.OSDPeerRequiredFeatures}
 	var failures []error
-	for _, address := range presence.WireAddresses(addresses) {
+	// Iterate over a snapshot: the caller's DialContext runs synchronously
+	// for each candidate and must not change the fallback order or values.
+	for _, address := range slices.Clone(addresses) {
 		if address.Type != 2 {
 			continue
 		}

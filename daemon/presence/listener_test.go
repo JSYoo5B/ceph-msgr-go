@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -137,7 +138,7 @@ func TestListenRefusesMissingHostAndRoleCallbacks(t *testing.T) {
 			h, r := host(), role()
 			edit(&h, &r)
 			endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
-			l, err := Listen(h, ListenerOptions{Listener: recorder, ConnectionMode: messenger.SecureMode, Addresses: []ManagerAddress{{Type: 2, Endpoint: endpoint}}}, r)
+			l, err := Listen(h, ListenerOptions{Listener: recorder, ConnectionMode: messenger.SecureMode, Addresses: []ceph.Address{{Type: 2, Endpoint: endpoint}}}, r)
 			if err == nil || l != nil || !recorder.closed {
 				t.Fatal(l, err, recorder.closed)
 			}

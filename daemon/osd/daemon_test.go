@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -249,7 +251,7 @@ func testManager(t *testing.T) (*mgr.Daemon, *presence.Listener) {
 		t.Fatal(err)
 	}
 	endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
-	l, err := d.Listen(presence.ListenerOptions{Listener: bound, Addresses: []presence.ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}},
+	l, err := d.Listen(presence.ListenerOptions{Listener: bound, Addresses: []ceph.Address{{Type: 2, Nonce: 31, Endpoint: endpoint}},
 		Authorize: func(context.Context, presence.PeerIdentity) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +283,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id := peer.Identity(); id.Entity != "osd.3" || id.PeerID != 3 || !reflect.DeepEqual(presence.WireAddresses(id.Addresses), testOSDPublic) {
+	if id := peer.Identity(); id.Entity != "osd.3" || id.PeerID != 3 || !reflect.DeepEqual(slices.Clone(id.Addresses), testOSDPublic) {
 		t.Fatal("MGR saw", id)
 	}
 	if err := s.SendOpen(daemontest.Bounded(t), []byte("config"), nil); err != nil {
@@ -539,5 +541,46 @@ func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
 	_, err = mgrproto.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)
 	if err := osdContent(err); !errors.Is(err, cephosd.ErrOSDControlContent) {
 		t.Fatal("open refusal", err)
+	}
+}
+
+// DialManager tries a snapshot of its addresses: a DialContext that changes
+// a later entry of the caller's vector while the first candidate fails does
+// not change the fallback.
+func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
+	f := newFakeOSDMon(t, "3", "3")
+	addresses := []Address{
+		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.6:6800")},
+		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")},
+	}
+	var mu sync.Mutex
+	var dialed []string
+	key, _ := clienttest.CredentialKey()
+	options := Options{Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd.3", Key: key, PublicAddresses: testOSDPublic,
+		ConnectTimeout: 2 * time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second,
+		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+			if endpoint == daemontest.FakeMonEndpoint {
+				client, peer := net.Pipe()
+				go f.Serve(peer)
+				return client, nil
+			}
+			mu.Lock()
+			dialed = append(dialed, endpoint)
+			mu.Unlock()
+			addresses[1].Endpoint = netip.MustParseAddrPort("192.0.2.8:6800")
+			return nil, errors.New("refused")
+		}}
+	o, err := Dial(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { o.Close() })
+	if _, err := o.DialManager(daemontest.Bounded(t), 4243, addresses); err == nil {
+		t.Fatal("MGR session over refused addresses")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(dialed, []string{"192.0.2.6:6800", "192.0.2.7:6800"}) {
+		t.Fatalf("dialed %v", dialed)
 	}
 }

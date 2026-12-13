@@ -192,7 +192,7 @@ type MessengerState struct {
 	Closed     bool
 	Err        error
 	Bound      net.Addr
-	Advertised []presence.ManagerAddress
+	Advertised []ceph.Address
 	Handshakes int
 	// Open and pending sessions by kind.
 	Peers, PendingPeers               int
@@ -368,7 +368,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 	n.peerLinks, n.clients = peerLinks, clients
 	n.ctx, n.cancel = context.WithCancel(context.Background())
 	n.commands = presence.NewCommandListener(n.ctx, presence.ListenerOptions{
-		Addresses: presence.ManagerAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
+		Addresses: daemon.DetachedAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
 		HandshakeTimeout: options.HandshakeTimeout, MaxPeers: options.MaxCommandPeers, MaxPendingPeers: options.MaxPendingCommandPeers,
 		MaxBufferedMessages: options.MaxBufferedMessages, MaxBufferedBytes: options.MaxBufferedBytes, MaxFrameSize: options.MaxFrameSize,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
@@ -740,11 +740,11 @@ func (n *Messenger) adoptClientLocked(l *messenger.Link) *ClientSession {
 // checkPeerAddresses admits an MDS's address vector as an MDSMap publishes
 // it: 1 to 16 entries, one of them a msgr2 address with a specific IP and a
 // nonzero port.
-func checkPeerAddresses(addresses []presence.ManagerAddress) error {
+func checkPeerAddresses(addresses []ceph.Address) error {
 	if len(addresses) == 0 || len(addresses) > 16 {
 		return errors.New("ceph: an MDS address vector needs 1 to 16 addresses")
 	}
-	if !slices.ContainsFunc(addresses, func(a presence.ManagerAddress) bool {
+	if !slices.ContainsFunc(addresses, func(a ceph.Address) bool {
 		return a.Type == 2 && a.Endpoint.IsValid() && !a.Endpoint.Addr().IsUnspecified() && a.Endpoint.Port() != 0
 	}) {
 		return errors.New("ceph: an MDS address vector needs a msgr2 address with a specific IP and a nonzero port")
@@ -762,11 +762,11 @@ func checkPeerAddresses(addresses []presence.ManagerAddress) error {
 // ErrMessengerRenamed returned. An
 // existing peer, dialed or accepted, is returned as it is. ctx bounds only
 // this call.
-func (n *Messenger) DialPeer(ctx context.Context, addresses []presence.ManagerAddress) (*Peer, error) {
+func (n *Messenger) DialPeer(ctx context.Context, addresses []ceph.Address) (*Peer, error) {
 	if err := checkPeerAddresses(addresses); err != nil {
 		return nil, err
 	}
-	target := presence.WireAddresses(addresses)
+	target := slices.Clone(addresses)
 	key := messenger.LinkKey(target)
 	reserved := false
 	if !n.peerLinks.Live(target) {
@@ -828,8 +828,8 @@ func (n *Messenger) DialPeer(ctx context.Context, addresses []presence.ManagerAd
 // sent and their written ones as uncertain, and a later connection from or
 // to that vector begins a new session. It reports whether an open session
 // was closed. MGR command sessions are lossy and are not affected.
-func (n *Messenger) MarkDown(addresses []presence.ManagerAddress) bool {
-	target := presence.WireAddresses(addresses)
+func (n *Messenger) MarkDown(addresses []ceph.Address) bool {
+	target := slices.Clone(addresses)
 	peer := n.peerLinks.MarkDown(target, ErrMarkedDown)
 	client := n.clients.MarkDown(target, ErrMarkedDown)
 	return peer || client
@@ -963,7 +963,7 @@ func (n *Messenger) State() MessengerState {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return MessengerState{
-		Closed: n.closed, Err: n.failure, Bound: n.options.Listener.Addr(), Advertised: presence.ManagerAddresses(n.addresses),
+		Closed: n.closed, Err: n.failure, Bound: n.options.Listener.Addr(), Advertised: daemon.DetachedAddresses(n.addresses),
 		Handshakes: n.handshakes, Peers: len(n.peers), PendingPeers: len(n.pendingPeers),
 		Clients: len(n.sessions), PendingClients: len(n.pendingClients),
 		CommandPeers: commands.Peers, PendingCommandPeers: commands.Pending,

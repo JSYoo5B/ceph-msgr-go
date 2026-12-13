@@ -81,7 +81,7 @@ type PeerIdentity struct {
 	TicketExpires time.Time
 	Caps          presence.PeerCaps
 	// Addresses is the peer's presented address vector.
-	Addresses     []presence.ManagerAddress
+	Addresses     []ceph.Address
 	PeerGlobalSeq uint64
 	Features      uint64
 	// PeerRestarted: the accepted CLIENT_IDENT that began this generation
@@ -96,7 +96,7 @@ func (n *Messenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote net
 	t := policy.PeerTicket(peer.Auth)
 	return PeerIdentity{
 		PeerName: peer.PeerID, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
-		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: presence.ManagerAddresses(peer.Addresses),
+		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: daemon.DetachedAddresses(peer.Addresses),
 		PeerGlobalSeq: peer.PeerGlobalSeq, Features: peer.Features, ConnectionMode: connect.Mode(n.options.ConnectionMode), Remote: remote,
 	}
 }
@@ -104,7 +104,7 @@ func (n *Messenger) acceptedPeerIdentity(peer messenger.AcceptedPeer, remote net
 // peerIdentity is a peer's identity from its link.
 func (n *Messenger) peerIdentity(id messenger.LinkIdentity) PeerIdentity {
 	out := PeerIdentity{
-		Generation: id.Generation, Dialed: id.Dialed, PeerName: id.PeerID, Addresses: presence.ManagerAddresses(id.Addresses),
+		Generation: id.Generation, Dialed: id.Dialed, PeerName: id.PeerID, Addresses: daemon.DetachedAddresses(id.Addresses),
 		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: connect.Mode(n.options.ConnectionMode),
 	}
 	if !id.Dialed {

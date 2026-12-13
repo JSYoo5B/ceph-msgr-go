@@ -202,7 +202,7 @@ type EndpointOptions struct {
 	// in CLIENT_IDENT and SERVER_IDENT; a peer's target must be one of its
 	// entries, and its msgr2 entry (with an endpoint) decides connection
 	// races. That the entries reach the listener is the consumer's.
-	Addresses      []presence.ManagerAddress
+	Addresses      []ceph.Address
 	ConnectionMode messenger.ConnectionMode
 	// MonSecret returns the current mon. secret, used to build this
 	// monitor's MON-peer authorizers and to verify a peer's.
@@ -262,7 +262,7 @@ type PeerIdentity struct {
 	// GlobalIDStatus is the AUTH_MODE_MON global-ID state of a client
 	// (new_ok, reclaim_ok, ...); empty for a MON peer.
 	GlobalIDStatus string
-	Addresses      []presence.ManagerAddress
+	Addresses      []ceph.Address
 	Features       uint64
 	ConnectionMode messenger.ConnectionMode
 	// Lossless reports a MON-peer session; Dialed that this side
@@ -416,7 +416,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	e := &Endpoint{options: options, mode: mode, peers: make(map[*messenger.Link]*Peer), listeners: make(map[*Listener]struct{}), mgrs: make(map[*MgrSession]struct{})}
 	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeMon), PeerType: uint8(ceph.EntityTypeMon), Name: options.Rank,
-		Addresses: presence.WireAddresses(options.Addresses), Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures,
+		Addresses: slices.Clone(options.Addresses), Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures,
 		Mode: mode, HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		Authenticator: e.monPeerAuth, Dial: e.dialAddress, HandshakeTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
@@ -475,8 +475,8 @@ func (e *Endpoint) peerFor(l *messenger.Link) (*Peer, error) {
 // identity (Generation 0, Dialed set; the presented rank is not
 // authenticated); a refusal, or no Authorize, closes it and is returned
 // wrapping ErrPeerDenied.
-func (e *Endpoint) DialMon(ctx context.Context, addresses []presence.ManagerAddress) (*Peer, error) {
-	l, err := e.lossless.Dial(ctx, presence.WireAddresses(addresses), func(ctx context.Context, id messenger.LinkIdentity) error {
+func (e *Endpoint) DialMon(ctx context.Context, addresses []ceph.Address) (*Peer, error) {
+	l, err := e.lossless.Dial(ctx, slices.Clone(addresses), func(ctx context.Context, id messenger.LinkIdentity) error {
 		if e.options.Authorize == nil {
 			return ErrPeerDenied
 		}
@@ -556,7 +556,7 @@ func (p *Peer) Identity() PeerIdentity {
 func linkIdentity(id messenger.LinkIdentity, mode messenger.ConnectionMode) PeerIdentity {
 	out := PeerIdentity{
 		Generation: id.Generation, EntityType: ceph.EntityTypeMon, Entity: ceph.EntityName{Type: ceph.EntityTypeMon, ID: ""}.String(),
-		PresentedID: id.PeerID, Addresses: presence.ManagerAddresses(id.Addresses), Features: id.Features,
+		PresentedID: id.PeerID, Addresses: daemon.DetachedAddresses(id.Addresses), Features: id.Features,
 		ConnectionMode: mode, Lossless: true, Dialed: id.Dialed,
 	}
 	if !id.Dialed {
@@ -809,7 +809,7 @@ func (e *Endpoint) Listen(listener net.Listener) (*Listener, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &Listener{endpoint: e, listener: listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), clients: make(map[*Peer]struct{})}
 	l.policy = messenger.AcceptPolicy{
-		Self: uint8(ceph.EntityTypeMon), ServerID: o.Rank, Addresses: presence.WireAddresses(o.Addresses),
+		Self: uint8(ceph.EntityTypeMon), ServerID: o.Rank, Addresses: slices.Clone(o.Addresses),
 		Peers: map[uint8]messenger.AcceptPeerFeatures{
 			uint8(ceph.EntityTypeMon):    {Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures},
 			uint8(ceph.EntityTypeClient): {Supported: policy.MonClientPeerFeatures, Required: policy.MonClientPeerRequiredFeatures},
@@ -905,7 +905,7 @@ func (l *Listener) identity(peer messenger.AcceptedPeer, remote netip.AddrPort) 
 	id := PeerIdentity{
 		Generation: peer.ServerGlobalSeq, EntityType: uint32(peer.PeerType), Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(),
 		GlobalID: t.GlobalID, Caps: PeerCaps{AllowAll: t.AllowAll, Text: t.Caps}, PresentedID: peer.PeerID,
-		Addresses: presence.ManagerAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: connect.Mode(l.endpoint.options.ConnectionMode),
+		Addresses: daemon.DetachedAddresses(peer.Addresses), Features: peer.Features, ConnectionMode: connect.Mode(l.endpoint.options.ConnectionMode),
 		Lossless: peer.PeerType == uint8(ceph.EntityTypeMon), Remote: remote,
 	}
 	if policy.MonAuthServer(peer) != nil {
@@ -1120,7 +1120,7 @@ func (l *Listener) Close() error {
 type MgrDial struct {
 	// Address is the MGR's msgr2 address (MgrMap); MgrGID, when nonzero,
 	// must be its SERVER_IDENT numeric name.
-	Address presence.ManagerAddress
+	Address ceph.Address
 	MgrGID  uint64
 	// SecretID and Secret are the MGR rotating secret the ticket is sealed
 	// with (native: the KeyServer's current MGR secret); Caps and TTL what
@@ -1182,7 +1182,7 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial MgrDial) (*MgrSession, erro
 	if err != nil {
 		return nil, err
 	}
-	target := presence.WireAddresses([]presence.ManagerAddress{dial.Address})[0]
+	target := dial.Address
 	conn, err := e.options.Dial(ctx, "tcp", target.Endpoint.String())
 	if err != nil {
 		return nil, err

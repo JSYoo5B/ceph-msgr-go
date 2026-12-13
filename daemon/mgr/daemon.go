@@ -94,13 +94,13 @@ type Options struct {
 // (see maps.EncodeMgrBeacon).
 type Beacon struct {
 	Available bool
-	Addresses []presence.ManagerAddress // Advertised server addresses, in this order.
+	Addresses []ceph.Address // Advertised server addresses, in this order.
 	Modules   []cephmaps.ModuleInfo
 	Commands  []cephmaps.MgrCommand
 	Metadata  map[string]string
 	Services  map[string]string
 	Features  uint64 // mgr_features
-	Clients   []presence.MgrBeaconClient
+	Clients   []cephmaps.MgrClient
 }
 
 // MgrRole is this daemon's place in one MgrMap, decided by stock MON.
@@ -147,7 +147,7 @@ type State struct {
 	NullMgrMaps  uint64
 	// Advertised is the address vector of the last beacon queued; a
 	// listener's bound address is its own state (presence.Listener.State).
-	Advertised []presence.ManagerAddress
+	Advertised []ceph.Address
 }
 
 // Daemon is one MGR daemon identity's MON control channel. Its methods are
@@ -164,7 +164,7 @@ type Daemon struct {
 	nullMaps   uint64
 	events     []MapEvent
 	digest     *control.ClusterDigest
-	advertised []presence.ManagerAddress
+	advertised []ceph.Address
 }
 
 // mgrRole is the MGR role's part of its MON control channel: the plain MON
@@ -438,11 +438,11 @@ func (d *Daemon) SendBeacon(ctx context.Context, beacon Beacon) error {
 		return fmt.Errorf("ceph: MGR beacon exceeds frame limit: %w", wire.ErrLimit)
 	}
 	content := cephmaps.MgrBeacon{
-		Available: beacon.Available, ServerAddresses: presence.WireAddresses(beacon.Addresses), Features: beacon.Features,
+		Available: beacon.Available, ServerAddresses: slices.Clone(beacon.Addresses), Features: beacon.Features,
 		Metadata: beacon.Metadata, Services: beacon.Services, Modules: beacon.Modules, Commands: beacon.Commands,
 	}
 	for _, client := range beacon.Clients {
-		content.Clients = append(content.Clients, cephmaps.MgrClient{Name: client.Name, Addresses: presence.WireAddresses(client.Addresses)})
+		content.Clients = append(content.Clients, cephmaps.MgrClient{Name: client.Name, Addresses: slices.Clone(client.Addresses)})
 	}
 	for {
 		d.core.Lock()
@@ -481,7 +481,7 @@ func (d *Daemon) SendBeacon(ctx context.Context, beacon Beacon) error {
 // (ceph.Address.Encode): marker, 1/1 envelope, type, nonce and the sockaddr
 // bufferlist, empty for an address without an endpoint, 16 bytes for IPv4
 // and 28 for IPv6. Its minimum is 19 bytes.
-func managerAddressSize(a presence.ManagerAddress) uint64 {
+func managerAddressSize(a ceph.Address) uint64 {
 	switch {
 	case !a.Endpoint.IsValid():
 		return 19
@@ -493,7 +493,7 @@ func managerAddressSize(a presence.ManagerAddress) uint64 {
 
 // managerAddressesSize is an encoded address vector: marker, count and
 // each address.
-func managerAddressesSize(addresses []presence.ManagerAddress) uint64 {
+func managerAddressesSize(addresses []ceph.Address) uint64 {
 	n := uint64(1 + 4)
 	for _, a := range addresses {
 		n += managerAddressSize(a)

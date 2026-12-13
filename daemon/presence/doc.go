@@ -10,9 +10,11 @@
 // decides no role's behavior.
 //
 // The package also declares what more than one role shares: the listener
-// of MGR-protocol sessions (Listener, Peer and CommandListener), the MgrMap
-// and address types, and the message types one role sends and another
-// receives. A role's own messages, options and errors stay in its package.
+// of MGR-protocol sessions (Listener, Peer and CommandListener), the
+// ManagerMap projection of a MgrMap, and the message types one role sends
+// and another receives. Addresses, MgrMap standbys and beacon clients use
+// the ceph and ceph/maps types. A role's own messages, options and errors
+// stay in its package.
 //
 // The consumer supplies each role's decisions and data; the daemon packages
 // provide wire encoding, identity, authentication, sessions and bounded

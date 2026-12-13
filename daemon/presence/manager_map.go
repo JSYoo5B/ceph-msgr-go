@@ -1,35 +1,12 @@
 package presence
 
 import (
-	"net/netip"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 )
-
-// ManagerAddress is one entity_addr_t of a MgrMap or beacon address vector:
-// type (1 msgr1, 2 msgr2), nonce, endpoint and IPv6 flow/scope, in wire form.
-// An invalid Endpoint is an address without a socket address.
-type ManagerAddress struct {
-	Type, Nonce       uint32
-	Endpoint          netip.AddrPort
-	FlowInfo, ScopeID uint32
-}
-
-// MgrBeaconClient is a RADOS client a beacon reports for blocklisting.
-type MgrBeaconClient struct {
-	Name      string
-	Addresses []ManagerAddress
-}
-
-// MgrMapStandby is one StandbyInfo of a MgrMap.
-type MgrMapStandby struct {
-	Name     string
-	GlobalID uint64
-	Modules  []cephmaps.ModuleInfo
-	Features uint64
-}
 
 // ManagerMap is a complete decoded modern MgrMap. ActiveAddresses is the
 // exact active_addrs vector, every type and order included.
@@ -38,8 +15,8 @@ type ManagerMap struct {
 	ActiveGlobalID       uint64
 	ActiveName           string
 	Available            bool
-	ActiveAddresses      []ManagerAddress
-	Standbys             []MgrMapStandby
+	ActiveAddresses      []ceph.Address
+	Standbys             []cephmaps.Standby
 	EnabledModules       []string
 	Services             map[string]string
 	AvailableModules     []cephmaps.ModuleInfo
@@ -47,31 +24,9 @@ type ManagerMap struct {
 	AlwaysOnModules      map[uint32][]string
 	ActiveFeatures       uint64
 	LastFailureOSDEpoch  uint32
-	Clients              []MgrBeaconClient
+	Clients              []cephmaps.MgrClient
 	Flags                uint64
 	ForceDisabledModules []string
-}
-
-func WireAddresses(addresses []ManagerAddress) []ceph.Address {
-	if addresses == nil {
-		return nil
-	}
-	out := make([]ceph.Address, len(addresses))
-	for i, a := range addresses {
-		out[i] = ceph.Address{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID}
-	}
-	return out
-}
-
-func ManagerAddresses(addresses []ceph.Address) []ManagerAddress {
-	if len(addresses) == 0 {
-		return nil
-	}
-	out := make([]ManagerAddress, len(addresses))
-	for i, a := range addresses {
-		out[i] = ManagerAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID}
-	}
-	return out
 }
 
 func managerModules(modules []cephmaps.ModuleInfo) []cephmaps.ModuleInfo {
@@ -94,7 +49,7 @@ func managerModules(modules []cephmaps.ModuleInfo) []cephmaps.ModuleInfo {
 func NewManagerMap(m cephmaps.Mgr) ManagerMap {
 	out := ManagerMap{
 		Epoch: m.Epoch, ActiveGlobalID: m.GlobalID, ActiveName: m.Name, Available: m.Available,
-		ActiveAddresses: ManagerAddresses(m.ActiveAddresses), EnabledModules: slices.Clone(m.EnabledModules),
+		ActiveAddresses: daemon.DetachedAddresses(m.ActiveAddresses), EnabledModules: slices.Clone(m.EnabledModules),
 		AvailableModules: managerModules(m.AvailableModules), ActiveChange: m.ActiveChange,
 		ActiveFeatures: m.ActiveFeatures, LastFailureOSDEpoch: m.LastFailureOSDEpoch, Flags: m.Flags,
 		ForceDisabledModules: slices.Clone(m.ForceDisabledModules),
@@ -112,10 +67,10 @@ func NewManagerMap(m cephmaps.Mgr) ManagerMap {
 		}
 	}
 	for _, s := range m.Standbys {
-		out.Standbys = append(out.Standbys, MgrMapStandby{Name: s.Name, GlobalID: s.GlobalID, Modules: managerModules(s.Modules), Features: s.Features})
+		out.Standbys = append(out.Standbys, cephmaps.Standby{Name: s.Name, GlobalID: s.GlobalID, Modules: managerModules(s.Modules), Features: s.Features})
 	}
 	for _, c := range m.Clients {
-		out.Clients = append(out.Clients, MgrBeaconClient{Name: c.Name, Addresses: ManagerAddresses(c.Addresses)})
+		out.Clients = append(out.Clients, cephmaps.MgrClient{Name: c.Name, Addresses: daemon.DetachedAddresses(c.Addresses)})
 	}
 	return out
 }

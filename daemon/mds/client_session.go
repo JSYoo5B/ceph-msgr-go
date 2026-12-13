@@ -109,7 +109,7 @@ type ClientIdentity struct {
 	// Addresses is the client's presented address vector, the key of its
 	// session: a client binds no socket, so what identifies it is the
 	// client instance's nonce.
-	Addresses     []presence.ManagerAddress
+	Addresses     []ceph.Address
 	PeerGlobalSeq uint64
 	Features      uint64
 	// PeerRestarted: the CLIENT_IDENT that began this generation carried a
@@ -131,7 +131,7 @@ func (n *Messenger) acceptedClientIdentity(peer messenger.AcceptedPeer, remote n
 	t := policy.PeerTicket(peer.Auth)
 	return ClientIdentity{
 		Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID, TicketExpires: t.Expires,
-		Caps: identityCaps(t), Addresses: presence.ManagerAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
+		Caps: identityCaps(t), Addresses: daemon.DetachedAddresses(peer.Addresses), PeerGlobalSeq: peer.PeerGlobalSeq,
 		Features: peer.Features, ConnectionMode: connect.Mode(n.options.ConnectionMode), Remote: remote,
 	}
 }
@@ -140,7 +140,7 @@ func (n *Messenger) clientIdentity(id messenger.LinkIdentity) ClientIdentity {
 	t := policy.PeerTicket(id.Auth)
 	return ClientIdentity{
 		Generation: id.Generation, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID, SecretID: t.SecretID,
-		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: presence.ManagerAddresses(id.Addresses),
+		TicketExpires: t.Expires, Caps: identityCaps(t), Addresses: daemon.DetachedAddresses(id.Addresses),
 		PeerGlobalSeq: id.PeerGlobalSeq, Features: id.Features, PeerRestarted: id.PeerRestarted, ConnectionMode: connect.Mode(n.options.ConnectionMode),
 	}
 }

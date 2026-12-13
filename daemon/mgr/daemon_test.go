@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,8 +122,8 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	if err := d.SendBeacon(ctx, Beacon{Metadata: map[string]string{"k": "v"}}); err != nil {
 		t.Fatal(err)
 	}
-	advertised := []presence.ManagerAddress{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}, {Type: 1, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6801")}}
-	if err := d.SendBeacon(ctx, Beacon{Available: true, Addresses: advertised, Commands: []cephmaps.MgrCommand{{Command: "c", Module: "mgr", Permissions: "r", Flags: 8}}, Clients: []presence.MgrBeaconClient{{Name: "z"}, {Name: "a", Addresses: advertised[:1]}}}); err != nil {
+	advertised := []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}, {Type: 1, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:6801")}}
+	if err := d.SendBeacon(ctx, Beacon{Available: true, Addresses: advertised, Commands: []cephmaps.MgrCommand{{Command: "c", Module: "mgr", Permissions: "r", Flags: 8}}, Clients: []cephmaps.MgrClient{{Name: "z"}, {Name: "a", Addresses: advertised[:1]}}}); err != nil {
 		t.Fatal(err)
 	}
 	var beacons []cephmaps.MgrBeacon
@@ -137,7 +138,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	if len(beacons) != 2 || beacons[0].GlobalID != 4242 || beacons[0].Name != "x" || beacons[0].FSID != f.Fsid || beacons[0].Available || len(beacons[0].ServerAddresses) != 0 || beacons[0].Metadata["k"] != "v" {
 		t.Fatal("standby beacon", beacons)
 	}
-	if !beacons[1].Available || !reflect.DeepEqual(beacons[1].ServerAddresses, presence.WireAddresses(advertised)) || len(beacons[1].Commands) != 1 || beacons[1].Commands[0].Flags != 8 || beacons[1].Clients[0].Name != "a" || beacons[1].Clients[1].Name != "z" {
+	if !beacons[1].Available || !reflect.DeepEqual(beacons[1].ServerAddresses, slices.Clone(advertised)) || len(beacons[1].Commands) != 1 || beacons[1].Commands[0].Flags != 8 || beacons[1].Clients[0].Name != "a" || beacons[1].Clients[1].Name != "z" {
 		t.Fatal("available beacon", beacons[1])
 	}
 	if got := d.State().Advertised; !reflect.DeepEqual(got, advertised) {
@@ -165,7 +166,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 		t.Fatal("null map event", e)
 	}
 	e := nextEvent(t, d)
-	if e.Role != RoleActive || e.Map.Epoch != 4 || !e.Map.Available || !reflect.DeepEqual(e.Map.ActiveAddresses, presence.ManagerAddresses(active)) {
+	if e.Role != RoleActive || e.Map.Epoch != 4 || !e.Map.Available || !reflect.DeepEqual(e.Map.ActiveAddresses, daemon.DetachedAddresses(active)) {
 		t.Fatal("ordinary map after the null map", e)
 	}
 	state = d.State()
