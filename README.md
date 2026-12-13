@@ -251,7 +251,10 @@ on and to its declared profile: key types (`aes`, `aes256k`), connection mode
 (secure, CRC), address family (IPv4, IPv6), product runtime (in a container
 or on the host behind a relay), OSD store and request profile. A profile
 that passed is not a claim about another, and the axes are not supported in
-every combination. The release notes name the exact sources and runs.
+every combination. The
+[final platform and profile matrix](https://github.com/JSYoo5B/ceph-msgr-go/issues/363#issuecomment-7425642216)
+names the tested sources, profiles and runs behind this table; a later
+release candidate is compared with it separately.
 
 | Product platform | Evidence | Boundary |
 | --- | --- | --- |
@@ -331,18 +334,32 @@ every combination. The release notes name the exact sources and runs.
   session, so a report is never moved to a replacement session. MON
   acknowledges nothing and drops a report from a daemon that is not active.
 - **MON, OSD and MDS daemon roles.** Inbound messages are decoded and
-  delivered with the session's authenticated identity and generation, in
-  arrival order and within fixed bounds; nothing is answered automatically.
-  A reply goes through a handle bound to the session that received the
-  message and is sent at most once; it is refused after that session ended
-  and never moved to a replacement. Every send reports its outcome for its
-  session generation, and a write that may have reached the peer keeps an
-  unknown outcome. Sessions whose stock policy is lossless (MON peers, OSD
-  cluster peers, MDS peers and an accepting MDS's CLIENT sessions) resume by
-  cookie as the stock daemon does. Payload feature claims (boot, beacon and
-  election features) come from the consumer and are never defaulted. The
-  native observations and unobserved cases of each role are in its package
-  documentation and in [SPEC.md](SPEC.md#implementation-and-evidence).
+  delivered in arrival order within fixed bounds, each with the generation
+  of the session it arrived in; nothing is answered automatically. What
+  else a message identifies differs by role. An MDS peer or client message
+  carries that session's identity as it stood at receipt. A MON message
+  and an OSD cluster message carry only the generation; the peer's
+  `Identity` is a current snapshot that may already describe a later
+  session, and a MON peer's `PresentedID` (its rank) is not covered by
+  authentication. Reply rules differ as well: an OSD cluster request, and
+  an operation or command at the OSD public acceptor, take at most one
+  reply (`ErrClusterReplyDuplicate`, `ErrReplyDone`); an MDS peer or client
+  message may be answered any number of times; a MON send names its
+  generation and transaction itself. A send for a session generation that
+  is no longer current is refused before it is queued. A message already
+  queued is handled separately: sessions whose stock policy is lossless
+  (MON peers, OSD cluster peers, MDS peers and an accepting MDS's CLIENT
+  sessions) resume by cookie as the stock daemon does, and a resumption or
+  partial reset
+  (on OSD cluster sessions, which have no reset check, also a peer
+  restart) carries queued and written messages into the session that
+  follows. A message written in an earlier generation stays uncertain until
+  it is acknowledged; a session reset or `Close` finishes unwritten
+  messages as not sent and written ones with an unknown outcome. Payload
+  feature claims (boot, beacon and election features) come from the
+  consumer and are never defaulted. The native observations and unobserved
+  cases of each role are in its package documentation and in
+  [SPEC.md](SPEC.md#implementation-and-evidence).
 
 ## Lifetime and recovery
 
@@ -376,6 +393,10 @@ No alias, forwarder or wrapper is left at an old name.
     `Client.MDSClientFeatures` are `mds.Open`, `mds.WatchMaps`,
     `mds.WatchFSMapUser` and `mds.ClientFeatures` in `client/mds`. Each
     takes the `*control.Client` as its owner argument.
+  - `Client.OpenMgrService(ctx, MgrServiceOptions)` is
+    `mgrservice.Open(ctx, owner, mgrservice.Options)` in
+    `client/mgrservice`, and its `*MgrService` handle is
+    `*mgrservice.Service`.
   - `DialMgrDaemon`, `NewMonEndpoint`, `DialOSDDaemon` and `DialMDSDaemon`
     are `mgr.Dial`, `mon.NewEndpoint`, `osd.Dial` and `mds.Dial` in
     `daemon/mgr`, `daemon/mon`, `daemon/osd` and `daemon/mds`; what the
