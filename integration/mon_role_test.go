@@ -23,6 +23,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -286,6 +287,9 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {
 		t.Skip("requires the disposable fixture")
+	}
+	if testcluster.HostRelay() {
+		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
 	}
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)

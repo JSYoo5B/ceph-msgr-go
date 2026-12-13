@@ -80,3 +80,11 @@ func Dialer() func(context.Context, string, string) (net.Conn, error) {
 		return &fixtureProxyConn{Conn: conn, peer: &net.TCPAddr{IP: ip, Port: int(n)}}, nil
 	}
 }
+
+// HostRelay reports whether this test reaches the disposable fixture
+// through the host relay, as a host-runtime suite does. The stock daemons
+// live on the fixture's network and cannot connect back to a listener the
+// test binds on the host, so a test that needs a stock daemon to dial the Go
+// side runs only in the container runtime, where the suite shares that
+// network.
+func HostRelay() bool { return os.Getenv("CEPH_MSGR_TEST_PROXY") != "" }

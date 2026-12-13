@@ -862,6 +862,9 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD fixture")
 	}
+	if testcluster.HostRelay() {
+		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
+	}
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
