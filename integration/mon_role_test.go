@@ -250,10 +250,10 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 // as client.<id>, with a key only the test's key server knows, completes
 // AUTH_MODE_MON (new global ID, ticket caps) and is published as a client
 // session; its first message is delivered in the session's generation.
-// The stock ceph-osd and ceph-mds daemons, started against the listener
-// with no_mon_config so that their own daemon messengers connect, are
-// refused and recorded under their authenticated entities: their policies
-// require PGID64 (and OSDENC), which part 3 advertises.
+// The stock ceph-osd, ceph-mds and ceph-mgr programs, started against the
+// listener with no_mon_config, accept the part-3 service-session masks the
+// listener advertises and are served by the test's fake MON
+// (monServiceExchanges in mon_role_service_test.go).
 //
 // mon-mgrc: with the MGR service secret a scoped mgr.<id> receives from
 // mon.a (CEPHX_GET_ROTATING_KEY), the endpoint's MON-to-MGR authorizer is
