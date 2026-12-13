@@ -52,9 +52,9 @@ func inventoryNativeRequest(t *testing.T, version uint16, shape string) (message
 	filterInput.String("_kx")
 	filterInput.String("v")
 	scrub := ScrubListRequest{ClientInc: 1, MapEpoch: 11, PG: pg, Interval: 9, Snapsets: shape == "scrubls-snapsets",
-		StartAfter: ScrubObject{Name: "o", Namespace: "n", Snap: 4}, MaxReturn: 5, MaxOutputBytes: 1024}
+		StartAfter: cephosd.ScrubObject{Name: "o", Namespace: "n", Snap: 4}, MaxReturn: 5, MaxOutputBytes: 1024}
 	listing := PGListRequest{ClientInc: 1, MapEpoch: 11, PG: pg, Namespace: "tenant", Count: 2, StartEpoch: 9,
-		MaxOutputBytes: 512, Filter: &PGListFilter{Name: "plain", Input: filterInput.Data}}
+		MaxOutputBytes: 512, Filter: &cephosd.PGListFilter{Name: "plain", Input: filterInput.Data}}
 	switch shape {
 	case "pgnls-filter":
 		switch version {
@@ -73,7 +73,7 @@ func inventoryNativeRequest(t *testing.T, version uint16, shape string) (message
 		}
 		return EncodeScrubListRequestV9(scrub, features, wire.DefaultLimit)
 	}
-	r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+	r := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		Object: "inventory-codec", Hash: 0x11223344}
 	op := Operation{}
 	switch shape {
@@ -83,7 +83,7 @@ func inventoryNativeRequest(t *testing.T, version uint16, shape string) (message
 		op.Code = ceph.OSDOpUndirty
 	case "set-redirect":
 		op = Operation{Code: ceph.OSDOpSetRedirect, CopyFrom: CopyFromInput{Object: "redirect-target",
-			Locator: Locator{Pool: 7, Key: "redirect-key", Namespace: "tenant", Hash: -1}, Version: 5}}
+			Locator: cephosd.Locator{Pool: 7, Key: "redirect-key", Namespace: "tenant", Hash: -1}, Version: 5}}
 	case "unset-manifest":
 		op.Code = ceph.OSDOpUnsetManifest
 	default:

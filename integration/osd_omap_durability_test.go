@@ -71,9 +71,9 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		target := route()
 		o := mutationConnection(t, c, ctx, target)
 		r := osdObjectRequest(target,
-			osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}},
-			osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "k2", Value: []byte{0, 1, 2}}}}},
-			osd.Operation{Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{"k0"}}},
+			osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}},
+			osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k2", Value: []byte{0, 1, 2}}}}},
+			osd.Operation{Code: osd.RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"k0"}}},
 			osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "durable"}, Data: []byte("yes")})
 		r.ModificationTime = osd.Time{Seconds: 1700005000}
 		reply, err := o.Request(ctx, r)
@@ -127,8 +127,8 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		armed.Store(true)
 		// Re-executing this vector would fail its compare (k1 is no longer "one").
 		vector := osdObjectRequest(target,
-			osd.Operation{Code: osd.CompareOmap, Omap: osd.OmapInput{Assertions: []osd.OmapAssertion{{Key: "k1", Value: []byte("one"), Comparison: osd.OmapEqual}}}},
-			osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "k1", Value: []byte("two")}}}})
+			osd.Operation{Code: osd.CompareOmap, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{{Key: "k1", Value: []byte("one"), Comparison: cephosd.OmapEqual}}}},
+			osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k1", Value: []byte("two")}}}})
 		vector.ClientIncarnation, vector.ModificationTime = 3, osd.Time{Seconds: 1700005001}
 		callCtx, stop := context.WithCancel(ctx)
 		defer stop()

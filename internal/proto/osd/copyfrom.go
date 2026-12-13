@@ -144,7 +144,7 @@ const (
 // restores source OMAP.
 type CopyFromInput struct {
 	Object           string
-	Locator          Locator
+	Locator          cephosd.Locator
 	Snap             uint64
 	Version          uint64
 	Flags            uint8
@@ -264,7 +264,7 @@ func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, erro
 	return FlagWrite, size, nil
 }
 
-func copyFromLocatorBytes(loc Locator) uint64 {
+func copyFromLocatorBytes(loc cephosd.Locator) uint64 {
 	// struct header 6 + pool 8 + preferred 4 + key/namespace prefixes 8 + hash 8.
 	return 6 + 8 + 4 + 4 + uint64(len(loc.Key)) + 4 + uint64(len(loc.Namespace)) + 8
 }
@@ -320,7 +320,7 @@ func ValidateCopyFromReply(requested Operation, reply OperationResult) error {
 		return cephosd.ErrOperation
 	}
 	want := CopyFromResult{Snap: copyFromSnap(requested.CopyFrom), Version: requested.CopyFrom.Version, Flags: requested.CopyFrom.Flags, Fadvise: requested.CopyFrom.SourceFadvise}
-	if reply.Code != requested.Code || reply.CopyFrom != want || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength != 0 || len(reply.Data) != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.Checksum != (ChecksumResult{}) || reply.Snap != 0 || reply.WriteSamePatternLength != 0 {
+	if reply.Code != requested.Code || reply.CopyFrom != want || reply.Offset != 0 || reply.Length != 0 || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.PayloadLength != 0 || len(reply.Data) != 0 || reply.Xattr != (cephosd.XattrResult{}) || reply.Class != (cephosd.ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.Checksum != (ChecksumResult{}) || reply.Snap != 0 || reply.WriteSamePatternLength != 0 {
 		return errors.New("OSD copy-from reply differs from submitted operation")
 	}
 	return nil

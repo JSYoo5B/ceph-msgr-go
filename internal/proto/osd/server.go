@@ -31,11 +31,6 @@ import (
 // features.
 var ErrRequestVersion = cephosd.ErrRequestVersion
 
-// OperationUnionSize is the size of the ceph_osd_op union (include/rados.h):
-// the extent arm, offset, length, truncate_size and truncate_seq, is the
-// largest.
-const OperationUnionSize = 28
-
 // ReqID is osd_reqid_t (2/2): the requesting entity name (type and
 // number), the client's TID and its incarnation.
 type ReqID struct {
@@ -43,16 +38,6 @@ type ReqID struct {
 	NameNum  uint64
 	TID      uint64
 	Inc      int32
-}
-
-// RawOperation is one ceph_osd_op as received: the opcode, flags, the
-// opcode-specific union bytes as written, and the operation's input, the
-// data-segment bytes its payload_len names.
-type RawOperation struct {
-	Code    uint16
-	Flags   uint32
-	Union   [OperationUnionSize]byte
-	Payload []byte
 }
 
 // ServerRequest is a received MOSDOp v9 or v8. Fields are as written by the
@@ -81,9 +66,9 @@ type ServerRequest struct {
 	ClientInc        uint32
 	MTimeSeconds     uint32
 	MTimeNanoseconds uint32
-	Locator          Locator
+	Locator          cephosd.Locator
 	Object           string
-	Operations       []RawOperation
+	Operations       []cephosd.RawOperation
 	SnapID, SnapSeq  uint64
 	Snaps            []uint64
 	RetryAttempt     int32
@@ -205,13 +190,13 @@ func DecodeServerRequest(m message.Message, limit uint32) (ServerRequest, error)
 		d.Fail(wire.ErrLimit)
 		n = 0
 	}
-	r.Operations = make([]RawOperation, n)
+	r.Operations = make([]cephosd.RawOperation, n)
 	lengths := make([]uint32, n)
 	for i := range r.Operations {
 		op := &r.Operations[i]
 		op.Code = d.U16()
 		op.Flags = d.U32()
-		copy(op.Union[:], d.Raw(OperationUnionSize))
+		copy(op.Union[:], d.Raw(cephosd.OperationUnionSize))
 		lengths[i] = d.U32()
 	}
 	r.SnapID, r.SnapSeq = d.U64(), d.U64()
@@ -235,18 +220,6 @@ func DecodeServerRequest(m message.Message, limit uint32) (ServerRequest, error)
 	return r, nil
 }
 
-// ReplyOperation is one operation of a reply: the ceph_osd_op as the reply
-// carries it (a stock OSD returns the request's opcode, flags and union,
-// with payload_len set to the output's length), its signed result and its
-// output.
-type ReplyOperation struct {
-	Code   uint16
-	Flags  uint32
-	Union  [OperationUnionSize]byte
-	Result int32
-	Output []byte
-}
-
 // ServerReply is the content of an MOSDOpReply, every field the consumer's.
 // Flags is the reply's flags (ACK, ONDISK and the request's other flags as
 // the stock OSD copies them); Result the aggregate result; BadReplayVersion,
@@ -260,7 +233,7 @@ type ServerReply struct {
 	Result           int32
 	BadReplayVersion Version
 	MapEpoch         uint32
-	Operations       []ReplyOperation
+	Operations       []cephosd.ReplyOperation
 	RetryAttempt     int32
 	ReplayVersion    Version
 	UserVersion      uint64
@@ -300,7 +273,7 @@ const serverReplyFixedFront = 4 + 17 + 8 + 4 + 12 + 4 + 4 + 4 + 12 + 8 + 1 + 24
 // locatorWireSize is the encoded size of loc as encodeLocator writes it:
 // the structure header and length, pool, preferred OSD, key, namespace and
 // hash.
-func locatorWireSize(loc Locator) uint64 {
+func locatorWireSize(loc cephosd.Locator) uint64 {
 	return 6 + 8 + 4 + 4 + uint64(len(loc.Key)) + 4 + uint64(len(loc.Namespace)) + 8
 }
 
@@ -386,23 +359,6 @@ func EncodeServerReply(r ServerReply, transaction uint64, limit uint32) (message
 	return message.Message{Transaction: transaction, Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Priority: 127, Front: e.Data, Data: data}, nil
 }
 
-// WatchNotifyEvent is the content of an MWatchNotify an OSD sends
-// (osd/Watch.cc): Opcode NOTIFY (1) with the notifier's payload,
-// NOTIFY_COMPLETE (2) with the result, the replies and the watchers that
-// missed it, or DISCONNECT (3). Version is the object version the stock
-// OSD passes, NotifierGlobalID the notifier's global ID.
-type WatchNotifyEvent struct {
-	Opcode           uint8
-	Cookie           uint64
-	Version          uint64
-	NotifyID         uint64
-	Payload          []byte
-	ReturnCode       int32
-	NotifierGlobalID uint64
-	Replies          []NotifyReply
-	Missed           []NotifyIdentity
-}
-
 // watchNotifyFixedFront is the MWatchNotify 3/1 front without the payload:
 // version byte, opcode, cookie, object version, notify ID, payload length,
 // return code and notifier global ID.
@@ -412,7 +368,7 @@ const watchNotifyFixedFront = 1 + 1 + 8 + 8 + 8 + 4 + 4 + 8
 // (ordered by global ID, then cookie, as the stock OSD's map keeps them)
 // and missed watchers are its data segment (Notify::maybe_complete_notify);
 // the other opcodes carry none.
-func EncodeWatchNotify(n WatchNotifyEvent, limit uint32) (message.Message, error) {
+func EncodeWatchNotify(n cephosd.WatchNotifyEvent, limit uint32) (message.Message, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}

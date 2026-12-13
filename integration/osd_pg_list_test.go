@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
@@ -16,12 +17,12 @@ import (
 )
 
 type nativePGList struct {
-	Commit    string            `json:"source_commit"`
-	Pool      uint64            `json:"pool_id"`
-	PG        uint32            `json:"pg_seed"`
-	Namespace string            `json:"namespace"`
-	Entries   []osd.PGListEntry `json:"entries"`
-	Scope     string            `json:"scope"`
+	Commit    string                `json:"source_commit"`
+	Pool      uint64                `json:"pool_id"`
+	PG        uint32                `json:"pg_seed"`
+	Namespace string                `json:"namespace"`
+	Entries   []cephosd.PGListEntry `json:"entries"`
+	Scope     string                `json:"scope"`
 }
 
 func pgListOracle(t *testing.T, ctx context.Context, pg uint32, namespace string) nativePGList {
@@ -47,8 +48,8 @@ func pgListOracle(t *testing.T, ctx context.Context, pg uint32, namespace string
 	}
 	return result
 }
-func sortedPGList(entries []osd.PGListEntry) []osd.PGListEntry {
-	result := append([]osd.PGListEntry{}, entries...)
+func sortedPGList(entries []cephosd.PGListEntry) []cephosd.PGListEntry {
+	result := append([]cephosd.PGListEntry{}, entries...)
 	sort.Slice(result, func(i, j int) bool {
 		a, b := result[i], result[j]
 		if a.Namespace != b.Namespace {
@@ -151,7 +152,7 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 			native := pgListOracle(t, ctx, tc.route.PG, tc.namespace)
 			request := osd.PGListRequest{MapEpoch: tc.route.Epoch, PG: osd.PGListTarget{Pool: uint64(tc.route.Pool), Seed: tc.route.PG, Primary: tc.route.ID}, Namespace: tc.namespace, Count: 1, StartEpoch: tc.route.Epoch, MaxOutputBytes: 8192}
 			record := evidence{Namespace: tc.namespace, Native: native}
-			var got []osd.PGListEntry
+			var got []cephosd.PGListEntry
 			seen := map[string]bool{}
 			for n := 0; n < 128; n++ {
 				reply, err := tc.conn.ListPG(ctx, request)

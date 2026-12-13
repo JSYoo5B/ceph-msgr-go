@@ -11,14 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// OmapEntry is one OMAPSETVALS key/value pair. Key holds length-aware wire
-// bytes. A nil or empty Value stores an existing empty value, never removal.
-type OmapEntry struct {
-	Key   string
-	Value []byte
-}
-
-// OmapAssertion is one OMAP_CMP assertion. The stored value is the left
+// cephosd.OmapAssertion is one OMAP_CMP assertion. The stored value is the left
 // operand; Comparison is the native EQ=1, GT=3 or LT=5 identifier. The OSD
 // answers the other identifiers with -EINVAL, so they are refused locally.
 // Success is 0 and a failed assertion -ECANCELED, the first failure in key
@@ -28,19 +21,8 @@ type OmapEntry struct {
 // src/CMakeLists.txt), so 0x80 sorts below 0x7f; the client never compares values
 // itself. Duplicate keys are refused, as the pinned decoder would keep only the
 // first, and an empty assertion set checks only that the object exists.
-type OmapAssertion struct {
-	Key        string
-	Value      []byte
-	Comparison int32
-}
 
-const (
-	OmapCompareEqual   int32 = 1
-	OmapCompareGreater int32 = 3
-	OmapCompareLess    int32 = 5
-)
-
-// OmapInput admits one bounded read page, one explicit key set, one header
+// cephosd.OmapInput admits one bounded read page, one explicit key set, one header
 // read, one comparison set or one OMAP mutation. Strings are length-aware wire bytes, including
 // empty, NUL and non-UTF-8 strings. Each opcode admits only its own fields.
 // The local output budget does not become a remote byte-limit argument.
@@ -70,17 +52,6 @@ const (
 // osd_max_write_op_reply_len makes the vector -EOVERFLOW without commit, yet
 // the primary may already report a newer user version and mtime, so keep
 // large reads in read-only requests.
-type OmapInput struct {
-	StartAfter, Prefix string
-	MaxEntries         uint64
-	Keys               []string
-	Entries            []OmapEntry
-	Assertions         []OmapAssertion
-	Header             []byte
-	// RangeBegin is inclusive and RangeEnd exclusive for OMAPRMKEYRANGE.
-	RangeBegin, RangeEnd string
-	MaxOutputBytes       uint32
-}
 
 func IsOmapOperation(code uint16) bool {
 	switch code {
@@ -100,7 +71,7 @@ func omapWithoutOutput(code uint16) bool {
 	return isOmapMutation(code) || code == ceph.OSDOpOmapCompare
 }
 
-func omapInputEmpty(input OmapInput) bool {
+func omapInputEmpty(input cephosd.OmapInput) bool {
 	return input.StartAfter == "" && input.Prefix == "" && input.MaxEntries == 0 && input.Keys == nil && input.Entries == nil && input.Assertions == nil && input.Header == nil && input.RangeBegin == "" && input.RangeEnd == "" && input.MaxOutputBytes == 0
 }
 
@@ -228,8 +199,8 @@ func canonicalOmapKeys(keys []string) ([]string, error) {
 
 // Native std::map<std::string> order is unsigned byte order, as is Go string
 // comparison. Duplicate keys are refused rather than resolved by position.
-func canonicalOmapEntries(entries []OmapEntry) ([]OmapEntry, error) {
-	ordered := append([]OmapEntry(nil), entries...)
+func canonicalOmapEntries(entries []cephosd.OmapEntry) ([]cephosd.OmapEntry, error) {
+	ordered := append([]cephosd.OmapEntry(nil), entries...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
 	for i := 1; i < len(ordered); i++ {
 		if ordered[i].Key == ordered[i-1].Key {
@@ -241,8 +212,8 @@ func canonicalOmapEntries(entries []OmapEntry) ([]OmapEntry, error) {
 
 // The native decoder keeps only the first duplicate map key, so duplicates are
 // refused. Only identifiers the pinned handler evaluates are admitted.
-func canonicalOmapAssertions(assertions []OmapAssertion) ([]OmapAssertion, error) {
-	ordered := append([]OmapAssertion(nil), assertions...)
+func canonicalOmapAssertions(assertions []cephosd.OmapAssertion) ([]cephosd.OmapAssertion, error) {
+	ordered := append([]cephosd.OmapAssertion(nil), assertions...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
 	for i := range ordered {
 		if i > 0 && ordered[i].Key == ordered[i-1].Key {
@@ -276,7 +247,7 @@ func validateOmapOperation(op Operation, limit uint32) (uint64, uint64, error) {
 	case ceph.OSDOpOmapCompare:
 		for _, assertion := range op.Omap.Assertions {
 			switch assertion.Comparison {
-			case OmapCompareEqual, OmapCompareGreater, OmapCompareLess:
+			case cephosd.OmapEqual, cephosd.OmapGreater, cephosd.OmapLess:
 			default:
 				return 0, 0, cephosd.ErrOperation
 			}
@@ -345,7 +316,7 @@ func ValidateOmapReply(requested Operation, reply OperationResult, success bool)
 	if err != nil {
 		return err
 	}
-	if reply.Code != requested.Code || reply.Offset != 0 || reply.Length != inputBytes || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) {
+	if reply.Code != requested.Code || reply.Offset != 0 || reply.Length != inputBytes || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (cephosd.XattrResult{}) {
 		return errors.New("OSD OMAP reply union differs from submitted operation")
 	}
 	if omapWithoutOutput(requested.Code) {

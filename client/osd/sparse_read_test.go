@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"reflect"
@@ -21,7 +22,7 @@ func TestPublicSparseReadPreservesConcatenation(t *testing.T) {
 	e.U64(1)
 	e.Bytes([]byte{0, 255, 65})
 	got := publicSparseRead(e.Data)
-	if !reflect.DeepEqual(got.Extents, []Extent{{Offset: 3, Length: 2}, {Offset: 8, Length: 1}}) || !bytes.Equal(got.Data, []byte{0, 255, 65}) {
+	if !reflect.DeepEqual(got.Extents, []cephosd.Extent{{Offset: 3, Length: 2}, {Offset: 8, Length: 1}}) || !bytes.Equal(got.Data, []byte{0, 255, 65}) {
 		t.Fatal(got)
 	}
 	if got := publicSparseRead(e.Data[:len(e.Data)-1]); len(got.Extents) != 0 || len(got.Data) != 0 {

@@ -46,13 +46,13 @@ func TestMDSReclaimRoundTripAndFinish(t *testing.T) {
 	s := mdsOpenUUIDSession(t, ctx, m, peer, "own-uuid")
 	target := ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.8:0")}
 	done := make(chan struct {
-		r ReclaimReply
+		r cephmds.ReclaimReply
 		e error
 	}, 1)
 	go func() {
 		r, e := s.Reclaim(ctx, "victim-uuid")
 		done <- struct {
-			r ReclaimReply
+			r cephmds.ReclaimReply
 			e error
 		}{r, e}
 	}()

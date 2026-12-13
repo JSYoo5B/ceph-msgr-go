@@ -100,7 +100,7 @@ const copyThreeChunkCursorKey = "-cursor"
 // starts at the first OMAP entry stops on (do_copy_get, counted as its key
 // and value with their 4-byte lengths, the entry that spends the budget
 // included), or -1 when the entries fit.
-func copyOmapStop(limit int, entries []osd.OmapEntry) int {
+func copyOmapStop(limit int, entries []cephosd.OmapEntry) int {
 	left := limit
 	for i, entry := range entries {
 		left -= len(entry.Key) + 4 + len(entry.Value) + 4
@@ -115,14 +115,14 @@ func copyOmapStop(limit int, entries []osd.OmapEntry) int {
 // position each of its three copy-gets carries: none for the data chunk,
 // none for the chunk that starts the OMAP, and the stop entry's key for the
 // third.
-func copyThreeChunkSource() ([]osd.OmapEntry, []int) {
-	entries := make([]osd.OmapEntry, copyThreeChunkEntries)
+func copyThreeChunkSource() ([]cephosd.OmapEntry, []int) {
+	entries := make([]cephosd.OmapEntry, copyThreeChunkEntries)
 	for i := range entries {
 		value := make([]byte, 1000)
 		for j := range value {
 			value[j] = byte(i*7 + j)
 		}
-		entries[i] = osd.OmapEntry{Key: fmt.Sprintf("omap-key-%02d", i), Value: value}
+		entries[i] = cephosd.OmapEntry{Key: fmt.Sprintf("omap-key-%02d", i), Value: value}
 	}
 	stop := copyOmapStop(multiChunkLimit, entries)
 	if stop >= 0 {
@@ -529,14 +529,14 @@ func TestCephOSDCopyFromThreeChunkLossIntegration(t *testing.T) {
 
 // writeOmapSource writes the three-chunk source with one Go request: data,
 // the xattr observeWritten expects, the OMAP header and the entries.
-func (r *copyPrimaryChangeRun) writeOmapSource(data, header []byte, entries []osd.OmapEntry) (osd.Reply, omapWriteState) {
+func (r *copyPrimaryChangeRun) writeOmapSource(data, header []byte, entries []cephosd.OmapEntry) (osd.Reply, omapWriteState) {
 	t, ctx := r.t, r.ctx
 	t.Helper()
 	r.srcRoute = poolPlace(t, ctx, 1, r.source, "")
 	request := r.pools.request(r.srcRoute, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
 		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "copy-primary-attr"}, Data: []byte{9, 0xfe}},
-		osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}},
-		osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: entries}})
+		osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}},
+		osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: entries}})
 	request.ClientIncarnation, request.ModificationTime = copyPrimaryWriteIncarnation, osd.Time{Seconds: 1700009050}
 	reply := r.send("three-chunk source write", r.srcRoute, request)
 	native := poolOmapState(t, ctx, 1, r.source)

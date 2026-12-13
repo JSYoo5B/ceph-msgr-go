@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
@@ -17,14 +18,10 @@ const MapExt Opcode = Opcode(ceph.OSDOpMapExt)
 // The budget is local; it is not a server-side limit or a pagination size.
 type MapExtInput struct{ MaxOutputBytes uint32 }
 
-func publicMapExt(data []byte) []Extent {
+func publicMapExt(data []byte) []cephosd.Extent {
 	extents, err := osdproto.DecodeMapExt(data)
 	if err != nil {
 		return nil
 	}
-	result := make([]Extent, len(extents))
-	for i, e := range extents {
-		result[i] = Extent{Offset: e.Offset, Length: e.Length}
-	}
-	return result
+	return extents
 }

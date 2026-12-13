@@ -241,8 +241,8 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 			// Opcodes beyond plain data: OMAP edits, an object-class write
 			// method (a second record_hello would answer EEXIST) and COPY_FROM2.
 			{name: "omap set and remove", object: owned.Objects[5],
-				prepare: []osd.Operation{{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "a", Value: []byte("1")}}}}},
-				ops:     []osd.Operation{{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "b", Value: []byte("2")}}}}, {Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{"a"}}}},
+				prepare: []osd.Operation{{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "a", Value: []byte("1")}}}}},
+				ops:     []osd.Operation{{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "b", Value: []byte("2")}}}}, {Code: osd.RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"a"}}}},
 				check: func(t *testing.T, s omapWriteState) {
 					if s.Code != 0 {
 						t.Fatal("omap object missing", s.Code)

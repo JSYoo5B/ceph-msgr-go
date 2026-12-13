@@ -30,15 +30,15 @@ import (
 // authentication.
 func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 	// Deliberately unsorted; the native request received a std::map.
-	compare := Operation{Code: CompareOmap, Omap: OmapInput{Assertions: []OmapAssertion{
-		{Key: "b\x80", Value: []byte("\x00\xffA\n"), Comparison: OmapGreater},
-		{Key: "z", Value: []byte("Z"), Comparison: OmapEqual},
-		{Key: "\x00", Value: []byte{0x80}, Comparison: OmapLess},
-		{Key: "", Comparison: OmapEqual},
+	compare := Operation{Code: CompareOmap, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{
+		{Key: "b\x80", Value: []byte("\x00\xffA\n"), Comparison: cephosd.OmapGreater},
+		{Key: "z", Value: []byte("Z"), Comparison: cephosd.OmapEqual},
+		{Key: "\x00", Value: []byte{0x80}, Comparison: cephosd.OmapLess},
+		{Key: "", Comparison: cephosd.OmapEqual},
 	}}}
-	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}}
-	failOKCompare := Operation{Code: CompareOmap, Flags: FailOK, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Value: []byte("x"), Comparison: OmapEqual}}}}
-	missing := Operation{Code: CompareOmap, Omap: OmapInput{Assertions: []OmapAssertion{{Key: "k", Comparison: OmapEqual}}}}
+	set := Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}}
+	failOKCompare := Operation{Code: CompareOmap, Flags: FailOK, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{{Key: "k", Value: []byte("x"), Comparison: cephosd.OmapEqual}}}}
+	missing := Operation{Code: CompareOmap, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{{Key: "k", Comparison: cephosd.OmapEqual}}}}
 	read, write := uint64(osdproto.FlagRead), uint64(osdproto.FlagWrite)
 	returnVec := uint64(osdproto.FlagReturnVec)
 	for _, tc := range []struct {
@@ -122,7 +122,7 @@ func TestOSDOmapComparePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			}
 			for i, result := range got.reply.Operations {
 				if result.Code != tc.ops[i].Code || result.Flags != uint32(tc.ops[i].Flags) || result.Result != tc.results[i] || result.Offset != 0 || result.Length != tc.lengths[i] ||
-					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.PayloadLength != 0 || len(result.Data) != 0 {
+					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.PayloadLength != 0 || len(result.Data) != 0 {
 					t.Fatal("native per-op result or echoed comparison input union changed", i, result)
 				}
 			}

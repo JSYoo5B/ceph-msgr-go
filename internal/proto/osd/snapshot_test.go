@@ -205,9 +205,9 @@ func encodeSnapList(version, compat uint8, clones []Clone, seq uint64, extra []b
 }
 
 func TestDecodeSnapListBoundaries(t *testing.T) {
-	clones := []Clone{{ID: 2, Snaps: []uint64{2}, Overlap: []Extent{{0, 3}}, Size: 3}, {ID: cephosd.NoSnap, Snaps: []uint64{}, Overlap: []Extent{}, Size: 11}}
+	clones := []Clone{{ID: 2, Snaps: []uint64{2}, Overlap: []cephosd.Extent{{Offset: 0, Length: 3}}, Size: 3}, {ID: cephosd.NoSnap, Snaps: []uint64{}, Overlap: []cephosd.Extent{}, Size: 11}}
 	list, err := DecodeSnapList(encodeSnapList(2, 1, clones, 7, nil))
-	if err != nil || list.Seq != 7 || len(list.Clones) != 2 || list.Clones[0].ID != 2 || list.Clones[0].Overlap[0] != (Extent{0, 3}) || list.Clones[1].Size != 11 {
+	if err != nil || list.Seq != 7 || len(list.Clones) != 2 || list.Clones[0].ID != 2 || list.Clones[0].Overlap[0] != (cephosd.Extent{Offset: 0, Length: 3}) || list.Clones[1].Size != 11 {
 		t.Fatal("valid snapshot listing differs", list, err)
 	}
 	if list, err = DecodeSnapList(encodeSnapList(1, 1, clones, 0, nil)); err != nil || list.Seq != cephosd.NoSnap {

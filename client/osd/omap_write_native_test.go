@@ -26,13 +26,13 @@ import (
 // does not establish live OMAP execution, staging, durability, header storage or
 // authentication.
 func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
-	header := Operation{Code: GetOmapHeader, Omap: OmapInput{MaxOutputBytes: 5}}
-	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{
+	header := Operation{Code: GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 5}}
+	set := Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{
 		{Key: "z", Value: []byte("Z")}, {Key: "b\x80", Value: []byte("\x00\xffA\n")},
 		{Key: ""}, {Key: "\x00", Value: []byte("\xff\x80")},
 	}}}
-	setHeader := Operation{Code: SetOmapHeader, Omap: OmapInput{Header: []byte("\x00\xffH\n\x80")}}
-	remove := Operation{Code: RemoveOmapKeys, Omap: OmapInput{Keys: []string{"b", "", "\x00"}}}
+	setHeader := Operation{Code: SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("\x00\xffH\n\x80")}}
+	remove := Operation{Code: RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"b", "", "\x00"}}}
 	failOKClear := Operation{Code: ClearOmap, Flags: FailOK}
 	read, write := uint64(osdproto.FlagRead), uint64(osdproto.FlagWrite)
 	returnVec := uint64(osdproto.FlagReturnVec)
@@ -50,12 +50,12 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			ops:   []Operation{header, set, setHeader, remove, failOKClear},
 			flags: cephosd.FlagOnDisk | read | write | returnVec, results: []int32{0, 0, 0, 0, 0},
 			lengths: []uint64{0, 47, 5, 18, 0}, outputs: []string{"00ff480a80", "", "", "", ""}},
-		{fixture: "omap-write-native-reply-v6-header-empty", ops: []Operation{{Code: GetOmapHeader, Omap: OmapInput{MaxOutputBytes: 1}}},
+		{fixture: "omap-write-native-reply-v6-header-empty", ops: []Operation{{Code: GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 1}}},
 			flags: cephosd.FlagAck | read | returnVec, results: []int32{0}, lengths: []uint64{0}, outputs: []string{""}},
-		{fixture: "omap-write-native-reply-v6-rmkeys-enoent", ops: []Operation{{Code: RemoveOmapKeys, Omap: OmapInput{Keys: []string{"k"}}}},
+		{fixture: "omap-write-native-reply-v6-rmkeys-enoent", ops: []Operation{{Code: RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"k"}}}},
 			flags: write | returnVec, code: -2, results: []int32{-2}, lengths: []uint64{9}, outputs: []string{""}},
 		{fixture: "omap-write-native-reply-v6-failok-clear", ops: []Operation{failOKClear,
-			{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}}},
+			{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}}},
 			flags: cephosd.FlagOnDisk | write | returnVec, results: []int32{-2, 0}, lengths: []uint64{0, 14}, outputs: []string{"", ""}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
@@ -119,7 +119,7 @@ func TestOSDOmapWritePublicResultsMatchFreshNativePayloads(t *testing.T) {
 			for i, result := range got.reply.Operations {
 				output := osdOmapLiteral(t, tc.outputs[i])
 				if result.Code != tc.ops[i].Code || result.Flags != uint32(tc.ops[i].Flags) || result.Result != tc.results[i] || result.Offset != 0 || result.Length != tc.lengths[i] ||
-					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.PayloadLength != uint32(len(output)) || !bytes.Equal(result.Data, output) {
+					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.PayloadLength != uint32(len(output)) || !bytes.Equal(result.Data, output) {
 					t.Fatal("native raw header, per-op result or echoed input union changed", i, result)
 				}
 				joined = append(joined, output...)

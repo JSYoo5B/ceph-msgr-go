@@ -173,7 +173,7 @@ func TestOSDAllocHintPublicResultsMatchFreshNativeReplies(t *testing.T) {
 			for i, result := range got.reply.Operations {
 				requested := tc.ops[i]
 				if result.Code != requested.Code || result.Flags != uint32(requested.Flags) || result.Result != tc.results[i] || result.PayloadLength != 0 || len(result.Data) != 0 ||
-					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.Class != (ClassResult{}) {
+					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.Class != (cephosd.ClassResult{}) {
 					t.Fatal("native per-op result, flags or output changed", i, result)
 				}
 				if requested.Code == SetAllocHint {
@@ -221,7 +221,7 @@ func TestOSDAllocHintNativeRepliesRejectContradictoryRequests(t *testing.T) {
 	}
 	request := func(ops ...osdproto.Operation) osdproto.Request {
 		return osdproto.Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "alloc-hint-codec",
-			Locator: osdproto.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, MTimeSeconds: 1700000000, MTimeNanoseconds: 5, Operations: ops}
+			Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, MTimeSeconds: 1700000000, MTimeNanoseconds: 5, Operations: ops}
 	}
 	hint := osdproto.AllocHintInput{ExpectedObjectSize: 4194304, ExpectedWriteSize: 65536, Flags: 1 | 256}
 	max := osdproto.AllocHintInput{ExpectedObjectSize: ^uint64(0), ExpectedWriteSize: ^uint64(0), Flags: osdproto.AllocHintFlags}

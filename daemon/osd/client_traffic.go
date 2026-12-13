@@ -86,14 +86,6 @@ const (
 	tellCommandMessage      = ceph.TellCommandMessage
 )
 
-// Locator is an object_locator_t: the pool, the locator key, the
-// namespace and the explicit hash (-1 for none).
-type Locator struct {
-	Pool           int64
-	Key, Namespace string
-	Hash           int64
-}
-
 // ReqID is an osd_reqid_t: the requesting entity's type and number,
 // its TID and its incarnation.
 type ReqID struct {
@@ -101,16 +93,6 @@ type ReqID struct {
 	NameNum  uint64
 	TID      uint64
 	Inc      int32
-}
-
-// RawOperation is one ceph_osd_op of a received MOSDOp: opcode, flags,
-// the opcode-specific union (include/rados.h) as written, and the input
-// bytes its payload_len names in the data segment.
-type RawOperation struct {
-	Code    uint16
-	Flags   uint32
-	Union   [osdproto.OperationUnionSize]byte
-	Payload []byte
 }
 
 // ClientOp is one received MOSDOp, as written by the peer
@@ -141,26 +123,14 @@ type ClientOp struct {
 	ClientInc        uint32
 	MTimeSeconds     uint32
 	MTimeNanoseconds uint32
-	Locator          Locator
+	Locator          cephosd.Locator
 	Object           string
-	Operations       []RawOperation
+	Operations       []cephosd.RawOperation
 	SnapID, SnapSeq  uint64
 	Snaps            []uint64
 	RetryAttempt     int32
 	Features         uint64
 	handle           *osdReply
-}
-
-// OpReplyOperation is one operation of an MOSDOpReply: the ceph_osd_op
-// it answers (a stock OSD returns the request's opcode, flags and union),
-// the operation's signed result and its output, whose length becomes
-// payload_len.
-type OpReplyOperation struct {
-	Code   uint16
-	Flags  uint32
-	Union  [osdproto.OperationUnionSize]byte
-	Result int32
-	Output []byte
 }
 
 // ClientOpReply is the content of an MOSDOpReply 8/2
@@ -178,7 +148,7 @@ type ClientOpReply struct {
 	Result           int32
 	BadReplayVersion osdclient.Version
 	MapEpoch         uint32
-	Operations       []OpReplyOperation
+	Operations       []cephosd.ReplyOperation
 	RetryAttempt     int32
 	ReplayVersion    osdclient.Version
 	UserVersion      uint64
@@ -213,25 +183,6 @@ type ClientCommand struct {
 	Command     []string
 	Input       []byte
 	handle      *osdReply
-}
-
-// WatchNotifyMessage is an MWatchNotify 3/1 an OSD sends
-// (messages/MWatchNotify.h, osd/Watch.cc): Opcode cephosd.WatchEventNotify with
-// the notifier's payload, cephosd.WatchEventComplete with the result, the
-// replies (ascending by global ID, then cookie) and the missed watchers,
-// or cephosd.WatchEventDisconnect. Version is the object version and
-// NotifierGlobalID the notifier's global ID, both as a stock OSD passes
-// them.
-type WatchNotifyMessage struct {
-	Opcode           uint8
-	Cookie           uint64
-	Version          uint64
-	NotifyID         uint64
-	Payload          []byte
-	ReturnCode       int32
-	NotifierGlobalID uint64
-	Replies          []osdclient.NotifyReply
-	Missed           []osdclient.NotifyIdentity
 }
 
 // MapShare is an MOSDMap 4/3 to a public peer: the FSID, the oldest and
@@ -318,13 +269,10 @@ func (op *ClientOp) Reply(ctx context.Context, r ClientOpReply) error {
 		BadReplayVersion: osdproto.Version{Version: r.BadReplayVersion.Version, Epoch: r.BadReplayVersion.Epoch},
 		MapEpoch:         r.MapEpoch, RetryAttempt: r.RetryAttempt,
 		ReplayVersion: osdproto.Version{Version: r.ReplayVersion.Version, Epoch: r.ReplayVersion.Epoch},
-		UserVersion:   r.UserVersion, Trace: r.Trace,
-	}
-	for _, o := range r.Operations {
-		reply.Operations = append(reply.Operations, osdproto.ReplyOperation{Code: o.Code, Flags: o.Flags, Union: o.Union, Result: o.Result, Output: o.Output})
+		UserVersion:   r.UserVersion, Trace: r.Trace, Operations: r.Operations,
 	}
 	if r.Redirect != nil {
-		reply.Redirect = &osdproto.Redirect{Locator: osdproto.Locator{Pool: r.Redirect.Pool, Key: r.Redirect.Key, Namespace: r.Redirect.Namespace, Hash: r.Redirect.Hash},
+		reply.Redirect = &osdproto.Redirect{Locator: cephosd.Locator{Pool: r.Redirect.Pool, Key: r.Redirect.Key, Namespace: r.Redirect.Namespace, Hash: r.Redirect.Hash},
 			Object: r.Redirect.Object, LegacyInstructions: r.Redirect.LegacyInstructions}
 	}
 	m, err := osdproto.EncodeServerReply(reply, h.transaction, h.peer.limit)
@@ -391,7 +339,7 @@ func ownedCursor(c cephosd.PGCursor) cephosd.PGCursor {
 }
 
 // SendWatchNotify sends an MWatchNotify 3/1 on a public session.
-func (s *PeerSession) SendWatchNotify(ctx context.Context, n WatchNotifyMessage) error {
+func (s *PeerSession) SendWatchNotify(ctx context.Context, n cephosd.WatchNotifyEvent) error {
 	if err := publicSession(s); err != nil {
 		return err
 	}
@@ -399,15 +347,7 @@ func (s *PeerSession) SendWatchNotify(ctx context.Context, n WatchNotifyMessage)
 		boundedElements(s.peer.limit, len(n.Missed), osdproto.NotifyIdentityWireSize)); err != nil {
 		return daemon.NotSent(err)
 	}
-	event := osdproto.WatchNotifyEvent{Opcode: n.Opcode, Cookie: n.Cookie, Version: n.Version, NotifyID: n.NotifyID, Payload: n.Payload,
-		ReturnCode: n.ReturnCode, NotifierGlobalID: n.NotifierGlobalID}
-	for _, r := range n.Replies {
-		event.Replies = append(event.Replies, osdproto.NotifyReply{NotifyIdentity: osdproto.NotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie}, Data: r.Data})
-	}
-	for _, m := range n.Missed {
-		event.Missed = append(event.Missed, osdproto.NotifyIdentity{GlobalID: m.GlobalID, Cookie: m.Cookie})
-	}
-	m, err := osdproto.EncodeWatchNotify(event, s.peer.limit)
+	m, err := osdproto.EncodeWatchNotify(n, s.peer.limit)
 	if err != nil {
 		return encodeError(err)
 	}
@@ -455,13 +395,9 @@ func (p *osdPeer) decodeOSDPublic(m message.Message) (ControlMessage, error) {
 			ReqID:          ReqID(r.ReqID),
 			EffectiveReqID: ReqID(r.EffectiveReqID(p.peer, p.peerID, m.Transaction)),
 			Trace:          r.Trace, OTEL: r.OTEL, ClientInc: r.ClientInc, MTimeSeconds: r.MTimeSeconds, MTimeNanoseconds: r.MTimeNanoseconds,
-			Locator: Locator(r.Locator), Object: r.Object, SnapID: r.SnapID, SnapSeq: r.SnapSeq, Snaps: r.Snaps,
+			Locator: r.Locator, Object: r.Object, Operations: r.Operations, SnapID: r.SnapID, SnapSeq: r.SnapSeq, Snaps: r.Snaps,
 			RetryAttempt: r.RetryAttempt, Features: r.Features,
 			handle: &osdReply{peer: p, family: m.Type, transaction: m.Transaction},
-		}
-		op.Operations = make([]RawOperation, len(r.Operations))
-		for i, o := range r.Operations {
-			op.Operations[i] = RawOperation(o)
 		}
 		out.ClientOp = op
 	case ceph.OSDBackoffMessage:

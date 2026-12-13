@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sort"
@@ -70,7 +71,7 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 	if len(want) != 3 {
 		t.Fatal("native seeds differ", tags)
 	}
-	list := func(route osdFixtureOracle, filter *osd.PGListFilter) ([]string, error) {
+	list := func(route osdFixtureOracle, filter *cephosd.PGListFilter) ([]string, error) {
 		o := mutationConnection(t, c, ctx, route)
 		defer o.Close()
 		target := osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.Hash, Primary: route.ID}
@@ -98,7 +99,7 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 	plain := osd.PlainPGListFilter("_tag", []byte("keep"))
 	// cls_hello registers a class filter "hello" with the plain filter's
 	// input and semantics; it exercises the object-class filter path.
-	hello := osd.PGListFilter{Name: "hello.hello", Input: plain.Input}
+	hello := cephosd.PGListFilter{Name: "hello.hello", Input: plain.Input}
 	var filtered, viaClass, all []string
 	for _, route := range byPG {
 		got, err := list(route, &plain)
@@ -136,14 +137,14 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 	// propagated); a missing filter in a loadable class and undecodable plain
 	// input are -EINVAL.
 	for name, tc := range map[string]struct {
-		filter osd.PGListFilter
+		filter cephosd.PGListFilter
 		code   int32
 	}{
-		"class outside the load list":   {osd.PGListFilter{Name: "nosuchclass.filter"}, -1},
-		"missing filter in hello class": {osd.PGListFilter{Name: "hello.nosuchfilter"}, -22},
+		"class outside the load list":   {cephosd.PGListFilter{Name: "nosuchclass.filter"}, -1},
+		"missing filter in hello class": {cephosd.PGListFilter{Name: "hello.nosuchfilter"}, -22},
 		// The OSD reads the filter input and then the cursor from one stream,
 		// so only input running past the end is unambiguously malformed.
-		"plain input past the end": {osd.PGListFilter{Name: "plain", Input: []byte{0xf0, 0xff, 0xff, 0xff}}, -22},
+		"plain input past the end": {cephosd.PGListFilter{Name: "plain", Input: []byte{0xf0, 0xff, 0xff, 0xff}}, -22},
 	} {
 		_, err := list(route, &tc.filter)
 		var server *osd.Error

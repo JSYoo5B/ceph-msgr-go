@@ -101,7 +101,7 @@ func TestWatcherOperationAdmissionAndReplyBudget(t *testing.T) {
 	if err := ValidateListWatchersReply(input, reply, true); err == nil {
 		t.Fatal("success without listing accepted")
 	}
-	request := Request{MapEpoch: 11, Object: "object", Locator: Locator{Pool: 7, Hash: -1}, Operations: []Operation{input}, ReadSnap: 3}
+	request := Request{MapEpoch: 11, Object: "object", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: []Operation{input}, ReadSnap: 3}
 	if _, err := EncodeRequest(request, oracleFeatures, 1024); err == nil {
 		t.Fatal("listing at a snapshot admitted")
 	}

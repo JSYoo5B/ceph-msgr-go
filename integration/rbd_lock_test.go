@@ -1092,7 +1092,7 @@ type rbdLockGoNotify struct {
 	CompletionID     uint64
 	ReturnCode       int32
 	Replies          []rbdNotifyReplyEvidence
-	Missed           []osd.NotifyIdentity
+	Missed           []cephosd.NotifyIdentity
 	RawFrontHex      string
 	RawDataHex       string
 	CompletedAfterMS float64
@@ -1447,7 +1447,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			t.Fatalf("%s: Go CALL %s.%s differs from native librados exec: native=%+v go_input=%x go_output=%x", label, class, method, native, input, output)
 		}
 	}
-	listWatchers := func(t *testing.T, label, object string) []osd.Watcher {
+	listWatchers := func(t *testing.T, label, object string) []cephosd.Watcher {
 		t.Helper()
 		r, o := route(t, object)
 		req := request(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
@@ -1507,7 +1507,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		return view
 	}
 	legacy := func(a rbdLockAddress) string { return fmt.Sprintf("%s/%d", a.Endpoint, a.Nonce) }
-	watcherLegacy := func(w osd.Watcher) string { return fmt.Sprintf("%s/%d", w.Address.Endpoint, w.Address.Nonce) }
+	watcherLegacy := func(w cephosd.Watcher) string { return fmt.Sprintf("%s/%d", w.Address.Endpoint, w.Address.Nonce) }
 	lockInfo := func(t *testing.T, label, object string) ([]byte, rbdLockInfo) {
 		t.Helper()
 		out := call(t, label, object, "lock", "get_info", osd.CallRead, rbdLockGetInfoInput())
@@ -1946,8 +1946,8 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	var goLocked, goMap []byte
 	t.Run("request_lock_release", func(t *testing.T) {
 		watchers := listWatchers(t, "list_watchers_go_watch", header)
-		if len(watchers) != 2 || !slices.ContainsFunc(watchers, func(x osd.Watcher) bool { return uint64(x.NameNumber) == gid && x.Cookie == w.Cookie() }) ||
-			!slices.ContainsFunc(watchers, func(x osd.Watcher) bool {
+		if len(watchers) != 2 || !slices.ContainsFunc(watchers, func(x cephosd.Watcher) bool { return uint64(x.NameNumber) == gid && x.Cookie == w.Cookie() }) ||
+			!slices.ContainsFunc(watchers, func(x cephosd.Watcher) bool {
 				return uint64(x.NameNumber) == nativeGID && x.Cookie == nativeOwner.Handle
 			}) {
 			t.Fatal("header watchers lack the native owner or the Go watch", watchers)
@@ -1962,7 +1962,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		mark := notifications()
 		requested := time.Now()
 		e := goNotifyWith(t, "notify_request_lock", rbdRequestLockNotify(goID, false), false)
-		if e.ReturnCode != -110 || !slices.Equal(e.Missed, []osd.NotifyIdentity{{GlobalID: gid, Cookie: w.Cookie()}}) || len(e.Replies) != 1 ||
+		if e.ReturnCode != -110 || !slices.Equal(e.Missed, []cephosd.NotifyIdentity{{GlobalID: gid, Cookie: w.Cookie()}}) || len(e.Replies) != 1 ||
 			e.Replies[0].GlobalID != nativeOwner.GID || e.Replies[0].Cookie != nativeOwner.Handle || e.CompletedAfterMS < float64(rbdNotifyTimeout.Milliseconds())-100 {
 			t.Fatalf("RequestLock completion with the non-owner acknowledgement omitted differs: %+v", e)
 		}
@@ -2033,7 +2033,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		var info rbdLockInfo
 		goLocked, info = lockInfo(t, "lock_get_info_go_owner", header)
 		goWatcher := listWatchers(t, "list_watchers_go_owner", header)
-		i := slices.IndexFunc(goWatcher, func(x osd.Watcher) bool { return uint64(x.NameNumber) == gid && x.Cookie == w.Cookie() })
+		i := slices.IndexFunc(goWatcher, func(x cephosd.Watcher) bool { return uint64(x.NameNumber) == gid && x.Cookie == w.Cookie() })
 		if len(info.Lockers) != 1 || info.Type != rbdLockExclusive || info.Tag != rbdLockTag || i < 0 {
 			t.Fatal("header lock lacks the Go managed lock", info)
 		}
@@ -2223,7 +2223,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			if len(info.Lockers) != 1 || uint64(info.Lockers[0].NameNumber) != gid || info.Lockers[0].Cookie != cookie {
 				t.Fatal(label, "Go no longer holds the header lock", info)
 			}
-			if !slices.ContainsFunc(listWatchers(t, "list_watchers_"+label, header), func(x osd.Watcher) bool { return uint64(x.NameNumber) == gid && x.Cookie == w.Cookie() }) {
+			if !slices.ContainsFunc(listWatchers(t, "list_watchers_"+label, header), func(x cephosd.Watcher) bool { return uint64(x.NameNumber) == gid && x.Cookie == w.Cookie() }) {
 				t.Fatal(label, "Go header watch is gone")
 			}
 			if phases := nativePhases(); slices.Contains(phases, "reacquired") || slices.Contains(phases, "closed") {

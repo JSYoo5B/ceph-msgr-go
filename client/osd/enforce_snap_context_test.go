@@ -34,13 +34,13 @@ func TestOSDEnforceSnapContextRefusesBeforeSharedSlotMonitorAndTID(t *testing.T)
 			r.Operations = []Operation{{Code: ListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 128}}}
 		},
 		"watch": func(r *Request) {
-			r.Operations = []Operation{{Code: WatchOperation, Watch: WatchInput{Action: cephosd.WatchRegister}}}
+			r.Operations = []Operation{{Code: WatchOperation, Watch: cephosd.WatchInput{Action: cephosd.WatchRegister}}}
 		},
 		"notify": func(r *Request) {
-			r.Operations = []Operation{{Code: NotifyOperation, Watch: WatchInput{ProtocolVersion: 1}}}
+			r.Operations = []Operation{{Code: NotifyOperation, Watch: cephosd.WatchInput{ProtocolVersion: 1}}}
 		},
 		"notify-ack": func(r *Request) {
-			r.Operations = []Operation{{Code: NotifyAckOperation, Watch: WatchInput{NotifyID: 1}}}
+			r.Operations = []Operation{{Code: NotifyAckOperation, Watch: cephosd.WatchInput{NotifyID: 1}}}
 		},
 		"snapshot-write": func(r *Request) { r.ReadSnapshot = 3 },
 		"ascending":      func(r *Request) { r.SnapContext = SnapContext{Sequence: 7, Snapshots: []uint64{5, 7}} },
@@ -282,7 +282,7 @@ func TestOSDEnforceSnapContextRejectedReconnectRetainsOldPing(t *testing.T) {
 	pinged := make(chan error, 1)
 	go func() { _, e := watch.Ping(ctx, 11); pinged <- e }()
 	ping := oldPeer.next(t)
-	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchPing, Generation: 5}}
+	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: watch.Cookie(), Action: cephosd.WatchPing, Generation: 5}}
 	if err := osdMapsWrite(oldPeer, watchSyntheticReply(t, ping, op, nil)); err != nil {
 		t.Fatal(err)
 	}

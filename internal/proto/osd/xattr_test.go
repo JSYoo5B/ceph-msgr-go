@@ -191,7 +191,7 @@ func TestXattrReplyRawUnionAndMalformedReservedBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := r.Operations[0]
-	if op.Xattr != (XattrResult{NameLength: 3, ValueLength: 4}) || op.Offset != 0 || op.Length != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 || !bytes.Equal(op.Data, m.Data) || !bytes.Equal(r.RawFront, m.Front) || !bytes.Equal(r.RawData, m.Data) {
+	if op.Xattr != (cephosd.XattrResult{NameLength: 3, ValueLength: 4}) || op.Offset != 0 || op.Length != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 || !bytes.Equal(op.Data, m.Data) || !bytes.Equal(r.RawFront, m.Front) || !bytes.Equal(r.RawData, m.Data) {
 		t.Fatal("xattr union was reinterpreted as extents or bytes lost", op)
 	}
 	m.Data[0], m.Front[68] = 9, 10
@@ -232,7 +232,7 @@ func TestXattrReplyRawUnionAndMalformedReservedBytes(t *testing.T) {
 
 func TestValidateXattrReplyNormalizationAndOutputBounds(t *testing.T) {
 	get := Operation{Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "bin", MaxOutputBytes: 4}}
-	getReply := OperationResult{Code: ceph.OSDOpGetXattr, Xattr: XattrResult{NameLength: 3, ValueLength: 4}, PayloadLength: 4}
+	getReply := OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3, ValueLength: 4}, PayloadLength: 4}
 	for _, tc := range []struct {
 		name    string
 		in      Operation
@@ -241,20 +241,20 @@ func TestValidateXattrReplyNormalizationAndOutputBounds(t *testing.T) {
 		valid   bool
 	}{
 		{"get-normalized", get, getReply, true, true},
-		{"get-empty", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: XattrResult{NameLength: 3}}, true, true},
-		{"get-unexecuted-request-echo", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: XattrResult{NameLength: 3}}, false, true},
-		{"get-inconsistent-value-length", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: XattrResult{NameLength: 3, ValueLength: 2}, PayloadLength: 4}, true, false},
-		{"get-over-budget", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: XattrResult{NameLength: 3, ValueLength: 5}, PayloadLength: 5}, true, false},
-		{"get-wrong-name-length", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: XattrResult{NameLength: 2}}, false, false},
-		{"get-not-an-extent", get, OperationResult{Code: ceph.OSDOpGetXattr, Offset: 3, Xattr: XattrResult{NameLength: 3}}, false, false},
+		{"get-empty", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3}}, true, true},
+		{"get-unexecuted-request-echo", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3}}, false, true},
+		{"get-inconsistent-value-length", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3, ValueLength: 2}, PayloadLength: 4}, true, false},
+		{"get-over-budget", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 3, ValueLength: 5}, PayloadLength: 5}, true, false},
+		{"get-wrong-name-length", get, OperationResult{Code: ceph.OSDOpGetXattr, Xattr: cephosd.XattrResult{NameLength: 2}}, false, false},
+		{"get-not-an-extent", get, OperationResult{Code: ceph.OSDOpGetXattr, Offset: 3, Xattr: cephosd.XattrResult{NameLength: 3}}, false, false},
 		{"getall-empty-map", Operation{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 4}}, OperationResult{Code: ceph.OSDOpGetXattrs, PayloadLength: 4}, true, true},
 		{"getall-unexecuted", Operation{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 4}}, OperationResult{Code: ceph.OSDOpGetXattrs}, false, true},
 		{"getall-missing-count", Operation{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 4}}, OperationResult{Code: ceph.OSDOpGetXattrs, PayloadLength: 3}, true, false},
 		{"getall-over-budget", Operation{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 4}}, OperationResult{Code: ceph.OSDOpGetXattrs, PayloadLength: 5}, false, false},
-		{"set-original-input-length", Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "bin"}, Data: []byte{0, 255}}, OperationResult{Code: ceph.OSDOpSetXattr, Xattr: XattrResult{NameLength: 3, ValueLength: 2}}, false, true},
-		{"set-unsupported-output", Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "bin"}}, OperationResult{Code: ceph.OSDOpSetXattr, Xattr: XattrResult{NameLength: 3}, PayloadLength: 1}, true, false},
-		{"cmp-positive-result", Operation{Code: ceph.OSDOpCompareXattr, Xattr: XattrInput{Name: "bin", ComparisonOp: 1, ComparisonMode: 1}}, OperationResult{Code: ceph.OSDOpCompareXattr, Xattr: XattrResult{NameLength: 3, ComparisonOp: 1, ComparisonMode: 1}, Result: 1}, true, true},
-		{"cmp-wrong-mode", Operation{Code: ceph.OSDOpCompareXattr, Xattr: XattrInput{Name: "bin", ComparisonOp: 1, ComparisonMode: 1}}, OperationResult{Code: ceph.OSDOpCompareXattr, Xattr: XattrResult{NameLength: 3, ComparisonOp: 1, ComparisonMode: 2}}, false, false},
+		{"set-original-input-length", Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "bin"}, Data: []byte{0, 255}}, OperationResult{Code: ceph.OSDOpSetXattr, Xattr: cephosd.XattrResult{NameLength: 3, ValueLength: 2}}, false, true},
+		{"set-unsupported-output", Operation{Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "bin"}}, OperationResult{Code: ceph.OSDOpSetXattr, Xattr: cephosd.XattrResult{NameLength: 3}, PayloadLength: 1}, true, false},
+		{"cmp-positive-result", Operation{Code: ceph.OSDOpCompareXattr, Xattr: XattrInput{Name: "bin", ComparisonOp: 1, ComparisonMode: 1}}, OperationResult{Code: ceph.OSDOpCompareXattr, Xattr: cephosd.XattrResult{NameLength: 3, ComparisonOp: 1, ComparisonMode: 1}, Result: 1}, true, true},
+		{"cmp-wrong-mode", Operation{Code: ceph.OSDOpCompareXattr, Xattr: XattrInput{Name: "bin", ComparisonOp: 1, ComparisonMode: 1}}, OperationResult{Code: ceph.OSDOpCompareXattr, Xattr: cephosd.XattrResult{NameLength: 3, ComparisonOp: 1, ComparisonMode: 2}}, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ValidateXattrReply(tc.in, tc.out, tc.success)

@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
-	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -53,38 +52,8 @@ type LogOptions struct {
 	MaxBufferedBytes uint32
 }
 
-// LogBatch preserves one MON log-service update. Version is the service cursor,
-// distinct from Messenger message versions and individual entry sequences.
-// Ceph can trim history; a server entry reporting skipped logs is preserved.
-type LogBatch struct {
-	FSID    ceph.FSID
-	Version uint64
-	Entries []LogEntry
-}
-
-// LogEntry preserves the server's entity, timestamp and text without formatting
-// or normalizing them. Nanoseconds is the raw utime_t fractional field.
-type LogEntry struct {
-	NameType             uint32
-	NameID               string
-	RankType             uint8
-	RankNumber           int64
-	Addresses            []LogAddress
-	Seconds, Nanoseconds uint32
-	Sequence             uint64
-	Priority             uint16
-	Message, Channel     string
-}
-
-// LogAddress retains the wire address family and its nonce, flow and scope.
-type LogAddress struct {
-	Type, Nonce       uint32
-	Endpoint          netip.AddrPort
-	FlowInfo, ScopeID uint32
-}
-
 type queuedLogBatch struct {
-	batch LogBatch
+	batch cephmon.LogBatch
 	bytes uint64
 }
 
@@ -219,8 +188,8 @@ func (s *LogStream) Close() error {
 // Next waits for one accepted batch. Canceling ctx ends only this call and
 // leaves the watch active. An already canceled ctx consumes no queued batch.
 // With a live ctx, accepted batches drain before the stable terminal error.
-func (s *LogStream) Next(ctx context.Context) (LogBatch, error) {
-	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (LogBatch, bool, error, <-chan struct{}) {
+func (s *LogStream) Next(ctx context.Context) (cephmon.LogBatch, error) {
+	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (cephmon.LogBatch, bool, error, <-chan struct{}) {
 		if len(s.queue) != 0 {
 			next := s.queue[0]
 			s.queue[0] = queuedLogBatch{}
@@ -228,7 +197,7 @@ func (s *LogStream) Next(ctx context.Context) (LogBatch, error) {
 			s.bufferedBytes -= next.bytes
 			return next.batch, true, nil, nil
 		}
-		return LogBatch{}, false, s.terminal, s.changed
+		return cephmon.LogBatch{}, false, s.terminal, s.changed
 	}, s.stop)
 }
 
@@ -375,15 +344,10 @@ func (c *Client) handleLog(source *messenger.Session, m message.Message) error {
 		s.cancel()
 		return err
 	}
-	batch := LogBatch{FSID: decoded.FSID, Version: decoded.Version}
+	batch := decoded
 	bytes := uint64(512)
 	for _, entry := range decoded.Entries {
-		item := LogEntry{NameType: entry.NameType, NameID: entry.NameID, RankType: entry.RankType, RankNumber: entry.RankNumber, Seconds: entry.Seconds, Nanoseconds: entry.Nanoseconds, Sequence: entry.Sequence, Priority: entry.Priority, Message: entry.Message, Channel: entry.Channel}
 		bytes += 512 + uint64(len(entry.NameID)) + uint64(len(entry.Message)) + uint64(len(entry.Channel)) + uint64(len(entry.Addresses))*128
-		for _, address := range entry.Addresses {
-			item.Addresses = append(item.Addresses, LogAddress{Type: address.Type, Nonce: address.Nonce, Endpoint: address.Endpoint, FlowInfo: address.FlowInfo, ScopeID: address.ScopeID})
-		}
-		batch.Entries = append(batch.Entries, item)
 	}
 	c.core.Mu.Lock()
 	if c.monWatches().log != s || s.terminal != nil || s.source != source || c.core.Mon != source || !c.core.MonReady || c.core.Closed || c.core.AuthErr != nil {

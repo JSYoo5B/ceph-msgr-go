@@ -15,7 +15,7 @@ import (
 // osdc/Objecter.h:623-650 and osd/PrimaryLogPG.cc:5533-5711. These sources
 // carry LGPL-2.1 notices; no upstream implementation is copied.
 
-// ChecksumInput selects a bounded checksum read. Seed is encoded little-endian
+// cephosd.ChecksumInput selects a bounded checksum read. Seed is encoded little-endian
 // in the request payload; ChunkSize and Type occupy the checksum union.
 // ChunkSize zero requests one checksum over the requested extent; otherwise
 // the positive length must be a multiple of it. The 32-bit algorithms refuse
@@ -26,11 +26,6 @@ import (
 // with the changed length kept on the error, and an offset at or past EOF
 // succeeds with the original length and no output. A missing object can give
 // aggregate -ENOENT with a zero per-op result; both are kept.
-type ChecksumInput struct {
-	ChunkSize uint32
-	Type      uint8
-	Seed      uint64
-}
 
 // ChecksumResult is the union echoed by the OSD. The result's outer Length
 // may be shortened at EOF. Raw data contains a count and little-endian digests.
@@ -99,7 +94,7 @@ func checksumWidth(algorithm uint8) uint64 {
 	}
 }
 
-func encodeChecksumData(input ChecksumInput) []byte {
+func encodeChecksumData(input cephosd.ChecksumInput) []byte {
 	e := wire.Encoder{}
 	if checksumWidth(input.Type) == 8 {
 		e.U64(input.Seed)

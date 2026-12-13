@@ -14,7 +14,7 @@ import (
 const v8OracleFeatures uint64 = oracleFeatures | featureNewOSDOp | featureResendOnSplitMask
 
 func nativeV8Request(kind string) V8Request {
-	r := V8Request{Request: Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "v8-codec", Hash: 0x11223344}, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}
+	r := V8Request{Request: Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "v8-codec", Hash: 0x11223344}, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}
 	switch kind {
 	case "read":
 		r.Operations = []Operation{{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 2, Length: 4}}
@@ -31,7 +31,7 @@ func nativeV8Request(kind string) V8Request {
 		r.Snaps = []uint64{7, 5, 2}
 		r.OrderSnap = true
 	case "checksum":
-		r.Operations = []Operation{{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, Seed: uint64(^uint32(0)), ChunkSize: 4}}}
+		r.Operations = []Operation{{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, Seed: uint64(^uint32(0)), ChunkSize: 4}}}
 	case "shard":
 		r.PG.Seed = 0x55
 		r.Hash = 0xabcdef01

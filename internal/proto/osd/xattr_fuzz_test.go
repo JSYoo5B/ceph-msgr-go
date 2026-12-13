@@ -72,7 +72,7 @@ func FuzzXattrReplyDecode(f *testing.F) {
 				} else if op.Xattr.ComparisonMode != 0 || op.Xattr.ComparisonOp != 0 {
 					t.Fatal("noncomparison xattr acquired comparison semantics")
 				}
-			} else if op.Xattr != (XattrResult{}) {
+			} else if op.Xattr != (cephosd.XattrResult{}) {
 				t.Fatal("ordinary operation acquired xattr metadata")
 			}
 			combined = append(combined, op.Data...)

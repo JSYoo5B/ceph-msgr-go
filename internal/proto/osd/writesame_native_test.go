@@ -3,6 +3,7 @@ package osd
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"testing"
 )
@@ -12,7 +13,7 @@ func writeSameNativeOperations() []Operation {
 }
 
 func TestWriteSameMatchesFreshNativeVectors(t *testing.T) {
-	r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "writesame-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: writeSameNativeOperations(), MTimeSeconds: 1700000000, MTimeNanoseconds: 123456789}
+	r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "writesame-codec", Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: writeSameNativeOperations(), MTimeSeconds: 1700000000, MTimeNanoseconds: 123456789}
 	m, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)

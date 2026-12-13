@@ -372,7 +372,7 @@ func (m *Daemon) ticket() *cephx.Client {
 // respawns on it. What either means for the daemon is the consumer's.
 type RoleMap struct {
 	Update    mdsclient.MapUpdate
-	Self      *mdsclient.MapDaemon
+	Self      *cephmds.Daemon
 	NullEpoch bool
 }
 

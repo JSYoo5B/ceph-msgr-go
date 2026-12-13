@@ -12,7 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func mapExtBytes(extents ...Extent) []byte {
+func mapExtBytes(extents ...cephosd.Extent) []byte {
 	e := wire.Encoder{}
 	e.U32(uint32(len(extents)))
 	for _, x := range extents {
@@ -63,12 +63,12 @@ func TestMapExtBoundsAndIsolation(t *testing.T) {
 }
 
 func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
-	valid := mapExtBytes(Extent{3, 5}, Extent{20, 8})
+	valid := mapExtBytes(cephosd.Extent{Offset: 3, Length: 5}, cephosd.Extent{Offset: 20, Length: 8})
 	got, err := DecodeMapExt(valid)
-	if err != nil || !reflect.DeepEqual(got, []Extent{{3, 5}, {20, 8}}) {
+	if err != nil || !reflect.DeepEqual(got, []cephosd.Extent{{Offset: 3, Length: 5}, {Offset: 20, Length: 8}}) {
 		t.Fatal(got, err)
 	}
-	malformed := [][]byte{nil, {0, 0, 0}, append(bytes.Clone(valid), 0), mapExtBytes(Extent{3, 0}), mapExtBytes(Extent{math.MaxUint64, 1}), mapExtBytes(Extent{3, 5}, Extent{3, 1}), mapExtBytes(Extent{20, 8}, Extent{3, 5}), mapExtBytes(Extent{3, 5}, Extent{7, 1})}
+	malformed := [][]byte{nil, {0, 0, 0}, append(bytes.Clone(valid), 0), mapExtBytes(cephosd.Extent{Offset: 3, Length: 0}), mapExtBytes(cephosd.Extent{Offset: math.MaxUint64, Length: 1}), mapExtBytes(cephosd.Extent{Offset: 3, Length: 5}, cephosd.Extent{Offset: 3, Length: 1}), mapExtBytes(cephosd.Extent{Offset: 20, Length: 8}, cephosd.Extent{Offset: 3, Length: 5}), mapExtBytes(cephosd.Extent{Offset: 3, Length: 5}, cephosd.Extent{Offset: 7, Length: 1})}
 	for cut := 4; cut < len(valid); cut++ {
 		malformed = append(malformed, valid[:cut])
 	}
@@ -85,9 +85,18 @@ func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
 	for _, change := range []func(*OperationResult){
 		func(r *OperationResult) { r.Offset++ }, func(r *OperationResult) { r.Length-- },
 		func(r *OperationResult) { r.TruncateSize = 1 }, func(r *OperationResult) { r.PayloadLength-- },
-		func(r *OperationResult) { r.Data = mapExtBytes(Extent{2, 1}); r.PayloadLength = 20 },
-		func(r *OperationResult) { r.Data = mapExtBytes(Extent{99, 2}); r.PayloadLength = 20 },
-		func(r *OperationResult) { r.Data = mapExtBytes(Extent{100, 1}); r.PayloadLength = 20 },
+		func(r *OperationResult) {
+			r.Data = mapExtBytes(cephosd.Extent{Offset: 2, Length: 1})
+			r.PayloadLength = 20
+		},
+		func(r *OperationResult) {
+			r.Data = mapExtBytes(cephosd.Extent{Offset: 99, Length: 2})
+			r.PayloadLength = 20
+		},
+		func(r *OperationResult) {
+			r.Data = mapExtBytes(cephosd.Extent{Offset: 100, Length: 1})
+			r.PayloadLength = 20
+		},
 	} {
 		bad := reply
 		change(&bad)
@@ -115,7 +124,7 @@ func TestMapExtMalformedWireAndReplyBounds(t *testing.T) {
 }
 
 func mapExtNativeRequest() Request {
-	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "mapext-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 512}}}}
+	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "mapext-codec", Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 512}}}}
 }
 
 func TestMapExtRequestMatchesFreshNativeEncoder(t *testing.T) {
@@ -140,8 +149,8 @@ func TestDecodeFreshNativeMapExtReplies(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		code    int32
-		extents []Extent
-	}{{"populated", 0, []Extent{{3, 5}, {20, 8}}}, {"empty", 0, []Extent{}}, {"enoent", -2, nil}, {"eacces", -13, nil}} {
+		extents []cephosd.Extent
+	}{{"populated", 0, []cephosd.Extent{{Offset: 3, Length: 5}, {Offset: 20, Length: 8}}}, {"empty", 0, []cephosd.Extent{}}, {"enoent", -2, nil}, {"eacces", -13, nil}} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := xattrNativeMessage(t, "mapext-native-reply-v6-"+tc.name)
 			r, err := DecodeReply(m, wire.DefaultLimit)

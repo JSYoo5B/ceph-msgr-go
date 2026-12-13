@@ -23,18 +23,6 @@ import (
 // address-less v1 entry is refused. A failed listing carries no output.
 type ListWatchersInput struct{ MaxOutputBytes uint32 }
 
-// Watcher is one registration observed when the request ran. The entity is
-// the watcher's, not the observing client's, and TimeoutSeconds is the
-// registered timeout, not remaining life or liveness. Entries keep server
-// order.
-type Watcher struct {
-	NameType       uint8
-	NameNumber     int64
-	Cookie         uint64
-	TimeoutSeconds uint32
-	Address        ceph.Address
-}
-
 func validateListWatchersOperation(op Operation, limit uint32) error {
 	if op.Flags != 0 {
 		return cephosd.ErrOperation
@@ -48,7 +36,7 @@ func validateListWatchersOperation(op Operation, limit uint32) error {
 // DecodeWatchers reads obj_list_watch_response_t v1 and current watch_item_t
 // v2, including each entity_addr_t. Only newer compatible envelopes may carry
 // appended fields. Returned entries preserve server order and raw identities.
-func DecodeWatchers(data []byte) ([]Watcher, error) {
+func DecodeWatchers(data []byte) ([]cephosd.Watcher, error) {
 	if uint64(len(data)) > math.MaxUint32 {
 		return nil, wire.ErrLimit
 	}
@@ -56,13 +44,13 @@ func DecodeWatchers(data []byte) ([]Watcher, error) {
 	v, body := d.Struct(1)
 	// Entry envelope + entity_name_t + cookie + timeout + minimal address.
 	n := body.Count(6+9+8+4+19, math.MaxUint32)
-	entries := make([]Watcher, n)
+	entries := make([]cephosd.Watcher, n)
 	for i := range entries {
 		ev, item := body.Struct(2)
 		if ev < 2 {
 			item.Fail(wire.ErrVersion)
 		}
-		entries[i] = Watcher{NameType: item.U8(), NameNumber: int64(item.U64()), Cookie: item.U64(), TimeoutSeconds: item.U32()}
+		entries[i] = cephosd.Watcher{NameType: item.U8(), NameNumber: int64(item.U64()), Cookie: item.U64(), TimeoutSeconds: item.U32()}
 		entries[i].Address = ceph.DecodeAddress(item)
 		if err := structDone(item, ev, 2); err != nil {
 			body.Fail(err)

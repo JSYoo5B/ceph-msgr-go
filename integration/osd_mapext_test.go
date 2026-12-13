@@ -24,8 +24,8 @@ type nativeMapExt struct {
 	Code    int32              `json:"code"`
 	Offset  uint64             `json:"offset"`
 	Length  uint64             `json:"length"`
-	Extents []osd.Extent       `json:"extents"`
-	Full    []osd.Extent       `json:"native_full_extents"`
+	Extents []cephosd.Extent   `json:"extents"`
+	Full    []cephosd.Extent   `json:"native_full_extents"`
 	Before  omapNativeSnapshot `json:"before"`
 	After   omapNativeSnapshot `json:"after"`
 	Exact   bool               `json:"native_same_range"`

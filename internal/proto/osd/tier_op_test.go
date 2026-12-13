@@ -13,7 +13,7 @@ import (
 // promote is a write with an mtime; flush and evict are reads with
 // IGNORE_CACHE and IGNORE_OVERLAY.
 func tierOpUnitRequest(code uint16) Request {
-	r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "tier-op-codec", Hash: 0x11223344,
+	r := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "tier-op-codec", Hash: 0x11223344,
 		Operations: []Operation{{Code: code}}}
 	if code == ceph.OSDOpTierPromote {
 		r.MTimeSeconds, r.MTimeNanoseconds = 1700000000, 123456789
@@ -132,7 +132,7 @@ func TestTierOperationRefusalsBeforeEncoding(t *testing.T) {
 	// The tier contract neither widens IgnoreOverlay nor IgnoreCache for
 	// other requests: a READ still refuses the first and still needs the
 	// cache-pool capability for the second.
-	read := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1}}, IgnoreOverlay: true}
+	read := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Hash: -1}, Object: "o", Operations: []Operation{{Code: ceph.OSDOpRead, Length: 1}}, IgnoreOverlay: true}
 	if _, err := EncodeRequest(read, tierOpFeatures[6]|FeatureCachePool, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("IgnoreOverlay admitted outside a cache or tier operation", err)
 	}

@@ -433,7 +433,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if !slices.Contains(m.In, 0) || !slices.Contains(m.Up, cephmds.RankGID{Rank: 0, GID: fresh.MDS.GID}) {
 			t.Fatal("live MDSMap does not map rank 0 to the native active GID", m.In, m.Up)
 		}
-		i := slices.IndexFunc(m.Daemons, func(d mds.MapDaemon) bool { return d.GID == fresh.MDS.GID })
+		i := slices.IndexFunc(m.Daemons, func(d cephmds.Daemon) bool { return d.GID == fresh.MDS.GID })
 		if i < 0 {
 			t.Fatal("live MDSMap lacks the native active daemon", fresh.MDS.GID)
 		}
@@ -445,7 +445,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var v2 []control.MDSMapAddress
+		var v2 []ceph.Address
 		for _, a := range d.Addresses {
 			if a.Type == 2 {
 				v2 = append(v2, a)

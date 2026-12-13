@@ -22,7 +22,7 @@ func TestOSDErasureReexecutedVectorRefusedBeforeAdmission(t *testing.T) {
 		"stat-read":       {{Code: Stat}, read},
 		"getxattrs-read":  {{Code: GetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}}, read},
 		"cmpext-getxattr": {{Code: CompareExtent, Offset: 4, Length: 1, Data: []byte{1}}, {Code: GetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
-		"read-omap-keys":  {read, {Code: GetOmapKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}},
+		"read-omap-keys":  {read, {Code: GetOmapKeys, Omap: cephosd.OmapInput{MaxEntries: 2, MaxOutputBytes: 64}}},
 		"read-call":       {read, call},
 	}
 	admitted := map[string][]Operation{

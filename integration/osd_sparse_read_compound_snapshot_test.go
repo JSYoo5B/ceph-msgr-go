@@ -23,7 +23,7 @@ type poolSparseMap struct {
 		Snap      string              `json:"snap"`
 		SnapID    uint64              `json:"snap_id"`
 		Code      int32               `json:"code"`
-		Full      []osd.Extent        `json:"native_full_extents"`
+		Full      []cephosd.Extent    `json:"native_full_extents"`
 		State     nativeXattrSnapshot `json:"state"`
 		Unchanged bool                `json:"unchanged"`
 	} `json:"sparse_map"`

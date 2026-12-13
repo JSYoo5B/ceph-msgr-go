@@ -91,7 +91,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 		if op.Code != ceph.OSDOpSetChunk && op.SetChunk != (SetChunkInput{}) {
 			return 0, 0, ErrRequest
 		}
-		if !IsWatchOperation(op.Code) && op.Watch != (WatchInput{}) {
+		if !IsWatchOperation(op.Code) && op.Watch != (cephosd.WatchInput{}) {
 			return 0, 0, ErrRequest
 		}
 		if IsWatchOperation(op.Code) {
@@ -118,7 +118,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			if len(ops) != 1 && !SparseReadCompound(ops) {
 				return 0, 0, cephosd.ErrOperation
 			}
-			if op.MapExt != (MapExtInput{}) || op.Checksum != (ChecksumInput{}) {
+			if op.MapExt != (MapExtInput{}) || op.Checksum != (cephosd.ChecksumInput{}) {
 				return 0, 0, ErrRequest
 			}
 			if err := validateSparseReadOperation(op, limit); err != nil {
@@ -127,7 +127,7 @@ func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
 			flags |= FlagRead
 			continue
 		}
-		if op.Code != ceph.OSDOpMapExt && op.MapExt != (MapExtInput{}) || op.Code != ceph.OSDOpChecksum && op.Checksum != (ChecksumInput{}) {
+		if op.Code != ceph.OSDOpMapExt && op.MapExt != (MapExtInput{}) || op.Code != ceph.OSDOpChecksum && op.Checksum != (cephosd.ChecksumInput{}) {
 			return 0, 0, ErrRequest
 		}
 		if op.Code == ceph.OSDOpMapExt || op.Code == ceph.OSDOpChecksum {

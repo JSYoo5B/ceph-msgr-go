@@ -20,21 +20,6 @@ const (
 	NotifyAckOperation Opcode = Opcode(ceph.OSDOpNotifyAck)
 )
 
-// WatchInput is the active input for WATCH, NOTIFY and NOTIFY_ACK.
-// Operation.Data is the user notification or acknowledgement blob. NOTIFY
-// uses ProtocolVersion 1; WATCH uses Action, Generation and TimeoutSeconds.
-// Direct Request submission is rejected: WatchObject and NotifyObject reserve
-// a unique cookie and event consumer before transmitting these operations.
-type WatchInput struct {
-	Cookie, Version, NotifyID                   uint64
-	Generation, TimeoutSeconds, ProtocolVersion uint32
-	Action                                      uint8
-}
-
-func watchWireInput(w WatchInput) osdproto.WatchInput {
-	return osdproto.WatchInput{Cookie: w.Cookie, Version: w.Version, NotifyID: w.NotifyID, Generation: w.Generation, TimeoutSeconds: w.TimeoutSeconds, ProtocolVersion: w.ProtocolVersion, Action: w.Action}
-}
-
 var (
 	ErrWatchOverflow     = errors.New("ceph: OSD watch event queue exceeded")
 	ErrWatchLimit        = errors.New("ceph: OSD watch stream limit reached")
@@ -50,12 +35,6 @@ var (
 // there is no automatic renewal, reconnection or re-registration.
 type WatchOptions struct{ TimeoutSeconds, RegistrationGeneration, MaxBufferedBytes uint32 }
 
-type NotifyIdentity struct{ GlobalID, Cookie uint64 }
-type NotifyReply struct {
-	NotifyIdentity
-	Data []byte
-}
-
 // WatchEvent preserves the authenticated source connection, cookie, notify
 // identity, signed server status and distinct front/data payloads. The source
 // GlobalID is this authenticated client; NotifierGlobalID is the remote sender.
@@ -68,8 +47,8 @@ type WatchEvent struct {
 	Source                                      Target
 	GlobalID, SessionGeneration                 uint64
 	Payload, RawFront, RawData                  []byte
-	Replies                                     []NotifyReply
-	Missed                                      []NotifyIdentity
+	Replies                                     []cephosd.NotifyReply
+	Missed                                      []cephosd.NotifyIdentity
 }
 
 type osdWatchState struct{ streams map[uint64]*WatchStream }
@@ -172,7 +151,7 @@ func (o *Connection) WatchObject(ctx context.Context, request Request, options W
 	if err != nil {
 		return nil, Reply{}, err
 	}
-	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: cephosd.WatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds}})
+	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchRegister, Generation: options.RegistrationGeneration, TimeoutSeconds: options.TimeoutSeconds}})
 	if err != nil {
 		w.finish(err)
 	} else {
@@ -204,7 +183,7 @@ func (o *Connection) NotifyObject(ctx context.Context, request Request, payload 
 	if err != nil {
 		return nil, Reply{}, err
 	}
-	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: NotifyOperation, Data: payload, Watch: WatchInput{Cookie: w.cookie, TimeoutSeconds: options.TimeoutSeconds, ProtocolVersion: 1}})
+	reply, err := w.perform(ctx, request.MapEpoch, Operation{Code: NotifyOperation, Data: payload, Watch: cephosd.WatchInput{Cookie: w.cookie, TimeoutSeconds: options.TimeoutSeconds, ProtocolVersion: 1}})
 	if err != nil {
 		w.finish(err)
 		return &Notify{w}, reply, err
@@ -246,7 +225,7 @@ func (w *WatchStream) performRequest(ctx context.Context, epoch uint32, op Opera
 // Ping explicitly renews the existing registration on this session. The caller
 // supplies its chosen current map epoch; a failed ping does not reconnect.
 func (w *Watch) Ping(ctx context.Context, epoch uint32) (Reply, error) {
-	return w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: cephosd.WatchPing, Generation: w.options.RegistrationGeneration}})
+	return w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchPing, Generation: w.options.RegistrationGeneration}})
 }
 
 // Unwatch explicitly submits remote removal. Local delivery ends only after a
@@ -254,7 +233,7 @@ func (w *Watch) Ping(ctx context.Context, epoch uint32) (Reply, error) {
 // means the OSD may already have removed the watch, so the caller cannot
 // conclude that it persists; ReconnectWatch then refuses this registration.
 func (w *Watch) Unwatch(ctx context.Context, epoch uint32) (Reply, error) {
-	r, err := w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: WatchInput{Cookie: w.cookie, Action: cephosd.WatchUnwatch}})
+	r, err := w.perform(ctx, epoch, Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: w.cookie, Action: cephosd.WatchUnwatch}})
 	if err == nil {
 		w.finish(messenger.ErrClosed)
 	}
@@ -268,7 +247,7 @@ func (w *Watch) Acknowledge(ctx context.Context, epoch uint32, event WatchEvent,
 	if event.Opcode != cephosd.WatchEventNotify || event.Cookie != w.cookie || event.NotifyID == 0 || event.Source != o.target || event.GlobalID != o.globalID || event.SessionGeneration != o.generation {
 		return Reply{}, osdproto.ErrRequest
 	}
-	return w.perform(ctx, epoch, Operation{Code: NotifyAckOperation, Data: payload, Watch: WatchInput{Cookie: w.cookie, NotifyID: event.NotifyID}})
+	return w.perform(ctx, epoch, Operation{Code: NotifyAckOperation, Data: payload, Watch: cephosd.WatchInput{Cookie: w.cookie, NotifyID: event.NotifyID}})
 }
 
 func (w *WatchStream) finishLocked(err error) {
@@ -368,13 +347,7 @@ func (o *Connection) handleWatch(source *messenger.Session, m message.Message) e
 
 func (o *Connection) publishWatchEvent(source *messenger.Session, e osdproto.WatchEvent) error {
 	c := o.client
-	event := WatchEvent{Opcode: e.Opcode, Cookie: e.Cookie, Version: e.Version, NotifyID: e.NotifyID, NotifierGlobalID: e.NotifierGlobalID, ReturnCode: e.ReturnCode, Payload: e.Payload, RawFront: e.RawFront, RawData: e.RawData, Source: o.target, GlobalID: o.globalID, SessionGeneration: o.generation}
-	for _, r := range e.Replies {
-		event.Replies = append(event.Replies, NotifyReply{NotifyIdentity: NotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie}, Data: r.Data})
-	}
-	for _, r := range e.Missed {
-		event.Missed = append(event.Missed, NotifyIdentity{GlobalID: r.GlobalID, Cookie: r.Cookie})
-	}
+	event := WatchEvent{Opcode: e.Opcode, Cookie: e.Cookie, Version: e.Version, NotifyID: e.NotifyID, NotifierGlobalID: e.NotifierGlobalID, ReturnCode: e.ReturnCode, Payload: e.Payload, RawFront: e.RawFront, RawData: e.RawData, Source: o.target, GlobalID: o.globalID, SessionGeneration: o.generation, Replies: e.Replies, Missed: e.Missed}
 	size := uint64(len(e.RawFront)) + uint64(len(e.RawData)) + 256 + uint64(len(e.Replies))*48 + uint64(len(e.Missed))*16
 	c.core.Mu.Lock()
 	defer c.core.Mu.Unlock()

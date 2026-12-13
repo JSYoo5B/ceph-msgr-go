@@ -93,9 +93,9 @@ type copyFromAdmittedProof struct {
 func copyFromAdmittedRequest(i int) Request {
 	shape := copyFromAdmittedShapes[i]
 	in := shape.input
-	in.Object, in.Locator = "src\x01é", Locator{Pool: 8, Key: "source-key", Namespace: "source-ns", Hash: -1}
+	in.Object, in.Locator = "src\x01é", cephosd.Locator{Pool: 8, Key: "source-key", Namespace: "source-ns", Hash: -1}
 	r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "copy-codec",
-		Locator:      Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+		Locator:      cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		MTimeSeconds: 1700000000, MTimeNanoseconds: 5,
 		Operations: []Operation{{Code: shape.code, CopyFrom: in}}}
 	if shape.xattrs {

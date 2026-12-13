@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -69,12 +70,12 @@ func rcCmpXattr(name string, comparison osd.XattrComparison, value []byte) readC
 }
 
 func rcKeys(after string, max uint64) readCompoundOp {
-	return readCompoundOp{op: osd.Operation{Code: osd.GetOmapKeys, Omap: osd.OmapInput{StartAfter: after, MaxEntries: max, MaxOutputBytes: 64 << 10}},
+	return readCompoundOp{op: osd.Operation{Code: osd.GetOmapKeys, Omap: cephosd.OmapInput{StartAfter: after, MaxEntries: max, MaxOutputBytes: 64 << 10}},
 		native: map[string]any{"op": "keys", "start_after": nb([]byte(after)), "max_return": max}}
 }
 
 func rcVals(after, prefix string, max uint64) readCompoundOp {
-	return readCompoundOp{op: osd.Operation{Code: osd.GetOmapValues, Omap: osd.OmapInput{StartAfter: after, Prefix: prefix, MaxEntries: max, MaxOutputBytes: 64 << 10}},
+	return readCompoundOp{op: osd.Operation{Code: osd.GetOmapValues, Omap: cephosd.OmapInput{StartAfter: after, Prefix: prefix, MaxEntries: max, MaxOutputBytes: 64 << 10}},
 		native: map[string]any{"op": "vals", "start_after": nb([]byte(after)), "prefix": nb([]byte(prefix)), "max_return": max}}
 }
 
@@ -83,12 +84,12 @@ func rcByKeys(keys ...string) readCompoundOp {
 	for _, k := range keys {
 		raw = append(raw, nb([]byte(k)))
 	}
-	return readCompoundOp{op: osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: keys, MaxOutputBytes: 64 << 10}},
+	return readCompoundOp{op: osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: keys, MaxOutputBytes: 64 << 10}},
 		native: map[string]any{"op": "bykeys", "keys": raw}}
 }
 
-func rcOmapCmp(key string, value []byte, comparison osd.OmapComparison) readCompoundOp {
-	return readCompoundOp{op: osd.Operation{Code: osd.CompareOmap, Omap: osd.OmapInput{Assertions: []osd.OmapAssertion{{Key: key, Value: value, Comparison: comparison}}}},
+func rcOmapCmp(key string, value []byte, comparison cephosd.OmapComparison) readCompoundOp {
+	return readCompoundOp{op: osd.Operation{Code: osd.CompareOmap, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{{Key: key, Value: value, Comparison: comparison}}}},
 		native: map[string]any{"op": "omapcmp", "key": nb([]byte(key)), "comparison": int(comparison), "value": nb(value)}}
 }
 
@@ -100,7 +101,7 @@ func rcCall(class, method string, input, output []byte) readCompoundOp {
 }
 
 func rcChecksum(kind uint8, offset, length uint64, chunk uint32, seed uint64) readCompoundOp {
-	return readCompoundOp{op: osd.Operation{Code: osd.Checksum, Offset: offset, Length: length, Checksum: osd.ChecksumInput{Type: kind, ChunkSize: chunk, Seed: seed}},
+	return readCompoundOp{op: osd.Operation{Code: osd.Checksum, Offset: offset, Length: length, Checksum: cephosd.ChecksumInput{Type: kind, ChunkSize: chunk, Seed: seed}},
 		native: map[string]any{"op": "checksum", "type": kind, "offset": offset, "length": length, "chunk_size": chunk, "seed": seed}}
 }
 

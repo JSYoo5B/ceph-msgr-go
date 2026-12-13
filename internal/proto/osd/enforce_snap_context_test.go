@@ -112,13 +112,13 @@ func TestEnforceSnapContextRejectsIgnoredOrInvalidSnapshotInputs(t *testing.T) {
 			r.Operations = []Operation{{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}
 		},
 		"watch": func(r *V8Request) {
-			r.Operations = []Operation{{Code: ceph.OSDOpWatch, Watch: WatchInput{Cookie: 1, Action: cephosd.WatchRegister}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: 1, Action: cephosd.WatchRegister}}}
 		},
 		"notify": func(r *V8Request) {
-			r.Operations = []Operation{{Code: ceph.OSDOpNotify, Watch: WatchInput{Cookie: 1, ProtocolVersion: 1}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpNotify, Watch: cephosd.WatchInput{Cookie: 1, ProtocolVersion: 1}}}
 		},
 		"notify-ack": func(r *V8Request) {
-			r.Operations = []Operation{{Code: ceph.OSDOpNotifyAck, Watch: WatchInput{Cookie: 1, NotifyID: 2}}}
+			r.Operations = []Operation{{Code: ceph.OSDOpNotifyAck, Watch: cephosd.WatchInput{Cookie: 1, NotifyID: 2}}}
 		},
 		"write-snapshot": func(r *V8Request) { r.ReadSnap = 3 },
 		"ascending":      func(r *V8Request) { r.SnapSeq, r.Snaps = 7, []uint64{5, 7} },

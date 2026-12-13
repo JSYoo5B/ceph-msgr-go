@@ -185,11 +185,11 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 	o := replicatedPGConnection(t, c, ctx, route)
 	t.Cleanup(func() { _ = o.Close() })
 	cmp := func(flags osd.OperationFlags) osd.Operation {
-		return osd.Operation{Code: osd.CompareOmap, Flags: flags, Omap: osd.OmapInput{Assertions: []osd.OmapAssertion{{Key: guardKey, Value: []byte("different"), Comparison: osd.OmapEqual}}}}
+		return osd.Operation{Code: osd.CompareOmap, Flags: flags, Omap: cephosd.OmapInput{Assertions: []cephosd.OmapAssertion{{Key: guardKey, Value: []byte("different"), Comparison: cephosd.OmapEqual}}}}
 	}
-	set := osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: changedKey, Value: changedValue}}}}
+	set := osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: changedKey, Value: changedValue}}}}
 	read := osd.Operation{Code: osd.Read, Offset: 1, Length: 4}
-	compare := int(osd.OmapEqual)
+	compare := int(cephosd.OmapEqual)
 	mirror := func(flags osd.OperationFlags, stamp osd.Time, hint bool) omapWriteReceipt {
 		ops := []omapWriteAction{omapCmpAction(flags, guardKey, []byte("different"), compare), {Op: "set", Entries: []omapNativeEntry{{Key: []byte(changedKey), Value: changedValue}}}}
 		if hint {
@@ -273,7 +273,7 @@ func TestCephOSDReplyV8Integration(t *testing.T) {
 	}
 	t.Run("bounded metadata outputs and standalone watchers", func(t *testing.T) {
 		before := observe()
-		request := replicatedPGRequest(route, osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: string(attr.Name), MaxOutputBytes: 4096}}, osd.Operation{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 4096}}, osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: []string{changedKey, guardKey, "missing"}, MaxOutputBytes: 4096}})
+		request := replicatedPGRequest(route, osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: string(attr.Name), MaxOutputBytes: 4096}}, osd.Operation{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 4096}}, osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{changedKey, guardKey, "missing"}, MaxOutputBytes: 4096}})
 		request.ClientIncarnation = 105
 		reply, err := o.Request(ctx, request)
 		if err != nil || reply.Code != 0 {

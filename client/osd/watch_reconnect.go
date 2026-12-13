@@ -116,8 +116,8 @@ func (o *Connection) preflightWatchReconnect(request Request, cookie uint64) err
 	input := osdproto.Request{
 		ClientInc: request.ClientIncarnation, MTimeSeconds: request.ModificationTime.Seconds, MTimeNanoseconds: request.ModificationTime.Nanoseconds,
 		MapEpoch: request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
-		Locator:    osdproto.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		Operations: []osdproto.Operation{{Code: ceph.OSDOpWatch, Watch: osdproto.WatchInput{Cookie: cookie, Action: cephosd.WatchReconnect}}},
+		Locator:    cephosd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
+		Operations: []osdproto.Operation{{Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: cookie, Action: cephosd.WatchReconnect}}},
 		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots,
 	}
 	var err error
@@ -223,7 +223,7 @@ func (o *Connection) ReconnectWatch(ctx context.Context, previous *Watch, reques
 	r.owner, r.lastSessionGeneration = next, o.generation
 	o.watchState.streams[next.cookie] = next
 	c.core.Mu.Unlock()
-	op := Operation{Code: WatchOperation, Watch: WatchInput{Cookie: next.cookie, Action: cephosd.WatchReconnect, Generation: r.generation}}
+	op := Operation{Code: WatchOperation, Watch: cephosd.WatchInput{Cookie: next.cookie, Action: cephosd.WatchReconnect, Generation: r.generation}}
 	reply, err := next.performRequest(ctx, request.MapEpoch, op)
 	if err != nil {
 		next.finish(err)

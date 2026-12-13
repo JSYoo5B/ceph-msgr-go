@@ -3,6 +3,7 @@ package osd
 import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
 
 // RequiresOnDisk reports the minimum completion bit for a successful reply.
@@ -141,7 +142,7 @@ func ValidateReply(input Request, reply Reply, redirect bool) error {
 			}
 			continue
 		}
-		if op.Offset != requested.Offset || op.Length > length || !shortExtent && op.Length != length || op.TruncateSize != requested.TruncateSize || op.TruncateSequence != requested.TruncateSequence || op.Xattr != (XattrResult{}) {
+		if op.Offset != requested.Offset || op.Length > length || !shortExtent && op.Length != length || op.TruncateSize != requested.TruncateSize || op.TruncateSequence != requested.TruncateSequence || op.Xattr != (cephosd.XattrResult{}) {
 			return errors.New("OSD reply extent differs from request")
 		}
 		switch requested.Code {

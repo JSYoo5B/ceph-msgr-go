@@ -253,7 +253,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	})
 
 	t.Run("OMAP is refused by an erasure-coded pool", func(t *testing.T) {
-		_, err := send(30*time.Second, nil, osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "k", Value: []byte("v")}}}})
+		_, err := send(30*time.Second, nil, osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}})
 		var server *osd.Error
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -95 {

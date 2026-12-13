@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
@@ -36,22 +37,10 @@ const SparseRead Opcode = Opcode(ceph.OSDOpSparseRead)
 // counts and sixteen bytes per extent. It is not sent to the server.
 type SparseReadInput struct{ MaxOutputBytes uint32 }
 
-// SparseReadResult preserves ordered allocated ranges and their
-// concatenated bytes; holes are omitted. OperationResult.Data retains the
-// original encoded map and byte buffer. Its Length is the returned byte count.
-type SparseReadResult struct {
-	Extents []Extent
-	Data    []byte
-}
-
-func publicSparseRead(data []byte) SparseReadResult {
+func publicSparseRead(data []byte) cephosd.SparseReadResult {
 	decoded, err := osdproto.DecodeSparseRead(data)
 	if err != nil {
-		return SparseReadResult{}
+		return cephosd.SparseReadResult{}
 	}
-	result := SparseReadResult{Extents: make([]Extent, len(decoded.Extents)), Data: decoded.Data}
-	for i, e := range decoded.Extents {
-		result.Extents[i] = Extent{Offset: e.Offset, Length: e.Length}
-	}
-	return result
+	return decoded
 }

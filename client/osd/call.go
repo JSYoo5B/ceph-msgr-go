@@ -50,15 +50,6 @@ type ClassInput struct {
 	MaxOutputBytes uint32
 }
 
-// ClassResult preserves the echoed cls union. OutputLength is the method
-// output length recorded by the OSD; it can exceed PayloadLength only when an
-// -EOVERFLOW write-reply bound cleared the output.
-type ClassResult struct {
-	ClassLength, MethodLength, Argc uint8
-	InputLength                     uint32
-	OutputLength                    uint64
-}
-
 func classWireInput(input ClassInput) osdproto.ClassInput {
 	return osdproto.ClassInput{Class: input.Class, Method: input.Method, Mode: uint8(input.Mode), MaxOutputBytes: input.MaxOutputBytes}
 }

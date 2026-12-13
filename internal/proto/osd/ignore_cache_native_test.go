@@ -129,7 +129,7 @@ func loadIgnoreCacheNativeProof(t *testing.T) ignoreCacheNativeProof {
 }
 
 func ignoreCacheNativeRequest(kind string, ignore bool) Request {
-	r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "cache-codec", Hash: 0x11223344, IgnoreCache: ignore}
+	r := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "cache-codec", Hash: 0x11223344, IgnoreCache: ignore}
 	switch kind {
 	case "stat":
 		r.Operations = []Operation{{Code: ceph.OSDOpStat}}

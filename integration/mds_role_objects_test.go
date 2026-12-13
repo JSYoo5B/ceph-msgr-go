@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
@@ -386,17 +387,17 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	dirHeader := []byte{1, 2, 3, 0, 0xfe}
 	must("dirfrag omap")(request(s, "go.10000000000.00000000",
 		osd.Operation{Code: osd.Create},
-		osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: dirHeader}},
-		osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{
+		osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: dirHeader}},
+		osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{
 			{Key: "a_head", Value: []byte("dentry-a")}, {Key: "b_head", Value: []byte("dentry-b")}, {Key: "c_head", Value: []byte{0, 1, 2}}}}}))
 	must("dirfrag key removal")(request(s, "go.10000000000.00000000",
-		osd.Operation{Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{"b_head"}}}))
+		osd.Operation{Code: osd.RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"b_head"}}}))
 	backtrace := []byte("parent-backtrace-bytes")
 	must("backtrace")(request(s, "go.10000000000.00000000",
 		osd.Operation{Code: osd.SetXattr, Data: backtrace, Xattr: osd.XattrInput{Name: "parent"}}))
 	must("cleared omap")(request(s, "go.10000000001.00000000",
 		osd.Operation{Code: osd.Create},
-		osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "x", Value: []byte("y")}}}},
+		osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "x", Value: []byte("y")}}}},
 		osd.Operation{Code: osd.ClearOmap}))
 	must("removed object create")(request(s, "go.purge.00000000", osd.Operation{Code: osd.Create}))
 	must("removed object")(request(s, "go.purge.00000000", osd.Operation{Code: osd.Delete}))
@@ -461,9 +462,9 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		t.Fatal("Go read of the journal object differs", len(read.Operations))
 	}
 	omap := must("dirfrag read")(request(s, "go.10000000000.00000000",
-		osd.Operation{Code: osd.GetOmapHeader, Omap: osd.OmapInput{MaxOutputBytes: 4096}},
-		osd.Operation{Code: osd.GetOmapValues, Omap: osd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}},
-		osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: []string{"c_head", "b_head"}, MaxOutputBytes: 4096}},
+		osd.Operation{Code: osd.GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 4096}},
+		osd.Operation{Code: osd.GetOmapValues, Omap: cephosd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}},
+		osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"c_head", "b_head"}, MaxOutputBytes: 4096}},
 		osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: "parent", MaxOutputBytes: 4096}}))
 	wantOmap := map[string][]byte{"a_head": []byte("dentry-a"), "c_head": {0, 1, 2}}
 	if len(omap.Operations) != 4 || !bytes.Equal(omap.Operations[0].Data, dirHeader) ||

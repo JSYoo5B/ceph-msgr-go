@@ -148,7 +148,7 @@ func TestCephOSDSnapshotChecksumIntegration(t *testing.T) {
 					t.Fatal("native selected state differs from clone/head model", native)
 				}
 				route := routes[tc.object]
-				req := osdObjectRequest(route, osd.Operation{Code: osd.Checksum, Offset: tc.offset, Length: tc.length, Checksum: osd.ChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: algorithm.seed}})
+				req := osdObjectRequest(route, osd.Operation{Code: osd.Checksum, Offset: tc.offset, Length: tc.length, Checksum: cephosd.ChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: algorithm.seed}})
 				req.ReadSnapshot = tc.snap
 				reply, err := connections[route.ID].Request(ctx, req)
 				evidence = append(evidence, step{tc.name, algorithm.kind, algorithm.seed, tc.snap, native, reply, nil})

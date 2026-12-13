@@ -86,12 +86,12 @@ func ecDelete() ecOp {
 }
 
 func ecOmapSet(key string, value []byte) ecOp {
-	return ecOp{op: osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: key, Value: value}}}},
+	return ecOp{op: osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: key, Value: value}}}},
 		native: map[string]any{"op": "set", "entries": []map[string]string{{"key": b64([]byte(key)), "value": b64(value)}}}}
 }
 
 func ecOmapRemove(key string) ecOp {
-	return ecOp{op: osd.Operation{Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{key}}},
+	return ecOp{op: osd.Operation{Code: osd.RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{key}}},
 		native: map[string]any{"op": "remove", "keys": []string{b64([]byte(key))}}}
 }
 
@@ -100,7 +100,7 @@ func ecOmapClear() ecOp {
 }
 
 func ecOmapRemoveRange(begin, end string) ecOp {
-	return ecOp{op: osd.Operation{Code: osd.RemoveOmapKeyRange, Omap: osd.OmapInput{RangeBegin: begin, RangeEnd: end}},
+	return ecOp{op: osd.Operation{Code: osd.RemoveOmapKeyRange, Omap: cephosd.OmapInput{RangeBegin: begin, RangeEnd: end}},
 		native: map[string]any{"op": "rmrange", "begin": b64([]byte(begin)), "end": b64([]byte(end))}}
 }
 
@@ -319,7 +319,7 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 		tool, value string
 	}{
 		{name: "omap-set", object: object, ops: []ecOp{ecOmapSet("k", []byte("v"))}},
-		{name: "omap-set-header", object: object, ops: []ecOp{{op: osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("hdr")}}}}, tool: "setomapheader", value: "hdr"},
+		{name: "omap-set-header", object: object, ops: []ecOp{{op: osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("hdr")}}}}, tool: "setomapheader", value: "hdr"},
 		{name: "omap-clear", object: object, ops: []ecOp{ecOmapClear()}},
 		{name: "omap-remove-keys", object: object, ops: []ecOp{ecOmapRemove("k")}},
 		{name: "omap-remove-range", object: object, ops: []ecOp{ecOmapRemoveRange("a", "z")}},

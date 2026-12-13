@@ -157,7 +157,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 	}
 	readOps := []osd.Operation{{Code: osd.Stat}, {Code: osd.Read, Length: 4096},
 		{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 4096}},
-		{Code: osd.GetOmapValues, Omap: osd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}}}
+		{Code: osd.GetOmapValues, Omap: cephosd.OmapInput{MaxEntries: 16, MaxOutputBytes: 4096}}}
 	// goRead reads object at snap with Go and requires the same bytes, stat,
 	// xattrs, OMAP and user version as the native read at that snap. A
 	// whiteout head is absent to native placement but its clones remain.
@@ -249,7 +249,7 @@ func TestCephOSDSnapshotIntegration(t *testing.T) {
 
 	v2Ops := []osd.Operation{{Code: osd.WriteFull, Length: uint64(len(v2)), Data: v2},
 		{Code: osd.SetXattr, Data: []byte("a2"), Xattr: osd.XattrInput{Name: string(attr)}},
-		{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: string(key), Value: []byte("o2")}}}}}
+		{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: string(key), Value: []byte("o2")}}}}}
 	nativeV2 := []snapOracleAction{snapWriteFull(v2), snapSetXattr(attr, []byte("a2")), snapOmapSet(omapNativeEntry{Key: key, Value: []byte("o2")})}
 	v3 := append(append(append([]byte{}, v2[:2]...), 'X', 'Y'), v2[4:]...)
 	t.Run("SnapContext writes clone the head like native", func(t *testing.T) {

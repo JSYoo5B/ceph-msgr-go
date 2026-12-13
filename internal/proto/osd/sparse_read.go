@@ -27,18 +27,11 @@ import (
 // keeps its union and returns no output. EC is not supported.
 type SparseReadInput struct{ MaxOutputBytes uint32 }
 
-// SparseReadResult contains ordered logical extents and their concatenated
-// bytes. Holes have no corresponding bytes; Data is not a dense object slice.
-type SparseReadResult struct {
-	Extents []Extent
-	Data    []byte
-}
-
 func validateSparseReadOperation(op Operation, limit uint32) error {
 	if op.Flags&^OpFadviseMask != 0 {
 		return cephosd.ErrOperation
 	}
-	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (ChecksumInput{}) {
+	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (cephosd.ChecksumInput{}) {
 		return ErrRequest
 	}
 	if op.Length > uint64(limit) || op.SparseRead.MaxOutputBytes < 8 || op.SparseRead.MaxOutputBytes > limit {
@@ -49,16 +42,16 @@ func validateSparseReadOperation(op Operation, limit uint32) error {
 
 // DecodeSparseRead decodes a bounded map<uint64_t,uint64_t> followed by an
 // encoded bufferlist. Every returned byte belongs to exactly one extent.
-func DecodeSparseRead(data []byte) (SparseReadResult, error) {
+func DecodeSparseRead(data []byte) (cephosd.SparseReadResult, error) {
 	if uint64(len(data)) > math.MaxUint32 {
-		return SparseReadResult{}, wire.ErrLimit
+		return cephosd.SparseReadResult{}, wire.ErrLimit
 	}
 	d := wire.NewDecoderLimit(data, uint32(len(data)))
 	n := d.Count(16, math.MaxUint32)
-	result := SparseReadResult{Extents: make([]Extent, n)}
+	result := cephosd.SparseReadResult{Extents: make([]cephosd.Extent, n)}
 	var end, total uint64
 	for i := range result.Extents {
-		e := Extent{Offset: d.U64(), Length: d.U64()}
+		e := cephosd.Extent{Offset: d.U64(), Length: d.U64()}
 		if e.Length == 0 || e.Offset > math.MaxUint64-e.Length || i > 0 && e.Offset < end || e.Length > math.MaxUint64-total {
 			d.Fail(message.ErrFrame)
 		}
@@ -71,7 +64,7 @@ func DecodeSparseRead(data []byte) (SparseReadResult, error) {
 		d.Fail(message.ErrFrame)
 	}
 	if err := d.Done(); err != nil {
-		return SparseReadResult{}, err
+		return cephosd.SparseReadResult{}, err
 	}
 	return result, nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -172,14 +173,14 @@ type Operation struct {
 	Data           []byte
 	Version        uint64
 	Xattr          XattrInput
-	Omap           OmapInput
+	Omap           cephosd.OmapInput
 	Class          ClassInput
 	AllocHint      AllocHint
 	Snapshot       uint64
-	Watch          WatchInput
+	Watch          cephosd.WatchInput
 	SparseRead     SparseReadInput
 	MapExt         MapExtInput
-	Checksum       ChecksumInput
+	Checksum       cephosd.ChecksumInput
 	ListWatchers   ListWatchersInput
 	ListSnapshots  ListSnapshotsInput
 	CopyFrom       CopyFromInput
@@ -421,8 +422,8 @@ type OperationResult struct {
 	PayloadLength                uint32
 	Result                       int32
 	Data                         []byte
-	Xattr                        XattrResult
-	Class                        ClassResult
+	Xattr                        cephosd.XattrResult
+	Class                        cephosd.ClassResult
 	AllocHint                    AllocHint
 	// CopyFromVersion and CopyFromSnapshot echo the COPY_FROM source version
 	// and source snapid (cephosd.NoSnap for the head).
@@ -432,11 +433,11 @@ type OperationResult struct {
 	Snapshot  uint64
 	Snapshots SnapshotList
 	// Watchers is decoded on a successful ListWatchers; Data keeps raw bytes.
-	Watchers []Watcher
+	Watchers []cephosd.Watcher
 	// Extents decodes successful MAPEXT output; Data preserves the raw map.
-	Extents    []Extent
-	SparseRead SparseReadResult
-	Watch      WatchInput
+	Extents    []cephosd.Extent
+	SparseRead cephosd.SparseReadResult
+	Watch      cephosd.WatchInput
 	// Checksum retains the union on all replies; successful output adds Values.
 	Checksum ChecksumResult
 	// Dirty decodes the ISDIRTY output bool on a successful read; Data keeps

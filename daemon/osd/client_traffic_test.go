@@ -49,7 +49,7 @@ const allFeatures = policy.OSDPublicFeatures | 1<<35
 func testRequest(t *testing.T, features uint64, transaction uint64) message.Message {
 	t.Helper()
 	m, err := osdproto.EncodeRequestV9(osdproto.V9Request{PG: osdproto.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osdproto.Request{
-		ClientInc: 7, MapEpoch: 77, Locator: osdproto.Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "go-obj", Hash: 0x8c3d2115,
+		ClientInc: 7, MapEpoch: 77, Locator: cephosd.Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "go-obj", Hash: 0x8c3d2115,
 		Operations: []osdproto.Operation{{Code: ceph.OSDOpWrite, Offset: 4096, Length: 5, Data: []byte("hello")}, {Code: ceph.OSDOpRead, Length: 16}},
 	}}, features, 0)
 	if err != nil {
@@ -72,7 +72,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	}
 	op := in.ClientOp
 	if op.Transaction != 0x1122 || op.Version != 9 || op.PG != (osdclient.PG{Pool: 5, Seed: 0x15}) || op.Shard != -1 || op.MapEpoch != 77 ||
-		op.Object != "go-obj" || op.Locator != (Locator{Pool: 5, Namespace: "ns", Hash: -1}) || op.Hash != 0x8c3d2115 ||
+		op.Object != "go-obj" || op.Locator != (cephosd.Locator{Pool: 5, Namespace: "ns", Hash: -1}) || op.Hash != 0x8c3d2115 ||
 		len(op.Operations) != 2 || string(op.Operations[0].Payload) != "hello" || op.Operations[1].Code != ceph.OSDOpRead ||
 		op.Generation != id.Generation || len(op.OTEL) != 7 {
 		t.Fatalf("decoded operation %+v", op)
@@ -87,7 +87,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	}
 	reply := ClientOpReply{Object: "go-obj", PG: op.PG, Flags: cephosd.FlagAck | cephosd.FlagOnDisk, MapEpoch: 78,
 		ReplayVersion: osdclient.Version{Epoch: 78, Version: 1234}, BadReplayVersion: osdclient.Version{Epoch: 78, Version: 1234}, UserVersion: 1234,
-		Operations: []OpReplyOperation{{Code: op.Operations[0].Code, Union: op.Operations[0].Union},
+		Operations: []cephosd.ReplyOperation{{Code: op.Operations[0].Code, Union: op.Operations[0].Union},
 			{Code: op.Operations[1].Code, Union: op.Operations[1].Union, Output: []byte("0123456789abcdef")}}}
 	if err := op.Reply(daemontest.Bounded(t), reply); err != nil {
 		t.Fatal(err)
@@ -141,9 +141,9 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := server.SendBackoff(daemontest.Bounded(t), ClientBackoff{Op: cephosd.BackoffAckBlock}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("an OSD does not send ACK_BLOCK", err)
 	}
-	if err := server.SendWatchNotify(daemontest.Bounded(t), WatchNotifyMessage{Opcode: cephosd.WatchEventComplete, Cookie: 1, NotifyID: 2, ReturnCode: -110,
-		Replies: []osdclient.NotifyReply{{NotifyIdentity: osdclient.NotifyIdentity{GlobalID: 4100, Cookie: 1}, Data: []byte("pong")}},
-		Missed:  []osdclient.NotifyIdentity{{GlobalID: 4200, Cookie: 3}}}); err != nil {
+	if err := server.SendWatchNotify(daemontest.Bounded(t), cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Cookie: 1, NotifyID: 2, ReturnCode: -110,
+		Replies: []cephosd.NotifyReply{{NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 4100, Cookie: 1}, Data: []byte("pong")}},
+		Missed:  []cephosd.NotifyIdentity{{GlobalID: 4200, Cookie: 3}}}); err != nil {
 		t.Fatal(err)
 	}
 	event, err := osdproto.DecodeWatchEvent(client.Next(t), 0)
@@ -171,7 +171,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrReplyDone) {
 		t.Fatal("reply after a written reply", err)
 	}
-	if err := server.SendWatchNotify(daemontest.Bounded(t), WatchNotifyMessage{Opcode: cephosd.WatchEventNotify}); !errors.Is(err, messenger.ErrNotSent) {
+	if err := server.SendWatchNotify(daemontest.Bounded(t), cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventNotify}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send after Close", err)
 	}
 }
@@ -189,7 +189,7 @@ func TestOSDPublicSessionAdmitsTheVersionsWrittenForItsFeatures(t *testing.T) {
 	// A reply needs NEW_OSDOPREPLY_ENCODING; maps need OSDENC.
 	client, server = publicTrafficSession(t, allFeatures&^(1<<58|1<<13|1<<49))
 	v8, err := osdproto.EncodeRequestV8(osdproto.V8Request{PG: osdproto.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osdproto.Request{
-		ClientInc: 7, MapEpoch: 77, Locator: osdproto.Locator{Pool: 5, Hash: -1}, Object: "o", Hash: 0x15,
+		ClientInc: 7, MapEpoch: 77, Locator: cephosd.Locator{Pool: 5, Hash: -1}, Object: "o", Hash: 0x15,
 		Operations: []osdproto.Operation{{Code: ceph.OSDOpStat}}}}, allFeatures&^(1<<49), 0)
 	if err != nil {
 		t.Fatal(err)

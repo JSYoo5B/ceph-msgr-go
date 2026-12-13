@@ -45,16 +45,16 @@ func validateMapExtOperation(op Operation, limit uint32) error {
 // DecodeMapExt reads the ordered map<uint64_t,uint64_t> emitted by fiemap.
 // Extents are logical allocated ranges, not physical locations or object data.
 // Adjacent extents are legal; duplicate, overlapping or empty ranges are not.
-func DecodeMapExt(data []byte) ([]Extent, error) {
+func DecodeMapExt(data []byte) ([]cephosd.Extent, error) {
 	if uint64(len(data)) > math.MaxUint32 {
 		return nil, wire.ErrLimit
 	}
 	d := wire.NewDecoderLimit(data, uint32(len(data)))
 	n := d.Count(16, math.MaxUint32)
-	extents := make([]Extent, n)
+	extents := make([]cephosd.Extent, n)
 	var previousEnd uint64
 	for i := range extents {
-		e := Extent{Offset: d.U64(), Length: d.U64()}
+		e := cephosd.Extent{Offset: d.U64(), Length: d.U64()}
 		if e.Length == 0 || e.Offset > math.MaxUint64-e.Length || i > 0 && e.Offset < previousEnd {
 			d.Fail(message.ErrFrame)
 		}
@@ -73,7 +73,7 @@ func ValidateMapExtReply(requested Operation, reply OperationResult, success boo
 	if requested.Code != ceph.OSDOpMapExt {
 		return cephosd.ErrOperation
 	}
-	if reply.Code != ceph.OSDOpMapExt || reply.Offset != requested.Offset || reply.Length != requested.Length || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (XattrResult{}) || reply.Class != (ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.Snap != 0 || uint64(len(reply.Data)) != uint64(reply.PayloadLength) || reply.PayloadLength > requested.MapExt.MaxOutputBytes {
+	if reply.Code != ceph.OSDOpMapExt || reply.Offset != requested.Offset || reply.Length != requested.Length || reply.TruncateSize != 0 || reply.TruncateSequence != 0 || reply.Xattr != (cephosd.XattrResult{}) || reply.Class != (cephosd.ClassResult{}) || reply.AllocHint != (AllocHintInput{}) || reply.Snap != 0 || uint64(len(reply.Data)) != uint64(reply.PayloadLength) || reply.PayloadLength > requested.MapExt.MaxOutputBytes {
 		return errors.New("OSD extent map reply differs from request or budget")
 	}
 	if !success {
