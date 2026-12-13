@@ -815,7 +815,9 @@ func (p *Peer) Configure(ctx context.Context, c cephmgr.MgrConfigureData) error 
 // the listener and waits for its workers: a Listen racing the daemon's
 // Close or failure either returns messenger.ErrClosed or a listener that
 // the daemon has closed, never one whose worker outlives the daemon's
-// Close.
+// Close. host.Verifier, host.GlobalSeq, host.Acceptor, the publish
+// function it returns and role.ServerID are required: without one, Listen
+// closes options.Listener and returns an error.
 func Listen(host ListenerHost, options ListenerOptions, role ListenerRole) (*Listener, error) {
 	if options.Listener == nil {
 		return nil, errors.New("ceph: MGR listener requires a bound listener")
@@ -823,6 +825,9 @@ func Listen(host ListenerHost, options ListenerOptions, role ListenerRole) (*Lis
 	fail := func(err error) (*Listener, error) {
 		options.Listener.Close()
 		return nil, err
+	}
+	if host.Verifier == nil || host.GlobalSeq == nil || host.Acceptor == nil || role.ServerID == nil {
+		return fail(errors.New("ceph: MGR listener requires the host's Verifier, GlobalSeq and Acceptor and the role's ServerID"))
 	}
 	mode := connect.Mode(options.ConnectionMode)
 	if mode == 0 {
@@ -896,6 +901,10 @@ func Listen(host ListenerHost, options ListenerOptions, role ListenerRole) (*Lis
 		GlobalSeq: host.GlobalSeq,
 	}
 	publish, remove := host.Acceptor(l.start, l.shutdown, l.Close)
+	if publish == nil {
+		cancel()
+		return fail(errors.New("ceph: MGR listener host's Acceptor returned no publish function"))
+	}
 	l.remove = remove
 	if !publish() {
 		cancel()
