@@ -73,6 +73,36 @@ func copyPurgedPhase(s copyPurgedTrimState, snap uint64) string {
 	return ""
 }
 
+// copyPurgedComparable says whether one observation can be classified. The
+// oracle reads the OSDMap (`osd dump`) before the primary's `pg query`, so
+// the PG may already have applied a later map than the one its sets are
+// compared with: after the MON stops queueing the removed snapshot, the PG
+// drops it from purged_snaps at that later map while the older dump still
+// queues it, which reads as "queued". The phases model a PG at or behind the
+// dump's map ("queued" and "unqueued" name a PG that has not applied it), so
+// an observation whose PG is ahead of its dump says nothing about the phase.
+func copyPurgedComparable(s copyPurgedTrimState) bool {
+	return s.Epoch <= s.OSDMapEpoch
+}
+
+func TestCopyPurgedComparable(t *testing.T) {
+	for _, tc := range []struct {
+		pg, osdmap int64
+		want       bool
+	}{
+		{380, 380, true},
+		{379, 380, true},
+		// The observation of a hosted run that read as "queued": the PG had
+		// applied map 382, the dump was map 381.
+		{382, 381, false},
+	} {
+		s := copyPurgedTrimState{Epoch: tc.pg, OSDMapEpoch: tc.osdmap}
+		if got := copyPurgedComparable(s); got != tc.want {
+			t.Fatalf("PG epoch %d, OSDMap epoch %d: comparable %v, want %v", tc.pg, tc.osdmap, got, tc.want)
+		}
+	}
+}
+
 func TestCopyPurgedPhase(t *testing.T) {
 	for _, tc := range []struct {
 		trim, purged, queue []uint64
@@ -286,20 +316,25 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		t.Fatal("remove self-managed snap", removed, receipt.Removal, err)
 	}
 	// wait observes until the removed snapshot reaches phase want; a phase
-	// outside passing (the states on the way) fails.
+	// outside passing (the states on the way) fails. An observation that
+	// cannot be classified (copyPurgedComparable) is observed again.
 	wait := func(t *testing.T, label string, passing []string, want string, bound time.Duration) copyPurgedTrimState {
 		t.Helper()
 		started := time.Now()
 		for count := 1; ; count++ {
 			s := observe(t, label, nil)
 			receipt.Observations[label] = count
-			phase := copyPurgedPhase(s, removed)
-			if phase == want {
-				t.Logf("%s after %s and %d native observations: %+v", label, time.Since(started).Round(time.Millisecond), count, s)
-				return s
-			}
-			if !slices.Contains(passing, phase) {
-				t.Fatalf("%s: unexpected trim phase %q: %+v", label, phase, s)
+			if copyPurgedComparable(s) {
+				phase := copyPurgedPhase(s, removed)
+				if phase == want {
+					t.Logf("%s after %s and %d native observations: %+v", label, time.Since(started).Round(time.Millisecond), count, s)
+					return s
+				}
+				if !slices.Contains(passing, phase) {
+					t.Fatalf("%s: unexpected trim phase %q: %+v", label, phase, s)
+				}
+			} else {
+				t.Logf("%s: observation %d not classified: the PG is at OSDMap %d, past the dump's %d", label, count, s.Epoch, s.OSDMapEpoch)
 			}
 			if time.Since(started) > bound {
 				t.Fatalf("%s: the removed snapshot did not reach %s: %+v", label, want, s)
