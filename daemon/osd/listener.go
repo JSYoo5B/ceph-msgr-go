@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
@@ -60,7 +61,7 @@ type osdListenerLimits struct {
 
 // resolve applies the defaults and checks the bounds; what names the
 // listener in errors.
-func (l *osdListenerLimits) resolve(d *presence.Daemon, what string) error {
+func (l *osdListenerLimits) resolve(d *daemoncore.Daemon, what string) error {
 	options := d.Options()
 	for _, field := range []struct {
 		value      *int
@@ -129,7 +130,7 @@ type osdAcceptor[S osdAccepted, I any] struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	// acceptor registers the listener with its daemon.
-	acceptor presence.Acceptor
+	acceptor daemoncore.Acceptor
 
 	mu         sync.Mutex
 	changed    chan struct{}

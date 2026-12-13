@@ -7,9 +7,8 @@ import (
 
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // MGR daemon reports to MON (protocol stage 3, SPEC.md "Protocol stages").
@@ -67,33 +66,33 @@ type MonReport struct {
 // MonitorSession is a handle bound to one admitted MON session of a
 // Daemon. Its identity is fixed when Monitor returns it.
 type MonitorSession struct {
-	daemon     *Daemon
-	session    *messenger.Session
-	generation uint64
-	endpoint   string
+	daemon *Daemon
+	// monitor is the role-neutral part every daemon role's handle shares;
+	// MGR sessions queue nothing for it.
+	monitor *daemoncore.MonitorSession[struct{}]
 }
 
 // Monitor waits under ctx for an admitted MON session and returns a handle
 // bound to it. ctx bounds only this wait; a daemon that closed or failed
 // returns its terminal cause.
 func (d *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
-	h, err := d.core.Monitor(ctx)
+	monitor, err := daemoncore.OpenMonitor[struct{}](ctx, d.core, expired)
 	if err != nil {
 		return nil, err
 	}
-	return &MonitorSession{daemon: d, session: h.Session, generation: h.Generation, endpoint: h.Endpoint}, nil
+	return &MonitorSession{daemon: d, monitor: monitor}, nil
 }
 
 // Generation is the MON session's local admission count, as
 // State.Monitor.Generation and MapEvent.MonitorGeneration.
-func (m *MonitorSession) Generation() uint64 { return m.generation }
+func (m *MonitorSession) Generation() uint64 { return m.monitor.Generation() }
 
 // Endpoint is the MON session's peer address.
-func (m *MonitorSession) Endpoint() string { return m.endpoint }
+func (m *MonitorSession) Endpoint() string { return m.monitor.Endpoint() }
 
 // Done is closed once the MON session has ended; the handle has expired by
 // then.
-func (m *MonitorSession) Done() <-chan struct{} { return m.session.Done() }
+func (m *MonitorSession) Done() <-chan struct{} { return m.monitor.Done() }
 
 func expired(cause error) error {
 	return fmt.Errorf("%w: %w", ErrMonitorExpired, daemon.NotSent(cause))
@@ -114,9 +113,6 @@ func (m *MonitorSession) SendReport(ctx context.Context, report MonReport) error
 	// whole frame first and sorts only its own copies.
 	content := cephmgr.MonMgrReport{HealthChecks: report.HealthChecks, ServiceMap: report.ServiceMap, Progress: report.ProgressEvents, Digest: report.Digest}
 	content.GlobalID = d.core.Identity().GlobalID
-	message, err := mgrproto.EncodeMonMgrReport(content, d.core.Options().MaxFrameSize)
-	if err != nil {
-		return err
-	}
-	return d.core.MonitorSend(ctx, m.session, message, expired)
+	message, err := mgrproto.EncodeMonMgrReport(content, m.monitor.Limit())
+	return m.monitor.Send(ctx, message, err)
 }

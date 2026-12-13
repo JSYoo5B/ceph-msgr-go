@@ -259,7 +259,7 @@ func TestMDSDaemonSendsControlAndDeliversInboundInOrder(t *testing.T) {
 	osdMap := message.Message{Type: ceph.OSDMapMessage, Version: 4, CompatVersion: 1, Front: []byte{1, 2, 3}, Middle: []byte{4}, Data: []byte{5}}
 	for _, m := range []message.Message{testMDSMap(t, 23), replyMessage, snapReply, testMonCommandReply(9, -13, "denied", []byte("out")), daemontest.MgrMap(4, 99, true, []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}), osdMap, null} {
 		if err := c.Push(m); err != nil {
-			t.Fatal(err, h.session.Err())
+			t.Fatal(err, h.monitor.Session().Err())
 		}
 	}
 	m := nextMDS(t, h.Next)

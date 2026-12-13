@@ -1,11 +1,13 @@
-// Package presence is one daemon identity's presence on the cluster
-// messenger, the role-neutral core the daemon roles (daemon/mon,
-// daemon/mgr, daemon/osd and daemon/mds) build on: the CephX principal with
-// its global ID, tickets and rotating service secrets, the MON session that
-// renews and refreshes them and reconnects, and the acceptors and dialed
-// sessions registered with the daemon so that its Close and failure end
-// them. A role plugs into a Daemon through Role; this package decides no
-// role's behavior.
+// Package presence declares what the daemon roles (daemon/mgr, daemon/osd
+// and daemon/mds) expose of one daemon identity's presence on the cluster
+// messenger: the admitted Identity, the local State with its Tickets and
+// RotatingKeys, and the causes that end a daemon (ErrIdentityChanged,
+// TerminalError). The role-neutral core those roles build on, which
+// authenticates the CephX principal, keeps its global ID, tickets and
+// rotating service secrets, renews and refreshes them on the MON session it
+// reconnects, and ends the acceptors and dialed sessions registered with
+// the daemon on its Close and failure, is internal to this module and
+// decides no role's behavior.
 //
 // The package also declares what more than one role shares: the listener
 // of MGR-protocol sessions (Listener, Peer and CommandListener), the MgrMap

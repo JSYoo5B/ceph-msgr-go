@@ -84,7 +84,7 @@ and the MON OSD map watch are package `osd` at
 CephFS sessions and the MON MDS map watches are package `mds` at
 `github.com/JSYoo5B/ceph-msgr-go/client/mds`, the daemon roles are packages
 `mon`, `mgr`, `osd` and `mds` under `github.com/JSYoo5B/ceph-msgr-go/daemon/`
-on their shared core, package `presence` at
+with the types they share in package `presence` at
 `github.com/JSYoo5B/ceph-msgr-go/daemon/presence`, and MGR service
 registration is
 package `mgrservice` at `github.com/JSYoo5B/ceph-msgr-go/client/mgrservice`;

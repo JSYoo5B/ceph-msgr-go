@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -252,7 +253,7 @@ type Messenger struct {
 	failed         uint64
 	recent         []MessengerRefusal
 
-	acceptor presence.Acceptor
+	acceptor daemoncore.Acceptor
 }
 
 // Serve starts the daemon's MDS messenger on options.Listener (see the
@@ -366,7 +367,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 	}
 	n.peerLinks, n.clients = peerLinks, clients
 	n.ctx, n.cancel = context.WithCancel(context.Background())
-	n.commands = d.CommandListener(n.ctx, presence.ListenerOptions{
+	n.commands = presence.NewCommandListener(n.ctx, presence.ListenerOptions{
 		Addresses: presence.ManagerAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
 		HandshakeTimeout: options.HandshakeTimeout, MaxPeers: options.MaxCommandPeers, MaxPendingPeers: options.MaxPendingCommandPeers,
 		MaxBufferedMessages: options.MaxBufferedMessages, MaxBufferedBytes: options.MaxBufferedBytes, MaxFrameSize: options.MaxFrameSize,
@@ -379,7 +380,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 			uint8(ceph.EntityTypeClient): {Supported: clientSupported, Required: policy.MDSClientRequiredFeatures},
 			uint8(ceph.EntityTypeMgr):    {Supported: policy.MDSCommandMgrFeatures, Required: policy.MDSCommandMgrRequiredFeatures},
 		},
-		Mode: mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeMDS, func(id uint64) (cephx.Key, bool) { return presenceCore.RotatingKey(d, id) }),
+		Mode: mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeMDS, func(id uint64) (cephx.Key, bool) { return d.RotatingKey(id) }),
 		HandshakeLimit: handshakeLimit, MessageLimit: options.MaxFrameSize,
 		GlobalSeq: d.NextGlobalSeq, CheckIdentity: mdsCheckIdentity,
 		Lossless: peerLinks, MoreLossless: []*messenger.Lossless{clients},
@@ -390,7 +391,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		clients.Close()
 		return fail(errors.New("ceph: the MDS daemon already serves a messenger"))
 	}
-	n.acceptor = presence.Acceptor{Start: n.start, Shutdown: n.shutdown, Close: n.Close}
+	n.acceptor = daemoncore.Acceptor{Start: n.start, Shutdown: n.shutdown, Close: n.Close}
 	if !d.Publish(&n.acceptor) {
 		m.messenger.CompareAndSwap(n, nil)
 		n.cancel()
@@ -451,13 +452,13 @@ func (n *Messenger) record(r MessengerRefusal) { // mu held
 	n.signal()
 }
 
-// start launches the accept worker (presence.Acceptor; daemon lock held).
+// start launches the accept worker (daemoncore.Acceptor; daemon lock held).
 func (n *Messenger) start() {
 	n.wg.Add(1)
 	go n.serve()
 }
 
-// shutdown ends the messenger without blocking (presence.Acceptor).
+// shutdown ends the messenger without blocking (daemoncore.Acceptor).
 func (n *Messenger) shutdown(cause error) {
 	n.mu.Lock()
 	if !n.closed {

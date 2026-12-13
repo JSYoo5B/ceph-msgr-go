@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
@@ -29,7 +29,7 @@ func TestDaemonInboundDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 	if largest.FrameSize() != frame {
 		t.Fatalf("frame size %d", largest.FrameSize())
 	}
-	monitor := &presence.Admission{Generation: 1, MaxFrameSize: frame}
+	monitor := &daemoncore.Admission{Generation: 1, MaxFrameSize: frame}
 	type path struct {
 		receive func(message.Message) error
 		queued  func() int

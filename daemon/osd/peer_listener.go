@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
@@ -246,7 +247,7 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 	}
 	a.init()
 	l.osdAcceptor = a
-	a.acceptor = presence.Acceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
+	a.acceptor = daemoncore.Acceptor{Start: a.start, Shutdown: a.shutdown, Close: l.Close}
 	if !d.Publish(&a.acceptor) {
 		a.cancel()
 		return fail(messenger.ErrClosed)
