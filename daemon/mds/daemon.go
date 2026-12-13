@@ -107,7 +107,7 @@ var ErrBeaconIdentity = errors.New("ceph: MDS beacon global ID is not the daemon
 const RankNone = math.MaxUint64
 
 // Options configures Dial. Fields mean what they mean on
-// Options unless stated otherwise.
+// control.Options unless stated otherwise.
 type Options struct {
 	Monitors []string
 	// Identity is the programmatic mds.<name> principal (a name not

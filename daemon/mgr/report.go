@@ -105,7 +105,7 @@ func expired(cause error) error {
 // it is copied). Then, under the daemon lock, a handle whose session has
 // ended is refused with ErrMonitorExpired and a ctx that has ended with
 // an error wrapping messenger.ErrNotSent. Otherwise the report waits for the session's
-// ordered writer; see the package-level outcomes above. Nothing is retried,
+// ordered writer; see the outcomes on MonitorSession. Nothing is retried,
 // and a report is never sent on another session.
 func (m *MonitorSession) SendReport(ctx context.Context, report MonReport) error {
 	d := m.daemon

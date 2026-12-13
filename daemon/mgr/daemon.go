@@ -54,7 +54,7 @@ import (
 var ErrMapOverflow = errors.New("ceph: MGR daemon map buffer exceeded")
 
 // Options configures Dial. Fields mean what they mean on
-// Options unless stated otherwise.
+// control.Options unless stated otherwise.
 type Options struct {
 	Monitors []string
 	// Identity is the programmatic mgr.<id> principal; Key is its secret.
@@ -63,7 +63,7 @@ type Options struct {
 	Key            ceph.Key
 	ConnectionMode messenger.ConnectionMode
 	ExpectedFSID   string
-	// Hostname is sent with subscriptions, as on Options.
+	// Hostname is sent with subscriptions, as on control.Options.
 	Hostname string
 	// SubscribeDigest adds the mgrdigest subscription an active native MGR
 	// holds; NextDigest then returns the latest MMgrDigest.

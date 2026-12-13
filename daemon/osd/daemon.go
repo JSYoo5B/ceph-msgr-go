@@ -84,7 +84,7 @@ var ErrMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired"
 type Address = ceph.Address
 
 // Options configures Dial. Fields mean what they mean on
-// Options unless stated otherwise.
+// control.Options unless stated otherwise.
 type Options struct {
 	Monitors []string
 	// Identity is the programmatic osd.<id> principal, <id> a decimal OSD
