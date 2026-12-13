@@ -350,12 +350,16 @@ release candidate is compared with it separately.
   queued is handled separately: sessions whose stock policy is lossless
   (MON peers, OSD cluster peers, MDS peers and an accepting MDS's CLIENT
   sessions) resume by cookie as the stock daemon does, and a resumption or
-  partial reset
-  (on OSD cluster sessions, which have no reset check, also a peer
-  restart) carries queued and written messages into the session that
-  follows. A message written in an earlier generation stays uncertain until
-  it is acknowledged; a session reset or `Close` finishes unwritten
-  messages as not sent and written ones with an unknown outcome. Payload
+  partial reset carries queued and written messages into the session that
+  follows. On OSD cluster and MDS peer sessions, which have no reset check,
+  a peer that restarts on the same address vector also receives what was
+  carried for its previous instance; a MON peer or MDS CLIENT session
+  discards it instead. On the MDS and OSD cluster send handles an
+  acknowledgement resolves only the generation whose peer gave it
+  (`AcknowledgedIn`), and a write in another generation (`WrittenIn`)
+  stays uncertain; a MON send handle reports only its overall state. A
+  full session reset or `Close` finishes unwritten messages as not sent and
+  written ones with an unknown outcome. Payload
   feature claims (boot, beacon and election features) come from the
   consumer and are never defaulted. The native observations and unobserved
   cases of each role are in its package documentation and in
