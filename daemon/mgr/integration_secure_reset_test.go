@@ -584,7 +584,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	localMu.Lock()
 	host := local
 	localMu.Unlock()
-	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
+	advertised := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}}
 	listener, err := daemon.Listen(presence.ListenerOptions{
 		Listener: rewrite, Addresses: advertised, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
 		Authorize: func(_ context.Context, id presence.PeerIdentity) error {

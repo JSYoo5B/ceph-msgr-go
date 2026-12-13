@@ -64,7 +64,7 @@ func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listene
 	f.address = ceph.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
 	options.Listener = bound
 	if options.Addresses == nil {
-		options.Addresses = []presence.ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}}
+		options.Addresses = []ceph.Address{{Type: 2, Nonce: 31, Endpoint: endpoint}}
 	}
 	l, err := d.Listen(options)
 	if err != nil {
@@ -369,7 +369,7 @@ func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 		t.Fatal("Accept after daemon Close", err)
 	}
 	bound, _ := net.Listen("tcp", "127.0.0.1:0")
-	if _, err := f.daemon.Listen(presence.ListenerOptions{Listener: bound, Addresses: []presence.ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}}); !errors.Is(err, messenger.ErrClosed) {
+	if _, err := f.daemon.Listen(presence.ListenerOptions{Listener: bound, Addresses: []ceph.Address{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}}); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("Listen on a closed daemon", err)
 	}
 }
@@ -405,9 +405,9 @@ func TestMgrListenerValidatesItsOptions(t *testing.T) {
 	for name, change := range map[string]func(*presence.ListenerOptions){
 		"no addresses": func(o *presence.ListenerOptions) { o.Addresses = nil },
 		"msgr1 address": func(o *presence.ListenerOptions) {
-			o.Addresses = []presence.ManagerAddress{{Type: 1, Endpoint: endpoint}}
+			o.Addresses = []ceph.Address{{Type: 1, Endpoint: endpoint}}
 		},
-		"no endpoint": func(o *presence.ListenerOptions) { o.Addresses = []presence.ManagerAddress{{Type: 2}} },
+		"no endpoint": func(o *presence.ListenerOptions) { o.Addresses = []ceph.Address{{Type: 2}} },
 		"mode":        func(o *presence.ListenerOptions) { o.ConnectionMode = 9 },
 		"handshakes":  func(o *presence.ListenerOptions) { o.MaxHandshakes = 2000 },
 		"pending":     func(o *presence.ListenerOptions) { o.MaxPeers, o.MaxPendingPeers = 2, 3 },
@@ -418,7 +418,7 @@ func TestMgrListenerValidatesItsOptions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		options := presence.ListenerOptions{Listener: bound, Addresses: []presence.ManagerAddress{{Type: 2, Endpoint: endpoint}}}
+		options := presence.ListenerOptions{Listener: bound, Addresses: []ceph.Address{{Type: 2, Endpoint: endpoint}}}
 		change(&options)
 		if l, err := f.daemon.Listen(options); err == nil {
 			l.Close()
@@ -510,7 +510,7 @@ func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 	}
 	accepted := make(chan bool, 1)
 	recorder := &acceptRecorder{Listener: bound, first: func() { accepted <- closeReturned.Load() }}
-	l, err := d.Listen(presence.ListenerOptions{Listener: recorder, Addresses: []presence.ManagerAddress{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}})
+	l, err := d.Listen(presence.ListenerOptions{Listener: recorder, Addresses: []ceph.Address{{Type: 2, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}})
 	if err != nil {
 		t.Fatal(err)
 	}

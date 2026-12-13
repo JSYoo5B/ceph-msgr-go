@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -94,7 +95,7 @@ func (k *fixedKeyServer) Rotating(ceph.EntityName) ([]RotatingSecret, uint64, bo
 type monRoleFixture struct {
 	endpoint *Endpoint
 	listener *Listener
-	addr     presence.ManagerAddress
+	addr     ceph.Address
 }
 
 func newMonRoleFixture(t *testing.T, rank uint64, secret ceph.Key, keys KeyServer, authorize func(context.Context, PeerIdentity) error) *monRoleFixture {
@@ -109,9 +110,9 @@ func newMonRoleFixtureWith(t *testing.T, rank uint64, secret ceph.Key, keys KeyS
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := presence.ManagerAddress{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
+	addr := ceph.Address{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
 	options := EndpointOptions{
-		Rank: rank, Addresses: []presence.ManagerAddress{addr}, ConnectionMode: messenger.SecureMode,
+		Rank: rank, Addresses: []ceph.Address{addr}, ConnectionMode: messenger.SecureMode,
 		MonSecret: func() (ceph.Key, bool) { return secret, true }, MonPeerCaps: PeerCaps{AllowAll: true},
 		KeyServer: keys, Authorize: authorize, HandshakeTimeout: 5 * time.Second,
 	}
@@ -156,7 +157,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := presence.WireAddresses([]presence.ManagerAddress{f.addr})[0]
+	target := slices.Clone([]ceph.Address{f.addr})[0]
 	tr, err := policy.Handshake(context.Background(), conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +196,7 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	f := newMonRoleFixture(t, 0, monTestKey(t, cephx.AES, 0x31), keys, nil)
 	wrong, _ := cephx.NewClient("client.admin", cephx.FromKey(monTestKey(t, cephx.AES, 0x13)), 0)
 	conn, _ := net.Dial("tcp", f.addr.Endpoint.String())
-	target := presence.WireAddresses([]presence.ManagerAddress{f.addr})[0]
+	target := slices.Clone([]ceph.Address{f.addr})[0]
 	_, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: wrong}, messenger.SecureMode, 1<<20, 5*time.Second)
 	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Code != cephx.CodeEACCES {
@@ -226,7 +227,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	pa, err := a.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr})
+	pa, err := a.endpoint.DialMon(ctx, []ceph.Address{b.addr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +266,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	}
 	// A monitor holding another mon. secret is refused by AUTH_BAD_METHOD.
 	c := newMonRoleFixture(t, 2, monTestKey(t, cephx.AES256K, 0x42), keys, admitMonPeer)
-	_, err = c.endpoint.DialMon(ctx, []presence.ManagerAddress{b.addr})
+	_, err = c.endpoint.DialMon(ctx, []ceph.Address{b.addr})
 	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Code != cephx.CodeEACCES {
 		t.Fatalf("wrong mon. secret: %v", err)

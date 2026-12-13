@@ -103,7 +103,7 @@ func waitMgrDump(t *testing.T, ctx context.Context, controlDir, label string, ok
 	}
 }
 
-func sameNativeAddresses(native []nativeMgrAddress, advertised []presence.ManagerAddress) bool {
+func sameNativeAddresses(native []nativeMgrAddress, advertised []ceph.Address) bool {
 	if len(native) != len(advertised) {
 		return false
 	}
@@ -571,7 +571,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	t.Logf("native mgr dump epoch %d: %s/%d is a standby; stock %s/%d active at %v", stock.Epoch, name, identity.GlobalID, stock.ActiveName, stock.ActiveGID, stock.ActiveAddrs.Addrvec)
 
 	// A premature available beacon from a non-active daemon.
-	premature := []presence.ManagerAddress{{Type: 2, Nonce: 1, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.77"), 6800)}}
+	premature := []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.77"), 6800)}}
 	if err := daemon.SendBeacon(ctx, mgr.Beacon{Available: true, Addresses: premature}); err != nil {
 		t.Fatal(err)
 	}
@@ -638,7 +638,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
+	advertised := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(port))}}
 	beacons.set(mgr.Beacon{Available: true, Addresses: advertised, Metadata: map[string]string{"gotest": "active"}})
 	available := nextMgrEvent(t, ctx, daemon, "available", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleActive && e.Map.Available })
 	if !slices.Equal(available.Map.ActiveAddresses, advertised) {

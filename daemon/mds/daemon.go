@@ -121,7 +121,7 @@ type Options struct {
 	// (Serve), presented in CLIENT_IDENT on every MON, MGR and MDS-peer
 	// session and in SERVER_IDENT: 1 to 16 msgr2 addresses, each with a
 	// specific IP and a nonzero port.
-	Addresses        []presence.ManagerAddress
+	Addresses        []ceph.Address
 	ServiceTicketTTL time.Duration
 	// MaxInboundBytes bounds each session's undelivered inbound messages
 	// (default 64 MiB, at least MaxFrameSize, at most 1 GiB). Each counts
@@ -216,7 +216,7 @@ type Daemon struct {
 	messenger atomic.Pointer[Messenger]
 }
 
-func checkMDSAddresses(addresses []presence.ManagerAddress) error {
+func checkMDSAddresses(addresses []ceph.Address) error {
 	if len(addresses) == 0 || len(addresses) > 16 {
 		return errors.New("ceph: an MDS address vector needs 1 to 16 addresses")
 	}
@@ -267,7 +267,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	role := &presenceRole{addresses: presence.WireAddresses(options.Addresses), maxInboundBytes: limit}
+	role := &presenceRole{addresses: slices.Clone(options.Addresses), maxInboundBytes: limit}
 	role.naming.Store(&mdsNaming{name: RankNone})
 	d, err := daemoncore.New(ctx, core, auth, role)
 	if err != nil {

@@ -23,7 +23,6 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -170,7 +169,7 @@ type stockClientEvent struct {
 	Generation  uint64
 	Entity      string
 	GlobalID    uint64
-	Addresses   []presence.ManagerAddress
+	Addresses   []ceph.Address
 	Type        uint16
 	Transaction uint64
 	What        string
@@ -359,7 +358,7 @@ func (c *stockClientConsumer) await(t *testing.T, ctx context.Context, what stri
 	}
 }
 
-func addressText(addresses []presence.ManagerAddress) string {
+func addressText(addresses []ceph.Address) string {
 	var parts []string
 	for _, a := range addresses {
 		parts = append(parts, fmt.Sprintf("%d:%s/%d", a.Type, a.Endpoint, a.Nonce))
@@ -799,7 +798,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		messenger *mds.Messenger
 		rank      *mdsRankConsumer
 		clients   *stockClientConsumer
-		addresses []presence.ManagerAddress
+		addresses []ceph.Address
 		stop      context.CancelFunc
 	}
 	stamp := time.Now().UnixNano() % 1_000_000
@@ -830,7 +829,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		if _, err := rand.Read(nonce[:]); err != nil {
 			t.Fatal(err)
 		}
-		addresses := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+		addresses := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
 		daemon, err := mds.Dial(ctx, mds.Options{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
 		if err != nil {

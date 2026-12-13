@@ -24,7 +24,6 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -109,15 +108,6 @@ func awaitSubtree(t *testing.T, ctx context.Context, controlDir, label, path str
 	}
 }
 
-// managerAddresses converts an MDSMap address vector.
-func mdsMapManagerAddresses(addresses []ceph.Address) []presence.ManagerAddress {
-	out := make([]presence.ManagerAddress, len(addresses))
-	for i, a := range addresses {
-		out[i] = presence.ManagerAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID}
-	}
-	return out
-}
-
 // mdsMapRank returns the daemon holding rank in m and whether the rank is
 // up (MDSMap::is_up: present in the up set).
 func mdsMapRank(m *cephmds.MDSMap, rank int32) (cephmds.Daemon, bool) {
@@ -156,7 +146,7 @@ const (
 // the current one for the rank's address vector in m. A stale MMDSMap is
 // still read, and so is a stale MCacheExpire whose source address vector is
 // the rank's current one; every other stale message is dropped.
-func mdsPeerStale(m *cephmds.MDSMap, name uint64, addresses []presence.ManagerAddress, current bool, kind uint16) string {
+func mdsPeerStale(m *cephmds.MDSMap, name uint64, addresses []ceph.Address, current bool, kind uint16) string {
 	verdict := mdsPeerFresh
 	sameVector := false
 	if name > 1<<31-1 {
@@ -164,7 +154,7 @@ func mdsPeerStale(m *cephmds.MDSMap, name uint64, addresses []presence.ManagerAd
 	} else if d, up := mdsMapRank(m, int32(name)); !up {
 		verdict = mdsPeerDropDown
 	} else {
-		sameVector = slices.Equal(mdsMapManagerAddresses(d.Addresses), addresses)
+		sameVector = slices.Equal(d.Addresses, addresses)
 		if !sameVector || !current {
 			verdict = mdsPeerDropSession
 		}
@@ -254,7 +244,7 @@ func (c *mdsPeerRankConsumer) adopt(m cephmds.MDSMap, source string) {
 		if up && after.Incarnation == before.Incarnation {
 			continue
 		}
-		closed := c.messenger.MarkDown(mdsMapManagerAddresses(before.Addresses))
+		closed := c.messenger.MarkDown(before.Addresses)
 		c.markDowns = append(c.markDowns, fmt.Sprintf("epoch %d: rank %d (gid %d inc %d) marked down, an open session closed: %t", m.Epoch, u.Rank, before.GID, before.Incarnation, closed))
 		c.note("%s", c.markDowns[len(c.markDowns)-1])
 	}
@@ -368,11 +358,11 @@ func (c *mdsPeerRankConsumer) published() (int32, int32, bool) {
 }
 
 // rankAddresses is the address vector of rank in the newest map.
-func (c *mdsPeerRankConsumer) rankAddresses(rank int32) ([]presence.ManagerAddress, bool) {
+func (c *mdsPeerRankConsumer) rankAddresses(rank int32) ([]ceph.Address, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	d, up := mdsMapRank(c.current, rank)
-	return mdsMapManagerAddresses(d.Addresses), up
+	return slices.Clone(d.Addresses), up
 }
 
 // mdsPeerEvent is one message an MDS peer delivered, as the consumer saw
@@ -627,7 +617,7 @@ func (c *mdsPeerConsumer) resolve() *cephmds.Resolve {
 
 // send sends out to the peer at addresses, dialing it when no session
 // exists.
-func (c *mdsPeerConsumer) send(ctx context.Context, addresses []presence.ManagerAddress, what string, out cephmds.PeerMessage) *mds.Send {
+func (c *mdsPeerConsumer) send(ctx context.Context, addresses []ceph.Address, what string, out cephmds.PeerMessage) *mds.Send {
 	c.t.Helper()
 	p, err := c.messenger.DialPeer(ctx, addresses)
 	if err != nil {
@@ -718,7 +708,7 @@ type mdsRoleRank struct {
 	messenger *mds.Messenger
 	rank      *mdsPeerRankConsumer
 	peers     *mdsPeerConsumer
-	addresses []presence.ManagerAddress
+	addresses []ceph.Address
 	stop      context.CancelFunc
 }
 
@@ -904,7 +894,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		if _, err := rand.Read(nonce[:]); err != nil {
 			t.Fatal(err)
 		}
-		addresses := []presence.ManagerAddress{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+		addresses := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
 		daemon, err := mds.Dial(ctx, mds.Options{Monitors: base.Monitors, Identity: entity, Key: key,
 			ConnectionMode: base.ConnectionMode, ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
 		if err != nil {
@@ -1224,14 +1214,14 @@ func TestMDSPeerStaleSourceRule(t *testing.T) {
 	current := []ceph.Address{{Type: 2, Nonce: 7, Endpoint: endpoint}}
 	m := &cephmds.MDSMap{Up: []cephmds.RankGID{{Rank: 0, GID: 41}},
 		Daemons: []cephmds.Daemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
-	same := mdsMapManagerAddresses(current)
-	old := []presence.ManagerAddress{{Type: 2, Nonce: 6, Endpoint: endpoint}}
+	same := slices.Clone(current)
+	old := []ceph.Address{{Type: 2, Nonce: 6, Endpoint: endpoint}}
 	resolve, expire, mdsMap := mds.ResolveMessage, mds.CacheExpireMessage, mds.MapMessage
 	for _, c := range []struct {
 		name      string
 		m         *cephmds.MDSMap
 		rank      uint64
-		addresses []presence.ManagerAddress
+		addresses []ceph.Address
 		current   bool
 		kind      uint16
 		want      string

@@ -104,7 +104,7 @@ type principalListener struct {
 	name       string
 	daemon     *Daemon
 	listener   *presence.Listener
-	advertised presence.ManagerAddress
+	advertised ceph.Address
 }
 
 // principalPresent opens a CLIENT session to one Go listener with
@@ -444,9 +444,9 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
 	}
-	advertised := presence.ManagerAddress{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}
+	advertised := ceph.Address{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: netip.AddrPortFrom(host, uint16(bound.Addr().(*net.TCPAddr).Port))}
 	listener, err := daemon.Listen(presence.ListenerOptions{
-		Listener: bound, Addresses: []presence.ManagerAddress{advertised}, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
+		Listener: bound, Addresses: []ceph.Address{advertised}, ConnectionMode: base.ConnectionMode, HandshakeTimeout: 5 * time.Second,
 		Authorize: func(_ context.Context, id presence.PeerIdentity) error {
 			if id.Entity != base.Identity {
 				return errors.New("unexpected peer")

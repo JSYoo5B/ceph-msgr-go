@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -102,10 +103,10 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if _, err := d.DialManager(ctx, 0, nil); err == nil {
 		t.Fatal("MGR session without a global ID")
 	}
-	if _, err := d.DialManager(ctx, 99, []presence.ManagerAddress{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
+	if _, err := d.DialManager(ctx, 99, []ceph.Address{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
 		t.Fatal("MGR session over a legacy address")
 	}
-	s, err := d.DialManager(ctx, 99, []presence.ManagerAddress{{Type: 2, Nonce: 3, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}})
+	s, err := d.DialManager(ctx, 99, []ceph.Address{{Type: 2, Nonce: 3, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +119,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	peerMGR.mu.Lock()
 	hello, idents := append([]uint8(nil), peerMGR.hello...), append([]daemontest.ClientIdent(nil), peerMGR.idents...)
 	peerMGR.mu.Unlock()
-	want := daemontest.ClientIdent{Addresses: presence.WireAddresses(testMDSAddresses), Name: 0, Supported: policy.MDSMgrFeatures, Required: policy.MDSMgrRequiredFeatures}
+	want := daemontest.ClientIdent{Addresses: slices.Clone(testMDSAddresses), Name: 0, Supported: policy.MDSMgrFeatures, Required: policy.MDSMgrRequiredFeatures}
 	if !reflect.DeepEqual(hello, []uint8{uint8(ceph.EntityTypeMDS)}) || len(idents) != 1 || !reflect.DeepEqual(idents[0], want) {
 		t.Fatalf("MGR session identity %v %+v", hello, idents)
 	}
@@ -219,7 +220,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if _, err := s.Next(ctx); !errors.Is(err, ErrPeerExpired) {
 		t.Fatal("next after Close", err)
 	}
-	if _, err := d.DialManager(ctx, 99, []presence.ManagerAddress{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
+	if _, err := d.DialManager(ctx, 99, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
 		t.Fatal("MGR session after Close")
 	}
 }
@@ -236,7 +237,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	address := ceph.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
 	f := newFakeMDSMon(t)
 	d := dialTestMDS(t, f, func(o *Options) {
-		o.Addresses = []presence.ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}}
+		o.Addresses = []ceph.Address{{Type: 2, Nonce: 31, Endpoint: endpoint}}
 	})
 	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -354,7 +355,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		t.Fatalf("messenger state %+v", st)
 	}
 	// MarkDown does not touch the lossy command session.
-	if n.MarkDown([]presence.ManagerAddress{{Type: 2, Endpoint: endpoint}}) {
+	if n.MarkDown([]ceph.Address{{Type: 2, Endpoint: endpoint}}) {
 		t.Fatal("MarkDown closed a command session")
 	}
 	mu.Lock()

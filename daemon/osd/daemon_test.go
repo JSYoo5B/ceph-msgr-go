@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -249,7 +250,7 @@ func testManager(t *testing.T) (*mgr.Daemon, *presence.Listener) {
 		t.Fatal(err)
 	}
 	endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
-	l, err := d.Listen(presence.ListenerOptions{Listener: bound, Addresses: []presence.ManagerAddress{{Type: 2, Nonce: 31, Endpoint: endpoint}},
+	l, err := d.Listen(presence.ListenerOptions{Listener: bound, Addresses: []ceph.Address{{Type: 2, Nonce: 31, Endpoint: endpoint}},
 		Authorize: func(context.Context, presence.PeerIdentity) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +282,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id := peer.Identity(); id.Entity != "osd.3" || id.PeerID != 3 || !reflect.DeepEqual(presence.WireAddresses(id.Addresses), testOSDPublic) {
+	if id := peer.Identity(); id.Entity != "osd.3" || id.PeerID != 3 || !reflect.DeepEqual(slices.Clone(id.Addresses), testOSDPublic) {
 		t.Fatal("MGR saw", id)
 	}
 	if err := s.SendOpen(daemontest.Bounded(t), []byte("config"), nil); err != nil {

@@ -3,9 +3,10 @@ package mds
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -52,7 +53,7 @@ func startPausedDialer(t *testing.T, edit func(*MessengerOptions)) (*mdsNode, *p
 		t.Fatal(err)
 	}
 	unused := daemontest.UnusedAddress(t, 77)
-	b := startMDSNode(t, "b", 51, []presence.ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bound, func(o *MessengerOptions) {
+	b := startMDSNode(t, "b", 51, []ceph.Address{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bound, func(o *MessengerOptions) {
 		o.AuthorizePeer = h.authorize
 		if edit != nil {
 			edit(o)
@@ -84,7 +85,7 @@ func TestMDSConcurrentDialPeersShareOneSlot(t *testing.T) {
 		}
 		go dial()
 		hook.reached(t, "the first DialPeer")
-		if !b.messenger.peerLinks.Live(presence.WireAddresses(aAddresses)) {
+		if !b.messenger.peerLinks.Live(slices.Clone(aAddresses)) {
 			t.Fatal("the link being established is not live")
 		}
 		for range callers {
@@ -132,7 +133,7 @@ func TestMDSAcceptPeerReturnsPeerAdoptedByDialPeer(t *testing.T) {
 			t.Fatal(err)
 		}
 		unused := daemontest.UnusedAddress(t, 77)
-		bAddresses := []presence.ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}
+		bAddresses := []ceph.Address{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}
 		b := startMDSNode(t, "b", 51, bAddresses, bBound, nil)
 		dialed := make(chan error, 1)
 		go func() {
@@ -291,7 +292,7 @@ func testRenameEndsAnAcceptedEstablishment(t *testing.T, renames []uint64) {
 		t.Fatal(err)
 	}
 	unused := daemontest.UnusedAddress(t, 77)
-	b := startMDSNode(t, "b", 51, []presence.ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bBound, nil)
+	b := startMDSNode(t, "b", 51, []ceph.Address{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bBound, nil)
 	go b.messenger.DialPeer(daemontest.Bounded(t), aAddresses)
 	hook.reached(t, "the accepted handshake")
 	for _, name := range renames {

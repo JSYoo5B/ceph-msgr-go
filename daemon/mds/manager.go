@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -105,12 +104,12 @@ type ManagerSession struct {
 // addresses (tried in order, msgr2 addresses only), normally the
 // ActiveGlobalID and ActiveAddresses of the latest MgrMap; ctx bounds setup
 // only.
-func (m *Daemon) DialManager(ctx context.Context, globalID uint64, addresses []presence.ManagerAddress) (*ManagerSession, error) {
+func (m *Daemon) DialManager(ctx context.Context, globalID uint64, addresses []ceph.Address) (*ManagerSession, error) {
 	if globalID == 0 {
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
 	var failures []error
-	for _, address := range presence.WireAddresses(addresses) {
+	for _, address := range addresses {
 		if address.Type != 2 {
 			continue
 		}

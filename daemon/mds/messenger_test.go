@@ -75,7 +75,7 @@ func mdsServiceTickets(t *testing.T, services []uint32, entityType uint32, entit
 type mdsNode struct {
 	daemon    *Daemon
 	messenger *Messenger
-	addresses []presence.ManagerAddress
+	addresses []ceph.Address
 
 	mu       sync.Mutex
 	peers    []PeerIdentity
@@ -119,18 +119,18 @@ func (n *mdsNode) seenClients() []ClientIdentity {
 
 // listenMDS binds a loopback listener and returns it with the msgr2 address
 // vector naming it.
-func listenMDS(t *testing.T, nonce uint32) (net.Listener, []presence.ManagerAddress) {
+func listenMDS(t *testing.T, nonce uint32) (net.Listener, []ceph.Address) {
 	t.Helper()
 	bound, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return bound, []presence.ManagerAddress{{Type: 2, Nonce: nonce, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
+	return bound, []ceph.Address{{Type: 2, Nonce: nonce, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
 }
 
 // startMDSNode starts mds.<name> (global ID gid) advertising addresses and
 // serving its messenger on bound.
-func startMDSNode(t *testing.T, name string, gid uint64, addresses []presence.ManagerAddress, bound net.Listener, edit func(*MessengerOptions)) *mdsNode {
+func startMDSNode(t *testing.T, name string, gid uint64, addresses []ceph.Address, bound net.Listener, edit func(*MessengerOptions)) *mdsNode {
 	t.Helper()
 	f := newFakeMDSMon(t)
 	f.Name, f.Gids = name, []uint64{gid}
@@ -171,8 +171,8 @@ func startMDSNode(t *testing.T, name string, gid uint64, addresses []presence.Ma
 // reconnects to it fail, and serves on another socket.
 type mdsPair struct {
 	a, b       *mdsNode
-	aAddresses []presence.ManagerAddress
-	bAddresses []presence.ManagerAddress
+	aAddresses []ceph.Address
+	bAddresses []ceph.Address
 	edit       func(*MessengerOptions)
 }
 
@@ -182,7 +182,7 @@ func newMDSPair(t *testing.T, edit func(*MessengerOptions)) *mdsPair {
 	p := &mdsPair{aAddresses: addresses, edit: edit}
 	p.a = startMDSNode(t, "a", 50, addresses, bound, edit)
 	unused := daemontest.UnusedAddress(t, 77)
-	p.bAddresses = []presence.ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}
+	p.bAddresses = []ceph.Address{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}
 	p.startB(t)
 	return p
 }
@@ -1009,7 +1009,7 @@ func TestMDSMessengerValidatesItsOptions(t *testing.T) {
 	if _, err := d.Serve(MessengerOptions{Listener: second}); err == nil {
 		t.Fatal("a second messenger served")
 	}
-	for name, vector := range map[string][]presence.ManagerAddress{
+	for name, vector := range map[string][]ceph.Address{
 		"empty":       nil,
 		"no msgr2":    {{Type: 1, Endpoint: addresses[0].Endpoint}},
 		"unspecified": {{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}},
@@ -1032,7 +1032,7 @@ func TestMDSMessengerAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	unused := daemontest.UnusedAddress(t, 78)
-	c := startMDSNode(t, "c", 52, []presence.ManagerAddress{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bound, func(o *MessengerOptions) {
+	c := startMDSNode(t, "c", 52, []ceph.Address{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bound, func(o *MessengerOptions) {
 		o.AuthorizePeer = func(context.Context, PeerIdentity) error { return refused }
 	})
 	if _, err := c.messenger.DialPeer(daemontest.Bounded(t), n.addresses); !errors.Is(err, ErrPeerDenied) || !errors.Is(err, refused) {

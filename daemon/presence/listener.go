@@ -78,7 +78,7 @@ type ListenerOptions struct {
 	// across maps that publish the same vector, and a peer's CLIENT_IDENT
 	// target must be one of its entries. Every entry is a msgr2 address with
 	// an endpoint. That the entries reach Listener is the consumer's.
-	Addresses []ManagerAddress
+	Addresses []ceph.Address
 	// ConnectionMode is the one mode accepted; a peer offering only the
 	// other one is refused with AUTH_BAD_METHOD.
 	ConnectionMode messenger.ConnectionMode
@@ -142,8 +142,8 @@ type PeerIdentity struct {
 	// The peer's CLIENT_IDENT: its address vector, the target it dialed,
 	// numeric name (an OSD's ID, a client's global ID; either is bound to
 	// the ticket), global sequence, feature masks, flags and cookie.
-	Addresses     []ManagerAddress
-	Target        ManagerAddress
+	Addresses     []ceph.Address
+	Target        ceph.Address
 	PeerID        uint64
 	PeerGlobalSeq uint64
 	PeerSupported uint64
@@ -194,7 +194,7 @@ type ListenerState struct {
 	Closed       bool
 	Err          error
 	Bound        net.Addr
-	Advertised   []ManagerAddress
+	Advertised   []ceph.Address
 	Handshakes   int
 	Peers        int
 	Pending      int
@@ -307,11 +307,10 @@ func (l *Listener) authorize(ctx context.Context, peer messenger.AcceptedPeer, s
 
 func (l *Listener) identity(peer messenger.AcceptedPeer, serverID uint64, remote netip.AddrPort) PeerIdentity {
 	t := policy.PeerTicket(peer.Auth)
-	target := ManagerAddresses([]ceph.Address{peer.Target})
 	return PeerIdentity{
 		Generation: peer.ServerGlobalSeq, Entity: ceph.EntityName{Type: t.EntityType, ID: t.EntityID}.String(), GlobalID: t.GlobalID,
 		SecretID: t.SecretID, TicketExpires: t.Expires, Caps: PeerCaps{AllowAll: t.AllowAll, Text: t.Caps},
-		MgrGlobalID: serverID, Addresses: ManagerAddresses(peer.Addresses), Target: target[0],
+		MgrGlobalID: serverID, Addresses: daemon.DetachedAddresses(peer.Addresses), Target: peer.Target,
 		PeerID: peer.PeerID, PeerGlobalSeq: peer.PeerGlobalSeq, PeerSupported: peer.PeerSupported,
 		PeerRequired: peer.PeerRequired, PeerFlags: peer.PeerFlags, PeerCookie: peer.PeerCookie,
 		Features: peer.Features, ConnectionMode: connect.Mode(l.options.ConnectionMode), Remote: remote,
@@ -893,7 +892,7 @@ func Listen(host ListenerHost, options ListenerOptions, role ListenerRole) (*Lis
 	l := &Listener{options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*Peer]struct{}),
 		serverID: role.ServerID}
 	l.policy = messenger.AcceptPolicy{
-		Self: role.Self, Addresses: WireAddresses(options.Addresses),
+		Self: role.Self, Addresses: slices.Clone(options.Addresses),
 		Peers:    role.Peers,
 		Mode:     mode,
 		Verifier: host.Verifier, CheckIdentity: policy.CheckIdentity(false),
