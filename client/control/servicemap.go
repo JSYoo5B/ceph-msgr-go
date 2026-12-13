@@ -3,11 +3,11 @@ package control
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -37,9 +37,9 @@ type ServiceMapOptions struct {
 // re-registers, so compare it only between maps of the same epoch.
 type ServiceDaemon struct {
 	GID                  uint64
-	Address              MDSMapAddress
+	Address              ceph.Address
 	StartEpoch           uint32
-	Started              MDSMapTime
+	Started              ceph.UTime
 	Metadata, TaskStatus map[string]string
 }
 
@@ -48,7 +48,7 @@ type ServiceDaemon struct {
 // summary string) and the raw encoded map. This layer interprets no metadata.
 type ServiceMap struct {
 	Epoch    uint32
-	Modified MDSMapTime
+	Modified ceph.UTime
 	Services map[string]ServiceEntry
 	Raw      []byte
 }
@@ -60,14 +60,14 @@ type ServiceEntry struct {
 }
 
 // publicServiceMap groups the wire's separate seconds and nanoseconds into
-// MDSMapTime values and gives addresses the MDSMapAddress type.
+// ceph.UTime values.
 func publicServiceMap(m mgr.ServiceMap) ServiceMap {
-	out := ServiceMap{Epoch: m.Epoch, Modified: MDSMapTime{Seconds: m.ModifiedSec, Nanoseconds: m.ModifiedNs}, Services: make(map[string]ServiceEntry, len(m.Services)), Raw: m.Raw}
+	out := ServiceMap{Epoch: m.Epoch, Modified: ceph.UTime{Seconds: m.ModifiedSec, Nanoseconds: m.ModifiedNs}, Services: make(map[string]ServiceEntry, len(m.Services)), Raw: m.Raw}
 	for name, s := range m.Services {
 		entry := ServiceEntry{Summary: s.Summary, Daemons: make(map[string]ServiceDaemon, len(s.Daemons))}
 		for dn, d := range s.Daemons {
-			entry.Daemons[dn] = ServiceDaemon{GID: d.GID, Address: MDSMapAddress{Type: d.Address.Type, Nonce: d.Address.Nonce, Endpoint: d.Address.Endpoint, FlowInfo: d.Address.FlowInfo, ScopeID: d.Address.ScopeID},
-				StartEpoch: d.StartEpoch, Started: MDSMapTime{Seconds: d.StartSec, Nanoseconds: d.StartNsec}, Metadata: d.Metadata, TaskStatus: d.TaskStatus}
+			entry.Daemons[dn] = ServiceDaemon{GID: d.GID, Address: d.Address,
+				StartEpoch: d.StartEpoch, Started: ceph.UTime{Seconds: d.StartSec, Nanoseconds: d.StartNsec}, Metadata: d.Metadata, TaskStatus: d.TaskStatus}
 		}
 		out.Services[name] = entry
 	}
@@ -211,15 +211,4 @@ func (c *Client) handleServiceMap(source *messenger.Session, m message.Message) 
 	s.watch.signalLocked()
 	c.core.Mu.Unlock()
 	return nil
-}
-
-// MDSMapTime is the wire ceph_timespec pair, without host-time conversion.
-type MDSMapTime struct{ Seconds, Nanoseconds uint32 }
-
-// MDSMapAddress preserves entity_addr_t type, nonce, endpoint and IPv6
-// flow/scope metadata, including an unspecified address.
-type MDSMapAddress struct {
-	Type, Nonce       uint32
-	Endpoint          netip.AddrPort
-	FlowInfo, ScopeID uint32
 }

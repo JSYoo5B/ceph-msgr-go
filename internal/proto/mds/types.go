@@ -73,64 +73,12 @@ type FSMapUser struct {
 	RawFront, RawMap  []byte
 }
 
-type Daemon struct {
-	GID                      uint64
-	Name                     string
-	Rank, Incarnation, State int32
-	StateSequence            uint64
-	Addresses                []ceph.Address
-	LaggySince               cephmds.Time
-	StandbyForRank           int32
-	StandbyForName           string
-	ExportTargets            []int32
-	MDSFeatures              uint64
-	JoinFSCID                int32
-	StandbyReplay            bool
-	Flags                    uint64
-	Compat                   cephmds.CompatSet
-}
-
-// MDSMap retains all fields in the current v5/compat4, extension19 envelope.
-// Unknown flags, daemon states and feature bits remain raw observations.
-// RequiredClientFeatures is the little-endian feature_bitset_t byte vector;
-// this is a separate contract from Messenger negotiation and CompatSet.
-type MDSMap struct {
-	Epoch, Flags, LastFailure                      uint32
-	Root                                           int32
-	SessionTimeout, SessionAutoclose               uint32
-	MaxFileSize                                    uint64
-	MaxMDS                                         int32
-	Daemons                                        []Daemon
-	DataPools                                      []int64
-	CASPool                                        int64
-	Compat                                         cephmds.CompatSet
-	MetadataPool                                   int64
-	Created, Modified                              cephmds.Time
-	TableServer                                    int32
-	In                                             []int32
-	Incarnations                                   []cephmds.RankIncarnation
-	Up                                             []cephmds.RankGID
-	Failed, Stopped                                []int32
-	LastFailureOSDEpoch                            uint32
-	EverAllowedFeatures, ExplicitlyAllowedFeatures uint8
-	InlineDataEnabled, Enabled                     bool
-	Name                                           string
-	Damaged                                        []int32
-	Balancer                                       string
-	StandbyCountWanted, OldMaxMDS                  int32
-	RetiredMinimumClientRelease                    uint8
-	RequiredClientFeatures                         []byte
-	BalanceRankMask                                string
-	MaxXattrSize                                   uint64
-	QuiesceLeader                                  uint64
-	QuiesceMembers                                 []uint64
-	Raw                                            []byte
-}
-
 type MDSMapMessage struct {
 	FSID      ceph.FSID
 	Epoch     uint32
-	Map       MDSMap
+	Map       cephmds.MDSMap
 	MapFSName string
-	RawFront  []byte
+	// RawFront is the complete message front and RawMap the encoded map
+	// within it.
+	RawFront, RawMap []byte
 }

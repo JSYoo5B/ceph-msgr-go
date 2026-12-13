@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -289,10 +290,10 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 	o := mutationConnection(t, c, ctx, oracle)
 	defer o.Close()
 	page := func(code osd.Opcode, start, prefix string, count uint64) osd.Operation {
-		return osd.Operation{Code: code, Omap: osd.OmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
+		return osd.Operation{Code: code, Omap: cephosd.OmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
 	}
 	bykeys := func(names ...string) osd.Operation {
-		return osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: names, MaxOutputBytes: 64 << 10}}
+		return osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: names, MaxOutputBytes: 64 << 10}}
 	}
 	actions := func(ops []osd.Operation) []omapNativeAction {
 		result := make([]omapNativeAction, 0, len(ops))

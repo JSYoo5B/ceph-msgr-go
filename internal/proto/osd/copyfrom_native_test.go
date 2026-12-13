@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"os"
 	"strings"
 	"testing"
@@ -74,7 +75,7 @@ func TestCopyFromFreshNativeRequests(t *testing.T) {
 			front := decode(fixture.FrontHex, fixture.FrontSHA256)
 			data := decode(fixture.DataHex, fixture.DataSHA256)
 			header := decode(fixture.HeaderHex, fixture.HeaderSHA256)
-			op := Operation{Code: ceph.OSDOpCopyFrom, CopyFrom: CopyFromInput{Object: "src\x01é", Locator: Locator{Pool: 8, Key: "source-key", Namespace: "source-ns", Hash: -1}}}
+			op := Operation{Code: ceph.OSDOpCopyFrom, CopyFrom: CopyFromInput{Object: "src\x01é", Locator: cephosd.Locator{Pool: 8, Key: "source-key", Namespace: "source-ns", Hash: -1}}}
 			if strings.HasPrefix(shape, "copy2-") {
 				op.Code = ceph.OSDOpCopyFrom2
 			}
@@ -85,7 +86,7 @@ func TestCopyFromFreshNativeRequests(t *testing.T) {
 				op.CopyFrom.Flags, op.CopyFrom.TruncateSequence, op.CopyFrom.TruncateSize = CopyFromTruncateSequence, 9, 0xfedcba98
 			}
 			r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "copy-codec",
-				Locator:      Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+				Locator:      cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 				MTimeSeconds: 1700000000, MTimeNanoseconds: 5, Operations: []Operation{op}}
 			got, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
 			if err != nil {

@@ -144,7 +144,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 				if connections[selected.ID] == nil {
 					connections[selected.ID] = mutationConnection(t, c, ctx, selected)
 				}
-				op := osd.Operation{Code: osd.Checksum, Offset: tc.offset, Length: tc.length, Checksum: osd.ChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: seed}}
+				op := osd.Operation{Code: osd.Checksum, Offset: tc.offset, Length: tc.length, Checksum: cephosd.ChecksumInput{Type: algorithm.kind, ChunkSize: tc.chunk, Seed: seed}}
 				reply, err := connections[selected.ID].Request(ctx, osdObjectRequest(selected, op))
 				if tc.code < 0 {
 					var server *osd.Error

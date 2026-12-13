@@ -133,14 +133,14 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	// An OMAP write is proxied too; the target's OMAP, read directly in pool 2
 	// (not through the redirect), holds the new value.
 	omapValue := []byte("omap through the redirect")
-	if r, err := send("redirected", osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "via-redirect", Value: omapValue}}}}); err != nil || r.Flags&cephosd.FlagOnDisk == 0 {
+	if r, err := send("redirected", osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "via-redirect", Value: omapValue}}}}); err != nil || r.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("OMAP write through the redirect", err)
 	}
 	direct := poolPlace(t, ctx, 2, "redirect-target", "")
 	if connections[direct.ID] == nil {
 		connections[direct.ID] = mutationConnection(t, c, ctx, direct)
 	}
-	omap, err := connections[direct.ID].Request(ctx, pools.request(direct, osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: osd.OmapInput{Keys: []string{"via-redirect"}, MaxOutputBytes: 4096}}))
+	omap, err := connections[direct.ID].Request(ctx, pools.request(direct, osd.Operation{Code: osd.GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"via-redirect"}, MaxOutputBytes: 4096}}))
 	if err != nil || len(omap.Operations) != 1 || !bytes.Contains(omap.Operations[0].Data, omapValue) {
 		t.Fatal("the target's OMAP lacks the proxied value", err)
 	}

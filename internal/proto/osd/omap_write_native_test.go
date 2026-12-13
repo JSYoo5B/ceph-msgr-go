@@ -14,20 +14,20 @@ import (
 // byte order rather than a caller-supplied order.
 func omapWriteNativeOperations() []Operation {
 	return []Operation{
-		{Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}},
-		{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{
+		{Code: ceph.OSDOpOmapGetHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 64}},
+		{Code: ceph.OSDOpOmapSetValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{
 			{Key: "z", Value: []byte("Z")}, {Key: "b\x80", Value: []byte("\x00\xffA\n")},
 			{Key: ""}, {Key: "\x00", Value: []byte("\xff\x80")},
 		}}},
-		{Code: ceph.OSDOpOmapSetHeader, Omap: OmapInput{Header: []byte("\x00\xffH\n\x80")}},
-		{Code: ceph.OSDOpOmapRemoveKeys, Omap: OmapInput{Keys: []string{"b", "", "\x00"}}},
+		{Code: ceph.OSDOpOmapSetHeader, Omap: cephosd.OmapInput{Header: []byte("\x00\xffH\n\x80")}},
+		{Code: ceph.OSDOpOmapRemoveKeys, Omap: cephosd.OmapInput{Keys: []string{"b", "", "\x00"}}},
 		{Code: ceph.OSDOpOmapClear, Flags: OpFailOK},
 	}
 }
 
 func omapWriteNativeRequest() Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "omap-write-codec",
-		Locator:      Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+		Locator:      cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		MTimeSeconds: 1700000000, MTimeNanoseconds: 5, Operations: omapWriteNativeOperations()}
 }
 
@@ -68,13 +68,13 @@ func TestDecodeFreshNativeOmapWriteReplies(t *testing.T) {
 		{name: "omap-write-native-reply-v6-all-success", ops: omapWriteNativeOperations(),
 			flags: cephosd.FlagOnDisk | FlagRead | FlagWrite | FlagReturnVec, results: []int32{0, 0, 0, 0, 0},
 			lengths: []uint64{0, 47, 5, 18, 0}, outputs: [][]byte{[]byte("\x00\xffH\n\x80"), nil, nil, nil, nil}, dataSize: 5},
-		{name: "omap-write-native-reply-v6-header-empty", ops: []Operation{{Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 64}}},
+		{name: "omap-write-native-reply-v6-header-empty", ops: []Operation{{Code: ceph.OSDOpOmapGetHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 64}}},
 			flags: cephosd.FlagAck | FlagRead | FlagReturnVec, results: []int32{0}, lengths: []uint64{0}, outputs: [][]byte{nil}},
-		{name: "omap-write-native-reply-v6-rmkeys-enoent", ops: []Operation{{Code: ceph.OSDOpOmapRemoveKeys, Omap: OmapInput{Keys: []string{"k"}}}},
+		{name: "omap-write-native-reply-v6-rmkeys-enoent", ops: []Operation{{Code: ceph.OSDOpOmapRemoveKeys, Omap: cephosd.OmapInput{Keys: []string{"k"}}}},
 			flags: FlagWrite | FlagReturnVec, code: -2, results: []int32{-2}, lengths: []uint64{9}, outputs: [][]byte{nil}},
 		{name: "omap-write-native-reply-v6-failok-clear", ops: []Operation{
 			{Code: ceph.OSDOpOmapClear, Flags: OpFailOK},
-			{Code: ceph.OSDOpOmapSetValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}},
+			{Code: ceph.OSDOpOmapSetValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}},
 		}, flags: cephosd.FlagOnDisk | FlagWrite | FlagReturnVec, results: []int32{-2, 0}, lengths: []uint64{0, 14}, outputs: [][]byte{nil, nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -21,8 +21,8 @@ func messageBytes(m message.Message) uint32 {
 // message, then again with the limit at exactly its header and segments
 // (accepted) and one byte less (refused with ErrLimit).
 func TestServerEncodersBoundTheWholeMessage(t *testing.T) {
-	op := ReplyOperation{Code: ceph.OSDOpRead, Result: 0, Output: []byte("0123456789abcdef")}
-	redirect := &Redirect{Locator: Locator{Pool: 9, Hash: -1, Namespace: "ns2"}, Object: "other-obj", LegacyInstructions: []byte{1}}
+	op := cephosd.ReplyOperation{Code: ceph.OSDOpRead, Result: 0, Output: []byte("0123456789abcdef")}
+	redirect := &Redirect{Locator: cephosd.Locator{Pool: 9, Hash: -1, Namespace: "ns2"}, Object: "other-obj", LegacyInstructions: []byte{1}}
 	cursor := cephosd.PGCursor{Object: "a", Hash: 0x15, Pool: 5, Snap: cephosd.NoSnap}
 	for name, encode := range map[string]func(uint32) (message.Message, error){
 		"empty reply": func(l uint32) (message.Message, error) { return EncodeServerReply(ServerReply{}, 1, l) },
@@ -30,17 +30,17 @@ func TestServerEncodersBoundTheWholeMessage(t *testing.T) {
 			return EncodeServerReply(ServerReply{Object: strings.Repeat("x", 904)}, 1, l)
 		},
 		"full reply": func(l uint32) (message.Message, error) {
-			return EncodeServerReply(ServerReply{Object: "o", Operations: []ReplyOperation{op, op}}, 1, l)
+			return EncodeServerReply(ServerReply{Object: "o", Operations: []cephosd.ReplyOperation{op, op}}, 1, l)
 		},
 		"redirect reply": func(l uint32) (message.Message, error) {
 			return EncodeServerReply(ServerReply{Object: "o", Redirect: redirect}, 1, l)
 		},
 		"notify": func(l uint32) (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Payload: []byte("ping")}, l)
+			return EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Payload: []byte("ping")}, l)
 		},
 		"completion": func(l uint32) (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: []NotifyReply{{NotifyIdentity{1, 2}, []byte("pong")}},
-				Missed: []NotifyIdentity{{3, 4}}}, l)
+			return EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Replies: []cephosd.NotifyReply{{NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 1, Cookie: 2}, Data: []byte("pong")}},
+				Missed: []cephosd.NotifyIdentity{{GlobalID: 3, Cookie: 4}}}, l)
 		},
 		"backoff": func(l uint32) (message.Message, error) {
 			return EncodeBackoff(Backoff{PG: PG{Pool: 5, Seed: 0x15}, Shard: -1, Op: cephosd.BackoffBlock, ID: 9, Begin: cursor, End: cursor}, l)
@@ -71,7 +71,7 @@ func TestServerEncodersBoundTheWholeMessage(t *testing.T) {
 // TestServerReplyFrontIsComputedExactly keeps serverReplyFixedFront and the
 // per-operation size equal to what the encoder writes.
 func TestServerReplyFrontIsComputedExactly(t *testing.T) {
-	r := ServerReply{Object: "obj", Operations: make([]ReplyOperation, 3), Redirect: &Redirect{Locator: Locator{Pool: 1, Hash: -1}, Object: "x"}}
+	r := ServerReply{Object: "obj", Operations: make([]cephosd.ReplyOperation, 3), Redirect: &Redirect{Locator: cephosd.Locator{Pool: 1, Hash: -1}, Object: "x"}}
 	m, err := EncodeServerReply(r, 1, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestServerReplyFrontIsComputedExactly(t *testing.T) {
 	if len(m.Front) != want {
 		t.Fatalf("front %d, computed %d", len(m.Front), want)
 	}
-	n, err := EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Payload: []byte("abc")}, 0)
+	n, err := EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Payload: []byte("abc")}, 0)
 	if err != nil || len(n.Front) != watchNotifyFixedFront+3 {
 		t.Fatalf("notify front %d, computed %d: %v", len(n.Front), watchNotifyFixedFront+3, err)
 	}

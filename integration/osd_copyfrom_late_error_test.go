@@ -120,7 +120,7 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 	sourceRoute, target := place(src), place(dst)
 	o := mutationConnection(t, c, ctx, target)
 	defer o.Close()
-	setup := osdObjectRequest(sourceRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte{0, 's', 255}}})
+	setup := osdObjectRequest(sourceRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte{0, 's', 255}}})
 	setup.ModificationTime = osd.Time{Seconds: 1700011000, Nanoseconds: 123456789}
 	if _, err := o.Request(ctx, setup); err != nil {
 		t.Fatal("source header setup", err)
@@ -128,8 +128,8 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 	prefill := osdObjectRequest(target,
 		osd.Operation{Code: osd.WriteFull, Length: 5, Data: []byte("stale")},
 		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "stale"}, Data: []byte("old")},
-		osd.Operation{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "stale", Value: []byte("old")}}}},
-		osd.Operation{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: []byte("old")}})
+		osd.Operation{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "stale", Value: []byte("old")}}}},
+		osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("old")}})
 	prefill.ModificationTime = osd.Time{Seconds: 1700011001, Nanoseconds: 987654321}
 	if _, err := o.Request(ctx, prefill); err != nil {
 		t.Fatal("late-copy populated destination setup", err)

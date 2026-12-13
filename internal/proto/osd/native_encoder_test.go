@@ -57,7 +57,7 @@ func nativeEncoderMessage(t *testing.T, name string) message.Message {
 // normalization. Server execution, durability and placement are out of scope.
 func TestMutationRequestMatchesFreshNativeEncoder(t *testing.T) {
 	r := Request{ClientInc: 1, MapEpoch: 11,
-		Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+		Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		Object:  "mutation-codec", Hash: 0x11223344,
 		MTimeSeconds: 1700000000, MTimeNanoseconds: 123456789,
 		Operations: nativeEncoderOperations()}

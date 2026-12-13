@@ -29,12 +29,12 @@ import (
 // live OMAP range removal, execution, staging, durability, erasure pool refusal
 // or authentication.
 func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T) {
-	binary := Operation{Code: RemoveOmapKeyRange, Omap: OmapInput{RangeBegin: "b\x00", RangeEnd: "c\xff"}}
+	binary := Operation{Code: RemoveOmapKeyRange, Omap: cephosd.OmapInput{RangeBegin: "b\x00", RangeEnd: "c\xff"}}
 	empty := Operation{Code: RemoveOmapKeyRange, Flags: FailOK}
-	high := Operation{Code: RemoveOmapKeyRange, Omap: OmapInput{RangeEnd: "\xff"}}
-	single := Operation{Code: RemoveOmapKeyRange, Omap: OmapInput{RangeBegin: "a", RangeEnd: "b"}}
-	failOKRange := Operation{Code: RemoveOmapKeyRange, Flags: FailOK, Omap: OmapInput{RangeBegin: "a", RangeEnd: "b"}}
-	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte("v")}}}}
+	high := Operation{Code: RemoveOmapKeyRange, Omap: cephosd.OmapInput{RangeEnd: "\xff"}}
+	single := Operation{Code: RemoveOmapKeyRange, Omap: cephosd.OmapInput{RangeBegin: "a", RangeEnd: "b"}}
+	failOKRange := Operation{Code: RemoveOmapKeyRange, Flags: FailOK, Omap: cephosd.OmapInput{RangeBegin: "a", RangeEnd: "b"}}
+	set := Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte("v")}}}}
 	write, returnVec := uint64(osdproto.FlagWrite), uint64(osdproto.FlagReturnVec)
 	for _, tc := range []struct {
 		fixture            string
@@ -115,7 +115,7 @@ func TestOSDOmapRemoveKeyRangePublicResultsMatchFreshNativePayloads(t *testing.T
 			}
 			for i, result := range got.reply.Operations {
 				if result.Code != tc.ops[i].Code || result.Flags != uint32(tc.ops[i].Flags) || result.Result != tc.results[i] || result.Offset != 0 || result.Length != tc.lengths[i] ||
-					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.PayloadLength != 0 || len(result.Data) != 0 {
+					result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.PayloadLength != 0 || len(result.Data) != 0 {
 					t.Fatal("native per-op result or echoed range removal input union changed", i, result)
 				}
 			}

@@ -141,7 +141,7 @@ func TestWriteSameBoundsAndCompoundSafety(t *testing.T) {
 			}
 		}
 	}
-	unsafe := [][]Operation{{base, {Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}, {base, {Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "a"}}, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 8}}}, {base, {Code: ceph.OSDOpOmapClear}, {Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 8}}}}
+	unsafe := [][]Operation{{base, {Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}, {base, {Code: ceph.OSDOpSetXattr, Xattr: XattrInput{Name: "a"}}, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 8}}}, {base, {Code: ceph.OSDOpOmapClear}, {Code: ceph.OSDOpOmapGetHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 8}}}}
 	for _, ops := range unsafe {
 		if _, _, err := ValidateOperations(ops, 1024); !errors.Is(err, cephosd.ErrOperation) {
 			t.Fatal("existing staged class/metadata refusal lost", err)

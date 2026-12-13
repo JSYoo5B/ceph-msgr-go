@@ -55,7 +55,7 @@ func TestOSDSnapshotPublicRequestsMatchFreshNativePayloads(t *testing.T) {
 		}},
 		{"snap-native-request-v6-list", "snap-native-reply-v6-list", nativeSnapRequest(Operation{Code: ListSnapshots, ListSnapshots: ListSnapshotsInput{MaxOutputBytes: 512}}), 0, func(t *testing.T, r Reply) {
 			l := r.Operations[0].Snapshots
-			if l.Sequence != 7 || len(l.Clones) != 3 || l.Clones[1].ID != 7 || len(l.Clones[1].Overlap) != 2 || l.Clones[1].Overlap[1] != (Extent{4, 4}) ||
+			if l.Sequence != 7 || len(l.Clones) != 3 || l.Clones[1].ID != 7 || len(l.Clones[1].Overlap) != 2 || l.Clones[1].Overlap[1] != (cephosd.Extent{Offset: 4, Length: 4}) ||
 				l.Clones[2].ID != cephosd.NoSnap || l.Clones[2].Size != 11 || len(r.Operations[0].Data) != 180 {
 				t.Fatalf("native listing not decoded: %+v", l)
 			}
@@ -115,7 +115,7 @@ func TestOSDSnapshotNativeRepliesRejectContradictoryRequests(t *testing.T) {
 	}
 	request := func(ops ...osdproto.Operation) osdproto.Request {
 		return osdproto.Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "snap-codec",
-			Locator: osdproto.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, MTimeSeconds: 1739999999, Operations: ops}
+			Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, MTimeSeconds: 1739999999, Operations: ops}
 	}
 	rollback := decode("snap-native-reply-v6-rollback")
 	if err := osdproto.ValidateReply(request(osdproto.Operation{Code: ceph.OSDOpRollback, Snap: 4}), rollback, false); err != nil {

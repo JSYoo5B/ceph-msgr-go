@@ -18,7 +18,7 @@ import (
 // the C librados stat/read bytes. The native client did not execute the Go
 // compound or a partial SPARSE_READ; this is an intersection model over
 // native readback, labeled as such in each case log.
-func sparseReadCompoundExpect(op osd.Operation, full []osd.Extent, data []byte) (uint64, []osd.Extent, []byte) {
+func sparseReadCompoundExpect(op osd.Operation, full []cephosd.Extent, data []byte) (uint64, []cephosd.Extent, []byte) {
 	size := uint64(len(data))
 	if op.Code == osd.Read {
 		if op.Offset >= size {
@@ -28,11 +28,11 @@ func sparseReadCompoundExpect(op osd.Operation, full []osd.Extent, data []byte) 
 		return end - op.Offset, nil, data[op.Offset:end]
 	}
 	end := min(op.Offset+op.Length, size)
-	extents, bytesOut := []osd.Extent{}, []byte{}
+	extents, bytesOut := []cephosd.Extent{}, []byte{}
 	for _, e := range full {
 		lo, hi := max(e.Offset, op.Offset), min(e.Offset+e.Length, end)
 		if lo < hi {
-			extents = append(extents, osd.Extent{Offset: lo, Length: hi - lo})
+			extents = append(extents, cephosd.Extent{Offset: lo, Length: hi - lo})
 			bytesOut = append(bytesOut, data[lo:hi]...)
 		}
 	}

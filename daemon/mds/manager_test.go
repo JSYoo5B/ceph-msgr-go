@@ -338,6 +338,18 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		}
 		break
 	}
+	// A dialer sees its refusal before the messenger records it, so read
+	// the three refusal records before reading State.
+	for after, refused := uint64(0), 0; refused < 3; {
+		r, err := n.NextRefusal(ctx, after)
+		if err != nil {
+			t.Fatal("refusal records", refused, err)
+		}
+		after = r.Sequence
+		if r.Refused {
+			refused++
+		}
+	}
 	if st := n.State(); st.CommandPeers != 1 || st.Clients != 0 || st.Peers != 0 || st.Refused < 3 {
 		t.Fatalf("messenger state %+v", st)
 	}

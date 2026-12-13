@@ -11,3 +11,13 @@ const (
 	ChecksumXXHash64 uint8 = 1
 	ChecksumCRC32C   uint8 = 2
 )
+
+// ChecksumInput selects a checksum algorithm and its seed.
+// ChunkSize zero produces one checksum; otherwise Length must be a multiple
+// of ChunkSize. CRC32C and xxHash32 require a seed fitting uint32; xxHash64
+// accepts all uint64 values. Seeds use the algorithm's little-endian width.
+type ChecksumInput struct {
+	ChunkSize uint32
+	Type      uint8
+	Seed      uint64
+}

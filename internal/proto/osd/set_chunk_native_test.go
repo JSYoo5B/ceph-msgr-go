@@ -28,10 +28,10 @@ var setChunkNativeShapes = []struct {
 	flags    uint32
 	admitted bool
 }{
-	{"chunk", SetChunkInput{SourceLength: 8, Target: Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target"}, OpWithReference, true},
-	{"chunk-located", SetChunkInput{SourceLength: 4096, Target: Locator{Pool: 7, Key: "chunk-key", Namespace: "tenant", Hash: -1}, TargetObject: "set-chunk-target-2", TargetOffset: 65536}, OpWithReference, true},
-	{"nonzero-source", SetChunkInput{SourceOffset: 16, SourceLength: 8, Target: Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target", TargetOffset: 8}, OpWithReference, false},
-	{"without-reference", SetChunkInput{SourceLength: 8, Target: Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target"}, 0, false},
+	{"chunk", SetChunkInput{SourceLength: 8, Target: cephosd.Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target"}, OpWithReference, true},
+	{"chunk-located", SetChunkInput{SourceLength: 4096, Target: cephosd.Locator{Pool: 7, Key: "chunk-key", Namespace: "tenant", Hash: -1}, TargetObject: "set-chunk-target-2", TargetOffset: 65536}, OpWithReference, true},
+	{"nonzero-source", SetChunkInput{SourceOffset: 16, SourceLength: 8, Target: cephosd.Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target", TargetOffset: 8}, OpWithReference, false},
+	{"without-reference", SetChunkInput{SourceLength: 8, Target: cephosd.Locator{Pool: 9, Hash: -1}, TargetObject: "set-chunk-target"}, 0, false},
 }
 
 type setChunkNativeFixture struct {

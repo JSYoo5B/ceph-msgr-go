@@ -76,7 +76,7 @@ func TestEnforceSnapContextMatches12FreshNativeRequests(t *testing.T) {
 					if !ok || f.Version != version || f.Context != context || f.Enforce != enforce {
 						t.Fatal("native vector identity differs")
 					}
-					r := Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "enforce-snapc-codec", Hash: 0x11223344,
+					r := Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "enforce-snapc-codec", Hash: 0x11223344,
 						MTimeSeconds: 1700000000, MTimeNanoseconds: 5, OrderSnap: true, EnforceSnapContext: enforce, Operations: []Operation{{Code: ceph.OSDOpWriteFull, Length: 4, Data: []byte{0, 0xff, 'A', '\n'}}}}
 					if context == "nonempty" {
 						r.SnapSeq, r.Snaps = 7, []uint64{7, 5}

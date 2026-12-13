@@ -2,6 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"os"
 	"testing"
@@ -36,7 +37,7 @@ func nativeTruncateReply(t *testing.T, name string) osdproto.Reply {
 func TestOSDTruncateFieldNativeRepliesValidate(t *testing.T) {
 	request := func(op osdproto.Operation) osdproto.Request {
 		return osdproto.Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "trunc-codec",
-			Locator: osdproto.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []osdproto.Operation{op}}
+			Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []osdproto.Operation{op}}
 	}
 	for _, tc := range []struct {
 		name string

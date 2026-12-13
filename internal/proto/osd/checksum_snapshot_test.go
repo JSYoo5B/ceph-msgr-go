@@ -19,9 +19,9 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 		name string
 		op   Operation
 	}{
-		{"crc32c", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 4, Seed: 0xffffffff}}},
-		{"xxhash32", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash32, ChunkSize: 4, Seed: 0xffffffff}}},
-		{"xxhash64", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumXXHash64, ChunkSize: 4, Seed: 0xfedcba9876543210}}},
+		{"crc32c", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, ChunkSize: 4, Seed: 0xffffffff}}},
+		{"xxhash32", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumXXHash32, ChunkSize: 4, Seed: 0xffffffff}}},
+		{"xxhash64", Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumXXHash64, ChunkSize: 4, Seed: 0xfedcba9876543210}}},
 		{"mapext", Operation{Code: ceph.OSDOpMapExt, Offset: 3, Length: 97, MapExt: MapExtInput{MaxOutputBytes: 128}}},
 	} {
 		for _, version := range []int{6, 8} {

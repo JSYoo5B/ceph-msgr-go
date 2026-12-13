@@ -93,7 +93,7 @@ func TestCephOSDFadviseIntegration(t *testing.T) {
 		t.Fatal("hinted SPARSE_READ differs from the native bytes or the unhinted read")
 	}
 	checksum := func(flags osd.OperationFlags) []uint64 {
-		reply, err := send(osd.Operation{Code: osd.Checksum, Flags: flags, Length: uint64(len(want)), Checksum: osd.ChecksumInput{Type: cephosd.ChecksumCRC32C, Seed: 0xffffffff}})
+		reply, err := send(osd.Operation{Code: osd.Checksum, Flags: flags, Length: uint64(len(want)), Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C, Seed: 0xffffffff}})
 		if err != nil {
 			t.Fatal("checksum", flags, err)
 		}

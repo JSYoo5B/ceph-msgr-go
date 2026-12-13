@@ -247,12 +247,12 @@ func copyChunkReceipts(t *testing.T, recovery *copyPrimaryRecovery, name string)
 // copyOmapEdit is the OMAP edit between chunks: the value of the entry the
 // second chunk stopped on and of the last entry replaced, the 41st entry
 // removed and the header replaced. It returns the edited model and header.
-func copyOmapEdit(entries []osd.OmapEntry, stop int) ([]osd.Operation, map[string][]byte, []byte) {
+func copyOmapEdit(entries []cephosd.OmapEntry, stop int) ([]osd.Operation, map[string][]byte, []byte) {
 	model := map[string][]byte{}
 	for _, entry := range entries {
 		model[entry.Key] = entry.Value
 	}
-	set := []osd.OmapEntry{{Key: entries[stop].Key, Value: []byte("edited between chunks")}, {Key: entries[len(entries)-1].Key, Value: []byte("edited last entry")}}
+	set := []cephosd.OmapEntry{{Key: entries[stop].Key, Value: []byte("edited between chunks")}, {Key: entries[len(entries)-1].Key, Value: []byte("edited last entry")}}
 	removed := entries[40].Key
 	header := []byte("edited header \x01")
 	for _, entry := range set {
@@ -260,9 +260,9 @@ func copyOmapEdit(entries []osd.OmapEntry, stop int) ([]osd.Operation, map[strin
 	}
 	delete(model, removed)
 	return []osd.Operation{
-		{Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: set}},
-		{Code: osd.RemoveOmapKeys, Omap: osd.OmapInput{Keys: []string{removed}}},
-		{Code: osd.SetOmapHeader, Omap: osd.OmapInput{Header: header}},
+		{Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: set}},
+		{Code: osd.RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{removed}}},
+		{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}},
 	}, model, header
 }
 

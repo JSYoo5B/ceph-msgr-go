@@ -405,7 +405,7 @@ func TestOSDXattrPublicResultsMatchFreshNativePayloads(t *testing.T) {
 					t.Fatal("native read-only/comparison result changed", got.reply)
 				}
 				wantMap := []byte{2, 0, 0, 0, 5, 0, 0, 0, '_', 'r', 'a', 'w', 0xff, 4, 0, 0, 0, 0, 0xff, 'A', 10, 5, 0, 0, 0, 'e', 'm', 'p', 't', 'y', 0, 0, 0, 0}
-				if !bytes.Equal(got.reply.Operations[1].Data, wantMap) || got.reply.Operations[1].Xattr != (XattrResult{}) {
+				if !bytes.Equal(got.reply.Operations[1].Data, wantMap) || got.reply.Operations[1].Xattr != (cephosd.XattrResult{}) {
 					t.Fatal("native encoded map was rewritten", got.reply.Operations[1])
 				}
 			}

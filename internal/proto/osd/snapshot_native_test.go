@@ -15,7 +15,7 @@ import (
 // flag (see TestSnapshotRequestsMatchFreshNativeEncoder).
 func snapNativeRequest(ops ...Operation) Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "snap-codec",
-		Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: ops}
+		Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: ops}
 }
 
 func snapNativeWrite(r Request) Request {
@@ -143,9 +143,9 @@ func TestDecodeFreshNativeSnapshotReplies(t *testing.T) {
 					t.Fatal("native listing rejected", err)
 				}
 				list, err := DecodeSnapList(r.Operations[0].Data)
-				want := []Clone{{ID: 2, Snaps: []uint64{2}, Overlap: []Extent{{0, 3}}, Size: 3},
-					{ID: 7, Snaps: []uint64{4, 7}, Overlap: []Extent{{0, 2}, {4, 4}}, Size: 9},
-					{ID: cephosd.NoSnap, Snaps: []uint64{}, Overlap: []Extent{}, Size: 11}}
+				want := []Clone{{ID: 2, Snaps: []uint64{2}, Overlap: []cephosd.Extent{{Offset: 0, Length: 3}}, Size: 3},
+					{ID: 7, Snaps: []uint64{4, 7}, Overlap: []cephosd.Extent{{Offset: 0, Length: 2}, {Offset: 4, Length: 4}}, Size: 9},
+					{ID: cephosd.NoSnap, Snaps: []uint64{}, Overlap: []cephosd.Extent{}, Size: 11}}
 				if err != nil || list.Seq != 7 || len(list.Clones) != len(want) {
 					t.Fatal("native listing decode differs", list, err)
 				}

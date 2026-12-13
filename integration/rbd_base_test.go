@@ -217,9 +217,9 @@ type rbdOperationEvidence struct {
 	DataSHA256  string
 	DataHex     string `json:",omitempty"`
 	ClassOutput uint64 `json:",omitempty"`
-	Extents     []osd.Extent
+	Extents     []cephosd.Extent
 	Snapshots   *osd.SnapshotList `json:",omitempty"`
-	Watchers    []osd.Watcher     `json:",omitempty"`
+	Watchers    []cephosd.Watcher `json:",omitempty"`
 }
 
 type rbdRequestEvidence struct {
@@ -399,25 +399,25 @@ func rbdObjectExtents(offset, length uint64, order int) [][3]uint64 {
 }
 
 // rbdObjectWrites lists the in-object ranges a plan's extents touch.
-func rbdObjectWrites(extents []nativeRBDExtent, order int) map[uint64][]osd.Extent {
-	result := map[uint64][]osd.Extent{}
+func rbdObjectWrites(extents []nativeRBDExtent, order int) map[uint64][]cephosd.Extent {
+	result := map[uint64][]cephosd.Extent{}
 	for _, e := range extents {
 		for _, piece := range rbdObjectExtents(e.Offset, e.Length, order) {
-			result[piece[0]] = append(result[piece[0]], osd.Extent{Offset: piece[1], Length: piece[2]})
+			result[piece[0]] = append(result[piece[0]], cephosd.Extent{Offset: piece[1], Length: piece[2]})
 		}
 	}
 	return result
 }
 
 // rbdSubtract returns [0, size) minus the given ranges, merged and ordered.
-func rbdSubtract(size uint64, ranges []osd.Extent) []osd.Extent {
+func rbdSubtract(size uint64, ranges []cephosd.Extent) []cephosd.Extent {
 	covered := make([]bool, size)
 	for _, r := range ranges {
 		for i := r.Offset; i < r.Offset+r.Length && i < size; i++ {
 			covered[i] = true
 		}
 	}
-	var result []osd.Extent
+	var result []cephosd.Extent
 	for i := uint64(0); i < size; {
 		if covered[i] {
 			i++
@@ -427,7 +427,7 @@ func rbdSubtract(size uint64, ranges []osd.Extent) []osd.Extent {
 		for i < size && !covered[i] {
 			i++
 		}
-		result = append(result, osd.Extent{Offset: start, Length: i - start})
+		result = append(result, cephosd.Extent{Offset: start, Length: i - start})
 	}
 	return result
 }
@@ -436,7 +436,7 @@ func TestRBDBaseTestOnlyLayoutAndDecoders(t *testing.T) {
 	if got := rbdObjectExtents(32<<10, 40<<10, 16); !reflect.DeepEqual(got, [][3]uint64{{0, 32 << 10, 32 << 10}, {1, 0, 8 << 10}}) {
 		t.Fatal("image extent mapping", got)
 	}
-	if got := rbdSubtract(32<<10, []osd.Extent{{Offset: 0, Length: 8 << 10}}); !reflect.DeepEqual(got, []osd.Extent{{Offset: 8 << 10, Length: 24 << 10}}) {
+	if got := rbdSubtract(32<<10, []cephosd.Extent{{Offset: 0, Length: 8 << 10}}); !reflect.DeepEqual(got, []cephosd.Extent{{Offset: 8 << 10, Length: 24 << 10}}) {
 		t.Fatal("overlap subtraction", got)
 	}
 	info := []byte{1, 1, 0, 0, 0, 0}
@@ -813,12 +813,12 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 			if !view.Exists {
 				continue
 			}
-			written := append(append([]osd.Extent{}, preWrites[uint64(i)]...), postWrites[uint64(i)]...)
+			written := append(append([]cephosd.Extent{}, preWrites[uint64(i)]...), postWrites[uint64(i)]...)
 			holes := rbdSubtract(view.Size, written)
 			object := nativeBytes(view, views["objects_head"])
 			r, o := route(t, name)
 			// The whole object range, then each hole of the image extents alone.
-			spans := append([]osd.Extent{{Offset: 0, Length: objectSize}}, holes...)
+			spans := append([]cephosd.Extent{{Offset: 0, Length: objectSize}}, holes...)
 			for j, span := range spans {
 				op := osd.Operation{Code: osd.SparseRead, Offset: span.Offset, Length: span.Length, SparseRead: osd.SparseReadInput{MaxOutputBytes: 1 << 20}}
 				req := request(r, op)
@@ -844,16 +844,16 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 				if bluestore {
 					// BlueStore reports logical extents: the 4 KiB-aligned holes
 					// of the image extents are omitted, every write is covered.
-					want := []osd.Extent(nil)
+					want := []cephosd.Extent(nil)
 					for _, w := range rbdSubtract(view.Size, holes) {
 						if lo, hi := max(w.Offset, span.Offset), min(w.Offset+w.Length, end); lo < hi {
-							want = append(want, osd.Extent{Offset: lo, Length: hi - lo})
+							want = append(want, cephosd.Extent{Offset: lo, Length: hi - lo})
 						}
 					}
 					if len(got.Extents)+len(want) != 0 && !reflect.DeepEqual(got.Extents, want) {
 						t.Fatalf("object %d BlueStore extents %+v in %+v differ from the written ranges %+v", i, got.Extents, span, want)
 					}
-				} else if !reflect.DeepEqual(got.Extents, []osd.Extent{{Offset: span.Offset, Length: end - span.Offset}}) {
+				} else if !reflect.DeepEqual(got.Extents, []cephosd.Extent{{Offset: span.Offset, Length: end - span.Offset}}) {
 					// MemStore::fiemap reports the whole requested range up to EOF.
 					t.Fatalf("object %d MemStore extents in %+v differ: %+v", i, span, got.Extents)
 				}
@@ -909,7 +909,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	t.Run("header_watch_notify", func(t *testing.T) {
 		header := "rbd_header." + imageID
 		r, o := route(t, header)
-		listWatchers := func(t *testing.T, label string) []osd.Watcher {
+		listWatchers := func(t *testing.T, label string) []cephosd.Watcher {
 			t.Helper()
 			req := request(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
 			reply, err := o.Request(ctx, req)

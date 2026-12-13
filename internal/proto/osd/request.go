@@ -142,7 +142,7 @@ func encodePG(e *wire.Encoder, pg PG) {
 	e.U32(math.MaxUint32) // legacy preferred OSD, none.
 }
 
-func encodeLocator(e *wire.Encoder, loc Locator) {
+func encodeLocator(e *wire.Encoder, loc cephosd.Locator) {
 	body := wire.Encoder{}
 	body.U64(uint64(loc.Pool))
 	body.U32(math.MaxUint32) // legacy preferred OSD, none.

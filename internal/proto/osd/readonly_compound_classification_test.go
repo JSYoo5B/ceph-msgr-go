@@ -26,7 +26,7 @@ func TestStandaloneReadOnlyOpcodesStayOutOfCompounds(t *testing.T) {
 		"read":        {Code: ceph.OSDOpRead, Length: 8},
 		"stat":        {Code: ceph.OSDOpStat},
 		"sparse-read": {Code: ceph.OSDOpSparseRead, Length: 8, SparseRead: SparseReadInput{MaxOutputBytes: 64}},
-		"checksum":    {Code: ceph.OSDOpChecksum, Length: 8, Checksum: ChecksumInput{Type: cephosd.ChecksumCRC32C}},
+		"checksum":    {Code: ceph.OSDOpChecksum, Length: 8, Checksum: cephosd.ChecksumInput{Type: cephosd.ChecksumCRC32C}},
 		"assert":      {Code: ceph.OSDOpAssertVersion, Version: 9},
 		"getxattr":    {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}},
 	}

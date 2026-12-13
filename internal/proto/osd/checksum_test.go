@@ -12,7 +12,7 @@ import (
 )
 
 func checksumOperation() Operation {
-	return Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: ChecksumInput{ChunkSize: 4, Type: cephosd.ChecksumCRC32C, Seed: 0xffffffff}}
+	return Operation{Code: ceph.OSDOpChecksum, Offset: 2, Length: 8, Checksum: cephosd.ChecksumInput{ChunkSize: 4, Type: cephosd.ChecksumCRC32C, Seed: 0xffffffff}}
 }
 
 func TestChecksumBoundedAdmissionAndWire(t *testing.T) {
@@ -139,7 +139,7 @@ func TestChecksumReplyCountAndEOF(t *testing.T) {
 
 func TestChecksumMatchesFreshNativeEncoder(t *testing.T) {
 	op := checksumOperation()
-	r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "checksum-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{op}}
+	r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "checksum-codec", Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{op}}
 	m, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func TestChecksumXXHashMatchesFreshNativeEncoder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			op := checksumOperation()
 			op.Checksum.Type, op.Checksum.Seed = tc.algorithm, tc.seed
-			r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "checksum-codec", Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{op}}
+			r := Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "checksum-codec", Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Operations: []Operation{op}}
 			m, err := EncodeRequest(r, oracleFeatures, wire.DefaultLimit)
 			if err != nil {
 				t.Fatal(err)

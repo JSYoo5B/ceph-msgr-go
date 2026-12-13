@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"testing"
 )
@@ -14,10 +15,10 @@ import (
 func FuzzSparseReadDecodeAndReply(f *testing.F) {
 	for _, seed := range [][]byte{
 		{}, {0, 0, 0, 0, 0, 0, 0, 0},
-		sparseReadBytes([]byte{0, 255, 65}, Extent{3, 2}, Extent{8, 1}),
+		sparseReadBytes([]byte{0, 255, 65}, cephosd.Extent{Offset: 3, Length: 2}, cephosd.Extent{Offset: 8, Length: 1}),
 		{255, 255, 255, 255, 0, 0, 0, 0},
-		sparseReadBytes([]byte{1}, Extent{math.MaxUint64, 1}),
-		sparseReadBytes(nil, Extent{3, 0}),
+		sparseReadBytes([]byte{1}, cephosd.Extent{Offset: math.MaxUint64, Length: 1}),
+		sparseReadBytes(nil, cephosd.Extent{Offset: 3, Length: 0}),
 	} {
 		f.Add(seed, uint64(3), uint64(97), uint64(3), uint64(3), uint32(512), true)
 	}

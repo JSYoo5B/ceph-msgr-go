@@ -29,21 +29,21 @@ func omapNativeLess(left, right []byte) bool {
 	return len(left) < len(right)
 }
 
-func omapModelCompare(exists bool, values map[string][]byte, assertions []osd.OmapAssertion) int32 {
+func omapModelCompare(exists bool, values map[string][]byte, assertions []cephosd.OmapAssertion) int32 {
 	if !exists {
 		return -2
 	}
-	ordered := append([]osd.OmapAssertion(nil), assertions...)
+	ordered := append([]cephosd.OmapAssertion(nil), assertions...)
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
 	for _, assertion := range ordered {
 		stored := values[assertion.Key] // missing key compares as empty
 		var ok bool
 		switch assertion.Comparison {
-		case osd.OmapEqual:
+		case cephosd.OmapEqual:
 			ok = bytes.Equal(stored, assertion.Value)
-		case osd.OmapLess:
+		case cephosd.OmapLess:
 			ok = omapNativeLess(stored, assertion.Value)
-		case osd.OmapGreater:
+		case cephosd.OmapGreater:
 			ok = omapNativeLess(assertion.Value, stored)
 		default:
 			return -22
@@ -155,11 +155,11 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	assertion := func(key string, value []byte, comparison osd.OmapComparison) osd.OmapAssertion {
-		return osd.OmapAssertion{Key: key, Value: value, Comparison: comparison}
+	assertion := func(key string, value []byte, comparison cephosd.OmapComparison) cephosd.OmapAssertion {
+		return cephosd.OmapAssertion{Key: key, Value: value, Comparison: comparison}
 	}
-	compareOp := func(flags osd.OperationFlags, assertions ...osd.OmapAssertion) osd.Operation {
-		return osd.Operation{Code: osd.CompareOmap, Flags: flags, Omap: osd.OmapInput{Assertions: assertions}}
+	compareOp := func(flags osd.OperationFlags, assertions ...cephosd.OmapAssertion) osd.Operation {
+		return osd.Operation{Code: osd.CompareOmap, Flags: flags, Omap: cephosd.OmapInput{Assertions: assertions}}
 	}
 	// One C cmp2 call is one operation with one assertion. A multi-assertion
 	// Go operation is mirrored by single-assertion C operations in key order,
@@ -169,7 +169,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 		for _, op := range ops {
 			switch op.Code {
 			case osd.CompareOmap:
-				ordered := append([]osd.OmapAssertion(nil), op.Omap.Assertions...)
+				ordered := append([]cephosd.OmapAssertion(nil), op.Omap.Assertions...)
 				sort.Slice(ordered, func(i, j int) bool { return ordered[i].Key < ordered[j].Key })
 				for _, a := range ordered {
 					actions = append(actions, omapCmpAction(op.Flags, a.Key, a.Value, int(a.Comparison)))
@@ -285,47 +285,47 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 		name       string
 		key        string
 		operand    []byte
-		comparison osd.OmapComparison
+		comparison cephosd.OmapComparison
 		want       int32
 	}{
-		{"signed 0x80 less than 0x7f", "s80", []byte{0x7f}, osd.OmapLess, 0},
-		{"signed 0x80 not greater than 0x7f", "s80", []byte{0x7f}, osd.OmapGreater, -125},
-		{"signed 0x7f greater than 0x80", "s7f", []byte{0x80}, osd.OmapGreater, 0},
-		{"signed 0xff less than 0x00", "sff", []byte{0}, osd.OmapLess, 0},
-		{"signed tail 01 80 less than 01 7f", "s0180", []byte{1, 0x7f}, osd.OmapLess, 0},
-		{"control 0xff greater than 0x80", "sff", []byte{0x80}, osd.OmapGreater, 0},
-		{"length beats negative tail", "sa80", []byte("a"), osd.OmapGreater, 0},
-		{"prefix less than longer", "sab", []byte("abc"), osd.OmapLess, 0},
-		{"prefix not equal to longer", "sab", []byte("abc"), osd.OmapEqual, -125},
-		{"prefix not greater than longer", "sab", []byte("abc"), osd.OmapGreater, -125},
-		{"empty value equals empty", "e", []byte{}, osd.OmapEqual, 0},
-		{"missing key equals empty", "missing", []byte{}, osd.OmapEqual, 0},
-		{"missing key not less than empty", "missing", []byte{}, osd.OmapLess, -125},
-		{"empty less than 0x80", "e", []byte{0x80}, osd.OmapLess, 0},
-		{"NUL byte greater than empty", "s00", []byte{}, osd.OmapGreater, 0},
-		{"embedded NUL ordering", "snul", []byte("a\x00c"), osd.OmapLess, 0},
-		{"embedded NUL equality", "snul", []byte("a\x00b"), osd.OmapEqual, 0},
+		{"signed 0x80 less than 0x7f", "s80", []byte{0x7f}, cephosd.OmapLess, 0},
+		{"signed 0x80 not greater than 0x7f", "s80", []byte{0x7f}, cephosd.OmapGreater, -125},
+		{"signed 0x7f greater than 0x80", "s7f", []byte{0x80}, cephosd.OmapGreater, 0},
+		{"signed 0xff less than 0x00", "sff", []byte{0}, cephosd.OmapLess, 0},
+		{"signed tail 01 80 less than 01 7f", "s0180", []byte{1, 0x7f}, cephosd.OmapLess, 0},
+		{"control 0xff greater than 0x80", "sff", []byte{0x80}, cephosd.OmapGreater, 0},
+		{"length beats negative tail", "sa80", []byte("a"), cephosd.OmapGreater, 0},
+		{"prefix less than longer", "sab", []byte("abc"), cephosd.OmapLess, 0},
+		{"prefix not equal to longer", "sab", []byte("abc"), cephosd.OmapEqual, -125},
+		{"prefix not greater than longer", "sab", []byte("abc"), cephosd.OmapGreater, -125},
+		{"empty value equals empty", "e", []byte{}, cephosd.OmapEqual, 0},
+		{"missing key equals empty", "missing", []byte{}, cephosd.OmapEqual, 0},
+		{"missing key not less than empty", "missing", []byte{}, cephosd.OmapLess, -125},
+		{"empty less than 0x80", "e", []byte{0x80}, cephosd.OmapLess, 0},
+		{"NUL byte greater than empty", "s00", []byte{}, cephosd.OmapGreater, 0},
+		{"embedded NUL ordering", "snul", []byte("a\x00c"), cephosd.OmapLess, 0},
+		{"embedded NUL equality", "snul", []byte("a\x00b"), cephosd.OmapEqual, 0},
 	} {
-		if got := omapModelCompare(true, model, []osd.OmapAssertion{assertion(tc.key, tc.operand, tc.comparison)}); got != tc.want {
+		if got := omapModelCompare(true, model, []cephosd.OmapAssertion{assertion(tc.key, tc.operand, tc.comparison)}); got != tc.want {
 			t.Fatal("test expectation disagrees with the signed-char model", tc.name, got)
 		}
 		steps = append(steps, step{name: tc.name, object: main, code: tc.want, results: []int32{tc.want}, direct: true,
 			ops: []osd.Operation{compareOp(0, assertion(tc.key, tc.operand, tc.comparison))}})
 	}
 	steps = append(steps,
-		step{name: "two assertions pass in key order", object: main, ops: []osd.Operation{compareOp(0, assertion("sab", []byte("abc"), osd.OmapLess), assertion("s80", []byte{0x7f}, osd.OmapLess))}},
+		step{name: "two assertions pass in key order", object: main, ops: []osd.Operation{compareOp(0, assertion("sab", []byte("abc"), cephosd.OmapLess), assertion("s80", []byte{0x7f}, cephosd.OmapLess))}},
 		step{name: "later key failure cancels one operation", object: main, code: -125, results: []int32{-125},
-			ops: []osd.Operation{compareOp(0, assertion("sab", []byte("abc"), osd.OmapEqual), assertion("s80", []byte{0x7f}, osd.OmapLess))}},
+			ops: []osd.Operation{compareOp(0, assertion("sab", []byte("abc"), cephosd.OmapEqual), assertion("s80", []byte{0x7f}, cephosd.OmapLess))}},
 		step{name: "second operation failure stops the vector", object: main, code: -125, results: []int32{0, -125}, direct: true,
-			ops: []osd.Operation{compareOp(0, assertion("s80", []byte{0x7f}, osd.OmapLess)), compareOp(0, assertion("sab", []byte("abc"), osd.OmapEqual))}},
-		step{name: "missing object is known ENOENT", object: absent, code: -2, direct: true, ops: []osd.Operation{compareOp(0, assertion("k", nil, osd.OmapEqual))}},
+			ops: []osd.Operation{compareOp(0, assertion("s80", []byte{0x7f}, cephosd.OmapLess)), compareOp(0, assertion("sab", []byte("abc"), cephosd.OmapEqual))}},
+		step{name: "missing object is known ENOENT", object: absent, code: -2, direct: true, ops: []osd.Operation{compareOp(0, assertion("k", nil, cephosd.OmapEqual))}},
 		step{name: "passing guard commits the write", object: main, direct: true,
-			ops:   []osd.Operation{compareOp(0, assertion("s80", []byte{0x7f}, osd.OmapLess)), {Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "cmp-set", Value: []byte("1")}}}}},
+			ops:   []osd.Operation{compareOp(0, assertion("s80", []byte{0x7f}, cephosd.OmapLess)), {Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "cmp-set", Value: []byte("1")}}}}},
 			apply: func() { model["cmp-set"] = []byte("1") }},
 		step{name: "failing guard cancels the write", object: main, code: -125, results: []int32{-125, 0}, direct: true,
-			ops: []osd.Operation{compareOp(0, assertion("sab", []byte("abc"), osd.OmapEqual)), {Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "cmp-fail", Value: []byte("x")}}}}}},
+			ops: []osd.Operation{compareOp(0, assertion("sab", []byte("abc"), cephosd.OmapEqual)), {Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "cmp-fail", Value: []byte("x")}}}}}},
 		step{name: "FAILOK guard failure lets the write commit", object: main, results: []int32{-125, 0}, direct: true,
-			ops:   []osd.Operation{compareOp(osd.FailOK, assertion("sab", []byte("abc"), osd.OmapEqual)), {Code: osd.SetOmapValues, Omap: osd.OmapInput{Entries: []osd.OmapEntry{{Key: "cmp-failok", Value: []byte("y")}}}}},
+			ops:   []osd.Operation{compareOp(osd.FailOK, assertion("sab", []byte("abc"), cephosd.OmapEqual)), {Code: osd.SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "cmp-failok", Value: []byte("y")}}}}},
 			apply: func() { model["cmp-failok"] = []byte("y") }},
 	)
 	for _, tc := range steps {
@@ -343,7 +343,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 			if native.Vector == nil || native.Vector.Aggregate != -22 || len(native.Vector.Prvals) != 1 || native.Vector.Prvals[0].Prval != -22 {
 				t.Fatal("native server did not refuse an unsupported OMAP comparison identifier", id, native.Vector)
 			}
-			reply, err := connection.Request(ctx, osdObjectRequest(selected, compareOp(0, assertion("s80", []byte{0x80}, osd.OmapComparison(id)))))
+			reply, err := connection.Request(ctx, osdObjectRequest(selected, compareOp(0, assertion("s80", []byte{0x80}, cephosd.OmapComparison(id)))))
 			if !errors.Is(err, cephosd.ErrOperation) || reply.Submission.Transaction != 0 {
 				t.Fatal("Go transmitted an unsupported OMAP comparison identifier", id, err)
 			}

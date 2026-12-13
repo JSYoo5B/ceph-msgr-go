@@ -1,0 +1,14 @@
+package osd
+
+// Independently translated from Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
+// include/rados.h and osd/osd_types.h. Upstream sources are LGPL-2.1; no
+// implementation is copied.
+
+// XattrResult preserves the packed reply union. NameLength is an echoed
+// length, not a returned name. GetXattr normalizes ValueLength to its output
+// length. Operation Data retains raw values or the encoded GetXattrs map;
+// this layer does not normalize names or interpret that map as storage policy.
+type XattrResult struct {
+	NameLength, ValueLength      uint32
+	ComparisonOp, ComparisonMode uint8
+}

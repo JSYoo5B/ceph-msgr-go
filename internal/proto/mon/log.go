@@ -44,7 +44,10 @@ func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err err
 			NameType: p.U32(), NameID: p.String(),
 			RankType: p.U8(), RankNumber: int64(p.U64()),
 		}
-		entry.Addresses = ceph.DecodeAddresses(p)
+		// An entry without addresses, like an empty batch, decodes as nil.
+		if entry.Addresses = ceph.DecodeAddresses(p); len(entry.Addresses) == 0 {
+			entry.Addresses = nil
+		}
 		entry.Seconds, entry.Nanoseconds = p.U32(), p.U32()
 		entry.Sequence = p.U64()
 		entry.Priority = p.U16()
@@ -56,6 +59,9 @@ func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err err
 		// Ceph's versioned envelope permits appended fields; the parent has
 		// already consumed its exact length, so they cannot swallow a sibling.
 		batch.Entries = append(batch.Entries, entry)
+	}
+	if len(batch.Entries) == 0 {
+		batch.Entries = nil
 	}
 	err = d.Done()
 	return batch, err

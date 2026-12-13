@@ -116,7 +116,7 @@ func checksumCompoundOriginalUnion(requested Operation, op OperationResult) bool
 		length = requested.Version
 	}
 	return op.Offset == requested.Offset && op.Length == length &&
-		op.TruncateSize == requested.TruncateSize && op.TruncateSequence == requested.TruncateSequence && op.Xattr == (XattrResult{})
+		op.TruncateSize == requested.TruncateSize && op.TruncateSequence == requested.TruncateSequence && op.Xattr == (cephosd.XattrResult{})
 }
 
 // ValidateChecksumCompoundReply preserves successful output before an ordinary
@@ -166,7 +166,7 @@ func ValidateChecksumCompoundReply(requested []Operation, reply Reply) error {
 			length = requested.Version
 		}
 		short := requested.Code == ceph.OSDOpRead || requested.Code == ceph.OSDOpCompareExtent
-		if op.Offset != requested.Offset || op.Length > length || !short && op.Length != length || op.TruncateSize != requested.TruncateSize || op.TruncateSequence != requested.TruncateSequence || op.Xattr != (XattrResult{}) {
+		if op.Offset != requested.Offset || op.Length > length || !short && op.Length != length || op.TruncateSize != requested.TruncateSize || op.TruncateSequence != requested.TruncateSequence || op.Xattr != (cephosd.XattrResult{}) {
 			return errors.New("OSD checksum compound extent differs from request")
 		}
 		switch requested.Code {

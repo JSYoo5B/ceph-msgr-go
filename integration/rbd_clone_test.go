@@ -304,7 +304,7 @@ func decodeRBDSnapContext(data []byte) (osd.SnapContext, error) {
 // rbdSparseCopyupInput is cls_rbd sparse_copyup's input as
 // cls_rbd_client.cc encodes it: the extent map (u32 count, then u64 offset
 // and length pairs) and the data bufferlist (u32 length, then the bytes).
-func rbdSparseCopyupInput(extents []osd.Extent, data []byte) []byte {
+func rbdSparseCopyupInput(extents []cephosd.Extent, data []byte) []byte {
 	b := binary.LittleEndian.AppendUint32(nil, uint32(len(extents)))
 	for _, e := range extents {
 		b = binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(b, e.Offset), e.Length)
@@ -313,10 +313,10 @@ func rbdSparseCopyupInput(extents []osd.Extent, data []byte) []byte {
 }
 
 // rbdMergeExtents orders extents and joins overlapping or adjacent ones.
-func rbdMergeExtents(extents []osd.Extent) []osd.Extent {
+func rbdMergeExtents(extents []cephosd.Extent) []cephosd.Extent {
 	sorted := slices.Clone(extents)
-	slices.SortFunc(sorted, func(a, b osd.Extent) int { return int(a.Offset) - int(b.Offset) })
-	var merged []osd.Extent
+	slices.SortFunc(sorted, func(a, b cephosd.Extent) int { return int(a.Offset) - int(b.Offset) })
+	var merged []cephosd.Extent
 	for _, e := range sorted {
 		if e.Length == 0 {
 			continue
@@ -334,16 +334,16 @@ func rbdMergeExtents(extents []osd.Extent) []osd.Extent {
 // the parent's sparse extents (object offsets) with their bytes, minus the
 // pending write's extents for a partial copy-up (exclude is nil for a full
 // copy-up, used once the clone has a snapshot).
-func rbdCopyupData(extents []osd.Extent, data []byte, exclude []osd.Extent) ([]osd.Extent, []byte) {
+func rbdCopyupData(extents []cephosd.Extent, data []byte, exclude []cephosd.Extent) ([]cephosd.Extent, []byte) {
 	exclude = rbdMergeExtents(exclude)
-	var pieces []osd.Extent
+	var pieces []cephosd.Extent
 	var bytesOut []byte
 	consumed := uint64(0)
 	for _, e := range extents {
 		cursor, end := e.Offset, e.Offset+e.Length
 		emit := func(lo, hi uint64) {
 			if lo < hi {
-				pieces = append(pieces, osd.Extent{Offset: lo, Length: hi - lo})
+				pieces = append(pieces, cephosd.Extent{Offset: lo, Length: hi - lo})
 				bytesOut = append(bytesOut, data[consumed+lo-e.Offset:consumed+hi-e.Offset]...)
 			}
 		}
@@ -362,7 +362,7 @@ func rbdCopyupData(extents []osd.Extent, data []byte, exclude []osd.Extent) ([]o
 
 // rbdExpandSparse places sparse-read bytes into a zero-filled buffer of the
 // given length starting at base.
-func rbdExpandSparse(extents []osd.Extent, data []byte, base, length uint64) ([]byte, error) {
+func rbdExpandSparse(extents []cephosd.Extent, data []byte, base, length uint64) ([]byte, error) {
 	out, consumed, cursor := make([]byte, length), uint64(0), base
 	for _, e := range extents {
 		if e.Offset < cursor || e.Length == 0 || e.Offset+e.Length > base+length || consumed+e.Length > uint64(len(data)) {
@@ -377,7 +377,7 @@ func rbdExpandSparse(extents []osd.Extent, data []byte, base, length uint64) ([]
 	return out, nil
 }
 
-func rbdMustExpand(t *testing.T, extents []osd.Extent, data []byte, length uint64) []byte {
+func rbdMustExpand(t *testing.T, extents []cephosd.Extent, data []byte, length uint64) []byte {
 	t.Helper()
 	out, err := rbdExpandSparse(extents, data, 0, length)
 	if err != nil {
@@ -456,8 +456,8 @@ func parseRBDTrace(lines []nativeRBDCloneTrace) ([]rbdTraceMessage, error) {
 // the copied-up object's offsets, before the pending write is subtracted.
 var rbdCopyupLine = regexp.MustCompile(`^convert_copyup_extent_map: (rbd_data\.[0-9a-f]+\.[0-9a-f]{16}) image_extents=\[([0-9,]*)\], object_extents=\[([0-9,]*)\]$`)
 
-func parseRBDCopyupTrace(lines []nativeRBDCopyupTrace) (map[string][]osd.Extent, error) {
-	maps := map[string][]osd.Extent{}
+func parseRBDCopyupTrace(lines []nativeRBDCopyupTrace) (map[string][]cephosd.Extent, error) {
+	maps := map[string][]cephosd.Extent{}
 	for _, line := range lines {
 		g := rbdCopyupLine.FindStringSubmatch(line.Message)
 		if g == nil {
@@ -466,7 +466,7 @@ func parseRBDCopyupTrace(lines []nativeRBDCopyupTrace) (map[string][]osd.Extent,
 		if _, seen := maps[g[1]]; seen {
 			return nil, fmt.Errorf("two librbd copy-up maps for %s", g[1])
 		}
-		var extents []osd.Extent
+		var extents []cephosd.Extent
 		var image []uint64
 		for i, list := range []string{g[2], g[3]} {
 			var values []uint64
@@ -494,7 +494,7 @@ func parseRBDCopyupTrace(lines []nativeRBDCopyupTrace) (map[string][]osd.Extent,
 				if values[j+1] != image[j+1] {
 					return nil, fmt.Errorf("librbd copy-up image and object extent lengths differ: %q", line.Message)
 				}
-				extents = append(extents, osd.Extent{Offset: values[j], Length: values[j+1]})
+				extents = append(extents, cephosd.Extent{Offset: values[j], Length: values[j+1]})
 			}
 		}
 		maps[g[1]] = extents
@@ -560,12 +560,12 @@ type rbdCopyupEvidence struct {
 	Label            string
 	Object           string
 	ObjectNumber     uint64
-	Write            osd.Extent
+	Write            cephosd.Extent
 	Full             bool
 	ParentObject     string
 	ParentSnapshot   uint64
-	ParentExtents    []osd.Extent
-	CopyupExtents    []osd.Extent
+	ParentExtents    []cephosd.Extent
+	CopyupExtents    []cephosd.Extent
 	CopyupDataLength int
 	InputLength      int
 	InputSHA256      string
@@ -575,7 +575,7 @@ type rbdCopyupEvidence struct {
 	WriteResults     []int32 `json:",omitempty"`
 	UserVersion      uint64
 	ObjectSize       uint64
-	SparseExtents    []osd.Extent
+	SparseExtents    []cephosd.Extent
 }
 
 type rbdNoopCopyupEvidence struct {
@@ -613,10 +613,10 @@ type rbdCloneEvidence struct {
 	Copyups                                 []rbdCopyupEvidence
 	NoopCopyups                             []rbdNoopCopyupEvidence
 	ListSnaps                               map[string]map[string]any
-	ParentExtents                           map[string][]osd.Extent
+	ParentExtents                           map[string][]cephosd.Extent
 	NativeTraces                            map[string][]rbdTraceMessage
 	NativeCopyupInputLength                 int
-	NativeCopyupExtentMaps                  map[string][]osd.Extent
+	NativeCopyupExtentMaps                  map[string][]cephosd.Extent
 	NativeParentSparseReadOutputs           map[string]int
 	GoParentSparseReadOutputs               map[string]int
 	CopyupInputsEqualNative                 map[string]string
@@ -625,7 +625,7 @@ type rbdCloneEvidence struct {
 	ImageSHA256                             map[string]string
 	Timings                                 map[string]string
 	ParentHeadDiffersFromSnapshotPerObject  []bool
-	NativeCopyupSparseExtents               []osd.Extent
+	NativeCopyupSparseExtents               []cephosd.Extent
 	CloneObjectSizesAfterFlatten            map[string]uint64
 	FlattenReadsWithoutParent, FlattenedAll bool
 }
@@ -677,32 +677,32 @@ func TestRBDCloneTestOnlyEncodings(t *testing.T) {
 		t.Fatal("snap context decoding", got, err)
 	}
 	// sparse_copyup input: one extent 4096~4 and the four bytes.
-	if got := hex.EncodeToString(rbdSparseCopyupInput([]osd.Extent{{Offset: 4096, Length: 4}}, []byte("abcd"))); got != "01000000"+"0010000000000000"+"0400000000000000"+"04000000"+"61626364" {
+	if got := hex.EncodeToString(rbdSparseCopyupInput([]cephosd.Extent{{Offset: 4096, Length: 4}}, []byte("abcd"))); got != "01000000"+"0010000000000000"+"0400000000000000"+"04000000"+"61626364" {
 		t.Fatal("sparse_copyup input encoding", got)
 	}
 	// A partial copy-up keeps the parent extents outside the write.
 	k := uint64(1 << 10)
-	parent := []osd.Extent{{Offset: 8 * k, Length: 16 * k}, {Offset: 40 * k, Length: 8 * k}}
+	parent := []cephosd.Extent{{Offset: 8 * k, Length: 16 * k}, {Offset: 40 * k, Length: 8 * k}}
 	data := make([]byte, 24*k)
 	for i := range data {
 		data[i] = byte(i / 1024)
 	}
-	extents, copied := rbdCopyupData(parent, data, []osd.Extent{{Offset: 20 * k, Length: 8 * k}})
-	if !reflect.DeepEqual(extents, []osd.Extent{{Offset: 8 * k, Length: 12 * k}, {Offset: 40 * k, Length: 8 * k}}) || len(copied) != int(20*k) ||
+	extents, copied := rbdCopyupData(parent, data, []cephosd.Extent{{Offset: 20 * k, Length: 8 * k}})
+	if !reflect.DeepEqual(extents, []cephosd.Extent{{Offset: 8 * k, Length: 12 * k}, {Offset: 40 * k, Length: 8 * k}}) || len(copied) != int(20*k) ||
 		!bytes.Equal(copied[:12*k], data[:12*k]) || !bytes.Equal(copied[12*k:], data[16*k:]) {
 		t.Fatal("partial copy-up extents", extents, len(copied))
 	}
 	if full, fullData := rbdCopyupData(parent, data, nil); !reflect.DeepEqual(full, parent) || !bytes.Equal(fullData, data) {
 		t.Fatal("full copy-up extents", full)
 	}
-	if got := rbdMergeExtents([]osd.Extent{{Offset: 20 * k, Length: 8 * k}, {Offset: 8 * k, Length: 12 * k}, {Offset: 40 * k, Length: 8 * k}, {Offset: 9 * k}}); !reflect.DeepEqual(got,
-		[]osd.Extent{{Offset: 8 * k, Length: 20 * k}, {Offset: 40 * k, Length: 8 * k}}) {
+	if got := rbdMergeExtents([]cephosd.Extent{{Offset: 20 * k, Length: 8 * k}, {Offset: 8 * k, Length: 12 * k}, {Offset: 40 * k, Length: 8 * k}, {Offset: 9 * k}}); !reflect.DeepEqual(got,
+		[]cephosd.Extent{{Offset: 8 * k, Length: 20 * k}, {Offset: 40 * k, Length: 8 * k}}) {
 		t.Fatal("extent merge", got)
 	}
-	if got, err := rbdExpandSparse([]osd.Extent{{Offset: 2, Length: 2}}, []byte("xy"), 0, 6); err != nil || string(got) != "\x00\x00xy\x00\x00" {
+	if got, err := rbdExpandSparse([]cephosd.Extent{{Offset: 2, Length: 2}}, []byte("xy"), 0, 6); err != nil || string(got) != "\x00\x00xy\x00\x00" {
 		t.Fatal("sparse expansion", got, err)
 	}
-	if _, err := rbdExpandSparse([]osd.Extent{{Offset: 2, Length: 2}}, []byte("xyz"), 0, 6); err == nil {
+	if _, err := rbdExpandSparse([]cephosd.Extent{{Offset: 2, Length: 2}}, []byte("xyz"), 0, 6); err == nil {
 		t.Fatal("sparse data longer than its extents admitted")
 	}
 	// Messenger lines as messages/MOSDOp.h and MOSDOpReply.h print them.
@@ -736,7 +736,7 @@ func TestRBDCloneTestOnlyEncodings(t *testing.T) {
 		{"convert_copyup_extent_map: rbd_data.10a2b3c4d5e6.0000000000000003 image_extents=[212992,4096,237568,8192], object_extents=[16384,4096,40960,8192]"},
 		{"convert_copyup_extent_map: rbd_data.10a2b3c4d5e6.0000000000000004 image_extents=[], object_extents=[]"},
 	})
-	if err != nil || !reflect.DeepEqual(maps["rbd_data.10a2b3c4d5e6.0000000000000003"], []osd.Extent{{Offset: 16 * k, Length: 4 * k}, {Offset: 40 * k, Length: 8 * k}}) ||
+	if err != nil || !reflect.DeepEqual(maps["rbd_data.10a2b3c4d5e6.0000000000000003"], []cephosd.Extent{{Offset: 16 * k, Length: 4 * k}, {Offset: 40 * k, Length: 8 * k}}) ||
 		len(maps["rbd_data.10a2b3c4d5e6.0000000000000004"]) != 0 || len(maps) != 2 {
 		t.Fatal("librbd copy-up map parsing", maps, err)
 	}
@@ -805,8 +805,8 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	}
 	gid := c.Snapshot().GlobalID
 	evidence := rbdCloneEvidence{Token: token, Pool: oracle.Plan.Pool, PoolID: oracle.Pool.ID, GoIdentity: identity, GoGlobalID: gid, Store: store, ClassOutputs: map[string]string{},
-		ListSnaps: map[string]map[string]any{}, ParentExtents: map[string][]osd.Extent{}, NativeTraces: map[string][]rbdTraceMessage{}, ImageSHA256: map[string]string{},
-		Timings: map[string]string{}, NativeFlattenCopyupInputs: map[string]int{}, CloneObjectSizesAfterFlatten: map[string]uint64{}, NativeCopyupExtentMaps: map[string][]osd.Extent{},
+		ListSnaps: map[string]map[string]any{}, ParentExtents: map[string][]cephosd.Extent{}, NativeTraces: map[string][]rbdTraceMessage{}, ImageSHA256: map[string]string{},
+		Timings: map[string]string{}, NativeFlattenCopyupInputs: map[string]int{}, CloneObjectSizesAfterFlatten: map[string]uint64{}, NativeCopyupExtentMaps: map[string][]cephosd.Extent{},
 		NativeParentSparseReadOutputs: map[string]int{}, GoParentSparseReadOutputs: map[string]int{}, CopyupInputsEqualNative: map[string]string{}}
 	defer func() {
 		evidence.Timings["total"] = time.Since(started).String()
@@ -1112,7 +1112,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	// of the parent at the parent snapshot. It reports ENOENT. The raw
 	// output length is kept by label for the native trace comparison.
 	sparseOutputs := map[string]int{}
-	sparseRead := func(t *testing.T, label, object string, snap, offset, length uint64) (osd.SparseReadResult, bool) {
+	sparseRead := func(t *testing.T, label, object string, snap, offset, length uint64) (cephosd.SparseReadResult, bool) {
 		t.Helper()
 		r, o := route(t, object)
 		op := osd.Operation{Code: osd.SparseRead, Offset: offset, Length: length, SparseRead: osd.SparseReadInput{MaxOutputBytes: 1 << 20}}
@@ -1122,7 +1122,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		record(label, r, req, reply, err)
 		if enoent(err) {
 			checkReply(t, r, reply, -2, false)
-			return osd.SparseReadResult{}, false
+			return cephosd.SparseReadResult{}, false
 		}
 		if err != nil {
 			t.Fatalf("%s read: %v", label, err)
@@ -1183,7 +1183,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	// reports the written ranges (merged), MemStore the whole object up to
 	// its end; nil when the object did not exist at the snapshot. The bytes
 	// come from the test-only parent image, checked equal to native librbd's.
-	storeParentExtents := func(number uint64) ([]osd.Extent, []byte) {
+	storeParentExtents := func(number uint64) ([]cephosd.Extent, []byte) {
 		written := rbdMergeExtents(rbdObjectWrites(plan.ParentPreWrites, order)[number])
 		if len(written) == 0 {
 			return nil, nil
@@ -1191,7 +1191,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		extents := written
 		if !bluestore {
 			last := written[len(written)-1]
-			extents = []osd.Extent{{Offset: 0, Length: last.Offset + last.Length}}
+			extents = []cephosd.Extent{{Offset: 0, Length: last.Offset + last.Length}}
 		}
 		var data []byte
 		for _, e := range extents {
@@ -1208,7 +1208,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	// bytes, nil when the overlap leaves nothing or the parent object is
 	// absent at the snapshot. A whole-object read must return the store's
 	// map of the parent object at the snapshot.
-	parentRead := func(t *testing.T, label string, number uint64, overlap *uint64) ([]osd.Extent, []byte) {
+	parentRead := func(t *testing.T, label string, number uint64, overlap *uint64) ([]cephosd.Extent, []byte) {
 		t.Helper()
 		start := number * objectSize
 		if overlap == nil || *overlap <= start {
@@ -1237,7 +1237,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			got, exists := sparseRead(t, fmt.Sprintf("%s_clone_%d", label, i), cloneNames[i], snap, 0, objectSize)
 			if !exists {
 				extents, data := parentRead(t, fmt.Sprintf("%s_parent_%d", label, i), i, overlap)
-				got = osd.SparseReadResult{Extents: extents, Data: data}
+				got = cephosd.SparseReadResult{Extents: extents, Data: data}
 			}
 			expanded, err := rbdExpandSparse(got.Extents, got.Data, 0, objectSize)
 			if err != nil {
@@ -1275,7 +1275,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	// assert_exists (STAT), the allocation hint (FAILOK, as librados sets it)
 	// and the write, under the clone's SnapContext.
 	allocHint := osd.Operation{Code: osd.SetAllocHint, Flags: osd.FailOK, AllocHint: osd.AllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}}
-	guardedWrite := func(t *testing.T, label string, number uint64, w osd.Extent, data []byte, snapc osd.SnapContext) (osd.Reply, error) {
+	guardedWrite := func(t *testing.T, label string, number uint64, w cephosd.Extent, data []byte, snapc osd.SnapContext) (osd.Reply, error) {
 		t.Helper()
 		r, o := route(t, cloneNames[number])
 		req := request(r, osd.Operation{Code: osd.Stat}, allocHint, osd.Operation{Code: osd.Write, Offset: w.Offset, Length: w.Length, Data: data})
@@ -1289,7 +1289,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		return reply, err
 	}
-	sparseExtents := func(t *testing.T, label string, number uint64) []osd.Extent {
+	sparseExtents := func(t *testing.T, label string, number uint64) []cephosd.Extent {
 		t.Helper()
 		got, exists := sparseRead(t, label, cloneNames[number], 0, 0, objectSize)
 		if !exists {
@@ -1300,19 +1300,19 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	// expectedSparse is the object's covered range after a copy-up of the
 	// given parent extents and the given writes: BlueStore reports logical
 	// extents (holes stay holes), MemStore the whole range up to EOF.
-	expectedSparse := func(size uint64, parts ...[]osd.Extent) []osd.Extent {
+	expectedSparse := func(size uint64, parts ...[]cephosd.Extent) []cephosd.Extent {
 		if !bluestore {
-			return []osd.Extent{{Offset: 0, Length: size}}
+			return []cephosd.Extent{{Offset: 0, Length: size}}
 		}
 		return rbdMergeExtents(slices.Concat(parts...))
 	}
-	objectExtent := func(t *testing.T, e nativeRBDExtent) (uint64, osd.Extent) {
+	objectExtent := func(t *testing.T, e nativeRBDExtent) (uint64, cephosd.Extent) {
 		t.Helper()
 		pieces := rbdObjectExtents(e.Offset, e.Length, order)
 		if len(pieces) != 1 {
 			t.Fatal("planned write crosses an object boundary", e)
 		}
-		return pieces[0][0], osd.Extent{Offset: pieces[0][1], Length: pieces[0][2]}
+		return pieces[0][0], cephosd.Extent{Offset: pieces[0][1], Length: pieces[0][2]}
 	}
 	models := map[uint64]*rbdCloneModel{}
 	for i := range objects {
@@ -1483,7 +1483,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		// A small read below the sparse-read threshold is a plain READ, on
 		// the clone object and then on the parent object.
-		small := osd.Extent{Offset: objectSize - 4*k, Length: 4 * k}
+		small := cephosd.Extent{Offset: objectSize - 4*k, Length: 4 * k}
 		last := objects - 1
 		r, o := route(t, cloneNames[last])
 		req := request(r, osd.Operation{Code: osd.Read, Offset: small.Offset, Length: small.Length})
@@ -1534,9 +1534,9 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		}
 		extents, parentData := parentRead(t, label+"_parent", number, overlap)
 		ev.ParentExtents = extents
-		var exclude []osd.Extent
+		var exclude []cephosd.Extent
 		if !full {
-			exclude = []osd.Extent{w}
+			exclude = []cephosd.Extent{w}
 		}
 		pieces, copied := rbdCopyupData(extents, parentData, exclude)
 		input := rbdSparseCopyupInput(pieces, copied)
@@ -1611,7 +1611,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	// librados's read of the copied-up object) equals Go's input byte for
 	// byte; its length is the native CALL's in=<n>b minus the class and
 	// method names. exclude is the pending write of a partial copy-up.
-	sameNativeCopyup := func(t *testing.T, n *nativeRBDClone, views map[string][]byte, exchanges []rbdTraceExchange, number uint64, parentLabel string, goExtents []osd.Extent, goData []byte, exclude []osd.Extent) []byte {
+	sameNativeCopyup := func(t *testing.T, n *nativeRBDClone, views map[string][]byte, exchanges []rbdTraceExchange, number uint64, parentLabel string, goExtents []cephosd.Extent, goData []byte, exclude []cephosd.Extent) []byte {
 		t.Helper()
 		maps, err := parseRBDCopyupTrace(n.CopyupTrace)
 		if err != nil {
@@ -1671,7 +1671,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			t.Fatalf("copied-up object differs from the parent bytes with the Go write (size %d, want %d)", len(data), ev.ObjectSize)
 		}
 		got := rbdMergeExtents(sparseExtents(t, "go_copyup_sparse", number))
-		want := expectedSparse(ev.ObjectSize, ev.CopyupExtents, []osd.Extent{ev.Write})
+		want := expectedSparse(ev.ObjectSize, ev.CopyupExtents, []cephosd.Extent{ev.Write})
 		evidence.Copyups[len(evidence.Copyups)-1].SparseExtents = got
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("copied-up object's sparse extents %+v differ from the copy-up extents and the write %+v", got, want)
@@ -1686,7 +1686,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 			method string
 			input  []byte
 		}{
-			{"sparse_copyup", rbdSparseCopyupInput([]osd.Extent{{Offset: 0, Length: objectSize}}, marker)},
+			{"sparse_copyup", rbdSparseCopyupInput([]cephosd.Extent{{Offset: 0, Length: objectSize}}, marker)},
 			{"copyup", marker},
 		} {
 			req := request(r, osd.Operation{Code: osd.Call, Data: form.input, Class: osd.ClassInput{Class: "rbd", Method: form.method, Mode: osd.CallWrite, MaxOutputBytes: 64}})
@@ -1742,9 +1742,9 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		// snapshot yet) from its SPARSE_READ of the parent object at the
 		// parent snapshot, rebuilt by Go from its own SPARSE_READ there.
 		extents, parentData := parentRead(t, "native_copyup_parent", number, headOverlap)
-		pieces, _ := rbdCopyupData(extents, parentData, []osd.Extent{w})
+		pieces, _ := rbdCopyupData(extents, parentData, []cephosd.Extent{w})
 		exchanges := nativeTrace(t, written)
-		input := sameNativeCopyup(t, written, blobs(t, written), exchanges, number, "native_copyup_parent", extents, parentData, []osd.Extent{w})
+		input := sameNativeCopyup(t, written, blobs(t, written), exchanges, number, "native_copyup_parent", extents, parentData, []cephosd.Extent{w})
 		evidence.NativeCopyupInputLength = len(input)
 		writeOps := fmt.Sprintf("write %d~%d in=%db", w.Offset, w.Length, w.Length)
 		want := []struct {
@@ -1782,7 +1782,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 		evidence.NativeCopyupSparseExtents = got
 		// BlueStore keeps the parent's holes: librbd used sparse_copyup
 		// (a thick copyup would write the zeros between the extents).
-		if wantSparse := expectedSparse(size, pieces, []osd.Extent{w}); !reflect.DeepEqual(got, wantSparse) {
+		if wantSparse := expectedSparse(size, pieces, []cephosd.Extent{w}); !reflect.DeepEqual(got, wantSparse) {
 			t.Fatalf("native copy-up object's sparse extents %+v differ from %+v", got, wantSparse)
 		}
 		checkListSnaps(t, "after_native_copyup", 0)

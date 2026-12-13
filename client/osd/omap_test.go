@@ -22,7 +22,7 @@ import (
 )
 
 func osdOmapOp(code Opcode) Operation {
-	op := Operation{Code: code, Omap: OmapInput{MaxOutputBytes: 64}}
+	op := Operation{Code: code, Omap: cephosd.OmapInput{MaxOutputBytes: 64}}
 	switch code {
 	case GetOmapKeys:
 		op.Omap.StartAfter, op.Omap.MaxEntries = "\x00", 2
@@ -124,7 +124,7 @@ func TestOSDOmapInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	values.Omap.MaxOutputBytes = refOf(c).options.MaxFrameSize / 2
 	check("aggregate vector output budget", []Operation{values, values})
 	for _, code := range []Opcode{Read, Stat, GetXattrs, GetOmapHeader, CompareOmap, SetOmapValues, SetOmapHeader, ClearOmap, RemoveOmapKeyRange, 0x220f} {
-		op := Operation{Code: code, Omap: OmapInput{Keys: []string{}}}
+		op := Operation{Code: code, Omap: cephosd.OmapInput{Keys: []string{}}}
 		if code == Read {
 			op.Length = 1
 		}
@@ -165,9 +165,9 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 		{name: "binary keys and more retained", op: keys, input: "01000000 00 0200000000000000", output: "02000000 02000000 6100 01000000 ff 01"},
 		{name: "filtered binary map and empty value", op: values, input: "01000000 61 0200000000000000 01000000 62", output: "02000000 01000000 62 00000000 02000000 6200 02000000 00ff 00"},
 		{name: "bykeys omit missing and preserve empty NUL FF keys", op: bykeys, input: "04000000 00000000 01000000 00 07000000 6d697373696e67 01000000 ff", output: "03000000 00000000 00000000 01000000 00 02000000 00ff 01000000 ff 00000000"},
-		{name: "zero count page retains true more", op: Operation{Code: GetOmapKeys, Omap: OmapInput{MaxOutputBytes: 5}}, input: "00000000 0000000000000000", output: "00000000 01"},
-		{name: "empty explicit key set", op: Operation{Code: GetOmapValuesByKeys, Omap: OmapInput{Keys: []string{}, MaxOutputBytes: 4}}, input: "00000000", output: "00000000"},
-		{name: "uint64 count retained bounded empty page", op: Operation{Code: GetOmapKeys, Omap: OmapInput{MaxEntries: math.MaxUint64, MaxOutputBytes: 5}}, input: "00000000 ffffffffffffffff", output: "00000000 00"},
+		{name: "zero count page retains true more", op: Operation{Code: GetOmapKeys, Omap: cephosd.OmapInput{MaxOutputBytes: 5}}, input: "00000000 0000000000000000", output: "00000000 01"},
+		{name: "empty explicit key set", op: Operation{Code: GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{}, MaxOutputBytes: 4}}, input: "00000000", output: "00000000"},
+		{name: "uint64 count retained bounded empty page", op: Operation{Code: GetOmapKeys, Omap: cephosd.OmapInput{MaxEntries: math.MaxUint64, MaxOutputBytes: 5}}, input: "00000000 ffffffffffffffff", output: "00000000 00"},
 		{name: "known ENOENT does not require a collection", op: keys, input: "01000000 00 0200000000000000", code: -2},
 		{name: "failed FAILOK output remains negative", op: func() Operation { op := keys; op.Flags = FailOK; return op }(), input: "01000000 00 0200000000000000", result: -61},
 		{name: "count exceeds requested page", op: keys, output: "03000000 01000000 61 01000000 62 01000000 63 00", invalid: true},
@@ -182,7 +182,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 		{name: "truncated value length", op: values, output: "01000000 01000000 62 ffffffff 00", invalid: true},
 		{name: "bykeys unrequested member", op: bykeys, output: "01000000 01000000 61 00000000", invalid: true},
 		{name: "bykeys invented more suffix", op: bykeys, output: "00000000 00", invalid: true},
-		{name: "received output exceeds caller budget", op: Operation{Code: GetOmapKeys, Omap: OmapInput{MaxEntries: 1, MaxOutputBytes: 5}}, output: "01000000 01000000 61 00", invalid: true, limit: true},
+		{name: "received output exceeds caller budget", op: Operation{Code: GetOmapKeys, Omap: cephosd.OmapInput{MaxEntries: 1, MaxOutputBytes: 5}}, output: "01000000 01000000 61 00", invalid: true, limit: true},
 		{name: "reply changed encoded input length", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[76:84], 0) }},
 		{name: "reply changed offset", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
 		{name: "reply changed truncate union", op: keys, output: "00000000 00", invalid: true, edit: func(m *message.Message) { m.Front[95] = 1 }},
@@ -260,7 +260,7 @@ func TestOSDOmapSentReplyCollectionsAndTerminalFaults(t *testing.T) {
 					t.Fatal("valid collection failed session or lost aggregate", got.reply, o.session.Err())
 				}
 				op := got.reply.Operations[0]
-				if op.Code != tc.op.Code || op.Result != tc.result || op.Offset != 0 || op.Length != uint64(len(request.Data)) || op.Xattr != (XattrResult{}) || op.PayloadLength != uint32(len(data)) || !bytes.Equal(op.Data, data) {
+				if op.Code != tc.op.Code || op.Result != tc.result || op.Offset != 0 || op.Length != uint64(len(request.Data)) || op.Xattr != (cephosd.XattrResult{}) || op.PayloadLength != uint32(len(data)) || !bytes.Equal(op.Data, data) {
 					t.Fatal("OMAP opaque data/extent/signed result rewritten", op)
 				}
 			}
@@ -305,18 +305,18 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 	}{
 		{fixture: "omap-native-reply-v6-read-mixed", matchNativeRequest: true,
 			ops: []Operation{
-				{Code: GetOmapKeys, Omap: OmapInput{MaxOutputBytes: 5}},
-				{Code: GetOmapKeys, Omap: OmapInput{StartAfter: cursor, MaxEntries: 2, MaxOutputBytes: 21}},
-				{Code: GetOmapValues, Omap: OmapInput{StartAfter: cursor, Prefix: prefix, MaxEntries: 2, MaxOutputBytes: 21}},
-				{Code: GetOmapValuesByKeys, Omap: OmapInput{Keys: []string{"z", "b\x80", "", cursor}, MaxOutputBytes: 29}},
+				{Code: GetOmapKeys, Omap: cephosd.OmapInput{MaxOutputBytes: 5}},
+				{Code: GetOmapKeys, Omap: cephosd.OmapInput{StartAfter: cursor, MaxEntries: 2, MaxOutputBytes: 21}},
+				{Code: GetOmapValues, Omap: cephosd.OmapInput{StartAfter: cursor, Prefix: prefix, MaxEntries: 2, MaxOutputBytes: 21}},
+				{Code: GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"z", "b\x80", "", cursor}, MaxOutputBytes: 29}},
 			}, lengths: []uint64{12, 15, 22, 26}, outputs: []string{
 				"00000000 01", "02000000 04000000 62008078 04000000 62008079 01",
 				"01000000 04000000 62008078 04000000 00ff410a 01",
 				"02000000 03000000 6100ff 00000000 02000000 6280 04000000 00ff410a",
 			}},
-		{fixture: "omap-native-reply-v6-keys-final", ops: []Operation{{Code: GetOmapKeys, Omap: OmapInput{MaxEntries: 2, MaxOutputBytes: 18}}}, lengths: []uint64{12}, outputs: []string{"02000000 03000000 6100ff 02000000 6280 00"}},
-		{fixture: "omap-native-reply-v6-vals-empty", ops: []Operation{{Code: GetOmapValues, Omap: OmapInput{MaxEntries: 1, MaxOutputBytes: 5}}}, lengths: []uint64{16}, outputs: []string{"00000000 00"}},
-		{fixture: "omap-native-reply-v6-bykeys-empty-value", ops: []Operation{{Code: GetOmapValuesByKeys, Omap: OmapInput{Keys: []string{cursor}, MaxOutputBytes: 15}}}, lengths: []uint64{11}, outputs: []string{"01000000 03000000 6100ff 00000000"}},
+		{fixture: "omap-native-reply-v6-keys-final", ops: []Operation{{Code: GetOmapKeys, Omap: cephosd.OmapInput{MaxEntries: 2, MaxOutputBytes: 18}}}, lengths: []uint64{12}, outputs: []string{"02000000 03000000 6100ff 02000000 6280 00"}},
+		{fixture: "omap-native-reply-v6-vals-empty", ops: []Operation{{Code: GetOmapValues, Omap: cephosd.OmapInput{MaxEntries: 1, MaxOutputBytes: 5}}}, lengths: []uint64{16}, outputs: []string{"00000000 00"}},
+		{fixture: "omap-native-reply-v6-bykeys-empty-value", ops: []Operation{{Code: GetOmapValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{cursor}, MaxOutputBytes: 15}}}, lengths: []uint64{11}, outputs: []string{"01000000 03000000 6100ff 00000000"}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			readFixture := func(name, segment string) []byte {
@@ -367,7 +367,7 @@ func TestOSDOmapPublicResultsMatchFreshNativePayloads(t *testing.T) {
 			var joined []byte
 			for i, result := range got.reply.Operations {
 				output := osdOmapLiteral(t, tc.outputs[i])
-				if result.Code != tc.ops[i].Code || result.Result != 0 || result.Offset != 0 || result.Length != tc.lengths[i] || result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (XattrResult{}) || result.PayloadLength != uint32(len(output)) || !bytes.Equal(result.Data, output) {
+				if result.Code != tc.ops[i].Code || result.Result != 0 || result.Offset != 0 || result.Length != tc.lengths[i] || result.TruncateSize != 0 || result.TruncateSequence != 0 || result.Xattr != (cephosd.XattrResult{}) || result.PayloadLength != uint32(len(output)) || !bytes.Equal(result.Data, output) {
 					t.Fatal("native raw collection or echoed input union changed", result)
 				}
 				joined = append(joined, output...)

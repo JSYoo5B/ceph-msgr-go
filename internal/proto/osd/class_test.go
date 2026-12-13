@@ -109,7 +109,7 @@ func TestClassCallStagedOrdering(t *testing.T) {
 	read := Operation{Code: ceph.OSDOpRead, Length: 4}
 	getxattr := Operation{Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 8}}
 	cmpxattr := Operation{Code: ceph.OSDOpCompareXattr, Data: []byte("v"), Xattr: XattrInput{Name: "a", ComparisonOp: XattrCompareEqual, ComparisonMode: XattrCompareString}}
-	omapGet := Operation{Code: ceph.OSDOpOmapGetHeader, Omap: OmapInput{MaxOutputBytes: 8}}
+	omapGet := Operation{Code: ceph.OSDOpOmapGetHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 8}}
 	failOKSet := Operation{Code: ceph.OSDOpSetXattr, Flags: OpFailOK, Data: []byte("v"), Xattr: XattrInput{Name: "a"}}
 	for _, ops := range [][]Operation{
 		{{Code: ceph.OSDOpWrite, Length: 1, Data: []byte{1}}, call}, {failOKSet, call}, {{Code: ceph.OSDOpDelete}, call},
@@ -139,7 +139,7 @@ func TestClassCallReplyValidation(t *testing.T) {
 	op := callOp(ClassRead, "Tester")
 	output := []byte("Hello, Tester!")
 	valid := OperationResult{Code: ceph.OSDOpCall, PayloadLength: uint32(len(output)), Data: output,
-		Class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: uint64(len(output))}}
+		Class: cephosd.ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: uint64(len(output))}}
 	if err := ValidateClassReply(op, valid); err != nil {
 		t.Fatal("valid CALL reply rejected", err)
 	}
@@ -148,11 +148,11 @@ func TestClassCallReplyValidation(t *testing.T) {
 	if err := ValidateClassReply(op, positive); err != nil {
 		t.Fatal("positive method result rejected", err)
 	}
-	overflow := OperationResult{Code: ceph.OSDOpCall, Result: -75, Class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 520}}
+	overflow := OperationResult{Code: ceph.OSDOpCall, Result: -75, Class: cephosd.ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6, OutputLength: 520}}
 	if err := ValidateClassReply(op, overflow); err != nil {
 		t.Fatal("EOVERFLOW-cleared output rejected", err)
 	}
-	unexecuted := OperationResult{Code: ceph.OSDOpCall, Class: ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6}}
+	unexecuted := OperationResult{Code: ceph.OSDOpCall, Class: cephosd.ClassResult{ClassLength: 5, MethodLength: 9, InputLength: 6}}
 	if err := ValidateClassReply(op, unexecuted); err != nil {
 		t.Fatal("unexecuted CALL union echo rejected", err)
 	}

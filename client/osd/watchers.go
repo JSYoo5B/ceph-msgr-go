@@ -2,7 +2,7 @@ package osd
 
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"net/netip"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
@@ -16,34 +16,10 @@ const ListWatchers Opcode = Opcode(ceph.OSDOpListWatchers)
 // listing). This is a local budget; the server receives no size restriction.
 type ListWatchersInput struct{ MaxOutputBytes uint32 }
 
-// Watcher preserves one watch_item_t in server order. NameType/NameNumber
-// are the wire entity_name_t, not the identity of this observing client.
-// TimeoutSeconds is the registered timeout, not remaining watch lifetime.
-type Watcher struct {
-	NameType       uint8
-	NameNumber     int64
-	Cookie         uint64
-	TimeoutSeconds uint32
-	Address        WatcherAddress
-}
-
-// WatcherAddress preserves entity_addr_t's type, nonce and wire IP family,
-// including IPv6 flow/scope metadata and an unspecified address.
-type WatcherAddress struct {
-	Type, Nonce       uint32
-	Endpoint          netip.AddrPort
-	FlowInfo, ScopeID uint32
-}
-
-func publicWatchers(data []byte) []Watcher {
+func publicWatchers(data []byte) []cephosd.Watcher {
 	entries, err := osdproto.DecodeWatchers(data)
 	if err != nil {
 		return nil
 	}
-	result := make([]Watcher, len(entries))
-	for i, w := range entries {
-		a := w.Address
-		result[i] = Watcher{NameType: w.NameType, NameNumber: w.NameNumber, Cookie: w.Cookie, TimeoutSeconds: w.TimeoutSeconds, Address: WatcherAddress{Type: a.Type, Nonce: a.Nonce, Endpoint: a.Endpoint, FlowInfo: a.FlowInfo, ScopeID: a.ScopeID}}
-	}
-	return result
+	return entries
 }

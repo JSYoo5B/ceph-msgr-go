@@ -239,7 +239,7 @@ type rbdNotifyEvidence struct {
 	CompletionID     uint64
 	ReturnCode       int32
 	Replies          []rbdNotifyReplyEvidence
-	Missed           []osd.NotifyIdentity
+	Missed           []cephosd.NotifyIdentity
 	RawFrontHex      string
 	RawDataHex       string
 	CompletedAfterMS float64
@@ -252,7 +252,7 @@ type rbdLockEvidence struct {
 	InfoBefore, InfoLocked, InfoUnlocked string
 	Locked                               *rbdLockInfo
 	Unlocked                             *rbdLockInfo
-	GoWatcher                            *osd.Watcher
+	GoWatcher                            *cephosd.Watcher
 	NativeLockers                        *nativeRBDWriteLockers
 }
 
@@ -461,7 +461,7 @@ type rbdCloneModel struct {
 	Sequence   uint64
 	Clone      bool
 	CloneSize  uint64
-	AfterClone []osd.Extent
+	AfterClone []cephosd.Extent
 }
 
 func (m *rbdCloneModel) write(offset, length, snapSequence uint64) {
@@ -472,7 +472,7 @@ func (m *rbdCloneModel) write(offset, length, snapSequence uint64) {
 		m.Sequence = snapSequence
 	}
 	if m.Clone {
-		m.AfterClone = append(m.AfterClone, osd.Extent{Offset: offset, Length: length})
+		m.AfterClone = append(m.AfterClone, cephosd.Extent{Offset: offset, Length: length})
 	}
 	m.Exists, m.Size = true, max(m.Size, offset+length)
 }
@@ -565,7 +565,7 @@ func TestRBDWriteTestOnlyEncodings(t *testing.T) {
 	m.write(16<<10, 16<<10, 4)
 	m.write(0, 4<<10, 4)
 	if got := m.listing(4); !sameSnapshotList(got, osd.SnapshotList{Sequence: 4, Clones: []osd.Clone{
-		{ID: 4, Snapshots: []uint64{4}, Size: 64 << 10, Overlap: []osd.Extent{{Offset: 4 << 10, Length: 12 << 10}, {Offset: 32 << 10, Length: 32 << 10}}},
+		{ID: 4, Snapshots: []uint64{4}, Size: 64 << 10, Overlap: []cephosd.Extent{{Offset: 4 << 10, Length: 12 << 10}, {Offset: 32 << 10, Length: 32 << 10}}},
 		{ID: cephosd.NoSnap, Size: 64 << 10}}}) {
 		t.Fatal("clone model differs", got)
 	}
@@ -851,7 +851,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 			t.Fatalf("Go CALL %s.%s differs from native librados exec (%s): native=%+v go_input=%x go_output=%x", class, method, n.Action, e, input, output)
 		}
 	}
-	listWatchers := func(t *testing.T, label string, r rbdRoute, o *osd.Connection) []osd.Watcher {
+	listWatchers := func(t *testing.T, label string, r rbdRoute, o *osd.Connection) []cephosd.Watcher {
 		t.Helper()
 		req := request(r, osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 4096}})
 		reply, err := o.Request(ctx, req)

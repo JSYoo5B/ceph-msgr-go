@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -244,7 +245,7 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 		// One chunk of data spends the first copy-get's whole budget, so the
 		// OMAP comes in the second.
 		data := make([]byte, limit)
-		entries := []osd.OmapEntry{{Key: "ec-key-0", Value: []byte("v0")}, {Key: "ec-key-1", Value: []byte{}}, {Key: "ec-key-2", Value: []byte{0, 0xff}}, {Key: "ec-key-3", Value: []byte("v3")}}
+		entries := []cephosd.OmapEntry{{Key: "ec-key-0", Value: []byte("v0")}, {Key: "ec-key-1", Value: []byte{}}, {Key: "ec-key-2", Value: []byte{0, 0xff}}, {Key: "ec-key-3", Value: []byte("v3")}}
 		if cell.source == "omap-single-chunk" {
 			data, entries = []byte("small OMAP source"), entries[:1]
 		} else {

@@ -24,7 +24,7 @@ import (
 // resolve to: the pinned rados mapext full map and the native bytes and stat
 // of the head, observed just before the write that cloned it.
 type snapLifecycleModel struct {
-	Full  []osd.Extent        `json:"native_full_extents"`
+	Full  []cephosd.Extent    `json:"native_full_extents"`
 	State nativeXattrSnapshot `json:"state"`
 }
 

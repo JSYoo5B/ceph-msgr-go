@@ -19,7 +19,7 @@ func setChunkWireInput(op Operation) osdproto.SetChunkInput {
 		return osdproto.SetChunkInput{}
 	}
 	return osdproto.SetChunkInput{SourceOffset: c.SourceOffset, SourceLength: c.SourceLength, TargetObject: c.TargetName, TargetOffset: c.TargetOffset,
-		Target: osdproto.Locator{Pool: c.TargetPool, Key: c.TargetKey, Namespace: c.TargetNamespace, Hash: -1}}
+		Target: cephosd.Locator{Pool: c.TargetPool, Key: c.TargetKey, Namespace: c.TargetNamespace, Hash: -1}}
 }
 
 // Watch operations reserve event ownership before transmission. This private
@@ -116,7 +116,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 		MTimeSeconds:     request.ModificationTime.Seconds,
 		MTimeNanoseconds: request.ModificationTime.Nanoseconds,
 		MapEpoch:         request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
-		Locator:    osdproto.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
+		Locator:    cephosd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
 		Operations: make([]osdproto.Operation, len(request.Operations)),
 		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce, BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect, OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks, IgnoreCache: request.IgnoreCache, IgnoreOverlay: request.IgnoreOverlay, RetryAttempt: request.RetryAttempt}
 	for i, op := range request.Operations {
@@ -125,10 +125,10 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 		}
 		w := wireOperation(op)
 		w.AllocHint = osdproto.AllocHintInput{ExpectedObjectSize: op.AllocHint.ExpectedObjectSize, ExpectedWriteSize: op.AllocHint.ExpectedWriteSize, Flags: uint32(op.AllocHint.Flags)}
-		w.Watch = watchWireInput(op.Watch)
+		w.Watch = op.Watch
 		w.SparseRead = osdproto.SparseReadInput{MaxOutputBytes: op.SparseRead.MaxOutputBytes}
 		w.MapExt = osdproto.MapExtInput{MaxOutputBytes: op.MapExt.MaxOutputBytes}
-		w.Checksum = osdproto.ChecksumInput{ChunkSize: op.Checksum.ChunkSize, Type: op.Checksum.Type, Seed: op.Checksum.Seed}
+		w.Checksum = op.Checksum
 		w.ListWatchers = osdproto.ListWatchersInput{MaxOutputBytes: op.ListWatchers.MaxOutputBytes}
 		w.CopyFrom = copyFromWireInput(op)
 		w.SetChunk = setChunkWireInput(op)
@@ -179,7 +179,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 		// Decoded compound sparse-read output likewise waits for complete
 		// validation; raw Data and RawData remain available.
 		for i := range result.Operations {
-			result.Operations[i].SparseRead = SparseReadResult{}
+			result.Operations[i].SparseRead = cephosd.SparseReadResult{}
 		}
 	}
 	result.Submission = submission
@@ -224,13 +224,13 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 func copyFromWireInput(op Operation) osdproto.CopyFromInput {
 	if op.Code == SetRedirect {
 		r := op.Redirect
-		return osdproto.CopyFromInput{Object: r.TargetName, Locator: osdproto.Locator{Pool: r.TargetPool, Key: r.TargetKey, Namespace: r.TargetNamespace, Hash: -1}, Version: r.TargetVersion}
+		return osdproto.CopyFromInput{Object: r.TargetName, Locator: cephosd.Locator{Pool: r.TargetPool, Key: r.TargetKey, Namespace: r.TargetNamespace, Hash: -1}, Version: r.TargetVersion}
 	}
 	in := op.CopyFrom
 	if in == (CopyFromInput{}) {
 		return osdproto.CopyFromInput{}
 	}
-	out := osdproto.CopyFromInput{Object: in.SourceName, Locator: osdproto.Locator{Pool: in.SourcePool, Key: in.SourceKey, Namespace: in.SourceNamespace, Hash: -1}, Snap: in.SourceSnapshot, Version: in.SourceVersion, SourceFadvise: uint32(in.SourceFadvise)}
+	out := osdproto.CopyFromInput{Object: in.SourceName, Locator: cephosd.Locator{Pool: in.SourcePool, Key: in.SourceKey, Namespace: in.SourceNamespace, Hash: -1}, Snap: in.SourceSnapshot, Version: in.SourceVersion, SourceFadvise: uint32(in.SourceFadvise)}
 	if in.TruncateSequence != 0 || in.TruncateSize != 0 {
 		out.Flags = osdproto.CopyFromTruncateSequence
 		out.TruncateSequence, out.TruncateSize = in.TruncateSequence, in.TruncateSize
@@ -253,5 +253,5 @@ func copyFromWireInput(op Operation) osdproto.CopyFromInput {
 func wireOperation(op Operation) osdproto.Operation {
 	return osdproto.Operation{Code: uint16(op.Code), Flags: uint32(op.Flags), Offset: op.Offset, Length: op.Length,
 		TruncateSize: op.TruncateSize, TruncateSequence: op.TruncateSequence, Data: op.Data, Version: op.Version,
-		Xattr: xattrWireInput(op.Xattr), Omap: omapWireInput(op.Omap), Class: classWireInput(op.Class)}
+		Xattr: xattrWireInput(op.Xattr), Omap: op.Omap, Class: classWireInput(op.Class)}
 }

@@ -104,7 +104,7 @@ func peerMessage(t *testing.T, vectors map[string]peerVector, name string) messa
 	return m
 }
 
-func extentUnion(offset, length uint64) (u [OperationUnionSize]byte) {
+func extentUnion(offset, length uint64) (u [cephosd.OperationUnionSize]byte) {
 	binary.LittleEndian.PutUint64(u[0:], offset)
 	binary.LittleEndian.PutUint64(u[8:], length)
 	return u
@@ -133,7 +133,7 @@ func TestServerRequestDecodesNative(t *testing.T) {
 		}
 		if m.Transaction != 0x1122 || r.PG != (PG{Pool: 5, Seed: 0x15}) || r.Shard != -1 || r.Hash != 0x8c3d2115 || r.MapEpoch != 77 ||
 			r.Flags != nativeClientOp || r.ReqID != (ReqID{Inc: 7}) || r.ClientInc != 7 || r.MTimeSeconds != 1700000000 ||
-			r.MTimeNanoseconds != 123456789 || r.Locator != (Locator{Pool: 5, Namespace: "ns", Hash: -1}) || r.Object != "go-obj" ||
+			r.MTimeNanoseconds != 123456789 || r.Locator != (cephosd.Locator{Pool: 5, Namespace: "ns", Hash: -1}) || r.Object != "go-obj" ||
 			r.SnapID != cephosd.NoSnap || r.SnapSeq != 3 || len(r.Snaps) != 2 || r.Snaps[0] != 3 || r.Snaps[1] != 2 || r.RetryAttempt != 0 {
 			t.Fatalf("%s: %+v", name, r)
 		}
@@ -172,8 +172,8 @@ func TestServerRequestDecodesNative(t *testing.T) {
 // sends.
 func TestServerEncodersMatchNative(t *testing.T) {
 	vectors := peerVectors(t)
-	replyOps := func(read, stat []byte) []ReplyOperation {
-		return []ReplyOperation{{Code: ceph.OSDOpWrite, Union: extentUnion(4096, 5)}, {Code: ceph.OSDOpRead, Union: extentUnion(0, 16), Output: read},
+	replyOps := func(read, stat []byte) []cephosd.ReplyOperation {
+		return []cephosd.ReplyOperation{{Code: ceph.OSDOpWrite, Union: extentUnion(4096, 5)}, {Code: ceph.OSDOpRead, Union: extentUnion(0, 16), Output: read},
 			{Code: ceph.OSDOpStat, Output: stat}}
 	}
 	at := Version{Epoch: 78, Version: 1234}
@@ -196,20 +196,20 @@ func TestServerEncodersMatchNative(t *testing.T) {
 		},
 		"reply-v8-redirect": func() (message.Message, error) {
 			return EncodeServerReply(ServerReply{Object: "go-obj", PG: PG{Pool: 5, Seed: 0x15}, Flags: nativeWrite | nativeRead | nativeRetVec | nativeAck,
-				MapEpoch: 80, Operations: replyOps(nil, nil), Redirect: &Redirect{Locator: Locator{Pool: 9, Namespace: "ns2", Hash: -1}, Object: "other-obj"}}, 0x1122, 0)
+				MapEpoch: 80, Operations: replyOps(nil, nil), Redirect: &Redirect{Locator: cephosd.Locator{Pool: 9, Namespace: "ns2", Hash: -1}, Object: "other-obj"}}, 0x1122, 0)
 		},
 		"backoff-block":   func() (message.Message, error) { return EncodeBackoff(backoff(cephosd.BackoffBlock), 0) },
 		"backoff-unblock": func() (message.Message, error) { return EncodeBackoff(backoff(cephosd.BackoffUnblock), 0) },
 		"watch-notify": func() (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, Payload: []byte("ping"), NotifierGlobalID: 4123}, 0)
+			return EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventNotify, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, Payload: []byte("ping"), NotifierGlobalID: 4123}, 0)
 		},
 		"watch-complete": func() (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, ReturnCode: -110, NotifierGlobalID: 4123,
-				Replies: []NotifyReply{{NotifyIdentity: NotifyIdentity{GlobalID: 4123, Cookie: 0xc00c1e}, Data: []byte("pong")}, {NotifyIdentity: NotifyIdentity{GlobalID: 4124, Cookie: 7}}},
-				Missed:  []NotifyIdentity{{GlobalID: 4200, Cookie: 9}}}, 0)
+			return EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Cookie: 0xc00c1e, Version: 1234, NotifyID: 0x9001, ReturnCode: -110, NotifierGlobalID: 4123,
+				Replies: []cephosd.NotifyReply{{NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 4123, Cookie: 0xc00c1e}, Data: []byte("pong")}, {NotifyIdentity: cephosd.NotifyIdentity{GlobalID: 4124, Cookie: 7}}},
+				Missed:  []cephosd.NotifyIdentity{{GlobalID: 4200, Cookie: 9}}}, 0)
 		},
 		"watch-disconnect": func() (message.Message, error) {
-			return EncodeWatchNotify(WatchNotifyEvent{Opcode: cephosd.WatchEventDisconnect, Cookie: 0xc00c1e}, 0)
+			return EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventDisconnect, Cookie: 0xc00c1e}, 0)
 		},
 		"command-reply": func() (message.Message, error) {
 			return command.CommandReplyFor(ceph.TellCommandMessage, 0x55, -13, "permission denied", []byte("out"), 1<<20)

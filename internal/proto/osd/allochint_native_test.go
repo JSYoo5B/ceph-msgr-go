@@ -23,7 +23,7 @@ var allocHintNativeWriteFull = Operation{Code: ceph.OSDOpWriteFull, Length: 3, D
 
 func allocHintNativeRequest(ops ...Operation) Request {
 	return Request{ClientInc: 1, MapEpoch: 11, Hash: 0x11223344, Object: "alloc-hint-codec",
-		Locator:      Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
+		Locator:      cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1},
 		MTimeSeconds: 1700000000, MTimeNanoseconds: 5, Operations: ops}
 }
 
@@ -117,7 +117,7 @@ func TestDecodeFreshNativeAllocHintReplies(t *testing.T) {
 			for i, op := range r.Operations {
 				requested := tc.ops[i]
 				t.Logf("op code=%#x flags=%d result=%d hint=%+v extent=%d~%d payload=%d", op.Code, op.Flags, op.Result, op.AllocHint, op.Offset, op.Length, op.PayloadLength)
-				if op.Code != requested.Code || op.Flags != requested.Flags || op.Result != tc.results[i] || op.PayloadLength != 0 || len(op.Data) != 0 || op.Xattr != (XattrResult{}) || op.Class != (ClassResult{}) {
+				if op.Code != requested.Code || op.Flags != requested.Flags || op.Result != tc.results[i] || op.PayloadLength != 0 || len(op.Data) != 0 || op.Xattr != (cephosd.XattrResult{}) || op.Class != (cephosd.ClassResult{}) {
 					t.Fatal("native reply changed per-op code, flags, result or output", op)
 				}
 				if requested.Code == ceph.OSDOpSetAllocHint {

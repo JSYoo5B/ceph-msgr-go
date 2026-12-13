@@ -84,7 +84,7 @@ func encodeReplicatedPGList(r PGListRequest, features uint64, limit uint32, vers
 	e.U32(r.ClientInc)
 	e.U32(0)
 	e.U32(0) // Read-only mtime.
-	encodeLocator(&e, Locator{Pool: int64(r.PG.Pool), Namespace: r.Namespace, Hash: int64(r.PG.Seed)})
+	encodeLocator(&e, cephosd.Locator{Pool: int64(r.PG.Pool), Namespace: r.Namespace, Hash: int64(r.PG.Seed)})
 	e.String("")
 	e.U16(1)
 	e.U16(code)

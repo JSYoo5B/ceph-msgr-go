@@ -28,10 +28,10 @@ const allocationBound = 256 << 10
 func TestServerReplyBoundsTheRedirectBeforeBuildingIt(t *testing.T) {
 	big := strings.Repeat("x", 4<<20)
 	for name, redirect := range map[string]Redirect{
-		"object":       {Locator: Locator{Pool: 1, Hash: -1}, Object: big},
-		"key":          {Locator: Locator{Pool: 1, Hash: -1, Key: big}},
-		"namespace":    {Locator: Locator{Pool: 1, Hash: -1, Namespace: big}},
-		"instructions": {Locator: Locator{Pool: 1, Hash: -1}, LegacyInstructions: []byte(big)},
+		"object":       {Locator: cephosd.Locator{Pool: 1, Hash: -1}, Object: big},
+		"key":          {Locator: cephosd.Locator{Pool: 1, Hash: -1, Key: big}},
+		"namespace":    {Locator: cephosd.Locator{Pool: 1, Hash: -1, Namespace: big}},
+		"instructions": {Locator: cephosd.Locator{Pool: 1, Hash: -1}, LegacyInstructions: []byte(big)},
 	} {
 		r := ServerReply{Object: "o", Redirect: &redirect}
 		var err error
@@ -46,9 +46,9 @@ func TestServerReplyBoundsTheRedirectBeforeBuildingIt(t *testing.T) {
 
 func TestRedirectWireSizeIsTheEncodedSize(t *testing.T) {
 	for _, r := range []Redirect{
-		{Locator: Locator{Pool: 9, Hash: -1, Namespace: "ns2"}, Object: "other-obj"},
-		{Locator: Locator{Pool: 1, Hash: 7}, LegacyInstructions: []byte{1, 2, 3}},
-		{Locator: Locator{Pool: 1, Hash: -1, Key: "k"}},
+		{Locator: cephosd.Locator{Pool: 9, Hash: -1, Namespace: "ns2"}, Object: "other-obj"},
+		{Locator: cephosd.Locator{Pool: 1, Hash: 7}, LegacyInstructions: []byte{1, 2, 3}},
+		{Locator: cephosd.Locator{Pool: 1, Hash: -1, Key: "k"}},
 	} {
 		e := wire.Encoder{}
 		encodeRedirect(&e, r)
@@ -59,9 +59,9 @@ func TestRedirectWireSizeIsTheEncodedSize(t *testing.T) {
 }
 
 func TestWatchCompletionBoundsMissedWatchersBeforeBuildingThem(t *testing.T) {
-	n := WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Missed: make([]NotifyIdentity, 65536)}
+	n := cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventComplete, Missed: make([]cephosd.NotifyIdentity, 65536)}
 	for i := range n.Missed {
-		n.Missed[i] = NotifyIdentity{GlobalID: uint64(i), Cookie: 1}
+		n.Missed[i] = cephosd.NotifyIdentity{GlobalID: uint64(i), Cookie: 1}
 	}
 	var err error
 	if b := allocatedBytes(func() { _, err = EncodeWatchNotify(n, 1024) }); b > 64<<10 {

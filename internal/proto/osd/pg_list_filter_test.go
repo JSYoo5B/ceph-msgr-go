@@ -28,7 +28,7 @@ func TestPGListFilterEncodesObjecterLayout(t *testing.T) {
 	} {
 		plain := pgListNativeRequest()
 		filtered := plain
-		filtered.Filter = &PGListFilter{Name: "plain", Input: input}
+		filtered.Filter = &cephosd.PGListFilter{Name: "plain", Input: input}
 		a, err := encode(plain)
 		if err != nil {
 			t.Fatal(name, err)
@@ -65,12 +65,12 @@ func TestPGListFilterEncodesObjecterLayout(t *testing.T) {
 func TestPGListFilterRefusesInvalidNamesAndForeignReplies(t *testing.T) {
 	r := pgListNativeRequest()
 	for _, bad := range []string{"", strings.Repeat("x", MaxPGListFilterName+1), "pl\x00ain"} {
-		r.Filter = &PGListFilter{Name: bad}
+		r.Filter = &cephosd.PGListFilter{Name: bad}
 		if _, err := EncodePGListRequest(r, oracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 			t.Fatalf("filter name %q admitted: %v", bad, err)
 		}
 	}
-	r.Filter = &PGListFilter{Name: "plain"}
+	r.Filter = &cephosd.PGListFilter{Name: "plain"}
 	op := OperationResult{Code: ceph.OSDOpPGNLS, Offset: r.Count, Length: uint64(r.StartEpoch)}
 	reply := Reply{PG: r.PG, Result: -22, Operations: []OperationResult{op}}
 	if err := ValidatePGListReply(r, reply, false); err == nil {

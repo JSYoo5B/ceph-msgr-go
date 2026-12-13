@@ -193,9 +193,9 @@ func TestCurrentMDSMapPreservesFieldsWithoutPolicyFixups(t *testing.T) {
 	if !reflect.DeepEqual(got.Incarnations, []cephmds.RankIncarnation{{Rank: 0, Incarnation: -1}}) || !reflect.DeepEqual(got.Up, []cephmds.RankGID{{Rank: 0, GID: 50}, {Rank: 1, GID: 51}}) || !reflect.DeepEqual(got.Damaged, []int32{4}) {
 		t.Fatal("rank metadata lost")
 	}
-	expected := bytes.Clone(got.Raw)
-	blob[0] = 0
-	if !bytes.Equal(got.Raw, expected) {
+	expected := bytes.Clone(got.RequiredClientFeatures)
+	clear(blob)
+	if !bytes.Equal(got.RequiredClientFeatures, expected) {
 		t.Fatal("map aliases caller bytes")
 	}
 }
@@ -204,7 +204,7 @@ func TestMDSMapMessageFSIDEpochAndRawEnvelope(t *testing.T) {
 	blob, _ := testMDSMap()
 	m := testMDSMessage(blob)
 	got, err := DecodeMDSMapMessage(m, 4096)
-	if err != nil || got.Epoch != 23 || got.Map.Epoch != 23 || got.MapFSName != "wire-map-name" || !bytes.Equal(got.FSID[:], m.Front[:16]) || !bytes.Equal(got.Map.Raw, blob) {
+	if err != nil || got.Epoch != 23 || got.Map.Epoch != 23 || got.MapFSName != "wire-map-name" || !bytes.Equal(got.FSID[:], m.Front[:16]) || !bytes.Equal(got.RawMap, blob) {
 		t.Fatal(got, err)
 	}
 	expected := bytes.Clone(got.RawFront)

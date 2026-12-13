@@ -42,7 +42,7 @@ func sparseReadCompoundSnapshotNativeRequest(shape string) Request {
 	if !ok || !closed {
 		panic("outside closed native snapshot compound request inventory")
 	}
-	return Request{ClientInc: 1, MapEpoch: 11, Locator: Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "sparse-read-compound-snapshot-codec", Hash: 0x11223344, ReadSnap: snap, Operations: ops}
+	return Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "sparse-read-compound-snapshot-codec", Hash: 0x11223344, ReadSnap: snap, Operations: ops}
 }
 
 // TestSparseReadCompoundSnapshotMatches6FreshNativeRequests compares the 6

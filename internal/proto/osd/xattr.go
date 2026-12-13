@@ -55,13 +55,6 @@ type XattrInput struct {
 	MaxOutputBytes               uint32
 }
 
-// XattrResult preserves the raw reply union. NameLength does not return the
-// submitted name. GET can normalize ValueLength to its output length.
-type XattrResult struct {
-	NameLength, ValueLength      uint32
-	ComparisonOp, ComparisonMode uint8
-}
-
 func IsXattrOperation(code uint16) bool {
 	switch code {
 	case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
@@ -168,8 +161,8 @@ func encodeXattrUnion(e *wire.Encoder, op Operation) {
 	e.Raw(make([]byte, 18))
 }
 
-func decodeXattrUnion(d *wire.Decoder, code uint16) XattrResult {
-	x := XattrResult{NameLength: d.U32(), ValueLength: d.U32(), ComparisonOp: d.U8(), ComparisonMode: d.U8()}
+func decodeXattrUnion(d *wire.Decoder, code uint16) cephosd.XattrResult {
+	x := cephosd.XattrResult{NameLength: d.U32(), ValueLength: d.U32(), ComparisonOp: d.U8(), ComparisonMode: d.U8()}
 	for _, b := range d.Raw(18) {
 		if b != 0 {
 			d.Fail(message.ErrFrame)

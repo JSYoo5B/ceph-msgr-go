@@ -46,10 +46,10 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		default:
 		}
 	}
-	header := Operation{Code: GetOmapHeader, Omap: OmapInput{MaxOutputBytes: 8}}
-	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "a"}}}}
-	setHeader := Operation{Code: SetOmapHeader, Omap: OmapInput{Header: []byte{1}}}
-	remove := Operation{Code: RemoveOmapKeys, Omap: OmapInput{Keys: []string{"a"}}}
+	header := Operation{Code: GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 8}}
+	set := Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "a"}}}}
+	setHeader := Operation{Code: SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte{1}}}
+	remove := Operation{Code: RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"a"}}}
 	clear := Operation{Code: ClearOmap}
 	zeroBudget, frameBudget := header, header
 	zeroBudget.Omap.MaxOutputBytes, frameBudget.Omap.MaxOutputBytes = 0, refOf(c).options.MaxFrameSize+1
@@ -58,7 +58,7 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 	for _, edit := range []func(*Operation){
 		func(op *Operation) { op.Omap.StartAfter = "a" },
 		func(op *Operation) { op.Omap.Keys = []string{} },
-		func(op *Operation) { op.Omap.Entries = []OmapEntry{} },
+		func(op *Operation) { op.Omap.Entries = []cephosd.OmapEntry{} },
 		func(op *Operation) { op.Omap.Header = []byte{} },
 		func(op *Operation) { op.Data = []byte{1} },
 		func(op *Operation) { op.Length = 1 },
@@ -81,16 +81,16 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 		op.Xattr.Name = "attr"
 		check("mutation xattr union", osdproto.ErrRequest, op)
 	}
-	check("set duplicate keys", osdproto.ErrRequest, Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "\x00"}, {Key: "\x00", Value: []byte{1}}}}})
-	check("remove duplicate keys", osdproto.ErrRequest, Operation{Code: RemoveOmapKeys, Omap: OmapInput{Keys: []string{"", ""}}})
-	check("set keys variant", osdproto.ErrRequest, Operation{Code: SetOmapValues, Omap: OmapInput{Keys: []string{}}})
-	check("set header variant", osdproto.ErrRequest, Operation{Code: SetOmapValues, Omap: OmapInput{Header: []byte{}}})
-	check("remove entries variant", osdproto.ErrRequest, Operation{Code: RemoveOmapKeys, Omap: OmapInput{Entries: []OmapEntry{}}})
-	check("clear header variant", osdproto.ErrRequest, Operation{Code: ClearOmap, Omap: OmapInput{Header: []byte{}}})
-	check("non-OMAP entries variant", osdproto.ErrRequest, Operation{Code: Stat, Omap: OmapInput{Entries: []OmapEntry{}}})
-	check("non-OMAP header variant", osdproto.ErrRequest, Operation{Code: Stat, Omap: OmapInput{Header: []byte{}}})
-	check("large header", messenger.ErrLimitExceeded, Operation{Code: SetOmapHeader, Omap: OmapInput{Header: make([]byte, refOf(c).options.MaxFrameSize)}})
-	check("large value", messenger.ErrLimitExceeded, Operation{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: make([]byte, refOf(c).options.MaxFrameSize)}}}})
+	check("set duplicate keys", osdproto.ErrRequest, Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "\x00"}, {Key: "\x00", Value: []byte{1}}}}})
+	check("remove duplicate keys", osdproto.ErrRequest, Operation{Code: RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"", ""}}})
+	check("set keys variant", osdproto.ErrRequest, Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Keys: []string{}}})
+	check("set header variant", osdproto.ErrRequest, Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Header: []byte{}}})
+	check("remove entries variant", osdproto.ErrRequest, Operation{Code: RemoveOmapKeys, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{}}})
+	check("clear header variant", osdproto.ErrRequest, Operation{Code: ClearOmap, Omap: cephosd.OmapInput{Header: []byte{}}})
+	check("non-OMAP entries variant", osdproto.ErrRequest, Operation{Code: Stat, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{}}})
+	check("non-OMAP header variant", osdproto.ErrRequest, Operation{Code: Stat, Omap: cephosd.OmapInput{Header: []byte{}}})
+	check("large header", messenger.ErrLimitExceeded, Operation{Code: SetOmapHeader, Omap: cephosd.OmapInput{Header: make([]byte, refOf(c).options.MaxFrameSize)}})
+	check("large value", messenger.ErrLimitExceeded, Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: make([]byte, refOf(c).options.MaxFrameSize)}}}})
 	failOK := clear
 	failOK.Flags = FailOK
 	for _, ops := range [][]Operation{{set, header}, {setHeader, header}, {failOK, osdOmapOp(GetOmapKeys)}, {remove, {Code: Stat}, osdOmapOp(GetOmapValuesByKeys)}} {
@@ -102,25 +102,25 @@ func TestOSDOmapWriteInvalidInputsNeverAllocateTIDOrSend(t *testing.T) {
 }
 
 func TestOSDOmapEntryPreBoundRejectsImpossibleMaps(t *testing.T) {
-	entries := make([]OmapEntry, 9)
-	if err := osdOmapEntryBound([]Operation{{Code: SetOmapValues, Omap: OmapInput{Entries: entries[:8]}}}, 64); err != nil {
+	entries := make([]cephosd.OmapEntry, 9)
+	if err := osdOmapEntryBound([]Operation{{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: entries[:8]}}}, 64); err != nil {
 		t.Fatal("encodable entry count rejected by the pre-bound", err)
 	}
-	if err := osdOmapEntryBound([]Operation{{Code: Stat}, {Code: SetOmapValues, Omap: OmapInput{Entries: entries}}}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
+	if err := osdOmapEntryBound([]Operation{{Code: Stat}, {Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: entries}}}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("impossible entry count was copied before encoding", err)
 	}
-	shared := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: entries[:5]}}
+	shared := Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: entries[:5]}}
 	if err := osdOmapEntryBound([]Operation{shared, shared}, 64); !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("per-operation bound let a vector copy an impossible request-wide entry count", err)
 	}
 }
 
 func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
-	header := Operation{Code: GetOmapHeader, Omap: OmapInput{MaxOutputBytes: 8}}
-	entries := []OmapEntry{{Key: "z", Value: []byte("Z")}, {Key: ""}, {Key: "\x00", Value: []byte{0xff}}}
-	set := Operation{Code: SetOmapValues, Omap: OmapInput{Entries: entries}}
-	setHeader := Operation{Code: SetOmapHeader, Omap: OmapInput{Header: []byte{0, 0xff}}}
-	remove := Operation{Code: RemoveOmapKeys, Omap: OmapInput{Keys: []string{"b", "\x00"}}}
+	header := Operation{Code: GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 8}}
+	entries := []cephosd.OmapEntry{{Key: "z", Value: []byte("Z")}, {Key: ""}, {Key: "\x00", Value: []byte{0xff}}}
+	set := Operation{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: entries}}
+	setHeader := Operation{Code: SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte{0, 0xff}}}
+	remove := Operation{Code: RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"b", "\x00"}}}
 	clear := Operation{Code: ClearOmap}
 	failOKClear := clear
 	failOKClear.Flags = FailOK
@@ -152,7 +152,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 		{name: "mutation reply changed input length", ops: []Operation{setHeader}, flags: ondisk, lengths: []uint64{3}, outputs: []string{""}, invalid: true},
 		{name: "clear reply invents input length", ops: []Operation{clear}, flags: ondisk, lengths: []uint64{1}, outputs: []string{""}, invalid: true},
 		{name: "header reply changed offset", ops: []Operation{header}, lengths: []uint64{0}, outputs: []string{""}, invalid: true, edit: func(m *message.Message) { binary.LittleEndian.PutUint64(m.Front[68:76], 1) }},
-		{name: "header exceeds local budget", ops: []Operation{{Code: GetOmapHeader, Omap: OmapInput{MaxOutputBytes: 2}}}, lengths: []uint64{0}, outputs: []string{"000102"}, invalid: true, limit: true},
+		{name: "header exceeds local budget", ops: []Operation{{Code: GetOmapHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 2}}}, lengths: []uint64{0}, outputs: []string{"000102"}, invalid: true, limit: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, peers, dials := osdTestClient(t)
@@ -172,7 +172,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 			if !write {
 				input.ModificationTime = Time{}
 			}
-			callerEntries := append([]OmapEntry(nil), entries...)
+			callerEntries := append([]cephosd.OmapEntry(nil), entries...)
 			type response struct {
 				reply Reply
 				err   error
@@ -250,7 +250,7 @@ func TestOSDOmapWriteSentRepliesAndTerminalFaults(t *testing.T) {
 					t.Fatal("valid OMAP reply failed session or lost aggregate", got.reply, o.session.Err())
 				}
 				for i, op := range got.reply.Operations {
-					if op.Code != tc.ops[i].Code || op.Result != results[i] || op.Offset != 0 || op.Length != tc.lengths[i] || op.Xattr != (XattrResult{}) || !bytes.Equal(op.Data, outputs[i]) {
+					if op.Code != tc.ops[i].Code || op.Result != results[i] || op.Offset != 0 || op.Length != tc.lengths[i] || op.Xattr != (cephosd.XattrResult{}) || !bytes.Equal(op.Data, outputs[i]) {
 						t.Fatal("OMAP raw header/mutation result rewritten", i, op)
 					}
 				}
@@ -286,9 +286,9 @@ func TestOSDOmapMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	}
 	peer := <-peers
 	for _, op := range []Operation{
-		{Code: SetOmapValues, Omap: OmapInput{Entries: []OmapEntry{{Key: "k", Value: []byte{1}}}}},
-		{Code: SetOmapHeader, Omap: OmapInput{Header: []byte{2}}},
-		{Code: RemoveOmapKeys, Omap: OmapInput{Keys: []string{"k"}}},
+		{Code: SetOmapValues, Omap: cephosd.OmapInput{Entries: []cephosd.OmapEntry{{Key: "k", Value: []byte{1}}}}},
+		{Code: SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte{2}}},
+		{Code: RemoveOmapKeys, Omap: cephosd.OmapInput{Keys: []string{"k"}}},
 		{Code: ClearOmap},
 	} {
 		ctx, cancel := context.WithCancel(context.Background())

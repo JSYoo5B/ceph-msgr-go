@@ -204,7 +204,7 @@ func TestMDSRoleControlMatchesNativeEncoder(t *testing.T) {
 				t.Fatal(err)
 			}
 			m, err := DecodeMDSMapMessage(nativeMDSRoleMessage(t, vectors, name), wire.DefaultLimit)
-			if err != nil || m.FSID != fsid || m.Epoch != receipt.Epoch || m.Map.Epoch != receipt.Epoch || !bytes.Equal(m.Map.Raw, mdsRoleHex(t, receipt.Map)) {
+			if err != nil || m.FSID != fsid || m.Epoch != receipt.Epoch || m.Map.Epoch != receipt.Epoch || !bytes.Equal(m.RawMap, mdsRoleHex(t, receipt.Map)) {
 				t.Fatalf("native %s decodes to epoch %d/%d: %v", name, m.Epoch, m.Map.Epoch, err)
 			}
 			if name == "mdsmap-null" {

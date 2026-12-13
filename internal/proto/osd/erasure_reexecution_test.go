@@ -59,7 +59,7 @@ func TestErasureReexecutedVectorRefusedOnShardEncoders(t *testing.T) {
 		"stat-read":           {{Code: ceph.OSDOpStat}, read},
 		"getxattrs-read":      {{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 64}}, read},
 		"cmpext-getxattr":     {{Code: ceph.OSDOpCompareExtent, Length: 1, Data: []byte{1}}, {Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "a", MaxOutputBytes: 64}}},
-		"read-omap-values":    {read, {Code: ceph.OSDOpOmapGetValues, Omap: OmapInput{MaxEntries: 4, MaxOutputBytes: 64}}},
+		"read-omap-values":    {read, {Code: ceph.OSDOpOmapGetValues, Omap: cephosd.OmapInput{MaxEntries: 4, MaxOutputBytes: 64}}},
 		"read-read-mode-call": {read, {Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 64}}},
 	}
 	admitted := map[string][]Operation{

@@ -14,7 +14,7 @@ func backoffUnitRequest(t *testing.T, object cephosd.PGCursor, pg osdproto.PG, s
 	t.Helper()
 	m, err := osdproto.EncodeRequestV8(osdproto.V8Request{PG: pg, Shard: shard, Request: osdproto.Request{
 		MapEpoch: epoch, Object: object.Object, Hash: object.Hash, ReadSnap: snap,
-		Locator:    osdproto.Locator{Pool: object.Pool, Key: object.Key, Namespace: object.Namespace, Hash: -1},
+		Locator:    cephosd.Locator{Pool: object.Pool, Key: object.Key, Namespace: object.Namespace, Hash: -1},
 		Operations: []osdproto.Operation{{Code: ceph.OSDOpStat}},
 	}}, (1<<8)|(1<<9)|(1<<21)|(1<<30)|(1<<56)|(1<<57), 4096)
 	if err != nil {
