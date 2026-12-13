@@ -364,3 +364,43 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		t.Fatalf("authorized peers %+v", seen)
 	}
 }
+
+// DialManager tries a snapshot of its addresses: a DialContext that changes
+// a later entry of the caller's vector while the first candidate fails does
+// not change the fallback.
+func TestMDSDialManagerTriesTheAddressSnapshot(t *testing.T) {
+	f := newFakeMDSMon(t)
+	addresses := []ceph.Address{
+		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.6:6800")},
+		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")},
+	}
+	var mu sync.Mutex
+	var dialed []string
+	d := dialTestMDS(t, f, func(o *Options) {
+		monitors := o.DialContext
+		o.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
+			if endpoint != "192.0.2.6:6800" && endpoint != "192.0.2.7:6800" && endpoint != "192.0.2.8:6800" {
+				return monitors(ctx, network, endpoint)
+			}
+			mu.Lock()
+			dialed = append(dialed, endpoint)
+			mu.Unlock()
+			addresses[1].Endpoint = netip.MustParseAddrPort("192.0.2.8:6800")
+			return nil, errors.New("refused")
+		}
+	})
+	f.Next(t)
+	if err := d.SetMessengerName(0); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := d.DialManager(ctx, 99, addresses); err == nil {
+		t.Fatal("MGR session over refused addresses")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(dialed, []string{"192.0.2.6:6800", "192.0.2.7:6800"}) {
+		t.Fatalf("dialed %v", dialed)
+	}
+}

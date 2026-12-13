@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -164,7 +165,9 @@ func (o *Daemon) DialManager(ctx context.Context, globalID uint64, addresses []c
 	}
 	self := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: policy.OSDMgrFeatures, Required: policy.OSDPeerRequiredFeatures}
 	var failures []error
-	for _, address := range addresses {
+	// Iterate over a snapshot: the caller's DialContext runs synchronously
+	// for each candidate and must not change the fallback order or values.
+	for _, address := range slices.Clone(addresses) {
 		if address.Type != 2 {
 			continue
 		}

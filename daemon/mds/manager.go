@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"slices"
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -109,7 +110,9 @@ func (m *Daemon) DialManager(ctx context.Context, globalID uint64, addresses []c
 		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
 	}
 	var failures []error
-	for _, address := range addresses {
+	// Iterate over a snapshot: the caller's DialContext runs synchronously
+	// for each candidate and must not change the fallback order or values.
+	for _, address := range slices.Clone(addresses) {
 		if address.Type != 2 {
 			continue
 		}
