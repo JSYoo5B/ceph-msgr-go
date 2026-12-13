@@ -23,6 +23,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -250,6 +251,9 @@ func TestCephMgrTicketPrincipalsIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
+	}
+	if testcluster.HostRelay() {
+		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()

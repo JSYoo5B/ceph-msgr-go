@@ -181,6 +181,9 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
 		t.Skip("requires the disposable one-OSD two-MGR fixture")
 	}
+	if testcluster.HostRelay() {
+		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	if _, admitted := wipeDump(t, ctx, controlDir, "wipe-admission"); !admitted {
