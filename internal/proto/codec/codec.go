@@ -2,7 +2,7 @@
 // daemon-role messages and their bounded encoder (MonEncoder, MonDecoder),
 // versioned-structure and container decoding, and the error values those
 // rules refuse with. The rules below were written for the MON role's messages
-// (internal/monrole parts 2 and 3) and apply to every daemon-role codec built
+// (daemon/mon parts 2 and 3) and apply to every daemon-role codec built
 // on MonEncoder and MonDecoder.
 //
 // Versions. Each decoder admits exactly the header version and compat a

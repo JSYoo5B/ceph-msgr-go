@@ -722,7 +722,7 @@ func (r *mdsRoleRank) close() {
 // (mds.Dial and mds.Daemon.Serve) as rank 1 of the owned filesystem of
 // mgr-peer-mds beside its stock MDS at rank 0, the test being the consumer
 // above the library, and drives the stock inter-rank exchanges against it
-// (internal/mdsrole part 2, "Finite fixtures" and "Restart oracle").
+// (daemon/mds part 2, "Finite fixtures" and "Restart oracle").
 //
 // Rank 1: after `fs set max_mds 2` the MON gives the Go standby rank 1 in
 // up:creating; the consumer sets the messenger name to the rank and beacons

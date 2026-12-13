@@ -22,7 +22,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// CLIENT sessions of the MDS messenger (internal/mdsrole part 4;
+// CLIENT sessions of the MDS messenger (daemon/mds part 4;
 // messenger.go states the session policy). The client-traffic codecs
 // are internal/proto/mds server_messages.go, whose comments name the pinned
 // encoders, the header versions each session's features admit and what

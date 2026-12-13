@@ -20,7 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// OSD role cluster sessions (internal/osdrole, "Part 2: peering and
+// OSD role cluster sessions (daemon/osd, "Part 2: peering and
 // replication", and "Cluster-session reset, restart and resumption"). A
 // stock OSD's ms_cluster serves and dials OSD peers at their cluster
 // addresses under lossless_peer(osd_required) (not lossy, not server,

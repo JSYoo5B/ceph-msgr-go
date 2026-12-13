@@ -12,7 +12,7 @@ import (
 )
 
 // The accepting OSD's side of the client operation envelopes
-// (internal/osdrole "Client operation traffic at an accepting OSD"): MOSDOp
+// (daemon/osd "Client operation traffic at an accepting OSD"): MOSDOp
 // as a stock librados client or OSD objecter writes it, and the
 // MOSDOpReply and MWatchNotify an OSD writes back. Independently
 // implemented from Ceph v20.2.4, commit
@@ -47,7 +47,7 @@ type ReqID struct {
 // SERVER_TENTACLE a stock OSD rewrites an erasure-coded shard other than 0
 // (osd/OSD.cc ms_fast_dispatch, OSDMap::pgtemp_undo_primaryfirst) before
 // using it; Shard is delivered unrewritten and the consumer applies that
-// rule (internal/osdrole, "Feature contracts and advertisement").
+// rule (daemon/osd, "Feature contracts and advertisement").
 //
 // ReqID is the osd_reqid_t as written: a stock client leaves its name and
 // TID empty, with the client incarnation, and the stock OSD substitutes

@@ -22,7 +22,7 @@ import (
 )
 
 // Client operation traffic at the OSD role's public acceptor
-// (internal/osdrole, "Client operation traffic at an accepting OSD"; part 4).
+// (daemon/osd, "Client operation traffic at an accepting OSD"; part 4).
 // A stock OSD's ms_public admits clients and OSD objecter peers under
 // stateless_registered_server(0) (ceph/ceph/blob/v20.2.4/src/ceph_osd.cc),
 // and OSD::ms_fast_dispatch (osd/OSD.cc) queues CEPH_MSG_OSD_OP 42 and
@@ -45,7 +45,7 @@ import (
 //     backoff state, routes nothing by PG and checks no caps; it never
 //     replies, acknowledges or shares a map on its own.
 //
-// Versions (internal/osdrole, "Admitted header versions"). The acceptor
+// Versions (daemon/osd, "Admitted header versions"). The acceptor
 // advertises the MOSDOp and MOSDOpReply selectors (OSDPublicFeatures), so a
 // Tentacle peer writes MOSDOp 9/3; a session without the full SERVER_SQUID
 // mask is admitted MOSDOp 8/3 only, and any other version ends the

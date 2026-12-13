@@ -10,7 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Erasure-coded sub-operations (internal/osdrole part 2), shared by the
+// Erasure-coded sub-operations (daemon/osd part 2), shared by the
 // legacy and optimized EC backends. Sources are named in osd_peering.go; the
 // nested ECSubWrite, ECSubWriteReply, ECSubRead and ECSubReadReply are
 // ceph/ceph/blob/v20.2.4/src/osd/ECMsgTypes.cc.

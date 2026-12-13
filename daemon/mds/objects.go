@@ -20,7 +20,7 @@ import (
 )
 
 // MDS daemon role, part 3: role-authenticated journal and metadata object
-// traffic (internal/mdsrole). A stock MDS's Objecter shares the MDS
+// traffic (daemon/mds). A stock MDS's Objecter shares the MDS
 // messenger (MDSRank::MDSRank), so its OSD sessions are MDS sessions: they
 // present HELLO entity type MDS, the daemon's messenger name as CLIENT_IDENT
 // numeric name (the rank it holds) and its address vector, with a CephX OSD

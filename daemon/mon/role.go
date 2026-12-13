@@ -44,7 +44,7 @@ import (
 //     mon. sealed with the MGR rotating secret the consumer supplies.
 //   - OSD, MDS and MGR messengers (Listen): stateless service sessions
 //     authenticated by AUTH_MODE_MON like clients, each advertised the
-//     mask of its type (messenger role.go): the bits a stock
+//     mask of its type (internal/policy mon_role.go): the bits a stock
 //     daemon requires of a MON and those that select the current form of
 //     the maps the MON pushes to it.
 //

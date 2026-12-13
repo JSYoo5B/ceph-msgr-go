@@ -19,7 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MDS-peer sessions of the MDS messenger (internal/mdsrole part 2;
+// MDS-peer sessions of the MDS messenger (daemon/mds part 2;
 // messenger.go states the session policy). The cache and migrator
 // messages are the codec's (internal/proto/mds peer_messages.go, peer_cache.go
 // and peer_migrator.go), whose comments name the pinned encoders, the

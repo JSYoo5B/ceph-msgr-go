@@ -3,7 +3,7 @@ package policy
 import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 // Feature masks of the MDS daemon role's MON, MGR and command sessions (part
-// 1 of the internal/mdsrole contract), its OSD sessions (part 3), its
+// 1 of the daemon/mds contract), its OSD sessions (part 3), its
 // MDS-peer sessions (part 2) and its CLIENT sessions (part 4). Bit numbers are from
 // ceph/ceph/blob/v20.2.4/src/include/ceph_features.h; a feature of
 // incarnation 2 also needs bit 57 and one of incarnation 3 bits 57 and 28,
@@ -72,7 +72,7 @@ const (
 )
 
 // MDSOSDFeatures is what the MDS role advertises on an OSD session (part 3 of
-// the internal/mdsrole contract), the session of the stock MDS's Objecter.
+// the daemon/mds contract), the session of the stock MDS's Objecter.
 // Beyond the base Features:
 //
 //   - OBJECTLOCATOR (8) and PGID64 (9): they select the MOSDOp v6 and

@@ -13,7 +13,7 @@ import (
 )
 
 // OSD peering and replication messages between OSDs on the cluster session
-// (internal/osdrole part 2). Types are from
+// (daemon/osd part 2). Types are from
 // ceph/ceph/blob/v20.2.4/src/msg/Message.h; layouts and header versions are
 // the pinned message headers named on each type, and the nested structures
 // are from ceph/ceph/blob/v20.2.4/src/osd/osd_types.h and osd_types.cc,

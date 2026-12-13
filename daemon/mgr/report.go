@@ -18,7 +18,7 @@ import (
 // checks, an encoded ServiceMap when it changed, its progress events and its
 // own GID in the front, and a PGMapDigest in the data segment. Here every
 // part is the consumer's: the library encodes what the consumer supplies
-// (internal/proto/mgr report.go), adds this daemon's global ID and carries
+// (internal/proto/mgr mgr_report.go), adds this daemon's global ID and carries
 // it on one MON session. It computes no statistic, aggregates no PGMap,
 // keeps no report schedule and resends nothing. The digest is the
 // consumer's pre-encoded PGMapDigest in the encoding a Tentacle MGR uses

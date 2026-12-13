@@ -252,7 +252,7 @@
 //     header (messages/MOSDMap.h lines 106-115) and MMDSMap's nested map form
 //     (messages/MMDSMap.h lines 72-75), which the MON sends in part 3:
 //     advertised to clients, OSDs and MDSs for those encoders, and to a MGR
-//     peer for MOSDMap (session.MonClientPeerFeatures and the OSD, MDS and
+//     peer for MOSDMap (policy.MonClientPeerFeatures and the OSD, MDS and
 //     MGR masks beside it). On the mon-mgrc session no
 //     message reads it (MMgrOpen, MMgrReport, MMonMgrReport, MMgrConfigure,
 //     MMgrClose): admission-only there.
@@ -299,7 +299,7 @@
 //     connector (observed, TestCephMonRoleIntegration); CRUSH_V2 follows once
 //     a rule needs it. They select CRUSH encodings inside OSDMap, which are
 //     consumer bytes here. Admission-only on MON-peer sessions
-//     (session.MonPeerFeatures).
+//     (policy.MonPeerFeatures).
 //
 // Until a bit is advertised, a stock peer's OP_MISSING_FEATURES, NAK, ignored
 // sync request or IDENT_MISSING_FEATURES is a reported refusal outcome, never
@@ -458,13 +458,13 @@
 // # Part 1: sessions and authentication
 //
 // Implemented. The contract of each item is in the doc comments of its code:
-// the lossless MON-peer registry, connector and acceptor (session.Lossless,
-// session.Link and the acceptor in messenger), the MON-peer and
+// the lossless MON-peer registry, connector and acceptor (messenger.Lossless,
+// messenger.Link and messenger.Accept), the MON-peer and
 // MON-to-MGR authorizers and the MON-peer verifier
 // (cephx.NewMonPeerAuthorizer, cephx.NewMonMgrAuthorizer,
 // cephx.NewMonPeerVerifier), the AUTH_MODE_MON server (cephx.MonAuthServer
 // with the consumer's cephx.MonKeyServer), the mon-mgrc connector
-// (session.HandshakeMonMgrc), and the public endpoint (mon.Endpoint,
+// (policy.HandshakeMonMgrc), and the public endpoint (mon.Endpoint,
 // its Listener, Peer and MgrSession). The evidence is
 // TestMonRoleNativeTranscript and TestMonRoleNativeRefusals (internal/cephx),
 // TestLosslessFramesMatchNativeAssembly (messenger) and
@@ -616,7 +616,7 @@
 // No message of this role selects its header version by content: every
 // conditional header version in the pinned message headers tests session
 // features, except MClientSession and MClientReconnect, which are CephFS
-// messages outside this role (package internal/mdsrole). The MMonHealthChecks
+// messages outside this role (package daemon/mds). The MMonHealthChecks
 // header is 1/0. Nested messages in MForward and MRoute are bounded separately
 // (header, old footer, each segment) and delivered as raw envelopes. MMonPing
 // padding is bounded by the session's message limit.
@@ -720,8 +720,8 @@
 // Implemented. The contract of each message is in the doc comments of its
 // code: the codecs in internal/proto/mon (mon_service.go), internal/proto/osd
 // (mon_service_osd.go), internal/proto/mgr (mon_service_mgr.go), internal/proto/maps (mgr_beacon_decode.go) and internal/proto/mds,
-// the client, OSD, MDS and MGR session masks in messenger
-// (role.go), and the public types and Peer.SendMessage in this package
+// the client, OSD, MDS and MGR session masks in internal/policy
+// (mon_role.go), and the public types and Peer.SendMessage in this package
 // (messages.go). The evidence is TestMonMessagesDecodeNative,
 // TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (this package),
 // TestMonServiceOSDControlMatchesNative and TestMonServicePingMatchesNative

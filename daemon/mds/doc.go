@@ -212,7 +212,7 @@
 // # Feature contracts and advertisement
 //
 // Bit numbers and incarnation masks are from include/ceph_features.h; see
-// package internal/osdrole for how HAVE_FEATURE tests a mask with its
+// package daemon/osd for how HAVE_FEATURE tests a mask with its
 // incarnation marker bits.
 //
 //   - MMDSMap re-encodes the nested MDSMap with the session's features when
@@ -486,7 +486,7 @@
 // (resolve ack, rejoin ack, discover reply, export acks, notify acks, cap
 // acks) is an explicit consumer call bound to the receiving session. Send
 // outcomes and generations follow the OSD role's cluster-session decisions
-// (package internal/osdrole), because the policy is the same: messages carried
+// (package daemon/osd), because the policy is the same: messages carried
 // across a partial reset or a peer restart keep their send handles and stay
 // uncertain for the generation they were first written in.
 //
