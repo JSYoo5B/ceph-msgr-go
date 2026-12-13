@@ -464,6 +464,11 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	if _, err := f.osd(t, daemontest.OSDPeerConfig{Osd: 3}); err == nil {
 		t.Fatal("a peer beyond MaxPeers got SERVER_IDENT")
 	}
+	// The peer sees the refusal before the listener records it, so read
+	// the record before reading State.
+	if refusal, err := f.listener.WaitRefusal(ctx, refusal.Sequence); err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: MGR peer or pending-session limit reached") {
+		t.Fatal("peer limit", refusal, err)
+	}
 	if s := f.listener.State(); s.Peers != 2 || s.Accepted != 2 || s.Refused != 2 {
 		t.Fatal("state", s)
 	}
