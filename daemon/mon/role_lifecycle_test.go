@@ -90,20 +90,27 @@ func mgrTransport(t *testing.T, ch <-chan *messenger.Transport) *messenger.Trans
 // nextTransportMessage reads frames from tr until a MESSAGE arrives.
 func nextTransportMessage(t *testing.T, tr *messenger.Transport) message.Message {
 	t.Helper()
-	if err := tr.Conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	m, err := readTransportMessage(tr)
+	if err != nil {
 		t.Fatal(err)
+	}
+	return m
+}
+
+// readTransportMessage reads frames from tr until a MESSAGE arrives, for
+// at most 5 seconds. Unlike nextTransportMessage it may run in its own
+// goroutine.
+func readTransportMessage(tr *messenger.Transport) (message.Message, error) {
+	if err := tr.Conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return message.Message{}, err
 	}
 	for {
 		f, err := framelink.Reader(tr).Read()
 		if err != nil {
-			t.Fatal(err)
+			return message.Message{}, err
 		}
 		if f.Tag == transport.Message {
-			m, err := transport.DecodeMessage(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return m
+			return transport.DecodeMessage(f)
 		}
 	}
 }
@@ -768,13 +775,28 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 	}
 }
 
+// smallSocketBuffer bounds both socket buffers of a connection so that a
+// frame of several hundred KiB cannot sit in them unread, whatever the
+// platform's default buffer sizes are.
+const smallSocketBuffer = 16 << 10
+
 // A mon-mgrc Send copies its message only once admitted: one refused
 // because every send slot is taken (MaxQueuedMessages) or because the
 // session ended copies nothing, and a slot is free again after its Send.
 func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	mgrSecret := monTestKey(t, cephx.AES256K, 0x56)
 	mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
-	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) { o.MaxQueuedMessages = 1 })
+	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) {
+		o.MaxQueuedMessages = 1
+		o.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			var d net.Dialer
+			conn, err := d.DialContext(ctx, network, address)
+			if err == nil {
+				err = conn.(*net.TCPConn).SetWriteBuffer(smallSocketBuffer)
+			}
+			return conn, err
+		}
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
@@ -782,6 +804,9 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := mgrTransport(t, mgrAccepted)
+	if err := tr.Conn.(*net.TCPConn).SetReadBuffer(smallSocketBuffer); err != nil {
+		t.Fatal(err)
+	}
 	big := presence.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
 	const refused = 8
 	refuse := func(stage string, send func() error) {
@@ -806,11 +831,25 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	})
 	<-mgr.sends
 	big.Front[0] = 3
+	// Send returns once the frame is written, which needs the MGR to read
+	// it whenever the frame exceeds what the socket buffers hold (small on
+	// purpose here, and by default on macOS), so the MGR reads meanwhile.
+	type delivery struct {
+		m   message.Message
+		err error
+	}
+	delivered := make(chan delivery, 1)
+	go func() {
+		m, err := readTransportMessage(tr)
+		delivered <- delivery{m, err}
+	}()
 	if err := mgr.Send(ctx, big); err != nil {
 		t.Fatalf("send with a free slot: %v", err)
 	}
-	if m := nextTransportMessage(t, tr); m.Front[0] != 3 {
-		t.Fatalf("delivered %d", m.Front[0])
+	if d := <-delivered; d.err != nil {
+		t.Fatalf("MGR read: %v", d.err)
+	} else if d.m.Front[0] != 3 {
+		t.Fatalf("delivered %d", d.m.Front[0])
 	}
 	if n := len(mgr.sends); n != 0 {
 		t.Fatalf("%d send slots still held", n)
