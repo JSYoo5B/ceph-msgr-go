@@ -349,9 +349,41 @@ cat >$WORK/b001/importcfg << 'EOF' # internal
 packagefile example.invalid/leaf=$WORK/b002/_pkg_.a
 EOF
 /usr/local/go/pkg/tool/linux_amd64/compile -o $WORK/b001/_pkg_.a -trimpath "$WORK/b001=>" -p main -lang=go1.25
-C:\hostedtoolcache\go\pkg\tool\windows_amd64\compile.exe -o $WORK\b003\_pkg_.a -p example.invalid/win
+/usr/local/go/pkg/tool/linux_amd64/compile -o $WORK/b003/_pkg_.a -p example.invalid/bare
 /usr/local/go/pkg/tool/linux_amd64/link -o $WORK/b001/exe/a.out -importcfg $WORK/b001/importcfg.link -p main
 /usr/local/go/pkg/tool/linux_amd64/vet $WORK/b004/vet.cfg -p example.invalid/vetted
+"""
+
+# `go build -n` on Windows as Go go1.25.0 and go1.27.4 print it: the package
+# header comes from src/cmd/go/internal/work/exec.go, the compiler arguments
+# from gc.go and the command line from joinUnambiguously and fmtCmd in
+# shell.go. The tool path is filepath.Join(build.ToolDir, "compile") + ".exe";
+# joinUnambiguously prints any argument that strconv.Quote changes beyond the
+# two quotes in its quoted form, so the backslashes of a Windows path come out
+# doubled inside quotes, and fmtCmd replaces that quoted form of the work
+# directory with $WORK too. mkdir and cat lines are formatted directly, with
+# single backslashes. The last compiler path has a space, which
+# joinUnambiguously quotes on every platform.
+WINDOWS_PLAN = r"""mkdir -p $WORK\b002\
+
+#
+# example.invalid/win
+#
+
+cat >$WORK\b002\importcfg << 'EOF' # internal
+# import config
+EOF
+"C:\\hostedtoolcache\\windows\\go\\1.25.0\\x64\\pkg\\tool\\windows_amd64\\compile.exe" -o "$WORK\\b002\\_pkg_.a" -trimpath "$WORK\\b002=>" -p example.invalid/win -lang=go1.25 -complete -buildid abc/abc -goversion go1.25.0 -c=4 -nolocalimports -importcfg "$WORK\\b002\\importcfg" -pack "D:\\a\\tested\\win\\win.go"
+"C:\\hostedtoolcache\\windows\\go\\1.25.0\\x64\\pkg\\tool\\windows_amd64\\buildid.exe" -w "$WORK\\b002\\_pkg_.a" # internal
+mkdir -p $WORK\b001\
+
+#
+# example.invalid/cmd/win
+#
+
+"C:\\hostedtoolcache\\windows\\go\\1.27.4\\x64\\pkg\\tool\\windows_amd64\\compile.exe" -o "$WORK\\b001\\_pkg_.a" -trimpath "$WORK\\b001=>" -p main -lang=go1.25 -complete -pack "D:\\a\\tested\\cmd\\win\\main.go"
+"C:\\hostedtoolcache\\windows\\go\\1.27.4\\x64\\pkg\\tool\\windows_amd64\\link.exe" -o "$WORK\\b001\\exe\\a.out.exe" -importcfg "$WORK\\b001\\importcfg.link" -p main
+"/opt/go root/pkg/tool/linux_amd64/compile" -o $WORK/b003/_pkg_.a -trimpath "$WORK/b003=>" -p example.invalid/space -lang=go1.25
 """
 
 
@@ -360,8 +392,27 @@ class ProbeTest(unittest.TestCase):
         # A command package is named by its header, not the compiler's -p
         # main; an invocation without a header keeps -p.
         self.assertEqual(go_cache.compiled_packages(COMPILE_PLAN),
-                         ["example.invalid/leaf", "example.invalid/cmd/one", "example.invalid/win"])
+                         ["example.invalid/leaf", "example.invalid/cmd/one", "example.invalid/bare"])
         self.assertEqual(go_cache.compiled_packages(""), [])
+
+    def test_quoted_compiler_paths(self):
+        expected = ["example.invalid/win", "example.invalid/cmd/win", "example.invalid/space"]
+        self.assertEqual(go_cache.compiled_packages(WINDOWS_PLAN), expected)
+        self.assertEqual(go_cache.compiled_packages(WINDOWS_PLAN.replace("\n", "\r\n")), expected)
+
+    def test_only_the_compiler_as_the_first_word_counts(self):
+        tool = r'"C:\\go\\pkg\\tool\\windows_amd64\\'
+        for line in (tool + r'compiler.exe" -o x -p example.invalid/a',
+                     tool + r'xcompile.exe" -o x -p example.invalid/a',
+                     tool + r'compile.exe -o x -p example.invalid/a',
+                     tool + r'compile.exe"-o x -p example.invalid/a',
+                     r'"C:\\go\\compile.exe\" -o x -p example.invalid/a',
+                     tool + r'vet.exe" ' + tool + r'compile.exe" -p example.invalid/a',
+                     "echo /usr/local/go/pkg/tool/linux_amd64/compile -o x -p example.invalid/a",
+                     "/usr/local/go/pkg/tool/linux_amd64/xcompile -o x -p example.invalid/a",
+                     "/usr/local/go/pkg/tool/linux_amd64/compile -o x -pack"):
+            with self.subTest(line=line):
+                self.assertEqual(go_cache.compiled_packages(line), [])
 
     def test_summary_and_outputs(self):
         calls = []
@@ -385,13 +436,13 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(calls, [(".", ["env", "GOMODCACHE"]), (".", ["list", "-deps", "./..."]),
                                  (".", ["build", "-n", "./..."])])
         self.assertEqual(result, {"modules": {".": {"packages": 3,
-                                                    "compile": ["example.invalid/cmd/one", "example.invalid/leaf",
-                                                                "example.invalid/win"]}},
+                                                    "compile": ["example.invalid/bare", "example.invalid/cmd/one",
+                                                                "example.invalid/leaf"]}},
                                   "downloaded": 1, "downloaded_bytes": 7, "seconds": 2.5})
         text = go_cache.probe_summary(result, listed=2)
         self.assertIn("| . | 3 | 3 | 0 |", text)
         self.assertIn("The probe took 2.5 s and downloaded 1 module zips", text)
-        self.assertIn("`example.invalid/cmd/one`, `example.invalid/leaf` and 1 more", text)
+        self.assertIn("`example.invalid/bare`, `example.invalid/cmd/one` and 1 more", text)
 
     def test_a_failed_probe_warns_and_never_fails_the_job(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -402,6 +453,19 @@ class ProbeTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("go"), "needs a Go toolchain")
 class ProbeBuildTest(unittest.TestCase):
+    def test_the_plan_of_this_platform_is_parsed(self):
+        # The failure message carries the plan as this platform's go prints it.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tested"
+            root.mkdir()
+            (root / "go.mod").write_text("module example.invalid/tested\n\ngo 1.25\n")
+            (root / "tested.go").write_text("package tested\n")
+            env = {"GOCACHE": str(Path(directory) / "cache"), "GOFLAGS": "", "GOWORK": "off", "GOPROXY": "off"}
+            with mock.patch.dict(os.environ, env):
+                planned = go_cache.run_go(str(root), ["build", "-n", "./..."])
+        text = planned.stderr + planned.stdout
+        self.assertEqual(go_cache.compiled_packages(text), ["example.invalid/tested"], text)
+
     def test_a_source_change_rebuilds_its_package_and_dependents_only(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "tested"
