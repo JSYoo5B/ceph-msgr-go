@@ -41,7 +41,32 @@ import (
 // 10; no key material). The test reads the outcome from its listener, not
 // from this receipt.
 
-const monRolePeerWorker = `
+// monRolePeerInput is the worker's input check. The listener address is the
+// test's fmt.Sprintf("v2:%s/%d", endpoint, nonce) of a netip.AddrPort: a
+// dotted IPv4 address, or an IPv6 address in brackets, as entity_addr_t::parse
+// reads both (ceph/ceph/blob/v20.2.4/src/msg/msg_types.cc:109-218). An
+// IPv4-mapped IPv6 form is refused: its dotted tail is not one Ceph parses
+// inside brackets.
+const monRolePeerInput = `
+import ipaddress, re
+def valid_address(address):
+    m = re.fullmatch(r'v2:(?:([0-9]{1,3}(?:\.[0-9]{1,3}){3})|\[([0-9a-f:]{2,39})\]):([0-9]{1,5})/([0-9]{1,10})', address)
+    if not m or not 0 < int(m.group(3)) < 65536 or int(m.group(4)) >= 1 << 32:
+        return False
+    try:
+        ip = ipaddress.ip_address(m.group(1) or m.group(2))
+    except ValueError:
+        return False
+    return ip.version == (4 if m.group(1) else 6)
+def valid_request(request):
+    address, ident, key = request.get('address', ''), request.get('id', ''), request.get('key', '')
+    fsid = request.get('fsid', '')
+    return all(isinstance(v, str) for v in (address, ident, key, fsid)) and valid_address(address) and \
+        re.fullmatch(r'[a-z0-9]{1,16}', ident) is not None and re.fullmatch(r'[A-Za-z0-9+/=]{20,128}', key) is not None and \
+        re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', fsid) is not None
+`
+
+const monRolePeerWorker = monRolePeerInput + `
 import atexit, base64, json, os, re, shutil, subprocess, sys, tempfile
 kind, bound = sys.argv[1], float(sys.argv[2])
 path = '/out/mon-role-peer-input.json'
@@ -49,12 +74,9 @@ with open(path, 'rb') as f:
     raw = f.read(4097)
 os.remove(path)
 request = json.loads(raw) if len(raw) <= 4096 else {}
-address, ident, key = request.get('address', ''), request.get('id', ''), request.get('key', '')
-fsid = request.get('fsid', '')
-if not re.fullmatch(r'v2:[0-9]{1,3}(\.[0-9]{1,3}){3}:[0-9]{1,5}/[0-9]{1,10}', address) or \
-        not re.fullmatch(r'[a-z0-9]{1,16}', ident) or not re.fullmatch(r'[A-Za-z0-9+/=]{20,128}', key) or \
-        not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', fsid):
+if not isinstance(request, dict) or not valid_request(request):
     raise SystemExit('MON-role peer input is malformed')
+address, ident, key, fsid = request['address'], request['id'], request['key'], request['fsid']
 work = tempfile.mkdtemp(prefix='ceph-msgr-monrole-')
 atexit.register(shutil.rmtree, work, True)
 if kind == 'monmap':
