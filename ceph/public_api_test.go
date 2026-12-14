@@ -92,6 +92,36 @@ func internalReexports(fset *token.FileSet, f *ast.File) []string {
 	return out
 }
 
+// productModuleFile reports whether mod, the contents of a go.mod file,
+// declares the product module on its first line. A Windows checkout may
+// write the file with CRLF line endings, so a trailing carriage return of
+// that line is ignored.
+func productModuleFile(mod []byte) bool {
+	line, _, found := strings.Cut(string(mod), "\n")
+	return found && strings.TrimSuffix(line, "\r") == "module github.com/JSYoo5B/ceph-msgr-go"
+}
+
+// TestProductModuleFileAcceptsEitherLineEnding checks the module-root test
+// above against both line endings and against other first lines.
+func TestProductModuleFileAcceptsEitherLineEnding(t *testing.T) {
+	for _, c := range []struct {
+		mod  string
+		want bool
+	}{
+		{"module github.com/JSYoo5B/ceph-msgr-go\n\ngo 1.25.0\n", true},
+		{"module github.com/JSYoo5B/ceph-msgr-go\r\n\r\ngo 1.25.0\r\n", true},
+		{"module github.com/JSYoo5B/ceph-msgr-go/integration/fixture\n", false},
+		{"module github.com/JSYoo5B/ceph-msgr-go2\r\n", false},
+		{"module github.com/JSYoo5B/ceph-msgr-go\r\r\n", false},
+		{"module github.com/JSYoo5B/ceph-msgr-go", false},
+		{"", false},
+	} {
+		if got := productModuleFile([]byte(c.mod)); got != c.want {
+			t.Errorf("productModuleFile(%q) = %v, want %v", c.mod, got, c.want)
+		}
+	}
+}
+
 // TestPublicPackagesReexportNoInternalIdentifier walks every package of the
 // product module outside internal/ (nested modules excluded) and fails on an
 // exported type alias, const or var that re-exports an identifier of an
@@ -103,7 +133,7 @@ func TestPublicPackagesReexportNoInternalIdentifier(t *testing.T) {
 		t.Fatal(err)
 	}
 	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil || !strings.HasPrefix(string(mod), "module github.com/JSYoo5B/ceph-msgr-go\n") {
+	if err != nil || !productModuleFile(mod) {
 		t.Fatalf("module root not found at %s: %v", root, err)
 	}
 	fset := token.NewFileSet()
