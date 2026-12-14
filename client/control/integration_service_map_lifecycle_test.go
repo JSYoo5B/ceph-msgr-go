@@ -179,7 +179,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 	case <-ctx.Done():
 		t.Fatal("stopped MON connection did not end", ctx.Err())
 	}
-	if err := waitServiceLifecycleSource(ctx, watch, old); err != nil {
+	if err := waitServiceLifecycleSource(ctx, c, watch, old); err != nil {
 		t.Fatal(err)
 	}
 	if holdStoppedMONDials {
@@ -341,8 +341,10 @@ func waitServiceLifecycleMap(t *testing.T, ctx context.Context, watch *control.S
 	}
 }
 
-func waitServiceLifecycleSource(ctx context.Context, watch *control.ServiceMapStream, old *messenger.Session) error {
-	core := client.WatchOf(watch).Core
+// waitServiceLifecycleSource takes the core from c, the client that opened
+// watch: WatchOf reads the stream's state and runs only under Core.Mu.
+func waitServiceLifecycleSource(ctx context.Context, c *control.Client, watch *control.ServiceMapStream, old *messenger.Session) error {
+	core := client.Of(c)
 	for {
 		core.Mu.Lock()
 		view := client.WatchOf(watch)

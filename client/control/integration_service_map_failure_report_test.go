@@ -188,7 +188,7 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("stopped MON connection did not end", ctx.Err())
 	}
-	if err := waitServiceLifecycleSource(ctx, watch, old); err != nil {
+	if err := waitServiceLifecycleSource(ctx, c, watch, old); err != nil {
 		t.Fatal(err)
 	}
 	client.Of(c).Mu.Lock()
