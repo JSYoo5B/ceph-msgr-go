@@ -278,6 +278,9 @@ func waitMDSSession(ctx context.Context, s *mds.Session, limit time.Duration, do
 	}
 }
 
+// mdsSessionsCaseBudget bounds each case of TestCephMDSSessionsIntegration.
+const mdsSessionsCaseBudget = 4 * time.Minute
+
 // TestCephMDSSessionsIntegration accepts the CephFS session against a live
 // Tentacle MDS with native `session ls`. The explicit target is first selected
 // from a live MDSMap watch, whose populated rank 0 (GID, name, state,
@@ -305,8 +308,6 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") == "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
 		t.Fatal("MDS-only session acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
-	t.Cleanup(cancel)
 	var oracle nativeMDSSessionsOracle
 	var fresh nativeMDSFresh
 	var incarnation struct {
@@ -376,7 +377,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			t.Error("preserve MDS sessions public evidence", err)
 		}
 	})
-	newClient := func(t *testing.T, name, id, key string, configure ...func(*control.Options)) (*control.Client, *mds.Connection, *mdsCommandDials) {
+	newClient := func(t *testing.T, ctx context.Context, name, id, key string, configure ...func(*control.Options)) (*control.Client, *mds.Connection, *mdsCommandDials) {
 		t.Helper()
 		client, dials := mdsCommandClient(t, ctx, id, key, fresh.MDS.Endpoint, true, configure...)
 		dialRecords = append(dialRecords, dialRecord{name, dials})
@@ -396,9 +397,19 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 			s.Close(closing)
 		})
 	}
-	leaf := func(name string, run func(t *testing.T)) bool {
+	// Each case has its own context, so a slow case that passes does not
+	// spend the budget of a later one (one shared 8-minute context once
+	// expired in reclaim_evicts_the_target_session on the Windows relay after
+	// reject_required_withheld_features took 159 s). The longest case there
+	// took 159 s; the bounds of single operations inside each case still
+	// detect a hang.
+	leaf := func(name string, run func(t *testing.T, ctx context.Context)) bool {
 		begin := time.Now()
-		ok := t.Run(name, run)
+		ok := t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), mdsSessionsCaseBudget)
+			defer cancel()
+			run(t, ctx)
+		})
 		caseTimes[name] = time.Since(begin).Milliseconds()
 		return ok
 	}
@@ -408,7 +419,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// owned FSCID, on a separate client of the same identity, delivers the
 	// populated rank 0 of the active daemon that the native fs dump names,
 	// and its msgr2 address is exactly the target every session below uses.
-	if !leaf("mdsmap_selects_active_rank", func(t *testing.T) {
+	if !leaf("mdsmap_selects_active_rank", func(t *testing.T, ctx context.Context) {
 		watcher, _ := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, false, func(o *control.Options) { o.EnableMDSMaps = true })
 		defer watcher.Close()
 		stream, err := mds.WatchMaps(ctx, watcher, fresh.FSCID, mds.MapOptions{})
@@ -462,8 +473,12 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	}) {
 		return
 	}
-	clientA, connA, _ := newClient(t, "A", identity, freshKey)
-	clientB, connB, _ := newClient(t, "B", identity, freshKey)
+	// Sessions A and B span cases; their clients are set up under a bound of
+	// their own (ctx governs only setup, control.Dial and mds.Open).
+	setup, stopSetup := context.WithTimeout(context.Background(), mdsSessionsCaseBudget)
+	clientA, connA, _ := newClient(t, setup, "A", identity, freshKey)
+	clientB, connB, _ := newClient(t, setup, "B", identity, freshKey)
+	stopSetup()
 	gidA, gidB := clientA.Snapshot().GlobalID, clientB.Snapshot().GlobalID
 	if gidA == 0 || gidB == 0 || gidA == gidB {
 		t.Fatal("independent session clients did not retain distinct GlobalIDs")
@@ -473,7 +488,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	supported, _ := hex.DecodeString(mdsSessionNativeSupportedHex)
 	metric, _ := hex.DecodeString(mdsSessionNativeMetricHex)
 
-	if !leaf("open_native_session", func(t *testing.T) {
+	if !leaf("open_native_session", func(t *testing.T, ctx context.Context) {
 		var err error
 		sA, err = connA.OpenSession(ctx, mds.SessionOptions{Metadata: metaA, RenewInterval: 2 * time.Second})
 		if err != nil {
@@ -506,7 +521,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return
 	}
 
-	if !leaf("periodic_renewal", func(t *testing.T) {
+	if !leaf("periodic_renewal", func(t *testing.T, ctx context.Context) {
 		first, err := waitMDSSession(ctx, sA, 5*time.Second, func(s mds.SessionStatus) bool { return s.LastRenewal.Sequence >= 1 })
 		if err != nil {
 			t.Fatal("immediate renewal after OPEN was not acknowledged", err)
@@ -545,7 +560,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return
 	}
 
-	if !leaf("stale_and_automatic_resume", func(t *testing.T) {
+	if !leaf("stale_and_automatic_resume", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "stale-on")
 		if err != nil {
 			t.Fatal("apply owned stale window", err)
@@ -635,7 +650,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return
 	}
 
-	if !leaf("confirmed_close", func(t *testing.T) {
+	if !leaf("confirmed_close", func(t *testing.T, ctx context.Context) {
 		for _, c := range []struct {
 			name string
 			s    *mds.Session
@@ -668,7 +683,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return
 	}
 
-	reject := func(t *testing.T, name, id string, conn *mds.Connection, gid uint64, meta map[string]string) *mds.SessionRejectedError {
+	reject := func(t *testing.T, ctx context.Context, name, id string, conn *mds.Connection, gid uint64, meta map[string]string) *mds.SessionRejectedError {
 		t.Helper()
 		s, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
 		e := mdsSessionEvidence{Name: name, Identity: id, GlobalID: gid, Metadata: meta}
@@ -696,14 +711,14 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return rejected
 	}
 
-	if !leaf("reject_refused_sessions", func(t *testing.T) {
+	if !leaf("reject_refused_sessions", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "refuse-on")
 		if err != nil || !on.Map.Refuse || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("refuse_client_session was not applied", err)
 		}
-		client, conn, _ := newClient(t, "C", identity, freshKey)
+		client, conn, _ := newClient(t, ctx, "C", identity, freshKey)
 		gid := client.Snapshot().GlobalID
-		rejected := reject(t, "C-refused", identity, conn, gid, metadata("-c"))
+		rejected := reject(t, ctx, "C-refused", identity, conn, gid, metadata("-c"))
 		if !strings.Contains(rejected.Reason, "new sessions are not permitted") {
 			t.Fatalf("refused-session REJECT reason differs: %q", rejected.Reason)
 		}
@@ -733,13 +748,13 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return
 	}
 
-	if !leaf("reject_missing_required_feature", func(t *testing.T) {
+	if !leaf("reject_missing_required_feature", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "require-on")
 		if err != nil || on.Map.Required["feature_9"] != "reply_encoding" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("reply_encoding requirement was not applied", err)
 		}
-		client, conn, _ := newClient(t, "D", identity, freshKey)
-		rejected := reject(t, "D-required", identity, conn, client.Snapshot().GlobalID, metadata("-d"))
+		client, conn, _ := newClient(t, ctx, "D", identity, freshKey)
+		rejected := reject(t, ctx, "D-required", identity, conn, client.Snapshot().GlobalID, metadata("-d"))
 		if !strings.Contains(rejected.Reason, "missing required features") {
 			t.Fatalf("required-feature REJECT reason differs: %q", rejected.Reason)
 		}
@@ -758,7 +773,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// pinned handle_client_session prints the missing features as the
 	// feature_bitset_t hex of one 64-bit block. A refused open leaves no local
 	// session, so each profile reuses one connection for all six bits.
-	if !leaf("reject_required_withheld_features", func(t *testing.T) {
+	if !leaf("reject_required_withheld_features", func(t *testing.T, ctx context.Context) {
 		withheld := []struct {
 			action, feature string
 			bit             uint
@@ -778,7 +793,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		}
 		for i := range profiles {
 			p := &profiles[i]
-			p.client, p.conn, _ = newClient(t, p.name[:1], identity, freshKey, p.configure)
+			p.client, p.conn, _ = newClient(t, ctx, p.name[:1], identity, freshKey, p.configure)
 		}
 		for _, w := range withheld {
 			key := fmt.Sprintf("feature_%d", w.bit)
@@ -791,7 +806,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 				if mds.FeatureBitsetHas(mds.ClientFeatures(p.client), w.bit) {
 					t.Fatal("a Go profile declares a withheld bit", p.name, w.feature)
 				}
-				rejected := reject(t, p.name+"-"+w.feature, identity, p.conn, p.client.Snapshot().GlobalID, metadata(fmt.Sprintf("-%c-%d", 'q'+i, w.bit)))
+				rejected := reject(t, ctx, p.name+"-"+w.feature, identity, p.conn, p.client.Snapshot().GlobalID, metadata(fmt.Sprintf("-%c-%d", 'q'+i, w.bit)))
 				if rejected.Reason != want {
 					t.Fatalf("%s refusal for required %s differs: %q, want %q", p.name, w.feature, rejected.Reason, want)
 				}
@@ -809,13 +824,13 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// reads it only for admission (Server::handle_client_session), so the
 	// acceptance is an open in each profile while the owned filesystem
 	// requires it, with the native session list as the independent observer.
-	if !leaf("admit_required_reclaim_client", func(t *testing.T) {
+	if !leaf("admit_required_reclaim_client", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "require-reclaim-on")
 		if err != nil || on.Map.Required["feature_10"] != "reclaim_client" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("reclaim_client requirement was not applied", err)
 		}
-		sessionClient, sessionConn, _ := newClient(t, "I", identity, freshKey)
-		cephfsClient, cephfsConn, _ := newClient(t, "J", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
+		sessionClient, sessionConn, _ := newClient(t, ctx, "I", identity, freshKey)
+		cephfsClient, cephfsConn, _ := newClient(t, ctx, "J", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
 		if !mds.FeatureBitsetHas(mds.ClientFeatures(sessionClient), ceph.CephFSFeatureReclaimClient) || !mds.FeatureBitsetHas(mds.ClientFeatures(cephfsClient), ceph.CephFSFeatureReclaimClient) {
 			t.Fatal("a profile does not declare RECLAIM_CLIENT")
 		}
@@ -874,20 +889,20 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 
 	// MULTI_RECONNECT is declared only by CephFS: the session-only profile
 	// cannot submit reconnect state and must retain its explicit REJECT.
-	if !leaf("admit_required_multi_reconnect_only_for_cephfs", func(t *testing.T) {
+	if !leaf("admit_required_multi_reconnect_only_for_cephfs", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "require-multi-on")
 		if err != nil || on.Map.Required["feature_12"] != "multi_reconnect" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("multi_reconnect requirement was not applied", err)
 		}
-		plain, plainConn, _ := newClient(t, "K", identity, freshKey)
+		plain, plainConn, _ := newClient(t, ctx, "K", identity, freshKey)
 		if mds.FeatureBitsetHas(mds.ClientFeatures(plain), ceph.CephFSFeatureMultiReconnect) {
 			t.Fatal("session-only profile declares MULTI_RECONNECT")
 		}
-		rejected := reject(t, "K-multi-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-k"))
+		rejected := reject(t, ctx, "K-multi-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-k"))
 		if !strings.Contains(rejected.Reason, "missing required features") {
 			t.Fatal("session-only MULTI_RECONNECT refusal lost the native reason", rejected.Reason)
 		}
-		c, conn, _ := newClient(t, "L", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
+		c, conn, _ := newClient(t, ctx, "L", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
 		if !mds.FeatureBitsetHas(mds.ClientFeatures(c), ceph.CephFSFeatureMultiReconnect) {
 			t.Fatal("CephFS profile does not declare MULTI_RECONNECT")
 		}
@@ -931,20 +946,20 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// of created-inode reply extras; the session-only profile submits no
 	// request and keeps its explicit REJECT. This requirement is also what the
 	// deprecated min_compat_client maps Octopus and later releases to.
-	if !leaf("admit_required_deleg_ino_only_for_cephfs", func(t *testing.T) {
+	if !leaf("admit_required_deleg_ino_only_for_cephfs", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "require-deleg-on")
 		if err != nil || on.Map.Required["feature_13"] != "deleg_ino" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("deleg_ino requirement was not applied", err)
 		}
-		plain, plainConn, _ := newClient(t, "M", identity, freshKey)
+		plain, plainConn, _ := newClient(t, ctx, "M", identity, freshKey)
 		if mds.FeatureBitsetHas(mds.ClientFeatures(plain), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("session-only profile declares DELEG_INO")
 		}
-		rejected := reject(t, "M-deleg-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-m"))
+		rejected := reject(t, ctx, "M-deleg-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-m"))
 		if !strings.Contains(rejected.Reason, "missing required features") {
 			t.Fatal("session-only DELEG_INO refusal lost the native reason", rejected.Reason)
 		}
-		c, conn, _ := newClient(t, "N", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
+		c, conn, _ := newClient(t, ctx, "N", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
 		if !mds.FeatureBitsetHas(mds.ClientFeatures(c), ceph.CephFSFeatureDelegIno) {
 			t.Fatal("CephFS profile does not declare DELEG_INO")
 		}
@@ -993,20 +1008,20 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// filesystem that requires it refuses the default CephFS profile with the
 	// native reason and admits the opt-in, whose MDS session record keeps the
 	// bit; admission itself creates no entry.
-	if !leaf("admit_required_charmap_only_with_the_opt_in", func(t *testing.T) {
+	if !leaf("admit_required_charmap_only_with_the_opt_in", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "require-charmap-on")
 		if err != nil || on.Map.Required["feature_22"] != "charmap" || len(on.Map.Required) != 1 || on.Mutation == nil || on.Mutation.State != "applied" {
 			t.Fatal("charmap requirement was not applied", err)
 		}
-		plain, plainConn, _ := newClient(t, "O", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
+		plain, plainConn, _ := newClient(t, ctx, "O", identity, freshKey, func(o *control.Options) { o.EnableCephFS = true })
 		if mds.FeatureBitsetHas(mds.ClientFeatures(plain), ceph.CephFSFeatureCharmap) {
 			t.Fatal("the default CephFS profile declares CHARMAP")
 		}
-		rejected := reject(t, "O-charmap-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-o"))
+		rejected := reject(t, ctx, "O-charmap-required", identity, plainConn, plain.Snapshot().GlobalID, metadata("-o"))
 		if !strings.Contains(rejected.Reason, "missing required features") {
 			t.Fatal("default CephFS CHARMAP refusal lost the native reason", rejected.Reason)
 		}
-		c, conn, _ := newClient(t, "P", identity, freshKey, func(o *control.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true })
+		c, conn, _ := newClient(t, ctx, "P", identity, freshKey, func(o *control.Options) { o.EnableCephFS, o.EnableCephFSCharmap = true, true })
 		if !bytes.Equal(mds.ClientFeatures(c), mds.CephFSCharmapClientFeatures()) {
 			t.Fatal("the opt-in does not declare the CephFS bitset plus CHARMAP", mds.ClientFeatures(c))
 		}
@@ -1046,10 +1061,10 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return
 	}
 
-	if !leaf("reject_foreign_filesystem_caps", func(t *testing.T) {
-		client, conn, _ := newClient(t, "E", foreign, foreignKey)
+	if !leaf("reject_foreign_filesystem_caps", func(t *testing.T, ctx context.Context) {
+		client, conn, _ := newClient(t, ctx, "E", foreign, foreignKey)
 		meta := map[string]string{"entity_id": strings.TrimPrefix(foreign, "client."), "hostname": "ceph-msgr-go-" + prefix + "-e", "root": "/"}
-		rejected := reject(t, "E-foreign", foreign, conn, client.Snapshot().GlobalID, meta)
+		rejected := reject(t, ctx, "E-foreign", foreign, conn, client.Snapshot().GlobalID, meta)
 		if rejected.Reason != fmt.Sprintf("client doesn't have caps for FS %q", fresh.FSName) {
 			t.Fatalf("filesystem-capability REJECT reason differs: %q", rejected.Reason)
 		}
@@ -1057,8 +1072,8 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return
 	}
 
-	if !leaf("native_eviction_is_lost", func(t *testing.T) {
-		client, conn, dials := newClient(t, "F", identity, freshKey)
+	if !leaf("native_eviction_is_lost", func(t *testing.T, ctx context.Context) {
+		client, conn, dials := newClient(t, ctx, "F", identity, freshKey)
 		gid := client.Snapshot().GlobalID
 		meta := metadata("-f")
 		s, err := conn.OpenSession(ctx, mds.SessionOptions{Metadata: meta, RenewInterval: 2 * time.Second})
@@ -1132,7 +1147,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// session_autoclose is evicted by the MDS itself, which blocklists its
 	// address. When traffic resumes the client must report the session Lost,
 	// never resurrect it.
-	if !leaf("autoclose_eviction_is_lost", func(t *testing.T) {
+	if !leaf("autoclose_eviction_is_lost", func(t *testing.T, ctx context.Context) {
 		on, err := nativeControl.request(ctx, "autoclose-on")
 		if err != nil {
 			t.Fatal("apply owned autoclose window", err)
@@ -1216,9 +1231,9 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		return
 	}
 
-	if !leaf("reclaim_evicts_the_target_session", func(t *testing.T) {
-		victimClient, victimConn, _ := newClient(t, "G", identity, freshKey)
-		reclaimClient, reclaimConn, _ := newClient(t, "H", identity, freshKey)
+	if !leaf("reclaim_evicts_the_target_session", func(t *testing.T, ctx context.Context) {
+		victimClient, victimConn, _ := newClient(t, ctx, "G", identity, freshKey)
+		reclaimClient, reclaimConn, _ := newClient(t, ctx, "H", identity, freshKey)
 		victimGID, reclaimGID := victimClient.Snapshot().GlobalID, reclaimClient.Snapshot().GlobalID
 		victimUUID, reclaimUUID := "ceph-msgr-reclaim-victim-"+prefix, "ceph-msgr-reclaim-taker-"+prefix
 		victimMeta, reclaimMeta := metadata("-g"), metadata("-h")

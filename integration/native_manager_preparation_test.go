@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -73,7 +74,10 @@ func TestCephNativeManagerPreparationIntegration(t *testing.T) {
 	// The 20 s window covers only the refusal and its MON attribution; a
 	// re-registered stale slot is then held to the MON's own beacon expiry
 	// bound, measured from the end of the first observation that lists it
-	// after the MONs refused it.
+	// after the MONs refused it. An observation reads committed maps, so the
+	// GID can be listed missing while that beacon's re-registration is still
+	// pending; the preparation then meets the slot registered again
+	// (checkManagerRestoration).
 	deadline := time.Now().Add(20 * time.Second)
 	var stale time.Time
 	var observed managerPauseObservation
@@ -115,20 +119,11 @@ func TestCephNativeManagerPreparationIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("missing once-only native restoration receipt", err)
 	}
-	// The daemon was already missing with its paused GID refused, so the
-	// preparation takes the missing-daemon branch directly: one receipt.
-	var receipt struct {
-		Daemon     string   `json:"daemon"`
-		Rejection  string   `json:"native_rejection"`
-		Refused    []uint64 `json:"refused_global_ids"`
-		Registered bool     `json:"registered"`
-		Action     string   `json:"action"`
+	branch, err := checkManagerRestoration(after, name, paused, observed)
+	if err != nil {
+		t.Fatalf("restoration did not record one missing-daemon restoration with the exact native refusal: %v: %s", err, after)
 	}
-	if strings.Count(strings.TrimSpace(string(after)), "\n") != 0 || json.Unmarshal(after, &receipt) != nil ||
-		receipt.Daemon != "mgr."+name || receipt.Rejection != observed.Rejection || !slices.Contains(receipt.Refused, paused) ||
-		receipt.Registered || receipt.Action != "restore missing native daemon before independent failover" {
-		t.Fatalf("restoration did not record one missing-daemon restoration with the exact native refusal: %s", after)
-	}
+	t.Logf("native restoration branch: %s", branch)
 	final := nativeManagerSnapshot(t, clientCtx, c, control, "restored").Manager
 	if final.Name != initial.Name || final.GlobalID != initial.GlobalID || len(final.Standbys) != 1 || final.Standbys[0].Name != name || final.Standbys[0].GlobalID == initial.Standbys[0].GlobalID || c.Snapshot().Manager.Ready {
 		t.Fatal("once-only public restart did not restore two owned slots while preserving active identity and lazy Go MGR state", final)
@@ -141,6 +136,77 @@ func TestCephNativeManagerPreparationIntegration(t *testing.T) {
 	}
 	t.Log("native missing standby AUTH refusal triggered one public Stop/Start, preserved its receipt, restored both owned slots, and healthy preparation performed no further restart")
 }
+
+// checkManagerRestoration checks the receipts a preparation appended after
+// the test observed the paused GID missing with its refusal. The observation
+// reads the committed MgrMap, and the MON leader may already hold a
+// re-registration it has not committed: the beacon the resumed daemon sends
+// on its old session before the refused reclaim adds the paused GID to the
+// pending map as a new standby
+// (ceph/ceph/blob/v20.2.4/src/mon/MgrMonitor.cc:603-613), and the proposal
+// is delayed up to paxos_propose_interval after the last commit
+// (ceph/ceph/blob/v20.2.4/src/mon/PaxosService.cc:188-202). Periodic
+// 49143548227 logged "Standby manager daemon b started" at 18:33:39.322, the
+// refused reclaim at 18:33:39.323, an observation of epoch 5 without mgr.b
+// at 18:33:39.4-39.8 and mgr.b in epoch 6 at 18:33:40.26. So the preparation
+// meets one of two native states:
+//
+//   - the daemon is still missing: one receipt, the missing-daemon
+//     restoration;
+//   - a later epoch lists the paused GID again: the registered-slot receipt
+//     with that GID and an epoch past the observed one, then, once
+//     MgrMonitor drops the slot at beacon expiry, the missing-daemon
+//     restoration at a later epoch still.
+//
+// Both carry the observed refusal of the paused GID. Any other sequence (a
+// new GID, a restoration before the slot is dropped, a second restoration)
+// fails.
+func checkManagerRestoration(receipts []byte, name string, paused uint64, observed managerPauseObservation) (string, error) {
+	type receipt struct {
+		Daemon     string   `json:"daemon"`
+		Rejection  string   `json:"native_rejection"`
+		Refused    []uint64 `json:"refused_global_ids"`
+		Registered bool     `json:"registered"`
+		GID        uint64   `json:"gid"`
+		Action     string   `json:"action"`
+		Epoch      uint32   `json:"epoch"`
+	}
+	lines := strings.Split(strings.TrimSpace(string(receipts)), "\n")
+	if len(lines) > 2 {
+		return "", fmt.Errorf("%d receipts", len(lines))
+	}
+	parsed := make([]receipt, len(lines))
+	for i, line := range lines {
+		if err := json.Unmarshal([]byte(line), &parsed[i]); err != nil {
+			return "", fmt.Errorf("receipt %d: %w", i, err)
+		}
+		r := parsed[i]
+		if r.Daemon != "mgr."+name || r.Rejection != observed.Rejection || !slices.Contains(r.Refused, paused) {
+			return "", fmt.Errorf("receipt %d is not the observed refusal of mgr.%s GID %d", i, name, paused)
+		}
+	}
+	restored := parsed[len(parsed)-1]
+	if restored.Registered || restored.GID != 0 || restored.Action != managerRestoreMissing || restored.Epoch < observed.Epoch {
+		return "", errors.New("the last receipt is not a missing-daemon restoration")
+	}
+	if len(parsed) == 1 {
+		return managerBranchMissing, nil
+	}
+	again := parsed[0]
+	if !again.Registered || again.GID != paused || again.Action != managerRegisteredRefusal || again.Epoch <= observed.Epoch || restored.Epoch <= again.Epoch {
+		return "", fmt.Errorf("the first of two receipts is not the paused GID registered after epoch %d", observed.Epoch)
+	}
+	return managerBranchReregistered, nil
+}
+
+// The fixture's receipt actions (integration/fixture/manager_preparation.go)
+// and the two restoration branches checkManagerRestoration accepts.
+const (
+	managerRestoreMissing     = "restore missing native daemon before independent failover"
+	managerRegisteredRefusal  = "observe native refusal in registered slot before independent failover"
+	managerBranchMissing      = "missing at preparation"
+	managerBranchReregistered = "re-registered after the observation, restored after beacon expiry"
+)
 
 // managerPauseObservation is the fixture's mgr-auth receipt
 // (integration/fixture/manager_pause_observation.go).

@@ -378,8 +378,8 @@ func (c *fixtureCluster) rbdMirrorJournalCut(ctx context.Context, s *rbdMirrorSc
 	if _, err := c.rbdMirrorSourceShell(ctx, write); err != nil {
 		return fmt.Errorf("native journaled patch write: %w", err)
 	}
-	started := time.Now()
-	for {
+	if f.SampleSeconds, err = sampleWindow(ctx, rbdMirrorJournalCutWindow, rbdMirrorSampleEvery, rbdMirrorCutMinSamples, func() error {
+		var err error
 		sample := rbdMirrorJournalSample{}
 		if sample.DestinationSHA256, err = s.rbdMirrorDestinationObject(ctx, f.DestinationImageID); err != nil {
 			return err
@@ -391,15 +391,10 @@ func (c *fixtureCluster) rbdMirrorJournalCut(ctx context.Context, s *rbdMirrorSc
 		if sample.DestinationSHA256 != f.BeforeDestinationSHA256 {
 			return errors.New("the destination's data object changed during the journal fault")
 		}
-		remaining := rbdMirrorJournalCutWindow - time.Since(started)
-		if remaining <= 0 {
-			break
-		}
-		if err := sleepContext(ctx, min(remaining, rbdMirrorSampleEvery)); err != nil {
-			return err
-		}
+		return nil
+	}); err != nil {
+		return err
 	}
-	f.SampleSeconds = time.Since(started).Seconds()
 	if f.During, err = c.rbdMirrorSourceJournalStatus(ctx, rbdMirrorJournalImage); err != nil {
 		return err
 	}
