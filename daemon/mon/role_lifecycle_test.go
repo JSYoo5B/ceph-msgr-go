@@ -609,25 +609,34 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 					p   *Peer
 					err error
 				}
-				results := make(chan result, waiters+1)
-				call := func() {
+				firstResult, results := make(chan result, 1), make(chan result, waiters)
+				dialMon := func(out chan<- result) {
 					p, err := a.endpoint.DialMon(ctx, []ceph.Address{b.addr})
-					results <- result{p, err}
+					out <- result{p, err}
 				}
-				go call()
+				go dialMon(firstResult)
+				// The first attempt either reaches the barrier or, should it
+				// end before, says how (with the peer's refusals).
 				select {
 				case <-entered:
+				case r := <-firstResult:
+					t.Fatalf("round %d: the first %s attempt ended before its barrier with peer %v, error %v; peer listener refusals %+v",
+						round, kind, r.p, r.err, b.listener.State().Recent)
 				case <-ctx.Done():
-					t.Fatal("the first attempt did not start")
+					t.Fatalf("round %d: the first %s attempt neither reached its barrier nor ended: %v; peer listener %+v",
+						round, kind, ctx.Err(), b.listener.State())
 				}
 				for range waiters {
-					go call()
+					go dialMon(results)
 				}
 				// Let the waiters reach the admission wait before the first
 				// attempt fails.
 				time.Sleep(20 * time.Millisecond)
 				close(gate)
-				for range waiters + 1 {
+				if r := <-firstResult; r.p != nil || r.err == nil {
+					t.Fatalf("round %d: the first caller got peer %v with error %v from a %s setup", round, r.p, r.err, kind)
+				}
+				for range waiters {
 					r := <-results
 					if r.p != nil || r.err == nil {
 						t.Fatalf("round %d: a caller got peer %v with error %v from a %s setup", round, r.p, r.err, kind)
