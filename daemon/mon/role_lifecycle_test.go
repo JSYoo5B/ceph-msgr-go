@@ -809,10 +809,16 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 		o.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
 			var d net.Dialer
 			conn, err := d.DialContext(ctx, network, address)
-			if err == nil {
-				err = conn.(*net.TCPConn).SetWriteBuffer(smallSendBuffer)
+			if err != nil {
+				return nil, err
 			}
-			return conn, err
+			// The endpoint owns the socket only once Dial succeeds, so a
+			// failed option must not leave the connection open.
+			if err := conn.(*net.TCPConn).SetWriteBuffer(smallSendBuffer); err != nil {
+				conn.Close()
+				return nil, err
+			}
+			return conn, nil
 		}
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
