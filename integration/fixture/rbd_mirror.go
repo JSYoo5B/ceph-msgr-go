@@ -57,9 +57,12 @@ const (
 	rbdMirrorSeedPatch  = 99
 	rbdMirrorReceipt    = "rbd-mirror-receipt.json"
 	// rbdMirrorCutWindow is how long the cut daemon is sampled for absent
-	// progress, rbdMirrorSampleEvery the sampling interval.
-	rbdMirrorCutWindow   = 30 * time.Second
-	rbdMirrorSampleEvery = 5 * time.Second
+	// progress, rbdMirrorSampleEvery the sampling interval and
+	// rbdMirrorCutMinSamples the fewest samples a cut window takes, which
+	// integration/rbd_mirror_test.go and rbd_mirror_journal_test.go require.
+	rbdMirrorCutWindow     = 30 * time.Second
+	rbdMirrorSampleEvery   = 5 * time.Second
+	rbdMirrorCutMinSamples = 4
 	// rbdMirrorSyncBound bounds each wait for destination bytes.
 	rbdMirrorSyncBound = 4 * time.Minute
 )
@@ -647,10 +650,7 @@ func (c *fixtureCluster) rbdMirrorCut(ctx context.Context, s *rbdMirrorScope) er
 	if _, err := s.mirror.SourceRBD(ctx, "mirror", "image", "snapshot", spec); err != nil {
 		return fmt.Errorf("native mirror snapshot: %w", err)
 	}
-	// Sample at least every rbdMirrorSampleEvery, and once more after the
-	// whole window has elapsed.
-	started := time.Now()
-	for {
+	if r.Cut.SampleSeconds, err = sampleWindow(ctx, rbdMirrorCutWindow, rbdMirrorSampleEvery, rbdMirrorCutMinSamples, func() error {
 		progress, err := s.progress(ctx)
 		if err != nil {
 			return err
@@ -661,15 +661,10 @@ func (c *fixtureCluster) rbdMirrorCut(ctx context.Context, s *rbdMirrorScope) er
 			return fmt.Errorf("the cut daemon advanced: %+v, before %+v", progress, s.baseline)
 		}
 		r.Cut.Progress = progress
-		remaining := rbdMirrorCutWindow - time.Since(started)
-		if remaining <= 0 {
-			break
-		}
-		if err := sleepContext(ctx, min(remaining, rbdMirrorSampleEvery)); err != nil {
-			return err
-		}
+		return nil
+	}); err != nil {
+		return err
 	}
-	r.Cut.SampleSeconds = time.Since(started).Seconds()
 	if r.Cut.DestinationSHA256, err = s.destinationDigest(ctx); err != nil {
 		return err
 	}
@@ -1471,6 +1466,40 @@ func rbdMirrorDiff(size, offset int, data []byte) []byte {
 	diff = binary.LittleEndian.AppendUint64(diff, uint64(len(data)))
 	diff = append(diff, data...)
 	return append(diff, 'e')
+}
+
+// sampleWindow calls sample on a schedule of one call per every from its
+// start, the duration of a call not added to the interval, and once more when
+// window has elapsed. It goes on until window has elapsed and minimum samples
+// were taken: a status query that takes seconds while a fault holds thins
+// the schedule (one cut window once took 3 samples in 32.6 s), and a sample
+// past its scheduled start follows at once. It returns the seconds from the
+// first sample's start to the last sample's end.
+func sampleWindow(ctx context.Context, window, every time.Duration, minimum int, sample func() error) (float64, error) {
+	if window <= 0 || every <= 0 || minimum < 1 {
+		return 0, errors.New("invalid sampling window")
+	}
+	started := time.Now()
+	for taken := 1; ; taken++ {
+		if err := sample(); err != nil {
+			return 0, err
+		}
+		elapsed := time.Since(started)
+		if elapsed >= window && taken >= minimum {
+			return elapsed.Seconds(), nil
+		}
+		next := time.Duration(taken)*every - elapsed
+		if elapsed < window {
+			next = min(next, window-elapsed)
+		}
+		if next > 0 {
+			if err := sleepContext(ctx, next); err != nil {
+				return 0, err
+			}
+		} else if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
 }
 
 func sleepContext(ctx context.Context, d time.Duration) error {

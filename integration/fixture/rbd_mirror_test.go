@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/moby/moby/api/types/container"
 )
@@ -386,5 +387,67 @@ func TestRBDMirrorJournalStatusProjection(t *testing.T) {
 		if _, err := parseRBDMirrorJournalStatus([]byte(bad)); err == nil {
 			t.Fatal("malformed journal status accepted", bad)
 		}
+	}
+}
+
+// TestRBDMirrorSampleWindowTakesTheMinimum covers the cut sampling: slow
+// samples, which once left a 30 s window with 3 samples, still yield the
+// minimum count and the whole window, and fast ones never run ahead of the
+// schedule. Every check is a lower bound, so a loaded host cannot fail it.
+func TestRBDMirrorSampleWindowTakesTheMinimum(t *testing.T) {
+	const window, every = 60 * time.Millisecond, 15 * time.Millisecond
+	var starts []time.Time
+	slow := func() error {
+		starts = append(starts, time.Now())
+		time.Sleep(25 * time.Millisecond)
+		return nil
+	}
+	seconds, err := sampleWindow(context.Background(), window, every, 4, slow)
+	if err != nil || len(starts) < 4 || seconds < window.Seconds() {
+		t.Fatalf("slow samples: %d in %.3fs: %v", len(starts), seconds, err)
+	}
+	// One sample longer than the window still needs the minimum count.
+	starts = nil
+	seconds, err = sampleWindow(context.Background(), window, every, 4, func() error {
+		starts = append(starts, time.Now())
+		if len(starts) == 1 {
+			time.Sleep(window + every)
+		}
+		return nil
+	})
+	if err != nil || len(starts) != 4 || seconds < window.Seconds() {
+		t.Fatalf("one slow sample: %d in %.3fs: %v", len(starts), seconds, err)
+	}
+	// Instant samples never run ahead of the schedule.
+	starts = nil
+	seconds, err = sampleWindow(context.Background(), window, every, 4, func() error {
+		starts = append(starts, time.Now())
+		return nil
+	})
+	if err != nil || len(starts) < 4 || seconds < window.Seconds() {
+		t.Fatalf("instant samples: %d in %.3fs: %v", len(starts), seconds, err)
+	}
+	for i, start := range starts {
+		if offset := start.Sub(starts[0]); offset < time.Duration(i)*every {
+			t.Fatalf("sample %d at %s, before its scheduled %s", i, offset, time.Duration(i)*every)
+		}
+	}
+	failed := errors.New("advanced")
+	calls := 0
+	if _, err := sampleWindow(context.Background(), window, every, 4, func() error {
+		if calls++; calls == 2 {
+			return failed
+		}
+		return nil
+	}); !errors.Is(err, failed) || calls != 2 {
+		t.Fatal("a failing sample did not end the window", calls, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := sampleWindow(ctx, window, every, 4, func() error { return nil }); !errors.Is(err, context.Canceled) {
+		t.Fatal("a cancelled window kept sampling", err)
+	}
+	if _, err := sampleWindow(context.Background(), window, every, 0, slow); err == nil {
+		t.Fatal("a window without a minimum accepted")
 	}
 }
