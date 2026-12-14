@@ -791,10 +791,12 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 	}
 }
 
-// smallSocketBuffer bounds both socket buffers of a connection so that a
-// frame of several hundred KiB cannot sit in them unread, whatever the
-// platform's default buffer sizes are.
-const smallSocketBuffer = 16 << 10
+// smallSendBuffer is the send buffer of the MON's mon-mgrc connection
+// in TestMonMgrSessionRefusedSendsCopyNothing, so that the frame of
+// several hundred KiB does not sit in it unread. Shrinking the receiver's
+// buffer of an established connection instead slows Linux loopback
+// transfers to seconds, close to the write deadline.
+const smallSendBuffer = 16 << 10
 
 // A mon-mgrc Send copies its message only once admitted: one refused
 // because every send slot is taken (MaxQueuedMessages) or because the
@@ -808,7 +810,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 			var d net.Dialer
 			conn, err := d.DialContext(ctx, network, address)
 			if err == nil {
-				err = conn.(*net.TCPConn).SetWriteBuffer(smallSocketBuffer)
+				err = conn.(*net.TCPConn).SetWriteBuffer(smallSendBuffer)
 			}
 			return conn, err
 		}
@@ -820,9 +822,6 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := mgrTransport(t, mgrAccepted)
-	if err := tr.Conn.(*net.TCPConn).SetReadBuffer(smallSocketBuffer); err != nil {
-		t.Fatal(err)
-	}
 	big := presence.OutboundMessage{Type: ceph.PingMessage, Version: 1, CompatVersion: 1, Front: make([]byte, 768<<10)}
 	const refused = 8
 	refuse := func(stage string, send func() error) {
@@ -848,8 +847,9 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	<-mgr.sends
 	big.Front[0] = 3
 	// Send returns once the frame is written, which needs the MGR to read
-	// it whenever the frame exceeds what the socket buffers hold (small on
-	// purpose here, and by default on macOS), so the MGR reads meanwhile.
+	// it whenever the frame exceeds what the socket buffers hold (with
+	// the small send buffer, the default receive buffer on macOS does not
+	// hold it), so the MGR reads meanwhile.
 	type delivery struct {
 		m   message.Message
 		err error
