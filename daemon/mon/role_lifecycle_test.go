@@ -90,20 +90,27 @@ func mgrTransport(t *testing.T, ch <-chan *messenger.Transport) *messenger.Trans
 // nextTransportMessage reads frames from tr until a MESSAGE arrives.
 func nextTransportMessage(t *testing.T, tr *messenger.Transport) message.Message {
 	t.Helper()
-	if err := tr.Conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	m, err := readTransportMessage(tr)
+	if err != nil {
 		t.Fatal(err)
+	}
+	return m
+}
+
+// readTransportMessage reads frames from tr until a MESSAGE arrives, for
+// at most 5 seconds. Unlike nextTransportMessage it may run in its own
+// goroutine.
+func readTransportMessage(tr *messenger.Transport) (message.Message, error) {
+	if err := tr.Conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return message.Message{}, err
 	}
 	for {
 		f, err := framelink.Reader(tr).Read()
 		if err != nil {
-			t.Fatal(err)
+			return message.Message{}, err
 		}
 		if f.Tag == transport.Message {
-			m, err := transport.DecodeMessage(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return m
+			return transport.DecodeMessage(f)
 		}
 	}
 }
@@ -561,7 +568,6 @@ func TestMonEndpointDialMonDoesNotShareAnUnadmittedSession(t *testing.T) {
 func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 	secret := monTestKey(t, cephx.AES256K, 0x48)
 	keys := &fixedKeyServer{}
-	b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
 	const waiters, rounds = 64, 10
 	for _, kind := range []string{"failed", "denied"} {
 		t.Run(kind, func(t *testing.T) {
@@ -592,6 +598,13 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 						return errors.New("refused")
 					}
 				}
+				// Each round has its own peer: a denied round leaves the
+				// peer a live session with a's address, and should a later
+				// round's a listen at that address again (the kernel may
+				// hand out the port anew), the peer may refuse its
+				// CLIENT_IDENT as a stale global sequence of that session,
+				// ending the first attempt before its barrier.
+				b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
 				a := newMonRoleFixtureWith(t, 0, secret, keys, authorize, func(o *EndpointOptions) {
 					if dial != nil {
 						o.Dial = dial
@@ -602,25 +615,34 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 					p   *Peer
 					err error
 				}
-				results := make(chan result, waiters+1)
-				call := func() {
+				firstResult, results := make(chan result, 1), make(chan result, waiters)
+				dialMon := func(out chan<- result) {
 					p, err := a.endpoint.DialMon(ctx, []ceph.Address{b.addr})
-					results <- result{p, err}
+					out <- result{p, err}
 				}
-				go call()
+				go dialMon(firstResult)
+				// The first attempt either reaches the barrier or, should it
+				// end before, says how (with the peer's refusals).
 				select {
 				case <-entered:
+				case r := <-firstResult:
+					t.Fatalf("round %d: the first %s attempt ended before its barrier with peer %v, error %v; peer listener refusals %+v",
+						round, kind, r.p, r.err, b.listener.State().Recent)
 				case <-ctx.Done():
-					t.Fatal("the first attempt did not start")
+					t.Fatalf("round %d: the first %s attempt neither reached its barrier nor ended: %v; peer listener %+v",
+						round, kind, ctx.Err(), b.listener.State())
 				}
 				for range waiters {
-					go call()
+					go dialMon(results)
 				}
 				// Let the waiters reach the admission wait before the first
 				// attempt fails.
 				time.Sleep(20 * time.Millisecond)
 				close(gate)
-				for range waiters + 1 {
+				if r := <-firstResult; r.p != nil || r.err == nil {
+					t.Fatalf("round %d: the first caller got peer %v with error %v from a %s setup", round, r.p, r.err, kind)
+				}
+				for range waiters {
 					r := <-results
 					if r.p != nil || r.err == nil {
 						t.Fatalf("round %d: a caller got peer %v with error %v from a %s setup", round, r.p, r.err, kind)
@@ -628,6 +650,7 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 				}
 				cancel()
 				a.endpoint.Close()
+				b.endpoint.Close()
 			}
 		})
 	}
@@ -768,13 +791,36 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 	}
 }
 
+// smallSendBuffer is the send buffer of the MON's mon-mgrc connection
+// in TestMonMgrSessionRefusedSendsCopyNothing, so that the frame of
+// several hundred KiB does not sit in it unread. Shrinking the receiver's
+// buffer of an established connection instead slows Linux loopback
+// transfers to seconds, close to the write deadline.
+const smallSendBuffer = 16 << 10
+
 // A mon-mgrc Send copies its message only once admitted: one refused
 // because every send slot is taken (MaxQueuedMessages) or because the
 // session ended copies nothing, and a slot is free again after its Send.
 func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	mgrSecret := monTestKey(t, cephx.AES256K, 0x56)
 	mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
-	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) { o.MaxQueuedMessages = 1 })
+	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) {
+		o.MaxQueuedMessages = 1
+		o.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			var d net.Dialer
+			conn, err := d.DialContext(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+			// The endpoint owns the socket only once Dial succeeds, so a
+			// failed option must not leave the connection open.
+			if err := conn.(*net.TCPConn).SetWriteBuffer(smallSendBuffer); err != nil {
+				conn.Close()
+				return nil, err
+			}
+			return conn, nil
+		}
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
@@ -806,11 +852,26 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	})
 	<-mgr.sends
 	big.Front[0] = 3
+	// Send returns once the frame is written, which needs the MGR to read
+	// it whenever the frame exceeds what the socket buffers hold (with
+	// the small send buffer, the default receive buffer on macOS does not
+	// hold it), so the MGR reads meanwhile.
+	type delivery struct {
+		m   message.Message
+		err error
+	}
+	delivered := make(chan delivery, 1)
+	go func() {
+		m, err := readTransportMessage(tr)
+		delivered <- delivery{m, err}
+	}()
 	if err := mgr.Send(ctx, big); err != nil {
 		t.Fatalf("send with a free slot: %v", err)
 	}
-	if m := nextTransportMessage(t, tr); m.Front[0] != 3 {
-		t.Fatalf("delivered %d", m.Front[0])
+	if d := <-delivered; d.err != nil {
+		t.Fatalf("MGR read: %v", d.err)
+	} else if d.m.Front[0] != 3 {
+		t.Fatalf("delivered %d", d.m.Front[0])
 	}
 	if n := len(mgr.sends); n != 0 {
 		t.Fatalf("%d send slots still held", n)
