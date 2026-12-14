@@ -1470,10 +1470,11 @@ func rbdMirrorDiff(size, offset int, data []byte) []byte {
 
 // sampleWindow calls sample on a schedule of one call per every from its
 // start, the duration of a call not added to the interval, and once more when
-// window has elapsed. It goes on until window has elapsed and minimum samples
-// were taken: a status query that takes seconds while a fault holds thins
-// the schedule (one cut window once took 3 samples in 32.6 s), and a sample
-// past its scheduled start follows at once. It returns the seconds from the
+// window has elapsed. It goes on until a sample begun at or after the end of
+// window has returned and minimum samples were taken: a status query that
+// takes seconds while a fault holds thins the schedule (one cut window once
+// took 3 samples in 32.6 s), and a sample past its scheduled start follows at
+// once. It returns the seconds from the
 // first sample's start to the last sample's end.
 func sampleWindow(ctx context.Context, window, every time.Duration, minimum int, sample func() error) (float64, error) {
 	if window <= 0 || every <= 0 || minimum < 1 {
@@ -1481,15 +1482,18 @@ func sampleWindow(ctx context.Context, window, every time.Duration, minimum int,
 	}
 	started := time.Now()
 	for taken := 1; ; taken++ {
+		begun := time.Since(started)
 		if err := sample(); err != nil {
 			return 0, err
 		}
 		elapsed := time.Since(started)
-		if elapsed >= window && taken >= minimum {
+		// Only a sample begun once window has elapsed observes the end of
+		// the window: one that straddles it began inside the window.
+		if begun >= window && taken >= minimum {
 			return elapsed.Seconds(), nil
 		}
 		next := time.Duration(taken)*every - elapsed
-		if elapsed < window {
+		if begun < window {
 			next = min(next, window-elapsed)
 		}
 		if next > 0 {
