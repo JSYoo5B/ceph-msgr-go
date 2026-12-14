@@ -440,7 +440,15 @@ def drop(repository, namespace, list_entries=listed_entries, delete=None, ref="r
     return found
 
 
-COMPILE = re.compile(r"(?:^|[/\\])compile(?:\.exe)?\s.*?\s-p\s+(\S+)")
+# `go build -n` prints each command with joinUnambiguously (Go go1.25.0 and
+# go1.27.4, src/cmd/go/internal/work/shell.go): an argument is printed as
+# strconv.Quote gives it when it contains a space, ( ) > ; or anything
+# Quote escapes. A Windows tool path, `...\pkg\tool\windows_amd64\compile.exe`,
+# has backslashes, so it is printed quoted with each backslash doubled; a
+# path without such characters is printed bare. The compiler is the first
+# word of its line either way.
+COMPILE = re.compile(r'(?:"(?:[^"\\]|\\.)*(?:/|\\\\)compile(?:\.exe)?"|(?:[^\s"]*[/\\])?compile(?:\.exe)?)'
+                     r'\s.*?\s-p\s+(\S+)')
 
 
 def compiled_packages(text):
@@ -456,7 +464,7 @@ def compiled_packages(text):
         if line == "#" and index + 2 < len(lines) and lines[index + 1].startswith("# ") and lines[index + 2] == "#":
             header = lines[index + 1][2:]
             continue
-        match = COMPILE.search(line)
+        match = COMPILE.match(line)
         if match:
             found.append(header or match.group(1))
             header = None
