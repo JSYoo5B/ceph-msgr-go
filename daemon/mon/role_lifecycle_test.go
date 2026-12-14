@@ -568,7 +568,6 @@ func TestMonEndpointDialMonDoesNotShareAnUnadmittedSession(t *testing.T) {
 func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 	secret := monTestKey(t, cephx.AES256K, 0x48)
 	keys := &fixedKeyServer{}
-	b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
 	const waiters, rounds = 64, 10
 	for _, kind := range []string{"failed", "denied"} {
 		t.Run(kind, func(t *testing.T) {
@@ -599,6 +598,13 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 						return errors.New("refused")
 					}
 				}
+				// Each round has its own peer: a denied round leaves the
+				// peer a live session with a's address, and should a later
+				// round's a listen at that address again (the kernel may
+				// hand out the port anew), the peer may refuse its
+				// CLIENT_IDENT as a stale global sequence of that session,
+				// ending the first attempt before its barrier.
+				b := newMonRoleFixture(t, 1, secret, keys, admitMonPeer)
 				a := newMonRoleFixtureWith(t, 0, secret, keys, authorize, func(o *EndpointOptions) {
 					if dial != nil {
 						o.Dial = dial
@@ -644,6 +650,7 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 				}
 				cancel()
 				a.endpoint.Close()
+				b.endpoint.Close()
 			}
 		})
 	}
