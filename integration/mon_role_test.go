@@ -330,7 +330,12 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	}
 	host := probe.LocalAddr().(*net.TCPAddr).AddrPort().Addr().Unmap()
 	probe.Close()
-	bound, err := net.Listen("tcp4", ":0")
+	// Listen in the family of the address advertised to the stock peers.
+	network := "tcp6"
+	if host.Is4() {
+		network = "tcp4"
+	}
+	bound, err := net.Listen(network, ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
