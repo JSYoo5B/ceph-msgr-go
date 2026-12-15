@@ -13,7 +13,7 @@ import (
 // walkProductFiles visits non-test Go files in the product module,
 // including files excluded by the host platform or build constraints.
 // Paths passed to visit are slash-separated and relative to the module.
-func walkProductFiles(t *testing.T, includeInternal bool, visit func(*token.FileSet, string, *ast.File)) {
+func walkProductFiles(t *testing.T, includeInternal bool, visit func(*token.FileSet, string, *ast.File)) *token.FileSet {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -29,14 +29,17 @@ func walkProductFiles(t *testing.T, includeInternal bool, visit func(*token.File
 			return err
 		}
 		if d.IsDir() {
+			if path == root {
+				return nil
+			}
 			name := d.Name()
-			if path != root && ((!includeInternal && name == "internal") || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+			if (!includeInternal && name == "internal") || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
 				return filepath.SkipDir
 			}
-			if path != root {
-				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
-					return filepath.SkipDir
-				}
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+				return filepath.SkipDir
+			} else if !os.IsNotExist(err) {
+				return err
 			}
 			return nil
 		}
@@ -62,4 +65,5 @@ func walkProductFiles(t *testing.T, includeInternal bool, visit func(*token.File
 	if err != nil {
 		t.Fatal(err)
 	}
+	return fset
 }
