@@ -49,7 +49,14 @@ on:
         type: string
         default: '14'
 
-# Admission belongs to the ceph job so a small call holds only its own slots.
+# Bound queue depth even if GitHub queues every matrix job before applying
+# max-parallel. Two large calls contribute at most 2 * ceil(256 / 6) jobs
+# per slot. Six calls of up to six jobs add at most one each (92 total).
+# Baselines have a separate call queue and a separate runner slot.
+concurrency:
+  group: ceph-native-call-${{ inputs.baseline && 'baseline' || fromJSON(inputs.matrix).include[6] && (fromJSON(inputs.matrix).slots[0] < 3 && 'large-a' || 'large-b') || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[0]] || 1 }}
+  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read

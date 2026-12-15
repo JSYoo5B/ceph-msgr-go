@@ -26,7 +26,8 @@ QUEUES = {
     "ci-command.yml": {"serve": GROUP},
     "ci-command-request.yml": {"request": PUBLISH, "report": PUBLISH},
     "requested-ci-gate.yml": {"evaluate": PUBLISH},
-    "native-scenarios.yml": {"ceph": "ceph-native-${{ inputs.baseline && 'baseline' || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[strategy.job-index]] || 1 }}"},
+    "native-scenarios.yml": {None: "ceph-native-call-${{ inputs.baseline && 'baseline' || fromJSON(inputs.matrix).include[6] && (fromJSON(inputs.matrix).slots[0] < 3 && 'large-a' || 'large-b') || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[0]] || 1 }}",
+                             "ceph": "ceph-native-${{ inputs.baseline && 'baseline' || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[strategy.job-index]] || 1 }}"},
     "platform-checks.yml": {"race": STANDALONE, "windows-ceph": STANDALONE},
     "msgr-capture-poc.yml": {"live": STANDALONE},
     "rgw-native.yml": {"native": STANDALONE},
@@ -74,7 +75,7 @@ def queue_entry(lines, job, group):
 
 def queue_source(name, source):
     lines = source.splitlines(keepends=True)
-    if name in ("ci-command.yml", "native-scenarios.yml") and any(re.match(r"^['\"]?concurrency['\"]?\s*:", line) for line in lines):
+    if name == "ci-command.yml" and any(re.match(r"^['\"]?concurrency['\"]?\s*:", line) for line in lines):
         raise ValueError("%s must queue jobs only" % name)
     allowed = {queue_entry(lines, job, group) for job, group in QUEUES[name].items()}
     if {i for i, line in enumerate(lines) if QUEUE_KEY.match(line)} != allowed:

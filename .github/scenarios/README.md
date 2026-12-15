@@ -446,10 +446,20 @@ so eight is a ceiling, with no guarantee that all eight will be available.
   first so successive three-job calls use opposite halves.
   A batch admits up to six jobs at once. Jobs assigned to the same slot
   wait even if another slot is free. No call holds slots between jobs.
+- Before jobs enter those slots, workflow queues limit the number of
+  batches that can contribute pending jobs. A baseline has its own queue.
+  Calls of up to six shared jobs queue by their first slot. Larger calls
+  use one of two queues, one for starting indexes 0–2 and one for 3–5.
+  Calls in the same queue wait for the previous batch to finish.
+  Even if every matrix job enters its slot queue before GitHub applies
+  `max-parallel`, each of the two large batches contributes at most
+  43 jobs per slot (256 jobs spread over six slots). Each of the six
+  small batches contributes at most one. That bounds each shared slot
+  at 92 entries including the running job, below the pending limit.
 - The `ceph-native-standalone` group serializes the platform race and
   Windows Ceph checks, live capture and standalone RGW checkpoints.
   These jobs can make progress even during a full batch.
-- All eight groups use [GitHub's concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+- Both the call queues and the eight runner groups use [GitHub's concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
   with `queue: max` and `cancel-in-progress: false`.
   Each accepts up to 100 pending entries before GitHub cancels new arrivals.
   Both automatic PR workflows cancel superseded runs per PR, releasing

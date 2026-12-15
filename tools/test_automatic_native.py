@@ -62,6 +62,26 @@ class AutomaticNativeTests(unittest.TestCase):
         for start in range(0, len(batch["slots"]) - 5):
             self.assertCountEqual(batch["slots"][start:start + 6], range(6))
 
+    def test_pending_limit_even_if_the_whole_matrix_queues(self):
+        # Each workflow queue admits one batch. Take the worst contribution
+        # to each runner slot independently over all sizes and rotations.
+        peaks = {}
+        for run in range(6):
+            with patch.dict("os.environ", GITHUB_RUN_NUMBER=str(run)):
+                for size in range(1, scenario_plan.MATRIX_JOB_LIMIT + 1):
+                    batch = {"include": range(size)}
+                    scenario_plan.assign_slots(batch)
+                    slots = batch["slots"]
+                    self.assertEqual(len(slots), size)
+                    self.assertTrue(set(slots) <= set(range(6)))
+                    queue = slots[0] if size <= 6 else ("large-a" if slots[0] < 3 else "large-b")
+                    counts = peaks.setdefault(queue, [0] * 6)
+                    for slot in range(6):
+                        counts[slot] = max(counts[slot], slots.count(slot))
+        self.assertEqual(len(peaks), 8)
+        for counts in zip(*peaks.values()):
+            self.assertLessEqual(sum(counts), 92)
+
     def test_baseline_aggregate_truth_table(self):
         text = (WORKFLOWS / "native-baseline.yml").read_text()
         self.assertIn("pull_request:", text)
