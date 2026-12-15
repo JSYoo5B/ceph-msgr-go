@@ -33,8 +33,21 @@ def checks(rules):
             for c in rule["parameters"]["required_status_checks"]}
 
 
+REQUESTED = "Required requested CI"
+
+
+def requested_delivered(sha):
+    # GitHub lists statuses newest first. A newer publisher supersedes an
+    # earlier bot record. The state itself belongs to pre-merge review.
+    for page in pages(f"commits/{sha}/statuses?per_page=100"):
+        for status in page:
+            if status["context"].casefold() == REQUESTED.casefold():
+                return (status.get("creator") or {}).get("login") == "github-actions[bot]"
+    return False
+
+
 def missing(pr, expected):
-    """Only the latest PR run per workflow for this PR, head and base counts."""
+    """Check PR jobs and the shared head status through their respective APIs."""
     sha = pr["head"]["sha"]
     runs = {}
     for page in pages(f"actions/runs?event=pull_request&head_sha={sha}&per_page=100"):
@@ -49,7 +62,14 @@ def missing(pr, expected):
     seen = set()
     for run in runs.values():
         for page in pages(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"):
-            seen.update(job["name"] for job in page["jobs"])
+            for job in page["jobs"]:
+                name = job["name"]
+                if name == "Native baseline" and run["path"] != ".github/workflows/native-baseline.yml":
+                    continue
+                if name != REQUESTED:
+                    seen.add(name)
+    if REQUESTED in expected and requested_delivered(sha):
+        seen.add(REQUESTED)
     return expected - seen
 
 

@@ -36,7 +36,7 @@ The product scans cover Linux amd64 and arm64, Windows amd64 and macOS
 arm64. The fixture runs on both supported compiler lines for that module.
 Every scan includes tests and checks symbol reachability. Each job preserves the
 scanner stream and [policy](AGENTS.md#quality-checks) report.
-Only a pull request run supplies the required contexts. A documentation
+Only pull request runs supply the job contexts in the table. A documentation
 exemption records a skip and supplies no test evidence.
 
 Basic CI, Code quality and structural collection run on open, synchronize,
@@ -51,6 +51,10 @@ publishes nothing from the obsolete measurement. A fresh pull request
 event measures the current target. A separate manual republish path would
 reuse stale evidence and is unnecessary.
 
+Two more contexts cover [native CI](.github/scenarios/README.md).
+The Native baseline job runs on the pull request. The trusted gate posts
+Required requested CI as a commit status shared by open PRs on the same head.
+
 ### Enabling the main ruleset
 
 [main.json](.github/rulesets/main.json) lists the exact contexts and permits
@@ -61,7 +65,12 @@ command exits nonzero on drift. The definition alone changes no live rule.
 Before updating the existing ruleset, run
 `python3 .github/scripts/main_rules.py ready` and confirm every open pull
 request receives every context, including Dependabot updates. The check
-examines delivery only. Review results separately, and verify a grouped
+checks the latest matching pull request runs and, separately, the most
+recent Required requested CI status on each head. Its publisher must be
+github-actions[bot].
+An unrelated job with that name cannot satisfy the status check. A pending
+or failed status demonstrates delivery only. Review results separately,
+including success on a Dependabot head with no requests. Verify a grouped
 update moves every pin of each action together. If no such update has
 arrived, leave enforcement pending. After applying the reviewed definition
 to the existing rule, run `verify` again.
