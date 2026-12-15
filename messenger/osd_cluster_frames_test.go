@@ -35,7 +35,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 	check := func(t *testing.T, name string, got []byte) transport.Frame {
 		t.Helper()
 		want, err := hex.DecodeString(frames[name])
-		if err != nil || !bytes.Equal(got, want) {
+		if err != nil || len(want) == 0 || !bytes.Equal(got, want) {
 			t.Fatalf("%s: Go %x, native %x", name, got, want)
 		}
 		f, err := transport.NewReader(bytes.NewReader(want), limit).Read()
@@ -88,7 +88,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 			t.Fatalf("server cookie %x identity %+v", l.serverCookie, l.identity)
 		}
 	})
-	for _, name := range []string{"reconnect_ok", "retry", "retry_global", "wait", "reset_full", "reset_partial", "restart", "race"} {
+	for _, name := range []string{"reconnect_ok", "retry", "retry_global", "wait", "reset_full", "reset_partial", "restart", "race", "race_after_full", "race_after_partial"} {
 		t.Run(name, func(t *testing.T) {
 			target := peer
 			if name == "wait" {
@@ -113,13 +113,31 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 				in.state = linkConnecting
 			case "reset_partial":
 				in.clientCookie++
-			case "restart", "race":
+			case "restart", "race", "race_after_full", "race_after_partial":
 				want = "client_ident"
 				c.globalSeq.Store(10)
 				out.serverCookie, out.established, out.identity.Generation = 0, false, 0
 				out.admitting, out.attempt = true, 1
 				out.inSeq, out.outSeq, out.connectSeq = 0, 0, 0
-				if name == "race" {
+				switch name {
+				case "race_after_full", "race_after_partial":
+					// While this side re-identifies after a reset, the
+					// other side starts its own independent dial.
+					in.state, in.clientCookie = linkConnecting, cc+1
+					if f, err := in.firstFrame(in.attempt); err != nil || f.Tag != transport.SessionReconnect {
+						t.Fatal("expected reconnect", err)
+					}
+					reset, payload := "reset_partial", byte(0)
+					if name == "race_after_full" {
+						reset, payload = "reset_full", 1
+					}
+					raw := encode(t, transport.Frame{Tag: transport.SessionReset, Segments: [][]byte{{payload}}})
+					f, tr, err := in.answer(in.attempt, check(t, reset, raw), channel)
+					if err != nil || tr != nil || f.Tag != transport.ClientIdent || in.serverCookie != 0 ||
+						in.clientCookie == cc || in.identity.Generation != 2 {
+						t.Fatal("expected competing identification after reset", in.State(), err)
+					}
+				case "race":
 					// Both sides are dialing for the first time.
 					in.state, in.clientCookie, in.serverCookie = linkConnecting, cc+1, 0
 					in.established, in.identity.Generation = false, 0
@@ -128,7 +146,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 					if f, err := in.firstFrame(1); err != nil || f.Tag != transport.ClientIdent {
 						t.Fatal("simultaneous dial", err)
 					}
-				} else {
+				case "restart":
 					in.clientCookie++
 				}
 			}
@@ -212,6 +230,11 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 			if name == "reset_full" {
 				if a.peer.PeerCookie == 0 || a.peer.PeerCookie == cc || out.resets != 1 {
 					t.Fatal("full reset kept session")
+				}
+			} else if name == "race_after_full" || name == "race_after_partial" {
+				if claim.link != in || in.identity.Generation != 2 || in.clientCookie != cc ||
+					(name == "race_after_full" && in.resets != 1) || (name == "race_after_partial" && in.resets != 0) {
+					t.Fatal("incoming dial did not take over the pending generation", in.State())
 				}
 			} else if a.peer.PeerCookie != cc || out.resets != 0 || claim.link != in || in.resets != 0 {
 				t.Fatal("lost session on continuation")

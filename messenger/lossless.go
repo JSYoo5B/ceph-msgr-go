@@ -1331,16 +1331,20 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 			return nil, answerFrame{}, err
 		}
 		live := l.state == linkReady || l.state == linkStandby
-		restarted = l.clientCookie != 0 && peer.PeerCookie != 0 && l.clientCookie != peer.PeerCookie
+		// Competing dials can have different cookies even after a reset.
+		// Report a restart only in the two restart branches below.
+		cookieChanged := l.clientCookie != 0 && peer.PeerCookie != 0 && l.clientCookie != peer.PeerCookie
 		switch {
 		case l.replacing:
 			return nil, answerFrame{transport.Wait, nil}, nil
-		case l.peerGlobalSeq > peer.PeerGlobalSeq && restarted && !live:
+		case l.peerGlobalSeq > peer.PeerGlobalSeq && cookieChanged && !live:
+			restarted = true
 			// Native stops the existing connection under either policy.
 			l.resetSessionLocked(ErrPeerReset)
 		case l.peerGlobalSeq > peer.PeerGlobalSeq:
 			return nil, answerFrame{}, fmt.Errorf("%w: stale global sequence %d", ErrLosslessRace, peer.PeerGlobalSeq)
-		case l.serverCookie != 0 && restarted:
+		case l.serverCookie != 0 && cookieChanged:
+			restarted = true
 			if !r.config.NoResetCheck {
 				l.resetSessionLocked(ErrPeerReset)
 			}
@@ -1364,9 +1368,6 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	l.inSeq = 0
 	l.serverCookie = cookie
 	l.signal()
-	// During simultaneous first dials the competing cookies belong to
-	// independent connectors. Generation one replaces no peer session.
-	restarted = restarted && l.identity.Generation > 1
 	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, restarted: restarted, serverCookie: cookie, globalSeq: r.nextGlobalSeq(0)}, answerFrame{}, nil
 }
 
