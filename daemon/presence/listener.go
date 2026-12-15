@@ -23,8 +23,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Daemon acceptor of MGR-protocol sessions (protocol stage 3, SPEC.md
-// "Protocol stages"). The MGR role listens with it (mgr.Daemon.Listen) and
+// The MGR role listens with mgr.Daemon.Listen and
 // the MDS messenger hands it its MGR command peers (CommandListener).
 //
 // A Listener accepts msgr2.1 connections from stock OSDs and clients on
@@ -36,9 +35,9 @@ import (
 // session. It decides nothing about the peer: the consumer's Authorize
 // hook admits or refuses each authenticated peer (deny by default), and
 // what the messages mean, every reply and every role decision stay with
-// the consumer. The wire contract and its refusals are messenger
-// Accept (accept.go) and internal/cephx ServiceVerifier (service.go);
-// native policy: ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc
+// the consumer. The wire contract and its refusals are messenger.Accept
+// and internal/cephx.ServiceVerifier. See the
+// native policy in ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc
 // (stateless_server policy for OSDs requiring SERVER_LUMINOUS, the default
 // stateless_server(0) for clients, ms_handle_fast_authentication caps
 // handling) and ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc
@@ -53,7 +52,7 @@ import (
 // nothing is resumed or replayed.
 //
 // Inbound messages are delivered in order with their raw segments; the
-// MGR daemon messages are also decoded (peer_messages.go), and a
+// MGR daemon messages are also decoded, and a
 // malformed one ends the session as native decode failure does. Outbound,
 // a peer is sent only what the consumer asks for: MMgrConfigure
 // (Peer.Configure), the MMgrClose acknowledgement (PeerClose) and
@@ -158,7 +157,7 @@ type PeerIdentity struct {
 
 // InboundMessage is one message received from a peer, with owned copies
 // of its segments. Exactly one of the decoded fields is set for a MGR
-// daemon message of its type (peer_messages.go); every other type is
+// daemon message of its type; every other type is
 // delivered raw only.
 type InboundMessage struct {
 	Sequence, Transaction                  uint64

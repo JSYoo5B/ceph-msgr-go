@@ -28,7 +28,7 @@ import (
 // either side may dial (OSDService::get_con_osd_cluster in
 // ceph/ceph/blob/v20.2.4/src/osd/OSD.cc). Daemon.Cluster serves that
 // messenger for this daemon on the shared lossless session code
-// (messenger lossless.go with NoResetCheck): one ClusterPeer per
+// (messenger.Lossless with NoResetCheck): one ClusterPeer per
 // peer cluster address, which outlives its transports.
 //
 // Session policy, as native: a transport fault requeues what the peer did
@@ -42,7 +42,7 @@ import (
 // in the new session. A connection race between two OSDs is decided by
 // their msgr2 addresses (WAIT to the loser).
 //
-// Identity. A dialed session presents HELLO type OSD, CLIENT_IDENT numeric
+// A dialed session presents HELLO type OSD, CLIENT_IDENT numeric
 // name <id> and Options.Addresses, with an OSD service authorizer built
 // from the daemon's ticket; the peer proves the OSD service secret by its
 // reply, which does not authenticate which OSD it is, so a dialed peer's
@@ -56,7 +56,7 @@ import (
 // (a restarted peer instance among them) is authorized again but not
 // published, and its new identity is the peer's Identity.
 //
-// Generations (Decision (generation)). A peer's generation starts at 1 and
+// A peer's generation starts at 1 and
 // increases with every session established by CLIENT_IDENT and SERVER_IDENT:
 // after a full reset, after a partial reset and after a peer restart. A
 // resumption keeps it. An accepted generation reports PeerRestarted when the
@@ -67,7 +67,7 @@ import (
 // (PG::can_discard_replica_op, PG::old_peering_msg in
 // ceph/ceph/blob/v20.2.4/src/osd/PG.cc). The consumer applies them here.
 //
-// Send outcomes (Decision (send outcomes)). Send and every reply name the
+// Send and every reply name the
 // generation they are for and are refused before any write, wrapping
 // messenger.ErrNotSent, when it is no longer current, when the frame (the 41-byte
 // header and every segment) exceeds MaxFrameSize, when MaxQueuedMessages
@@ -83,10 +83,10 @@ import (
 // acknowledged: WrittenIn lists every generation it was written in and
 // AcknowledgedIn the one that acknowledged it.
 //
-// Inbound (Decision (bounds)). Messages are delivered in arrival order per
+// Messages are delivered in arrival order per
 // peer with their generation and header, owned copies of their three
 // segments, and, for the peering and replication messages of part 2, their
-// decoded identity (cluster_messages.go). Every frame is bounded by
+// decoded identity. Every frame is bounded by
 // MaxFrameSize before allocation and the undelivered messages of a peer by
 // MaxBufferedMessages and MaxBufferedBytes; overflow ends the peer with an
 // error wrapping messenger.ErrLimitExceeded. A part-2 message whose decoder refuses it

@@ -22,13 +22,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MON daemon role, sessions and authentication (protocol stage 3, SPEC.md
-// "Protocol stages"). A Endpoint is the messenger side of one monitor
+// An Endpoint is the messenger side of one monitor
 // that the consumer implements; it decides nothing a monitor decides.
 //
 // Peers and policies (ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
 // ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc; wire contract in
-// messenger lossless.go, accept.go and role.go):
+// messenger.Lossless, messenger.Accept and Endpoint):
 //
 //   - MON peers, either side connecting (Listen, DialMon): lossless
 //     sessions that resume across transport breaks and reset as native
@@ -44,18 +43,18 @@ import (
 //     mon. sealed with the MGR rotating secret the consumer supplies.
 //   - OSD, MDS and MGR messengers (Listen): stateless service sessions
 //     authenticated by AUTH_MODE_MON like clients, each advertised the
-//     mask of its type (internal/policy mon_role.go): the bits a stock
+//     mask of its type (internal/policy): the bits a stock
 //     daemon requires of a MON and those that select the current form of
 //     the maps the MON pushes to it.
 //
-// Messages (messages.go). Every inbound message is delivered with its
+// Every inbound message is delivered with its
 // envelope and, for the MON-to-MON and service types this role decodes,
 // the decoded value (InboundMessage.Decoded) or the reason it was
 // refused (DecodeErr); a refused message does not end the session.
 // Peer.SendMessage encodes a typed message for the session's negotiated
 // features; nothing is sent automatically.
 //
-// Publication. A peer is published (Listener.Accept, DialMon) only after
+// A peer is published (Listener.Accept, DialMon) only after
 // the session is identified and the consumer's Authorize admitted it. Its
 // identity holds the authenticated entity, global ID and caps (AllowAll
 // apart from the text), the presented numeric name (a MON's rank, a
@@ -272,8 +271,8 @@ type PeerIdentity struct {
 }
 
 // InboundMessage is one received message with owned segments and the
-// generation of the session it arrived in. Peer.Next also decodes it
-// (messages.go): Decoded is the value of its type, which may alias the
+// generation of the session it arrived in. Peer.Next also decodes it.
+// Decoded is the value of its type, which may alias the
 // segments, or nil with DecodeErr saying why (ErrMessageType for a type
 // this role does not decode, a version or malformed-content refusal
 // otherwise). A refused message does not end the session.

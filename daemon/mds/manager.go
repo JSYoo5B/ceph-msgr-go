@@ -19,9 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MDS role's MGR session (part 1 of the MDS daemon role; daemon.go).
-//
-// MGR session. DialManager connects to the active MGR the consumer names,
+// DialManager connects to the active MGR the consumer names,
 // with a CephX MGR service authorizer from the daemon's tickets,
 // presenting HELLO entity type MDS, the daemon's messenger name and address
 // vector, under the lossy_client policy a stock MDS's MgrClient uses; it
@@ -37,11 +35,11 @@ import (
 // MaxInboundBytes; overflow ends that session with ErrInboundOverflow.
 //
 // The MDS messenger, which accepts MGR command peers, CLIENT sessions and
-// MDS-peer sessions, is Daemon.Serve (messenger.go).
+// MDS-peer sessions, is Daemon.Serve.
 
 // ErrPeerExpired refuses a send through an MDS-role MGR or OSD session
 // that has ended, wrapping messenger.ErrNotSent and the session's cause; Next of an
-// ended MDS peer or CLIENT session (messenger.go) returns it wrapping
+// ended MDS peer or CLIENT session returns it wrapping
 // the cause.
 var ErrPeerExpired = errors.New("ceph: MDS role peer session ended")
 
@@ -72,7 +70,7 @@ func mdsPeerExpired(cause error) error {
 
 // send delivers message as MonitorSession sends do: nil once the frame
 // was written, ErrPeerExpired when the session had ended before the
-// write started, an messenger.OutcomeUnknownError when it started and then failed.
+// write started, a messenger.OutcomeUnknownError when it started and then failed.
 func (p *mdsPeer) send(ctx context.Context, message message.Message, err error) error {
 	if err != nil {
 		return err
@@ -225,7 +223,7 @@ func (s *ManagerSession) SendOpen(ctx context.Context, config, configDefaults []
 // and nothing is sent. A report the encoder refuses (a frame over the
 // limit, an invalid metric payload) is refused the same way. The session's
 // declarations advance only when the report's frame was written (nil) or
-// its write started and failed (an messenger.OutcomeUnknownError, after which the
+// its write started and failed (a messenger.OutcomeUnknownError, after which the
 // MGR may hold them); on every other error nothing reached the MGR and
 // they stay as they were.
 func (s *ManagerSession) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error {

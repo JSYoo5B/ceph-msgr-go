@@ -25,13 +25,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MGR daemon-role MON control channel (protocol stage 3, SPEC.md "Protocol
-// stages").
+// MGR daemon-role MON control channel.
 //
 // A Daemon is the MON side of a manager implementation above this
 // library: it authenticates a named mgr.<id> principal to stock MON as the
 // MGR entity type, keeps the MON-assigned global ID, subscribes to mgrmap,
-// carries the consumer's beacons and reports (report.go), delivers
+// carries the consumer's beacons and reports, delivers
 // MgrMaps with this daemon's role in them, and holds the principal's
 // rotating MGR service secrets. The
 // consumer decides availability, what the beacon advertises and what work

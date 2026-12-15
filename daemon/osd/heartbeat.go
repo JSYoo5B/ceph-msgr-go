@@ -36,7 +36,7 @@ import (
 // (back or front), the endpoint it runs on, the peer's presented identity
 // and whether that identity is bound to its ticket.
 //
-// Identity. A stock OSD takes a heartbeat peer's ID from the CLIENT_IDENT
+// A stock OSD takes a heartbeat peer's ID from the CLIENT_IDENT
 // numeric name, not from the ticket (OSD::handle_osd_ping uses
 // m->get_source().num()); its ticket proves only that the peer holds an OSD
 // identity. An accepted session therefore reports that name as PeerID and,
@@ -44,7 +44,7 @@ import (
 // agree; a dialed session requires SERVER_IDENT to name the expected OSD ID.
 // What a mismatch means is the consumer's decision.
 //
-// Observations only. The library sends MOSDPing only when the consumer asks
+// The library sends MOSDPing only when the consumer asks
 // (SendPing), answers nothing (a stock OSD answers PING with PING_REPLY or
 // YOU_DIED; that is the consumer's), keeps no grace timers and never
 // decides that a peer failed: it reports session ends and delivers every

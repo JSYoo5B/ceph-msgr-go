@@ -47,8 +47,8 @@ type osdPeer struct {
 	generation uint64
 	features   uint64
 	limit      uint32
-	// public decodes the client operation traffic of a public session
-	// (client_traffic.go); peerID is the peer's presented numeric name.
+	// public decodes the client operation traffic of a public session.
+	// peerID is the peer's presented numeric name.
 	public bool
 	peerID uint64
 }
@@ -74,7 +74,7 @@ func osdPeerExpired(cause error) error {
 
 // send delivers message as MonitorSession sends do: nil once the frame
 // was written, ErrPeerExpired when the session had ended before the
-// write started, an messenger.OutcomeUnknownError when it started and then failed.
+// write started, a messenger.OutcomeUnknownError when it started and then failed.
 func (p *osdPeer) send(ctx context.Context, message message.Message, err error) error {
 	if err != nil {
 		return err
@@ -234,7 +234,7 @@ func (m *ManagerSession) SendOpen(ctx context.Context, config, configDefaults []
 // report that fails there, an empty Packed included, aborts the MGR; such a
 // report is refused here with cephosd.ErrOSDControlContent and nothing is sent.
 // The session's declarations advance only when the report's frame was
-// written (nil) or its write started and failed (an messenger.OutcomeUnknownError,
+// written (nil) or its write started and failed (a messenger.OutcomeUnknownError,
 // after which the MGR may hold them); on every other error, an encoding
 // refusal included, nothing reached the MGR and they stay as they were.
 // A stock MGR keeps the first type declared for a path by any daemon; a

@@ -6,7 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
-// Authentication plugins. The messenger runs the msgr2.1 authentication
+// The messenger runs the msgr2.1 authentication
 // frames (AUTH_REQUEST, AUTH_REPLY_MORE, AUTH_REQUEST_MORE, AUTH_DONE,
 // AUTH_BAD_METHOD and AUTH_SIGNATURE) and leaves the payloads, the session
 // key and the connection secret to a plugin: an Authenticator on the

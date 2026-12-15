@@ -11,14 +11,14 @@ import (
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 )
 
-// MGR daemon reports to MON (protocol stage 3, SPEC.md "Protocol stages").
+// MGR daemon reports to MON.
 //
 // An active native MGR sends its MON an MMonMgrReport every report period
 // (ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc, send_report): its health
 // checks, an encoded ServiceMap when it changed, its progress events and its
 // own GID in the front, and a PGMapDigest in the data segment. Here every
 // part is the consumer's: the library encodes what the consumer supplies
-// (internal/proto/mgr mgr_report.go), adds this daemon's global ID and carries
+// (internal/proto/mgr), adds this daemon's global ID and carries
 // it on one MON session. It computes no statistic, aggregates no PGMap,
 // keeps no report schedule and resends nothing. The digest is the
 // consumer's pre-encoded PGMapDigest in the encoding a Tentacle MGR uses
@@ -45,7 +45,7 @@ import (
 // session; the consumer obtains a new handle (Monitor) and decides what to
 // send there. Outcomes are those of the other daemon-role sends: nil once
 // the frame was written to the socket; an error wrapping messenger.ErrNotSent when it
-// never started; an messenger.OutcomeUnknownError when the write started and then
+// never started; a messenger.OutcomeUnknownError when the write started and then
 // failed or was abandoned.
 
 // ErrMonitorExpired refuses a send through a MonitorSession whose MON
