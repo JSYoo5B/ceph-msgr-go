@@ -24,6 +24,10 @@ class MainRules(unittest.TestCase):
         self.assertIn("name: Quality tooling tests", code)
         modules = ast.literal_eval(re.search(r"(?m)^        module: (\[.*\])$", lint)[1])
         expected = {"Build, lint and unit tests", "Fixture build and unit checks without a cluster", "Quality tooling tests"}
+        expected.update({"Native baseline", "Required requested CI"})
+        workflows = main_rules.DEFINITION.parents[1] / "workflows"
+        self.assertIn("    name: Native baseline\n", (workflows / "native-baseline.yml").read_text())
+        self.assertIn("context='Required requested CI'", (workflows / "requested-ci-gate.yml").read_text())
         expected.update("Lint (%s)" % m for m in modules)
         expected.update("Vulnerabilities (%s)" % r["id"] for r in scan_matrix.scans(code))
         self.assertEqual(main_rules.checks(self.rules), expected)
@@ -49,3 +53,23 @@ class MainRules(unittest.TestCase):
         with patch.object(main_rules, "pages", side_effect=[[{"workflow_runs": runs}], [{"jobs": [{"name": "quality"}]}]]) as pages:
             self.assertEqual(main_rules.missing(pr, {"quality", "lint"}), {"lint"})
             pages.assert_called_with("actions/runs/11/attempts/1/jobs?per_page=100")
+
+    def test_native_job_and_requested_status_are_distinct(self):
+        pr = {"number": 1, "base": {"ref": "main"}, "head": {"sha": "a"*40}}
+        run = {"workflow_id": 8, "event": "pull_request", "head_sha": pr["head"]["sha"],
+               "id": 10, "run_attempt": 1, "pull_requests": [pr],
+               "path": ".github/workflows/native-baseline.yml"}
+        baseline, requested = "Native baseline", "Required requested CI"
+        status = {"context": requested, "creator": {"login": "github-actions[bot]"}, "state": "pending"}
+        jobs = [{"jobs": [{"name": baseline}, {"name": requested}]}]
+        for path, statuses, gaps in [
+            (run["path"], [[], [status]], set()),
+            (run["path"], [[]], {requested}),
+            (run["path"], [[dict(status, creator={"login": "other"}), status]], {requested}),
+            ("another.yml", [[status, dict(status, context=baseline)]], {baseline}),
+        ]:
+            with self.subTest(path=path, statuses=statuses):
+                runs = [{"workflow_runs": [dict(run, path=path)]}]
+                with patch.object(main_rules, "pages", side_effect=[runs, jobs, statuses]) as pages:
+                    self.assertEqual(main_rules.missing(pr, {baseline, requested}), gaps)
+                    pages.assert_called_with("commits/" + pr["head"]["sha"] + "/statuses?per_page=100")

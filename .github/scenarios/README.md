@@ -686,8 +686,9 @@ feed `tools/test_notices.py` and require checks. A skip is not success evidence.
 ## Required pull request checks
 
 See [the required checks and rollout procedure](../../CONTRIBUTING.md#pull-request-checks).
-Only runs from a pull request event count here. A manual dispatch on the
-same commit cannot fill those contexts
+Only runs from a pull request event count for job contexts, including
+Native baseline. Required requested CI is a separate [commit status](#requiring-requested-ci-before-a-merge).
+A manual dispatch on the same commit cannot fill the job contexts
 ([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 
 When a head has no `pull_request` run of `Basic CI`
