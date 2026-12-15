@@ -36,41 +36,57 @@ def checks(rules):
 REQUESTED = "Required requested CI"
 
 
-def requested_delivered(sha):
+def requested_status(sha):
     # GitHub lists statuses newest first. A newer publisher supersedes an
     # earlier bot record. The state itself belongs to pre-merge review.
     for page in pages(f"commits/{sha}/statuses?per_page=100"):
         for status in page:
             if status["context"].casefold() == REQUESTED.casefold():
-                return (status.get("creator") or {}).get("login") == "github-actions[bot]"
-    return False
+                if (status.get("creator") or {}).get("login") == "github-actions[bot]":
+                    return status
+                return None
+    return None
 
 
-def missing(pr, expected):
+def workflow(name):
+    if name == "Native baseline":
+        return ".github/workflows/native-baseline.yml"
+    if name in ("Build, lint and unit tests", "Fixture build and unit checks without a cluster"):
+        return ".github/workflows/ci.yml"
+    if name == "Quality tooling tests" or name.startswith(("Lint (", "Vulnerabilities (")):
+        return ".github/workflows/code.yml"
+    return None
+
+
+def delivery(pr, expected):
     """Check PR jobs and the shared head status through their respective APIs."""
     sha = pr["head"]["sha"]
+    sources = {name: workflow(name) for name in expected if name != REQUESTED}
     runs = {}
     for page in pages(f"actions/runs?event=pull_request&head_sha={sha}&per_page=100"):
         for run in page["workflow_runs"]:
             if run["head_sha"] != sha or run["event"] != "pull_request":
                 continue
+            if run["path"] not in sources.values():
+                continue
             if any(link["number"] == pr["number"] and link["base"]["ref"] == pr["base"]["ref"]
                    for link in run["pull_requests"]):
-                key = run["workflow_id"]
+                key = run["path"]
                 if key not in runs or run["id"] > runs[key]["id"]:
                     runs[key] = run
-    seen = set()
+    seen = {}
     for run in runs.values():
         for page in pages(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100"):
             for job in page["jobs"]:
                 name = job["name"]
-                if name == "Native baseline" and run["path"] != ".github/workflows/native-baseline.yml":
-                    continue
-                if name != REQUESTED:
-                    seen.add(name)
-    if REQUESTED in expected and requested_delivered(sha):
-        seen.add(REQUESTED)
-    return expected - seen
+                if sources.get(name) == run["path"]:
+                    result = job["conclusion"] or job["status"]
+                    seen[name] = f"run {run['id']} attempt {run['run_attempt']} job {job['id']} {result}"
+    if REQUESTED in expected:
+        status = requested_status(sha)
+        if status:
+            seen[REQUESTED] = f"status {status['id']} {status['state']} {status.get('description') or ''}"
+    return seen
 
 
 def main():
@@ -88,9 +104,15 @@ def main():
         return 0
     prs = [pr for page in pages("pulls?state=open&per_page=100") for pr in page]
     failures = 0
+    expected = checks(rules)
     for pr in prs:
-        gaps = missing(pr, checks(rules))
-        print(f"PR {pr['number']} {pr['head']['sha']}: " + ("missing " + ", ".join(sorted(gaps)) if gaps else "contexts present"))
+        evidence = delivery(pr, expected)
+        gaps = expected - evidence.keys()
+        source = "Dependabot " if pr["user"]["login"] == "dependabot[bot]" else ""
+        summary = "missing " + ", ".join(sorted(gaps)) if gaps else "contexts present"
+        print(f"{source}PR {pr['number']} {pr['head']['sha']}: {summary}")
+        for name, detail in sorted(evidence.items()):
+            print(f"  {name}: {detail}")
         failures += bool(gaps)
     if not prs:
         print("No open pull requests to demonstrate delivery.")
