@@ -291,12 +291,20 @@ def report_recoveries(results, sha, run, attempt, request=api):
                 page += 1
         issue = known.get(title)
         if issue is None:
-            body = ("The first native run failed. Its only retry passed. The cause remains unresolved.\n\n"
-                    "Candidate `%s`, row `%s`. See [attempt %s](https://github.com/%s/actions/runs/%d/attempts/%s) "
-                    "and artifact `%s`.\n\nFailed parents:\n%s\n\n"
-                    "Determine the cause and affected scope. Record the fix or attribution and independent verification."
-                    % (sha, match[5], match[2], REPOSITORY, run, match[2], artifact,
-                       "\n".join("- `%s`" % name for name in tests)))
+            body = (
+                "### Area\n\nFixture or native test\n\n"
+                f"### Module version or commit\n\n`{sha}`\n\n"
+                "### Ceph release and image\n\nUnknown. Check the preserved job record.\n\n"
+                f"### Host platform or CI job\n\n[Run {run}, attempt {match[2]}]"
+                f"(https://github.com/{REPOSITORY}/actions/runs/{run}/attempts/{match[2]}), "
+                f"batch {match[3]}, job index {match[4]}.\n\n"
+                f"### Minimal reproduction\n\nReplay row `{match[5]}` on the candidate above.\n\n"
+                "### Expected behavior\n\nEvery selected parent passes on the first run.\n\n"
+                "### Actual behavior\n\nThe first native run failed. Its only retry passed. "
+                "The cause remains unresolved.\n\n"
+                f"### Redacted evidence\n\nSee artifact `{artifact}` for these failed parents.\n\n"
+                + "\n".join("- `%s`" % name for name in tests)
+            )
             issue = request("issues", {"title": title, "body": body, "type": "Bug", "labels": ["area:ci"]})
         require((issue.get("type") or {}).get("name") == "Bug" and
                 any(label["name"] == "area:ci" for label in issue["labels"]), "check issue type and area: " + title)
