@@ -2,6 +2,7 @@ name: Code quality
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   # Runs of the default branch's own revision write the Go caches every pull
   # request reads (tools/go_cache.py); pull requests never save. Every push
   # recreates a lost entry, a manual dispatch on the default branch repairs

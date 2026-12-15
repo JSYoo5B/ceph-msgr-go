@@ -8,6 +8,7 @@ name: Structural review evidence
 # documentation and tools alone skip every later step and publish nothing new.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read

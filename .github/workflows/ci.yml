@@ -2,6 +2,7 @@ name: Basic CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   # Runs of the default branch's own revision write the Go caches every pull
   # request reads (tools/go_cache.py); pull requests never save. Every push
   # publishes that revision's build outputs and recreates a lost entry, a
@@ -25,11 +26,10 @@ on:
 permissions:
   contents: read
 
-# One automatic run per PR (or per default-branch ref); a new commit cancels
-# its previous checks. A namespaced dispatch has its own group, so it neither
-# cancels nor is cancelled by the default branch's own runs.
+# Retargets share the pull request's group. Dispatches are independent,
+# including cache experiments, and cannot cancel a push or a schedule.
 concurrency:
-  group: basic-${{ github.event.pull_request.number || github.ref }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}
+  group: basic-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}${{ inputs.go_cache_namespace && format('-{0}', inputs.go_cache_namespace) || '' }}
   cancel-in-progress: true
 
 defaults:
