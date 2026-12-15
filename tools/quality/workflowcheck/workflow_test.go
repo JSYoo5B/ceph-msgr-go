@@ -24,7 +24,12 @@ type job struct {
 	Steps  []action
 }
 
+type trigger struct {
+	Inputs map[string]struct{ Default string }
+}
+
 type workflow struct {
+	On   map[string]yaml.Node
 	Mode string `yaml:"cache-mode"`
 	Jobs map[string]job
 	Runs struct{ Steps []action }
@@ -187,8 +192,20 @@ func cacheProblems(files map[string]workflow) []string {
 			}
 		}
 	}
-	for name := range files {
-		visit(name, restore|save, false, 0)
+	for name, w := range files {
+		// Only a reusable-only workflow whose ref has no nonempty default
+		// can delegate validation of inputs.ref to every call site. A manual
+		// dispatch can supply an independent ref without such a caller.
+		node, reusable := w.On["workflow_call"]
+		var call trigger
+		if reusable {
+			if err := node.Decode(&call); err != nil {
+				problems = append(problems, name+": invalid workflow_call")
+				continue
+			}
+		}
+		delegated := reusable && len(w.On) == 1 && call.Inputs["ref"].Default == ""
+		visit(name, restore|save, !delegated, 0)
 	}
 	return problems
 }
@@ -226,11 +243,25 @@ func TestRefuseInvalidCacheGrants(t *testing.T) {
 		t.Run(fmt.Sprintf("%s-%s", tt.caller, tt.callee), func(t *testing.T) {
 			files := map[string]workflow{
 				"caller": {Jobs: map[string]job{"call": {Mode: tt.caller, action: action{Uses: child, With: map[string]string{"ref": "other"}}}}},
-				child:    {Jobs: map[string]job{"run": {Mode: tt.callee, Steps: []action{{Uses: "actions/checkout@v7", With: map[string]string{"ref": input}}}}}},
+				child:    {On: map[string]yaml.Node{"workflow_call": {}}, Jobs: map[string]job{"run": {Mode: tt.callee, Steps: []action{{Uses: "actions/checkout@v7", With: map[string]string{"ref": input}}}}}},
 			}
 			if got := cacheProblems(files); (len(got) == 0) != tt.want {
 				t.Errorf("problems: %v", got)
 			}
 		})
+	}
+}
+
+func TestDirectCheckoutNeedsItsOwnCap(t *testing.T) {
+	for _, ref := range []string{"other", input} {
+		j := job{Steps: []action{{Uses: "actions/checkout@v7", With: map[string]string{"ref": ref}}}}
+		w := workflow{On: map[string]yaml.Node{"workflow_dispatch": {}}, Jobs: map[string]job{"run": j}}
+		if len(cacheProblems(map[string]workflow{"manual": w})) == 0 {
+			t.Fatalf("accepted writable checkout of %s", ref)
+		}
+		w.Mode = "read"
+		if got := cacheProblems(map[string]workflow{"manual": w}); len(got) != 0 {
+			t.Fatal(got)
+		}
 	}
 }
