@@ -1,4 +1,4 @@
-package ceph_test
+package apiinventory
 
 import (
 	"errors"
@@ -70,7 +70,7 @@ func internalSentinels(t *testing.T, root string) []string {
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if name == "testdata" || name == "testcluster" || strings.HasSuffix(name, "test") {
+			if name == "testdata" || testHelperName(name) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -114,7 +114,7 @@ func internalSentinels(t *testing.T, root string) []string {
 // Public error kinds live in ceph, ceph/<protocol> and messenger (SPEC.md
 // "Public error kinds").
 func TestInternalSentinelsHavePublicKinds(t *testing.T) {
-	root, err := filepath.Abs("..")
+	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}

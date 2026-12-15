@@ -121,6 +121,8 @@ func nativeOSDAddrs(port uint16) []ceph.Address {
 // the values the native producer used and compares it with the native
 // vector byte for byte. The Paxos version, a consumer value, is the native
 // constructor's.
+//
+//spec:vector OSD daemon control and heartbeat
 func TestOSDControlEncodersMatchNative(t *testing.T) {
 	vectors := osdRoleVectors(t)
 	boot := osdRoleMessage(t, vectors, "boot")
@@ -197,6 +199,8 @@ func TestOSDControlEncodersMatchNative(t *testing.T) {
 // checks the native producer's values and re-encodes the mark-me-down echo,
 // then refuses mutations: truncation, trailing bytes, another header
 // version and compat above head.
+//
+//spec:vector OSD daemon control and heartbeat
 func TestOSDControlDecodersMatchNative(t *testing.T) {
 	vectors := osdRoleVectors(t)
 	reply, err := osd.DecodeMonGetPurgedSnapsReply(osdRoleMessage(t, vectors, "purged-snaps-reply"), 1<<20)
@@ -281,6 +285,8 @@ func TestOSDControlDecodersMatchNative(t *testing.T) {
 // TestOSDPingMatchesNative decodes and re-encodes every native MOSDPing,
 // with and without padding and delta_ub and with negative stamps, and
 // refuses the fronts the native decoder refused.
+//
+//spec:vector OSD daemon control and heartbeat
 func TestOSDPingMatchesNative(t *testing.T) {
 	vectors := osdRoleVectors(t)
 	ping := cephosd.Span{Seconds: 12, Nanoseconds: 345}

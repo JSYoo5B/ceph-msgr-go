@@ -42,6 +42,18 @@ type pruneObservation struct {
 	Code   int32            `json:"code,omitempty"`
 	Raw    json.RawMessage  `json:"raw,omitempty"`
 }
+
+// pruneTimeline retains all observations in completion order. Compare
+// start, end and effective deadline to identify overlap and timeouts.
+// Each start and stop identifies the MGR. A failed read has no manager
+// state and cannot be interpreted as available=false. Manager, PG and
+// OSDMap epochs are independent. Later cleanup and retry errors cannot
+// replace the first failure.
+//
+// The prune verdict, pool cleanup receipt, fresh MON observation after
+// restart, fixture teardown and readiness for a later test each need
+// separate evidence. If the PGMap shows a purge while the snapshot stays
+// queued, inspect the MON's digest commit and prune decision directly.
 type pruneTimeline struct {
 	Deadline     time.Time          `json:"deadline"`
 	Observations []pruneObservation `json:"observations"`
@@ -130,6 +142,12 @@ func readPruneManager(ctx context.Context, c *control.Client, o *pruneObservatio
 // src/osd/osd_types.cc). The dump is the MGR's own map: it is not the MON's
 // committed MgrStat digest, and neither a row nor pg_ready=true proves that
 // the newest OSD report reached it.
+//
+// Asking for both summary and pgs would return only the summary. A brief
+// dump omits the purge intervals. ClusterState::ingest_pgstats stages OSD
+// reports and send_report applies them before encoding the digest. Compare
+// the owned PG's reported_seq and reported_epoch across samples, alongside
+// its state, acting primary and purged_snaps expanded to snapshot IDs.
 type prunePGMapState struct {
 	Ready           bool   `json:"pg_ready"`
 	Version         uint64 `json:"version"`

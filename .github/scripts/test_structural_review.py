@@ -20,7 +20,9 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_repository_only_directories_are_outside_the_library(self):
         files = ["internal/watch/a.go", "integration/harness/h.go", "integration/clustertest/c.go",
-                 "tools/apiinventory/catalogue/c.go", "ceph/expect/e.go"]
+                 "tools/apiinventory/catalogue/c.go", "ceph/expect/e.go",
+                 "internal/apiinventory/check.go", "internal/newtest/sub/file.go",
+                 "internal/topic/othertest/file.go", "internal/testcluster/helper.go"]
         self.assertEqual(review.package_dirs(files), ["ceph/expect", "internal/watch"])
 
     def test_global_input_changes_expand_focus_without_losing_moves(self):
@@ -133,13 +135,15 @@ class EligibilityTests(unittest.TestCase):
         used = {d.removeprefix(module + "/") for d in deps if d.startswith(module + "/internal/")}
         internal = {p.removeprefix(module + "/") for p in subprocess.check_output(
             ["go", "list", "./internal/..."], cwd=root, text=True).split()}
-        repository_only = review.TEST_ONLY_DIRS + review.TOOL_DIRS
-        self.assertEqual({p for p in used if review.under(p, repository_only)}, set(),
+        def repository_only(path):
+            return review.test_only(path) or review.under(path, review.TOOL_DIRS)
+
+        self.assertEqual({p for p in used if repository_only(p)}, set(),
                          "a library package imports a directory classified as repository-only")
         # A package of only a package clause and comments (a role contract that
         # precedes its implementation) declares nothing a library package could
         # import; it is library code, not repository-only.
-        unimported = {p for p in internal - used if not review.under(p, repository_only)}
+        unimported = {p for p in internal - used if not repository_only(p)}
         self.assertEqual({p for p in unimported if not documentation_only(root / p)}, set(),
                          "an internal directory no library package imports is not classified")
 

@@ -26,6 +26,5 @@
 // of the control API and of the CLIENT connections are packages
 // client/control's, client/osd's and client/mds's: a daemon package defines
 // only the errors of what it implements and does not redeclare, alias or
-// forward any other name. See README.md for the current verification
-// status.
+// forward any other name.
 package presence

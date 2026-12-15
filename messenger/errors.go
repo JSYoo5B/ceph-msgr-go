@@ -6,8 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
-// Connection-layer errors. An error a connection returns wraps the matching
-// sentinel.
+// An error returned by a connection wraps the matching sentinel.
 var (
 	// ErrCRC means a received frame failed a CRC check: its preamble CRC,
 	// in either connection mode, or a segment CRC, in crc mode.

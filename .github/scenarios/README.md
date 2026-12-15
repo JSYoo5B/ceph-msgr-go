@@ -365,9 +365,9 @@ row, group or `all` selector is refused with a request to merge the default
 branch. Conversely, a default branch from before that change cannot plan the
 rows of a revision that declares them.
 
-Only a same-repository pull request that changes nothing but `README.md` or
-`THIRD_PARTY_NOTICES.md` may skip basic and quality work
-(`tools/ci_change_plan.py`); a skipped check is not success evidence.
+Only a same-repository pull request that changes nothing but `README.md`
+may skip basic and quality work under `tools/ci_change_plan.py`. The notices
+feed `tools/test_notices.py` and require checks. A skip is not success evidence.
 
 ## Required pull request checks
 

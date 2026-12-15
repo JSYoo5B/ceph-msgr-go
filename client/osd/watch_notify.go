@@ -21,10 +21,14 @@ const (
 )
 
 var (
-	ErrWatchOverflow     = errors.New("ceph: OSD watch event queue exceeded")
-	ErrWatchLimit        = errors.New("ceph: OSD watch stream limit reached")
+	// ErrWatchOverflow ends a stream whose queue cannot accept another event.
+	ErrWatchOverflow = errors.New("ceph: OSD watch event queue exceeded")
+	// ErrWatchLimit means no watch stream slot is available.
+	ErrWatchLimit = errors.New("ceph: OSD watch stream limit reached")
+	// ErrWatchDisconnected terminates a stream on a DISCONNECT event.
 	ErrWatchDisconnected = errors.New("ceph: OSD watch registration disconnected")
-	ErrNotifyComplete    = errors.New("ceph: OSD notify completion received")
+	// ErrNotifyComplete marks the end of a stream after notify completion.
+	ErrNotifyComplete = errors.New("ceph: OSD notify completion received")
 )
 
 // WatchOptions bounds the retained queue, at most 64 events. The default

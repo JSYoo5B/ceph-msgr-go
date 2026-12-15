@@ -6,10 +6,8 @@ measurements alongside a bounded summary. Nothing runs containers or changes a
 lint policy. The publisher consumes data only, never this job's executables.
 
 The report covers production, non-generated Go of the root library module
-(not tests, testdata, integration, internal/testcluster, internal/clienttest,
-internal/daemontest, internal/prototest, internal/messengertest, tools, nested
-modules or hidden
-paths), linted on Linux
+(not tests, testdata, integration, internal test helpers, API inventory,
+tools, nested modules or hidden paths), linted on Linux
 amd64 with CGO disabled and no extra tags; a pull request that changes none of it gets no report. Metrics
 are navigation aids, not a design score or a merge gate: moves and unmatched
 identities are not improvements, and a missing measurement is not zero. A
@@ -47,8 +45,7 @@ GLOBAL_INPUTS = {"go.mod", "go.sum", ".golangci.yml", "tools/quality/lintcalibra
 # Repository-only Go code: integration tests with their harness and fixtures,
 # test helpers, and development/analysis tools. No library package imports
 # them; test_structural_review.py checks that against `go list -deps`.
-TEST_ONLY_DIRS = ("integration", "internal/testcluster", "internal/clienttest", "internal/daemontest",
-                  "internal/prototest", "internal/messengertest")
+TEST_ONLY_DIRS = ("integration", "internal/apiinventory", "internal/testcluster")
 TOOL_DIRS = ("tools", ".github")
 TOOL_FILES = {".golangci.yml", "Makefile", ".gitignore"}
 # Inputs that change how the library itself builds or which packages exist.
@@ -74,6 +71,12 @@ def under(name, dirs):
     return any(name == d or name.startswith(d + "/") for d in dirs)
 
 
+def test_only(name):
+    """Match the internal helper convention used by the Go import guard."""
+    return under(name, TEST_ONLY_DIRS) or (
+        name.startswith("internal/") and any(part.endswith("test") for part in name.split("/")[1:]))
+
+
 def package_dirs(files):
     """Library package directories of the root module: production Go files
     outside nested modules, fixtures and the repository-only directories."""
@@ -85,7 +88,7 @@ def package_dirs(files):
             continue
         if any(c.startswith((".", "_")) or c in ("testdata", "vendor") for c in p.parts):
             continue
-        if under(name, nested) or under(name, TEST_ONLY_DIRS + TOOL_DIRS):
+        if under(name, nested) or test_only(name) or under(name, TOOL_DIRS):
             continue
         if str(p.parent) != ".":
             result.add(str(p.parent))
@@ -102,7 +105,7 @@ def classify_path(name, nested):
         return "tool"
     if name.endswith(".md") or under(name, ("docs",)) or name == "LICENSE":
         return "docs"
-    if (name.endswith("_test.go") or "testdata" in p.parts or under(name, TEST_ONLY_DIRS)
+    if (name.endswith("_test.go") or "testdata" in p.parts or test_only(name)
             or under(name, nested)):
         return "test"
     if p.parts and p.parts[0] in ("client", "daemon", "internal"):
@@ -336,7 +339,7 @@ def render(base, head, delta, lint, churn, packages):
         visible = "%d changed packages, %d changed owners, %d changed findings.\n\n" % (
             counts["packages"], counts["owners"], counts["findings"]) + "\n".join(sections)
     unmeasured = delta.get("unmeasured_packages", [])
-    details = ["Measured %d library packages; repository-only test helpers (%s) and tools (%s) are excluded, as are "
+    details = ["Measured %d library packages; repository-only test helpers (%s and internal *test packages) and tools (%s) are excluded, as are "
                "_test.go and generated files." % (len(packages), ", ".join(TEST_ONLY_DIRS), ", ".join(TOOL_DIRS)), "",
                "Tools: structmetrics and lintcalibration from the analyzed source; golangci-lint %s with "
                "tools/quality/lintcalibration/golangci.yml (config SHA-256 %s)." % (

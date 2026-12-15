@@ -1,4 +1,3 @@
-// Development-only relay for host tests; CephX remains end to end.
 package main
 
 import (

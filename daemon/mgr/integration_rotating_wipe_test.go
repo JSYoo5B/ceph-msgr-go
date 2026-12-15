@@ -172,6 +172,7 @@ func wipeIDs(keys presence.RotatingKeys) []uint64 {
 // ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc (authorizer
 // verification).
 //
+//spec:live MGR daemon MON channel
 //scenario:row mgr-daemon.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrdaemonrotatingwipe key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon

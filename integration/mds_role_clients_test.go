@@ -699,6 +699,7 @@ func countEvents(events []stockClientEvent, what string, op uint32) int {
 // The stock MDS takes rank 0 back (control restore) before the filesystem
 // is removed.
 //
+//spec:live MDS daemon peer and client sessions
 //scenario:row mds-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdsrolestockclient key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mds-role-control,mds-role-fuse,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon

@@ -7,8 +7,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
 
-// The identity, state and terminal causes of the daemon-role core (protocol
-// stage 3, SPEC.md "Protocol stages") as the role APIs report them. The
+// The identity, state and terminal causes of the daemon-role core as
+// the role APIs report them. The
 // core itself, one daemon identity's MON control channel and the registry
 // of its acceptors and sessions, is internal to this module.
 

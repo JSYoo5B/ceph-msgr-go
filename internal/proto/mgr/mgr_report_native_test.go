@@ -106,6 +106,8 @@ func nativePopulatedReport(serviceMap, digest []byte) cephmgr.MonMgrReport {
 // TestMonMgrReportMatchesNativeEncoding encodes the native producer's
 // content and compares the front byte for byte, the data segment, the
 // envelope and the frame header's type, priority and versions.
+//
+//spec:vector MGR daemon MON channel
 func TestMonMgrReportMatchesNativeEncoding(t *testing.T) {
 	v := mgrReportVectors(t)
 	digestA, digestEmpty := prototest.Hex(t, v["digest-a"].Bytes), prototest.Hex(t, v["digest-empty"].Bytes)
@@ -138,6 +140,8 @@ func TestMonMgrReportMatchesNativeEncoding(t *testing.T) {
 // TestPGMapDigestDecodesNativeEncodings reads the native digests and
 // compares their fields with the native decoder's values, the statfs
 // projection a MON answers MStatfs with included.
+//
+//spec:vector MGR daemon MON channel
 func TestPGMapDigestDecodesNativeEncodings(t *testing.T) {
 	v := mgrReportVectors(t)
 	for _, name := range []string{"digest-a", "digest-b", "digest-empty"} {

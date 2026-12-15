@@ -60,7 +60,7 @@ type ResolveAck struct {
 // CacheRejoin is one MMDSCacheRejoin 2/1. Op is decoded; every set is raw,
 // in the field order of encode_payload. InodeBase, InodeLocks and
 // ImportedCaps are bufferlist contents; every other field is a raw
-// collection (peer_messages.go). ClientMap is encoded with the session's
+// collection. ClientMap is encoded with the session's
 // features (the stock sender's MDS-peer session; MDCache fills it from
 // clients whose sessions use the up features).
 type CacheRejoin struct {

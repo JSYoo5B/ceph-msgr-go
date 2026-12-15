@@ -36,6 +36,7 @@ func reservedMgrServices(c *control.Client) int {
 	return registry(client.Of(c)).services.Len()
 }
 
+//spec:unit MGR service registration
 func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
 	peerMGR := &serviceMGR{ack: true}
 	c, svc := dialedMgrService(t, peerMGR, "shutdown-wins")
@@ -62,6 +63,7 @@ func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
 	}
 }
 
+//spec:unit MGR service registration
 func TestMgrServiceWorkersAdmittedBeforeCloseEndWithIt(t *testing.T) {
 	peerMGR := &serviceMGR{ack: true}
 	c, svc := dialedMgrService(t, peerMGR, "admission-wins")

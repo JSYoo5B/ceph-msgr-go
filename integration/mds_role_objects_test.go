@@ -164,6 +164,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 // ceph/ceph/blob/v20.2.4/src/mds/CDir.cc (the operations a stock MDS
 // issues).
 //
+//spec:live MDS daemon object traffic
 //scenario:row mds-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdsroleobjects key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
