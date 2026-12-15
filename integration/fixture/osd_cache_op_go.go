@@ -38,7 +38,7 @@ func cacheOpGoControl(fields []string) (phase, label string, ok bool) {
 func (c *fixtureCluster) cacheOpGoNative(ctx context.Context, phase, label string) error {
 	x := c.cachePools
 	if x == nil || x.Resources == nil {
-		return errors.New("Go cache-op observer requires prepared cache-pool resources")
+		return errors.New("the Go cache-op observer requires prepared cache-pool resources")
 	}
 	argv := []string{"python3", "/out/osd_cache_op_go_oracle.py", "/tmp/ceph-msgr-test", "/out", phase}
 	step := "oracle-" + cacheOpGoAction + "-" + phase

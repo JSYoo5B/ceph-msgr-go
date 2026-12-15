@@ -9,6 +9,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -92,7 +93,7 @@ func TestCephOSDMapExtIntegration(t *testing.T) {
 	connections := map[string]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	for _, name := range owned.Objects {
@@ -181,9 +182,9 @@ func TestCephOSDMapExtIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer independent.Close()
+		defer cleanuptest.Close(independent)
 		limited := mutationConnection(t, independent, ctx, routes[main])
-		defer limited.Close()
+		defer cleanuptest.Close(limited)
 		op := osd.Operation{Code: osd.MapExt, Length: ^uint64(0), MapExt: osd.MapExtInput{MaxOutputBytes: 4}}
 		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], op))
 		var unknown *messenger.OutcomeUnknownError

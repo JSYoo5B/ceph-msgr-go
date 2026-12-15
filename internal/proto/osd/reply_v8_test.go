@@ -221,6 +221,6 @@ func FuzzDecodeReplyV8(f *testing.F) {
 		if len(front)+len(data) > 65536 {
 			t.Skip()
 		}
-		DecodeReplyV8(message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: front, Data: data}, 65536)
+		_, _ = DecodeReplyV8(message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: front, Data: data}, 65536)
 	})
 }

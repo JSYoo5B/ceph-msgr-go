@@ -10,6 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
@@ -170,9 +171,9 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		if err != nil {
 			t.Fatal("MON admission refused the client", err)
 		}
-		defer fresh.Close()
+		defer cleanuptest.Close(fresh)
 		o := mutationConnection(t, fresh, ctx, base)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		if _, err := o.Request(ctx, request(base, osd.Operation{Code: osd.Stat})); err != nil {
 			t.Fatal("replicated-pool I/O after the EC rule appeared", err)
 		}
@@ -187,7 +188,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 	t.Logf("native placement epoch %d pg %s acting %v up %v primary osd.%d shard %d (control shard %d)",
 		route.Epoch, route.PGID, route.Acting, route.Up, route.ID, route.Shard, controlShard)
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	send := func(timeout time.Duration, edit func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		r := request(route, ops...)
 		if ops[0].Code != osd.Read && ops[0].Code != osd.Stat && ops[0].Code != osd.GetXattr {
@@ -288,7 +289,7 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		if err != nil {
 			t.Fatal("watch", err)
 		}
-		defer w.Close()
+		defer cleanuptest.Close(w)
 		// The notifier is a second client with its own session to the primary.
 		options := integrationOptions(t)
 		options.EnableOSD = true
@@ -299,15 +300,15 @@ func erasureScenario(t *testing.T, width erasureWidth, optimized bool, plugin st
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer notifier.Close()
+		defer cleanuptest.Close(notifier)
 		no := mutationConnection(t, notifier, ctx, route)
-		defer no.Close()
+		defer cleanuptest.Close(no)
 		payload := []byte{0, 0xff, 'e', 'c'}
 		n, _, err := no.NotifyObject(ctx, request(route), payload, osd.WatchOptions{TimeoutSeconds: 10})
 		if err != nil {
 			t.Fatal("notify", err)
 		}
-		defer n.Close()
+		defer cleanuptest.Close(n)
 		event, err := w.Next(ctx)
 		if err != nil || !bytes.Equal(event.Payload, payload) || event.Cookie != w.Cookie() || event.NotifierGlobalID != notifier.Snapshot().GlobalID {
 			t.Fatal("notification from the other client", event, err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"io"
 	"net"
 	"strings"
@@ -31,7 +32,7 @@ func TestBootstrapRecoversTemporaryAuthenticationEOF(t *testing.T) {
 	if err != nil {
 		t.Fatal("temporary setup loss prevented bootstrap", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +189,7 @@ func TestBootstrapRecoversEndpointDeadline(t *testing.T) {
 		if err != nil {
 			t.Fatal("endpoint deadline prevented bounded bootstrap recovery\n" + trace.report(err))
 		}
-		defer c.Close()
+		defer cleanuptest.Close(c)
 		if firstExit != connectTimeout || !errors.Is(firstEndpoint, context.DeadlineExceeded) || firstCaller != nil {
 			t.Fatal("first endpoint did not end at its own deadline under a live caller\n" + trace.report(err))
 		}

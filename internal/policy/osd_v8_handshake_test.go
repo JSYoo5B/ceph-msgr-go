@@ -93,7 +93,7 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 				defer cancel()
 				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
 				if peerTransport != nil {
-					peerTransport.Conn.Close()
+					_ = peerTransport.Conn.Close()
 					t.Fatal("missing required profile capability produced a transport")
 				}
 				if !errors.Is(err, ceph.ErrFeatures) {
@@ -152,10 +152,10 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 					if peerTransport.Features != Features|profile {
 						t.Fatal("unsupported server features entered negotiated set", peerTransport.Features)
 					}
-					peerTransport.Conn.Close()
+					_ = peerTransport.Conn.Close()
 				} else if peerTransport != nil || !errors.Is(err, ceph.ErrFeatures) {
 					if peerTransport != nil {
-						peerTransport.Conn.Close()
+						_ = peerTransport.Conn.Close()
 					}
 					t.Fatal("unsupported peer requirement accepted", err)
 				}
@@ -179,7 +179,7 @@ func TestReplicatedPGV8HandshakeDoesNotDowngradeSecureMode(t *testing.T) {
 	}()
 	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, messenger.SecureMode, 4096, time.Second)
 	if transport != nil {
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		t.Fatal("secure profile silently downgraded")
 	}
 	if err == nil || !strings.Contains(err.Error(), "server selected connection mode") {

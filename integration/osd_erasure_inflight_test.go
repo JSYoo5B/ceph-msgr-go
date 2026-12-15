@@ -10,6 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
@@ -260,7 +261,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 		if _, err := so.Request(ctx, r); err != nil {
 			t.Fatal("seed", err)
 		}
-		so.Close()
+		_ = so.Close()
 		// The first attempt carries a clean placement and the epoch at
 		// which its interval started, which the replacement is judged
 		// against.
@@ -274,7 +275,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 
 		endpoint := osdEndpoint(t, route.Address)
 		fc := dialErasureFaultClient(t, ctx, hash, endpoint)
-		defer fc.Close()
+		defer cleanuptest.Close(fc)
 		o := mutationConnection(t, fc.Client, ctx, route)
 		tail := []byte("in-flight\x00\xff" + object)
 		value := []byte{0, 0xff, 'I'}
@@ -380,7 +381,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 			sub.Attempt != 0 || sub.Placement == nil || sub.Placement.Primary != route.ID || int8(sub.Placement.Shard) != route.Shard {
 			t.Fatal("the unknown outcome lost its original identity", sub)
 		}
-		o.Close()
+		_ = o.Close()
 		fc.disarm()
 
 		// The replacement is judged on one observation of the PG: for an
@@ -435,7 +436,7 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				t.Fatalf("resubmission outside the bounded PG-log observation window: %s", elapsed)
 			}
 			ro := mutationConnection(t, fc.Client, ctx, fresh)
-			defer ro.Close()
+			defer cleanuptest.Close(ro)
 			retry := request(fresh, ops...)
 			retry.ClientIncarnation = incarnation
 			retry.ModificationTime = first.ModificationTime

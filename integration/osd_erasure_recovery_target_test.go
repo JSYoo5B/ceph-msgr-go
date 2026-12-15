@@ -5,6 +5,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"maps"
 	"os"
 	"reflect"
@@ -304,10 +305,10 @@ func erasureRecoveryTargetWriteScenario(t *testing.T, width erasureWidth, kind r
 		map[string][]byte{"native": contents[1], "first": contents[0]}, positions(size, "native", map[int]string{victim: "first"}))
 
 	client := dialErasureFaultClient(t, r.ctx, r.hash, "")
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	gid := client.Snapshot().GlobalID
 	o := mutationConnection(t, client.Client, r.ctx, target)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	value := []byte{0, 0xff, 'a'}
 	request := r.request(target,
 		osd.Operation{Code: osd.WriteFull, Length: uint64(len(contents[2])), Data: contents[2]},

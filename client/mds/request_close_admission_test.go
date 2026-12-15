@@ -47,7 +47,7 @@ func mdsAdmissionSession(t *testing.T) (*clientRef, *Session) {
 	t.Helper()
 	local, remote := net.Pipe()
 	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
-	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); remote.Close(); transport.Wait() })
+	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); _ = remote.Close(); transport.Wait() })
 	c := &clientRef{options: &control.Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
 	m := &Connection{client: c, session: transport}
 	s := &Session{conn: m, state: SessionOpen, changed: make(chan struct{}), done: make(chan struct{}),

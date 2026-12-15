@@ -38,7 +38,7 @@ func TestHandshakePreservesMappedIPv6TargetFamily(t *testing.T) {
 			}
 			target := ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort(tc.endpoint), FlowInfo: tc.flow, ScopeID: tc.scope}
 			client, peer := net.Pipe()
-			t.Cleanup(func() { client.Close(); peer.Close() })
+			t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 			auth := fixtureAuthData()
 			identified, finished := make(chan ceph.Address, 1), make(chan error, 1)
 			go func() {
@@ -51,10 +51,13 @@ func TestHandshakePreservesMappedIPv6TargetFamily(t *testing.T) {
 			defer cancel()
 			peerTransport, err := testHandshake(ctx, client, target, 1, 0, auth, SecureMode, 4096, time.Second)
 			if peerTransport != nil {
-				peerTransport.Conn.Close()
+				_ = peerTransport.Conn.Close()
 			}
 			select {
-			case <-finished:
+			case err := <-finished:
+				if err != nil {
+					t.Logf("worker exited with %v", err)
+				}
 			case <-ctx.Done():
 				t.Fatal("handshake peer did not stop", ctx.Err())
 			}

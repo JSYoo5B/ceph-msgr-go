@@ -98,15 +98,6 @@ func decodeReqID(d *wire.Decoder) ReqID {
 	return id
 }
 
-func encodeReqID(e *wire.Encoder, id ReqID) {
-	body := wire.Encoder{}
-	body.U8(id.NameType)
-	body.U64(id.NameNum)
-	body.U64(id.TID)
-	body.U32(uint32(id.Inc))
-	e.Struct(2, 2, body.Data)
-}
-
 func decodeSPG(d *wire.Decoder) (PG, int8) {
 	v, body := d.Struct(1)
 	pg := decodePG(body)

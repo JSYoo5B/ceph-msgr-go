@@ -70,7 +70,7 @@ func testMgrServiceNativeComparison(t *testing.T, ctx context.Context, c *contro
 		if !closed {
 			stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			svc.Close(stop)
+			_ = svc.Close(stop)
 		}
 	}()
 	lastBeacon := ""

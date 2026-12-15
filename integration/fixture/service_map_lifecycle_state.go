@@ -287,14 +287,14 @@ func (c *fixtureCluster) serviceMapLifecycleMonitors(ctx context.Context, client
 	// The windows run through the observations they are read with.
 	logsUntil := serviceMapLifecycleLogsUntil(until, time.Now())
 	for _, mon := range mons {
-		logs = append(logs, serviceMapLifecycleWindow(ctx, "mon."+mon.DaemonName, mon.Container.Logs, since, logsUntil))
+		logs = append(logs, serviceMapLifecycleWindow(ctx, "mon."+mon.DaemonName, mon.Logs, since, logsUntil))
 	}
 	managers, err := c.cluster.Managers(ctx)
 	if err != nil {
 		return monitors, append(logs, serviceMapLifecycleLog{Daemon: "mgr", Lines: []string{}, Error: err.Error()}), logsUntil
 	}
 	for _, mgr := range managers {
-		logs = append(logs, serviceMapLifecycleWindow(ctx, "mgr."+mgr.DaemonName, mgr.Container.Logs, since, logsUntil))
+		logs = append(logs, serviceMapLifecycleWindow(ctx, "mgr."+mgr.DaemonName, mgr.Logs, since, logsUntil))
 	}
 	return monitors, logs, logsUntil
 }

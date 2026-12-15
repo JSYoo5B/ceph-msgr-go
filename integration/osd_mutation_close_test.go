@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -53,9 +54,9 @@ func TestCephOSDMutationCloseIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	armed.Store(true)
 	tail := []byte{0, 255, 128, 10, 'C', 'l', 'o', 's', 'e', 0, 254, 127}
 	request := osdObjectRequest(oracle, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
@@ -121,7 +122,7 @@ func TestCephOSDMutationCloseIntegration(t *testing.T) {
 	oracle = adoptMutationPlacement(t, oracle, executed.Placement)
 	publishReplicaOSDRouting(t, os.Getenv("CEPH_MSGR_CONTROL_DIR"), oracle)
 	fresh := mutationConnection(t, c, ctx, oracle)
-	defer fresh.Close()
+	defer cleanuptest.Close(fresh)
 	read, err := fresh.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: uint64(len(want) + 32)}))
 	if err != nil {
 		t.Fatal("fresh caller-selected OSD read after Close", err)

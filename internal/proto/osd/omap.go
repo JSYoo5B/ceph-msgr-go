@@ -337,14 +337,15 @@ func ValidateOmapReply(requested Operation, reply OperationResult, success bool)
 	minimum, itemMinimum := uint32(5), uint32(4)
 	maxCount := requested.Omap.MaxEntries
 	var keys []string
-	if requested.Code == ceph.OSDOpOmapGetValuesByKeys {
+	switch requested.Code {
+	case ceph.OSDOpOmapGetValuesByKeys:
 		minimum, itemMinimum = 4, 8
 		keys, err = canonicalOmapKeys(requested.Omap.Keys)
 		if err != nil {
 			return err
 		}
 		maxCount = uint64(len(keys))
-	} else if requested.Code == ceph.OSDOpOmapGetValues {
+	case ceph.OSDOpOmapGetValues:
 		itemMinimum = 8
 	}
 	if reply.PayloadLength < minimum {

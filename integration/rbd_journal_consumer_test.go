@@ -10,6 +10,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
@@ -493,7 +494,7 @@ func runRBDJournalConsumer(t *testing.T, s rbdJournalConsumerSteps) {
 		if err != nil {
 			t.Fatal("Go journal header notify", label, err)
 		}
-		defer nt.Close()
+		defer cleanuptest.Close(nt)
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
 		completion, err := nt.Next(wait)

@@ -22,7 +22,7 @@ func mdsSubmitBlockedAtAdmission(t *testing.T) (*clientRef, *Session, context.Ca
 	t.Helper()
 	local, remote := net.Pipe()
 	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
-	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); remote.Close(); transport.Wait() })
+	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); _ = remote.Close(); transport.Wait() })
 	for range 64 { // internal/messenger.New's bounded ordered writer queue.
 		ctx, stop := context.WithTimeout(context.Background(), time.Second)
 		err := transport.SendControl(ctx, message.Message{Type: ceph.ClientSessionMessage})
@@ -90,7 +90,10 @@ func TestMDSSubmitLossBeforeAdmissionReleasesSlotOnce(t *testing.T) {
 		// reaches the result case without this cleanup-only token.
 		c.core.Calls <- struct{}{}
 		select {
-		case <-result:
+		case err := <-result:
+			if err != nil {
+				t.Logf("worker exited with %v", err)
+			}
 		case <-time.After(time.Second):
 			t.Fatal("Submit remained stuck after the bounded regression cleanup")
 		}

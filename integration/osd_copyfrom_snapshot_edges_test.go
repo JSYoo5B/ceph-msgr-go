@@ -9,6 +9,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
@@ -138,7 +139,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 
 	srcRoute := place(src)
 	sourceConn := mutationConnection(t, c, ctx, srcRoute)
-	defer sourceConn.Close()
+	defer cleanuptest.Close(sourceConn)
 	// Raise the source user version first so version 1 is below the clone's.
 	if _, err := sourceConn.Request(ctx, request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})); err != nil {
 		t.Fatal(err)
@@ -149,7 +150,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 	snaps := nativeSnapCreate(t, ctx, base, 4)
 	receipt.Snaps = snaps
 	s0, s1, s2, s3 := snaps[0], snaps[1], snaps[2], snaps[3]
-	if !(s0 < s1 && s1 < s2 && s2 < s3) {
+	if s0 >= s1 || s1 >= s2 || s2 >= s3 {
 		t.Fatal("native snap ids must increase", snaps)
 	}
 	unallocated := s3 + 1000
@@ -313,7 +314,7 @@ func TestCephOSDCopyFromSnapshotEdgesIntegration(t *testing.T) {
 	for _, name := range owned.Objects[1:] {
 		routes[name] = place(name)
 		conns[name] = mutationConnection(t, c, ctx, routes[name])
-		defer conns[name].Close()
+		defer cleanuptest.Close(conns[name])
 	}
 	destination := func(index, kind int) string { return owned.Objects[map[int]int{0: 1, 1: 4, 2: 6}[kind]+index] }
 

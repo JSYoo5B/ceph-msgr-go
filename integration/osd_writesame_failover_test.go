@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
@@ -71,7 +72,7 @@ func TestCephOSDWriteSameFailoverIntegration(t *testing.T) {
 	defer func() { recoverMutationFixture(t, c, base, original, name, stopped) }()
 
 	o := mutationConnection(t, c, ctx, target)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	pattern := []byte{0, 255, 'x'}
 	op := osd.Operation{Code: osd.WriteSame, Offset: 2, Length: 12, Data: pattern}
 	req := request(target, op)
@@ -122,7 +123,7 @@ func TestCephOSDWriteSameFailoverIntegration(t *testing.T) {
 		t.Fatalf("expected a refreshed two-replica placement without the killed primary: %+v", fresh)
 	}
 	o = mutationConnection(t, c, ctx, fresh)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	read, err := o.Request(ctx, request(fresh, osd.Operation{Code: osd.Read, Length: uint64(len(want) + 8)}))
 	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != before.Version || !bytes.Equal(read.Operations[0].Data, want) {
 		t.Fatal("replacement primary lost committed bytes/version or identity", err)

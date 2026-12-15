@@ -137,6 +137,8 @@ var vectorFSID = [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 
 // populated active one (unsorted sets and maps, a module with every option
 // collection, two command descriptors, three addresses of two types and
 // families, and clients with a repeated name and an empty vector).
+//
+//spec:vector MGR daemon MON channel
 func TestMgrBeaconMatchesNativeEncoder(t *testing.T) {
 	vectors := mgrDaemonVectors(t)
 	standby, err := EncodeMgrBeacon(cephmaps.MgrBeacon{GlobalID: 4242, Name: "x", FSID: vectorFSID}, 1<<20)
@@ -185,6 +187,7 @@ func TestMgrBeaconMatchesNativeEncoder(t *testing.T) {
 	}
 }
 
+//spec:vector MGR daemon MON channel
 func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 	vectors := mgrDaemonVectors(t)
 	populated := nativeMessage(t, vectors["mgrmap-populated"], ceph.MgrMapMessage, 1, 1)
@@ -211,7 +214,7 @@ func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 		t.Fatalf("populated MgrMap differs from the native decoder's fields:\n got  %+v\n want %+v", got, want)
 	}
 	empty, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-empty"], ceph.MgrMapMessage, 1, 1).Front)
-	if err != nil || empty.Epoch != 1 || empty.ActiveAddresses != nil && len(empty.ActiveAddresses) != 0 || empty.Available || empty.Standbys != nil || empty.Clients != nil {
+	if err != nil || empty.Epoch != 1 || len(empty.ActiveAddresses) != 0 || empty.Available || empty.Standbys != nil || empty.Clients != nil {
 		t.Fatal("empty MgrMap", empty, err)
 	}
 	null, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-null"], ceph.MgrMapMessage, 1, 1).Front)
@@ -246,6 +249,7 @@ func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 	}
 }
 
+//spec:vector MGR daemon MON channel
 func TestMgrDigestAndAuthMessagesMatchNativeEncodings(t *testing.T) {
 	vectors := mgrDaemonVectors(t)
 	for name, want := range map[string]mgr.Digest{

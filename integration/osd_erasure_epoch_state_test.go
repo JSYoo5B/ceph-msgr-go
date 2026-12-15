@@ -9,6 +9,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
@@ -577,7 +578,7 @@ func (r *ecEpochRun) primaryBack(object string, route osdFixtureOracle, outage *
 func (r *ecEpochRun) write(label string, route osdFixtureOracle, data []byte, seconds uint32, snapc osd.SnapContext) osd.Reply {
 	r.t.Helper()
 	o := mutationConnection(r.t, r.c, r.ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	request := r.request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 	request.ModificationTime = osd.Time{Seconds: seconds}
 	request.SnapContext = snapc
@@ -630,7 +631,7 @@ func (r *ecEpochRun) readSnaps(label, object string, at osdFixtureOracle, want m
 	t := r.t
 	t.Helper()
 	o := mutationConnection(t, r.c, r.ctx, at)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	got := ecSnapView{data: map[uint64][]byte{}}
 	for _, snap := range slices.Sorted(maps.Keys(want)) {
 		request := r.request(at, osd.Operation{Code: osd.Read, Length: 1 << 16})
@@ -716,12 +717,12 @@ func erasureWatchFailoverScenario(t *testing.T, width erasureWidth) {
 		// disconnected registration expires.
 		watchTimeout = 120
 	)
-	route, since := r.healthy(object)
+	route, _ := r.healthy(object)
 	r.write("seed", route, bytes.Repeat([]byte{0x77, 0, 0xff, 'W'}, 1024), 1700007000, osd.SnapContext{})
-	route, since = r.healthy(object)
+	route, since := r.healthy(object)
 
 	watcher := dialErasureFaultClient(t, r.ctx, r.hash, "")
-	defer watcher.Close()
+	defer cleanuptest.Close(watcher)
 	gid := watcher.Snapshot().GlobalID
 	o := mutationConnection(t, watcher.Client, r.ctx, route)
 	request := r.request(route)
@@ -736,12 +737,12 @@ func erasureWatchFailoverScenario(t *testing.T, width erasureWidth) {
 	notify := func(label string, at osdFixtureOracle, w *osd.Watch, payload, ack []byte) {
 		t.Helper()
 		n := mutationConnection(t, r.c, r.ctx, at)
-		defer n.Close()
+		defer cleanuptest.Close(n)
 		pending, reply, err := n.NotifyObject(r.ctx, r.request(at), payload, osd.WatchOptions{TimeoutSeconds: 15})
 		if err != nil {
 			t.Fatal("notify", label, err)
 		}
-		defer pending.Close()
+		defer cleanuptest.Close(pending)
 		event, err := w.Next(r.ctx)
 		if err != nil || event.Opcode != cephosd.WatchEventNotify || !bytes.Equal(event.Payload, payload) || event.Cookie != cookie || event.Source.ID != at.ID ||
 			event.NotifierGlobalID != r.c.Snapshot().GlobalID {
@@ -763,7 +764,7 @@ func erasureWatchFailoverScenario(t *testing.T, width erasureWidth) {
 	r.heldThrough("the watch, the listing and the notify at the original primary", object, route)
 
 	fresh, outage := r.replacePrimary(object, route, since)
-	o.Close()
+	_ = o.Close()
 	if extra := newDials(dialed, watcher.dialSnapshot(), osdEndpoint(t, route.Address)); len(extra) != 0 {
 		t.Fatal("the client connected on its own after the primary was lost:", extra)
 	}
@@ -792,13 +793,13 @@ func erasureWatchFailoverScenario(t *testing.T, width erasureWidth) {
 	replaced := r.heldThrough("the RECONNECT and the notify through the replacement", object, fresh).Query
 	dialed = watcher.dialSnapshot()
 	back, _ := r.primaryBack(object, route, outage, replaced.SameIntervalSince)
-	ro.Close()
+	_ = ro.Close()
 	if extra := newDials(dialed, watcher.dialSnapshot(), osdEndpoint(t, fresh.Address)); len(extra) != 0 {
 		t.Fatal("the client connected on its own after the primary returned:", extra)
 	}
 	listed("at the returned primary before the RECONNECT", 1)
 	bo := mutationConnection(t, watcher.Client, r.ctx, back)
-	defer bo.Close()
+	defer cleanuptest.Close(bo)
 	home := r.request(back)
 	home.ClientIncarnation = incarnation
 	returned, rereconnect, err := bo.ReconnectWatch(r.ctx, moved, home)
@@ -880,12 +881,12 @@ func erasureSnapshotFailoverScenario(t *testing.T, width erasureWidth) {
 	first := bytes.Repeat([]byte("ec-snap-first\x00\xff"), 400)
 	second := bytes.Repeat([]byte("ec-snap-second\x01"), 300)
 	third := bytes.Repeat([]byte("ec-snap-third\xfe\x00"), 500)
-	route, since := r.healthy(object)
+	route, _ := r.healthy(object)
 	seeded := r.write("first write", route, first, 1700008000, osd.SnapContext{})
 	allocate := r.allocateSnap
 	s1 := allocate()
 	cloned := r.write("overwrite under the first snapshot", route, second, 1700008001, osd.SnapContext{Sequence: s1, Snapshots: []uint64{s1}})
-	route, since = r.healthy(object)
+	route, since := r.healthy(object)
 	if cloned.UserVersion <= seeded.UserVersion {
 		t.Fatal("the overwrite did not advance the user version", seeded.UserVersion, cloned.UserVersion)
 	}
@@ -1018,10 +1019,10 @@ func erasurePGBackoffScenario(t *testing.T, width erasureWidth) {
 		pre.Version, route.Epoch, route.PGID, route.Acting, route.ID, route.Shard, holes, route.Acting[holes[0]], route.Acting[holes[1]])
 
 	client := dialErasureFaultClient(t, r.ctx, r.hash, "")
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	gid := client.Snapshot().GlobalID
 	o := mutationConnection(t, client.Client, r.ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	// One read on the connection before the outage.
 	probe := r.request(route, osd.Operation{Code: osd.Stat})
 	probe.ClientIncarnation = readIncarnation

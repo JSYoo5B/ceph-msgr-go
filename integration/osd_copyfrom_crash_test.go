@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
@@ -63,7 +64,7 @@ func TestCephOSDCopyFromCrashIntegration(t *testing.T) {
 	}
 	target := route()
 	o := mutationConnection(t, c, ctx, target)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	request := osdObjectRequest(target, osd.Operation{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: src}})
 	request.ModificationTime = osd.Time{Seconds: 1700000300, Nanoseconds: 161803398}
 	reply, err := o.Request(ctx, request)
@@ -110,7 +111,7 @@ func TestCephOSDCopyFromCrashIntegration(t *testing.T) {
 	}
 	target = route()
 	o = mutationConnection(t, c, ctx, target)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	read, err := o.Request(ctx, osdObjectRequest(target, osd.Operation{Code: osd.Read, Length: uint64(len(baseline) + 8)}))
 	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != before.Version || !bytes.Equal(read.Operations[0].Data, baseline) {
 		t.Fatal("fresh explicit OSD session lost identity or bytes", err)

@@ -127,6 +127,8 @@ func normalJSON(t *testing.T, raw []byte) any {
 // migrator vector, compares every decoded field with the native decoder's
 // JSON (which must name exactly the Go struct's fields), and re-encodes the
 // decoded value to the native header and front byte for byte.
+//
+//spec:vector MDS daemon peer and client sessions
 func TestMDSPeerMessagesMatchNativeEncoder(t *testing.T) {
 	vectors := mdsPeerVectors(t)
 	types := map[uint16]bool{}
@@ -171,6 +173,8 @@ func TestMDSPeerMessagesMatchNativeEncoder(t *testing.T) {
 
 // TestMDSPeerMapMatchesNativeEncoder decodes the MMDSMap a stock rank sends a
 // peer (MDSRank::send_message_mds) and re-encodes it from its map bytes.
+//
+//spec:vector MDS daemon peer and client sessions
 func TestMDSPeerMapMatchesNativeEncoder(t *testing.T) {
 	v := mdsPeerVectors(t)["mdsmap-peer"]
 	native, header := nativePeerMessage(t, "mdsmap-peer", v)

@@ -157,7 +157,7 @@ func TestSnapshotMonitorMembersConcurrentUpdateAndClose(t *testing.T) {
 			}
 		}()
 	}
-	t.Cleanup(func() { f.c.Close(); readers.Wait() })
+	t.Cleanup(func() { _ = f.c.Close(); readers.Wait() })
 	f.primary.send(t, f.ctx, memberStateMap(2, []namedTestMember{{"renamed", []ceph.Address{namedTestAddressB()}}}))
 	ctx := &namedTestSnapshotContext{Context: f.ctx, client: f.c}
 	if _, err := f.c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
@@ -166,7 +166,7 @@ func TestSnapshotMonitorMembersConcurrentUpdateAndClose(t *testing.T) {
 	if ctx.calls.Load() == 0 || ctx.drift.Load() {
 		t.Fatal("reentrant context callback did not safely observe discovery", ctx.calls.Load())
 	}
-	f.c.Close()
+	_ = f.c.Close()
 	finished := make(chan struct{})
 	go func() { readers.Wait(); close(finished) }()
 	select {

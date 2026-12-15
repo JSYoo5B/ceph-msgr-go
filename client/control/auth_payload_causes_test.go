@@ -50,7 +50,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 			t.Cleanup(func() {
 				cancel()
 				if c != nil {
-					c.Close()
+					_ = c.Close()
 				}
 				peers.Wait()
 			})
@@ -87,7 +87,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				}
 				client, peer := net.Pipe()
 				peers.Add(1)
-				go func() { defer peers.Done(); clienttest.Daemon(peer, cfg) }()
+				go func() { defer peers.Done(); _ = clienttest.Daemon(peer, cfg) }()
 				return client, nil
 			}
 			var err error

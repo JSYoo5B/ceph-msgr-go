@@ -10,6 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -201,7 +202,7 @@ func readNativePoolResult(ctx context.Context, mode string, input, result any) (
 	if err != nil {
 		return poolReceipt{}, err
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err := io.ReadAll(io.LimitReader(f, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
 		return poolReceipt{}, fmt.Errorf("pool oracle receipt exceeds bound: %v", err)
@@ -334,7 +335,7 @@ func TestCephOSDCrossPoolAndNamespaceCopyFromIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	copyTo := func(slot int, object, namespace string, in osd.CopyFromInput) (osdFixtureOracle, osd.Reply, error) {
@@ -424,7 +425,7 @@ func TestCephOSDPoolSnapshotIntegration(t *testing.T) {
 	}
 	route := poolPlace(t, ctx, 1, object, "")
 	connection := mutationConnection(t, c, ctx, route)
-	defer connection.Close()
+	defer cleanuptest.Close(connection)
 	send := func(configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		r := pools.request(route, ops...)
 		if ops[0].Code != osd.Read && ops[0].Code != osd.ListSnapshots {

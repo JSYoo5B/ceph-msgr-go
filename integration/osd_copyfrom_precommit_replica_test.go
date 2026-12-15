@@ -125,12 +125,12 @@ func (r *copyPrimaryChangeRun) losePrecommitReplica(work context.Context, armed 
 		t.Fatal("replica-loss observations exceeded the stall budget", work.Err())
 	}
 	h.pending(t, "before the caller closes its connection")
-	h.o.Close()
+	_ = h.o.Close()
 	lost := awaitPrecommitUnknown(t, work, h.done, r.gid, copyPrimaryCopyIncarnation, h.op.TID, h.route.Epoch)
 	receipt.Unknown = &copyChunkUnknown{TID: lost.reply.Submission.Transaction, GlobalID: lost.reply.Submission.GlobalID, Incarnation: lost.reply.Submission.ClientIncarnation, Epoch: lost.reply.Submission.MapEpoch, Cause: outcomeCause(lost.err)}
 	cancelTrigger()
 	triggerLost := awaitPrecommitUnknown(t, work, blocked, r.gid, copyStallTriggerIncarnation, stalled.TriggerSubmitTID, triggerEpoch)
-	triggerConn.Close()
+	_ = triggerConn.Close()
 	stalled.TriggerOutcome, stalled.TriggerSubmitTID = outcomeCause(triggerLost.err), triggerLost.reply.Submission.Transaction
 	loss.ClosedAfter = time.Since(armed).Round(10 * time.Millisecond).String()
 	// The explicit stop ends the injected stall; it is not another loss injection.

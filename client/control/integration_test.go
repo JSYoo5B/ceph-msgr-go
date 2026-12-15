@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"os"
@@ -36,7 +37,7 @@ func TestCephIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if cipher := os.Getenv("CEPH_MSGR_TEST_SERVICE_CIPHER"); cipher != "" {
 		want := uint16(cephx.AES256K)
 		// Tentacle KeyServer uses the lower key type of the credential
@@ -91,7 +92,7 @@ func TestCephRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	initial := client.Of(c).SnapshotAuth()
 	// The fixture issues 12-second tickets. Observe genuine renewal with the
 	// same global ID and newly issued future ticket lifetimes.

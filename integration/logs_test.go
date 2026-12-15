@@ -64,6 +64,7 @@ func waitLogEntry(t *testing.T, ctx context.Context, stream *control.LogStream, 
 	}
 }
 
+//spec:live MON subscriptions
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated appends cluster log entries and reads log history from version 1; the start-state check omits the log
 func TestCephLogWatchIntegration(t *testing.T) {
@@ -92,7 +93,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("register log watch", err)
 	}
-	t.Cleanup(func() { stream.Close() })
+	t.Cleanup(func() { _ = stream.Close() })
 	if _, err := c.WatchLogs(ctx, control.LogOptions{}); !errors.Is(err, control.ErrLogWatchActive) {
 		t.Fatal("second watch was admitted", err)
 	}
@@ -157,7 +158,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("reuse canceled watch slot", err)
 	}
-	t.Cleanup(func() { overflow.Close() })
+	t.Cleanup(func() { _ = overflow.Close() })
 	// One entry plus its retained metadata exceeds the explicit 1KiB budget.
 	publishLogOnce(t, ctx, c, fmt.Sprintf("ceph-msgr-go-log-overflow-%d", time.Now().UnixNano()))
 	if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrLogOverflow) {
@@ -180,14 +181,14 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate read-only log viewer", err)
 	}
-	t.Cleanup(func() { readonly.Close() })
+	t.Cleanup(func() { _ = readonly.Close() })
 	// Watch registration is local and asynchronous. Start from a known earlier
 	// cursor so a late SUBSCRIBE cannot skip this once-only producer entry.
 	viewer, err := readonly.WatchLogs(ctx, control.LogOptions{StartVersion: live.Version + 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { viewer.Close() })
+	t.Cleanup(func() { _ = viewer.Close() })
 	viewText := fmt.Sprintf("ceph-msgr-readonly-log-view-%d", time.Now().UnixNano())
 	publishLogOnce(t, ctx, c, viewText)
 	viewBatch, viewEntry := waitLogEntry(t, ctx, viewer, viewText)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 	"time"
 )
@@ -26,7 +27,7 @@ func TestCephMonServiceMapIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer watch.Close()
+	defer cleanuptest.Close(watch)
 	daemon := "inst-" + time.Now().Format("150405")
 	// The native registration lives only while the oracle holds its client, so
 	// read the Go stream concurrently with that hold.

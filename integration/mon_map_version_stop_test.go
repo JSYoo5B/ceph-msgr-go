@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -68,7 +69,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	before := client.Snapshot()
 	relay.arm()
 	type outcome struct {
@@ -83,7 +84,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 		result <- outcome{version, err}
 	}()
 	defer func() {
-		client.Close()
+		_ = client.Close()
 		select {
 		case <-callDone:
 		case <-time.After(5 * time.Second):

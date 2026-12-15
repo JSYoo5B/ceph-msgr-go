@@ -127,7 +127,7 @@ func pullFixtureImage(ctx context.Context, image string, pull func(context.Conte
 				return failed(err)
 			}
 			if attempt > 1 {
-				fmt.Fprintf(diagnostic, "fixture image fetch recovered after %d provider attempts for %q; same reference retained\n", attempt, image)
+				_, _ = fmt.Fprintf(diagnostic, "fixture image fetch recovered after %d provider attempts for %q; same reference retained\n", attempt, image)
 			}
 			return nil
 		}
@@ -146,7 +146,7 @@ func pullFixtureImage(ctx context.Context, image string, pull func(context.Conte
 			if len(message) > 256 {
 				message = message[:256] + "..."
 			}
-			fmt.Fprintf(diagnostic, "fixture image fetch attempt 1 for %q failed with registry HTTP %d: %q; retrying same reference (maximum %d provider attempts)\n", image, status, message, maximumAttempts)
+			_, _ = fmt.Fprintf(diagnostic, "fixture image fetch attempt 1 for %q failed with registry HTTP %d: %q; retrying same reference (maximum %d provider attempts)\n", image, status, message, maximumAttempts)
 		}
 		if err := wait(ctx, time.Duration(attempt)*time.Second); err != nil {
 			return failed(err)

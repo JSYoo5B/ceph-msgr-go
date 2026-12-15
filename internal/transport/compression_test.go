@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+//spec:unit Compression
 func TestCompressionRoundTrip(t *testing.T) {
 	inputs := [][]byte{
 		nil,

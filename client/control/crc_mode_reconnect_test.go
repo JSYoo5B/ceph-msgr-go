@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -39,7 +40,7 @@ func TestCRCModeHoldsAcrossReconnectAndRenewal(t *testing.T) {
 		dials[role]++
 		mu.Unlock()
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Mode: 1})
+		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Mode: 1})
 		return client, nil
 	}
 	count := func(role uint8) int { mu.Lock(); defer mu.Unlock(); return dials[role] }
@@ -49,7 +50,7 @@ func TestCRCModeHoldsAcrossReconnectAndRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	status := ceph.Command{JSON: []byte(`{"prefix":"status"}`)}
 	for name, call := range map[string]func(context.Context, ceph.Command) (ceph.Result, error){
 		"MonCommand": c.MonCommand, "MgrCommand": c.MgrCommand, "MonTell": c.MonTell, "MgrTell": c.MgrTell,

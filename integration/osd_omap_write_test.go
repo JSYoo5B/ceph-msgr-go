@@ -8,6 +8,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -142,7 +143,7 @@ func nativeOmapWrite(t *testing.T, ctx context.Context, base osdFixtureOracle, m
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err = io.ReadAll(io.LimitReader(f, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
 		t.Fatal("OMAP write native receipt exceeds bound", err)
@@ -281,7 +282,7 @@ func TestCephOSDOmapWritesIntegration(t *testing.T) {
 	connections := map[string]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	route := func(name string, exists bool) (osdFixtureOracle, *osd.Connection) {

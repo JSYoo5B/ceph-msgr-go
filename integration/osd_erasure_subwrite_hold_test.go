@@ -8,6 +8,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
@@ -375,10 +376,10 @@ func startSubWriteRun(t *testing.T, width erasureWidth, object string, incarnati
 
 	r.endpoint = osdEndpoint(t, r.route.Address)
 	r.fc = dialErasureFaultClient(t, r.ctx, r.hash, "")
-	t.Cleanup(func() { r.fc.Close() })
+	t.Cleanup(func() { _ = r.fc.Close() })
 	r.gid = r.fc.Snapshot().GlobalID
 	r.o = mutationConnection(t, r.fc.Client, r.ctx, r.route)
-	t.Cleanup(func() { r.o.Close() })
+	t.Cleanup(func() { _ = r.o.Close() })
 	r.dialed = r.fc.dialSnapshot()
 	if r.dialed[r.endpoint] != 1 {
 		t.Fatal("the held write's connection was not dialed exactly once", r.dialed)
@@ -914,7 +915,7 @@ func erasureSubWriteRollbackScenario(t *testing.T, width erasureWidth) {
 		sub.Attempt != 0 || sub.Placement == nil || sub.Placement.Primary != r.route.ID || int8(sub.Placement.Shard) != r.route.Shard {
 		t.Fatal("the unknown outcome lost the identity the primary held", sub, op.TID)
 	}
-	r.o.Close()
+	_ = r.o.Close()
 
 	holes := []int{int(r.route.Shard), r.last}
 	away := r.place(r.object)
@@ -962,7 +963,7 @@ func erasureSubWriteRollbackScenario(t *testing.T, width erasureWidth) {
 	// The caller's explicit decision: resubmit the same operations once
 	// under the original identity to the returned primary.
 	ro := mutationConnection(t, r.fc.Client, r.ctx, back)
-	defer ro.Close()
+	defer cleanuptest.Close(ro)
 	retry := r.request(back, r.ops...)
 	retry.ClientIncarnation = uint32(r.incarnation)
 	retry.ModificationTime = r.held.ModificationTime

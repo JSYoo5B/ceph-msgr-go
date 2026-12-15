@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"regexp"
 	"slices"
@@ -168,7 +169,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		_, err = o.Request(attempt, replicatedPGRequest(base, osd.Operation{Code: osd.Stat}))
 		return err
 	}
@@ -192,7 +193,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 	if err := stat(fresh); err != nil {
 		t.Fatal("an OSD request before the rule", err)
 	}
-	fresh.Close()
+	_ = fresh.Close()
 	pools := createOwnedPools(t, ctx, base, 1)
 
 	probe := msr(ctx, "probe")
@@ -239,7 +240,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 	admitted, err := refusedForCRUSHMSR(func() error {
 		client, err := dial()
 		if err == nil {
-			client.Close()
+			_ = client.Close()
 		}
 		return err
 	}, 30*time.Second, pause)
@@ -270,7 +271,7 @@ func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
 		client, err := dial()
 		if err == nil {
 			err = stat(client)
-			client.Close()
+			_ = client.Close()
 		}
 		if err == nil {
 			t.Logf("a new session and an OSD request are admitted again after the restore (attempt %d)", attempts)

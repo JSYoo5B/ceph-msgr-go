@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"strconv"
@@ -58,7 +59,7 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 			w := pools.request(r, osd.Operation{Code: osd.WriteFull, Length: 6, Data: []byte("filler")})
 			w.ModificationTime = osd.Time{Seconds: 1700001400}
 			_, err := o.Request(ctx, w)
-			o.Close()
+			_ = o.Close()
 			if err != nil {
 				t.Fatal("filler write", err)
 			}
@@ -75,7 +76,7 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 	// The replica connection and placement are prepared before the freeze.
 	at := poolPlaceOn(t, ctx, 1, object, "", &replica)
 	o := mutationConnection(t, c, ctx, at)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	read := func(timeout time.Duration) (osd.Reply, time.Duration, error) {
 		req := pools.request(at, osd.Operation{Code: osd.Read, Length: 64})
 		if req.Placement != nil {

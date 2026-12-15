@@ -177,7 +177,7 @@ func TestOSDCopyFromPublicV8AndUnknownOutcome(t *testing.T) {
 		if !errors.As(got.e, &unknown) || !errors.Is(got.e, context.Canceled) || got.r.Submission.Transaction != sent.Transaction || got.r.Transaction != 0 || len(got.r.RawFront) != 0 {
 			t.Fatal("unknown outcome identity", got.r, got.e)
 		}
-		o.Close()
+		_ = o.Close()
 		select {
 		case m := <-peer.requests:
 			t.Fatal("uncertain copy replayed", m.Transaction)
@@ -259,7 +259,9 @@ func TestOSDCopyFromSelfSourceRefusedBeforeSubmission(t *testing.T) {
 	go func() { _, e := o.Request(ctx, input); done <- e }()
 	sent := peer.next(t)
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Logf("worker exited with %v", err)
+	}
 	if sent.Transaction != before+1 {
 		t.Fatal("head self copy did not take the next TID", sent.Transaction, before)
 	}

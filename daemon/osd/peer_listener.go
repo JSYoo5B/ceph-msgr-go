@@ -26,8 +26,8 @@ import (
 // exchanges CLIENT_IDENT and SERVER_IDENT, runs the consumer's Authorize on
 // the identified peer and only then publishes the session, with the
 // ticket's identity and caps and the negotiated features beside it.
-// ms_cluster is the lossless OSD cluster messenger, Daemon.Cluster
-// (cluster.go); ListenPeers refuses MessengerCluster.
+// ms_cluster is the lossless OSD cluster messenger, Daemon.Cluster.
+// ListenPeers refuses MessengerCluster.
 //
 // Admitted peers and masks: clients and OSD objecter peers (a stock OSD's
 // default stateless_registered_server(0) policy). Both are offered
@@ -41,11 +41,10 @@ import (
 // SESSION_RECONNECT is answered with SESSION_RESET, and a session's loss
 // ends it without resumption.
 //
-// Messages. Every inbound message is delivered in order with its header
+// Every inbound message is delivered in order with its header
 // and owned copies of its segments, bounded by MaxInboundBytes as on the
 // MON session, and the library sends nothing on its own: no reply, no map
-// share, no ack. Part 4 also decodes the client operation traffic
-// (client_traffic.go).
+// share, no ack. Part 4 also decodes the client operation traffic.
 
 // Messenger names the public or cluster messenger of an OSD.
 type Messenger uint8
@@ -121,14 +120,16 @@ func (s *PeerSession) Identity() PeerIdentity { return s.identity.clone() }
 
 // Done is closed once the session has ended; Err is then its cause.
 func (s *PeerSession) Done() <-chan struct{} { return s.peer.session.Done() }
-func (s *PeerSession) Err() error            { return s.peer.session.Err() }
+
+// Err returns the session's terminal cause, or nil while it is live.
+func (s *PeerSession) Err() error { return s.peer.session.Err() }
 
 // Next returns the oldest undelivered inbound message with its raw
 // segments (Peer is the PeerType). On a public session an MOSDOp, an
-// MOSDBackoff or an MCommand also sets ClientOp, Backoff or Command
-// (client_traffic.go), and a message that fails its decoder ends the
-// session; any other message has no decoded field set. After the session ended and its queue drained it
-// returns ErrPeerExpired with the cause. ctx bounds only this wait.
+// MOSDBackoff or an MCommand also sets ClientOp, Backoff or Command.
+// A message that fails its decoder ends the session. Any other message
+// has no decoded field set. Once the session ends and its queue drains,
+// Next returns ErrPeerExpired with the cause. ctx bounds only this wait.
 func (s *PeerSession) Next(ctx context.Context) (ControlMessage, error) {
 	return s.peer.next(ctx)
 }
@@ -195,7 +196,7 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 		return nil, errors.New("ceph: OSD peer listener requires a bound listener")
 	}
 	fail := func(err error) (*PeerListener, error) {
-		options.Listener.Close()
+		_ = options.Listener.Close()
 		return nil, err
 	}
 	var peers map[uint8]messenger.AcceptPeerFeatures

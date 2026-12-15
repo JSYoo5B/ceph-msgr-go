@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -315,7 +316,7 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	}
 
 	o := mutationConnection(t, r.client, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	paused := time.Now()
 	// Reserve the last four seconds for thaw within a single pause interval.
 	thawDeadline := paused.Add(16 * time.Second)
@@ -395,7 +396,7 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	}
 	receipt.PausedFor = time.Since(paused).Round(10 * time.Millisecond).String()
 	// Release the old endpoint before reconnecting to the restarted OSD.
-	o.Close()
+	_ = o.Close()
 	t.Logf("osd.%d killed (exit %d) at the barrier; the copy ended unknown (%s, %s): %v; osd %v resumed after %s",
 		primary, receipt.KillExit, receipt.Unknown.Ended, receipt.Unknown.Cause, lost.err, frozen, receipt.PausedFor)
 	recovery.markDown(t, ctx, primary)

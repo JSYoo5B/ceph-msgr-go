@@ -87,6 +87,6 @@ func TestRequestClaimsItsOwnInputs(t *testing.T) {
 		if _, err := c.request(out, "verify-x"); err == nil {
 			t.Fatalf("claimed %q", content)
 		}
-		os.Remove(filepath.Join(out, requestEnvelopeName("verify-x", "9")))
+		_ = os.Remove(filepath.Join(out, requestEnvelopeName("verify-x", "9")))
 	}
 }

@@ -10,6 +10,8 @@ import (
 // A frame written with compression enabled round-trips through the real
 // preamble/CRC path and comes back byte-identical after decompression, and a
 // large compressible frame actually goes onwire compressed (flag set, smaller).
+//
+//spec:unit Compression
 func TestFrameCompressionRoundTrip(t *testing.T) {
 	big := bytes.Repeat([]byte("ceph messenger compression payload\x00\xff"), 400)
 	small := []byte("tiny")
@@ -92,7 +94,9 @@ func TestFrameCompressionUnexpected(t *testing.T) {
 func TestFrameCompressionMixed(t *testing.T) {
 	var buf bytes.Buffer
 	w := NewWriter(&buf, 1<<20)
-	w.EnableCompression(CompAlgSnappy, 512)
+	if err := w.EnableCompression(CompAlgSnappy, 512); err != nil {
+		t.Fatal(err)
+	}
 	frames := []Frame{
 		{Tag: Message, Segments: [][]byte{[]byte("short")}},
 		{Tag: Message, Segments: [][]byte{bytes.Repeat([]byte("compress me "), 100)}},
@@ -103,7 +107,9 @@ func TestFrameCompressionMixed(t *testing.T) {
 		}
 	}
 	r := NewReader(&buf, 1<<20)
-	r.EnableCompression(CompAlgSnappy)
+	if err := r.EnableCompression(CompAlgSnappy); err != nil {
+		t.Fatal(err)
+	}
 	for i, f := range frames {
 		got, err := r.Read()
 		if err != nil || !bytes.Equal(got.Segments[0], f.Segments[0]) {

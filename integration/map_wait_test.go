@@ -40,12 +40,12 @@ func TestCephMapWaitIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { admin.Close() })
+	t.Cleanup(func() { _ = admin.Close() })
 	mon := nativeMonitorMapWait(t, ctx, c, controlDir, "initial")
 	mgr := nativeManagerSnapshot(t, ctx, c, controlDir, "initial").Manager
 	initial, err := c.WaitMgrMap(ctx, 0)

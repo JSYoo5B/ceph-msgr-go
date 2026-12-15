@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -74,7 +75,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 		poolSeed(t, ctx, 1, object, "", original, nil)
 		route := poolPlace(t, ctx, 1, object, "")
 		o := mutationConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		overwrite := pools.request(route, osd.Operation{Code: osd.WriteFull, Length: 5, Data: []byte("after")})
 		overwrite.ModificationTime = osd.Time{Seconds: 1700001100}
 		overwrite.SnapContext = osd.SnapContext{Sequence: native.SnapID, Snapshots: []uint64{native.SnapID}}
@@ -137,7 +138,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 		}
 		route := poolPlace(t, ctx, 2, object, "")
 		o := mutationConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		overwrite := pools.request(route, osd.Operation{Code: osd.WriteFull, Length: 3, Data: []byte("new")})
 		overwrite.ModificationTime = osd.Time{Seconds: 1700001200}
 		if _, err := o.Request(ctx, overwrite); err != nil {
@@ -231,7 +232,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 			}
 			endpoint := pinned.Snapshot().Monitor.Endpoint
 			result, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: selfPool, Op: control.SelfManagedSnapshotCreate})
-			pinned.Close()
+			_ = pinned.Close()
 			id, idErr := result.SnapshotID()
 			if err != nil || idErr != nil || id != last+1 {
 				t.Fatalf("allocation through %s: id %d after %d: %v %v", endpoint, id, last, err, idErr)
@@ -273,7 +274,7 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer readonly.Close()
+		defer cleanuptest.Close(readonly)
 		selfBefore, namedBefore := info(1), info(2)
 		for name, req := range map[string]control.PoolOpRequest{
 			"self-managed allocation":         {Pool: selfPool, Op: control.SelfManagedSnapshotCreate},
@@ -344,7 +345,7 @@ func TestCephMonPoolOpLostReplyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	pool := uint32(pools.ids[1])
 	first, err := c.PoolOp(ctx, control.PoolOpRequest{Pool: pool, Op: control.SelfManagedSnapshotCreate})
 	if err != nil {
@@ -468,7 +469,7 @@ func TestCephMonPoolOpLeaderStopIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pinned.Close()
+	defer cleanuptest.Close(pinned)
 	subjectBefore := pinned.Snapshot()
 	t.Logf("leader-stop subject seed=%s endpoint=%s GID=%d setup/drain budget=%s; operation context remains 300s",
 		peonSeed, subjectBefore.Monitor.Endpoint, subjectBefore.GlobalID, leaderStopMONDrainBudget)
@@ -582,7 +583,7 @@ func TestCephMonPoolOpScopedCapsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer scoped.Close()
+	defer cleanuptest.Close(scoped)
 	granted, other := uint32(pools.ids[1]), uint32(pools.ids[2])
 	allocated, err := scoped.PoolOp(ctx, control.PoolOpRequest{Pool: granted, Op: control.SelfManagedSnapshotCreate})
 	id, idErr := allocated.SnapshotID()

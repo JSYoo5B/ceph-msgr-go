@@ -10,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -158,7 +159,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	if err != nil {
 		t.Fatal("dial the independent reader", err)
 	}
-	defer reader.Close()
+	defer cleanuptest.Close(reader)
 	readerHandle, err := cell.open(ctx, reader)
 	if err != nil {
 		t.Fatal("open the independent reader's daemon connection", err)
@@ -204,7 +205,7 @@ func appliedDaemonCommandIsNotReplayed(t *testing.T, ctx context.Context, cell d
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	handle, err := cell.open(ctx, c)
 	if err != nil {
 		t.Fatal("open the subject daemon connection", err)
@@ -470,7 +471,7 @@ func osdCommandOutcomeFixture(t *testing.T) (osdCommandFixture, context.Context)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	mapped, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg map","pgid":"` + fixture.pgid + `","format":"json"}`)})
 	var placement struct {
 		Epoch  uint32  `json:"epoch"`
@@ -522,7 +523,7 @@ func (f osdCommandFixture) cell(kind string) daemonCommandCell {
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}
-		return daemonCommandHandle{close: func() { o.Close() }, command: func(ctx context.Context, command ceph.Command) (ceph.Result, uint64, error) {
+		return daemonCommandHandle{close: func() { _ = o.Close() }, command: func(ctx context.Context, command ceph.Command) (ceph.Result, uint64, error) {
 			var result osd.CommandResult
 			var err error
 			if kind == "pg" {
@@ -685,7 +686,7 @@ func TestCephAppliedMDSCommandIsNotReplayedIntegration(t *testing.T) {
 		if err != nil {
 			return daemonCommandHandle{}, err
 		}
-		return daemonCommandHandle{close: func() { m.Close() }, command: func(ctx context.Context, command ceph.Command) (ceph.Result, uint64, error) {
+		return daemonCommandHandle{close: func() { _ = m.Close() }, command: func(ctx context.Context, command ceph.Command) (ceph.Result, uint64, error) {
 			result, err := m.Command(ctx, command)
 			return result.Result, result.Submission.Transaction, err
 		}}, nil

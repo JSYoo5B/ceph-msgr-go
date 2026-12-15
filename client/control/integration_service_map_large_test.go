@@ -76,7 +76,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { c.Close() })
+		t.Cleanup(func() { _ = c.Close() })
 		return c
 	}
 	open := func(c *control.Client, options control.ServiceMapOptions) *control.ServiceMapStream {
@@ -85,7 +85,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { watch.Close() })
+		t.Cleanup(func() { _ = watch.Close() })
 		return watch
 	}
 	admitted := dial(func(*control.Options) {})
@@ -200,7 +200,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	budgetedAgain := open(budgeted, control.ServiceMapOptions{})
 	again := waitServiceLifecycleMap(t, ctx, budgetedAgain, holds)
 	requireServiceMapLargeDaemon(t, again, daemon, ready, padding)
-	budgetedAgain.Close()
+	_ = budgetedAgain.Close()
 	t.Logf("watch budget %d: drained %d accepted map(s), then %v; client GID=%d kept, new default-budget watch read epoch=%d raw=%d",
 		serviceMapLargeBudget, drained, overflow, identities[budgeted].GlobalID, again.Epoch, len(again.Raw))
 
@@ -249,7 +249,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	small := waitServiceLifecycleMap(t, absenceCtx, framedAgain, func(m control.ServiceMap) bool {
 		return serviceLifecycleAbsent(m, large.Epoch, daemon)
 	})
-	framedAgain.Close()
+	_ = framedAgain.Close()
 	if r, err := observeNativeServiceHolder(ctx, controlDir, token, "cleanup"); err != nil || !serviceHolderRestored(r) || r.Holder == nil || r.Holder.Alive {
 		t.Fatal("released holder baseline was not restored without a kill", err)
 	}

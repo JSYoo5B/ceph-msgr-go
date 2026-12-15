@@ -1,0 +1,27 @@
+name: Task
+description: Plan maintenance, research, documentation or release work.
+type: Task
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: Explain the need and who benefits. Omit private execution details.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Does this belong inside the SPEC.md communication layer, a separate consumer layer or development tooling? Explain the boundary.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance
+      description: List the observable results and how to verify each one.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true

@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -130,7 +131,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 				client, server := net.Pipe()
 				if endpoint == "192.0.2.1:6800" {
-					go clienttest.Daemon(server, clienttest.Peer{Role: 16, ID: 99})
+					go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 16, ID: 99})
 					return client, nil
 				}
 				if endpoint != "192.0.2.1:6804" {
@@ -147,12 +148,12 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 						return clienttest.TransportFeatures(tag, p, mask)
 					}}
 					if primary {
-						go clienttest.Daemon(server, cfg)
+						go clienttest.DaemonUntilDisconnect(server, cfg)
 					} else {
 						// A private MON explicitly requests its map. The general
 						// command mock would misclassify MGetMap as a command.
 						go func() {
-							defer server.Close()
+							defer cleanuptest.Close(server)
 							r, w, err := clienttest.Authenticate(server, cfg)
 							if err != nil {
 								return
@@ -187,7 +188,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 				peers <- peer
 				go func() {
 					defer close(peer.done)
-					defer server.Close()
+					defer cleanuptest.Close(server)
 					r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: uint64(osdID), Payload: func(tag transport.Tag, p []byte) []byte {
 						mask := osdproto.FeatureCachePool
 						if profile.ReplicatedPG() {
@@ -228,7 +229,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			// The same opted-in requirement applies to the independent named MON path.
 			core := client.Of(c)
 			core.Mu.Lock()
@@ -288,7 +289,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			request.Operations = []Operation{{Code: WriteFull, Length: 2, Data: []byte{0, 255}}}
 			go func() { r, err := o.Request(ctx, request); done <- result{r, err} }()
 			mutation := peer.next(t)
-			peer.conn.Close()
+			_ = peer.conn.Close()
 			select {
 			case got := <-done:
 				var unknown *messenger.OutcomeUnknownError
@@ -316,7 +317,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			if flags := uint64(binary.LittleEndian.Uint32(cached.Front[offset:])); flags&(osdproto.FlagIgnoreCache|osdproto.FlagIgnoreOverlay|osdproto.FlagRead) != osdproto.FlagIgnoreCache|osdproto.FlagIgnoreOverlay|osdproto.FlagRead || flags&(osdproto.FlagWrite|osdproto.FlagSkipRWLocks) != 0 {
 				t.Fatalf("cache flush request flags %#x", flags)
 			}
-			peer.conn.Close()
+			_ = peer.conn.Close()
 			select {
 			case got := <-done:
 				var unknown *messenger.OutcomeUnknownError

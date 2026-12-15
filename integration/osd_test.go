@@ -84,7 +84,7 @@ func osdFixture(t *testing.T) (*control.Client, context.Context, osdFixtureOracl
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	if c.Snapshot().OSDTicket.Expires.IsZero() {
 		t.Fatal("OSD service ticket missing")
 	}
@@ -268,7 +268,7 @@ func TestCephOSDUnsupportedFeaturesIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("unexpected OSD gate error", err)
 		}
-		o.Close() // The daemon can receive the changed map after this setup.
+		_ = o.Close() // The daemon can receive the changed map after this setup.
 		select {
 		case <-time.After(100 * time.Millisecond):
 		case <-ctx.Done():

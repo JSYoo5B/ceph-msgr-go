@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"net/netip"
 	"sync/atomic"
@@ -69,7 +70,7 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 					return nil, errors.New("unexpected monitor endpoint")
 				}
 				client, peer := net.Pipe()
-				go clienttest.Daemon(peer, cfg)
+				go clienttest.DaemonUntilDisconnect(peer, cfg)
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -78,7 +79,7 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			c.core.Mu.Lock()
 			old := c.core.Mon
 			c.core.Mu.Unlock()

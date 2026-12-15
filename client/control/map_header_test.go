@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
@@ -88,8 +89,8 @@ func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
 // Unlike mockDaemon's normal version-1 sender, this peer preserves the exact
 // map headers under test after completing CephX and secure authentication.
 func mapHeaderPeer(conn net.Conn, messages []message.Message, sent *atomic.Uint32) {
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(3 * time.Second))
+	defer cleanuptest.Close(conn)
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	r, w, err := clienttest.Authenticate(conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
 	if err != nil {
 		return
@@ -103,7 +104,7 @@ func mapHeaderPeer(conn net.Conn, messages []message.Message, sent *atomic.Uint3
 			}
 		}
 	}()
-	defer func() { conn.Close(); <-drained }()
+	defer func() { _ = conn.Close(); <-drained }()
 	for i, message := range messages {
 		message.Sequence, message.Priority = uint64(i+1), 127
 		if err := w.Write(transport.MessageFrame(message)); err != nil {
@@ -138,7 +139,7 @@ func TestDialAcceptsCompatibleMapHeaders(t *testing.T) {
 			if err != nil {
 				t.Fatal("compatible map header prevented admission", err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			if state := c.Snapshot(); !state.Monitor.Ready || state.Manager.GlobalID != 99 || state.Manager.MapEpoch != 1 {
 				t.Fatal("buffered compatible MGR map was not published", state)
 			}
@@ -193,7 +194,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 						}
 					}
 				}
-				go clienttest.Daemon(peer, cfg)
+				go clienttest.DaemonUntilDisconnect(peer, cfg)
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -203,7 +204,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			if err := c.WaitMgrReady(ctx); err != nil {
 				t.Fatal(err)
 			}

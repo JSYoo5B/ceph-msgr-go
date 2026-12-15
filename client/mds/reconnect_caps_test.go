@@ -194,7 +194,7 @@ func TestCephFSReconnectCapFlushTransportLossIsUnknown(t *testing.T) {
 	if first := peer.next(t); first.Type != ceph.ClientCapsMessage {
 		t.Fatal(first.Type)
 	}
-	peer.conn.Close()
+	_ = peer.conn.Close()
 	result := <-done
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(result.err, &unknown) {

@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -112,7 +112,7 @@ func splitControl(ctx context.Context, action, name string, inputs ...testcluste
 	if err != nil {
 		return result, err
 	}
-	defer file.Close()
+	defer cleanuptest.Close(file)
 	data, err = io.ReadAll(io.LimitReader(file, (512<<10)+1))
 	if err != nil {
 		return result, err
@@ -459,5 +459,5 @@ func TestCephOSDSplitIntegration(t *testing.T) {
 	if restoredNative.Placement.PG != oldRoute.PG || !reflect.DeepEqual(final, restoredNative.Actual) {
 		t.Fatal("native merge changed last positively observed head", restoredNative)
 	}
-	t.Log(fmt.Sprintf("native child %s restored to %s; both uncertain submissions retain their original tuples", freshRoute.PGID, restoredNative.Placement.PGID))
+	t.Logf("native child %s restored to %s; both uncertain submissions retain their original tuples", freshRoute.PGID, restoredNative.Placement.PGID)
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -172,6 +173,7 @@ func wipeIDs(keys presence.RotatingKeys) []uint64 {
 // ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc (authorizer
 // verification).
 //
+//spec:live MGR daemon MON channel
 //scenario:row mgr-daemon.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrdaemonrotatingwipe key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
@@ -194,7 +196,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 
 	// The service ticket TTL every MON runs with (daemon-local config get).
 	var ttl time.Duration
@@ -253,7 +255,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	gid := daemon.Identity().GlobalID
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal("rotating MGR secrets", err)
@@ -284,7 +286,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer cleanuptest.Close(listener)
 
 	// Become the active MGR.
 	var beaconMu sync.Mutex
@@ -326,7 +328,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		defer beaconMu.Unlock()
 		return beaconErr
 	}
-	defer endBeacons()
+	defer func() { _ = endBeacons() }()
 	stock := wipeDumpUntil(t, ctx, controlDir, "wipe-standby", func(d wipeMgrDump) bool {
 		return d.Available && len(d.Standbys) == 2 && slices.ContainsFunc(d.Standbys, func(s struct {
 			GID  uint64 `json:"gid"`
@@ -412,7 +414,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		localAddress = netip.AddrPortFrom(localAddress.Addr().Unmap(), localAddress.Port())
 		transport, err := policy.Handshake(dial, conn, target, 16, gid, policy.ServiceAuth{Authorizer: authorizer}, connect.Mode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
 		if err == nil {
-			transport.Conn.Close()
+			_ = transport.Conn.Close()
 			for {
 				state := listener.State()
 				if state.Accepted > before.Accepted && state.LastAccepted.Remote == localAddress {
@@ -422,7 +424,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 					if err != nil || peer.Identity().Remote != localAddress {
 						t.Fatal(label, "admitted session not published first", err)
 					}
-					peer.Close()
+					_ = peer.Close()
 					return state.LastAccepted, nil, nil
 				}
 				select {
@@ -432,7 +434,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 				}
 			}
 		}
-		conn.Close()
+		_ = conn.Close()
 		after := before.Refused + before.Failed
 		for {
 			r, werr := listener.WaitRefusal(dial, after)
@@ -630,7 +632,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 		t.Logf("the pre-wipe osd.0 session %d survived the wipe (not an acceptance observation)", osdBefore.Identity().Generation)
 	}
 	refusalsBefore := listener.State()
-	osdBefore.Close()
+	_ = osdBefore.Close()
 	osdAfter := acceptOSD("post-wipe")
 	held := daemon.State().RotatingKeys
 	if id := osdAfter.Identity(); !slices.Contains(wipeIDs(held), id.SecretID) || held.Invalidations != post.Invalidations {
@@ -645,12 +647,12 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	t.Logf("post-wipe: osd.0 session %d admitted with ticket secret ID %d from the post-wipe set %v", osdAfter.Identity().Generation, osdAfter.Identity().SecretID, wipeIDs(held))
 
 	// Restore a stock active MGR; the wiped keys stay wiped.
-	osdAfter.Close()
-	listener.Close()
+	_ = osdAfter.Close()
+	_ = listener.Close()
 	if err := endBeacons(); err != nil {
 		t.Fatal("beacon loop", err)
 	}
-	daemon.Close()
+	_ = daemon.Close()
 	for _, n := range stockNames {
 		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)

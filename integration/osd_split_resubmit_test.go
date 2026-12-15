@@ -6,6 +6,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net"
 	"os"
@@ -100,7 +101,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	before := replicatedPGNative(t, ctx, name).Actual
 	tail := []byte("\x00appended-once-across-split\xff")
 	appendOp := osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail}
@@ -137,7 +138,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 	stopCall()
 	lost := <-done
 	checkSplitUnknown(t, lost.reply, lost.err, request, context.Canceled)
-	o.Close()
+	_ = o.Close()
 
 	started = true
 	start, err := splitControl(ctx, "start", name)
@@ -149,7 +150,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 		t.Fatal("the object did not move to the split child", route.PGID, child.Placement.PGID)
 	}
 	fresh := replicatedPGConnection(t, c, ctx, child.Placement)
-	defer fresh.Close()
+	defer cleanuptest.Close(fresh)
 	again := replicatedPGRequest(child.Placement, appendOp)
 	again.ClientIncarnation, again.ModificationTime = request.ClientIncarnation, request.ModificationTime
 	again.Resubmit, again.RetryAttempt = &lost.reply.Submission, 1
@@ -198,7 +199,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 	stopCall2()
 	lost2 := <-done
 	checkSplitUnknown(t, lost2.reply, lost2.err, request2, context.Canceled)
-	fresh.Close()
+	_ = fresh.Close()
 
 	finish, err := splitControl(ctx, "finish", name)
 	if err != nil || !finish.Done || !finish.Restored {
@@ -210,7 +211,7 @@ func TestCephOSDSplitResubmitIntegration(t *testing.T) {
 		t.Fatal("the object did not return to the merged parent", child.Placement.PGID, parent.Placement.PGID)
 	}
 	merged := replicatedPGConnection(t, c, ctx, parent.Placement)
-	defer merged.Close()
+	defer cleanuptest.Close(merged)
 	again2 := replicatedPGRequest(parent.Placement, appendOp2)
 	again2.ClientIncarnation, again2.ModificationTime = request2.ClientIncarnation, request2.ModificationTime
 	again2.Resubmit, again2.RetryAttempt = &lost2.reply.Submission, 1

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"os"
 	"strconv"
@@ -61,7 +62,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	options.Monitors = options.Monitors[:1]
 	options.ConnectTimeout = 2 * time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
@@ -78,7 +79,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	fault.cleanupAfterClientClose(t, c)
 	initial := c.Snapshot()
 
@@ -86,7 +87,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fs.Close()
+	defer cleanuptest.Close(fs)
 	empty, err := fs.Next(ctx)
 	if err != nil || len(empty.Filesystems) != 0 {
 		t.Fatal("native initial filesystem directory is not empty", err)
@@ -116,7 +117,7 @@ func TestCephMDSMapsRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer mdsStream.Close()
+	defer cleanuptest.Close(mdsStream)
 	var mdsCursor mdsRecoveryCursor
 	first := mdsCursor.mdsMap(t, ctx, mdsStream, native.MDSMapEpoch)
 	mdsMapsCompare(t, native, created, first)

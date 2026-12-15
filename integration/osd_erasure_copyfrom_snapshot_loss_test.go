@@ -164,7 +164,7 @@ func (r *copyPrimaryChangeRun) settleLostCopy(h *copyChunkHold, seeded nativeXat
 	}
 	receipt.Unknown = &copyChunkUnknown{TID: lost.reply.Submission.Transaction, GlobalID: lost.reply.Submission.GlobalID,
 		Incarnation: lost.reply.Submission.ClientIncarnation, Epoch: lost.reply.Submission.MapEpoch, Cause: outcomeCause(lost.err)}
-	h.o.Close()
+	_ = h.o.Close()
 	t.Logf("osd.%d killed (exit %d) while it held the copy; it ended unknown (%s): %v", primary, receipt.KillExit, receipt.Unknown.Cause, lost.err)
 	r.recovery.markDown(t, ctx, primary)
 	r.restartedPrimary = true
@@ -242,7 +242,7 @@ func (r *copyPrimaryChangeRun) finishSnapshotAfterReplicaLoss(h *copyChunkHold, 
 		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != want.clone.Version {
 		t.Fatalf("the restarted snapshot copy was not answered once with the clone: %+v %v", receipt.Reply, got.err)
 	}
-	h.o.Close()
+	_ = h.o.Close()
 	r.checkSnapshotSource(want)
 	after := poolObserve(t, ctx, 2, r.dest, "", "")
 	receipt.Native = nativeDigest(after)
@@ -270,7 +270,7 @@ func (r *copyPrimaryChangeRun) finishEntryOnly(want nativeXattrSnapshot, last ui
 	read := r.pools.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want.Data) + 64)})
 	o := mutationConnection(r.t, r.client, r.ctx, route)
 	reply, err := o.Request(r.ctx, read)
-	o.Close()
+	_ = o.Close()
 	if err != nil || reply.Code != 0 || reply.Transaction <= last || !bytes.Equal(reply.Operations[0].Data, want.Data) {
 		r.t.Fatalf("fresh-session read: err=%v code=%d tid=%d (last %d) %d bytes", err, reply.Code, reply.Transaction, last, len(reply.Operations[0].Data))
 	}

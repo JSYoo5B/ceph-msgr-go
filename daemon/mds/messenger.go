@@ -45,11 +45,11 @@ import (
 // every authorizer by exact secret ID, so a peer is admitted only once
 // WaitRotatingKeys has returned a set holding its ticket's secret ID.
 //
-// Identity. A peer's HELLO type must be its ticket's entity type. A CLIENT's
+// A peer's HELLO type must be its ticket's entity type. A CLIENT's
 // and a MGR's CLIENT_IDENT numeric name must be the ticket's global ID; an
 // MDS peer's numeric name (its messenger name: RankNone, its rank, or its
 // GID in standby-replay) is published as presented and is not covered by
-// authentication (Decision (identity) of daemon/mds). SERVER_IDENT
+// authentication. SERVER_IDENT
 // names this daemon by its messenger name at the handshake. A dialed MDS
 // session authenticates with an MDS service authorizer from the daemon's
 // ticket, presents HELLO type MDS, CLIENT_IDENT numeric name the messenger
@@ -60,9 +60,9 @@ import (
 // (Options.Addresses), and a restarted instance of this daemon
 // should present a new one.
 //
-// Messenger name. SetMessengerName with a different name closes every
+// SetMessengerName with a different name closes every
 // MDS-peer session this messenger holds, with ErrMessengerRenamed
-// (Decision: a rank change starts a new generation of every MDS-peer
+// (a rank change starts a new generation of every MDS-peer
 // session; here the peer handle ends and the next DialPeer, or the peer's
 // next connection, begins a new one presenting the new name). A session
 // being established when the name changes, whose identification presented
@@ -72,8 +72,8 @@ import (
 // CLIENT and command sessions are kept: no client keys anything on the
 // name.
 //
-// Sessions. MDS-peer sessions follow the OSD role's cluster sessions
-// (osd_cluster.go) message for message: resumption without duplicates, a
+// MDS-peer sessions follow the policy of daemon/osd.Cluster,
+// including resumption without duplicates, a
 // full SESSION_RESET from a peer without the session, a partial reset on a
 // changed client cookie and a restarted peer continuing the session (both
 // keep the queued and written messages), generations from 1 that every
@@ -94,19 +94,19 @@ import (
 // the address vector alone). A client's address vector is a TYPE_ANY
 // address with its own random nonce, so two clients never share a session.
 //
-// Admission. AuthorizePeer, AuthorizeClient and AuthorizeCommand admit or
+// AuthorizePeer, AuthorizeClient and AuthorizeCommand admit or
 // refuse each connection that would begin a session (deny by default), and
 // each CLIENT_IDENT that continues one; a resumption is not authorized
 // again. MarkDown ends the sessions of an address vector, as a stock MDS
 // marks a failed rank's or an evicted client's address down; the library
 // reads no MDSMap and calls it never on its own.
 //
-// Inbound. Every frame is bounded by MaxFrameSize (the 41-byte header and
+// Every frame is bounded by MaxFrameSize (the 41-byte header and
 // every segment) before allocation, and the undelivered messages of each
 // session by MaxBufferedMessages and MaxBufferedBytes; overflow ends that
 // session with an error wrapping messenger.ErrLimitExceeded. MDS-peer and CLIENT
-// messages are decoded on receipt, before they are acknowledged
-// (peer.go, client_session.go): a refusal ends the session with an
+// messages are decoded on receipt, before they are acknowledged.
+// A refusal ends the session with an
 // error wrapping ErrMalformedMessage and the message is neither
 // acknowledged nor delivered.
 //
@@ -265,7 +265,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		return nil, errors.New("ceph: the MDS messenger requires a bound listener")
 	}
 	fail := func(err error) (*Messenger, error) {
-		options.Listener.Close()
+		_ = options.Listener.Close()
 		return nil, err
 	}
 	mode := connect.Mode(options.ConnectionMode)
@@ -470,7 +470,7 @@ func (n *Messenger) shutdown(cause error) {
 	n.signal()
 	n.mu.Unlock()
 	n.cancel()
-	n.options.Listener.Close()
+	_ = n.options.Listener.Close()
 	n.commands.Shutdown(cause)
 	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
 	n.wg.Add(1)
@@ -510,13 +510,13 @@ func (n *Messenger) serve() {
 		n.mu.Lock()
 		if n.closed {
 			n.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		if n.handshakes >= n.options.MaxHandshakes {
 			n.record(MessengerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			n.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			continue
 		}
 		n.handshakes++

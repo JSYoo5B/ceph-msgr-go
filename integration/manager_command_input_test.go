@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
@@ -93,7 +94,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate independent observer", err)
 	}
-	t.Cleanup(func() { observer.Close() })
+	t.Cleanup(func() { _ = observer.Close() })
 	if observer.Snapshot().GlobalID == c.Snapshot().GlobalID {
 		t.Fatal("observer shares the subject's client identity")
 	}
@@ -119,7 +120,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 			t.Error("cleanup client", err)
 			return
 		}
-		defer admin.Close()
+		defer cleanuptest.Close(admin)
 		for _, id := range []string{applied, malformed, canceled} {
 			command, _ := json.Marshal(map[string]string{"prefix": "crash rm", "id": id})
 			// Submitted once per report; `crash rm` of an absent ID succeeds.
@@ -206,7 +207,7 @@ func TestCephManagerCommandInputIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer subject.Close()
+		defer cleanuptest.Close(subject)
 		call, cancel := context.WithCancel(ctx)
 		defer cancel()
 		type outcome struct {

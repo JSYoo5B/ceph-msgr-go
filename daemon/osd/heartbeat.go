@@ -36,7 +36,7 @@ import (
 // (back or front), the endpoint it runs on, the peer's presented identity
 // and whether that identity is bound to its ticket.
 //
-// Identity. A stock OSD takes a heartbeat peer's ID from the CLIENT_IDENT
+// A stock OSD takes a heartbeat peer's ID from the CLIENT_IDENT
 // numeric name, not from the ticket (OSD::handle_osd_ping uses
 // m->get_source().num()); its ticket proves only that the peer holds an OSD
 // identity. An accepted session therefore reports that name as PeerID and,
@@ -44,7 +44,7 @@ import (
 // agree; a dialed session requires SERVER_IDENT to name the expected OSD ID.
 // What a mismatch means is the consumer's decision.
 //
-// Observations only. The library sends MOSDPing only when the consumer asks
+// The library sends MOSDPing only when the consumer asks
 // (SendPing), answers nothing (a stock OSD answers PING with PING_REPLY or
 // YOU_DIED; that is the consumer's), keeps no grace timers and never
 // decides that a peer failed: it reports session ends and delivers every
@@ -133,7 +133,9 @@ func (h *HeartbeatSession) Identity() HeartbeatIdentity { return h.identity.clon
 
 // Done is closed once the session has ended; Err is then its cause.
 func (h *HeartbeatSession) Done() <-chan struct{} { return h.peer.session.Done() }
-func (h *HeartbeatSession) Err() error            { return h.peer.session.Err() }
+
+// Err returns the session's terminal cause, or nil while it is live.
+func (h *HeartbeatSession) Err() error { return h.peer.session.Err() }
 
 // Next returns the oldest undelivered inbound message (Peer is OSD; a
 // MOSDPing 5/4 is decoded into Ping, and one that does not decode ends the
@@ -257,7 +259,7 @@ func (o *Daemon) ListenHeartbeat(options HeartbeatListenerOptions) (*HeartbeatLi
 		return nil, errors.New("ceph: heartbeat listener requires a bound listener")
 	}
 	fail := func(err error) (*HeartbeatListener, error) {
-		options.Listener.Close()
+		_ = options.Listener.Close()
 		return nil, err
 	}
 	if options.Channel != HeartbeatBack && options.Channel != HeartbeatFront {

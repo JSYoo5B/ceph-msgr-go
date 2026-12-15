@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -56,7 +57,7 @@ func TestConfigWatchCallerContextCallbacksRunOutsideClientLock(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("custom watch context reentered a held client lock", ctx.Err())
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.registration(t, ctx, c.options.Identity)
 	p.send(t, ctx, configTestMessage("caller", "owned"))
 	logTestBarrier(t, ctx, c)
@@ -102,7 +103,7 @@ func TestConfigWatchFatalSourceGuardInspectsErrorsOutsideLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.registration(t, ctx, c.options.Identity)
 	p.send(t, ctx, configTestMessage("before fatal source", "accepted"))
 	logTestBarrier(t, ctx, c)
@@ -120,7 +121,7 @@ func TestConfigWatchFatalSourceGuardInspectsErrorsOutsideLock(t *testing.T) {
 	if cause.checks.Load() == 0 {
 		t.Fatal("custom fatal-error inspection was not exercised")
 	}
-	stream.Close()
+	_ = stream.Close()
 	if config, err := stream.Next(ctx); err != nil || config["before fatal source"] != "accepted" {
 		t.Fatal("fatal source discarded accepted map", config, err)
 	}
@@ -137,7 +138,7 @@ func TestConfigWatchFatalSourceGuardInspectsErrorsOutsideLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer replacement.Close()
+	defer cleanuptest.Close(replacement)
 	p.registration(t, ctx, c.options.Identity)
 	c.stopMonSnapshotsForFailedSession(new(messenger.Session), cause)
 	p.send(t, ctx, configTestMessage("current source", "still active"))

@@ -24,11 +24,10 @@ import (
 // MON-role messages: the MON-to-MON quorum and synchronization messages
 // and the client and daemon service messages of an accepting MON. Each
 // type's fields, header version and refusals are stated beside its codec in
-// internal/proto (mon_quorum.go, mon_service.go, mon_service_osd.go,
-// mon_service_mgr.go), internal/proto/maps (mgr_beacon_decode.go,
-// osd_message_encode.go) and internal/proto/mds (daemon_control.go).
+// internal/proto/mon, internal/proto/osd, internal/proto/mgr,
+// internal/proto/maps or internal/proto/mds.
 //
-// Versions. Every decoder admits exactly the header version and compat a
+// Every decoder admits exactly the header version and compat a
 // pinned Tentacle encoder of that message writes for the session's
 // negotiated features (MForward 4/4, MMonSubscribe 3/1, ...). An older
 // version inside the compat range is refused with ceph.ErrMonMessageVersion even
@@ -41,14 +40,14 @@ import (
 // MONENC and MSG_ADDR2, as is an MMonProbe carrying a MonMap; MMonJoin and
 // MForward without SERVER_NAUTILUS).
 //
-// Bounds. A message is bounded by MaxFrameSize, header included, before it
+// A message is bounded by MaxFrameSize, header included, before it
 // is received; decoders bound every collection by the bytes left and a
 // fixed entry cap, and nested messages (MForward, MRoute) are checked
 // header, footer and segment by segment against the same limit. Encoders
 // refuse, before anything is queued, a message whose frame would exceed
 // MaxFrameSize.
 //
-// Raw bytes. Content the library does not decode (monmap_bl, Paxos values,
+// Content the library does not decode (monmap_bl, Paxos values,
 // MMonSync chunks, election scoring and connection-tracker blobs, the
 // nested message of MForward and MRoute, health_check_map_t, OSDMap,
 // MDSMap, FSMap, MgrMap, ServiceMap and NVMeoF gateway maps, digests and
@@ -56,7 +55,7 @@ import (
 // consumer encodes what it supplies for the session's negotiated features
 // (PeerIdentity.Features); the library never re-encodes it.
 //
-// Ownership. The library never answers: probe replies, election acks, Paxos
+// The library never answers: probe replies, election acks, Paxos
 // accepts, lease acks, sync chunks, MRoute replies, MAuthReply, map pushes,
 // subscription acknowledgements and every command result are consumer
 // calls of Peer.SendMessage. No dispatch guard (caps, epoch sanitizing,

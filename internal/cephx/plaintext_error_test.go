@@ -155,9 +155,10 @@ func TestAuthenticationPlaintextErrorsPreserveCauseAndState(t *testing.T) {
 					before := *a
 					before.base = append([]byte(nil), a.base...)
 					plain, usage := []byte(nil), uint32(0x12)
-					if field == "challenge-version" {
+					switch field {
+					case "challenge-version":
 						usage = 0x11
-					} else if field == "reply-nonce" {
+					case "reply-nonce":
 						plain = []byte{2, 124}
 					}
 					ciphertext, err := key.Seal(usage, plain)

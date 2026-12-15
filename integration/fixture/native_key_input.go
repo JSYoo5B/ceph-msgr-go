@@ -74,7 +74,7 @@ func nativeKeyRecord(keyring []byte) ([]byte, error) {
 		return nil, errors.New("native key does not fit its input bound")
 	}
 	for _, b := range []byte(key) {
-		if !(b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '+' || b == '/' || b == '=') {
+		if (b < 'A' || b > 'Z') && (b < 'a' || b > 'z') && (b < '0' || b > '9') && b != '+' && b != '/' && b != '=' {
 			return nil, errors.New("native key is not base64")
 		}
 	}

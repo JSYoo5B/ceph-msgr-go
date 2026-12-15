@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net/netip"
 	"os"
@@ -235,7 +236,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate dedicated identity with MON", err)
 	}
-	defer mon.Conn.Close()
+	defer cleanuptest.Close(mon.Conn)
 	authorizer, err := auth.Authorizer(ceph.EntityTypeMDS)
 	if err != nil {
 		t.Fatal("obtain MDS service ticket", err)
@@ -261,7 +262,7 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 		t.Helper()
 		var evidence mdsFreshEvidence
 		err := mdsFreshKeepalive(ctx, tr, &evidence)
-		tr.Conn.Close()
+		_ = tr.Conn.Close()
 		if err != nil || !evidence.ACKVerified {
 			t.Fatal(label, "keepalive on the MDS connection", err)
 		}

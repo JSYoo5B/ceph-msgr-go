@@ -82,9 +82,9 @@ func startCIForwarder(command *exec.Cmd, timeout time.Duration) (*ciForwarder, e
 		return nil, err
 	}
 	stop := func() {
-		in.Close()
-		command.Process.Kill()
-		command.Wait()
+		_ = in.Close()
+		_ = command.Process.Kill()
+		_ = command.Wait()
 	}
 	return newCIForwarder(in, out, stop, timeout), nil
 }

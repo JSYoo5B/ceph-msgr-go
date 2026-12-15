@@ -22,15 +22,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// CLIENT sessions of the MDS messenger (daemon/mds part 4;
-// messenger.go states the session policy). The client-traffic codecs
-// are internal/proto/mds server_messages.go, whose comments name the pinned
+// Daemon.Serve accepts CLIENT sessions. The client-traffic codecs
+// in internal/proto/mds document the pinned
 // encoders, the header versions each session's features admit and what
 // stays raw. A client's messages are decoded with the features its current
 // session negotiated; session state, capabilities, leases, locking and
 // every reply's content stay with the consumer.
 //
-// Reconnect version (Decision). A stock client writes MClientReconnect 5
+// A stock client writes MClientReconnect 5
 // when the CephFS features of the MDS session it reconnects (the
 // supported_features of the MClientSession OPEN it last received from that
 // MDS) include MULTI_RECONNECT, and 3 otherwise (Client::send_reconnect).

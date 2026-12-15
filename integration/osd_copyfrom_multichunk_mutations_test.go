@@ -151,7 +151,7 @@ func (r *copyPrimaryChangeRun) awaitHeld(h *copyChunkHold, receipt *copyChunkMut
 	if got.reply.Code == 0 && got.err != nil || got.reply.Code != 0 && (!errors.As(got.err, &server) || server.Code != got.reply.Code || errors.As(got.err, &unknown)) {
 		t.Fatalf("the held copy ended with %v (code %d)", got.err, got.reply.Code)
 	}
-	h.o.Close()
+	_ = h.o.Close()
 	return got.reply
 }
 
@@ -208,7 +208,7 @@ func (r *copyPrimaryChangeRun) settleChunkCopy(h *copyChunkHold, reply osd.Reply
 	read := r.pools.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want.Data) + 64)})
 	o := mutationConnection(t, r.client, ctx, route)
 	fresh, err := o.Request(ctx, read)
-	o.Close()
+	_ = o.Close()
 	if err != nil || fresh.Code != 0 || fresh.Transaction <= h.op.TID || !bytes.Equal(fresh.Operations[0].Data, want.Data) {
 		t.Fatalf("fresh-session read: err=%v code=%d tid=%d %d bytes", err, fresh.Code, fresh.Transaction, len(fresh.Operations[0].Data))
 	}

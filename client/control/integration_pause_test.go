@@ -7,6 +7,7 @@ import (
 	"flag"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
@@ -36,7 +37,7 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	command := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
@@ -147,7 +148,7 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
 		t.Fatal("establish MGR before MON pause", err)
 	}

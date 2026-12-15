@@ -25,6 +25,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -127,7 +128,7 @@ type breakAfterWrite struct {
 func (b *breakAfterWrite) Write(p []byte) (int, error) {
 	n, err := b.Conn.Write(p)
 	if err == nil && len(p) >= b.min && b.armed.CompareAndSwap(true, false) {
-		b.Conn.Close()
+		_ = b.Close()
 	}
 	return n, err
 }
@@ -164,6 +165,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 // ceph/ceph/blob/v20.2.4/src/mds/CDir.cc (the operations a stock MDS
 // issues).
 //
+//spec:live MDS daemon object traffic
 //scenario:row mds-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdsroleobjects key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mds-role-control,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon
@@ -192,7 +194,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
 	started, err := mgrPeerMDS(ctx, controlDir, "mds-objects-start", "start")
@@ -319,7 +321,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	if err := daemon.SetMessengerName(rank); err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +329,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("MDS-role OSD session", err)
 	}
-	defer s.Close()
+	defer cleanuptest.Close(s)
 	t.Logf("mds.%s GID %d opened osd.0 %s as MDS(%d), features %#x", name, daemon.Identity().GlobalID, osdAddress, s.MessengerName(), s.Features())
 
 	// The OSD keeps only the osd_op_history_size slowest recent requests
@@ -337,7 +339,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer adminOSD.Close()
+	defer cleanuptest.Close(adminOSD)
 	osdCommand := func(ctx context.Context, command string) ([]byte, error) {
 		r, err := adminOSD.Command(ctx, ceph.Command{JSON: []byte(command)})
 		if err == nil && r.Code != 0 {
@@ -429,7 +431,9 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 				t.Fatal("OSD request identity", op.Description)
 			}
 			var tid uint64
-			fmt.Sscan(m[3], &tid)
+			if _, err := fmt.Sscan(m[3], &tid); err != nil {
+				t.Fatal(err)
+			}
 			seen[tid] = true
 		}
 		missing := slices.DeleteFunc(slices.Clone(transactions), func(tid uint64) bool { return seen[tid] })
@@ -509,7 +513,9 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ro.SetMessengerName(rank)
+		if err := ro.SetMessengerName(rank); err != nil {
+			t.Fatal(err)
+		}
 		rs, err := ro.OpenOSD(ctx, target)
 		if err != nil {
 			t.Fatal("read-only MDS key OSD session", err)
@@ -528,8 +534,8 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 			t.Fatal("read with osd allow r", err)
 		}
 		t.Logf("mds.%s (osd allow r): write refused with %d, read allowed", readOnly, server.Code)
-		rs.Close()
-		ro.Close()
+		_ = rs.Close()
+		_ = ro.Close()
 	}
 
 	// A blocklisted address gets EBLOCKLISTED.
@@ -560,7 +566,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 			if s, err = daemon.OpenOSD(ctx, target); err != nil {
 				t.Fatal("OSD session while blocklisted", err)
 			}
-			defer s.Close()
+			defer cleanuptest.Close(s)
 			continue
 		}
 		if attempt == 10 || (err != nil && !errors.As(err, &server)) {

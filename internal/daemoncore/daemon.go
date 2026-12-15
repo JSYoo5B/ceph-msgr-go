@@ -1,9 +1,3 @@
-// Package daemoncore is the engine of the daemon roles (packages daemon/mgr,
-// daemon/osd and daemon/mds): one daemon identity's MON control channel and
-// the registry of the acceptors and sessions its role opens. Package
-// daemon/presence declares the types the role APIs expose; this package
-// keeps the engine, its CephX state and the lock protocol between the
-// engine and the roles out of the public API.
 package daemoncore
 
 import (
@@ -301,7 +295,7 @@ func New(ctx context.Context, options Options, auth *cephx.Client, role Role) (*
 // ignored. ctx bounds setup only.
 func (d *Daemon) Start(ctx context.Context) error {
 	if err := d.connect(ctx); err != nil {
-		d.Close()
+		_ = d.Close()
 		return err
 	}
 	d.wg.Add(1)
@@ -530,7 +524,7 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 			address.Endpoint = netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
 		}
 		if !address.Endpoint.IsValid() {
-			conn.Close()
+			_ = conn.Close()
 			return errors.New("ceph: dialer returned no peer IP address")
 		}
 	}
@@ -545,7 +539,7 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 		return err
 	}
 	if gid != 0 && transport.GlobalID != gid {
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		return presence.ErrIdentityChanged
 	}
 	admitted := make(chan struct{})
@@ -571,7 +565,7 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	d.mu.Lock()
 	if d.closed || d.failure != nil {
 		d.mu.Unlock()
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		return messenger.ErrClosed
 	}
 	d.monGeneration++
@@ -1055,7 +1049,7 @@ func (d *Daemon) Close() error {
 		s.Fail(messenger.ErrClosed)
 	}
 	for _, l := range listeners {
-		l.Close()
+		_ = l.Close()
 	}
 	d.wg.Wait()
 	return nil

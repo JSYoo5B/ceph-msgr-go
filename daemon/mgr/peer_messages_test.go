@@ -62,7 +62,7 @@ func acceptPeer(t *testing.T, f *listenerFixture, c daemontest.OSDPeerConfig) (*
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { p.Close(); o.Conn.Close() })
+	t.Cleanup(func() { _ = p.Close(); _ = o.Conn.Close() })
 	return o, p
 }
 
@@ -249,7 +249,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	// the same client reconnects and resends the same TID.
 	o.Message(t, commandMessage(3, 7, ceph.MgrCommandMessage, nil))
 	held := nextMessage(t, p).Command
-	p.Close()
+	_ = p.Close()
 	o2, p2 := acceptPeer(t, f, daemontest.OSDPeerConfig{Client: true, GlobalID: 9001})
 	o2.Message(t, commandMessage(1, 7, ceph.MgrCommandMessage, nil))
 	resent := nextMessage(t, p2).Command

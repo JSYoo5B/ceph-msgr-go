@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -78,6 +79,7 @@ func TestServiceWatchRequestMatchesNativeOracleInputs(t *testing.T) {
 // The test registers a daemon in the cluster's service map, so it runs only in
 // the opt-in CEPH_MSGR_TEST_MGR_SERVICE=1 profile.
 //
+//spec:live MGR service registration
 //scenario:row mgr-service.aes.ip4.crc.host.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrserviceregistration key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mgr_service=1
 //scenario:row mgr-service.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrserviceregistration key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mgr_service=1
 //scenario:covers CLIENT to MON/MGR
@@ -98,12 +100,12 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	watch, err := c.WatchServiceMap(ctx, control.ServiceMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer watch.Close()
+	defer cleanuptest.Close(watch)
 
 	const service = "ceph-msgr-go"
 	daemon := "go-" + time.Now().Format("150405")
@@ -120,7 +122,7 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 			// beacon grace, which the fixture teardown outlasts.
 			stop, done := context.WithTimeout(context.Background(), 10*time.Second)
 			defer done()
-			svc.Close(stop)
+			_ = svc.Close(stop)
 		}
 	}()
 	t.Logf("registered %s/%s, MGR configure %+v", service, daemon, svc.Configure())
@@ -273,7 +275,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *control.Client
 	defer func() {
 		stop, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
-		svc.Close(stop)
+		_ = svc.Close(stop)
 	}()
 	if !serviceWatch(t, ctx, service, daemon, "present", options.Metadata, options.Status, nil).ServiceMatched {
 		t.Fatal("initial recovery service was not observed natively")
@@ -346,7 +348,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *control.Client
 	defer func() {
 		stop, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
-		reopened.Close(stop)
+		_ = reopened.Close(stop)
 	}()
 	visible := serviceWatch(t, ctx, service, daemon, "present", options.Metadata, options.Status, nil)
 	var entry struct {

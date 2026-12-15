@@ -493,7 +493,7 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 		t.Fatalf("the trigger object moved off the destination PG: %+v", triggerAt)
 	}
 	o := mutationConnection(t, r.client, ctx, triggerAt)
-	t.Cleanup(func() { o.Close() })
+	t.Cleanup(func() { _ = o.Close() })
 	written := make([]byte, 64<<10)
 	for i := range written {
 		written[i] = byte(i*71 + i>>9 + 41)
@@ -608,7 +608,7 @@ func copyPrecommitLoss(t *testing.T, ctx context.Context, pools ownedPools, reco
 		t.Fatalf("the trigger did not end as an unknown outcome: %+v %v", lost.reply, lost.err)
 	}
 	stalled.TriggerOutcome, stalled.TriggerSubmitTID = outcomeCause(lost.err), lost.reply.Submission.Transaction
-	o.Close()
+	_ = o.Close()
 	r.settleCommittedLoss(h, tc.code, copied, copyKey, writeKey, receipt)
 	if r.t.Failed() {
 		return
@@ -654,7 +654,7 @@ func (r *copyPrimaryChangeRun) settleCommittedLoss(h *copyChunkHold, code osd.Op
 	}
 	receipt.Unknown = &copyChunkUnknown{TID: lost.reply.Submission.Transaction, GlobalID: lost.reply.Submission.GlobalID,
 		Incarnation: lost.reply.Submission.ClientIncarnation, Epoch: lost.reply.Submission.MapEpoch, Cause: outcomeCause(lost.err)}
-	h.o.Close()
+	_ = h.o.Close()
 	t.Logf("osd.%d killed (exit %d) before its local commit; the copy ended unknown (%s): %v", primary, receipt.KillExit, receipt.Unknown.Cause, lost.err)
 	r.recovery.markDown(t, ctx, primary)
 	r.restartedPrimary = true
@@ -781,9 +781,9 @@ func copyStallGateChild(t *testing.T, name string) {
 	case "unavailable-control":
 		dir = filepath.Join(dir, "absent")
 	case "invalid-json", "missing-result", "verified":
-		go fakeCommitStallControl(ctx, dir, name)
+		go fakeCommitStallControl(t, ctx, dir, name)
 	case "stop-not-run":
-		go fakeCommitStallControl(ctx, dir, "verified")
+		go fakeCommitStallControl(t, ctx, dir, "verified")
 	}
 	t.Setenv("CEPH_MSGR_CONTROL_DIR", dir)
 	t.Run("COPY_FROM", func(t *testing.T) {
@@ -816,22 +816,34 @@ func copyStallGateChild(t *testing.T, name string) {
 
 // fakeCommitStallControl answers every owned-pool oracle request published
 // in dir: an invalid result, no result, or the baseline readback.
-func fakeCommitStallControl(ctx context.Context, dir, name string) {
+func fakeCommitStallControl(t *testing.T, ctx context.Context, dir, name string) {
 	for ctx.Err() == nil {
 		requests, _ := filepath.Glob(filepath.Join(dir, "verify-osd-pool.*.request"))
 		for _, request := range requests {
 			id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(request), "verify-osd-pool."), ".request")
-			os.Remove(request)
+			if err := os.Remove(request); err != nil {
+				t.Error(err)
+				return
+			}
 			result := filepath.Join(dir, "osd-pool-result.json")
 			switch name {
 			case "invalid-json":
-				os.WriteFile(result, []byte("{not json"), 0644)
+				if err := os.WriteFile(result, []byte("{not json"), 0644); err != nil {
+					t.Error(err)
+					return
+				}
 			case "verified":
-				os.WriteFile(result, []byte(`{"schema_version":1,"source_commit":"7f793731f1b39eb4f465e960113d2363c311b964","mode":"commitstall",`+
+				if err := os.WriteFile(result, []byte(`{"schema_version":1,"source_commit":"7f793731f1b39eb4f465e960113d2363c311b964","mode":"commitstall",`+
 					`"fixture_daemon_version":"ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)",`+
-					`"commit_stall":{"osd":2,"action":"show","crash":0,"delay":2,"set":false,"armed":false,"failures":[]}}`), 0644)
+					`"commit_stall":{"osd":2,"action":"show","crash":0,"delay":2,"set":false,"armed":false,"failures":[]}}`), 0644); err != nil {
+					t.Error(err)
+					return
+				}
 			}
-			os.WriteFile(filepath.Join(dir, "osd-pool-verify."+id), nil, 0644)
+			if err := os.WriteFile(filepath.Join(dir, "osd-pool-verify."+id), nil, 0644); err != nil {
+				t.Error(err)
+				return
+			}
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

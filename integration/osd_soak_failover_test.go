@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math/rand"
@@ -164,21 +165,21 @@ func TestCephOSDSoakFailoverIntegration(t *testing.T) {
 				fail("dial: %v", err)
 				return
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			monitor.attach(w, c)
 			defer monitor.release(w)
 			var route osdFixtureOracle
 			var o *osd.Connection
 			defer func() {
 				if o != nil {
-					o.Close()
+					_ = o.Close()
 				}
 			}()
 			// replace closes the current connection, queries placement again and
 			// opens the reported primary, retrying while the cluster settles.
 			replace := func() bool {
 				if o != nil {
-					o.Close()
+					_ = o.Close()
 					o = nil
 				}
 				for attempt := 0; attempt < 60; attempt++ {

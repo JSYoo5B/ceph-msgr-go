@@ -62,7 +62,7 @@ func dialTestMDS(t *testing.T, f *daemontest.FakeMon, edit func(*Options)) *Daem
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
+	t.Cleanup(func() { _ = d.Close() })
 	return d
 }
 
@@ -334,7 +334,7 @@ func TestMDSDaemonMessengerNameAppliesToLaterSessions(t *testing.T) {
 			t.Fatal("messenger name", name, err)
 		}
 	}
-	c.Conn.Close()
+	_ = c.Conn.Close()
 	f.Next(t)
 	f.Mu.Lock()
 	idents := append([]daemontest.ClientIdent(nil), f.Idents...)
@@ -405,7 +405,7 @@ func TestMDSDaemonValidatesItsOptions(t *testing.T) {
 		options := mdsTestOptions(f)
 		edit(&options)
 		if d, err := Dial(context.Background(), options); err == nil {
-			d.Close()
+			_ = d.Close()
 			t.Fatal(name, "accepted")
 		}
 	}

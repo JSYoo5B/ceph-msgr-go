@@ -566,7 +566,7 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		defer stop()
 		for _, s := range sessions {
 			if s != nil {
-				s.Close(closing)
+				_ = s.Close(closing)
 			}
 		}
 	})

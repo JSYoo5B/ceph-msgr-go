@@ -13,6 +13,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -127,7 +128,7 @@ func newMonRoleFixtureWith(t *testing.T, rank uint64, secret ceph.Key, keys KeyS
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { e.Close() })
+	t.Cleanup(func() { _ = e.Close() })
 	return &monRoleFixture{endpoint: e, listener: l, addr: addr}
 }
 
@@ -162,7 +163,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tr.Conn.Close()
+	defer cleanuptest.Close(tr.Conn)
 	p := accepted(t, f.listener)
 	id := p.Identity()
 	if id.Entity != "client.admin" || id.GlobalID != 1 || id.GlobalIDStatus == "" || id.Lossless || id.Caps.Text != "allow *" || id.Generation == 0 {

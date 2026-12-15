@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"net/netip"
 	"os"
@@ -30,7 +31,7 @@ func TestCephHostnameSeedIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate hostname seed with the resolved peer address", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	for _, target := range []struct {
 		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
@@ -95,7 +96,7 @@ func TestCephGenericHostnameSeedIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate hostname seed through generic peer address", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	for _, target := range []struct {
 		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string

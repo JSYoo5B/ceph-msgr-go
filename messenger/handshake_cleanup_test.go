@@ -60,7 +60,7 @@ func TestHandshakeWaitsForCancellationCallbackCleanup(t *testing.T) {
 			var releaseOnce sync.Once
 			finish := func() { releaseOnce.Do(func() { close(release) }) }
 			held := &cancellationCleanupConn{Conn: conn, writeStarted: make(chan struct{}), closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
-			t.Cleanup(func() { finish(); held.Close(); peer.Close() })
+			t.Cleanup(func() { finish(); _ = held.Close(); _ = peer.Close() })
 			ctx := context.Background()
 			cancel := func() {}
 			want := error(io.ErrClosedPipe)
@@ -73,7 +73,7 @@ func TestHandshakeWaitsForCancellationCallbackCleanup(t *testing.T) {
 				ctx = opaqueDeadlineContext{ctx}
 				want = context.DeadlineExceeded
 			case "transport failure":
-				peer.Close()
+				_ = peer.Close()
 			}
 			t.Cleanup(cancel)
 			finished := make(chan error, 1)
@@ -184,12 +184,12 @@ func TestHandshakePreservesRefusalBeforeCleanupContextEnds(t *testing.T) {
 				release := make(chan struct{})
 				var once sync.Once
 				finish := func() { once.Do(func() { close(release) }) }
-				var connection net.Conn = client
+				var connection = client
 				if test.corruptCRC {
 					connection = &corruptedHelloCRCConn{Conn: client}
 				}
 				held := &cancellationCleanupConn{Conn: connection, writeStarted: make(chan struct{}), closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
-				t.Cleanup(func() { finish(); held.Close(); peer.Close() })
+				t.Cleanup(func() { finish(); _ = held.Close(); _ = peer.Close() })
 				auth := fixtureAuthData()
 				if test.exhaustNonce {
 					for _, start := range []int{20, 32} {
@@ -268,12 +268,12 @@ func TestHandshakeTransportFailureMapsContextDuringCleanup(t *testing.T) {
 			defer cancel(context.Canceled)
 			ctx := cleanupCauseContext{base}
 			client, peer := net.Pipe()
-			peer.Close()
+			_ = peer.Close()
 			release := make(chan struct{})
 			var once sync.Once
 			finish := func() { once.Do(func() { close(release) }) }
 			held := &cancellationCleanupConn{Conn: client, writeStarted: make(chan struct{}), closing: make(chan struct{}), cleaned: make(chan struct{}), release: release}
-			t.Cleanup(func() { finish(); held.Close() })
+			t.Cleanup(func() { finish(); _ = held.Close() })
 			finished := make(chan error, 1)
 			go func() {
 				_, err := testHandshake(ctx, held, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, 30*time.Second)
@@ -320,7 +320,7 @@ func TestHandshakeSuccessfulSetupCanceledBeforePublication(t *testing.T) {
 	var once sync.Once
 	finish := func() { once.Do(func() { close(release) }) }
 	held := clearingDeadlineConn{Conn: client, clearing: make(chan struct{}), release: release}
-	t.Cleanup(func() { finish(); client.Close(); peer.Close() })
+	t.Cleanup(func() { finish(); _ = client.Close(); _ = peer.Close() })
 	auth := fixtureAuthData()
 	peerDone := make(chan error, 1)
 	go func() { peerDone <- handshakePeer(peer, auth, messengertest.PeerConfig{Mode: 2, ServerFlags: 1}) }()

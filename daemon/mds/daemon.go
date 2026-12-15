@@ -30,17 +30,15 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MDS daemon role, part 1: MON/MGR control and rank identity (protocol stage
-// 3, SPEC.md "Protocol stages"). daemon/mds states the source facts
-// the role rests on; these doc comments are the part's contract. The
-// library is the protocol layer only: the consumer that implements a
+// The MDS daemon role covers MON/MGR control and rank identity.
+// The library handles the protocol. The consumer that implements a
 // metadata server above it decides rank ownership, state, every transition
 // and what each beacon says. Native reference
 // (ceph/ceph/blob/v20.2.4/src/): ceph_mds.cc main, mds/MDSDaemon.cc,
 // mds/Beacon.cc, mon/MDSMonitor.cc, mon/OSDMonitor.cc, mgr/MgrClient.cc and
 // mgr/DaemonServer.cc.
 //
-// Identity. An Daemon authenticates mds.<name> to a MON with the native
+// A Daemon authenticates mds.<name> to a MON with the native
 // MDS want_keys (MON, OSD, MDS, MGR and AUTH) and presents, on every MON
 // and MGR session it dials, HELLO entity type MDS, the consumer's address
 // vector and CLIENT_IDENT numeric name the daemon's messenger name:
@@ -55,7 +53,7 @@ import (
 // a MON that assigns another one on reconnection or renewal ends the daemon
 // with presence.ErrIdentityChanged.
 //
-// MON control channel. Authentication, in-session ticket renewal,
+// Authentication, in-session ticket renewal,
 // rotating-secret refresh (the MDS service's rotating secrets, which verify
 // the authorizers of peers dialing this MDS) and MON reconnection are those
 // of the daemon core (internal/daemoncore), including which causes end the
@@ -64,7 +62,7 @@ import (
 // a stock MDS does. Nothing is sent on the consumer's behalf: no beacon
 // schedule, no beacon-seq bookkeeping, no resend after reconnection.
 //
-// Beacons. SendBeacon carries the consumer's MMDSBeacon 8/6 (state, seq,
+// SendBeacon carries the consumer's MMDSBeacon 8/6 (state, seq,
 // health, CompatSet, mds_features, sys_info in the boot state, fs) as given.
 // mds_features and the CompatSet are claims about the consumer's daemon and
 // are never defaulted. A beacon whose global_id is not the global ID this
@@ -72,7 +70,7 @@ import (
 // (ErrBeaconIdentity): the MON identifies a beacon's daemon by that
 // payload field, not by the session.
 //
-// Inbound messages. Every message of a MON session other than MonMap and
+// Every message of a MON session other than MonMap and
 // MAuth replies is queued for that session's handle in arrival order, with
 // owned copies of its three segments and, for MMDSMap, the MMDSBeacon
 // reply, MRemoveSnaps, MMgrMap and MMonCommandReply, its decoded form;
@@ -86,8 +84,8 @@ import (
 // ErrInboundOverflow, so no MDSMap transition is ever dropped. A
 // session's queue drains through its handle after the session ended.
 //
-// MGR session (DialManager): see manager.go. MDS messenger (Serve):
-// see messenger.go.
+// Daemon.DialManager opens the MGR session. Daemon.Serve accepts
+// MDS, CLIENT and MGR connections.
 
 // ErrInboundOverflow ends an MDS daemon whose MON session's undelivered
 // messages exceeded MaxInboundBytes, or ends an MDS-role MGR or OSD session
@@ -203,13 +201,13 @@ type Daemon struct {
 	role *presenceRole
 	// generations counts the MGR sessions this daemon dialed,
 	// objectGenerations its OSD sessions; objectTransactions is the TID
-	// counter of its object requests (objects.go).
+	// counter of its object requests.
 	generations        atomic.Uint64
 	objectGenerations  atomic.Uint64
 	objectTransactions mdsObjectTransactions
 	// objectCalls holds one slot per outstanding object request
 	// (MaxInFlight); objectInstance supplies its OSD sessions' increasing
-	// CLIENT_IDENT global sequence (objects.go).
+	// CLIENT_IDENT global sequence.
 	objectCalls    chan struct{}
 	objectInstance *messenger.Instance
 	// messenger is the open MDS messenger (Serve), at most one.
@@ -472,11 +470,11 @@ func (r *presenceRole) MonitorInbound(admission *daemoncore.Admission, transport
 	}, func() error { return &presence.TerminalError{Err: ErrInboundOverflow} })
 }
 
-// MonitorSession is a handle bound to one admitted MON session of an
+// MonitorSession is a handle bound to one admitted MON session of a
 // Daemon. Sends through it follow mgr.MonitorSession.SendReport: refused
 // with ErrMonitorExpired once the session has ended, nil once the frame
 // was written (never MON acceptance: a beacon reply, if any, arrives
-// through Next), an messenger.OutcomeUnknownError when the write started and then
+// through Next), a messenger.OutcomeUnknownError when the write started and then
 // failed. Nothing is resent on a replacement session.
 type MonitorSession struct {
 	daemon *Daemon

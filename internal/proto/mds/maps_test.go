@@ -290,11 +290,11 @@ func FuzzDecodeCurrentMaps(f *testing.F) {
 		}
 		switch kind % 3 {
 		case 0:
-			DecodeMDSMap(data, 65536)
+			_, _ = DecodeMDSMap(data, 65536)
 		case 1:
-			DecodeFSMapUser(message.Message{Type: ceph.FSMapUserMessage, Version: 1, CompatVersion: 1, Front: data}, 65536)
+			_, _ = DecodeFSMapUser(message.Message{Type: ceph.FSMapUserMessage, Version: 1, CompatVersion: 1, Front: data}, 65536)
 		case 2:
-			DecodeMDSMapMessage(message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: data}, 65536)
+			_, _ = DecodeMDSMapMessage(message.Message{Type: ceph.MDSMapMessage, Version: 2, CompatVersion: 1, Front: data}, 65536)
 		}
 	})
 }

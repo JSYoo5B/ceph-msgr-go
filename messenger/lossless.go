@@ -321,7 +321,6 @@ func (r *Lossless) nextGlobalSeq(floor uint64) uint64 {
 	}
 }
 
-// msgr2Of is the msgr2 entry of a vector, or its first entry.
 // LinkKey is the key a Lossless registry holds a peer's link under: the
 // msgr2 entry of its address vector, else its first entry. Callers that
 // account for peers before a link exists use it to recognize one peer.
@@ -529,7 +528,7 @@ func (l *Link) beginSessionLocked() {
 func (l *Link) dropTransportLocked() {
 	l.attempt++
 	if l.transport != nil {
-		l.transport.Conn.Close()
+		_ = l.transport.Conn.Close()
 		close(l.stop)
 		l.transport, l.stop = nil, nil
 	}
@@ -914,12 +913,12 @@ func (l *Link) connect(ctx context.Context, attempt uint64, admit func(context.C
 	if err != nil {
 		return err
 	}
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	published := false
 	defer func() {
 		stop()
 		if !published {
-			conn.Close()
+			_ = conn.Close()
 		}
 		if err != nil && ctx.Err() != nil && !errors.Is(err, errSuperseded) && !terminalLinkError(err) {
 			err = ctx.Err()
@@ -1786,7 +1785,7 @@ func (l *Link) Break() {
 	l.mu.Lock()
 	attempt, ready := l.attempt, l.state == linkReady
 	if ready {
-		l.transport.Conn.Close()
+		_ = l.transport.Conn.Close()
 	}
 	l.mu.Unlock()
 	if ready {

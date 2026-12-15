@@ -558,7 +558,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		parent.Cleanup(func() {
 			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			session.Close(closing)
+			_ = session.Close(closing)
 		})
 		agent = startCephFSCapAgent(ctx, session)
 		status := session.Status()
@@ -1045,7 +1045,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 		idle := mdsCephFSResumeEvidence{Case: "idle", ResumesBefore: conn.Resumes(), MDSDialsBefore: dials.MDS.Load()}
 		relay := dials.latest(t)
 		idle.ClosedAt = time.Now()
-		relay.Close()
+		_ = relay.Close()
 		awaitResume(t, idle)
 		first, _, trace, _, e := submit(t, "lookup-after-resume", mds.Request{Op: cephmds.OpLookup, Flags: cephmds.RequestFlagWantDentry, Args: cephfsGetattrArgs(cephStatAll),
 			Path: cephmds.FilePath{Ino: dirIno, Path: "native-1"}}, nil)
@@ -1066,7 +1066,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 				inflight.HeldIncomingAtClose = true
 			default:
 			}
-			relay.Close()
+			_ = relay.Close()
 		})
 		inflight.RequestCompletedMillis = time.Since(inflight.ClosedAt).Milliseconds()
 		inflight.RequestCompletedMicros = time.Since(inflight.ClosedAt).Microseconds()

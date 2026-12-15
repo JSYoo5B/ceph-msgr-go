@@ -399,7 +399,7 @@ func TestCephOSDClassCallCompoundIntegration(t *testing.T) {
 	r := &compoundCallRunner{c: c, ctx: ctx, base: base, connections: map[int32]*osd.Connection{}, exists: map[string]bool{main: true}}
 	defer func() {
 		for _, connection := range r.connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 		data, err := json.Marshal(r.evidence)
 		if err == nil && len(data) <= 1<<20 {

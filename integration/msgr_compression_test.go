@@ -5,6 +5,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ import (
 // type fields; the command is attributed to a connection by its message type
 // and that of its reply.
 //
+//spec:live Compression
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-msgrcompressionoffer key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6
 //scenario:covers Messenger/CephX
 //fixture:shareable reads MON status and OSD version over CRC connections only
@@ -58,7 +60,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 
 	// The admitted MON session has no compression and still runs commands.
 	if comp := c.Snapshot().Monitor.Compression; comp != "" {
@@ -75,7 +77,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer cleanuptest.Close(conn)
 	if comp := conn.Compression(); comp != "" {
 		t.Fatalf("OSD negotiated compression %q toward a client", comp)
 	}

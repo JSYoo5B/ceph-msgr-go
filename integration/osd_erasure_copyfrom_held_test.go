@@ -164,7 +164,7 @@ func (r *copyPrimaryChangeRun) loseHeldReplica(e *copyErasureHold, receipt *copy
 	receipt.KillExit = r.recovery.kill(t, work, lost)
 	r.recovery.markDown(t, work, lost)
 	var now osdFixtureOracle
-	var verdict error = errors.New("no observation")
+	var verdict = errors.New("no observation")
 	raws := ""
 	for observed := false; !observed; {
 		if copyBudgetSpent(work) {
@@ -280,8 +280,8 @@ func (r *copyPrimaryChangeRun) settleRequeuedHeldCopy(e *copyErasureHold, receip
 		fmt.Sprintf("client.%d.%d:%d", r.gid, copyHeldBlockerIncarnation, b.Transaction) != held.BlockerReqid || len(b.Operations) != 1 || b.Operations[0].Result != 0 {
 		t.Fatalf("the requeued blocker was not answered once: code %d attempt %d tid %d (op %s) err %v", b.Code, b.RetryAttempt, b.Transaction, held.BlockerReqid, answered.err)
 	}
-	h.o.Close()
-	e.blockerConn.Close()
+	_ = h.o.Close()
+	_ = e.blockerConn.Close()
 
 	after := poolObserve(t, ctx, 2, r.dest, "", "")
 	receipt.Native = nativeDigest(after)

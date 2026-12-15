@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -312,7 +313,7 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer listener.Close()
+		defer cleanuptest.Close(listener)
 		accepted := make(chan net.Conn, 1)
 		go func() {
 			conn, _ := listener.Accept()
@@ -323,7 +324,7 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 		server := <-accepted
-		t.Cleanup(func() { client.Close(); server.Close() })
+		t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
 		return side{client, server}
 	}
 	wrap := func(t *testing.T, h *commandHold, endpoint string) (net.Conn, net.Conn) {
@@ -366,7 +367,7 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 		if _, held := conn.(*commandHoldConn); held {
 			t.Fatal("an unselected endpoint was wrapped")
 		}
-		server.Write([]byte("reply"))
+		_, _ = server.Write([]byte("reply"))
 		if err := <-read(conn); err != nil {
 			t.Fatal(err)
 		}
@@ -375,20 +376,20 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 		h := newCommandHold(8, selected)
 		conn, server := wrap(t, h, "192.0.2.1:6800")
 		other, _ := wrap(t, h, "192.0.2.1:6800")
-		conn.Write([]byte("a large write before arming"))
-		server.Write([]byte("reply"))
+		_, _ = conn.Write([]byte("a large write before arming"))
+		_, _ = server.Write([]byte("reply"))
 		if err := <-read(conn); err != nil {
 			t.Fatal("an unarmed hold withheld bytes", err)
 		}
 		h.armOnWrite()
-		conn.Write([]byte("small"))
+		_, _ = conn.Write([]byte("small"))
 		select {
 		case <-h.bound:
 			t.Fatal("a small write bound the hold")
 		default:
 		}
-		other.Write([]byte("the subject command"))
-		conn.Write([]byte("a later large write"))
+		_, _ = other.Write([]byte("the subject command"))
+		_, _ = conn.Write([]byte("a later large write"))
 		<-h.bound
 		<-h.wrote
 		if dials, large, bound := h.counts(); dials != 2 || large != 3 || bound != 2 {
@@ -402,7 +403,7 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 		if returned := h.awaitReturned(expired, 4); returned != 3 {
 			t.Fatal("a padded write that was never issued was reported as returned", returned)
 		}
-		server.Write([]byte("reply"))
+		_, _ = server.Write([]byte("reply"))
 		if err := <-read(conn); err != nil {
 			t.Fatal("a connection that did not carry the binding write was held", err)
 		}
@@ -420,7 +421,7 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			h.holdNow()
-			conn.Write([]byte("a padded command"))
+			_, _ = conn.Write([]byte("a padded command"))
 			<-h.wrote
 			if _, large, _ := h.counts(); large != 1 || h.awaitReturned(context.Background(), 1) != 1 || h.completeWrites() != 0 {
 				t.Fatal(name, "was counted as a complete write", large, h.completeWrites())
@@ -431,15 +432,15 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 		h := newCommandHold(8, selected)
 		conn, server := wrap(t, h, "192.0.2.1:6800")
 		h.holdNow()
-		conn.Write([]byte("small"))
+		_, _ = conn.Write([]byte("small"))
 		select {
 		case <-h.wrote:
 			t.Fatal("a small write on a held connection was reported as the command")
 		default:
 		}
-		conn.Write([]byte("a padded command"))
+		_, _ = conn.Write([]byte("a padded command"))
 		<-h.wrote
-		server.Write([]byte("reply"))
+		_, _ = server.Write([]byte("reply"))
 		done := read(conn)
 		<-h.withheld
 		<-h.received
@@ -456,7 +457,7 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 		h := newCommandHold(8, selected)
 		conn, server := wrap(t, h, "192.0.2.1:6800")
 		h.holdNow()
-		server.Close()
+		_ = server.Close()
 		done := read(conn)
 		<-h.withheld
 		pending(t, done)
@@ -509,11 +510,11 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 		h := newCommandHold(8, selected)
 		conn, _ := wrap(t, h, "192.0.2.1:6800")
 		done := read(conn)
-		conn.Close()
+		_ = conn.Close()
 		if err := <-done; err == nil {
 			t.Fatal("a read on a closed connection returned no error")
 		}
-		conn.Write([]byte("after the close"))
+		_, _ = conn.Write([]byte("after the close"))
 		if len(h.transportLoss()) != 0 {
 			t.Fatal("the close was recorded as a transport loss", h.transportLoss())
 		}
@@ -526,17 +527,17 @@ func TestCommandHoldParksBytesAndErrors(t *testing.T) {
 			t.Fatal("an open connection was reported closed")
 		default:
 		}
-		conn.Close()
+		_ = conn.Close()
 		<-h.closed
 	})
 	t.Run("closing a held connection ends its parked read", func(t *testing.T) {
 		h := newCommandHold(8, selected)
 		conn, server := wrap(t, h, "192.0.2.1:6800")
 		h.holdNow()
-		server.Write([]byte("reply"))
+		_, _ = server.Write([]byte("reply"))
 		done := read(conn)
 		<-h.withheld
-		conn.Close()
+		_ = conn.Close()
 		<-h.closed
 		if err := <-done; !errors.Is(err, net.ErrClosed) {
 			t.Fatal("the parked read did not end with the close", err)

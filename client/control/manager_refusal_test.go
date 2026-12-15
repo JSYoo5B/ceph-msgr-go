@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -30,7 +31,7 @@ func refusingManagerDialer(options Options, refusals int32, dials *atomic.Int32)
 			return dial(ctx, network, endpoint)
 		}
 		client, peer := net.Pipe()
-		go messengertest.Peer(peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
+		go messengertest.PeerUntilDisconnect(peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
 		return client, nil
 	}
 }
@@ -45,7 +46,7 @@ func TestManagerRetriesRefusedAuthorizer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	started := time.Now()
 	result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || result.Message != "status text" {
@@ -70,7 +71,7 @@ func TestManagerRefusalEndsWithContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	wait, stop := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer stop()
 	_, err = c.MgrCommand(wait, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
@@ -92,7 +93,7 @@ func TestManagerRefusalEndsWithContext(t *testing.T) {
 // refuse answers one MGR handshake with a real AUTH_BAD_METHOD (-EACCES).
 func refuse() net.Conn {
 	client, peer := net.Pipe()
-	go messengertest.Peer(peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
+	go messengertest.PeerUntilDisconnect(peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
 	return client
 }
 
@@ -105,7 +106,7 @@ func TestManagerMixedSnapshotFailureIsNotRetried(t *testing.T) {
 		switch {
 		case strings.HasSuffix(endpoint, ":3300"):
 			client, peer := net.Pipe()
-			go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, InitialMaps: func(send func(message.Message) error) error {
+			go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, InitialMaps: func(send func(message.Message) error) error {
 				if err := send(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
 					return err
 				}
@@ -121,7 +122,7 @@ func TestManagerMixedSnapshotFailureIsNotRetried(t *testing.T) {
 		default:
 			dropped.Add(1)
 			client, peer := net.Pipe()
-			peer.Close()
+			_ = peer.Close()
 			return client, nil
 		}
 	}
@@ -131,7 +132,7 @@ func TestManagerMixedSnapshotFailureIsNotRetried(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	started := time.Now()
 	_, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	var authErr *ceph.AuthenticationError
@@ -171,7 +172,7 @@ func TestManagerRefusalSurvivesContextEndInNextAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	call, stop := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer stop()
 	_, err = c.MgrCommand(call, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})

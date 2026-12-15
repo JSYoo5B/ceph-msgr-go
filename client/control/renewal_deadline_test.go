@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -52,7 +53,7 @@ func renewalDeadlineOptions(t *testing.T, configure func(int32, *clienttest.Peer
 		peers.Add(1)
 		go func() {
 			defer peers.Done()
-			clienttest.Daemon(peer, cfg)
+			_ = clienttest.Daemon(peer, cfg)
 		}()
 		return client, nil
 	}
@@ -99,7 +100,7 @@ func TestFractionalTicketRenewalBeforeExpiry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer func() { unblock(); c.Close() }()
+			defer func() { unblock(); _ = c.Close() }()
 			<-attempts // Bootstrap.
 			initial := c.core.SnapshotAuth()
 			ticket := initial.Tickets[service.id]
@@ -182,7 +183,7 @@ func TestTicketRenewalDeadlineWakeAndClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	<-attempts
 	c.core.Mu.Lock()
 	old := c.core.Mon
@@ -235,7 +236,7 @@ func TestTicketRenewalDeadlineBackoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	<-attempts
 	var previous renewalAttempt
 	select {
@@ -303,7 +304,7 @@ func TestAlreadyDueTicketRenewalDoesNotSpin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	<-attempts
 	awaitPublication := func(attempt renewalAttempt) {
 		for {

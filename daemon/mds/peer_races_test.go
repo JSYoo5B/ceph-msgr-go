@@ -293,7 +293,8 @@ func testRenameEndsAnAcceptedEstablishment(t *testing.T, renames []uint64) {
 	}
 	unused := daemontest.UnusedAddress(t, 77)
 	b := startMDSNode(t, "b", 51, []ceph.Address{{Type: 2, Nonce: unused.Nonce, Endpoint: unused.Endpoint}}, bBound, nil)
-	go b.messenger.DialPeer(daemontest.Bounded(t), aAddresses)
+	dialCtx := daemontest.Bounded(t)
+	go func() { _, _ = b.messenger.DialPeer(dialCtx, aAddresses) }()
 	hook.reached(t, "the accepted handshake")
 	for _, name := range renames {
 		if err := a.daemon.SetMessengerName(name); err != nil {

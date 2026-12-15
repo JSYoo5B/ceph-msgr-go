@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -25,7 +26,7 @@ func gatedPipe(t *testing.T, gate *tellReplyGate, connection uint64) (*tellReply
 	t.Helper()
 	local, peer := net.Pipe()
 	conn := newTellReplyGateConn(local, gate, connection)
-	t.Cleanup(func() { conn.Close(); peer.Close() })
+	t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
 	return conn, peer
 }
 
@@ -192,7 +193,7 @@ func TestTellReplyGateRecordsAnUndecodableStreamAndForwardsIt(t *testing.T) {
 	gate = newTellReplyGate()
 	conn, peer = gatedPipe(t, gate, 1)
 	partial := append(transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}.Encode(), gateTellReply(t, ceph.TellCommandReplyMessage, 7, 1)[:20]...)
-	go func() { _, _ = peer.Write(partial); peer.Close() }()
+	go func() { _, _ = peer.Write(partial); _ = peer.Close() }()
 	got, err := io.ReadAll(conn)
 	if err != nil || !bytes.Equal(got, partial) {
 		t.Fatal("a stream that ended inside a frame lost bytes", len(got), err)
@@ -216,7 +217,7 @@ func paddedPipe(t *testing.T, gate *paddedReplyGate, connection uint64, role str
 	t.Helper()
 	local, peer := net.Pipe()
 	conn := gate.wrap(&strictCloseConn{Conn: local}, connection, role)
-	t.Cleanup(func() { conn.Close(); peer.Close() })
+	t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
 	return conn, peer
 }
 
@@ -339,7 +340,7 @@ func TestReplyGateConnectionsCloseOnceForEveryCaller(t *testing.T) {
 		if err := <-session; err != nil {
 			t.Fatal("the session's own close failed", err)
 		}
-		peer.Close()
+		_ = peer.Close()
 	}
 }
 
@@ -411,7 +412,7 @@ func TestTellReplyGateDeliversTheWholePrefixBeforeParking(t *testing.T) {
 			if held, err := gate.heldReply(); err != nil || held.Transaction != 2 || held.Sequence != 4 || held.FrameBytes != len(withheld) {
 				t.Fatal("withheld reply identity", held, err)
 			}
-			peer.Close()
+			_ = peer.Close()
 		}
 	}
 }
@@ -435,9 +436,9 @@ func (c *lateReturnConn) Write(p []byte) (int, error) {
 func TestHeldReplyDoesNotOrderTheLocalWriteReceipt(t *testing.T) {
 	gate := newTellReplyGate()
 	local, peer := net.Pipe()
-	defer peer.Close()
+	defer cleanuptest.Close(peer)
 	gated := newTellReplyGateConn(local, gate, 7)
-	defer gated.Close()
+	defer cleanuptest.Close(gated)
 	probe := &monOutcomeWrites{}
 	probe.enabled.Store(true)
 	var writes atomic.Int32
@@ -521,9 +522,9 @@ func TestRepeatedReadReceiptWaitsForItsOwnWrite(t *testing.T) {
 	written := make(chan error, 2)
 	for connection := uint64(1); connection <= 2; connection++ {
 		local, peer := net.Pipe()
-		defer local.Close()
-		defer peer.Close()
-		var conn net.Conn = local
+		defer cleanuptest.Close(local)
+		defer cleanuptest.Close(peer)
+		var conn = local
 		if connection == 2 {
 			conn = &lateReturnConn{Conn: local, release: late}
 		}

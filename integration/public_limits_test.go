@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
@@ -54,7 +55,7 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate MON with a 256 KiB logical frame bound", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	initial := c.Snapshot()
 	if !initial.Monitor.Ready || len(initial.Monitor.Members) == 0 || initial.Manager.Ready {
 		t.Fatal("limited client did not bootstrap without a MGR connection", initial)

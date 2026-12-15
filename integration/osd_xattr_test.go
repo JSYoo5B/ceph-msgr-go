@@ -10,6 +10,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 	"io"
@@ -120,7 +121,7 @@ func nativeXattrCompare(t *testing.T, ctx context.Context, oracle osdFixtureOrac
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err = io.ReadAll(io.LimitReader(f, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
 		t.Fatal("native xattr receipt exceeds bound", err)
@@ -235,7 +236,7 @@ func TestCephOSDXattrsIntegration(t *testing.T) {
 			t.Error("open explicitly targeted xattr cleanup session", err)
 			return
 		}
-		defer cleanup.Close()
+		defer cleanuptest.Close(cleanup)
 		ops := make([]osd.Operation, 0, len(names)+1)
 		for _, name := range names {
 			ops = append(ops, remove(name))

@@ -162,7 +162,7 @@ func TestOSDSetChunkPublicTransportAndUnknownOutcome(t *testing.T) {
 			// A sent SET_CHUNK whose connection is lost stays unknown.
 			go func() { r, e := o.Request(ctx, input); done <- result{r, e} }()
 			lost := peer.next(t)
-			peer.conn.Close()
+			_ = peer.conn.Close()
 			select {
 			case got = <-done:
 			case <-time.After(5 * time.Second):

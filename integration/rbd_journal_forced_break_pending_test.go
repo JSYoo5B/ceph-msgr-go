@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net/netip"
 	"path/filepath"
@@ -754,7 +755,7 @@ func runRBDJournalForcedBreakPending(t *testing.T, s rbdJournalForcedPendingStep
 	if err != nil {
 		t.Fatal("authenticate the new Go client", err)
 	}
-	defer fresh.Close()
+	defer cleanuptest.Close(fresh)
 	fp.FreshGlobalID, fp.FreshNonce = fresh.Snapshot().GlobalID, fresh.Snapshot().AddressNonce
 	freshConn, err := osd.Open(ctx, fresh, osd.Target{ID: route0.Primary, Address: route0.Address})
 	if err != nil {

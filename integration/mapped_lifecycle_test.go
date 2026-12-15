@@ -36,7 +36,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal("mapped lifecycle authentication", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	for _, target := range []struct {
 		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string
@@ -117,7 +117,7 @@ func testMappedAddressLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal("independent mapped observer authentication", err)
 	}
-	t.Cleanup(func() { observer.Close() })
+	t.Cleanup(func() { _ = observer.Close() })
 	if id := observer.Snapshot().GlobalID; id == 0 || id == initial.GlobalID {
 		t.Fatal("mapped observer did not acquire an independent global ID", id)
 	}

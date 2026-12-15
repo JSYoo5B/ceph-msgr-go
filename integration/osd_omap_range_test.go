@@ -61,7 +61,7 @@ func TestCephOSDOmapRangeRemovalIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	route := func(name string, exists bool) (osdFixtureOracle, *osd.Connection) {

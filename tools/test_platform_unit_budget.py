@@ -46,7 +46,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "platform-checks.yml"
 
-OSES = ["ubuntu-latest", "macos-latest", "windows-latest"]
+OSES = ["ubuntu-24.04", "macos-15", "windows-2025"]
 GOS = ["1.25.0", "1.27.x"]
 SUITE = "-m unittest discover -s tools -p 'test_*.py'"
 PRODUCT_TESTS = "go test -json -fullpath ./..."
@@ -161,7 +161,7 @@ OLD_UNIT = """jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-15, windows-2025]
         go: ['1.25.0', '1.27.x']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -235,8 +235,8 @@ class PlatformUnitBudgetTest(unittest.TestCase):
         self.assertEqual(problems(removed)[0], "the whole tools suite runs 0 times, not once")
 
     def test_a_missing_row_or_phase_order_is_refused(self):
-        self.assertEqual(problems(BOUNDED_UNIT.replace("os: [ubuntu-latest, macos-latest, windows-latest]",
-                                                       "os: [ubuntu-latest, windows-latest]")),
+        self.assertEqual(problems(BOUNDED_UNIT.replace("os: [ubuntu-24.04, macos-15, windows-2025]",
+                                                       "os: [ubuntu-24.04, windows-2025]")),
                          ["matrix os is not %s" % OSES])
         self.assertEqual(problems(BOUNDED_UNIT.replace("go: ['1.25.0', '1.27.x']", "go: ['1.27.x']")),
                          ["matrix go is not %s" % GOS])

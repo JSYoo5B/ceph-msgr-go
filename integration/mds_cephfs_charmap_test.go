@@ -754,7 +754,7 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 		var rejected *mds.SessionRejectedError
 		if refused != nil {
 			closing, cancel := context.WithTimeout(ctx, 15*time.Second)
-			refused.Close(closing)
+			_ = refused.Close(closing)
 			cancel()
 		}
 		if refused != nil || !errors.As(err, &rejected) || rejected.Reason != "missing required features '0x0000000000400000'" || rejected.Blocklisted || rejected.Flags != 0 ||

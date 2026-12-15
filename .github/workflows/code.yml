@@ -2,6 +2,7 @@ name: Code quality
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   # Runs of the default branch's own revision write the Go caches every pull
   # request reads (tools/go_cache.py); pull requests never save. Every push
   # recreates a lost entry, a manual dispatch on the default branch repairs
@@ -33,7 +34,7 @@ jobs:
     needs: changes
     # Trusted default-branch runs also write this job's Go caches.
     if: ${{ !cancelled() }}
-    name: Static analysis advisory (${{ matrix.module }})
+    name: Lint (${{ matrix.module }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -49,6 +50,7 @@ jobs:
         if: needs.changes.outputs.docs_only != 'true'
         with:
           go-version: '1.27.x'
+          check-latest: true
           cache: false
       - name: Locate the Go caches
         id: go_cache
@@ -62,28 +64,18 @@ jobs:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
-      - name: Collect static analysis diagnostics
+      - name: Install the verified linter
         if: needs.changes.outputs.docs_only != 'true'
-        id: lint
-        continue-on-error: true
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.15.0
-          working-directory: ${{ matrix.module }}
-          args: --timeout=10m --output.json.path=${{ runner.temp }}/lint.json
+        uses: ./.github/actions/golangci-lint
+      - name: Lint module
+        if: needs.changes.outputs.docs_only != 'true'
+        run: bash tools/check.sh lint "${{ matrix.module }}"
       - name: Save the Go caches from the default branch
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
-      - name: Record advisory outcome
-        if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
-        env:
-          OUTCOME: ${{ steps.lint.outcome }}
-          MODULE: ${{ matrix.module }}
-        run: |
-          echo "Static analysis for $MODULE: $OUTCOME (advisory). A failed or skipped scan is not a clean result." >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve lint diagnostics
         if: ${{ always() && needs.changes.outputs.docs_only != 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -111,6 +103,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.25.x'
+          check-latest: true
           cache: false
       - name: Locate the Go caches
         id: go_cache
@@ -123,12 +116,8 @@ jobs:
           key: ${{ steps.go_cache.outputs.key }}
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
       - name: Install linter for analyzer regression controls
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.15.0
-          install-only: true
-      - run: go -C tools/quality test -mod=readonly ./...
-      - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+        uses: ./.github/actions/golangci-lint
+      - run: bash tools/check.sh tooling
       - name: Save the Go caches from the default branch
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -139,7 +128,7 @@ jobs:
   vulnerabilities:
     needs: changes
     if: ${{ !cancelled() }}
-    name: Vulnerabilities (${{ matrix.module }}, Go ${{ matrix.go }}, ${{ matrix.policy || 'security' }})
+    name: Vulnerabilities (${{ matrix.id }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -150,15 +139,43 @@ jobs:
             id: product-minimum
             go: '1.25.x'
             policy: compatibility
+            target: linux/amd64
           - module: '.'
             id: product-current
             go: '1.27.x'
+            target: linux/amd64
+          - module: '.'
+            id: product-linux-arm64
+            go: '1.27.x'
+            target: linux/arm64
+          - module: '.'
+            id: product-windows-amd64
+            go: '1.27.x'
+            target: windows/amd64
+          - module: '.'
+            id: product-darwin-arm64
+            go: '1.27.x'
+            target: darwin/arm64
           - module: integration/fixture
             id: fixture-minimum
             go: '1.26.x'
+            target: linux/amd64
           - module: integration/fixture
             id: fixture-current
             go: '1.27.x'
+            target: linux/amd64
+          - module: tools/quality
+            id: quality
+            go: '1.27.x'
+            target: linux/amd64
+          - module: tools/msgrcap
+            id: msgrcap
+            go: '1.27.x'
+            target: linux/amd64
+          - module: tools/msgrcap/providercap
+            id: providercap
+            go: '1.27.x'
+            target: linux/amd64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.docs_only != 'true'
@@ -170,6 +187,7 @@ jobs:
         if: needs.changes.outputs.docs_only != 'true'
         with:
           go-version: '1.27.x'
+          check-latest: true
           cache: false
       # One restore of the module and build caches both toolchains share,
       # before the scanner install writes to them (tools/go_cache.py).
@@ -187,7 +205,7 @@ jobs:
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
       - name: Install pinned scanner
         if: needs.changes.outputs.docs_only != 'true'
-        run: GOBIN="$RUNNER_TEMP/quality-bin" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+        run: bash tools/check.sh scanner
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: needs.changes.outputs.docs_only != 'true'
         with:
@@ -196,20 +214,10 @@ jobs:
           cache: false
       - name: Scan module and apply reachability policy
         if: needs.changes.outputs.docs_only != 'true'
-        working-directory: ${{ matrix.module }}
         shell: bash
         env:
           SCAN_POLICY: ${{ matrix.policy || 'security' }}
-        run: |
-          "$RUNNER_TEMP/quality-bin/govulncheck" -test -format json ./... > "$RUNNER_TEMP/vulnerabilities.json"
-          policy_args=()
-          if [ "$SCAN_POLICY" = compatibility ]; then
-            policy_args+=(--minimum-stdlib-advisory)
-          fi
-          result=0
-          python3 "$GITHUB_WORKSPACE/.github/scripts/check_vulns.py" "$RUNNER_TEMP/vulnerabilities.json" "${policy_args[@]}" 2>&1 | tee "$RUNNER_TEMP/vulnerabilities.txt" || result=$?
-          cat "$RUNNER_TEMP/vulnerabilities.txt" >> "$GITHUB_STEP_SUMMARY"
-          exit "$result"
+        run: bash tools/check.sh scan "${{ matrix.module }}" "${{ matrix.target }}" "$SCAN_POLICY"
       - name: Save the Go caches from the default branch
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

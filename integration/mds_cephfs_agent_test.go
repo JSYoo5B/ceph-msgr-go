@@ -992,7 +992,7 @@ func (a *cephfsCapAgent) grantLocked(c *cephfsCap, e mds.SessionEvent, r cephfsC
 		d.writing = true
 		if m.Op == cephmds.CapOpRevoke {
 			c.Wanted = 0
-			a.checkCapsLocked(c, "revoke with buffered data: dirty metadata flush")
+			_, _, _ = a.checkCapsLocked(c, "revoke with buffered data: dirty metadata flush")
 		}
 		ino := c.Ino
 		writeBack := d.WriteBack
@@ -1028,7 +1028,7 @@ func (a *cephfsCapAgent) grantLocked(c *cephfsCap, e mds.SessionEvent, r cephfsC
 		// The held acknowledgement reports the latest state when it fires.
 		return
 	}
-	a.checkCapsLocked(c, "revoke acknowledgement")
+	_, _, _ = a.checkCapsLocked(c, "revoke acknowledgement")
 }
 
 // checkCapsLocked restates check_caps with CHECK_CAPS_NODELAY followed by

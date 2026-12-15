@@ -56,7 +56,7 @@ pull request and issue descriptions, reviews and comments.
 
 ## Quality checks
 
-- Merging needs the basic CI checks, the Code quality `Quality tooling tests` and every `Vulnerabilities (...)` job. Static analysis and the structural review report are advisory; their metrics point at where to look and are never targets or acceptance criteria.
+- Follow [the contributor checks](CONTRIBUTING.md#pull-request-checks). Basic CI, lint, quality tooling and vulnerability checks block a merge. Only the structural review report is advisory. Its metrics point at where to look and are never targets or acceptance criteria.
 - The vulnerability policy is `.github/scripts/check_vulns.py`: package- and symbol-level findings fail, module-only findings are informational. The Go 1.25 product scan, a compatibility target for the product minimum, reports stdlib findings as ADVISORY only; that does not certify Go 1.25 as safe, and release builds use a patched toolchain covered by the strict scans. Fix a finding by upgrading the dependency; never suppress an advisory ID.
 - These checks do not establish protocol correctness or native interoperability, and a check skipped by the documentation-only policy is not a pass.
 
@@ -64,7 +64,18 @@ pull request and issue descriptions, reviews and comments.
 
 - Write documentation, code comments, commit messages, release notes and issue/PR descriptions in English. Preserve intentional non-ASCII test inputs.
 - Describe current behavior, supported configurations and explicit limitations. Keep planned work separate from implemented and independently verified behavior.
-- Keep `README.md` focused on usage and feature boundaries; put detailed wire contracts beside their implementations and reproducible test recipes beside the fixtures.
+- Give each document one purpose. `README.md` introduces the module, the order of use and its limits. `SPEC.md` defines product scope, protocol requirements and evidence boundaries. `AGENTS.md` sets project rules. `THIRD_PARTY_NOTICES.md` records attribution and licenses. `.github/scenarios/README.md` explains how to declare, select and run scenarios.
+- Contributor documents such as `CONTRIBUTING.md`, the pull request template and the release procedure describe process. Keep contracts in Go doc and reproducible recipes, oracles and limits in the doc comments of the tests or fixtures they describe. Do not add Markdown beside the code for either purpose.
+- Put package documentation in `doc.go` (or `<pkg>.go` in a single-file package). Start with the purpose in one sentence. State what belongs elsewhere and explain shared rules such as context lifetimes, partial results and cleanup. Start command docs with `Command <name>`.
+- Give each export a self-contained contract covering applicable preconditions, ownership, errors and uncertain outcomes. Name related code by package and identifier in plain text. Keep source filenames, links, markup and walkthroughs out of symbol docs. Use `# Heading` only in package docs and write complete sentences instead of label paragraphs.
+- Refer to repository documents by unambiguous paths from the module root. Keep issue numbers out of contracts. Leave development history to Git and release notes.
 - Record protocol references, licensing, test selectors, image versions and relevant observations. Keep private execution details and incidental diagnostic metadata out of examples.
 - Match verification claims to the tested source and configuration. Unit tests, native codec parity, live daemon interoperability and CI are distinct evidence. Do not treat a later pass as the explanation of an earlier failure.
 - Run substantial checks and Docker integration on an authorized Linux runner.
+
+## Issues and pull requests
+
+- Use Bug for defects and suspected failures, Feature for new capabilities and Task for maintenance or research without a suspected defect. Add relevant area labels. Reserve `bugfix` for pull requests.
+- GitHub applies the forms in `.github/ISSUE_TEMPLATE/` to web submissions. For CLI and API submissions use the selected form's field labels as headings in order. Write "unknown" or "not applicable" for missing information. Keep the field list in the forms alone. Blank research issues remain available and a maintainer assigns the type.
+- Verify the saved type. REST may silently ignore `type` without push permission. `gh issue create --type` creates the issue before setting its type in another request. If that request fails, find the existing issue and set its type before considering another submission.
+- Follow `.github/pull_request_template.md` for all pull requests. Check GitHub dependencies, the issue description and recent comments. Only a closed prerequisite clears a blocker. Use closing keywords in titles, descriptions and commits only when all prerequisites are closed and the issue is complete. Use `Refs` or `Part of` otherwise.

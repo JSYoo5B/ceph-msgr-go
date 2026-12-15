@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -326,12 +327,12 @@ func TestMonRoleNativeOracle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	defer cleanuptest.Close(r)
 	w, err := os.OpenFile(out, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer cleanuptest.Close(w)
 	o := &monRoleOracle{}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 1<<20), 1<<20)
@@ -430,6 +431,8 @@ var monRoleExchanges = map[string]string{
 // TestMonRoleNativeTranscript replays every recorded oracle request and
 // requires the recorded answer, and checks the native verdict of each
 // exchange.
+//
+//spec:vector MON daemon role
 func TestMonRoleNativeTranscript(t *testing.T) {
 	proof := monRoleVectors(t)
 	if len(proof.Fixtures.Exchanges) != len(monRoleExchanges) {
@@ -515,6 +518,8 @@ var monRoleRefusals = map[string]string{
 // TestMonRoleNativeRefusals replays every recorded refusal: the Go side
 // refuses the input native code refused, with the native return code where
 // native has one.
+//
+//spec:vector MON daemon role
 func TestMonRoleNativeRefusals(t *testing.T) {
 	proof := monRoleVectors(t)
 	if len(proof.Fixtures.Refusals) != len(monRoleRefusals) {

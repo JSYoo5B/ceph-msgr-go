@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -31,8 +32,8 @@ func TestPublishedAuthenticationRejectionPreservesRegisteredStreams(t *testing.T
 	closed := make(chan error, 2)
 	go func() { closed <- f.config.Close() }()
 	go func() { closed <- f.logs.Close() }()
-	clienttest.AwaitCleanup(t, f.ctx, f.configGate.Context.Done())
-	clienttest.AwaitCleanup(t, f.ctx, f.logGate.Context.Done())
+	clienttest.AwaitCleanup(t, f.ctx, f.configGate.Done())
+	clienttest.AwaitCleanup(t, f.ctx, f.logGate.Done())
 	clientClosed := make(chan error, 1)
 	go func() { clientClosed <- f.client.Close() }()
 	clienttest.AwaitCleanup(t, f.ctx, f.client.core.Ctx.Done())
@@ -77,16 +78,16 @@ func TestPublishedAuthenticationRejectionPreservesEarlierStreamTerminals(t *test
 				f.config.watch.cancel()
 				f.logs.cancel()
 			case "stream close":
-				go f.config.Close()
-				go f.logs.Close()
+				go cleanuptest.Close(f.config)
+				go cleanuptest.Close(f.logs)
 			case "client close":
 				configCause, logCause = messenger.ErrClosed, messenger.ErrClosed
 				clientClosed = make(chan error, 1)
 				go func() { clientClosed <- f.client.Close() }()
 				clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
 			}
-			clienttest.AwaitCleanup(t, f.ctx, f.configGate.Context.Done())
-			clienttest.AwaitCleanup(t, f.ctx, f.logGate.Context.Done())
+			clienttest.AwaitCleanup(t, f.ctx, f.configGate.Done())
+			clienttest.AwaitCleanup(t, f.ctx, f.logGate.Done())
 			f.configGate.Unblock()
 			f.logGate.Unblock()
 			clienttest.AwaitCleanup(t, f.ctx, f.config.watch.done)

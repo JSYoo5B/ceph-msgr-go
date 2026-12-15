@@ -71,7 +71,7 @@ func TestCephOSDWatchOverflowIntegration(t *testing.T) {
 		// The connection closes only after the UNWATCH attempt, so an
 		// assertion failure does not leave the cleanup a closed session.
 		if o != nil {
-			o.Close()
+			_ = o.Close()
 		}
 	})
 	seeded := owned(ctx, "prepare", omapWriteInput{Seed: &omapWriteSeed{Baseline: []byte("overflow")}})

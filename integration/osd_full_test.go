@@ -6,6 +6,7 @@ import (
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
@@ -51,7 +52,7 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	send := func(timeout time.Duration, object string, configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
@@ -111,7 +112,7 @@ func TestCephOSDFullPoolFlagsIntegration(t *testing.T) {
 	t.Run("misuse is refused before submission", func(t *testing.T) {
 		route := poolPlace(t, ctx, 1, "full-b", "")
 		o := mutationConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		for _, edit := range []func(*osd.Request){
 			func(r *osd.Request) { r.FullTry, r.FullForce = true, true },
 		} {
@@ -215,7 +216,7 @@ func TestCephOSDFullRatioIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	send := func(timeout time.Duration, object string, configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {

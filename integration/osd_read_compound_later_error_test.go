@@ -6,6 +6,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 	"time"
 )
@@ -83,10 +84,10 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 
 	route := poolPlace(t, ctx, 1, main, "")
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	routeSecond := poolPlace(t, ctx, 1, prefixed, "")
 	oSecond := mutationConnection(t, c, ctx, routeSecond)
-	defer oSecond.Close()
+	defer cleanuptest.Close(oSecond)
 
 	v := model.version
 	wrong := bytes.Clone(data[4:8])
@@ -156,9 +157,9 @@ func TestCephOSDReadCompoundLaterErrorIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fresh.Close()
+	defer cleanuptest.Close(fresh)
 	again := mutationConnection(t, fresh, ctx, route)
-	defer again.Close()
+	defer cleanuptest.Close(again)
 	reply, err := again.Request(ctx, pools.request(route, rcRead(0, 64).op))
 	if err != nil || !bytes.Equal(reply.Operations[0].Data, data) || reply.UserVersion != model.version {
 		t.Fatal("a fresh session does not read the seeded head", err)

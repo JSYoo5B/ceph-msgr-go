@@ -140,6 +140,8 @@ type Transport struct {
 // here and are ever negotiated.
 type Compression uint32
 
+// The compression IDs include methods that can be identified on the wire
+// even when they cannot be negotiated by this implementation.
 const (
 	CompressionNone   = Compression(transport.CompAlgNone)
 	CompressionSnappy = Compression(transport.CompAlgSnappy)
@@ -321,11 +323,11 @@ type DialConfig struct {
 // successful connection has its deadline cleared and its owner closes it.
 func Dial(ctx context.Context, conn net.Conn, config DialConfig) (*Transport, error) {
 	if state := config.Resume; state != nil && (len(state.Addresses) == 0 || state.ClientCookie == 0 || state.ServerCookie == 0 || state.GlobalID == 0 || state.instance == nil) {
-		conn.Close()
+		_ = conn.Close()
 		return nil, errors.New("ceph messenger: incomplete stateful resume state")
 	}
 	if config.Policy > DefaultClient || (config.Resume == nil && (config.Required&RequiredFeatures != RequiredFeatures || config.Required&^config.Supported != 0)) {
-		conn.Close()
+		_ = conn.Close()
 		return nil, errors.New("ceph messenger: invalid dial configuration")
 	}
 	config.Addresses = slices.Clone(config.Addresses)
@@ -348,7 +350,7 @@ func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, 
 	cancelDone := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		defer close(cancelDone)
-		conn.Close()
+		_ = conn.Close()
 	})
 	stopped := false
 	defer func() {
@@ -362,11 +364,11 @@ func dial(ctx context.Context, conn net.Conn, config DialConfig) (_ *Transport, 
 			<-cancelDone
 		}
 		if err != nil {
-			conn.Close()
+			_ = conn.Close()
 		}
 		if ctx.Err() != nil && !preserveFailure {
 			err = ctx.Err()
-			conn.Close()
+			_ = conn.Close()
 		}
 		if err != nil {
 			err = fmt.Errorf("ceph messenger %s: %w", stage, err)

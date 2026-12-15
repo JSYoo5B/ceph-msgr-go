@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"io"
@@ -47,7 +48,7 @@ func TestCephStressIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	ctx, cancel := context.WithTimeout(context.Background(), duration)
 	defer cancel()
 	var calls, faults, uncertain atomic.Int64
@@ -199,7 +200,7 @@ func TestCephStressIntegration(t *testing.T) {
 		}
 	}
 	wg.Wait()
-	c.Close()
+	_ = c.Close()
 	if renewals < 3 || calls.Load() < 100 || faults.Load() < 1 {
 		t.Errorf("insufficient exercise: calls=%d renewals=%d faults=%d", calls.Load(), renewals, faults.Load())
 	}

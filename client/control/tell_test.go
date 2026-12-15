@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -48,7 +49,7 @@ func newTellFixture(t *testing.T, fsid [16]byte, reply func(*message.Message)) *
 			f.monDial.Add(1)
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: reply, Command: func(m message.Message) {
+		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: reply, Command: func(m message.Message) {
 			f.calls.Add(1)
 			select {
 			case f.events <- tellRequest{role: role, data: m}:
@@ -93,7 +94,7 @@ func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			tell, normal, role, normalType := tellCalls(c, mgr)
 			input := []byte{0, 255, 1, 0}
 			seen := make(map[uint64]bool)
@@ -171,7 +172,7 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer c.Close()
+				defer cleanuptest.Close(c)
 				tell, normal, _, _ := tellCalls(c, mgr)
 				input := []byte{0, 255, 1, 0}
 				result, err := tell(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
@@ -221,7 +222,7 @@ func TestTellCancellationAdmissionAndClosePreserveOutcomes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			tell, normal, _, _ := tellCalls(c, mgr)
 			before, stopBefore := context.WithCancel(ctx)
 			stopBefore()
@@ -290,7 +291,7 @@ func TestTellRejectsZeroFSIDBeforeDialOrWireAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	// Force the invalid local state while preserving a healthy MON and cold MGR.
 	// This proves the tell route cannot silently become a legacy zero-FSID route.
 	c.core.Mu.Lock()

@@ -224,7 +224,7 @@ class ArchitectureWorkflowTests(unittest.TestCase):
         self.assertEqual(len(runs_on), 1)
         honored = re.findall(r"matrix\.arch == '([a-z0-9]+)' && '([A-Za-z0-9.-]+)'", runs_on[0])
         self.assertEqual(dict(honored), {name: label for name, (label, _) in plan.ARCHITECTURES.items()})
-        self.assertTrue(runs_on[0].endswith("|| 'ubuntu-latest' }}"), runs_on[0])
+        self.assertTrue(runs_on[0].endswith("|| 'ubuntu-24.04' }}"), runs_on[0])
         self.assertEqual(plan.ARCHITECTURES["arm64"][0], "ubuntu-24.04-arm")
 
     def test_the_recorder_receives_the_planned_and_pulled_architectures(self):

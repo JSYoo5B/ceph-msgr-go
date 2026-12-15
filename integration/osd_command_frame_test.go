@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 	target := osd.Target{ID: base.ID, Address: base.Address}
 	reference := mutationConnection(t, c, ctx, base)
 	full, err := reference.Command(ctx, show)
-	reference.Close()
+	_ = reference.Close()
 	if err != nil || full.Code != 0 || len(full.Data) < 256<<10 {
 		t.Fatal("reference config help", len(full.Data), err)
 	}
@@ -49,7 +50,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("dial with MaxFrameSize", limit, err)
 		}
-		t.Cleanup(func() { client.Close() })
+		t.Cleanup(func() { _ = client.Close() })
 		return client
 	}
 
@@ -60,7 +61,7 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	fits, err := o.Command(ctx, show)
-	o.Close()
+	_ = o.Close()
 	if err != nil || fits.Code != 0 || !bytes.Equal(fits.Data, full.Data) {
 		t.Fatalf("config help under MaxFrameSize %d (output %d bytes): %v", size+1024, size, err)
 	}
@@ -80,12 +81,12 @@ func TestCephOSDCommandFrameLimitIntegration(t *testing.T) {
 	if _, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err == nil {
 		t.Fatal("the connection that failed on the frame limit silently recovered")
 	}
-	o.Close()
+	_ = o.Close()
 	o, err = osd.Open(ctx, below, target)
 	if err != nil {
 		t.Fatal("reopen after the frame limit", err)
 	}
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	if small, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || small.Code != 0 || len(small.Data) == 0 {
 		t.Fatal("small command on a new connection", err)
 	}

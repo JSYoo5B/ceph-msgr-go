@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"reflect"
 	"testing"
@@ -60,7 +61,7 @@ func TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration(t *testing.T) {
 		t.Fatal("store-error target is not a healthy three-replica placement", route)
 	}
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	for i, offset := range []uint64{0, 0x10000, 0x24000} {
 		write := osd.Operation{Code: osd.Write, Offset: offset, Length: 64, Data: bytes.Repeat([]byte{'e', byte(i), 0, 255}, 16)}
 		q := pools.request(route, write)
@@ -136,7 +137,7 @@ func TestCephOSDSparseReadCompoundPrimaryStoreErrorIntegration(t *testing.T) {
 	}
 	fresh := mutationConnection(t, c, ctx, route)
 	served(t, fresh, "fresh session")
-	fresh.Close()
+	_ = fresh.Close()
 	if now := poolSparseMapAt(t, ctx, subject, ""); !reflect.DeepEqual(now.SparseMap.State, model.SparseMap.State) || !reflect.DeepEqual(now.SparseMap.Full, model.SparseMap.Full) {
 		t.Fatal("the repair or the reads changed the native head")
 	}

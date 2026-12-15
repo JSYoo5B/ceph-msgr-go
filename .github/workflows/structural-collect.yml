@@ -8,6 +8,7 @@ name: Structural review evidence
 # documentation and tools alone skip every later step and publish nothing new.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -52,10 +53,7 @@ jobs:
       # The same pinned linter as Code checks' lint step.
       - name: Install the pinned linter
         if: steps.scope.outputs.eligible == 'true'
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.15.0
-          install-only: true
+        uses: ./.github/actions/golangci-lint
       - name: Collect report-only structural review evidence
         id: structural
         if: steps.scope.outputs.eligible == 'true'

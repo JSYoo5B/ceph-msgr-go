@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
@@ -47,7 +48,7 @@ func TestCephLargeMonitorReplyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate MON with the larger frame limit", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	initial := c.Snapshot()
 	query := []byte(`{"prefix":"status","format":"json"}`)
 	checkStatus := func(result ceph.Result, err error) {

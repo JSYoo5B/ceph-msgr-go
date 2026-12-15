@@ -56,7 +56,7 @@ func TestCephMonitorMembersIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	initial := c.Snapshot()
 	if !initial.Monitor.Ready || initial.Manager.Ready || initial.FSID.String() != oracle.Map.FSID || initial.Monitor.MapEpoch < oracle.Map.Epoch || !reflect.DeepEqual(initial.Monitor.Members, expected) {
 		t.Fatal("admitted MON members disagree with the independent native map", initial)

@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -69,7 +70,7 @@ func cephfsTestClientOptions(t *testing.T, configure func(*mdsTestPeer, int), ch
 			peers <- peer
 			go peer.serve()
 		} else {
-			go mdsMockMonitor(server)
+			go func() { _ = mdsMockMonitor(server) }()
 		}
 		return client, nil
 	}
@@ -77,7 +78,7 @@ func cephfsTestClientOptions(t *testing.T, configure func(*mdsTestPeer, int), ch
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c, peers, ctx
 }
 
@@ -192,7 +193,7 @@ func TestCephFSRequestReplyForwardAndSafety(t *testing.T) {
 	}
 	other, _ := s.Submit(ctx, Request{Op: cephmds.OpGetattr, Path: cephmds.FilePath{Ino: 1}})
 	peer.next(t)
-	peer.conn.Close()
+	_ = peer.conn.Close()
 	var unknown *messenger.OutcomeUnknownError
 	if _, err := pending.WaitSafe(ctx); !errors.As(err, &unknown) {
 		t.Fatal("safe outcome after loss", err)
@@ -337,7 +338,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1), cephfs: true, serverFeatures: policy.Features}
 			go peer.serve()
 		} else {
-			go mdsMockMonitor(server)
+			go func() { _ = mdsMockMonitor(server) }()
 		}
 		return client, nil
 	}
@@ -345,7 +346,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if _, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/17"}); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("MDS without CephFS Messenger features admitted", err)
 	}
@@ -440,7 +441,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := first.next(t)
-	first.conn.Close()
+	_ = first.conn.Close()
 	second := <-peers
 	resent := second.next(t)
 	if resent.Transaction != call.Transaction() || resent.Sequence != sent.Sequence || resent.Type != ceph.ClientRequestMessage {
@@ -510,7 +511,7 @@ func TestCephFSFlushJournalAndArrivalOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lease.Lease == nil || !(lease.Arrival < reply.Arrival && reply.Arrival < recall.Arrival) || recall.Arrival != reply.Arrival+1 {
+	if lease.Lease == nil || (lease.Arrival >= reply.Arrival || reply.Arrival >= recall.Arrival) || recall.Arrival != reply.Arrival+1 {
 		t.Fatal("arrival order across pushes, replies and session events", lease.Arrival, reply.Arrival, recall.Arrival)
 	}
 }

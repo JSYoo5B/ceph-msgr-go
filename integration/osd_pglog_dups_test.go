@@ -10,6 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"maps"
 	"os"
 	"slices"
@@ -579,9 +580,9 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 
 	r := &dupHistoryRun{t: t, ctx: ctx, c: c, request: request, gid: c.Snapshot().GlobalID, slot: slot, route: route, epoch: route.Epoch}
 	r.conn = mutationConnection(t, c, ctx, route)
-	defer func() { r.conn.Close() }()
+	defer func() { _ = r.conn.Close() }()
 	sourceConn := mutationConnection(t, c, ctx, sourceRoute)
-	defer sourceConn.Close()
+	defer cleanuptest.Close(sourceConn)
 
 	// S: the source write in the replicated pool (another PG, not recorded
 	// in the subject's requests until the copy carries it).

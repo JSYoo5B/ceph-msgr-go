@@ -24,6 +24,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -271,6 +272,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 // twice), and that a read returns the last write. Interval changes, peer
 // restarts and erasure-coded shards are not exercised.
 //
+//spec:live OSD daemon peering and replication messages
 //scenario:row osd-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolepeering key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-peering
 //scenario:row osd-role.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdrolepeering key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-peering
 //scenario:covers Messenger/CephX
@@ -295,7 +297,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 	before := osdRoleDump(t, ctx, admin)
 	fsid := parseUUID(t, before.FSID)
@@ -407,7 +409,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("reach a MON", err)
 	}
-	probe.Close()
+	_ = probe.Close()
 	localMu.Lock()
 	address := hostAddress
 	localMu.Unlock()
@@ -424,13 +426,13 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 		return l, osd.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
 	}
 	publicListener, public := bind("public")
-	defer publicListener.Close()
+	defer cleanuptest.Close(publicListener)
 	clusterListener, cluster := bind("cluster")
-	defer clusterListener.Close()
+	defer cleanuptest.Close(clusterListener)
 	backListener, back := bind("heartbeat back")
-	defer backListener.Close()
+	defer cleanuptest.Close(backListener)
 	frontListener, front := bind("heartbeat front")
-	defer frontListener.Close()
+	defer cleanuptest.Close(frontListener)
 	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 
 	daemon, err := osd.Dial(ctx, osd.Options{
@@ -441,7 +443,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal("rotating OSD secrets", err)
 	}
@@ -484,7 +486,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer publicPeers.Close()
+	defer cleanuptest.Close(publicPeers)
 
 	// The cluster messenger: the replica.
 	hold := []byte("ceph-msgr-peering-held-" + tag)
@@ -506,7 +508,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer clusterPeers.Close()
+	defer cleanuptest.Close(clusterPeers)
 	go replica.serve(clusterPeers)
 
 	// Boot.

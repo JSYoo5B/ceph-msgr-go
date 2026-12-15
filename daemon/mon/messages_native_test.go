@@ -216,6 +216,8 @@ func monEchoValue(v any) any {
 // TestMonMessagesDecodeNative decodes every native inbound vector exactly at
 // its frame limit, refuses it one byte below, and re-encodes each message a
 // MON also sends to the native bytes under the MON peer mask.
+//
+//spec:vector MON daemon role
 func TestMonMessagesDecodeNative(t *testing.T) {
 	vectors := monServiceVectors(t)
 	echoed := 0
@@ -308,6 +310,8 @@ func monCheckNativeRequest(t *testing.T, name string, v any) {
 // TestMonMessagesEncodeNative encodes the values the native producer used
 // for every message an accepting MON sends and compares the bytes under
 // the session mask of the peer kind the producer encoded for.
+//
+//spec:vector MON daemon role
 func TestMonMessagesEncodeNative(t *testing.T) {
 	vectors := monServiceVectors(t)
 	structure := func(name string) []byte { return monHex(t, vectors[name].Structure) }
@@ -370,6 +374,8 @@ func TestMonMessagesEncodeNative(t *testing.T) {
 // inbound front and middle, a trailing byte, and every older-version
 // vector. Ceph's own decoders admit the older forms (native_admitted); the
 // MON role decodes only the head version a Tentacle peer sends.
+//
+//spec:vector MON daemon role
 func TestMonMessagesRefuseNative(t *testing.T) {
 	vectors := monServiceVectors(t)
 	// A log ack without its channel is the native 24-byte form, and an
@@ -392,7 +398,7 @@ func TestMonMessagesRefuseNative(t *testing.T) {
 			whole := *segment
 			for n := 0; n < len(whole); n++ {
 				*segment = whole[:n]
-				if _, err := decodeMessage(m, limit); err == nil && !(segment == &m.Front && optional(name, n)) {
+				if _, err := decodeMessage(m, limit); err == nil && (segment != &m.Front || !optional(name, n)) {
 					t.Errorf("%s: decoded a %d-byte truncation", name, n)
 				}
 			}

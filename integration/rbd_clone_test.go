@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
@@ -67,9 +68,6 @@ const (
 	rbdOpFeatureCloneChild  = 2
 	// RBD_FEATURE_OPERATIONS: set with any operation feature.
 	rbdFeatureOperations = 1 << 8
-	// rbd_sparse_read_threshold_bytes default: a whole 64 KiB object read
-	// is a SPARSE_READ (librbd/io/ObjectRequest.cc read_object).
-	rbdSparseReadThreshold = 64 << 10
 )
 
 type nativeRBDClonePlan struct {
@@ -375,15 +373,6 @@ func rbdExpandSparse(extents []cephosd.Extent, data []byte, base, length uint64)
 		return nil, errors.New("sparse data length differs from its extents")
 	}
 	return out, nil
-}
-
-func rbdMustExpand(t *testing.T, extents []cephosd.Extent, data []byte, length uint64) []byte {
-	t.Helper()
-	out, err := rbdExpandSparse(extents, data, 0, length)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
 }
 
 // rbdClonePattern restates the native clone driver's token-bound SHA-256
@@ -799,7 +788,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate the RBD-profile Go client", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if c.Snapshot().OSDTicket.Expires.IsZero() {
 		t.Fatal("OSD service ticket missing")
 	}
@@ -958,7 +947,7 @@ func TestCephRBDCloneIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
-			o.Close()
+			_ = o.Close()
 		}
 	}()
 	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {

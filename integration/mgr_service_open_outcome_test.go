@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"os"
 	"path/filepath"
@@ -114,7 +115,7 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *control.Cl
 	cleanup := func(s *mgrservice.Service) {
 		stop, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
-		s.Close(stop)
+		_ = s.Close(stop)
 	}
 
 	if !t.Run("context_canceled_after_open", func(t *testing.T) {
@@ -175,7 +176,7 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *control.Cl
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer client.Close()
+		defer cleanuptest.Close(client)
 		daemon := "unknown-open"
 		// The oracle compares only bounded short values, so it is given the
 		// phase alone; the padding is compared below from its native entry.

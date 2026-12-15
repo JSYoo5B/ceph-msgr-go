@@ -117,8 +117,8 @@ func FuzzDecodeCaps(f *testing.F) {
 	m := EncodeCaps(cephmds.Caps{Op: cephmds.CapOpImport, SnapTrace: []byte{1}}, 0)
 	f.Add(m.Front, m.Middle)
 	f.Fuzz(func(t *testing.T, front, middle []byte) {
-		DecodeCaps(message.Message{Type: ceph.ClientCapsMessage, Version: 12, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
-		DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
-		DecodeLease(message.Message{Type: ceph.ClientLeaseMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
+		_, _ = DecodeCaps(message.Message{Type: ceph.ClientCapsMessage, Version: 12, CompatVersion: 1, Front: front, Middle: middle}, 1<<20)
+		_, _ = DecodeSnap(message.Message{Type: ceph.ClientSnapMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
+		_, _ = DecodeLease(message.Message{Type: ceph.ClientLeaseMessage, Version: 1, CompatVersion: 1, Front: front}, 1<<20)
 	})
 }

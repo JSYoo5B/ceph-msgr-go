@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"testing"
 	"time"
@@ -102,11 +103,11 @@ func TestCephOSDReplicaReadIntegration(t *testing.T) {
 			}
 		}
 		t.Logf("osd.%d replica=%v served both flagged reads", id, replica)
-		connection.Close()
+		_ = connection.Close()
 	}
 	t.Run("misuse is refused before submission", func(t *testing.T) {
 		o := mutationConnection(t, c, ctx, primaryRoute)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		w := pools.request(primaryRoute, osd.Operation{Code: osd.WriteFull, Length: 1, Data: []byte{1}})
 		w.ModificationTime = osd.Time{Seconds: 1700000900}
 		w.BalanceReads = true

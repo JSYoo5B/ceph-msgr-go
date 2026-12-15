@@ -8,6 +8,7 @@ import (
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -103,7 +104,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 	}
 	sourceRoute := place(sourceName)
 	sourceConn := mutationConnection(t, c, ctx, sourceRoute)
-	defer sourceConn.Close()
+	defer cleanuptest.Close(sourceConn)
 	sourceSetup := request(sourceRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: header}})
 	sourceSetup.ModificationTime = osd.Time{Seconds: 1700009000, Nanoseconds: 123456789}
 	if _, err := sourceConn.Request(ctx, sourceSetup); err != nil {
@@ -143,7 +144,7 @@ func TestCephOSDCopyFromCompoundIntegration(t *testing.T) {
 			dst := owned.Objects[slot+1]
 			route := place(dst)
 			o := mutationConnection(t, c, ctx, route)
-			defer o.Close()
+			defer cleanuptest.Close(o)
 			if tc.populated {
 				prefill := request(route,
 					osd.Operation{Code: osd.WriteFull, Length: 5, Data: []byte("stale")},

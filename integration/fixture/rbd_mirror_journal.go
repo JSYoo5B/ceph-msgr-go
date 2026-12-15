@@ -356,7 +356,7 @@ func (c *fixtureCluster) rbdMirrorJournalCut(ctx context.Context, s *rbdMirrorSc
 	}
 	patch := rbdMirrorPayload(rbdMirrorJournalPatchSize, rbdMirrorJournalSeedPatch)
 	f.PatchOffset, f.PatchBytes = rbdMirrorJournalPatchAt, len(patch)
-	if err := c.Container.CopyToContainer(ctx, patch, "/tmp/rbd-mirror-jpatch", 0o600); err != nil {
+	if err := c.CopyToContainer(ctx, patch, "/tmp/rbd-mirror-jpatch", 0o600); err != nil {
 		return err
 	}
 	spec := rbdMirrorPool + "/" + rbdMirrorJournalImage

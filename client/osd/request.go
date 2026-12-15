@@ -10,6 +10,7 @@ import (
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
+// Opcode identifies the wire operation requested in an Operation.
 type Opcode uint16
 
 const (
@@ -106,6 +107,7 @@ type Object struct {
 	Hash           uint32
 }
 
+// OperationFlags selects flags for one operation in a request vector.
 type OperationFlags uint32
 
 const (
@@ -390,6 +392,7 @@ type Request struct {
 	RetryAttempt int32
 }
 
+// PG describes the pool and placement seed reported by the OSD.
 type PG struct {
 	Pool uint64
 	// Seed is the actual PG for replicated-PG requests and ListPG; object-hash
@@ -397,6 +400,7 @@ type PG struct {
 	Seed uint32
 }
 
+// Version pairs an OSDMap epoch with a version counter in the reply.
 type Version struct {
 	Epoch   uint32
 	Version uint64
@@ -445,6 +449,8 @@ type OperationResult struct {
 	Dirty bool
 }
 
+// Redirect preserves the server's redirect target and instructions.
+// The caller decides whether and how to follow them.
 type Redirect struct {
 	Pool               int64
 	Key, Namespace     string
@@ -485,6 +491,7 @@ type Reply struct {
 	RawFront, RawData            []byte
 }
 
+// Error carries the signed result code of an unsuccessful OSD request.
 type Error struct{ Code int32 }
 
 // Blocklisted is EBLOCKLISTED (108, include/rados.h; ESHUTDOWN on Linux),

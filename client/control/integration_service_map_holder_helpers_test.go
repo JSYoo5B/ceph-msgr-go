@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -159,7 +160,7 @@ func observeNativeServiceHolder(ctx context.Context, control, token, phase strin
 	if err != nil {
 		return receipt, err
 	}
-	defer file.Close()
+	defer cleanuptest.Close(file)
 	data, err := io.ReadAll(io.LimitReader(file, (256<<10)+1))
 	if err != nil || len(data) > 256<<10 {
 		return receipt, errors.New("native ServiceMap holder receipt exceeds its bound")

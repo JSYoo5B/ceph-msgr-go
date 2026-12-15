@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -84,7 +85,7 @@ func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) 
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer c.Close()
+				defer cleanuptest.Close(c)
 				mgr := index == 1 || index == 3
 				if mgr {
 					if err := c.WaitMgrReady(ctx); err != nil {

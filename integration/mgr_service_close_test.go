@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"os"
 	"path/filepath"
@@ -85,7 +86,7 @@ func testMgrServiceUnconfirmedClose(t *testing.T, ctx context.Context) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			service, daemon := "ceph-msgr-close", fault
 			svc, err := mgrservice.Open(ctx, c, mgrservice.Options{Service: service, Daemon: daemon,
 				Metadata: map[string]string{"fault": fault}, Status: map[string]string{"state": "open"}, DisableBeacon: true})

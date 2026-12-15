@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"sync/atomic"
@@ -37,7 +38,7 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	f.primary.next(t, f.ctx, ceph.SubscribeMessage)
 	f.c.core.Mu.Lock()
 	primary, mgr, auth := f.c.core.Mon, f.c.core.Mgr, f.c.core.Auth

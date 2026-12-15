@@ -22,13 +22,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MON daemon role, sessions and authentication (protocol stage 3, SPEC.md
-// "Protocol stages"). A Endpoint is the messenger side of one monitor
+// An Endpoint is the messenger side of one monitor
 // that the consumer implements; it decides nothing a monitor decides.
 //
 // Peers and policies (ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
 // ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc; wire contract in
-// messenger lossless.go, accept.go and role.go):
+// messenger.Lossless, messenger.Accept and Endpoint):
 //
 //   - MON peers, either side connecting (Listen, DialMon): lossless
 //     sessions that resume across transport breaks and reset as native
@@ -44,18 +43,18 @@ import (
 //     mon. sealed with the MGR rotating secret the consumer supplies.
 //   - OSD, MDS and MGR messengers (Listen): stateless service sessions
 //     authenticated by AUTH_MODE_MON like clients, each advertised the
-//     mask of its type (internal/policy mon_role.go): the bits a stock
+//     mask of its type (internal/policy): the bits a stock
 //     daemon requires of a MON and those that select the current form of
 //     the maps the MON pushes to it.
 //
-// Messages (messages.go). Every inbound message is delivered with its
+// Every inbound message is delivered with its
 // envelope and, for the MON-to-MON and service types this role decodes,
 // the decoded value (InboundMessage.Decoded) or the reason it was
 // refused (DecodeErr); a refused message does not end the session.
 // Peer.SendMessage encodes a typed message for the session's negotiated
 // features; nothing is sent automatically.
 //
-// Publication. A peer is published (Listener.Accept, DialMon) only after
+// A peer is published (Listener.Accept, DialMon) only after
 // the session is identified and the consumer's Authorize admitted it. Its
 // identity holds the authenticated entity, global ID and caps (AllowAll
 // apart from the text), the presented numeric name (a MON's rank, a
@@ -272,8 +271,8 @@ type PeerIdentity struct {
 }
 
 // InboundMessage is one received message with owned segments and the
-// generation of the session it arrived in. Peer.Next also decodes it
-// (messages.go): Decoded is the value of its type, which may alias the
+// generation of the session it arrived in. Peer.Next also decodes it.
+// Decoded is the value of its type, which may alias the
 // segments, or nil with DecodeErr saying why (ErrMessageType for a type
 // this role does not decode, a version or malformed-content refusal
 // otherwise). A refused message does not end the session.
@@ -301,6 +300,9 @@ func (p *Peer) decoded(m InboundMessage) InboundMessage {
 // SendState is a send's outcome so far.
 type SendState uint8
 
+// A send progresses from queued to written. Acknowledged means the peer's
+// Messenger received it. Not sent and uncertain distinguish a discard before
+// any write from a discard without acknowledgement after a write.
 const (
 	SendQueued       = SendState(messenger.SendQueued)
 	SendWritten      = SendState(messenger.SendWritten)
@@ -507,7 +509,7 @@ func (e *Endpoint) Close() error {
 	e.mu.Unlock()
 	e.cancel()
 	for _, l := range listeners {
-		l.Close()
+		_ = l.Close()
 	}
 	e.lossless.Close()
 	e.setups.Wait()
@@ -518,7 +520,7 @@ func (e *Endpoint) Close() error {
 	}
 	e.mu.Unlock()
 	for _, s := range mgrs {
-		s.Close()
+		_ = s.Close()
 	}
 	return nil
 }
@@ -802,7 +804,7 @@ func (e *Endpoint) Listen(listener net.Listener) (*Listener, error) {
 		return nil, errors.New("ceph: MON listener requires a bound listener")
 	}
 	if e.options.KeyServer == nil {
-		listener.Close()
+		_ = listener.Close()
 		return nil, errors.New("ceph: MON listener requires a key server")
 	}
 	o := e.options
@@ -825,7 +827,7 @@ func (e *Endpoint) Listen(listener net.Listener) (*Listener, error) {
 	if e.closed {
 		e.mu.Unlock()
 		cancel()
-		listener.Close()
+		_ = listener.Close()
 		return nil, messenger.ErrClosed
 	}
 	e.listeners[l] = struct{}{}
@@ -884,13 +886,13 @@ func (l *Listener) serve() {
 		l.mu.Lock()
 		if l.closed {
 			l.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		if l.handshakes >= l.endpoint.options.MaxHandshakes {
 			l.record(ListenerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			l.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			continue
 		}
 		l.handshakes++
@@ -969,7 +971,7 @@ func (l *Listener) handshake(conn net.Conn) {
 	}
 	if err == nil && (l.closed || (!reserved && len(l.pending)+l.reserved >= l.endpoint.options.MaxPendingPeers)) {
 		if transport != nil {
-			transport.Conn.Close()
+			_ = transport.Conn.Close()
 		}
 		if published != nil {
 			published.link.Close()
@@ -1105,7 +1107,7 @@ func (l *Listener) Close() error {
 	l.signal()
 	l.mu.Unlock()
 	l.cancel()
-	l.listener.Close()
+	_ = l.listener.Close()
 	for _, p := range clients {
 		p.session.Fail(messenger.ErrClosed)
 	}
@@ -1328,7 +1330,9 @@ func frameFits(m message.Message, limit uint32) error {
 
 // Done is closed when the session ended; Err is then its cause.
 func (s *MgrSession) Done() <-chan struct{} { return s.session.Done() }
-func (s *MgrSession) Err() error            { return s.session.Err() }
+
+// Err returns the session's terminal cause, or nil while it is live.
+func (s *MgrSession) Err() error { return s.session.Err() }
 
 // Close is idempotent.
 func (s *MgrSession) Close() error {

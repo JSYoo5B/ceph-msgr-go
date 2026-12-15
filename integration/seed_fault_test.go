@@ -76,7 +76,7 @@ func (f *seedPathFault) dialContext(ctx context.Context, network, endpoint strin
 		// A dial started before the fault must not win after the blacklist.
 		f.rejected++
 		f.mu.Unlock()
-		conn.Close()
+		_ = conn.Close()
 		return seedPathBlocked(ctx, network)
 	}
 	f.latest = conn
@@ -163,7 +163,7 @@ func TestSeedPathFaultBlocksLateDialAndClosesLatestOutsideLock(t *testing.T) {
 	var peers []*seedPathProbeConn
 	for i := 0; i < 4; i++ {
 		local, remote := net.Pipe()
-		t.Cleanup(func() { local.Close(); remote.Close() })
+		t.Cleanup(func() { _ = local.Close(); _ = remote.Close() })
 		peers = append(peers, &seedPathProbeConn{Conn: local, onClose: func() { fault.stats() }})
 	}
 	started, release := make(chan struct{}), make(chan struct{})

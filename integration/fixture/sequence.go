@@ -176,7 +176,7 @@ func runSequence(ctx context.Context, p profile, steps sequenceSteps) (result er
 		last.StartStateAfter = &report
 		if err != nil {
 			// A check that could not run is a failed check of this test too.
-			fmt.Fprintf(steps.stdout, "%s%s: FAILED: check error: %v\n", sequenceStartStateLine, name, err)
+			_, _ = fmt.Fprintf(steps.stdout, "%s%s: FAILED: check error: %v\n", sequenceStartStateLine, name, err)
 			return fmt.Errorf("start-state check after %s: %w", name, err)
 		}
 		if !report.Passed {
@@ -184,10 +184,10 @@ func runSequence(ctx context.Context, p profile, steps sequenceSteps) (result er
 			for _, f := range report.Failures {
 				failures = append(failures, f.String())
 			}
-			fmt.Fprintf(steps.stdout, "%s%s: FAILED: %s\n", sequenceStartStateLine, name, strings.Join(failures, "; "))
+			_, _ = fmt.Fprintf(steps.stdout, "%s%s: FAILED: %s\n", sequenceStartStateLine, name, strings.Join(failures, "; "))
 			return fmt.Errorf("the fixture is not in its start state after %s: %s", name, strings.Join(failures, "; "))
 		}
-		fmt.Fprintf(steps.stdout, "%s%s: passed (%d polls, %d ms)\n", sequenceStartStateLine, name, report.Polls, report.ElapsedMS)
+		_, _ = fmt.Fprintf(steps.stdout, "%s%s: passed (%d polls, %d ms)\n", sequenceStartStateLine, name, report.Polls, report.ElapsedMS)
 		return nil
 	}
 	seen := map[string]bool{}
@@ -215,7 +215,7 @@ func runSequence(ctx context.Context, p profile, steps sequenceSteps) (result er
 					return err
 				}
 				entry := sequenceEntry{Suite: suite, Test: test, Selector: selector, Started: time.Now().UTC()}
-				fmt.Fprintf(steps.stdout, "Running Ceph test suite: %s\n", suite)
+				_, _ = fmt.Fprintf(steps.stdout, "Running Ceph test suite: %s\n", suite)
 				err := steps.run(ctx, suite, test)
 				entry.Ended, entry.Passed = time.Now().UTC(), err == nil
 				record.Tests = append(record.Tests, entry)

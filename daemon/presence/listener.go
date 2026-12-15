@@ -23,8 +23,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Daemon acceptor of MGR-protocol sessions (protocol stage 3, SPEC.md
-// "Protocol stages"). The MGR role listens with it (mgr.Daemon.Listen) and
+// The MGR role listens with mgr.Daemon.Listen and
 // the MDS messenger hands it its MGR command peers (CommandListener).
 //
 // A Listener accepts msgr2.1 connections from stock OSDs and clients on
@@ -36,9 +35,9 @@ import (
 // session. It decides nothing about the peer: the consumer's Authorize
 // hook admits or refuses each authenticated peer (deny by default), and
 // what the messages mean, every reply and every role decision stay with
-// the consumer. The wire contract and its refusals are messenger
-// Accept (accept.go) and internal/cephx ServiceVerifier (service.go);
-// native policy: ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc
+// the consumer. The wire contract and its refusals are messenger.Accept
+// and internal/cephx.ServiceVerifier. See the
+// native policy in ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc
 // (stateless_server policy for OSDs requiring SERVER_LUMINOUS, the default
 // stateless_server(0) for clients, ms_handle_fast_authentication caps
 // handling) and ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc
@@ -53,7 +52,7 @@ import (
 // nothing is resumed or replayed.
 //
 // Inbound messages are delivered in order with their raw segments; the
-// MGR daemon messages are also decoded (peer_messages.go), and a
+// MGR daemon messages are also decoded, and a
 // malformed one ends the session as native decode failure does. Outbound,
 // a peer is sent only what the consumer asks for: MMgrConfigure
 // (Peer.Configure), the MMgrClose acknowledgement (PeerClose) and
@@ -158,7 +157,7 @@ type PeerIdentity struct {
 
 // InboundMessage is one message received from a peer, with owned copies
 // of its segments. Exactly one of the decoded fields is set for a MGR
-// daemon message of its type (peer_messages.go); every other type is
+// daemon message of its type; every other type is
 // delivered raw only.
 type InboundMessage struct {
 	Sequence, Transaction                  uint64
@@ -205,6 +204,7 @@ type ListenerState struct {
 	LastAccepted PeerIdentity
 }
 
+// MaxRecentRefusals bounds the recent refusals and failures in ListenerState.
 const MaxRecentRefusals = 32
 
 // Listener accepts OSD and client sessions for one daemon. The MDS
@@ -317,6 +317,8 @@ func (l *Listener) identity(peer messenger.AcceptedPeer, serverID uint64, remote
 	}
 }
 
+// RemoteOf returns the remote TCP endpoint with IPv4-mapped addresses
+// unmapped, or the zero value for other address types.
 func RemoteOf(conn net.Conn) netip.AddrPort {
 	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 		endpoint := tcp.AddrPort()
@@ -356,13 +358,13 @@ func (l *Listener) serve() {
 		l.mu.Lock()
 		if l.closed {
 			l.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		if l.handshakes >= l.options.MaxHandshakes {
 			l.record(ListenerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			l.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			continue
 		}
 		l.handshakes++
@@ -412,7 +414,7 @@ func (l *Listener) finishLocked(transport *messenger.Transport, peer messenger.A
 		l.reserved--
 	}
 	if err == nil && l.closed {
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
 	if err != nil {
@@ -547,7 +549,7 @@ func (l *Listener) shutdown(cause error) {
 	l.mu.Unlock()
 	l.cancel()
 	if l.listener != nil {
-		l.listener.Close()
+		_ = l.listener.Close()
 	}
 	for _, p := range peers {
 		p.session.Fail(messenger.ErrClosed)
@@ -681,6 +683,7 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 // cause (messenger.ErrClosed after Close).
 func (p *Peer) Done() <-chan struct{} { return p.session.Done() }
 
+// Err returns the session's terminal cause, or nil while it is live.
 func (p *Peer) Err() error { return p.session.Err() }
 
 // Close ends the session and waits for its workers. The stock peer sees a
@@ -822,7 +825,7 @@ func Listen(host ListenerHost, options ListenerOptions, role ListenerRole) (*Lis
 		return nil, errors.New("ceph: MGR listener requires a bound listener")
 	}
 	fail := func(err error) (*Listener, error) {
-		options.Listener.Close()
+		_ = options.Listener.Close()
 		return nil, err
 	}
 	if host.Verifier == nil || host.GlobalSeq == nil || host.Acceptor == nil || role.ServerID == nil {

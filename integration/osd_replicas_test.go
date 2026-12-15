@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
@@ -53,7 +54,7 @@ func TestCephOSDReplicasIntegration(t *testing.T) {
 		restoreMutationObject(t, c, oracle, original)
 	}()
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	want := bytes.Repeat([]byte{0, 255, 128, 1, 10, 254, 0, 127}, 1024)
 	request := osdObjectRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(want)), Data: want})
 	request.ModificationTime = osd.Time{Seconds: 1700000200, Nanoseconds: 271828182}
@@ -106,7 +107,7 @@ func TestCephOSDReplicasIntegration(t *testing.T) {
 	oracle.ID, oracle.Epoch, oracle.Address, oracle.Acting, oracle.Up = fresh.ID, fresh.Epoch, fresh.Address, fresh.Acting, fresh.Up
 	publishReplicaOSDRouting(t, dir, oracle)
 	o = mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: uint64(len(want))}))
 	if err != nil {
 		t.Fatal("explicit Go read on replacement primary", err)
@@ -152,13 +153,13 @@ func publishReplicaOSDRouting(t *testing.T, dir string, oracle osdFixtureOracle)
 	if err != nil {
 		t.Fatal("stage native routing", err)
 	}
-	defer os.Remove(file.Name())
+	defer func(name string) { _ = os.Remove(name) }(file.Name())
 	if _, err := file.Write(data); err != nil {
-		file.Close()
+		_ = file.Close()
 		t.Fatal("write native routing", err)
 	}
 	if err := file.Chmod(0644); err != nil {
-		file.Close()
+		_ = file.Close()
 		t.Fatal("native routing permissions", err)
 	}
 	if err := file.Close(); err != nil {

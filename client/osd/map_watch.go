@@ -16,13 +16,17 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// ErrMapWatchActive means another watch owns the client's OSD map subscription.
 var ErrMapWatchActive = errors.New("ceph: an OSD map watch is already active")
 
 // ErrMapWatchOverflow ends only the watch, preserving queued batches and
 // other operations on the shared MON connection.
 var ErrMapWatchOverflow = errors.New("ceph: MON OSD map watch buffer exceeded")
+
+// ErrMapStreamClosed is the terminal cause of an explicitly closed map watch.
 var ErrMapStreamClosed = errors.New("ceph: OSD map stream closed")
 
+// MapOptions sets the initial epoch and queue budget for WatchMaps.
 type MapOptions struct {
 	// StartEpoch is inclusive. Zero requests a latest full baseline. A positive
 	// epoch requests available history, with a full fallback when it was trimmed.
@@ -156,7 +160,7 @@ func (s *MapStream) Close() error {
 // leaves the watch active. An already canceled ctx consumes no queued batch.
 // With a live ctx, accepted batches drain before the stable terminal error.
 func (s *MapStream) Next(ctx context.Context) (MapBatch, error) {
-	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (MapBatch, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (MapBatch, bool, <-chan struct{}, error) {
 		if len(s.queue) != 0 {
 			next := s.queue[0]
 			s.queue[0] = queuedOSDMap{}
@@ -164,7 +168,7 @@ func (s *MapStream) Next(ctx context.Context) (MapBatch, error) {
 			s.bufferedBytes -= next.bytes
 			return next.batch, true, nil, nil
 		}
-		return MapBatch{}, false, s.terminal, s.changed
+		return MapBatch{}, false, s.changed, s.terminal
 	}, s.stop)
 }
 

@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -84,7 +85,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		client, _, _, _ := fixture(t)
 		target := route(owned.Objects[0])
 		o := mutationConnection(t, client, ctx, target)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		request := build(target, "once")
 		first, err := o.Request(ctx, request)
 		if err != nil {
@@ -149,7 +150,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer c.Close()
+		defer cleanuptest.Close(c)
 		o := mutationConnection(t, c, ctx, target)
 		armed.Store(true)
 		callCtx, cancel := context.WithCancel(ctx)
@@ -193,7 +194,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 		}
 		armed.Store(false)
 		o = mutationConnection(t, c, ctx, target)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		again := request
 		again.Resubmit, again.RetryAttempt = &lost.reply.Submission, 1
 		resolved, err := o.Request(ctx, again)
@@ -296,7 +297,7 @@ func TestCephOSDResubmitIntegration(t *testing.T) {
 				t.Fatalf("%s: native state changed under the resubmission", tc.name)
 			}
 			tc.check(t, after)
-			o.Close()
+			_ = o.Close()
 		}
 	})
 }

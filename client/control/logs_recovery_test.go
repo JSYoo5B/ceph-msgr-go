@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
@@ -26,7 +27,7 @@ func TestLogWatchLifetimeCancellationDrainsAcceptedData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, "log-warn", 0)
 	entry := logTestRawEntry("accepted before cancellation")
 	p.send(t, ctx, logTestMessage([16]byte{1}, 4, entry))
@@ -49,14 +50,14 @@ func TestLogWatchDedupAndRecoveryCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	first.subscription(t, ctx, "log-error", 0)
 	accepted := logTestRawEntry("accepted but not consumed before recovery")
 	for _, version := range []uint64{7, 7, 6, 9} {
 		first.send(t, ctx, logTestMessage([16]byte{1}, version, accepted))
 	}
 	logTestBarrier(t, ctx, c)
-	first.conn.Close()
+	_ = first.conn.Close()
 	second := logTestNextPeer(t, ctx, peers)
 	second.subscription(t, ctx, "log-error", 10) // Last queued, not last Next.
 	logTestBatch(t, ctx, stream, 7, accepted)
@@ -79,16 +80,17 @@ func TestLogWatchOverflowIsTerminalAndDoesNotBlockCommands(t *testing.T) {
 			c, ctx, peers := logTestFixture(t)
 			p := logTestNextPeer(t, ctx, peers)
 			budget, accepted, text := uint32(4<<10), 1, strings.Repeat("x", 2<<10)
-			if mode == "hard batch count" {
+			switch mode {
+			case "hard batch count":
 				budget, accepted, text = 64<<10, 64, ""
-			} else if mode == "single oversized batch" {
+			case "single oversized batch":
 				budget, accepted, text = 1024, 0, strings.Repeat("x", 4<<10)
 			}
 			stream, err := c.WatchLogs(ctx, LogOptions{MaxBufferedBytes: budget})
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			p.subscription(t, ctx, "log-info", 0)
 			for i := 1; i <= accepted+1; i++ {
 				var entries []cephmon.LogEntry
@@ -120,7 +122,7 @@ func TestLogWatchSourceGuardsAndCursorOverflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, "log-info", 0)
 	bad := message.Message{Type: 52, Version: 2, CompatVersion: 2, Front: []byte{0}}
 	if err := c.handleLog(new(messenger.Session), bad); err != nil {
@@ -155,7 +157,7 @@ func TestLogWatchMalformedPayloadFailsStartedCommand(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			p.subscription(t, ctx, "log-info", 0)
 			result := make(chan error, 1)
 			go func() {
@@ -173,11 +175,12 @@ func TestLogWatchMalformedPayloadFailsStartedCommand(t *testing.T) {
 				fsid = [16]byte{2}
 			}
 			msg := logTestMessage(fsid, 7, entry)
-			if mode == "truncated" {
+			switch mode {
+			case "truncated":
 				msg.Front = msg.Front[:len(msg.Front)-1]
-			} else if mode == "unsupported compatibility" {
+			case "unsupported compatibility":
 				msg.Version, msg.CompatVersion = 2, 2
-			} else if mode == "unsupported entry compatibility" {
+			case "unsupported entry compatibility":
 				// Paxos(18), FSID(16), count(4), then the entry's envelope.
 				msg.Front[38], msg.Front[39] = 6, 6
 			}
@@ -260,7 +263,7 @@ func TestLogWatchRejectsInvalidOptionsBeforeSubscription(t *testing.T) {
 		{Level: LogLevel(255)}, {MaxBufferedBytes: 1}, {MaxBufferedBytes: (1 << 30) + 1}, {StartVersion: math.MaxUint64},
 	} {
 		if stream, err := c.WatchLogs(ctx, options); err == nil {
-			stream.Close()
+			_ = stream.Close()
 			t.Fatal("invalid log options were accepted", options)
 		} else if options.StartVersion == math.MaxUint64 && !errors.Is(err, ErrLogCursorOverflow) {
 			t.Fatal("maximal caller cursor lost its explicit overflow error", err)
@@ -282,7 +285,7 @@ func TestLogWatchRejectsInvalidOptionsBeforeSubscription(t *testing.T) {
 		t.Fatal("invalid options retained the watch slot", err)
 	}
 	p.subscription(t, ctx, "log-info", 0)
-	valid.Close()
+	_ = valid.Close()
 }
 
 func TestLogWatchClosedClientPrecedesOptionValidation(t *testing.T) {
@@ -312,13 +315,13 @@ func TestLogWatchInclusiveStartAndAcceptedRecoveryCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	first.subscription(t, ctx, "log-debug", 15)
 	for _, version := range []uint64{0, 14, 15, 15} {
 		first.send(t, ctx, logTestMessage([16]byte{1}, version, logTestRawEntry("inclusive cursor")))
 	}
 	logTestBarrier(t, ctx, c)
-	first.conn.Close()
+	_ = first.conn.Close()
 	second := logTestNextPeer(t, ctx, peers)
 	second.subscription(t, ctx, "log-debug", 16)
 	logTestBatch(t, ctx, stream, 15, logTestRawEntry("inclusive cursor"))
@@ -334,7 +337,7 @@ func TestLogWatchSubscribeAckDoesNotEstablishPermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, "log-info", 0)
 	// Pinned MMonSubscribeAck.h encodes interval U32 and FSID16. Tentacle
 	// normally suppresses this ACK for our stateful MON feature; this tests
@@ -361,7 +364,7 @@ func TestLogWatchPreservesServerGapAndUnknownPriorities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, "log-error", 0)
 	// Tentacle LogMonitor can insert a WARN trim notice even for log-error.
 	// It has default entity/address/time fields. Text does not authenticate a
@@ -398,7 +401,7 @@ func TestLogWatchRestoredMonitorReregistersWhenWorkerMissedCandidate(t *testing.
 	old := c.core.Mon
 	c.core.Mu.Unlock()
 	go stream.run()
-	t.Cleanup(func() { gate.Unblock(); stream.Close() })
+	t.Cleanup(func() { gate.Unblock(); _ = stream.Close() })
 	p.subscription(t, ctx, "log-info", 0)
 	entry := logTestRawEntry("accepted before failed candidate")
 	p.send(t, ctx, logTestMessage([16]byte{1}, 7, entry))
@@ -449,7 +452,7 @@ func TestLogWatchRegistrationDoesNotUseCommandSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal("full command capacity prevented log registration", err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, "log-info", 0)
 	entry := logTestRawEntry("log beside pending mutation")
 	p.send(t, ctx, logTestMessage([16]byte{1}, 3, entry))

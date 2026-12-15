@@ -124,7 +124,7 @@ func TestSnapshotManagerModulePolicyOwnershipReplacementAndClose(t *testing.T) {
 			}
 		}()
 	}
-	t.Cleanup(func() { f.c.Close(); readers.Wait() })
+	t.Cleanup(func() { _ = f.c.Close(); readers.Wait() })
 	for range 3 {
 		publish(2, replacement, replacementDisabled)
 		publish(2, want, disabled)

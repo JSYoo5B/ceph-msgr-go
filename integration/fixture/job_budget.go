@@ -203,5 +203,5 @@ func (b jobBudget) report(w io.Writer, suite, timeout string) {
 	if b.deadline.IsZero() {
 		return
 	}
-	fmt.Fprintf(w, "Ceph test suite %s: -test.timeout %s, job deadline %s\n", suite, timeout, b.deadline.UTC().Format(time.RFC3339))
+	_, _ = fmt.Fprintf(w, "Ceph test suite %s: -test.timeout %s, job deadline %s\n", suite, timeout, b.deadline.UTC().Format(time.RFC3339))
 }

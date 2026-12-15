@@ -461,7 +461,7 @@ func erasureCopyFromHistoryScenario(t *testing.T, width erasureWidth) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	gid := c.Snapshot().GlobalID

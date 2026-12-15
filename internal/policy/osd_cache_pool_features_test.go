@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -59,7 +60,7 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 			} {
 				t.Run(fmt.Sprintf("role%d/mode%d/%s", role, mode, tc.name), func(t *testing.T) {
 					client, peer := net.Pipe()
-					defer peer.Close()
+					defer cleanuptest.Close(peer)
 					fixture := fixtureAuthData()
 					if mode == messenger.CRCMode {
 						fixture.Secret = nil
@@ -91,7 +92,7 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, role, 0, auth, mode, 4096, time.Second)
 					if tc.wantError {
 						if tr != nil {
-							tr.Conn.Close()
+							_ = tr.Conn.Close()
 							t.Fatal("unsupported cache capability admitted")
 						}
 						if !errors.Is(err, ceph.ErrFeatures) {
@@ -104,11 +105,14 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 						if (tr.Features&cache != 0) != tc.optIn {
 							t.Fatal("negotiated cache capability differs")
 						}
-						tr.Conn.Close()
+						_ = tr.Conn.Close()
 					}
-					client.Close()
+					_ = client.Close()
 					select {
-					case <-done:
+					case err := <-done:
+						if err != nil {
+							t.Logf("worker exited with %v", err)
+						}
 					case <-ctx.Done():
 						t.Fatal("peer handshake did not finish")
 					}

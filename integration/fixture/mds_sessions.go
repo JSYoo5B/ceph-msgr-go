@@ -1039,7 +1039,7 @@ func (c *fixtureCluster) finishMDSSessions(ctx context.Context) error {
 		receipt.RefuseRestored, receipt.RequiredRestored, receipt.StaleRestored, receipt.BlocklistRestored = true, true, true, true
 	}
 	if x.foreign != nil {
-		err := x.foreign.Delete(ctx)
+		err := x.foreign.Remove(ctx)
 		fail(err)
 		receipt.IdentityRemoved = err == nil
 	} else {

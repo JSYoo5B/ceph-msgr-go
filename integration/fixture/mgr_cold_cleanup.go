@@ -59,7 +59,7 @@ func confirmColdBootstrapCleanup(ctx context.Context, out string) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
 	if err != nil {
 		return err

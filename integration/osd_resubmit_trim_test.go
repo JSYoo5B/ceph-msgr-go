@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 	"time"
 )
@@ -64,7 +65,7 @@ func TestCephOSDResubmitAfterTrimIntegration(t *testing.T) {
 		}
 	}
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	appendOp := func(b []byte) osd.Operation {
 		return osd.Operation{Code: osd.Append, Length: uint64(len(b)), Data: b}
 	}
@@ -82,7 +83,7 @@ func TestCephOSDResubmitAfterTrimIntegration(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second)
 	f := mutationConnection(t, c, ctx, filler)
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	for i := 0; i < 200; i++ {
 		w := pools.request(filler, appendOp([]byte{byte(i)}))
 		w.ModificationTime = osd.Time{Seconds: 1700004001}

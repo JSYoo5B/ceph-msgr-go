@@ -57,10 +57,13 @@ func TestMonitorTargetInferenceUsesTCPAddressFamily(t *testing.T) {
 				client, peer := net.Pipe()
 				finished := make(chan error, 1)
 				t.Cleanup(func() {
-					client.Close()
-					peer.Close()
+					_ = client.Close()
+					_ = peer.Close()
 					select {
-					case <-finished:
+					case err := <-finished:
+						if err != nil {
+							t.Logf("worker exited with %v", err)
+						}
 					case <-time.After(3 * time.Second):
 						t.Error("monitor peer did not stop after cleanup")
 					}
@@ -89,7 +92,7 @@ func TestMonitorTargetInferenceUsesTCPAddressFamily(t *testing.T) {
 			if err != nil {
 				t.Fatal("matching monitor SERVER_IDENT was rejected", err)
 			}
-			t.Cleanup(func() { c.Close() })
+			t.Cleanup(func() { _ = c.Close() })
 			input := []byte{0, 255, '\r', '\n'}
 			result, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input})
 			if err != nil || !bytes.Equal(result.Data, input) || result.Message != "status text" {
@@ -142,8 +145,8 @@ func TestMonitorTargetInferenceRejectsUnknownPeerBeforeHandshake(t *testing.T) {
 			finished := make(chan struct{})
 			t.Cleanup(func() {
 				releaseClose()
-				client.Close()
-				peer.Close()
+				_ = client.Close()
+				_ = peer.Close()
 				select {
 				case <-finished:
 				case <-time.After(3 * time.Second):
@@ -163,7 +166,7 @@ func TestMonitorTargetInferenceRejectsUnknownPeerBeforeHandshake(t *testing.T) {
 			go func() {
 				c, err := Dial(ctx, options)
 				if c != nil {
-					c.Close()
+					_ = c.Close()
 				}
 				returned <- err
 				close(finished)

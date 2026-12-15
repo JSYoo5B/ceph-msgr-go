@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"maps"
 	"net"
 	"os"
@@ -131,7 +132,7 @@ func TestCephManagerStandbysIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	initial := nativeManagerSnapshot(t, ctx, c, controlDir, "initial")
 	if initial.Manager.Ready || len(initial.Manager.Standbys) != 1 || managerDials.Load() != 0 {
 		t.Fatal("standby metadata required MGR connection or fixture has no standby", initial.Manager)

@@ -26,14 +26,14 @@ func TestCephLogRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate log recovery client", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	// Use retained fixture history rather than assuming asynchronous local
 	// registration has already reached MON before the first once-only append.
 	stream, err := c.WatchLogs(ctx, control.LogOptions{StartVersion: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { stream.Close() })
+	t.Cleanup(func() { _ = stream.Close() })
 	if err := fixtureRecoveryRead(ctx, c, true); err != nil {
 		t.Fatal("prepare MGR alongside MON logs", err)
 	}
@@ -107,7 +107,7 @@ func TestCephLogRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate independent log producer at the learned MON", err)
 	}
-	t.Cleanup(func() { observer.Close() })
+	t.Cleanup(func() { _ = observer.Close() })
 	observerState := observer.Snapshot()
 	if observerState.GlobalID == 0 || observerState.GlobalID == initial.GlobalID || observerState.FSID != initial.FSID || !observerState.Monitor.Ready || observerState.AuthRejection != nil {
 		t.Fatal("log observer did not establish an independent admitted identity", observerState)

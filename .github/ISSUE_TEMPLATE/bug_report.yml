@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a product, fixture, CI or documentation problem.
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use "unknown" or "not applicable" where needed.
+        Remove secrets, private addresses, hostnames and local paths from all fields.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Product API
+        - Fixture or native test
+        - CI
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: Module version or commit
+    validations:
+      required: true
+  - type: input
+    id: ceph
+    attributes:
+      label: Ceph release and image
+      description: Include the image digest when known.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Host platform or CI job
+      description: Give the OS, architecture and Docker version, or the CI run, attempt and job.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted evidence
+      description: Provide only the output needed to distinguish the failure.
+    validations:
+      required: true

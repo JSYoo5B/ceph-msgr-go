@@ -138,6 +138,8 @@ func nativeKey(t *testing.T, s string) Key {
 // through Authorizer.Finish, the same nonce and secret checks. The
 // response replayed after another handshake's challenge, refused natively,
 // is refused here too.
+//
+//spec:vector MGR acceptor
 func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 	exchanges, _, _ := mgrAcceptorVectors(t)
 	for name, e := range exchanges {
@@ -229,6 +231,8 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 // TestServiceVerifierRefusesWhatTheNativeVerifierRefuses runs the Go
 // verifier on each authorizer the native verifier refused without issuing
 // a challenge.
+//
+//spec:vector MGR acceptor
 func TestServiceVerifierRefusesWhatTheNativeVerifierRefuses(t *testing.T) {
 	exchanges, _, _ := mgrAcceptorVectors(t)
 	want := map[string]AuthorizerRefusal{

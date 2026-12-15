@@ -35,16 +35,16 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 			return held, nil
 		}
 		client, server := net.Pipe()
-		go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
+		go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
 		return client, nil
 	}
 	var c *control.Client
 	t.Cleanup(func() {
 		finish()
-		peer.Close()
-		held.Close()
+		_ = peer.Close()
+		_ = held.Close()
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 	})
 	var err error

@@ -9,6 +9,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -113,14 +114,14 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 
 	srcRoute := place(src)
 	sourceConn := mutationConnection(t, c, ctx, srcRoute)
-	defer sourceConn.Close()
+	defer cleanuptest.Close(sourceConn)
 	if _, err := sourceConn.Request(ctx, request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})); err != nil {
 		t.Fatal(err)
 	}
 	snaps := nativeSnapCreate(t, ctx, base, 3)
 	receipt.Snaps = snaps
 	s1, s2, s3 := snaps[0], snaps[1], snaps[2]
-	if !(s1 < s2 && s2 < s3) {
+	if s1 >= s2 || s2 >= s3 {
 		t.Fatal("native snap ids must increase", snaps)
 	}
 	// The first overwrite clones the baseline as clone s2 covering s2 and s1;
@@ -153,7 +154,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 		}
 	}
 	if cloneS2.ObjectInfo.OID.Snap != int64(s2) || cloneS3.ObjectInfo.OID.Snap != int64(s3) || head.ObjectInfo.OID.Snap != -2 ||
-		!(cloneS2.Version < cloneS3.Version && cloneS3.Version < head.Version) ||
+		(cloneS2.Version >= cloneS3.Version || cloneS3.Version >= head.Version) ||
 		!bytes.Equal(cloneS2.Operations[1].Data, baseline) || !bytes.Equal(cloneS3.Operations[1].Data, []byte("clone-s3-bytes")) || !bytes.Equal(head.Operations[1].Data, []byte("head-data")) {
 		t.Fatalf("native clones and head differ from the model: s2=%+v s3=%+v head=%+v", cloneS2.ObjectInfo, cloneS3.ObjectInfo, head.ObjectInfo)
 	}
@@ -179,7 +180,7 @@ func TestCephOSDCopyFromCloneIDIntegration(t *testing.T) {
 	for _, name := range owned.Objects[1:] {
 		routes[name] = place(name)
 		conns[name] = mutationConnection(t, c, ctx, routes[name])
-		defer conns[name].Close()
+		defer cleanuptest.Close(conns[name])
 	}
 	type sourceCell struct {
 		name      string

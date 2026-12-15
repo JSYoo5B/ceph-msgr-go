@@ -5,6 +5,7 @@ import (
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 	"time"
 )
@@ -33,7 +34,7 @@ func TestCephOSDCallFailOKIntegration(t *testing.T) {
 	object := owned.Objects[0]
 	route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": object, "namespace": ""}).Placement
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	observe := func() omapWriteState {
 		return nativeOmapWrite(t, ctx, base, "observe", omapWriteInput{Object: object}).State
 	}

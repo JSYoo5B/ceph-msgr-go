@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -175,7 +176,7 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("explicit CRC MON authentication", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	for _, target := range []struct {
 		name string
 		call func(context.Context, ceph.Command) (ceph.Result, error)
@@ -250,7 +251,7 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	secure.ConnectionMode = messenger.SecureMode
 	rejected, err := control.Dial(ctx, secure)
 	if rejected != nil {
-		rejected.Close()
+		_ = rejected.Close()
 		t.Fatal("secure client silently accepted the CRC-only MON")
 	}
 	if !matchesAuthenticationRejection(err, 2, unsupportedConnectionModeCode) {

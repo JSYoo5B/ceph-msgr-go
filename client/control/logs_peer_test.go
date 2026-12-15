@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -125,7 +126,7 @@ type logTestOwnerKey struct{}
 // writer owns server sequence numbers and secure nonces, including replies.
 func (p *logTestPeer) serve(early bool) {
 	defer close(p.done)
-	defer p.conn.Close()
+	defer cleanuptest.Close(p.conn)
 	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
 	if err != nil {
 		return
@@ -151,7 +152,7 @@ func (p *logTestPeer) serve(early bool) {
 			}
 		}
 	}()
-	defer func() { close(abort); p.conn.Close(); <-drained }()
+	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -312,11 +313,11 @@ func logTestFixture(t *testing.T, configure ...func(int, *logTestPeer)) (*Client
 	}
 	t.Cleanup(func() {
 		cancel()
-		c.Close()
+		_ = c.Close()
 		mu.Lock()
 		defer mu.Unlock()
 		for _, p := range all {
-			p.conn.Close()
+			_ = p.conn.Close()
 			select {
 			case <-p.done:
 			case <-time.After(time.Second):

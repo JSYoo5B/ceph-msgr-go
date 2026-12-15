@@ -40,7 +40,7 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 				releaseReplies()
 				for i, listener := range listeners {
 					if listener != nil {
-						listener.Close()
+						_ = listener.Close()
 					}
 					if peers[i] == nil {
 						select {
@@ -49,11 +49,14 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 						}
 					}
 					if peers[i] != nil {
-						peers[i].Close()
+						_ = peers[i].Close()
 					}
 					if started[i] && !waited[i] {
 						select {
-						case <-peerDone[i]:
+						case err := <-peerDone[i]:
+							if err != nil {
+								t.Logf("worker exited with %v", err)
+							}
 						case <-time.After(3 * time.Second):
 							t.Errorf("TCP peer %d did not stop after cleanup", i)
 						}
@@ -122,7 +125,7 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { releaseReplies(); c.Close() })
+			t.Cleanup(func() { releaseReplies(); _ = c.Close() })
 			if err := c.WaitMgrReady(ctx); err != nil {
 				t.Fatal("default dialer did not authenticate the discovered MGR", err)
 			}

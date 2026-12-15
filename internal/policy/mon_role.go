@@ -126,7 +126,7 @@ func (a MonRoleAuth) Done(_ uint64, p []byte, requireSecret bool) (messenger.Ses
 // SERVER_IDENT numeric name. It takes ownership of conn.
 func HandshakeMonMgrc(ctx context.Context, conn net.Conn, target ceph.Address, mgrGID uint64, auth MonRoleAuth, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance) (*messenger.Transport, error) {
 	if instance == nil || auth.Authorizer == nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, errors.New("ceph messenger: mon-mgrc needs an instance and an authorizer")
 	}
 	config := lossyConfig(target, uint8(ceph.EntityTypeMgr), mgrGID, auth, mode, limit, timeout)

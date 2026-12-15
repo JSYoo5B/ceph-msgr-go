@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -97,7 +98,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lc.Close()
+	defer cleanuptest.Close(lc)
 	const incarnation = 11
 	build := func(target osdFixtureOracle, seconds uint32, ops ...osd.Operation) osd.Request {
 		r := request(target, ops...)
@@ -152,7 +153,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 	if !errors.As(lost.err, &unknown) || lost.reply.Submission.Transaction == 0 {
 		t.Fatal("expected an unknown outcome with its identity", lost.err)
 	}
-	o.Close()
+	_ = o.Close()
 	armed.Store(false)
 
 	fresh := route()
@@ -163,7 +164,7 @@ func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
 		t.Fatalf("surviving replicas differ from the executed append: %x version %d", after.Data, after.Version)
 	}
 	o = mutationConnection(t, lc, ctx, fresh)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 
 	// The routing fields come from the new placement; the identity from the
 	// original submission.

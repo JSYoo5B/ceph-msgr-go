@@ -9,6 +9,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -126,7 +127,7 @@ func TCPPair(t testing.TB) (client, server net.Conn) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	defer cleanuptest.Close(l)
 	accepted := make(chan net.Conn, 1)
 	go func() {
 		c, _ := l.Accept()

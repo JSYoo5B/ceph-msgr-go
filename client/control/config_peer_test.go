@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -27,7 +28,7 @@ type configTestPeer struct {
 
 func (p *configTestPeer) serveConfig(early bool) {
 	defer close(p.done)
-	defer p.conn.Close()
+	defer cleanuptest.Close(p.conn)
 	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
 	if err != nil {
 		return
@@ -51,7 +52,7 @@ func (p *configTestPeer) serveConfig(early bool) {
 			}
 		}
 	}()
-	defer func() { close(abort); p.conn.Close(); <-drained }()
+	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -196,11 +197,11 @@ func configTestFixture(t *testing.T, configure ...func(int, *configTestPeer)) (*
 	}
 	t.Cleanup(func() {
 		cancel()
-		c.Close()
+		_ = c.Close()
 		mu.Lock()
 		defer mu.Unlock()
 		for _, p := range all {
-			p.conn.Close()
+			_ = p.conn.Close()
 			select {
 			case <-p.done:
 			case <-time.After(time.Second):

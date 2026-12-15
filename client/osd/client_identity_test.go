@@ -65,7 +65,7 @@ func TestFencedClientStaysFencedAcrossOSDReopen(t *testing.T) {
 	pending := make(chan error, 1)
 	go func() { _, err := second.Request(ctx, osdTestRequest()); pending <- err }()
 	peer2.next(t)
-	second.Close()
+	_ = second.Close()
 	var unknown *messenger.OutcomeUnknownError
 	if err := <-pending; !errors.As(err, &unknown) {
 		t.Fatal("a sent request cut off by Close lost its unknown outcome", err)

@@ -103,7 +103,8 @@ func TestV8PrefixKeepsActualPGAndRawHashIndependent(t *testing.T) {
 			if v != 2 || id.U8() != 0 || id.U64() != 0 || id.U64() != 0 || id.U32() != r.ClientInc || id.Done() != nil {
 				t.Fatal("native default reqid lost client incarnation")
 			}
-			if d.U64() != 0 || d.U64() != 0 || d.U64() != 0 || d.U32() != r.ClientInc || d.U32() != r.MTimeSeconds || d.U32() != r.MTimeNanoseconds {
+			trace := [3]uint64{d.U64(), d.U64(), d.U64()}
+			if trace != [3]uint64{} || d.U32() != r.ClientInc || d.U32() != r.MTimeSeconds || d.U32() != r.MTimeNanoseconds {
 				t.Fatal("v8 trace/body prefix changed")
 			}
 			want, _, err := ValidateOperations(r.Operations, wire.DefaultLimit)

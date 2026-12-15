@@ -8,6 +8,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math"
@@ -83,7 +84,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 	}
 	srcRoute := place(src)
 	sourceConn := mutationConnection(t, c, ctx, srcRoute)
-	defer sourceConn.Close()
+	defer cleanuptest.Close(sourceConn)
 	// Raise the source user version so the lower nonzero assertion is distinct
 	// from version zero, which disables checking.
 	setup := request(srcRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte("header")}})
@@ -115,7 +116,7 @@ func TestCephOSDCopyFromClassificationIntegration(t *testing.T) {
 			dst := owned.Objects[index+1]
 			route := place(dst)
 			o := mutationConnection(t, c, ctx, route)
-			defer o.Close()
+			defer cleanuptest.Close(o)
 			if _, err := o.Request(ctx, request(route, osd.Operation{Code: osd.WriteFull, Length: 4, Data: []byte("seed")})); err != nil {
 				t.Fatal(err)
 			}

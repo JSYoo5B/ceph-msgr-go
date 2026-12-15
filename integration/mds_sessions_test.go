@@ -24,6 +24,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -296,6 +297,7 @@ const mdsSessionsCaseBudget = 4 * time.Minute
 // RECALL_STATE, FLUSHMSG, FORCE_RO, root-claim and duplicate-uuid REJECTs, a
 // cancelled OPEN, reclaim EPERM and failover.
 //
+//spec:live MDS/CephFS transport
 //scenario:row mds-sessions.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdssessions key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_sessions=1
 //scenario:row mds-sessions.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdssessions key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 mds_fresh=1 mds_sessions=1
 //scenario:covers CLIENT to MDS/CephFS
@@ -394,7 +396,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		t.Cleanup(func() {
 			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			s.Close(closing)
+			_ = s.Close(closing)
 		})
 	}
 	// Each case has its own context, so a slow case that passes does not
@@ -421,12 +423,12 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// and its msgr2 address is exactly the target every session below uses.
 	if !leaf("mdsmap_selects_active_rank", func(t *testing.T, ctx context.Context) {
 		watcher, _ := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, false, func(o *control.Options) { o.EnableMDSMaps = true })
-		defer watcher.Close()
+		defer cleanuptest.Close(watcher)
 		stream, err := mds.WatchMaps(ctx, watcher, fresh.FSCID, mds.MapOptions{})
 		if err != nil {
 			t.Fatal("watch the owned filesystem's MDSMap", err)
 		}
-		defer stream.Close()
+		defer cleanuptest.Close(stream)
 		next, stop := context.WithTimeout(ctx, 30*time.Second)
 		defer stop()
 		u, err := stream.Next(next)
@@ -1372,15 +1374,14 @@ type silencedConn struct {
 	release chan struct{}
 }
 
-func (c *silencedConn) hold() error {
+func (c *silencedConn) hold() {
 	for c.armed.Load() {
 		select {
 		case <-c.release:
-			return nil
+			return
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	return nil
 }
 
 func (c *silencedConn) Read(p []byte) (int, error) {

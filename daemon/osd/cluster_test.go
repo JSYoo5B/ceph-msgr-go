@@ -63,7 +63,7 @@ func newClusterPair(t *testing.T) *clusterPair {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { p.serverCluster.Close() })
+	t.Cleanup(func() { _ = p.serverCluster.Close() })
 	p.clientAddress = []Address{daemontest.UnusedAddress(t, 77)}
 	p.startClient(t)
 	return p
@@ -78,7 +78,7 @@ func (p *clusterPair) startClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	p.clientCluster = c
 }
 
@@ -112,6 +112,7 @@ func nextCluster(t *testing.T, p *ClusterPeer) *ClusterMessage {
 	return m
 }
 
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
@@ -230,6 +231,8 @@ func TestOSDClusterSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 
 // A transport break resumes the session: the message queued across it is
 // delivered once and the generation is kept.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterSessionResumesWithoutDuplicates(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
@@ -274,6 +277,8 @@ func TestOSDClusterSessionResumesWithoutDuplicates(t *testing.T) {
 // acknowledged in generation 2; below it, the reconnecting session is
 // dropped and the message finishes as not sent (or uncertain when it was
 // written to the old instance's closing transport).
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
@@ -281,7 +286,7 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextCluster(t, server)
-	p.clientCluster.Close()
+	_ = p.clientCluster.Close()
 	if _, err := client.Send(daemontest.Bounded(t), 1, testLease(2)); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send on a closed cluster", err)
 	}
@@ -356,6 +361,8 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 // A part-2 message the pinned encoder would not write is refused on
 // receipt: not acknowledged, and the peer ends wrapping
 // ErrMalformedMessage. The sender's handle is uncertain.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterRefusesMalformedPeeringMessages(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
@@ -379,6 +386,7 @@ func TestOSDClusterRefusesMalformedPeeringMessages(t *testing.T) {
 	}
 }
 
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterValidatesItsOptions(t *testing.T) {
 	o := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
 	v2 := []Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
@@ -417,6 +425,8 @@ func rawStructure(version, compat uint8, payload ...byte) []byte {
 // replacing its decoded pointer with another family's, changes neither
 // what a reply answers nor which helper may answer it, and a copy made
 // after the edits answers the original request too.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
@@ -578,6 +588,8 @@ func TestOSDClusterRepliesUseTheReceivedCorrelation(t *testing.T) {
 // whichever branch the new instance's global sequence takes), setting the
 // old message's Generation to 2 does not let its reply reach the new
 // instance.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
 	p := newClusterPair(t)
 	client, server := p.connect(t)
@@ -585,7 +597,7 @@ func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := nextCluster(t, server)
-	p.clientCluster.Close()
+	_ = p.clientCluster.Close()
 	carried, err := server.Send(daemontest.Bounded(t), 1, testLease(5))
 	if err != nil {
 		t.Fatal(err)
@@ -651,7 +663,7 @@ func listeningCluster(t *testing.T, id string, nonce uint32, options ClusterOpti
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c, addresses
 }
 
@@ -667,7 +679,7 @@ func dialingCluster(t *testing.T, id string, addresses []Address, options Cluste
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
@@ -675,6 +687,8 @@ func dialingCluster(t *testing.T, id string, addresses []Address, options Cluste
 // takes no reservation. If that peer's link ends and another peer takes
 // the freed slot before the handshake finishes, the new link is refused
 // instead of exceeding MaxPeers (or MaxPendingPeers).
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 	for name, limits := range map[string]struct{ peers, pending int }{"peers": {1, 1}, "pending": {2, 1}} {
 		t.Run(name, func(t *testing.T) {
@@ -704,7 +718,7 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 			// A new instance of osd.7 at the same address identifies while
 			// osd.3 still holds the old instance's session (Live): its
 			// Authorize pauses.
-			a.Close()
+			_ = a.Close()
 			mu.Lock()
 			armed = true
 			mu.Unlock()
@@ -720,7 +734,7 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 				t.Fatal("the continuation did not reach Authorize")
 			}
 			// The old session ends and osd.9 takes the freed slot, pending.
-			peerA.Close()
+			_ = peerA.Close()
 			awaitClusterState(t, server, func(s ClusterState) bool { return s.Peers == 0 })
 			b := dialingCluster(t, "9", []Address{daemontest.UnusedAddress(t, 99)}, ClusterOptions{})
 			if _, err := b.Dial(daemontest.Bounded(t), serverAddress); err != nil {
@@ -737,7 +751,10 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 				t.Fatalf("refusal %+v", s.Recent)
 			}
 			select {
-			case <-dialed:
+			case err := <-dialed:
+				if err != nil {
+					t.Logf("worker exited with %v", err)
+				}
 			case <-daemontest.Bounded(t).Done():
 				t.Fatal("the restarted instance's Dial did not return")
 			}
@@ -749,6 +766,8 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 // in the session layer but not a peer (here established directly, as one
 // that appeared after the snapshot) is a new peer, refused when another
 // peer holds the only slot.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterDialRechecksCapacity(t *testing.T) {
 	_, serverAddress := listeningCluster(t, "3", 33, ClusterOptions{})
 	_, otherAddress := listeningCluster(t, "9", 99, ClusterOptions{})
@@ -778,6 +797,8 @@ func TestOSDClusterDialRechecksCapacity(t *testing.T) {
 // whichever of them publishes the link must count the first caller's
 // reservation as this peer's slot, not another peer's: with MaxPeers=1
 // every caller gets the one peer and its link stays open.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 	const callers = 16
 	for round := 0; round < 10; round++ {
@@ -841,7 +862,7 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 		if s := c.State(); s.Peers != 1 {
 			t.Fatalf("round %d: state %+v", round, s)
 		}
-		c.Close()
+		_ = c.Close()
 	}
 }
 
@@ -849,6 +870,8 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 // default MaxBufferedBytes (MaxFrameSize): the inbound queue counts each
 // message's segments plus 64 bytes, and refuses a message only behind
 // undelivered ones.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
 	const limit = 4096
 	server, serverAddress := listeningCluster(t, "3", 33, ClusterOptions{MaxFrameSize: limit})
@@ -875,6 +898,8 @@ func TestOSDClusterDefaultBufferDeliversMaximumFrame(t *testing.T) {
 // on the link that handshake installs, and may adopt it before the
 // handshake publishes it. The handshake then reuses that peer: every Dial
 // handle stays open, Accept returns the same peer, and nothing is refused.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 	const callers = 32
 	for round := 0; round < 10; round++ {
@@ -957,7 +982,7 @@ func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 		if s := server.State(); s.Peers != 1 || s.Accepted != 1 || s.Refused+s.Failed != 0 {
 			t.Fatalf("round %d: server state %+v", round, s)
 		}
-		server.Close()
-		client.Close()
+		_ = server.Close()
+		_ = client.Close()
 	}
 }

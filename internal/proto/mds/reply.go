@@ -119,7 +119,7 @@ func decodeInodeStat(d *wire.Decoder) cephmds.InodeStat {
 	s.FscryptAuth, s.FscryptFile = cloneOrNil(b.Bytes()), cloneOrNil(b.Bytes())
 	// optmetadata_multiton: a v1/compat1 envelope around the option vector.
 	// Its payload is preserved raw; DecodeOptionalMetadata interprets it.
-	if b.U8() != 1 || b.U8() != 1 {
+	if version := b.U8(); version != 1 || b.U8() != 1 {
 		b.Fail(wire.ErrVersion)
 	}
 	s.OptionalMetadata = cloneOrNil(b.Bytes())

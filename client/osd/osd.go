@@ -16,7 +16,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// ErrConnectionLimit means the client has no free OSD connection slot.
 var ErrConnectionLimit = errors.New("ceph: OSD connection limit reached")
+
+// ErrTargetChanged means the same OSD ID is already bound to another target.
 var ErrTargetChanged = errors.New("ceph: OSD ID already has a different connection target")
 
 // Target is chosen by the caller's routing layer. ID is the nonnegative OSD
@@ -209,7 +212,7 @@ func (o *Connection) open(ctx context.Context) error {
 			return err
 		}
 		if tr.GlobalID != auth.GlobalID {
-			tr.Conn.Close()
+			_ = tr.Conn.Close()
 			return fmt.Errorf("%w: OSD authenticated a different client identity", transport.ErrAuthentication)
 		}
 		config := c.core.SessionConfig()

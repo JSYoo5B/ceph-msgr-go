@@ -4,6 +4,7 @@ import (
 	"context"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"reflect"
 	"slices"
@@ -34,7 +35,7 @@ func TestCephManagerModulesIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { client.Close() })
+	t.Cleanup(func() { _ = client.Close() })
 	initial := nativeManagerSnapshot(t, ctx, client, controlDir, "initial")
 	if !slices.Contains(initial.Manager.EnabledModules, "iostat") || len(initial.Manager.AvailableModules) == 0 || len(initial.Manager.Standbys) == 0 {
 		t.Fatal("module fixture metadata missing", initial.Manager)
@@ -74,7 +75,7 @@ func TestCephManagerModulesIntegration(t *testing.T) {
 			t.Error("restore fixture iostat", err)
 			return
 		}
-		defer admin.Close()
+		defer cleanuptest.Close(admin)
 		cmd, _ := newCommand("mgr module enable", map[string]any{"module": "iostat"})
 		if _, err := admin.MonCommand(cleanup, cmd); err != nil {
 			t.Error("restore fixture iostat", err)

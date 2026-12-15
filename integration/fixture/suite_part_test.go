@@ -163,17 +163,17 @@ func (f *fakeSuites) steps() suiteSteps {
 		},
 		run: func(_ context.Context, suite, selector string, w io.Writer) error {
 			f.runs = append(f.runs, suite+" "+selector)
-			fmt.Fprintf(w, "Running Ceph test suite: %s\n", suite)
+			_, _ = fmt.Fprintf(w, "Running Ceph test suite: %s\n", suite)
 			selects := regexp.MustCompile(selector)
 			for _, test := range f.tests[suite] {
 				if !selects.MatchString(test) {
 					continue
 				}
-				fmt.Fprintf(w, "=== RUN   %s\n", test)
+				_, _ = fmt.Fprintf(w, "=== RUN   %s\n", test)
 				if !f.silent[test] {
 					// Split the verdict over two writes.
-					fmt.Fprintf(w, "--- PASS: %s", test)
-					fmt.Fprintf(w, " (0.01s)\n")
+					_, _ = fmt.Fprintf(w, "--- PASS: %s", test)
+					_, _ = fmt.Fprintf(w, " (0.01s)\n")
 				}
 			}
 			return f.fails[suite]

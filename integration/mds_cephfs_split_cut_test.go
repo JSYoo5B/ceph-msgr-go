@@ -252,7 +252,7 @@ func (c *splitCutConn) Write(p []byte) (int, error) {
 		w.Refused = true
 		r.Writes = append(r.Writes, w)
 		c.cut.cut, r.RefusedBytes, r.Refused, r.CutAt = true, len(p), w.Frame, time.Now()
-		c.Conn.Close()
+		_ = c.Close()
 		return 0, errors.New("test cut of the split reconnect connection between fragments")
 	}
 	n, err := c.Conn.Write(p)
@@ -328,7 +328,7 @@ func splitCutClient(t *testing.T, ctx context.Context, identity, keyPath string,
 	if err != nil {
 		t.Fatal("authenticate split client", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 

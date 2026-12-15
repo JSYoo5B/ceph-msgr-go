@@ -231,7 +231,7 @@ func TestServeRecordsAnExitBeforeAcquiringResources(t *testing.T) {
 			for _, entry := range os.Environ() {
 				if variable, _, _ := strings.Cut(entry, "="); strings.HasPrefix(variable, "CEPH_MSGR_") {
 					t.Setenv(variable, "")
-					os.Unsetenv(variable)
+					_ = os.Unsetenv(variable)
 				}
 			}
 			for variable, value := range tc.env {

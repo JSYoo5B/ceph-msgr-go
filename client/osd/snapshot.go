@@ -43,6 +43,8 @@ type SnapshotList struct {
 	Clones   []Clone
 }
 
+// Clone describes a snapshot clone or the head in a SnapshotList.
+// Overlap records extents shared with the next newer version.
 type Clone struct {
 	ID        uint64
 	Snapshots []uint64

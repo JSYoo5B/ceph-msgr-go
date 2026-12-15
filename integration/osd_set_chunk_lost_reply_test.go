@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -65,7 +66,7 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 		t.Fatal("seeded source or unreferenced target missing")
 	}
 	setup := mutationConnection(t, setupClient, ctx, route)
-	defer setup.Close()
+	defer cleanuptest.Close(setup)
 	want := setChunkGoRefs(pools.ids[1], setChunkGoRef{source, route.Hash})
 
 	// Only the subject uses this gate. Its only OSD request addresses source;
@@ -98,9 +99,9 @@ func TestCephManifestSetChunkLostReplyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	handle := mutationConnection(t, client, ctx, route)
-	defer handle.Close()
+	defer cleanuptest.Close(handle)
 	if err := gate.Arm([]byte(source)); err != nil {
 		t.Fatal(err)
 	}

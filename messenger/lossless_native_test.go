@@ -22,6 +22,8 @@ import (
 // each produced by the decision that sends it. The vectors are the "frames"
 // set of internal/cephx/testdata/mon-role-native-provenance.json, whose
 // producer hashes the cephx package test binds.
+//
+//spec:vector MON daemon role
 func TestLosslessFramesMatchNativeAssembly(t *testing.T) {
 	frames := monRoleNativeFrames(t)
 	self := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}

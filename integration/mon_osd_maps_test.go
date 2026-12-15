@@ -16,6 +16,7 @@ import (
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -119,7 +120,7 @@ func TestCephMonOSDMapsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	baseline := waitMonOSDEpoch(t, ctx, stream, epoch)
 	if len(baseline.FullMaps) != 1 {
 		t.Fatal("continuous zero cursor did not provide full baseline")
@@ -198,18 +199,18 @@ func TestCephMonOSDMapsRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	fault.cleanupAfterClientClose(t, c)
 	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	stream, err := osd.WatchMaps(ctx, c, osd.MapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	initial, err := stream.Next(ctx)
 	if err != nil {
 		t.Fatal(err)

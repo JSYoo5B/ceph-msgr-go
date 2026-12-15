@@ -14,9 +14,9 @@ func testStreamRelay(t *testing.T) (*StreamRelay, net.Conn) {
 	remote, peer := net.Pipe()
 	relay := NewStreamRelay(remote)
 	deadline := time.Now().Add(3 * time.Second)
-	relay.SetDeadline(deadline)
-	peer.SetDeadline(deadline)
-	t.Cleanup(func() { relay.Close(); peer.Close(); relay.Wait() })
+	_ = relay.SetDeadline(deadline)
+	_ = peer.SetDeadline(deadline)
+	t.Cleanup(func() { _ = relay.Close(); _ = peer.Close(); relay.Wait() })
 	return relay, peer
 }
 
@@ -80,7 +80,7 @@ func TestStreamRelayPausePreservesWriteDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitGate(t, relay.WriteBlocked)
-	relay.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
+	_ = relay.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
 	var timeout net.Error
 	if err := <-finished; !errors.As(err, &timeout) || !timeout.Timeout() {
 		t.Fatal("paused development relay ignored the connection deadline", err)
@@ -101,7 +101,7 @@ func TestStreamRelayCloseReleasesBothPausedWorkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitGate(t, relay.ReadBlocked)
-	relay.Close()
+	_ = relay.Close()
 	relay.Wait()
 	if err := <-finished; err == nil {
 		t.Fatal("Close did not interrupt the blocked writer")

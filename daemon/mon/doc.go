@@ -1,8 +1,8 @@
-// Package mon is the MON daemon role (protocol stage 3, SPEC.md "Protocol
-// stages"): the sessions, authentication and messages a MON endpoint uses
-// with other daemons and clients (Endpoint, Listener and Peer, the MON's
-// MGR session and the MON message codecs), and the boundary between this
-// library and the consumer that implements a monitor above it. All three
+// Package mon provides the sessions, authentication and messages a MON
+// endpoint uses with other daemons and clients.
+//
+// Endpoint, Listener and Peer expose the protocol to a consumer that
+// implements a monitor. All three
 // parts of the role's contract are implemented, and the contract of each
 // item lives in the doc comments of its code (listed under each part). This
 // package documentation keeps the shared source facts and the scope each
@@ -222,11 +222,12 @@
 //     MTimeCheck2 maps are encoded with the session features.
 //
 // Decision (feature advertisement), following the stock MON's messenger policy
-// for each session type (SPEC.md "Reference and release admission"). The
+// for each session type (see "Reference and release admission" in the
+// module root's SPEC.md). The
 // repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
 // (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
 // (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61)
-// (TestFeatureMasksByRole in internal/policy/feature_masks_test.go). Of
+// (internal/policy.TestFeatureMasksByRole). Of
 // these, SERVER_NAUTILUS selects MForward's header (messages/MForward.h line
 // 73), is asserted by MMonJoin (messages/MMonJoin.h line 62) and selects the
 // entity_addr_t encoding (msg/msg_types.h line 487), and CEPHX_V2 selects the
@@ -449,7 +450,7 @@
 // subscriptions, command execution, caps enforcement and every reply's
 // content.
 //
-// Decision. No MON-side dispatch guard (caps, epoch sanitizing, synchronizing
+// Decision (dispatch). No MON-side dispatch guard (caps, epoch sanitizing, synchronizing
 // state, stray-message dropping, waitlisting) runs inside the library. Each
 // message is delivered with what the guard needs (authenticated identity and
 // caps, header versions, session generation), and the consumer applies the
@@ -457,7 +458,7 @@
 //
 // # Part 1: sessions and authentication
 //
-// Implemented. The contract of each item is in the doc comments of its code:
+// The following APIs document the implemented contracts:
 // the lossless MON-peer registry, connector and acceptor (messenger.Lossless,
 // messenger.Link and messenger.Accept), the MON-peer and
 // MON-to-MGR authorizers and the MON-peer verifier
@@ -481,8 +482,9 @@
 //     peer type keeps the stateless server, which answers every reconnect
 //     with SESSION_RESET. A stock MON resumes MON-peer sessions by cookie under
 //     lossless_peer_reuse, so this part implements that resumption for
-//     MON-peer sessions; SPEC.md "Messenger and CephX" scopes the absence of
-//     cookie resume to CLIENT sessions, which stay stateless here.
+//     MON-peer sessions. "Messenger and CephX" in the module root's SPEC.md
+//     scopes the absence of cookie resume to CLIENT sessions, which stay
+//     stateless here.
 //  2. A MON-peer connector with the same lossless policy, presenting gid =
 //     rank and a nonzero client cookie, and handling both reset forms as
 //     native does.
@@ -500,7 +502,7 @@
 //     -EBUSY.
 //
 // Public handoff contract (Decision, modelled on mgr.Daemon.Listen, presence.Peer and
-// presence.PeerIdentity in daemon/presence/listener.go):
+// presence.PeerIdentity in daemon/presence):
 //
 //   - An accepted or dialed peer is published only after
 //     SERVER_IDENT/CLIENT_IDENT and the consumer's Authorize decision. Its
@@ -515,7 +517,7 @@
 //     decoded forms; a resumption does not deliver a message twice.
 //     Undelivered bytes are bounded per peer, and overflow ends that peer with
 //     a dedicated cause, never by dropping messages silently.
-//   - Sends report not sent (ErrNotSent, as in daemon/presence/peer_messages.go:
+//   - Sends report not sent (messenger.ErrNotSent, as in daemon/presence:
 //     known not to have started on the wire), written but unacknowledged
 //     (uncertain), or acknowledged (the peer's msgr2 ACK covers it: its
 //     messenger received it, not that its handler ran). A handle from an older
@@ -578,10 +580,9 @@
 //
 // # Part 2: MON-to-MON quorum and store synchronization
 //
-// Implemented. The contract of each message is in the doc comments of its
-// code: the codecs in internal/proto/codec (codec.go) and internal/proto/mon (mon_quorum.go), the
-// public types, decoding of InboundMessage and Peer.SendMessage in
-// this package (messages.go). The evidence is TestMonCodecsRoundTripAndRefuse
+// The implementation covers the codecs in internal/proto/codec and
+// internal/proto/mon, the public types, decoding of InboundMessage and
+// Peer.SendMessage in this package. The evidence is TestMonCodecsRoundTripAndRefuse
 // and TestMonNestedMessageBounds (internal/proto/mon), TestMonMessagesDecodeNative
 // and TestMonMessagesRefuseNative (this package, native vectors of
 // internal/proto/mon/testdata/mon-service-native-provenance.json) and
@@ -717,12 +718,10 @@
 //
 // # Part 3: client and daemon service traffic
 //
-// Implemented. The contract of each message is in the doc comments of its
-// code: the codecs in internal/proto/mon (mon_service.go), internal/proto/osd
-// (mon_service_osd.go), internal/proto/mgr (mon_service_mgr.go), internal/proto/maps (mgr_beacon_decode.go) and internal/proto/mds,
-// the client, OSD, MDS and MGR session masks in internal/policy
-// (mon_role.go), and the public types and Peer.SendMessage in this package
-// (messages.go). The evidence is TestMonMessagesDecodeNative,
+// The implementation covers the codecs in internal/proto/mon, internal/proto/osd,
+// internal/proto/mgr, internal/proto/maps and internal/proto/mds, the client,
+// OSD, MDS and MGR session masks in internal/policy, and the public types
+// and Peer.SendMessage in this package. The evidence is TestMonMessagesDecodeNative,
 // TestMonMessagesEncodeNative and TestMonMessagesRefuseNative (this package),
 // TestMonServiceOSDControlMatchesNative and TestMonServicePingMatchesNative
 // (internal/proto/mon and internal/proto/osd, over the existing OSD-role and MPing native vectors) and

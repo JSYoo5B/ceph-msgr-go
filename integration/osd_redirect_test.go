@@ -48,7 +48,7 @@ func TestCephOSDRedirectIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
-			o.Close()
+			_ = o.Close()
 		}
 	}()
 	send := func(object string, op osd.Operation) (osd.Reply, error) {

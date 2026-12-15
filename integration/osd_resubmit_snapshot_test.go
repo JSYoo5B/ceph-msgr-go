@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -73,7 +74,7 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	o := mutationConnection(t, client, ctx, route)
 
 	updated := bytes.Repeat([]byte("snap-updated\xff"), 180)
@@ -119,10 +120,10 @@ func TestCephOSDResubmitSnapshotIntegration(t *testing.T) {
 	if !errors.As(lost.err, &unknown) || lost.reply.Submission.Transaction == 0 {
 		t.Fatal("the withheld snapshotted write must end as an unknown outcome", lost.err)
 	}
-	o.Close()
+	_ = o.Close()
 
 	n := mutationConnection(t, client, ctx, route)
-	defer n.Close()
+	defer cleanuptest.Close(n)
 	again := snapWrite
 	again.Resubmit, again.RetryAttempt = &lost.reply.Submission, 1
 	resolved, err := n.Request(ctx, again)

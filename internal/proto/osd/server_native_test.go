@@ -123,6 +123,8 @@ const (
 // TestServerRequestDecodesNative decodes the native MOSDOp vectors: the
 // replicated request in its 9/3 and 8/3 forms, the shard request with an
 // explicit request ID, and the refusal of 7/3 and 6/3.
+//
+//spec:vector OSD daemon client operation traffic
 func TestServerRequestDecodesNative(t *testing.T) {
 	vectors := peerVectors(t)
 	for _, name := range []string{"op-v9", "op-v8"} {
@@ -170,6 +172,8 @@ func TestServerRequestDecodesNative(t *testing.T) {
 // sends from the values the native producer used and compares front and
 // data with the native vector byte for byte; it decodes what a client
 // sends.
+//
+//spec:vector OSD daemon client operation traffic
 func TestServerEncodersMatchNative(t *testing.T) {
 	vectors := peerVectors(t)
 	replyOps := func(read, stat []byte) []cephosd.ReplyOperation {

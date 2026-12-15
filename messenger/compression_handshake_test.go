@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
@@ -59,7 +60,7 @@ func TestCRCHandshakePublishesAndUsesTheSelectedCompression(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer tr.Conn.Close()
+			defer cleanuptest.Close(tr.Conn)
 			if tr.Compression != Compression(method) {
 				t.Fatalf("published compression %d, want %d", tr.Compression, method)
 			}
@@ -102,7 +103,7 @@ func TestHandshakeSkipsCompressionWhenPeerBannerLacksIt(t *testing.T) {
 		if tr.Compression != CompressionNone {
 			t.Fatalf("mode %d published compression %d", mode, tr.Compression)
 		}
-		tr.Conn.Close()
+		_ = tr.Conn.Close()
 		if err := <-peerDone; err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrClosedPipe) {
 			t.Fatalf("mode %d peer: %v", mode, err)
 		}

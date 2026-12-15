@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 	"time"
 )
@@ -139,7 +140,7 @@ func TestCephOSDErasureOptimizedK2M2DegradedReadCompoundIntegration(t *testing.T
 	t.Run("degraded-data-shard-decoded", func(t *testing.T) {
 		model := models[shardName]
 		o := mutationConnection(t, r.c, ctx, shardNow)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		for _, tc := range []struct {
 			name string
 			ops  []readCompoundOp
@@ -165,7 +166,7 @@ func TestCephOSDErasureOptimizedK2M2DegradedReadCompoundIntegration(t *testing.T
 		model := models[primaryName]
 		ops := []readCompoundOp{rcRead(0, uint64(size/2)), rcRead(uint64(size/2), uint64(size/2))}
 		o := mutationConnection(t, r.c, ctx, primaryNow)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		call, stop := context.WithTimeout(ctx, 90*time.Second)
 		reply, err := o.Request(call, r.request(primaryNow, opsOf(ops)...))
 		stop()
@@ -194,7 +195,7 @@ func TestCephOSDErasureOptimizedK2M2DegradedReadCompoundIntegration(t *testing.T
 		route := r.place(name)
 		o := mutationConnection(t, r.c, ctx, route)
 		reply, err := o.Request(ctx, r.request(route, rcRead(0, uint64(size)).op, rcAssert(model.version).op))
-		o.Close()
+		_ = o.Close()
 		if err != nil || reply.Code != 0 || !bytes.Equal(reply.Operations[0].Data, model.data) {
 			t.Fatal("a fresh session does not read the seeded head", name, reply.Code, err)
 		}

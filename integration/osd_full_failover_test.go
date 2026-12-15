@@ -117,7 +117,7 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	if !errors.As(lost.err, &unknown) {
 		t.Fatal("the held write must end as an unknown outcome when its primary dies", lost.reply.Code, lost.err)
 	}
-	o.Close()
+	_ = o.Close()
 	moved := poolPlace(t, ctx, 1, "full-failover-held", "")
 	for deadline := time.Now().Add(90 * time.Second); moved.ID == held.ID; moved = poolPlace(t, ctx, 1, "full-failover-held", "") {
 		if time.Now().After(deadline) {
@@ -128,7 +128,7 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	// Each object goes to its own current primary; the killed OSD is down.
@@ -156,7 +156,7 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	t.Logf("primary osd.%d -> osd.%d (epoch %d -> %d); held write ended unknown (%v); FULL_TRY -28, FULL_FORCE ONDISK", held.ID, moved.ID, held.Epoch, moved.Epoch, lost.err)
 
 	for _, connection := range connections {
-		connection.Close()
+		_ = connection.Close()
 	}
 	clear(connections)
 	nativeFullRatios(t, ctx, restore)

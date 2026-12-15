@@ -153,7 +153,7 @@ func copyUncommittedReplica(t *testing.T, ctx context.Context, pools ownedPools,
 	receipt.Stalled.Trigger = trigger
 	triggerConn := mutationConnection(t, r.client, ctx, triggerRoute)
 	copyConn := mutationConnection(t, r.client, ctx, route)
-	t.Cleanup(func() { triggerConn.Close(); copyConn.Close() })
+	t.Cleanup(func() { _ = triggerConn.Close(); _ = copyConn.Close() })
 	armed := guard.arm()
 	work, cancel := context.WithDeadline(ctx, armed.Add(copyCommitStallDelay-20*time.Second))
 	defer cancel()
@@ -227,8 +227,8 @@ func copyUncommittedReplica(t *testing.T, ctx context.Context, pools ownedPools,
 	receipt.Stalled.HeldFor = heldFor.String()
 	receipt.BarrierEpoch, receipt.BarrierReqid, receipt.BarrierPoint, receipt.BarrierEvents = route.Epoch, op.Reqid, op.FlagPoint, op.Events
 	receipt.Stalled.CopyPoint, receipt.Stalled.CopyEvents = op.FlagPoint, op.Events
-	copyConn.Close()
-	triggerConn.Close()
+	_ = copyConn.Close()
+	_ = triggerConn.Close()
 	lost := awaitPrecommitUnknown(t, work, done, r.gid, copyPrimaryCopyIncarnation, op.TID, route.Epoch)
 	receipt.Unknown = &copyChunkUnknown{TID: lost.reply.Submission.Transaction, GlobalID: r.gid, Incarnation: copyPrimaryCopyIncarnation, Epoch: route.Epoch, Cause: outcomeCause(lost.err)}
 	triggerLost := awaitPrecommitUnknown(t, work, triggerDone, r.gid, copyStallTriggerIncarnation, triggerOp.TID, triggerRoute.Epoch)

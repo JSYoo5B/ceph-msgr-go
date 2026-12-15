@@ -100,7 +100,7 @@ type AcceptPolicy struct {
 	// lossless registry, whose Target and PeerID are then unset. A non-nil
 	// error refuses the peer without a frame.
 	CheckIdentity func(AcceptedPeer) error
-	// Lossless, when set, holds the sessions of its peer type (lossless.go):
+	// Lossless, when set, holds the sessions of its peer type:
 	// CLIENT_IDENT and SESSION_RECONNECT of that type are decided against
 	// its existing sessions, as native handle_existing_connection and
 	// handle_reconnect do, and an admitted connection is handed to its
@@ -183,10 +183,8 @@ var ErrPeerIdentity = errors.New("ceph messenger: peer identity does not match i
 // allows, or another authentication method than its Verifier's.
 var ErrModeRefused = errors.New("ceph messenger: no acceptable authentication method or connection mode")
 
-const (
-	errnoEOPNOTSUPP int32 = -95
-	maxAcceptFrames       = 8
-)
+const errnoEOPNOTSUPP int32 = -95
+const maxAcceptFrames = 8
 
 // Accept takes ownership of conn, closing it on failure, and runs the
 // accepting handshake under policy. ctx and timeout govern only the
@@ -201,7 +199,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 	cancelDone := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		defer close(cancelDone)
-		conn.Close()
+		_ = conn.Close()
 	})
 	stopped := false
 	defer func() {
@@ -209,7 +207,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 			<-cancelDone
 		}
 		if err != nil {
-			conn.Close()
+			_ = conn.Close()
 			if ctx.Err() != nil && !refused {
 				err = ctx.Err()
 			}
@@ -247,7 +245,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 	}
 	defer func() {
 		// A claimed lossless session that this connection did not complete
-		// goes back to its previous state (lossless.go).
+		// goes back to its previous state.
 		if err != nil && a.claim != nil {
 			a.claim.abort(err)
 		}
@@ -271,7 +269,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 		a.peer.Link, a.peer.Published = claim.link, claim.fresh
 		if !claim.complete(t, a.peer, a.policy.ServerID, a.policy.ServerEpoch) {
 			// The session closed while this connection was completing it.
-			conn.Close()
+			_ = conn.Close()
 			return nil, a.peer, &AcceptError{Stage: AcceptIdentification, Err: ErrClosed}
 		}
 		return nil, a.peer, nil
@@ -315,7 +313,7 @@ func (a *acceptor) read() (transport.Frame, error) {
 // it, and the stock peer closes. Whatever ends the wait, the refusal is the
 // connection's terminal cause.
 func (a *acceptor) awaitClose(refusal error) error {
-	a.r.Read()
+	_, _ = a.r.Read()
 	return refusal
 }
 
@@ -430,7 +428,7 @@ func u64Payload(v uint64) []byte {
 }
 
 // The payload encoders below are the acceptor's control frames, compared
-// with natively assembled frames in accept_native_test.go.
+// with natively assembled frames in TestAcceptFramesMatchNativeAssembly.
 
 // helloPayload is this entity type and the peer's socket address.
 func (a *acceptor) helloPayload() []byte {

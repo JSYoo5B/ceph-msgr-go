@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -52,7 +53,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer old.Close()
+	defer cleanuptest.Close(old)
 	initialID := old.Snapshot().GlobalID
 	if err := fixtureRecoveryRead(ctx, old, true); err != nil {
 		t.Fatal("original credential MGR command", err)
@@ -98,7 +99,7 @@ func TestCephReplacedCredentialIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("explicit new-key client authentication", err)
 	}
-	defer fresh.Close()
+	defer cleanuptest.Close(fresh)
 	if err := fixtureRecoveryRead(ctx, fresh, false); err != nil {
 		t.Fatal("new credential MON command", err)
 	}

@@ -61,7 +61,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 			var peer net.Conn
 			peerWaited := false
 			t.Cleanup(func() {
-				listener.Close()
+				_ = listener.Close()
 				if peer == nil {
 					select {
 					case peer = <-accepted:
@@ -69,11 +69,14 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 					}
 				}
 				if peer != nil {
-					peer.Close()
+					_ = peer.Close()
 				}
 				if !peerWaited {
 					select {
-					case <-peerDone:
+					case err := <-peerDone:
+						if err != nil {
+							t.Logf("worker exited with %v", err)
+						}
 					case <-time.After(3 * time.Second):
 						t.Error("TCP peer did not stop after connection cleanup")
 					}
@@ -89,7 +92,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { c.Close() })
+			t.Cleanup(func() { _ = c.Close() })
 			select {
 			case peer = <-accepted:
 			case <-ctx.Done():

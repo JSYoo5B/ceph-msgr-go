@@ -152,7 +152,7 @@ func logFrameLimitWatch(t *testing.T, c *Client, ctx context.Context, gated bool
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { stream.Close() })
+		t.Cleanup(func() { _ = stream.Close() })
 		return stream, nil
 	}
 	base, cancel := context.WithCancel(ctx)
@@ -164,7 +164,7 @@ func logFrameLimitWatch(t *testing.T, c *Client, ctx context.Context, gated bool
 	c.core.WG.Add(1)
 	c.core.Mu.Unlock()
 	go stream.run()
-	t.Cleanup(func() { gate.Unblock(); stream.Close() })
+	t.Cleanup(func() { gate.Unblock(); _ = stream.Close() })
 	return stream, gate
 }
 
@@ -233,7 +233,7 @@ func logFrameLimitFixture(t *testing.T, mode string) (*Client, context.Context, 
 		releaseClose()
 		cancel()
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 		mu.Lock()
 		owned := append([]*logTestPeer(nil), all...)
@@ -241,7 +241,7 @@ func logFrameLimitFixture(t *testing.T, mode string) (*Client, context.Context, 
 		cleanup, finish := context.WithTimeout(context.Background(), 5*time.Second)
 		defer finish()
 		for _, p := range owned {
-			p.conn.Close()
+			_ = p.conn.Close()
 			clienttest.AwaitCleanup(t, cleanup, p.done)
 		}
 	})

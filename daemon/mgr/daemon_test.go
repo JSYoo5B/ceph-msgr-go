@@ -16,6 +16,7 @@ import (
 
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -87,7 +88,7 @@ func TestMgrDaemonIdentityTicketsBeaconAndMapRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	c := f.Next(t)
 	identity := d.Identity()
 	if identity != (presence.Identity{Entity: "mgr.x", Name: "x", GlobalID: 4242, FSID: ceph.FSID{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}}) {
@@ -182,7 +183,7 @@ func TestMgrDaemonRenewsTicketsInSessionAndRefreshesOnInvalidation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	c := f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -224,7 +225,7 @@ func TestMgrDaemonStaleRotatingReplyCannotRepublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	first := f.Next(t)
 	select {
 	case <-parked:
@@ -236,7 +237,7 @@ func TestMgrDaemonStaleRotatingReplyCannotRepublish(t *testing.T) {
 	f.Mu.Lock()
 	f.AuthEpoch = 1
 	f.Mu.Unlock()
-	first.Conn.Close()
+	_ = first.Conn.Close()
 	f.Next(t)
 	wait, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -258,8 +259,8 @@ func TestMgrDaemonReconnectReclaimsGlobalIDAndFencesAnotherID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
-	f.Next(t).Conn.Close()
+	defer cleanuptest.Close(d)
+	_ = f.Next(t).Conn.Close()
 	second := f.Next(t)
 	state := waitDaemon(t, d, func(s State) bool { return s.Monitor.Ready && s.Monitor.Generation == 2 })
 	f.Mu.Lock()
@@ -273,7 +274,7 @@ func TestMgrDaemonReconnectReclaimsGlobalIDAndFencesAnotherID(t *testing.T) {
 	if err := d.SendBeacon(ctx, Beacon{}); err != nil {
 		t.Fatal("beacon after reconnection", err)
 	}
-	second.Conn.Close()
+	_ = second.Conn.Close()
 	state = waitDaemon(t, d, func(s State) bool { return s.Err != nil })
 	if !errors.Is(state.Err, presence.ErrIdentityChanged) {
 		t.Fatal("a new global ID was not fenced", state.Err)
@@ -294,7 +295,7 @@ func TestMgrDaemonMapOverflowFailsClosedAfterDraining(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	c := f.Next(t)
 	for epoch := uint32(2); epoch <= 4; epoch++ {
 		if err := c.Push(daemontest.MgrMap(epoch, 99, false, nil, 4242)); err != nil {
@@ -323,7 +324,7 @@ func TestMgrDaemonBeaconSurvivesCallerCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	f.Next(t)
 	const beacons = 50
 	for i := range beacons {
@@ -360,7 +361,7 @@ func TestMgrDaemonRetiresSessionWithUnansweredAuthRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	first := f.Next(t)
 	// Keep the first transport live, so only the request deadline can end it.
 	live := make(chan struct{})
@@ -433,7 +434,7 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer d.Close()
+			defer cleanuptest.Close(d)
 			c := f.Next(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -442,7 +443,7 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 			}
 			switch {
 			case test.reconnect:
-				c.Conn.Close()
+				_ = c.Conn.Close()
 			case test.message != nil:
 				if err := c.Push(*test.message); err != nil {
 					t.Fatal(err)
@@ -505,7 +506,7 @@ func TestMgrDaemonSettlesFatalCauseBeforeCloseCallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	defer close(release) // before Close, which waits for the held callback
 	first := f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -573,7 +574,7 @@ func TestMgrDaemonEndedSessionCannotPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	defer close(hold)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -606,7 +607,7 @@ func idleCore(t *testing.T) *daemoncore.Daemon {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
+	t.Cleanup(func() { _ = d.Close() })
 	return d
 }
 

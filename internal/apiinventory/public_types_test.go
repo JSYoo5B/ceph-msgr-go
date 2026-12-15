@@ -1,4 +1,4 @@
-package ceph
+package apiinventory
 
 import (
 	"bufio"
@@ -27,7 +27,7 @@ const modulePath = "github.com/JSYoo5B/ceph-msgr-go"
 // that hold only tests.
 func moduleExports(t *testing.T) (exports map[string]string, public []string) {
 	t.Helper()
-	root, err := filepath.Abs("..")
+	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestPublicPackagesExposeNoInternalType(t *testing.T) {
 	if len(public) < 15 {
 		t.Fatalf("found only %d public packages: %q", len(public), public)
 	}
-	root, err := filepath.Abs("..")
+	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}

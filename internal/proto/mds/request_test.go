@@ -232,10 +232,10 @@ func FuzzDecodeTrace(f *testing.F) {
 	encodeTestInode(&e, 1, "x")
 	f.Add(e.Data, false, true)
 	f.Fuzz(func(t *testing.T, raw []byte, dentry, target bool) {
-		DecodeTrace(raw, dentry, target)
-		DecodeReaddir(raw)
-		DecodeSnapTrace(raw)
-		DecodeXattrs(raw)
-		DecodeOptionalMetadata(raw)
+		_, _ = DecodeTrace(raw, dentry, target)
+		_, _ = DecodeReaddir(raw)
+		_, _ = DecodeSnapTrace(raw)
+		_, _ = DecodeXattrs(raw)
+		_, _ = DecodeOptionalMetadata(raw)
 	})
 }

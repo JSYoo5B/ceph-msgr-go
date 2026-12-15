@@ -3,7 +3,7 @@
 // commands, CephFS MDS sessions with their requests, capabilities and
 // reconnect, and the MON FSMap-user and MDSMap watches. Callers own command
 // construction, result interpretation and path, inode, cache and writeback
-// state. See README.md for the current verification status.
+// state.
 //
 // The functions of this package take the control.Client that owns the
 // connection: Open, WatchFSMapUser, WatchMaps and ClientFeatures. The context
@@ -32,4 +32,15 @@
 // The errors of the control API, such as control.ErrManagerChanged, are
 // package control's; this package defines only the errors of the connections
 // it opens and does not redeclare, alias or forward any other name.
+//
+// Merge replies from RequestCall.Wait and pushes from Session.Next in
+// Arrival order. A capability message's IssueSeq identifies the cap
+// sequence in the last reply that issued the cap. Apply that reply first.
+// Otherwise the consumer can miss a revoke acknowledgement, leaving the
+// MDS lock transition and requests behind it waiting indefinitely.
+//
+// Stock MDS sessions have exercised SESSION_RETRY and SESSION_RETRY_GLOBAL.
+// The client refuses WAIT, covered by native frame vectors and synthetic
+// handshakes. A racing RETRY_GLOBAL, session event overflow and cancellation
+// during OPEN have no live evidence.
 package mds

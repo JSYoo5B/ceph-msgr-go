@@ -2,18 +2,18 @@ package integration_test
 
 import (
 	"context"
-	"encoding/binary"
+
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
+
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -62,10 +62,6 @@ func snapWrite(offset uint64, data []byte) snapOracleAction {
 
 func snapSetXattr(name, value []byte) snapOracleAction {
 	return snapOracleAction{omapWriteAction: omapWriteAction{Op: "setxattr", Value: value}, Name: name}
-}
-
-func snapRemoveXattr(name []byte) snapOracleAction {
-	return snapOracleAction{omapWriteAction: omapWriteAction{Op: "rmxattr"}, Name: name}
 }
 
 func snapDelete() snapOracleAction {
@@ -117,20 +113,6 @@ type snapObjectInfo struct {
 	ExpectedObjectSize uint64   `json:"expected_object_size"`
 	ExpectedWriteSize  uint64   `json:"expected_write_size"`
 	AllocHintFlags     uint32   `json:"alloc_hint_flags"`
-}
-
-// parseSnapEversion splits an eversion_t dump ("epoch'version").
-func parseSnapEversion(text string) (epoch uint32, version uint64, err error) {
-	left, right, ok := strings.Cut(text, "'")
-	if !ok {
-		return 0, 0, fmt.Errorf("invalid native eversion %q", text)
-	}
-	e, err := strconv.ParseUint(left, 10, 32)
-	if err != nil {
-		return 0, 0, err
-	}
-	version, err = strconv.ParseUint(right, 10, 64)
-	return uint32(e), version, err
 }
 
 type snapOracleEntry struct {
@@ -383,7 +365,7 @@ func nativeSnapOracle(t *testing.T, ctx context.Context, base osdFixtureOracle, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err = io.ReadAll(io.LimitReader(f, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
 		t.Fatal("snapshot oracle receipt exceeds bound", err)
@@ -458,33 +440,6 @@ func nativeDecodeSnapList(t *testing.T, ctx context.Context, base osdFixtureOrac
 		t.Fatal("native dencoder receipt lacks the decoded result")
 	}
 	return *result.Decoded
-}
-
-// Test-only encoding used solely to exercise the native dencoder path.
-func snapListResponse(seq uint64, clones []snapDencoderClone) []byte {
-	le := binary.LittleEndian
-	var body []byte
-	body = le.AppendUint32(body, uint32(len(clones)))
-	for _, clone := range clones {
-		id := clone.ID
-		if clone.Head {
-			id = snapOracleHead
-		}
-		var c []byte
-		c = le.AppendUint64(c, id)
-		c = le.AppendUint32(c, uint32(len(clone.Snapshots)))
-		for _, snap := range clone.Snapshots {
-			c = le.AppendUint64(c, snap)
-		}
-		c = le.AppendUint32(c, uint32(len(clone.Overlaps)))
-		for _, overlap := range clone.Overlaps {
-			c = le.AppendUint64(le.AppendUint64(c, overlap[0]), overlap[1])
-		}
-		c = le.AppendUint64(c, clone.Size)
-		body = append(le.AppendUint32(append(body, 1, 1), uint32(len(c))), c...)
-	}
-	body = le.AppendUint64(body, seq)
-	return append(le.AppendUint32([]byte{2, 1}, uint32(len(body))), body...)
 }
 
 // cleanupSnapOracle removes owned heads and then owned snap ids. Removed snaps

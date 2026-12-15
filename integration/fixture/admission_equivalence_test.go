@@ -121,7 +121,7 @@ func legacyRBDMirror(p profile) bool {
 }
 
 func legacyPoolModeAllowed(p profile, mode string) bool {
-	if mode == "pginterval" && !(legacyShardHistory(p) && slices.Contains(legacyPGIntervalSelectors, legacyRun(p))) {
+	if mode == "pginterval" && (!legacyShardHistory(p) || !slices.Contains(legacyPGIntervalSelectors, legacyRun(p))) {
 		return false
 	}
 	return slices.Contains(legacyOwnedPoolModes, mode) && (p.osd == "1" || legacyMgrColdBootstrap(p) && (mode == "mgrstate" || mode == "servicewatch"))

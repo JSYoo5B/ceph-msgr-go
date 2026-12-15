@@ -20,6 +20,8 @@ import (
 // whose transmission had already started reports it as the Cause of an
 // OutcomeUnknownError instead.
 var ErrClosed = errors.New("ceph: client closed")
+
+// ErrRetired rejects a new Call or CallAt after Session.Retire.
 var ErrRetired = errors.New("ceph: session retired")
 
 // ErrKeepaliveTimeout means an established connection received no complete
@@ -129,6 +131,9 @@ func (r *request) releaseUnstarted() {
 	}
 }
 
+// Config controls one session's writes, keepalives, reply matching and recovery.
+// Set a positive WriteTimeout for each frame write. Zero keepalive interval
+// and timeout select 15 and 45 seconds respectively.
 type Config struct {
 	WriteTimeout, KeepaliveInterval, KeepaliveTimeout time.Duration
 	// OSD request identities must not restart on a new connection belonging to
@@ -169,6 +174,8 @@ type Config struct {
 	Replies map[uint16]uint16
 }
 
+// Session runs the reader, ordered writer and keepalive workers over a
+// negotiated transport. Call Start to begin processing and Fail to shut down.
 type Session struct {
 	transport      *Transport
 	config         Config
@@ -207,6 +214,10 @@ type Session struct {
 	beforeStartLock func()
 }
 
+// New takes ownership of t and returns a session ready for Start. The reader
+// passes messages outside Config.Replies to onMessage if set. Returning an
+// error ends the session. The first Fail calls onClose, if set, after closing
+// the connection. Neither callback may wait for the session to exit.
 func New(t *Transport, config Config, onMessage func(message.Message) error, onClose func(error)) *Session {
 	if config.KeepaliveInterval == 0 {
 		config.KeepaliveInterval = 15 * time.Second
@@ -249,6 +260,9 @@ func (s *Session) startLoopsLocked(t *Transport, resend []message.Message) {
 	go s.writeLoop(t, epoch, stop, loops, resend)
 	go s.keepaliveLoop(epoch, stop, loops)
 }
+
+// Start launches the session workers once. Calling it again or after Fail
+// has no effect.
 func (s *Session) Start() {
 	s.startOnce.Do(func() {
 		s.mu.Lock()
@@ -261,18 +275,29 @@ func (s *Session) Start() {
 		s.startLoopsLocked(s.transport, nil)
 	})
 }
+
+// Done closes when the session records its terminal cause. Wait also waits
+// for worker and callback cleanup.
 func (s *Session) Done() <-chan struct{} { return s.done }
+
+// RemoteAddr returns the peer address of the current transport.
 func (s *Session) RemoteAddr() net.Addr {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.transport.Conn.RemoteAddr()
 }
+
+// LocalAddr returns the local address of the current transport.
 func (s *Session) LocalAddr() net.Addr {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.transport.Conn.LocalAddr()
 }
+
+// Err returns the first terminal cause, or nil while the session is live.
 func (s *Session) Err() error { s.mu.Lock(); defer s.mu.Unlock(); return s.err }
+
+// Wait blocks until the session ends and all its workers and onClose return.
 func (s *Session) Wait() {
 	// Fail closes admission under mu before done, so Start cannot add workers
 	// after this barrier. The failure owner can also be an application caller;
@@ -288,6 +313,10 @@ func (s *Session) Retire() {
 	s.retiring = true
 	s.mu.Unlock()
 }
+
+// Fail ends the session with err (ErrClosed for nil). Only the first cause
+// is recorded. Pending calls that started transmission receive an
+// OutcomeUnknownError. Use Wait to join the workers.
 func (s *Session) Fail(err error) {
 	if err == nil {
 		err = ErrClosed
@@ -315,11 +344,14 @@ func (s *Session) Fail(err error) {
 	conn := s.transport.Conn
 	s.mu.Unlock()
 	defer close(s.cleanupDone)
-	conn.Close()
+	_ = conn.Close()
 	if s.onClose != nil {
 		s.onClose(err)
 	}
 }
+
+// WaitIdle waits until it observes no pending calls. A session failure or
+// ctx cancellation can interrupt the wait. Retire first to prevent new calls.
 func (s *Session) WaitIdle(ctx context.Context) error {
 	for {
 		s.mu.Lock()
@@ -363,6 +395,11 @@ func (s *Session) abandon(id uint64, r *request, err error) error {
 	r.releaseUnstarted()
 	return err
 }
+
+// Call assigns a transaction ID and waits for the reply specified by
+// Config.Replies. Keep the message bytes immutable, even after cancellation.
+// If ctx ends or the session fails after transmission starts and before a
+// reply is known, an OutcomeUnknownError leaves remote execution uncertain.
 func (s *Session) Call(ctx context.Context, m message.Message) (message.Message, error) {
 	return s.call(ctx, m, 0)
 }
@@ -449,6 +486,10 @@ func (s *Session) call(ctx context.Context, m message.Message, fixed uint64) (me
 		return message.Message{Transaction: m.Transaction}, s.abandon(m.Transaction, r, ctx.Err())
 	}
 }
+
+// Send queues m without waiting for a write or reply. The writer can discard
+// a queued message if ctx ends before transmission starts. Keep the message
+// bytes immutable after entry.
 func (s *Session) Send(ctx context.Context, m message.Message) error {
 	r := &request{ctx: ctx, message: m}
 	select {
@@ -868,7 +909,7 @@ func (s *Session) fault(epoch uint64, err error) {
 	s.wg.Add(1)
 	s.mu.Unlock()
 	close(stop)
-	t.Conn.Close()
+	_ = t.Conn.Close()
 	go s.resume(err, loops)
 }
 
@@ -919,12 +960,12 @@ func (s *Session) install(t *Transport, cause error) {
 	s.mu.Lock()
 	if s.err != nil {
 		s.mu.Unlock()
-		t.Conn.Close()
+		_ = t.Conn.Close()
 		return
 	}
 	if t.PeerSequence > s.sent.Load() {
 		s.mu.Unlock()
-		t.Conn.Close()
+		_ = t.Conn.Close()
 		s.Fail(fmt.Errorf("%w: peer acknowledged unsent messages on resume", message.ErrFrame))
 		return
 	}

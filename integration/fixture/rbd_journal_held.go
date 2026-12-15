@@ -681,5 +681,5 @@ func rbdJournalHeldAwaited(p profile, poolID int64, imageID string) []rbdJournal
 	case p.admits(capRBDJournalPrimaryRestart) || p.rbdJournalBeforeDownSequence():
 		return []rbdJournalHeldAwait{{object(0), true}, {object(1), false}}
 	}
-	return []rbdJournalHeldAwait{{object(0), !(p.admits(capRBDJournalHeldPrimaryChange) || p.admits(capRBDJournalErasureHeldPrimaryChange))}}
+	return []rbdJournalHeldAwait{{object(0), !p.admits(capRBDJournalHeldPrimaryChange) && !p.admits(capRBDJournalErasureHeldPrimaryChange)}}
 }

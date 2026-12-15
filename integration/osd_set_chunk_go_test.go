@@ -199,7 +199,7 @@ func TestCephOSDSetChunkGoIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, c := range connections {
-			c.Close()
+			_ = c.Close()
 		}
 	}()
 	seed := func(route osdFixtureOracle) uint32 {

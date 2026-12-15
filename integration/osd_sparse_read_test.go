@@ -9,6 +9,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -109,7 +110,7 @@ func TestCephOSDSparseReadIntegration(t *testing.T) {
 	connections := map[string]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	for _, name := range owned.Objects {
@@ -202,9 +203,9 @@ func TestCephOSDSparseReadIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer independent.Close()
+		defer cleanuptest.Close(independent)
 		limited := mutationConnection(t, independent, ctx, routes[main])
-		defer limited.Close()
+		defer cleanuptest.Close(limited)
 		op := osd.Operation{Code: osd.SparseRead, Length: 32, SparseRead: osd.SparseReadInput{MaxOutputBytes: 8}}
 		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], op))
 		var unknown *messenger.OutcomeUnknownError

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -42,7 +43,7 @@ func fixtureRejectsOldProof(ctx context.Context, options control.Options, initia
 			var transport *messenger.Transport
 			transport, err = policy.Handshake(probe, conn, address, 1, 0, policy.MonAuth{Client: &candidate}, connect.Mode(options.ConnectionMode), options.MaxFrameSize, 3*time.Second)
 			if transport != nil {
-				transport.Conn.Close()
+				_ = transport.Conn.Close()
 			}
 		}
 		cancel()
@@ -77,7 +78,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	setting, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"config show","who":"mon.a","key":"auth_allow_insecure_global_id_reclaim"}`)})
 	if err != nil || strings.TrimSpace(string(setting.Data)) != "false" {
 		t.Fatal("fixture does not enforce secure global ID reclaim", err, string(setting.Data))
@@ -114,7 +115,7 @@ func TestCephExpiredTicketRecoveryIntegration(t *testing.T) {
 		if freshErr != nil {
 			t.Fatal("fresh authentication after expired proof rejection", freshErr)
 		}
-		defer fresh.Close()
+		defer cleanuptest.Close(fresh)
 		if err := fixtureRecoveryRead(ctx, fresh, false); err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +160,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	blocked.Store(true)
 	if err := controlFixtureMonitors(ctx, controlDir, false); err != nil {
 		t.Fatal(err)
@@ -223,7 +224,7 @@ func TestCephDiscardedTicketProofIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("explicit fresh authentication", err)
 	}
-	defer fresh.Close()
+	defer cleanuptest.Close(fresh)
 	if err := fixtureRecoveryRead(ctx, fresh, false); err != nil {
 		t.Fatal(err)
 	}

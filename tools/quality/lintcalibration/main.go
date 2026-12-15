@@ -19,11 +19,20 @@ import (
 	"strings"
 )
 
-const (
-	schema = "ceph-lint-calibration/v1"
-	// ciPinnedVersion is the golangci-lint version of .github/workflows/code.yml.
-	ciPinnedVersion = "2.15.0"
-)
+const schema = "ceph-lint-calibration/v1"
+
+//go:embed golangci-lint.json
+var installerPin []byte
+
+var ciPinnedVersion = func() string {
+	var pin struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(installerPin, &pin); err != nil || pin.Version == "" {
+		panic("invalid golangci-lint installer pin")
+	}
+	return pin.Version
+}()
 
 //go:embed golangci.yml
 var calibrationConfig []byte

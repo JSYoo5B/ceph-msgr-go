@@ -426,7 +426,7 @@ func startPartialWriteRun(t *testing.T, width erasureWidth, timeout time.Duratio
 	}
 	run.facts.checkPlacement(t, run.route)
 	run.connection = mutationConnection(t, run.client, ctx, run.route)
-	t.Cleanup(func() { run.connection.Close() })
+	t.Cleanup(func() { _ = run.connection.Close() })
 	run.gid = run.client.Snapshot().GlobalID
 	return run
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"io"
@@ -86,7 +87,7 @@ func TestCephManagerSetupFailoverIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	// Valid trailing JSON whitespace identifies the command frame: handshake
 	// and probe frames are smaller than 4 KiB. The command has no bulk input.
 	mutation, _ := json.Marshal(map[string]string{"prefix": "balancer mode", "mode": wanted})

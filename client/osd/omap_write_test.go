@@ -312,7 +312,7 @@ func TestOSDOmapMutationUnknownOutcomeRetainsSubmission(t *testing.T) {
 	if err := o.session.Err(); err != nil {
 		t.Fatal("local cancellation failed the shared OSD session", err)
 	}
-	o.Close()
+	_ = o.Close()
 	select {
 	case replay := <-peer.requests:
 		t.Fatal("uncertain OMAP mutation replayed", replay.Transaction)

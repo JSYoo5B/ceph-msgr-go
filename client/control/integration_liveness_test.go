@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -62,7 +63,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	command := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal("establish MGR", err)
@@ -132,7 +133,7 @@ func TestCephManagerReceiveStallIntegration(t *testing.T) {
 	if fresh == old || !errors.Is(old.Err(), messenger.ErrKeepaliveTimeout) {
 		t.Fatal("stalled MGR was reused", old.Err())
 	}
-	c.Close()
+	_ = c.Close()
 	if after := runtime.NumGoroutine(); after > baseline+4 {
 		t.Errorf("workers remain after receive stall: before=%d after=%d", baseline, after)
 	}
@@ -168,7 +169,7 @@ func newWriteStallRelay(remote net.Conn) *writeStallRelay {
 	p.wg.Add(2)
 	go func() {
 		defer p.wg.Done()
-		defer p.Close()
+		defer cleanuptest.Close(p)
 		buffer := make([]byte, 4096)
 		for {
 			n, err := peer.Read(buffer)
@@ -189,16 +190,16 @@ func newWriteStallRelay(remote net.Conn) *writeStallRelay {
 			}
 		}
 	}()
-	go func() { defer p.wg.Done(); defer p.Close(); io.Copy(peer, remote) }()
+	go func() { defer p.wg.Done(); defer cleanuptest.Close(p); _, _ = io.Copy(peer, remote) }()
 	return p
 }
 
 func (p *writeStallRelay) Close() error {
 	p.once.Do(func() {
 		close(p.closed)
-		p.Conn.Close()
-		p.peer.Close()
-		p.remote.Close()
+		_ = p.Conn.Close()
+		_ = p.peer.Close()
+		_ = p.remote.Close()
 	})
 	return nil
 }
@@ -230,12 +231,12 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 	}
 	c, err := control.Dial(ctx, options)
 	if relay != nil {
-		defer func() { relay.Close(); relay.wg.Wait() }()
+		defer func() { _ = relay.Close(); relay.wg.Wait() }()
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal("establish MON through relay", err)
 	}
@@ -276,7 +277,7 @@ func TestCephMonitorWriteStallIntegration(t *testing.T) {
 	if !errors.As(err, &server) || server.Code != -2 || result.Code != -2 {
 		t.Fatal("recovery replayed the stalled mutation or failed to reconnect", err)
 	}
-	c.Close()
+	_ = c.Close()
 	relay.wg.Wait()
 	if after := runtime.NumGoroutine(); after > baseline+4 {
 		t.Errorf("workers remain after write stall: before=%d after=%d", baseline, after)

@@ -79,8 +79,8 @@ def problems(text, targets):
     result = []
     if not re.search(r"(?m)^    if: contains\(fromJSON\(inputs\.matrix\)\.fixed, 'fuzz'\)\s*$", fuzz):
         result.append("fuzz is not selected as the fixed check fuzz")
-    if not re.search(r"(?m)^    runs-on: ubuntu-latest\s*$", fuzz):
-        result.append("fuzz does not run on ubuntu-latest")
+    if not re.search(r"(?m)^    runs-on: ubuntu-24.04\s*$", fuzz):
+        result.append("fuzz does not run on ubuntu-24.04")
     if "continue-on-error" in fuzz:
         result.append("a fuzz step may fail without failing the job")
     for variable in unit_budget.DEFERRING:
@@ -148,7 +148,7 @@ def problems(text, targets):
 OLD_FUZZ = """jobs:
   fuzz:
     if: contains(fromJSON(inputs.matrix).fixed, 'fuzz')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v
@@ -255,8 +255,8 @@ class PlatformFuzzBudgetTest(unittest.TestCase):
                          ["the fuzz evidence upload runs 0 times, not once"])
         soft = BOUNDED_FUZZ.replace("fuzz target\n", "fuzz target\n        continue-on-error: true\n")
         self.assertEqual(problems(soft, 26), ["a fuzz step may fail without failing the job"])
-        moved = BOUNDED_FUZZ.replace("    runs-on: ubuntu-latest\n", "    runs-on: macos-latest\n")
-        self.assertEqual(problems(moved, 26), ["fuzz does not run on ubuntu-latest"])
+        moved = BOUNDED_FUZZ.replace("    runs-on: ubuntu-24.04\n", "    runs-on: macos-15\n")
+        self.assertEqual(problems(moved, 26), ["fuzz does not run on ubuntu-24.04"])
 
 
 if __name__ == "__main__":

@@ -76,6 +76,6 @@ func FuzzDecoder(f *testing.F) {
 		_ = sub.String()
 		sub.Count(4, 1024)
 		d.Bytes()
-		d.Done()
+		_ = d.Done()
 	})
 }
