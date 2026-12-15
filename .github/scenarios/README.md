@@ -436,17 +436,24 @@ Keep at most eight native jobs running here across all callers.
 Other repositories and cluster-free jobs compete for the same capacity,
 so eight is a ceiling, with no guarantee that all eight will be available.
 
-- The `ceph-native-batch` concurrency group admits one call to
-  `native-scenarios.yml` at a time across the repository.
-  Its matrix runs up to seven jobs in parallel.
-  Queueing whole batches keeps the queue independent of matrix size.
+- The required PR baseline has its own `ceph-native-baseline` slot.
+  Only other baselines contend for it, even during release qualification.
+- ARM64 advisory, requested, periodic, qualification, replay, discovery
+  and diagnostics jobs share six slots (`ceph-native-1` to `ceph-native-6`).
+  Each matrix job queues separately. The plan lists zero-based slot indexes
+  in job order, starting at the workflow run number modulo six and wrapping
+  every six jobs. ARM64 advisory runs multiply the run number by three
+  first so successive three-job calls use opposite halves.
+  A batch admits up to six jobs at once. Jobs assigned to the same slot
+  wait even if another slot is free. No call holds slots between jobs.
 - The `ceph-native-standalone` group serializes the platform race and
   Windows Ceph checks, live capture and standalone RGW checkpoints.
   These jobs can make progress even during a full batch.
-- Both groups use [GitHub's concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+- All eight groups use [GitHub's concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
   with `queue: max` and `cancel-in-progress: false`.
   Each accepts up to 100 pending entries before GitHub cancels new arrivals.
-  A caller can still cancel a superseded run.
+  Both automatic PR workflows cancel superseded runs per PR, releasing
+  their queued and running jobs.
 
 Measure completed attempts with an authenticated GitHub CLI.
 Pass overlapping runs together to measure their joint peak.

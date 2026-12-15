@@ -20,15 +20,13 @@ GO_LISTING = (None, (".",))
 ACTIONLINT = "github.com/rhysd/actionlint/cmd/actionlint@v1.7.12"
 GROUP = "ci-command-${{ github.event.issue.number || inputs.pull_request || 'main' }}"
 QUEUE_KEY = re.compile(r"^\s*-?\s*['\"]?queue['\"]?\s*:")
-# None means the workflow as a whole. Keeping one queue per batch avoids
-# putting hundreds of matrix jobs in the same 100-entry pending queue.
 STANDALONE = "ceph-native-standalone"
 PUBLISH = "required-requested-ci"
 QUEUES = {
     "ci-command.yml": {"serve": GROUP},
     "ci-command-request.yml": {"request": PUBLISH, "report": PUBLISH},
     "requested-ci-gate.yml": {"evaluate": PUBLISH},
-    "native-scenarios.yml": {None: "ceph-native-batch"},
+    "native-scenarios.yml": {"ceph": "ceph-native-${{ inputs.baseline && 'baseline' || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[strategy.job-index]] || 1 }}"},
     "platform-checks.yml": {"race": STANDALONE, "windows-ceph": STANDALONE},
     "msgr-capture-poc.yml": {"live": STANDALONE},
     "rgw-native.yml": {"native": STANDALONE},
@@ -76,8 +74,8 @@ def queue_entry(lines, job, group):
 
 def queue_source(name, source):
     lines = source.splitlines(keepends=True)
-    if name == "ci-command.yml" and any(re.match(r"^['\"]?concurrency['\"]?\s*:", line) for line in lines):
-        raise ValueError("ci-command must queue the serve job only")
+    if name in ("ci-command.yml", "native-scenarios.yml") and any(re.match(r"^['\"]?concurrency['\"]?\s*:", line) for line in lines):
+        raise ValueError("%s must queue jobs only" % name)
     allowed = {queue_entry(lines, job, group) for job, group in QUEUES[name].items()}
     if {i for i, line in enumerate(lines) if QUEUE_KEY.match(line)} != allowed:
         raise ValueError("unexpected queue outside declared concurrency mappings")

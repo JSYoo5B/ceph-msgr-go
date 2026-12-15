@@ -150,6 +150,8 @@ def plan_command(args):
     if args.mode == "qualify":
         plan["windows"] = windows_rows(subprocess.check_output(["git", "show", args.sha + ":tools/windows_interop.py"]))
         platform_names(planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
+    for batch in plan["batches"]:
+        planner.assign_slots(batch)
     content = json.dumps(plan, separators=(",", ":"))
     require(len(content.encode("utf-16-le")) + 1000 <= planner.PLAN_OUTPUT_LIMIT, "plan too large for job output")
     args.output.write_text(content + "\n")

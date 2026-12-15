@@ -99,7 +99,7 @@ class QueueWorkflowTest(unittest.TestCase):
     def test_native_queues_bound_the_shared_runner_budget(self):
         workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
         expected = {
-            "native-scenarios.yml": {None: "ceph-native-batch"},
+            "native-scenarios.yml": {"ceph": "ceph-native-${{ inputs.baseline && 'baseline' || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[strategy.job-index]] || 1 }}"},
             "msgr-capture-poc.yml": {"live": "ceph-native-standalone"},
             "rgw-native.yml": {"native": "ceph-native-standalone"},
             "platform-checks.yml": {"race": "ceph-native-standalone",
@@ -120,9 +120,12 @@ class QueueWorkflowTest(unittest.TestCase):
                         lint.queue_source(name, source.replace(before, after, 1))
                 with self.assertRaises(ValueError):
                     lint.queue_source(name, source + "queue: max\n")
-        # One admitted batch and one shared standalone slot cannot exceed eight.
+        # One baseline, six shared slots and one standalone job.
         batch = (workflows / "native-scenarios.yml").read_text()
-        self.assertRegex(batch, r"(?m)^    strategy:\n      fail-fast: false\n      max-parallel: 7$")
+        self.assertRegex(batch, r"(?m)^    strategy:\n      fail-fast: false\n      max-parallel: 6$")
+
+        with self.assertRaises(ValueError):
+            lint.queue_source("native-scenarios.yml", "concurrency: old-batch\n" + batch)
 
     def test_repo_keeps_baseline_cancellation_and_request_status(self):
         root = Path(__file__).resolve().parents[1]

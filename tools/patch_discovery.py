@@ -31,7 +31,9 @@ def plan(config, catalog):
         for row in rows:
             jobs.append(dict(row, image=image, release=release,
                              scenario="discovery.%s.%s" % (release, row["scenario"])))
-    return {"batch": 0, "include": jobs}
+    batch = {"batch": 0, "include": jobs}
+    scenario_plan.assign_slots(batch)
+    return batch
 
 
 if __name__ == "__main__":

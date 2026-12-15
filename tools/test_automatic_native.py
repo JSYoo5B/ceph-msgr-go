@@ -49,6 +49,19 @@ class AutomaticNativeTests(unittest.TestCase):
             problems, _ = native_verdict.verdict(plan, [], "a" * 40, 1, 1)
             self.assertTrue(any("has no result" in problem for problem in problems))
 
+    def test_shared_slots_rotate_without_changing_the_matrix(self):
+        with patch.dict("os.environ", GITHUB_RUN_NUMBER="11"):
+            first = automatic.build("arm64", self.rows)["batches"][0]
+        with patch.dict("os.environ", GITHUB_RUN_NUMBER="12"):
+            second = automatic.build("arm64", self.rows)["batches"][0]
+        self.assertEqual(first["include"], second["include"])
+        self.assertCountEqual(first["slots"] + second["slots"], range(6))
+        batch = {"include": list(range(scenario_plan.MATRIX_JOB_LIMIT))}
+        scenario_plan.assign_slots(batch)
+        self.assertEqual(len(batch["slots"]), len(batch["include"]))
+        for start in range(0, len(batch["slots"]) - 5):
+            self.assertCountEqual(batch["slots"][start:start + 6], range(6))
+
     def test_baseline_aggregate_truth_table(self):
         text = (WORKFLOWS / "native-baseline.yml").read_text()
         self.assertIn("pull_request:", text)
@@ -71,6 +84,8 @@ class AutomaticNativeTests(unittest.TestCase):
     def test_shared_gate_and_arm_triggers(self):
         for name, selection in (("native-baseline", "baseline"), ("native-arm64", "arm64")):
             source = (WORKFLOWS / (name + ".yml")).read_text()
+            self.assertIn("cancel-in-progress: true", source)
+            self.assertIn("github.event.pull_request.number", source)
             self.assertIn("types: [opened, synchronize, reopened, edited]", source)
             job = dict(jobs(source))["native"]
             self.assertIn("uses: ./.github/workflows/automated-native.yml", job)
@@ -83,6 +98,7 @@ class AutomaticNativeTests(unittest.TestCase):
         workflow = dict(jobs((WORKFLOWS / "automated-native.yml").read_text()))
         self.assertIn("tools/automatic_native.py", workflow["plan"])
         self.assertIn("native-scenarios.yml", workflow["ceph"])
+        self.assertIn("baseline: ${{ inputs.selection == 'baseline' }}", workflow["ceph"])
         self.assertIn("ref: ${{ github.sha }}", workflow["ceph"])
         self.assertIn("if: always()", workflow["verdict"])
         self.assertIn("tools/native_verdict.py", workflow["verdict"])
