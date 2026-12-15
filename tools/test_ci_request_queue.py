@@ -62,10 +62,12 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(job_condition(self.outer, "serve"), FILTER)
         self.assertEqual(self.outer.count("concurrency:"), 1)
 
-    def test_the_pipeline_is_only_called_and_holds_no_group(self):
+    def test_the_pipeline_is_only_called_and_serializes_only_publication(self):
         self.assertIn("on:\n  workflow_call:\n", self.pipeline)
         self.assertNotIn("issue_comment:", self.pipeline.split("\npermissions:", 1)[0])
-        self.assertNotIn("concurrency", self.pipeline)
+        self.assertEqual(self.pipeline.count("concurrency:"), 2)
+        for job in ("request", "report"):
+            self.assertIn("group: required-requested-ci", job_slice(self.pipeline, job))
         self.assertNotRegex(job_slice(self.pipeline, "request"), r"(?m)^    if:")
         self.assertIn("        value: ${{ jobs.report.outputs.reported }}\n", self.pipeline)
         # Revision pinning and request-specific status stay in the pipeline.

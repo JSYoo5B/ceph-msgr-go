@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict parser and authorization for the `/ci run` pull-request command.
+"""Strict parser and authorization for `/ci` pull-request commands.
 
 Run by .github/workflows/ci-command.yml and ci-command-request.yml from the
 default branch. Every input arrives through environment variables, never
@@ -9,7 +9,8 @@ against the tested revision's catalog is tools/scenario_plan.py's job.
 
 Grammar (one command per comment, on its own line):
 
-    /ci run <selector> [<selector> ...]
+    /ci run|require|drop <selector> [<selector> ...]
+    /ci retry
 
 A selector is `all`, `group:<group>`, `arch:<architecture>` or a scenario
 identifier made of [A-Za-z0-9._-]. `arch:` chooses the runner architecture
@@ -41,7 +42,7 @@ QUEUE_PENDING_LIMIT = 100
 SELECTOR = re.compile(r"^(all|group:[a-z0-9][a-z0-9-]*|arch:[a-z0-9]+|[a-z0-9][a-z0-9._-]*)$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 PR_NUMBER = re.compile(r"^[1-9][0-9]{0,9}$")
-USAGE = "usage: `/ci run [arch:<architecture>] <scenario-id|group:<group>|all> ...` on its own line"
+USAGE = "usage: `/ci run|require|drop <selectors>` or `/ci retry` on its own line"
 
 
 class CommandError(Exception):
@@ -69,15 +70,17 @@ def command_lines(body):
     return found
 
 
-def parse_comment(body):
-    """Return the ordered, de-duplicated selectors, or None if not a command."""
+def parse_command(body):
+    """Return the verb and ordered, de-duplicated selectors, or None."""
     lines = command_lines(body)
     if not lines:
         return None
     if len(lines) > 1:
         raise CommandError("more than one /ci command in one comment; " + USAGE)
     parts = lines[0].split()
-    if len(parts) < 3 or parts[0] != "/ci" or parts[1] != "run":
+    if parts == ["/ci", "retry"]:
+        return "retry", []
+    if len(parts) < 3 or parts[0] != "/ci" or parts[1] not in ("run", "require", "drop"):
         raise CommandError("unsupported command; " + USAGE)
     selectors = []
     for selector in parts[2:]:
@@ -87,7 +90,17 @@ def parse_comment(body):
             selectors.append(selector)
     if len(selectors) > MAX_SELECTORS:
         raise CommandError("at most %d selectors per command" % MAX_SELECTORS)
-    return selectors
+    return parts[1], selectors
+
+
+def parse_comment(body):
+    """Parse the selector list for an advisory request."""
+    command = parse_command(body)
+    if command is None:
+        return None
+    if command[0] != "run":
+        raise CommandError("only /ci run is advisory")
+    return command[1]
 
 
 def authorize(association, is_pull_request):
@@ -127,18 +140,19 @@ def write_output(**values):
 
 def run_parse(env):
     try:
-        selectors = parse_comment(env.get("COMMENT_BODY", ""))
+        command = parse_command(env.get("COMMENT_BODY", ""))
     except CommandError as error:
         write_output(command="refused", selectors="", reason=str(error))
         return 0
-    if selectors is None:
+    if command is None:
         write_output(command="none", selectors="", reason="")
         return 0
     reason = authorize(env.get("AUTHOR_ASSOCIATION", ""), env.get("IS_PULL_REQUEST") == "true")
     if reason:
         write_output(command="refused", selectors="", reason=reason)
         return 0
-    write_output(command="accepted", selectors=" ".join(selectors), reason="")
+    verb, selectors = command
+    write_output(command="accepted", verb=verb, selectors=" ".join(selectors), reason="")
     return 0
 
 
@@ -165,12 +179,13 @@ def run_request(env):
             selection = env.get("DISPATCH_SELECTORS", "")
             if not selection.strip() or len(selection) > 4096 or "\n" in selection or "\r" in selection:
                 raise CommandError("selectors must be one nonempty line of at most 20 scenario/check selectors")
-            selectors = parse_comment("/ci run " + selection)
+            verb, selectors = "run", parse_comment("/ci run " + selection)
         elif event == "issue_comment":
-            selectors = parse_comment(env.get("COMMENT_BODY", ""))
-            if selectors is None:
+            command = parse_command(env.get("COMMENT_BODY", ""))
+            if command is None:
                 write_output(command="none", selectors="", number="", target=target, reason="")
                 return 0
+            verb, selectors = command
             supplied = env.get("ISSUE_NUMBER", "")
             if not PR_NUMBER.fullmatch(supplied):
                 raise CommandError("the comment has no valid pull request number")
@@ -183,7 +198,7 @@ def run_request(env):
     except CommandError as error:
         write_output(command="refused", selectors="", number=number, target=target, reason=str(error))
         return 0
-    write_output(command="accepted", selectors=" ".join(selectors), number=number, target=target, reason="")
+    write_output(command="accepted", verb=verb, selectors=" ".join(selectors), number=number, target=target, reason="")
     return 0
 
 

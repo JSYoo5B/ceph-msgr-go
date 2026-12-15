@@ -1,0 +1,222 @@
+"""Exercise the trusted PR command, ledger, registration and publication paths."""
+import json
+import re
+import unittest
+from unittest.mock import patch
+
+import ci_command
+import required_ci as gate
+from test_ci_request_queue import WORKFLOWS, step
+from test_native_verdict import evaluate, job_slice, truthy
+
+HEAD = "a" * 40
+NEW = "b" * 40
+
+
+def event(verb="require", selectors="unit", **changes):
+    env = dict(SHA=HEAD, VERB=verb, NUMBER="1", COMMENT_ID="20", SELECTORS=selectors,
+               GITHUB_EVENT_NAME="issue_comment", GITHUB_RUN_ID="100", GITHUB_RUN_ATTEMPT="1",
+               STATE="success", EXPECTED_NATIVE="false", EXPECTED_CHECKS='{"fixed":["unit"]}',
+               PLATFORM_RUN="success", PLATFORM_JOBS='{"unit":{"result":"success"}}')
+    env.update(changes)
+    return env
+
+
+class API(gate.GitHub):
+    def __init__(self):
+        super().__init__("o/r")
+        self.pulls = {n: dict(number=n, head=dict(sha=HEAD, repo=dict(full_name=self.repo)), state="open")
+                      for n in (1, 2)}
+        self.records = {1: [], 2: []}
+        self.writes = []
+
+    def api(self, resource, body=None, pages=False):
+        if body is not None:
+            self.writes.append((resource, body))
+            if resource.startswith("issues/"):
+                records = self.records[int(resource.split("/")[1])]
+                records.append(dict(body=body["body"], id=len(records) + 1, created_at="now", updated_at="now",
+                                    user=dict(type="Bot", login="github-actions[bot]")))
+            return {}
+        if resource == "pulls?state=open&per_page=100" and pages:
+            return list(self.pulls.values())
+        if resource.startswith("pulls/"):
+            return self.pulls[int(resource.split("/")[1])]
+        if resource.startswith("issues/") and pages:
+            return self.records[int(resource.split("/")[1])]
+        raise AssertionError(resource)
+
+
+class RequiredTests(unittest.TestCase):
+    def setUp(self):
+        self.api = API()
+        self.out = patch.object(gate, "write_output").start()
+        self.addCleanup(patch.stopall)
+
+    def check(self, state, sha=HEAD):
+        resource, body = self.api.writes[-1]
+        self.assertEqual(resource, "statuses/" + sha)
+        self.assertEqual(body["context"], "Required requested CI")
+        self.assertEqual(body["state"], state)
+
+    def test_command_authorization_and_shape(self):
+        env = dict(GITHUB_EVENT_NAME="issue_comment", ISSUE_NUMBER="1",
+                   AUTHOR_ASSOCIATION="MEMBER", IS_PULL_REQUEST="true")
+        with patch.object(ci_command, "write_output") as out:
+            for verb, names in (("require", "unit race"), ("retry", ""), ("drop", "race unit")):
+                cmd = "/ci " + verb + " " + names
+                ci_command.run_request(dict(env, COMMENT_BODY=cmd))
+                self.assertEqual(out.call_args.kwargs["verb"], verb)
+                self.assertEqual(out.call_args.kwargs["selectors"], names)
+                for changes in (dict(AUTHOR_ASSOCIATION="NONE"), dict(IS_PULL_REQUEST="false")):
+                    ci_command.run_request(dict(env, COMMENT_BODY=cmd, **changes))
+                    self.assertEqual(out.call_args.kwargs["command"], "refused")
+            for bad in ("require", "drop", "retry all", "require unit\n/ci drop unit", "drop unit;"):
+                ci_command.run_request(dict(env, COMMENT_BODY="/ci " + bad))
+                self.assertEqual(out.call_args.kwargs["command"], "refused")
+        for changes in (dict(GITHUB_EVENT_NAME="workflow_dispatch"), dict(GITHUB_RUN_ATTEMPT="2")):
+            with self.assertRaises(ValueError):
+                gate.apply(self.api, event(**changes), "register")
+        self.api.pulls[1]["head"]["repo"]["full_name"] = "fork/r"
+        with self.assertRaises(ValueError):
+            gate.apply(self.api, event(), "register")
+        self.assertEqual(self.api.writes, [])
+
+    def test_no_requirement_including_dependabot(self):
+        self.api.pulls[1]["user"] = dict(login="dependabot[bot]")
+        gate.apply(self.api, {"SHA": HEAD}, "evaluate")
+        self.check("success")
+        self.out.assert_called_once_with(settled="true")
+
+    def test_register_before_acknowledgement_and_drop_exactly_one_set(self):
+        gate.apply(self.api, event(selectors="race unit"), "register")
+        self.assertEqual(self.api.writes[0][1]["state"], "pending")
+        self.assertEqual(self.api.writes[1][0], "issues/1/comments")
+        self.check("pending")
+        for verb, selectors in (("require", "unit race"), ("drop", "unit"), ("drop", "none")):
+            gate.apply(self.api, event(verb, selectors, COMMENT_ID="21"), "prepare")
+            self.assertTrue(self.out.call_args.kwargs["note"])
+        self.assertEqual(len(self.api.records[1]), 1)
+        gate.apply(self.api, event("drop", "race unit", COMMENT_ID="21"), "register")
+        self.check("success")
+        self.assertEqual(len(self.api.records[1]), 2)
+
+    def test_shared_commit_requires_all_prs_and_all_selections(self):
+        for env in (event(), event(NUMBER="2"), event(selectors="race", COMMENT_ID="21")):
+            gate.apply(self.api, env, "register")
+        gate.apply(self.api, event(), "result")
+        self.check("pending")
+        gate.apply(self.api, event(NUMBER="2"), "result")
+        self.check("pending")
+        gate.apply(self.api, event(selectors="race", COMMENT_ID="21", STATE="failure"), "result")
+        self.check("failure")
+
+    def test_push_retry_and_late_or_foreign_results(self):
+        gate.apply(self.api, event(), "register")
+        gate.apply(self.api, event(), "result")
+        self.check("success")
+        self.api.pulls[1]["head"]["sha"] = NEW
+        gate.evaluate(self.api, NEW)
+        self.check("pending", NEW)
+        retry = event("retry", "unit", SHA=NEW, COMMENT_ID="21", GITHUB_RUN_ID="101")
+        gate.apply(self.api, retry, "register")
+        for changes in (dict(COMMENT_ID="20"), dict(GITHUB_RUN_ID="100"), dict(GITHUB_RUN_ATTEMPT="2")):
+            gate.apply(self.api, dict(retry, **changes), "result")
+            self.check("pending", NEW)
+        gate.apply(self.api, retry, "result")
+        self.check("success", NEW)
+        gate.apply(self.api, dict(retry, COMMENT_ID="20", STATE="failure"), "result")
+        self.check("success", NEW)
+
+    def test_retry_preserves_the_original_architecture_and_rotates(self):
+        gate.apply(self.api, event(selectors="arch:arm64 row"), "register")
+        gate.apply(self.api, event(COMMENT_ID="21"), "register")
+        gate.apply(self.api, event("retry", "", COMMENT_ID="22"), "prepare")
+        self.out.assert_called_with(selectors="arch:arm64 row", note="")
+        gate.apply(self.api, event("retry", "arch:arm64 row", COMMENT_ID="22"), "register")
+        gate.apply(self.api, event("retry", "", COMMENT_ID="23"), "prepare")
+        self.out.assert_called_with(selectors="unit", note="")
+
+    def test_non_success_or_absence_never_passes(self):
+        both = event(EXPECTED_NATIVE="true", NATIVE_RUN="success", NATIVE_VERDICT="success")
+        self.assertEqual(gate.result(both), "success")
+        self.assertEqual(gate.result(event(EXPECTED_CHECKS='{"fixed":[]}')), "error")
+        for name in ("NATIVE_RUN", "NATIVE_VERDICT", "PLATFORM_RUN"):
+            for result in ("cancelled", "skipped", "failure", ""):
+                self.assertNotEqual(gate.result(dict(both, **{name: result})), "success")
+        for partial in ("", "{}", '{"unit":{"result":"skipped"}}', '{"unit":{"result":"cancelled"}}'):
+            self.assertEqual(gate.result(event(PLATFORM_JOBS=partial)), "error")
+        self.assertEqual(gate.result(event(EXPECTED_CHECKS='{"fixed":["race","unit"]}')), "error")
+
+    def test_untrusted_or_corrupted_ledger_cannot_supply_evidence(self):
+        gate.apply(self.api, event(), "register")
+        row = self.api.records[1][0]
+        self.assertEqual(gate.ledger([dict(row, user=dict(login="someone", type="User"))], 1), [])
+        for changes in (dict(updated_at="later"), dict(body=gate.MARKER + "broken")):
+            with self.assertRaises(ValueError):
+                gate.ledger([dict(row, **changes)], 1)
+        with self.assertRaises(ValueError):
+            gate.ledger([row], 2)
+        self.out.reset_mock()
+        with patch.object(self.api, "comments", side_effect=RuntimeError("unavailable")):
+            with self.assertRaises(RuntimeError):
+                gate.apply(self.api, {"SHA": HEAD}, "evaluate")
+        self.out.assert_not_called()
+
+    def test_pages_are_combined(self):
+        api = gate.GitHub("o/r")
+        with patch("subprocess.check_output", return_value=json.dumps([[1], [2]])) as run:
+            self.assertEqual(api.comments(1), [1, 2])
+        self.assertIn("--paginate", run.call_args.args[0])
+        self.assertIn("--slurp", run.call_args.args[0])
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_only_validated_requests_can_register(self):
+        text = (WORKFLOWS / "ci-command-request.yml").read_text()
+        request = job_slice(text, "request")
+        self.assertLess(request.index("ci_command.py pull"), request.index("required_ci.py prepare"))
+        self.assertLess(request.index("scenario_plan.py plan --revision"), request.index("required_ci.py register"))
+        self.assertIn("if: steps.verdict.outputs.accepted == 'true' && steps.parse.outputs.verb != 'run'", request)
+        self.assertIn('test "$PLANNED" != true || test "$HAS_WORK" != true', request)
+        self.assertIn("steps.parse.outputs.verb != 'drop' && steps.register.outputs.settled == 'true'", request)
+        report = job_slice(text, "report")
+        self.assertIn("PLATFORM_JOBS: ${{ needs.checks.outputs.conclusions }}", report)
+        self.assertIn("NATIVE_VERDICT: ${{ needs.verdict.result }}", report)
+        self.assertIn("value: ${{ toJSON(jobs) }}", (WORKFLOWS / "platform-checks.yml").read_text())
+
+    def test_every_publisher_withdraws_a_status_if_its_evaluation_did_not_finish(self):
+        pipeline = (WORKFLOWS / "ci-command-request.yml").read_text()
+        refresh = (WORKFLOWS / "requested-ci-gate.yml").read_text()
+        self.assertIn("workflows: [Basic CI]", refresh)
+        self.assertIn("types: [requested]", refresh)
+        self.assertIn("github.event.workflow_run.event == 'pull_request'", refresh)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", refresh)
+        for text, job, publisher, sha in (
+            (pipeline, "request", "register", "steps.pull.outputs.sha"),
+            (pipeline, "report", "evaluate", "needs.request.outputs.sha"),
+            (refresh, "evaluate", "evaluate", "github.event.workflow_run.head_sha || inputs.sha"),
+        ):
+            body = job_slice(text, job)
+            self.assertEqual(re.findall(r"^          ref: (.*)$", body, re.M), ["${{ github.workflow_sha }}"])
+            self.assertIn("persist-credentials: false", body)
+            self.assertIn("statuses: write", body)
+            last = step(text, job, "Withdraw an unsettled required status")
+            self.assertTrue(body.rstrip().endswith(last.rstrip()))
+            self.assertIn("SHA: ${{ " + sha + " }}", last)
+            self.assertIn('-f state=error', last)
+            self.assertIn("-f context='Required requested CI'", last)
+            condition = re.search(r"^        if: (.*)$", last, re.M)[1]
+            self.assertTrue(condition.startswith("always() && "))
+            for settled in (None, "", "false", "true"):
+                context = {"steps": {publisher: {"outputs": {"settled": settled}},
+                                     "pullcheck": {"outputs": {"pull": "accepted"}},
+                                     "parse": {"outputs": {"verb": "require"}},
+                                     "verdict": {"outputs": {"accepted": "true"}}},
+                           "needs": {"request": {"outputs": {"verb": "retry"}}}}
+                self.assertEqual(truthy(evaluate(condition.replace("success()", "true"), context)),
+                                 settled != "true", job)
+
+
+if __name__ == "__main__":
+    unittest.main()
