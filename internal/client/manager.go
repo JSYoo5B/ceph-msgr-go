@@ -24,13 +24,14 @@ func (c *Core) Manager(ctx context.Context) (*messenger.Session, error) {
 // ManagerFor is Manager for a named tell: a non-nil binding must still match
 // the current MgrMap and identity, or it returns Config.ManagerTargetChanged,
 // and the session it opens refuses writes once the binding changes.
-func (c *Core) ManagerFor(ctx context.Context, binding *ManagerBinding) (*messenger.Session, error) {
+func (c *Core) ManagerFor(ctx context.Context, binding *ManagerBinding) (_ *messenger.Session, err error) {
 	release, err := c.BeginManagerSetup(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	var refusalBackoff time.Duration
+	var refusal ManagerRefusal
+	defer func() { err = refusal.Ended(ctx, err) }()
 retryManager:
 	for {
 		if err := ctx.Err(); err != nil {
@@ -142,43 +143,67 @@ retryManager:
 			return s, nil
 		}
 		if len(failures) > 0 {
-			if refusalBackoff, err = c.AwaitManagerRefusal(ctx, changed, refusalBackoff, errors.Join(failures...)); err != nil {
+			if err := c.AwaitManagerRefusal(ctx, changed, &refusal, failures); err != nil {
 				return nil, err
 			}
 		}
 	}
 }
 
+// ManagerRefusal is the refusal state of one MGR setup across the attempts it
+// makes before writing a command: the next backoff and the last refusal.
+type ManagerRefusal struct {
+	backoff time.Duration
+	last    error
+}
+
+// Ended returns err joined with the last refusal when err is the end of ctx,
+// so a setup that ends while it presents a refused authorizer again returns
+// both causes, wherever in the next attempt the context ended.
+func (r *ManagerRefusal) Ended(ctx context.Context, err error) error {
+	if err == nil || r.last == nil || ctx.Err() == nil || !errors.Is(err, ctx.Err()) {
+		return err
+	}
+	return errors.Join(err, r.last)
+}
+
 // AwaitManagerRefusal decides what an MGR setup does after every address of
-// one MgrMap snapshot failed without writing a command. Only an MGR refusal
-// of the authorizer is waited out: a stock MGR verifies authorizers with
-// rotating service secrets it fetches from the MON, so right after a MON
+// one MgrMap snapshot failed without writing a command; failures holds one
+// failure per address. Only a snapshot in which the MGR refused the
+// authorizer at every address is waited out: a stock MGR verifies authorizers
+// with rotating service secrets it fetches from the MON, so right after a MON
 // election it refuses a ticket sealed under a secret it has not fetched yet,
 // and a stock client's messenger presents the authorizer again. The setup
-// keeps that session-establishment behavior: it pauses for backoff (or until
-// a client change) and returns the next backoff, so the caller resolves MON
-// admission, the MgrMap and tickets again; a genuine MON rejection then ends
-// the setup through Monitor. Any other failure is returned unchanged, and the
-// end of ctx is returned joined with the refusal.
-func (c *Core) AwaitManagerRefusal(ctx context.Context, changed <-chan struct{}, backoff time.Duration, failed error) (time.Duration, error) {
-	var refused *ceph.AuthenticationError
-	if !errors.As(failed, &refused) {
-		return backoff, failed
+// keeps that session-establishment behavior: it records the refusal, pauses
+// for backoff (or until a client change) and returns nil, so the caller
+// resolves MON admission, the MgrMap and tickets again; a genuine MON
+// rejection then ends the setup through Monitor. If any address failed
+// otherwise, the joined failures are returned unchanged. The end of ctx is
+// returned as is; the caller joins the last refusal with ManagerRefusal.Ended.
+func (c *Core) AwaitManagerRefusal(ctx context.Context, changed <-chan struct{}, refusal *ManagerRefusal, failures []error) error {
+	failed := errors.Join(failures...)
+	for _, err := range failures {
+		var refused *ceph.AuthenticationError
+		if !errors.As(err, &refused) {
+			return failed
+		}
 	}
-	if backoff <= 0 {
-		backoff = managerRefusalInitialBackoff
+	refusal.last = failed
+	if refusal.backoff <= 0 {
+		refusal.backoff = managerRefusalInitialBackoff
 	}
-	timer := time.NewTimer(backoff)
+	timer := time.NewTimer(refusal.backoff)
 	defer timer.Stop()
 	select {
 	case <-timer.C:
 	case <-changed:
 	case <-ctx.Done():
-		return backoff, errors.Join(ctx.Err(), failed)
+		return ctx.Err()
 	case <-c.Ctx.Done():
-		return backoff, messenger.ErrClosed
+		return messenger.ErrClosed
 	}
-	return min(2*backoff, managerRefusalMaxBackoff), nil
+	refusal.backoff = min(2*refusal.backoff, managerRefusalMaxBackoff)
+	return nil
 }
 
 // A stock client's messenger retries a connection whose authentication the

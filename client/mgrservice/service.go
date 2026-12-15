@@ -207,13 +207,14 @@ func releaseService(c *client.Core, svc *Service) {
 
 // dialService opens a connection to the current active MGR for svc, bound
 // to that MGR's name, GID, addresses and the client's authenticated identity.
-func dialService(ctx context.Context, c *client.Core, svc *Service) error {
+func dialService(ctx context.Context, c *client.Core, svc *Service) (err error) {
 	release, err := c.BeginManagerSetup(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	var refusalBackoff time.Duration
+	var refusal client.ManagerRefusal
+	defer func() { err = refusal.Ended(ctx, err) }()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -278,7 +279,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			return nil
 		}
 		if len(failures) > 0 {
-			if refusalBackoff, err = c.AwaitManagerRefusal(ctx, changed, refusalBackoff, errors.Join(failures...)); err != nil {
+			if err := c.AwaitManagerRefusal(ctx, changed, &refusal, failures); err != nil {
 				return err
 			}
 		}
