@@ -96,6 +96,34 @@ class QueueWorkflowTest(unittest.TestCase):
             self.assertIn(source.replace("      queue: max\n", "\n"), inputs)
             self.assertTrue(all("-stdin-filename" in call.args[0] for call in run.call_args_list))
 
+    def test_native_queues_bound_the_shared_runner_budget(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        expected = {
+            "native-scenarios.yml": {None: "ceph-native-batch"},
+            "msgr-capture-poc.yml": {"live": "ceph-native-standalone"},
+            "rgw-native.yml": {"native": "ceph-native-standalone"},
+            "platform-checks.yml": {"race": "ceph-native-standalone",
+                                    "windows-ceph": "ceph-native-standalone"},
+        }
+        for name, owners in expected.items():
+            with self.subTest(workflow=name):
+                self.assertEqual(lint.QUEUES[name], owners)
+                source = (workflows / name).read_text()
+                adapted = lint.queue_source(name, source)
+                self.assertEqual(adapted, "".join(
+                    "\n" if line.strip() == "queue: max" else line
+                    for line in source.splitlines(keepends=True)))
+                for before, after in [("queue: max", "queue: single"),
+                                      ("cancel-in-progress: false", "cancel-in-progress: true"),
+                                      ("group: ceph-native-", "group: other-")]:
+                    with self.assertRaises(ValueError):
+                        lint.queue_source(name, source.replace(before, after, 1))
+                with self.assertRaises(ValueError):
+                    lint.queue_source(name, source + "queue: max\n")
+        # One admitted batch and one shared standalone slot cannot exceed eight.
+        batch = (workflows / "native-scenarios.yml").read_text()
+        self.assertRegex(batch, r"(?m)^    strategy:\n      fail-fast: false\n      max-parallel: 7$")
+
     def test_repo_keeps_baseline_cancellation_and_request_status(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / ".github/workflows/ci-command.yml").read_text()

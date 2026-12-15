@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
-"""Validate the CI request queue before running the pinned actionlint.
+"""Validate the repository's concurrency queues before running actionlint.
 
-GitHub supports concurrency.queue, while actionlint v1.7.7 (and every
-release up to v1.7.12) rejects that key. Only the concurrency mapping of
-ci-command.yml's serve job is adapted. Its three scalar entries must be
-explicit, unique and match this repository's queue policy: the per-PR group,
-cancel-in-progress: false (queue: max with cancel-in-progress: true is a
-GitHub validation error) and queue: max. A workflow-level concurrency mapping
-and any other queue key are refused. The remaining workflow is passed
-byte-for-byte to actionlint, with the queue line replaced by an empty line to
-preserve diagnostic line numbers.
+The pinned tool rejects GitHub's concurrency.queue key. Check each allowed
+mapping and replace just its queue line with a blank line so all other
+checks and diagnostic line numbers stay intact.
 """
 import argparse
 from pathlib import Path
@@ -23,54 +17,78 @@ import sys
 # Here: the pinned Go tool runs under the product toolchain.
 GO_LISTING = (None, (".",))
 
-ACTIONLINT = "github.com/rhysd/actionlint/cmd/actionlint@v1.7.7"
+ACTIONLINT = "github.com/rhysd/actionlint/cmd/actionlint@v1.7.12"
 GROUP = "ci-command-${{ github.event.issue.number || inputs.pull_request || 'main' }}"
-QUEUE_JOB = "serve"
 QUEUE_KEY = re.compile(r"^\s*-?\s*['\"]?queue['\"]?\s*:")
+# None means the workflow as a whole. Keeping one queue per batch avoids
+# putting hundreds of matrix jobs in the same 100-entry pending queue.
+STANDALONE = "ceph-native-standalone"
+QUEUES = {
+    "ci-command.yml": {"serve": GROUP},
+    "native-scenarios.yml": {None: "ceph-native-batch"},
+    "platform-checks.yml": {"race": STANDALONE, "windows-ceph": STANDALONE},
+    "msgr-capture-poc.yml": {"live": STANDALONE},
+    "rgw-native.yml": {"native": STANDALONE},
+}
 
 
-def command_queue_source(source):
-    lines = source.splitlines(keepends=True)
-    if any(re.match(r"^['\"]?concurrency['\"]?\s*:", line) for line in lines):
-        raise ValueError("ci-command must not have workflow-level concurrency; the serve job holds the request queue")
+def job_range(lines, job):
     jobs = [i for i, line in enumerate(lines) if line.rstrip() == "jobs:"]
     if len(jobs) != 1:
-        raise ValueError("ci-command needs exactly one jobs mapping")
-    owners = [i for i in range(jobs[0] + 1, len(lines)) if lines[i].rstrip() == "  %s:" % QUEUE_JOB]
+        raise ValueError("expected exactly one jobs mapping")
+    end = next((i for i in range(jobs[0] + 1, len(lines)) if re.match(r"^[^ #\n]", lines[i])), len(lines))
+    owners = [i for i in range(jobs[0] + 1, end) if lines[i].rstrip() == "  %s:" % job]
     if len(owners) != 1:
-        raise ValueError("ci-command needs exactly one %s job" % QUEUE_JOB)
-    end = next((i for i in range(owners[0] + 1, len(lines))
-                if re.match(r"^\S", lines[i]) or re.match(r"^  [^ #\n]", lines[i])), len(lines))
-    starts = [i for i in range(owners[0] + 1, end) if re.match(r"^\s*concurrency\s*:", lines[i])]
-    if len(starts) != 1 or lines[starts[0]].rstrip() != "    concurrency:":
-        raise ValueError("the %s job needs exactly one block concurrency mapping without anchors" % QUEUE_JOB)
-    start = starts[0]
+        raise ValueError("expected exactly one %s job" % job)
+    start = owners[0] + 1
+    end = next((i for i in range(start, end) if re.match(r"^  [^ #\n]", lines[i])), end)
+    return range(start, end)
+
+
+def queue_entry(lines, job, group):
+    owner = job or "workflow"
+    indent = "    " if job else ""
+    indexes = job_range(lines, job) if job else range(len(lines))
+    starts = [i for i in indexes if lines[i].startswith(indent + "concurrency:")]
+    if len(starts) != 1 or lines[starts[0]].rstrip() != indent + "concurrency:":
+        raise ValueError("%s needs one block concurrency mapping without anchors" % owner)
     entries = {}
     queue_line = None
-    for i in range(start + 1, end):
+    for i in range(starts[0] + 1, indexes.stop):
         line = lines[i]
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if not line.startswith("     "):
+        if not line.startswith(indent + " "):
             break
-        match = re.fullmatch(r"      (group|cancel-in-progress|queue): (.+)\n?", line)
+        match = re.fullmatch(indent + r"  (group|cancel-in-progress|queue): (.+)\n?", line)
         if match is None or match[1] in entries:
-            raise ValueError("the %s job's concurrency needs unique, six-space-indented scalar entries" % QUEUE_JOB)
+            raise ValueError("%s concurrency needs unique scalar entries" % owner)
         entries[match[1]] = match[2]
         if match[1] == "queue":
             queue_line = i
-    expected = {"group": GROUP, "cancel-in-progress": "false", "queue": "max"}
-    if entries != expected:
-        raise ValueError("the %s job requires its PR group, cancel-in-progress: false and queue: max" % QUEUE_JOB)
-    # Only this one entry is removed. Any other queue key in the file stays
-    # an error, and other workflow files are never adapted.
-    if [i for i, line in enumerate(lines) if QUEUE_KEY.match(line)] != [queue_line]:
-        raise ValueError("ci-command may set queue only in the %s job's concurrency" % QUEUE_JOB)
-    lines[queue_line] = "\n" if lines[queue_line].endswith("\n") else ""
+    if entries != {"group": group, "cancel-in-progress": "false", "queue": "max"}:
+        raise ValueError("%s requires group %s, cancel-in-progress: false and queue: max" % (owner, group))
+    return queue_line
+
+
+def queue_source(name, source):
+    lines = source.splitlines(keepends=True)
+    if name == "ci-command.yml" and any(re.match(r"^['\"]?concurrency['\"]?\s*:", line) for line in lines):
+        raise ValueError("ci-command must queue the serve job only")
+    allowed = {queue_entry(lines, job, group) for job, group in QUEUES[name].items()}
+    if {i for i, line in enumerate(lines) if QUEUE_KEY.match(line)} != allowed:
+        raise ValueError("unexpected queue outside declared concurrency mappings")
+    for i in allowed:
+        lines[i] = "\n" if lines[i].endswith("\n") else ""
     return "".join(lines)
 
 
+def command_queue_source(source):
+    return queue_source("ci-command.yml", source)
+
+
 def lint(root):
+    # Token modes and inheritance are checked by tools/quality/workflowcheck.
     command = ["go", "run", ACTIONLINT, "-shellcheck=", "-pyflakes=",
                "-ignore", '^unexpected key "cache-mode" for "job" section']
     result = 0
@@ -78,9 +96,9 @@ def lint(root):
         if path.suffix not in (".yml", ".yaml"):
             continue
         source = path.read_text(encoding="utf-8")
-        if path.name == "ci-command.yml":
+        if path.name in QUEUES:
             try:
-                source = command_queue_source(source)
+                source = queue_source(path.name, source)
             except ValueError as error:
                 print(f"{path}: {error}", file=sys.stderr)
                 result = 1
