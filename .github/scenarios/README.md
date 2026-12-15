@@ -1,11 +1,30 @@
 # Native scenarios and CI requests
 
-Automatic pull-request CI starts no cluster. It checks formatting, builds,
-vet, workflow syntax, the Python tools, product dependencies, unit and race
-tests and the fixture module's unit checks (`.github/workflows/ci.yml`,
-`code.yml`). Native scenarios against actual Ceph daemons run only when
-requested or on the weekly periodic run. How each tool decides is in its own
-docstring; this file says what an author declares and what an operator runs.
+Every pull request gets the `Native baseline` check in `native-baseline.yml`.
+The check requires a successful change classification.
+Only an explicit documentation-only decision permits a skipped batch.
+Every other change must pass the baseline on the pull request's test merge.
+Before adding this context to the main ruleset, verify that every open pull
+request receives it, including Dependabot pull requests.
+Treat it as a review requirement during rollout.
+
+The baseline is `mgr-service.aes256k.ip4.container.managers-0.t-mgrservicecoldbootstrap`.
+Its [95-second job](https://github.com/JSYoo5B/ceph-msgr-go/actions/runs/49143548227/job/151174086411)
+and the [84-second secure MON ping](https://github.com/JSYoo5B/ceph-msgr-go/actions/runs/49143548227/job/151174090246)
+both passed on `9f953f75` in attempt 1 of the same failed periodic run.
+These are elapsed job times including setup, from one run.
+Cold bootstrap covers MON ticket renewal, cancellation before sending,
+MGR activation, service registration and acknowledged close without an OSD.
+Its exact test selector makes a missing or skipped test fail.
+
+The baseline and the advisory [ARM64 checks](#runner-architectures) run in
+separate workflows so one cannot supply results for the other.
+Both use `automated-native.yml` to keep the plan for 30 days, run the
+standard native test gate and check every result against the plan and
+commit with `tools/native_verdict.py`.
+They also run on PR edits to catch a new base, including title and body edits.
+Basic CI and Code quality keep their cluster-free checks.
+Request other native coverage with `/ci run`.
 
 ## Adding a native test
 
@@ -227,6 +246,48 @@ gh workflow run ci-command.yml --ref main \
 `periodic.yml` runs every row but the long rows, and every check suite, on
 `main` every Sunday.
 
+### Requiring requested CI before a merge
+
+Use a separate PR comment for each command. The same authorization, selector
+limits and same-repository restriction apply as for an advisory `/ci run`.
+Manual scenario dispatches and advisory runs never change a requirement.
+
+1. Post `/ci require group:checks mon-mgr.aes256k.ip4` to require that set
+   of selectors together. The trusted planner validates the entire selection
+   on the captured head before the bot records it. Selector order and
+   duplicates do not matter. Repeating an active requirement starts no run.
+2. Wait for the bot's acknowledgement with the selection, commit and run.
+   A command waiting in the PR queue has no effect yet. The fixed commit
+   status `Required requested CI` goes pending before registration. If a
+   request ends without an acknowledgement, check the run and the PR
+   comments before posting again.
+3. After a push or an incomplete or failed run, post `/ci retry` without
+   arguments. It runs the least recently attempted selection still missing
+   a pass on the current head. Repeat for other outstanding selections.
+   Separate requests keep architecture limits and long-row opt-ins intact.
+   A GitHub job re-run cannot replace a reviewer retry. If a selector was
+   removed, require its replacement first.
+4. To withdraw a requirement, explain why and include the exact selector
+   set on its own line, for example
+   `/ci drop mon-mgr.aes256k.ip4 group:checks`. A subset or a new selector
+   cannot remove it. The original registered names remain valid for removal
+   even if the current catalog no longer has them.
+5. Before merging, check that all requests were acknowledged and the
+   current head shows a successful `Required requested CI`. Read the latest
+   bot records for this PR. Only the current attempt of each selection on
+   this PR and SHA counts. A shared head has one status across all its open
+   PRs and every one must qualify. A pending status with a finished run
+   means a result may be missing. Retry the selection. An unreadable or
+   edited bot record fails the gate. Investigate it before retrying.
+
+The gate runs from the default branch when Basic CI is requested for a PR.
+A maintainer can refresh a head after a missed event or a shared PR closes
+with `gh workflow run requested-ci-gate.yml --ref main -f sha=<full-sha>`
+(substitute the full head SHA). Before requiring the context in the main
+ruleset, verify delivery on open PRs including a Dependabot PR with no
+requirements. Such a PR must receive success. Until then reviewers enforce
+the check before merge.
+
 ### Long rows
 
 An ordinary native job has 45 minutes and a fixture sequence 120; the
@@ -244,7 +305,8 @@ two 60-minute OSD soak rows (`osd_soak=60m`), 90 minutes each:
 /ci run osd.aes256k.ip4.osd-store-bluestore.osd-replicas-3.osd-soak-60m.t-osdsoakfailover
 ```
 
-A long row runs alone on its own fixture and is planned only when a request
+Release qualification includes both long rows. Outside qualification,
+a long row runs alone on its own fixture and is planned only when a request
 names its identifier: `all` and `group:` leave it out and say so, so neither
 the periodic run nor a broad request starts it. Requests on one pull request
 are served one at a time, so the two commands above run the workloads one
@@ -312,7 +374,144 @@ A changed or missing downloaded file is a corrupt download.
 The successful proof still records a failed native test and cannot
 satisfy a native scenario request.
 
+### Scheduled native history
+
+The scheduled `periodic.yml` run on `main` has a separate History job.
+It records Linux native jobs (including fixture sequences), the race run
+and each Windows relay fixture. Manual dispatches, pull requests and release
+qualification do not write this history. Their verdicts and the periodic
+coverage verdict never consult it.
+
+Before the first scheduled run, a repository administrator applies
+[`scenario-history.json`](../rulesets/scenario-history.json) as a branch
+ruleset. The writer checks the effective `rules/branches/scenario-history`
+for deletion and non-fast-forward protection and refuses to publish if
+either is missing. It creates the orphan branch on the first successful
+push and retries racing pushes by reading the new tip and merging the data.
+The scheduled workflow revision supplies the writer. Only this job receives
+repository write permission in the periodic workflow.
+
+On `scenario-history`, `runs/<run>-<attempt>.json` holds an immutable array
+of `ceph-msgr-scenario-history/v1` rows. The key is the run ID, attempt,
+job kind and first profile in execution order. The row keeps all profiles,
+the tested commit and tree, workflow commit, phase outcomes, observed
+suite/test results and input hashes. A repeated row is idempotent. A change
+to an existing row fails publication. A retry of the writer can recover
+earlier receipts from the same run and tested commit while they remain
+available. A missing job supplies no observation.
+
+`summary.json` groups rows by the ordered profile set, job kind, architecture,
+pinned image and resolved image ID, Go version, workflow revision and build
+key (source tree, platform, toolchain and job configuration). Missing identity,
+architecture mismatch and cancelled or unstarted tests cannot contribute.
+Only terminal parent PASS and FAIL outcomes count. A notice for each failed
+parent reports how often it failed in earlier comparable attempts that ran it.
+
+For each suite/test, fewer than two observations yield `insufficient_samples`.
+Only passes yield `confirmed_pass`. Failures only, with the same set of
+failing parents each time, yield `deterministic_failure`. Differing failure
+sets yield `confirmed_fail` when every observation failed. A mix of passes
+and failures yields `suspected_intermittent`. These labels describe the
+record. Even a deterministic pattern does not identify a cause. The first
+failure stays visible after a later pass.
+
+### Native runner budget
+
+The account's measured limit is 40 hosted runners.
+During release qualification, ceph-testcontainers-go budgets 32 and leaves
+eight for the other repositories.
+Keep at most eight native jobs running here across all callers.
+Other repositories and cluster-free jobs compete for the same capacity,
+so eight is a ceiling, with no guarantee that all eight will be available.
+
+- The `ceph-native-batch` concurrency group admits one call to
+  `native-scenarios.yml` at a time across the repository.
+  Its matrix runs up to seven jobs in parallel.
+  Queueing whole batches keeps the queue independent of matrix size.
+- The `ceph-native-standalone` group serializes the platform race and
+  Windows Ceph checks, live capture and standalone RGW checkpoints.
+  These jobs can make progress even during a full batch.
+- Both groups use [GitHub's concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+  with `queue: max` and `cancel-in-progress: false`.
+  Each accepts up to 100 pending entries before GitHub cancels new arrivals.
+  A caller can still cancel a superseded run.
+
+Measure completed attempts with an authenticated GitHub CLI.
+Pass overlapping runs together to measure their joint peak.
+
+```sh
+python3 tools/ci_measurements.py 49143548227/1
+python3 tools/ci_measurements.py 49204746657/1 49204743099/1
+```
+
+The tool counts assigned jobs, including failures, and identifies native
+jobs by their workflow steps.
+Runner minutes cover start to completion without billing multipliers.
+Acquisition delay covers creation to start, including time waiting for
+matrix capacity, and excludes time before GitHub created the job.
+
+Before this limit, [periodic attempt 1](https://github.com/JSYoo5B/ceph-msgr-go/actions/runs/49143548227/attempts/1)
+used 2,083.37 native runner minutes over 431 native jobs.
+Median acquisition delay was 4,289 seconds.
+The peak reached ten because eight scenario jobs overlapped both platform
+fixtures, exceeding the shared allowance even without another PR.
+The split above keeps one standalone slot while reducing that peak by two.
+
+### Discovering and adopting Tentacle patches
+
+Run `gh workflow run patch-discovery.yml --ref main` for observations only.
+`patches.json` beside this guide lists up to two additional upstream
+Tentacle images by tag and immutable multi-platform index digest.
+`tools/patch_discovery.py` selects the MON ping rows because each
+compares named replies with independent native pings while MON and MGR
+commands use the primary session.
+Each patch gets a secure aes256k IPv6 container and a CRC aes IPv4 host
+job. The jobs share neither results nor fallbacks.
+Match each `discovery-plan-<run>-<attempt>` entry to its own `scenario-*`
+artifact by scenario and attempt.
+A pull failure records `artifact_unavailable` in
+`result.json` under `patch_discovery_not_support`.
+A missing manifest is unobserved.
+A match requires the running daemon's patch and the actual image ID
+to agree with the request and the pull.
+Even a successful comparison leaves the supported image unchanged.
+
+Adopt a patch in a separate decision and pull request.
+
+1. Resolve the upstream tag to its index digest, check both platform
+   manifests and compare the observed daemon commit with the source tag.
+   Review the protocol and fixture changes listed in the module root
+   `SPEC.md` under “Maintenance and sources”.
+2. Update the controller pin in `tools/native_env.py`, the standalone
+   fixture default in `integration/fixture/profile.go` and the matching
+   native client build inputs in `tools/build_sparse_read_oracle.py`.
+   Update the corresponding daemon version, source commit and admission
+   checks in the fixture, evidence collectors, Windows driver and RGW
+   gate. Update workflow display names and remove the adopted patch from
+   discovery. Run `tools/test_patch_discovery.py` via unittest discovery.
+3. Audit other occurrences by purpose. Historical reproductions, negative
+   controls, captured bytes and stored vector provenance retain the
+   image that produced them. Regenerate affected vectors with their
+   matching source, encoder and provenance together.
+4. Repeat the affected native codec comparisons and the two discovery
+   profiles with the adopted image. Run the complete release qualification
+   including AMD64 catalog rows, ARM64 representatives and Windows relay
+   profiles. Repeat separate capture or oracle workflows for claims that
+   depend on them. Record the exact source, image, run, attempt, cleanup
+   and any unverified configurations before updating support claims.
+
 ### Runner architectures
+
+`native-arm64.yml` runs the three Linux arm64 rows below every Wednesday
+at 03:41 UTC and on pull requests with platform-sensitive changes.
+The result is advisory and stays separate from release qualification.
+The selection in `tools/automatic_native.py` reads the full Git diff,
+including removed paths, and runs all three rows if comparison fails.
+It covers workflow and action definitions, tools, integration and fixture
+sources, test cluster helpers, module files, scripts and native sources.
+It also checks platform-specific Go filenames and both versions of changed
+Go files for build constraints, architecture-dependent code and native
+scenario declarations.
 
 Native jobs run on `ubuntu-latest` (Linux amd64) unless the request chooses
 another runner architecture with one `arch:` selector. The architectures and
