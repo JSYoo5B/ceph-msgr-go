@@ -110,9 +110,14 @@ func serviceOptions(t *testing.T, peerMGR *serviceMGR) control.Options {
 
 func dialClient(t *testing.T, peerMGR *serviceMGR) (*control.Client, context.Context) {
 	t.Helper()
+	return dialWithOptions(t, serviceOptions(t, peerMGR))
+}
+
+func dialWithOptions(t *testing.T, options control.Options) (*control.Client, context.Context) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	t.Cleanup(cancel)
-	c, err := control.Dial(ctx, serviceOptions(t, peerMGR))
+	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal(err)
 	}
