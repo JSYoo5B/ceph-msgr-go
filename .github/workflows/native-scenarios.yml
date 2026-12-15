@@ -13,16 +13,16 @@ name: Native interoperability scenarios
 on:
   workflow_call:
     inputs:
-      baseline:
-        description: Reserve the required PR baseline slot
-        type: boolean
-        default: false
       diagnostics_probe:
         description: Verify the archive of one controlled test failure on the workflow revision
         type: boolean
         default: false
       release_retry:
         description: Permit one retry of ordinary failed parent tests during candidate qualification
+        type: boolean
+        default: false
+      baseline:
+        description: Reserve the required PR baseline slot
         type: boolean
         default: false
       campaign:
@@ -48,6 +48,8 @@ on:
         required: false
         type: string
         default: '14'
+
+# Admission belongs to the ceph job so a small call holds only its own slots.
 
 permissions:
   contents: read
