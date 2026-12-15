@@ -186,7 +186,9 @@ the dispatch commit on main. Run `evidence` with authenticated GitHub CLI,
 the controller checkout and the candidate Git objects available locally.
 It compares the workflow, event, run, latest attempt, candidate and complete
 job set with the API. A failed-jobs-only re-run keeps earlier successful
-jobs and their artifacts in that run. A changed candidate, including a
+jobs and their artifacts while it reuses the same plan. Rerunning the plan
+starts a new dispatch. Every required job must succeed from that attempt
+onward, even when the candidate is unchanged. A changed candidate, including a
 documentation edit, needs a new qualification.
 The rehearsal and replay modes only record observations.
 
@@ -401,7 +403,10 @@ the tested commit and tree, workflow commit, phase outcomes, observed
 suite/test results and input hashes. A repeated row is idempotent. A change
 to an existing row fails publication. A retry of the writer can recover
 earlier receipts from the same run and tested commit while they remain
-available. A missing job supplies no observation.
+available. Platform snapshots must match the run, attempt and job in their
+artifact name. Newly recovered failures get notices for their original
+attempt, counting only earlier observations. Replaying stored rows adds
+no notices. A missing job supplies no observation.
 
 `summary.json` groups rows by the ordered profile set, job kind, architecture,
 pinned image and resolved image ID, Go version, workflow revision and build
