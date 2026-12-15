@@ -143,8 +143,9 @@ or on the host behind a relay), OSD store and request profile. A profile
 that passed is not a claim about another, and the axes are not supported in
 every combination. The
 [final platform and profile matrix](https://github.com/JSYoo5B/ceph-msgr-go/issues/363#issuecomment-7425642216)
-names the tested sources, profiles and runs behind this table; a later
-release candidate is compared with it separately.
+names the tested sources, profiles and runs behind this table. Each release
+candidate needs a [qualification run](.github/scenarios/README.md#fixed-commits-release-qualification-and-replay)
+on its exact commit. Earlier results do not qualify that commit.
 
 | Product platform | Evidence | Boundary |
 | --- | --- | --- |

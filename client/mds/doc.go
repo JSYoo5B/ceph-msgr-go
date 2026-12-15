@@ -40,6 +40,11 @@
 // MDS lock transition and requests behind it waiting indefinitely.
 //
 // Stock MDS sessions have exercised SESSION_RETRY and SESSION_RETRY_GLOBAL.
+// Only synthetic peers have checked the global sequence across two Messenger
+// resumes and a fresh connection to the same MDS address. In that test, when
+// the peer sends SESSION_RETRY_GLOBAL during resume, both the retry and the
+// fresh connection use sequence numbers above the peer's value.
+//
 // The client refuses WAIT, covered by native frame vectors and synthetic
 // handshakes. A racing RETRY_GLOBAL, session event overflow and cancellation
 // during OPEN have no live evidence.
