@@ -28,7 +28,7 @@ const namedMonTestAfter = `{"epoch":5,"fsid":"f","mons":[
  {"rank":1,"name":"b","public_addrs":{"addrvec":[{"type":"v2","addr":"10.0.0.3:3300","nonce":0},{"type":"v1","addr":"10.0.0.3:6789","nonce":0}]}},
  {"rank":2,"name":"d","public_addrs":{"addrvec":[{"type":"v2","addr":"10.0.0.4:3300","nonce":0},{"type":"v1","addr":"10.0.0.4:6789","nonce":0}]}}]}`
 
-func TestNamedMonAddArgumentReproducesOnlyDefaultIPv4Addresses(t *testing.T) {
+func TestNamedMonAddArgumentReproducesOnlyDefaultAddresses(t *testing.T) {
 	before := namedMonTestMap(t, namedMonTestBefore)
 	c, _ := before.member("c")
 	if got, err := namedMonAddArgument(c.PublicAddrs.Addrvec); err != nil || got != "10.0.0.4" {
@@ -37,6 +37,13 @@ func TestNamedMonAddArgumentReproducesOnlyDefaultIPv4Addresses(t *testing.T) {
 	if got, err := namedMonAddArgument(c.PublicAddrs.Addrvec[:1]); err != nil || got != "10.0.0.4:3300" {
 		t.Fatal("lone v2", got, err)
 	}
+	v6 := []namedMonAddress{{"v2", "[fd00::4]:3300", 0}, {"v1", "[fd00::4]:6789", 0}}
+	if got, err := namedMonAddArgument(v6); err != nil || got != "fd00::4" {
+		t.Fatal("IPv6 default pair", got, err)
+	}
+	if got, err := namedMonAddArgument(v6[:1]); err != nil || got != "[fd00::4]:3300" {
+		t.Fatal("IPv6 lone v2", got, err)
+	}
 	for _, addrvec := range [][]namedMonAddress{
 		nil,
 		{{"v2", "10.0.0.4:3301", 0}},
@@ -44,7 +51,9 @@ func TestNamedMonAddArgumentReproducesOnlyDefaultIPv4Addresses(t *testing.T) {
 		{{"v1", "10.0.0.4:6789", 0}},
 		{{"v2", "10.0.0.4:3300", 0}, {"v1", "10.0.0.5:6789", 0}},
 		{{"v2", "10.0.0.4:3300", 0}, {"v1", "10.0.0.4:6790", 0}},
-		{{"v2", "[fd00::4]:3300", 0}},
+		{{"v2", "[fd00::4%eth0]:3300", 0}},
+		{{"v2", "[::ffff:10.0.0.4]:3300", 0}},
+		{v6[0], {"v1", "[fd00::5]:6789", 0}},
 	} {
 		if got, err := namedMonAddArgument(addrvec); err == nil {
 			t.Fatal("non-default address vector accepted", addrvec, got)
