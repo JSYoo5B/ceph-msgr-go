@@ -1,13 +1,10 @@
-// Package osd is the OSD daemon role (protocol stage 3, SPEC.md "Protocol
-// stages"): the messengers, sessions, authentication and messages an OSD
-// endpoint uses with MONs, MGRs, other OSDs and clients, and the boundary
-// between this library and the consumer that implements an OSD above it.
-// Parts 1, 2 and 4 are implemented in this package, and their contract is
-// the doc comments of that code (see "Part 1", "Part 2" and "Part 4"
-// below). Parts 3 and 5 are not implemented; for them this package
-// documentation holds the contract, which the implementation follows and
-// which moves into the doc comments of that code as it lands. The
-// client-side OSD codecs are package internal/proto/osd.
+// Package osd provides the messengers, sessions, authentication and messages
+// an OSD endpoint uses with MONs, MGRs, other OSDs and clients.
+//
+// The consumer implements the OSD. The API comments describe parts 1, 2
+// and 4. This package documentation defines the requirements of parts 3
+// and 5, which are not implemented. The client-side OSD codecs live in
+// internal/proto/osd.
 //
 // The contract has five implementation parts: identity, MON/MGR control and
 // heartbeat; peering and replication; recovery and backfill; client operation
@@ -238,10 +235,10 @@
 // (21) at the MON and the MGR; UID (0), PGID64 (9) and OSDENC (13) on the
 // cluster session; nothing beyond MSG_ADDR2 on heartbeat sessions. The
 // repository's base mask has none of 0, 13 and 21, and only the OSD client
-// profiles add 9 and 21 (TestFeatureMasksByRole in
-// internal/policy/feature_masks_test.go). The MGR acceptor already advertises
+// profiles add 9 and 21 (internal/policy.TestFeatureMasksByRole).
+// The MGR acceptor already advertises
 // 0, 9, 13 and 21 to OSD peers, each with a recorded meaning
-// (MgrOSDPeerFeatures in messenger/accept.go, tentacleFeatureBits).
+// (internal/policy.MgrOSDPeerFeatures).
 //
 // Features that change what a stock peer sends or does on a session, beyond
 // admission:
@@ -300,7 +297,8 @@
 //     value into the PG's acting PG features.
 //
 // Decision (messenger features), following the stock OSD's messenger policy
-// for each session type (SPEC.md "Reference and release admission"). The
+// for each session type (see "Reference and release admission" in the
+// module root's SPEC.md). The
 // repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
 // (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
 // (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61). Each
@@ -523,11 +521,10 @@
 //     reply.
 //
 // MGR to OSD: MMgrConfigure 0x701 (4/1, carrying osd_perf_metric_queries),
-// MMgrClose 0x708 (1/1) and the command replies. The repository already
-// encodes MMgrOpen, MMgrReport and MMgrClose for a service daemon and decodes
-// MMgrConfigure (internal/proto/mgr/mgr_service.go), and decodes MPGStats, MMgrOpen
-// and MMgrReport at the MGR acceptor (internal/proto/mgr/pgstats.go,
-// mgr_daemon_messages.go).
+// MMgrClose 0x708 (1/1) and the command replies. Package internal/proto/mgr
+// encodes MMgrOpen, MMgrReport and MMgrClose for a service daemon, decodes
+// MMgrConfigure, and decodes MPGStats, MMgrOpen and MMgrReport at the MGR
+// acceptor.
 //
 // Report periods (osd_mon_report_interval 5 s, osd_beacon_report_interval 5
 // min, from common/options/global.yaml.in) and the resend-everything rule on a
@@ -832,7 +829,7 @@
 // reservations, recovery and backfill scheduling; operation execution, object
 // storage, watch state, backoff policy and scrub content.
 //
-// Decision. No stock dispatch guard runs in the library: no epoch discard, PG
+// Decision (dispatch). No stock dispatch guard runs in the library: no epoch discard, PG
 // reset check, caps check, up-set or acting-set check, fsid check or automatic
 // reply. Each message is delivered with what such a guard needs (session
 // identity and generation, header versions, decoded epochs and shards), and
@@ -841,16 +838,13 @@
 //
 // # Part 1: identity, MON/MGR control and heartbeat
 //
-// Part 1 is implemented in this package: Daemon (daemon.go) for
-// the osd.<id> identity and the MON control channel, ManagerSession
-// (manager.go) for the MGR session, HeartbeatSession and
-// HeartbeatListener (heartbeat.go) for the back and front heartbeat
-// channels, and PeerListener (peer_listener.go) for the public
-// acceptor, which shares the heartbeat listener's accept loop
-// (listener.go); the cluster messenger is part 2's Cluster. Their
-// session masks are internal/policy osd_role_features.go and their codecs
-// internal/proto/osd osd_control.go and osd_ping.go. The doc comments of that
-// code are the part's contract: identity binding, send outcomes, inbound
+// Daemon provides the osd.<id> identity and MON control channel.
+// ManagerSession provides the MGR session. HeartbeatSession and
+// HeartbeatListener serve the back and front heartbeat channels.
+// PeerListener, the public acceptor, shares the heartbeat listener's
+// accept loop. Cluster provides the cluster messenger in part 2.
+// Package internal/policy defines the session masks and internal/proto/osd
+// provides the codecs. The API comments specify identity binding, send outcomes, inbound
 // ordering and bounds, session ends and Close. The sections above remain
 // the source facts that contract rests on.
 //
@@ -861,10 +855,9 @@
 // policy; part 4 decodes its client traffic. The cluster messenger is
 // lossless_peer and part 2's (Cluster); ListenPeers refuses it.
 //
-// Evidence and its limits are stated beside each test: native codec and
-// authorizer vectors in internal/proto/osd osd_role_native_test.go and
-// internal/cephx osd_service_native_test.go, and the stock-cluster run in
-// integration/osd_role_control_test.go. That run covers the MON control
+// The tests describe their evidence and limits. Native codec vectors are in
+// internal/proto/osd and authorizer vectors in internal/cephx.
+// TestCephOSDRoleControlIntegration covers the MON control
 // messages that need no PG (boot and its refusals, alive, beacon, full,
 // failure and its cancellation, mark-me-down, mark-me-dead), the MGR
 // session with MPGStats, heartbeat in both directions with a stock OSD
@@ -891,11 +884,9 @@
 //
 // # Part 4: client operation traffic
 //
-// Part 4 is implemented in this package: the public session of
-// PeerListener carries it (client_traffic.go), with the public mask
-// in internal/policy osd_role_features.go and the accepting-side codecs in
-// internal/proto/osd server.go and internal/proto/maps osd_message_encode.go. The doc
-// comments of that code are the part's contract: which messages are
+// The public session of PeerListener carries client traffic, with the public
+// mask in internal/policy and the accepting-side codecs in internal/proto/osd
+// and internal/proto/maps. The API comments specify which messages are
 // decoded and delivered, the explicit reply and send calls, the admitted
 // MOSDOp versions per session, the shard delivered as sent, the
 // classification of every advertised bit (OSDREPLYMUX admission-only;
@@ -905,11 +896,11 @@
 // traffic at an accepting OSD" remains the source facts it rests on.
 //
 // Evidence and its limits are stated beside each test: native vectors in
-// both directions in internal/proto/osd server_native_test.go (MOSDOp 9, 8 and
+// both directions in internal/proto/osd (MOSDOp 9, 8 and
 // a shard decoded, 7 and 6 refused; MOSDOpReply, MOSDBackoff, MWatchNotify,
 // MCommandReply and MOSDMap encoded byte for byte; the client's ACK_BLOCK
 // and MCommand decoded), and the stock-cluster run in
-// integration/osd_role_client_traffic_test.go, where stock librados and
+// TestCephOSDRoleClientTrafficIntegration, where stock librados and
 // the stock osd.0's Objecter (COPY_GET of a copy-from) reach a Go OSD that
 // is the only OSD of a pool, driven by the test's consumer. The consumer
 // lives beside the test, as the part-1 daemon does, not in the fixture
@@ -922,34 +913,27 @@
 // Required scope: every peering and replication message on a lossless OSD
 // cluster session.
 //
-// Status. The codecs of every message below are implemented in package
-// internal/proto/osd (osd_peering.go, osd_replication.go, osd_ec_subop.go; their
-// doc comments state the admitted versions, the decoded identity and the
-// raw remainder), with native vectors in both directions and refusal
-// vectors in osd_peering_native_test.go. The nested ECSubRead is admitted
-// only as 3/2, because no pinned decoder reads the 2/1 form its encoder
-// writes without OSD_FADVISE_FLAGS (osd_ec_subop.go). The session, events,
-// replies and send outcomes below are implemented in this package
-// (Cluster in cluster.go and cluster_messages.go, whose doc
-// comments are this part's public contract) on the shared lossless session
-// code (messenger lossless.go with NoResetCheck), with the cluster
-// masks in internal/policy osd_role_features.go. Evidence: unit tests of
-// the session decisions (messenger lossless_peer_test.go) and of two
-// Go OSDs (cluster_test.go), and the stock exchange of
-// integration/osd_role_peering_test.go, whose doc comment states what it
+// Package internal/proto/osd implements the codecs of every message below.
+// The codec comments state the admitted versions, decoded identity and raw
+// remainder. TestOSDPeeringMatchesNative and TestOSDPeeringNativeRefusals
+// check native vectors in both directions and refusals. The nested ECSubRead
+// is admitted only as 3/2, because no pinned decoder reads the 2/1 form its
+// encoder writes without OSD_FADVISE_FLAGS. Cluster, ClusterMessage and
+// ClusterSend implement the session, events, replies and send outcomes
+// below using messenger.Lossless with NoResetCheck and the cluster masks
+// in internal/policy. Evidence includes messenger.TestLosslessNoResetCheckDecisions
+// and TestOSDClusterSessionsIdentifyAuthorizeAndExchange between Go peers.
+// TestCephOSDRolePeeringIntegration describes the stock exchange it
 // observed. Not done: the frame vectors, the interval-change and restart
 // faults on the PG fixture, and the erasure-coded exchange (bullets
 // below).
 //
-// Decision (session). The lossless session was new acceptor and connector
-// capability: before part 2 the repository's Accept implemented only the
-// stateless server and answered every reconnect with SESSION_RESET, while
-// the connector already resumed stateful MDS sessions (ResumeState in
-// messenger/handshake.go). Part 2 implements the OSD cluster policy
+// Decision (session). Part 2 implements the OSD cluster policy
 // (not lossy, standby, no reset check, the connection race of
 // handle_existing_connection) with every continuation of "Cluster-session
 // reset, restart and resumption" on the shared session code, as the stock
-// OSD's lossless_peer policy does; SPEC.md "Messenger and CephX" scopes the
+// OSD's lossless_peer policy does. "Messenger and CephX" in the
+// module root's SPEC.md scopes the
 // absence of cookie resume to CLIENT sessions. The MON role's MON-peer
 // sessions use the same shared session code with a reset check, and the
 // MDS role's peer and client sessions use it as well.
@@ -984,7 +968,7 @@
 //     generation reports it acknowledged by that generation only, and the
 //     outcome lists every generation it was written in.
 //
-// This is consistent with daemon/presence/peer_messages.go. Inbound, the consumer
+// This is consistent with daemon/presence. Inbound, the consumer
 // applies the PG-layer epoch checks of the peering section to every message,
 // including one a stock peer carried across a restart of the Go endpoint.
 //
@@ -1082,7 +1066,7 @@
 // made for parts 1, 2 and 4, and what they observed is stated beside their
 // tests: for part 2, a stock primary exchanged peering and replication
 // messages with the Go OSD as its replica of an empty PG
-// (integration/osd_role_peering_test.go).
+// (TestCephOSDRolePeeringIntegration).
 // Not observed: the stock daemons' refusals of the deferred bits; whether
 // assert is active in the release image; a peering sequence other than the
 // empty-PG one above; the MON's handling of a Go boot with

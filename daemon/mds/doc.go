@@ -1,14 +1,11 @@
-// Package mds is the MDS daemon role (protocol stage 3, SPEC.md "Protocol
-// stages"): the sessions, authentication and messages a metadata server
-// uses with MONs, MGRs, other MDS ranks, OSDs and clients, and the boundary
-// between this library and the consumer that implements a metadata server
-// above it. This package documentation holds the role's contract, which the
-// implementation follows and which moves into the doc comments of that code
-// as it lands: part 1 is implemented by daemon.go and manager.go, part 3 by
-// objects.go, and the sessions of parts 2 and 4 by messenger.go, peer.go and
-// client_session.go over the internal/proto/mds codecs, whose doc comments
-// are their contract; part 5 is not implemented. The CLIENT side of CephFS
-// is package internal/proto/mds and package client/mds; a CLIENT session,
+// Package mds provides the sessions, authentication and messages a metadata
+// server uses with MONs, MGRs, other MDS ranks, OSDs and clients.
+//
+// The consumer implements the metadata server. Daemon and ManagerSession
+// provide part 1, ObjectSession provides part 3, and Messenger, Peer and
+// ClientSession provide the sessions of parts 2 and 4 over the codecs in
+// internal/proto/mds. Part 5 is not implemented. Packages internal/proto/mds
+// and client/mds implement the CLIENT side of CephFS. A CLIENT session,
 // its requests and its capabilities do not establish any part of this role.
 //
 // The contract has five implementation parts: MON/MGR control and rank
@@ -219,8 +216,8 @@
 //     the session lacks PGID64, MDSENC, MSG_ADDR2 or the full SERVER_NAUTILUS
 //     mask (MMDSMap::encode_payload); the header stays 2/1. The repository's
 //     MON-session option that admits MDS maps already negotiates the bits a
-//     CLIENT decoder needs for that form (messenger
-//     mds_map_features_test.go).
+//     CLIENT decoder needs for that form (internal/policy,
+//     TestMDSMapFeaturePolicyAddsOnlyMDSENCOnOptInMON).
 //   - OSDMonitor::preprocess_remove_snaps replies MRemoveSnaps to an MDS only
 //     on a session with the full SERVER_OCTOPUS mask.
 //
@@ -239,11 +236,12 @@
 //     whose promotion would change it on a filesystem that is not upgradeable.
 //
 // Decision (messenger features), following the stock MDS's messenger policy
-// for each session type (SPEC.md "Reference and release admission"). The
+// for each session type (see "Reference and release admission" in the
+// module root's SPEC.md). The
 // repository's base mask already advertises NOSRCADDR (1), SERVER_NAUTILUS
 // (2), SUBSCRIBE2 (4), MONNAMES (5), MONENC (15), MSG_AUTH (23), SERVER_MIMIC
 // (28), MSGR_KEEPALIVE2 (42), bit 57, MSG_ADDR2 (59) and CEPHX_V2 (61)
-// (TestFeatureMasksByRole in internal/policy/feature_masks_test.go). A bit a
+// (internal/policy.TestFeatureMasksByRole). A bit a
 // stock peer requires of an MDS is classified below. Admission-only means the
 // bit changes no encoding or behaviour of a message this contract assigns to
 // the library on that session type; it is advertised on that session type
@@ -393,29 +391,27 @@
 // MCommand 97 (ceph tell mds.<name>) is answered MCommandReply 98 (1/0) with
 // -EACCES unless the session caps are allow * (MDSDaemon::handle_command).
 //
-// Existing low-level codecs that part 1 reuses: the MMDSMap decoder
-// (internal/proto/maps/mds_map.go), the MON session and subscription machinery, the
-// raw MON command path, the MGR close encoder and MMgrConfigure decoder
-// (internal/proto/mgr/mgr_service.go), and the daemon MGR open and report and
-// MMonSubscribe encoders the OSD role shares (internal/proto/mgr
-// mgr_daemon_client.go and internal/proto/mon mon_command.go). They carry no CLIENT identity in their payloads;
-// what part 1 changes is the identity around them: an mds.<name> CephX
-// principal (internal/cephx NewMDSDaemon, after NewMgrDaemon), HELLO type MDS,
+// Part 1 reuses the MMDSMap decoder in internal/proto/maps, the MON
+// session and subscription machinery, the raw MON command path, DecodeMgrClose,
+// DecodeMgrConfigure, EncodeMgrDaemonOpen and EncodeMgrDaemonReport in
+// internal/proto/mgr, and SubscribeItems in internal/proto/mon. The encoders
+// shared with the OSD role carry no CLIENT identity in their payloads.
+// The surrounding identity is an mds.<name> CephX
+// principal (internal/cephx.NewMDSDaemon), HELLO type MDS,
 // and the rank or MDS_RANK_NONE as CLIENT_IDENT gid instead of the global ID a
 // CLIENT presents.
 //
-// Implementation: daemon/mds/daemon.go (the MON control channel, beacons,
-// load targets, remove-snaps, commands and inbound delivery) and
-// daemon/mds/manager.go (the MGR session), with `ceph tell` served on the
-// MDS messenger of parts 2 and 4 (daemon/mds/messenger.go); their doc
-// comments state the public contract. Native evidence: the vectors of
+// Daemon and MonitorSession handle MON control, beacons, load targets,
+// remove-snaps, commands and inbound delivery. ManagerSession handles
+// the MGR session. The Messenger of parts 2 and 4 serves ceph tell.
+// Native evidence includes the vectors of
 // tools/mds_role_native_encoder.cc (MMDSBeacon at boot and as a standby, the
 // MON's beacon reply, MMDSLoadTargets, MRemoveSnaps in both directions, the
 // null MDSMap and one carrying only the daemon's standby entry), checked by
-// internal/proto/mds/daemon_control_native_test.go; the MGR messages and MCommand
-// reuse encoders already checked against the native MGR vectors (internal/proto/mgr
-// testdata), and MMonSubscribe and MMonCommand the client's; and the stock
-// MON, MGR and libcephfs observation of integration/mds_role_control_test.go
+// internal/proto/mds.TestMDSRoleControlMatchesNativeEncoder.
+// MGR messages and MCommand reuse encoders already checked against the native MGR vectors (internal/proto/mgr
+// testdata), and MMonSubscribe and MMonCommand reuse the client's encoders.
+// TestCephMDSRoleControlIntegration observes stock MON, MGR and libcephfs
 // on a disposable filesystem, with a daemon name no stock MDS has, because a
 // boot under an existing name fails that daemon (mds_enforce_unique_name). The
 // stock MDS observations of the existing multi-rank and standby-replay fixture
@@ -499,7 +495,7 @@
 // address vector down (section "Session continuations"); the library does not
 // read the MDSMap to call it itself.
 //
-// Stale-source rule. The stock guard is MDSRank::is_stale_message
+// The stock guard against stale messages is MDSRank::is_stale_message
 // (mds/MDSRank.cc lines 1349-1386), applied to every message whose source is
 // an MDS. The source rank is the message source's number. A message is stale
 // when that rank is down in the receiver's current MDSMap, or when the
@@ -538,7 +534,7 @@
 // message-specific consumer validation (for example tid, attempt or epoch
 // fields of individual messages) outside this contract.
 //
-// Native evidence (integration/mds_role_peer_test.go, the stock MDS of the
+// Native evidence (TestCephMDSRolePeerIntegration, the stock MDS of the
 // pinned image beside a Go rank 1 of the same filesystem): the stock rank 0
 // opened an MDS-peer session to the Go messenger; a directory pinned to rank 1
 // and a second one exported through the stock admin socket (`export dir`)
@@ -596,7 +592,7 @@
 // its CLIENT_IDENT global sequence is not below the first's; otherwise it
 // drops the new one as stale (ProtocolV2::handle_existing_connection).
 //
-// Decision. The subset also admits a class call (exec) with its raw input
+// Decision (object classes). The subset also admits a class call (exec) with its raw input
 // and output, so that a consumer can use object classes on its own journal
 // or metadata objects; the pinned MDS issues none.
 //
@@ -612,15 +608,14 @@
 // (-EBLOCKLISTED after ceph osd blocklist add), connection loss with an
 // uncertain mutation.
 //
-// Implementation: daemon/mds/objects.go (Daemon.OpenOSD and
-// ObjectSession); its doc comments state the public contract. Native
+// Daemon.OpenOSD and ObjectSession provide this part. Native
 // evidence: the vectors of tools/mds_role_osd_native_encoder.cc (MOSDOp for a
 // journal append, a dirfrag commit, a backtrace store and a dirfrag fetch at
 // the MDS role's OSD mask, each decoded natively with source mds.1 into the
 // request identity mds.1.<incarnation>:<TID>), checked against the requests
-// the session writes by daemon/mds/objects_native_test.go; the reply
+// the session writes by TestMDSObjectRequestsMatchNativeEncoder; the reply
 // decoders' existing native vectors (internal/proto/osd testdata); and the stock
-// OSD and librados observation of integration/mds_role_objects_test.go on a
+// OSD and librados observation of TestCephMDSRoleObjectTrafficIntegration on a
 // disposable filesystem: the operation subset written and read back through
 // the python rados binding in a scratch namespace of the metadata pool, the
 // OSD's own record of the request identity (dump_historic_ops), a class
@@ -647,7 +642,7 @@
 // message. Session state, capabilities, leases, locking and every reply's
 // content stay with the consumer.
 //
-// Native evidence (integration/mds_role_clients_test.go, stock ceph-fuse of
+// Native evidence (TestCephMDSRoleStockClientIntegration, stock ceph-fuse of
 // the pinned image against a Go rank 0 whose consumer answers a bounded
 // request subset): ceph-fuse mounted the Go rank and observed the
 // consumer's root inode (stat), an empty listing, ENOENT for a lookup and
@@ -713,7 +708,7 @@
 // sessions, capabilities and leases; filesystem consistency; the stale-source
 // and epoch checks; every reply's content.
 //
-// Decision. No stock dispatch guard runs in the library and it sends no
+// Decision (dispatch). No stock dispatch guard runs in the library and it sends no
 // message on its own behalf: no automatic beacon, beacon-seq bookkeeping,
 // MDSMap sharing, heartbeat or ping reply, export acknowledgement or cap
 // grant.
@@ -723,8 +718,9 @@
 // Everything above but parts 1 and 3 and the native evidence of parts 2 and
 // 4 is source-derived from the pinned files; no native run was made for it.
 // Parts 2 and 4 have native codec vectors (internal/proto/mds), their sessions are
-// unit-tested between Go peers (messenger_test.go,
-// messenger lossless_server_test.go), and only the stock exchanges
+// unit-tested between Go peers (including TestMDSPeerSessionResumesWithoutDuplicates,
+// TestMDSClientSessionServesTheGoCephFSClient and
+// messenger.TestLosslessServerOnlyDecisions), and only the stock exchanges
 // named in their native evidence were observed; frame vectors and
 // transcripts do not exist. Part 3 is not observed against a
 // stock MDS's own object traffic (the reference is the pinned source), on
