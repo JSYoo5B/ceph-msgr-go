@@ -115,7 +115,8 @@ type Service struct {
 // Open registers a service daemon with the active MGR. It returns
 // once the MGR's configure push shows that the open was dispatched; it does not
 // observe ServiceMap, whose publication follows on the MGR's own schedule (use
-// a ServiceMap stream for visibility). ctx governs setup and that wait only:
+// a ServiceMap stream for visibility). Setup presents an MGR-refused authorizer
+// again as control.Client.MgrCommand does. ctx governs setup and that wait only:
 // ending it after a handle is returned does not affect the handle. After the
 // open is queued, cancellation or failure returns ErrOutcomeUnknown,
 // and the MGR may have registered the daemon.
@@ -206,12 +207,14 @@ func releaseService(c *client.Core, svc *Service) {
 
 // dialService opens a connection to the current active MGR for svc, bound
 // to that MGR's name, GID, addresses and the client's authenticated identity.
-func dialService(ctx context.Context, c *client.Core, svc *Service) error {
+func dialService(ctx context.Context, c *client.Core, svc *Service) (err error) {
 	release, err := c.BeginManagerSetup(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
+	var refusal client.ManagerRefusal
+	defer func() { err = refusal.Ended(ctx, err) }()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -276,7 +279,9 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) error {
 			return nil
 		}
 		if len(failures) > 0 {
-			return errors.Join(failures...)
+			if err := c.AwaitManagerRefusal(ctx, changed, &refusal, failures); err != nil {
+				return err
+			}
 		}
 	}
 }

@@ -14,8 +14,9 @@ func (c *Client) WaitMonReady(ctx context.Context) error {
 }
 
 // WaitMgrReady waits for MON admission, discovers the active MGR and opens an
-// authenticated MGR connection when needed. It submits no management command
-// and does not reserve a MaxInFlight command slot. Cancellation only ends this
+// authenticated MGR connection when needed, presenting a refused authorizer
+// again as MgrCommand does. It submits no management command and does not
+// reserve a MaxInFlight command slot. Cancellation only ends this
 // wait; the client owns an established connection until Close or replacement.
 // Success does not guarantee a later command succeeds.
 func (c *Client) WaitMgrReady(ctx context.Context) error {

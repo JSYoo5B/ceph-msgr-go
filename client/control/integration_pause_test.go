@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -92,6 +93,14 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 	t.Logf("paused MGR=%s: open socket silence detected and standby command passed", name)
 }
 
+// pausedMonitorSelector exclusively selects the paused-MON cell.
+const pausedMonitorSelector = "^TestCephPausedMonitorIntegration$"
+
+// pausedMonitorAuthLifetime is the least remaining AUTH ticket lifetime the
+// cell accepts before it pauses a MON: more than any ordinary 12 s ticket and
+// less than the 120 s that capability mon-pause gives.
+const pausedMonitorAuthLifetime = time.Minute
+
 // One MON process is paused under a fixture lease while the client's MON
 // session is on it: the client sees open-socket silence as an uncertain
 // liveness result and recovers through another MON. The stock MONs are
@@ -99,10 +108,22 @@ func TestCephPausedManagerIntegration(t *testing.T) {
 // other MONs in a later election) and after the resume (full quorum in a
 // later election again), at the same MON map epoch.
 //
+// A stock MGR on the paused MON stays on it past the pause and then presents
+// a reclaim proof from before it, which ordinary 12 s AUTH tickets no longer
+// cover, and stops for good. The cell therefore runs only as its own exact
+// selection, on a fixture admitted by capability mon-pause, whose 120 s AUTH
+// tickets it checks before it pauses anything. The two rows cover each key
+// type, address family, runtime and connection mode of the broad rows.
+//
+//scenario:row mon-mgr.aes256k.ip6.t-pausedmonitor key=aes256k service=aes256k family=6 stress= capabilities=mon-pause
+//scenario:row mon-mgr.aes.ip4.crc.host.t-pausedmonitor key=aes service=aes mode=crc family=4 stress= runtime=host capabilities=mon-pause
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon
 //fixture:isolated pauses one MON; a passing run resumes it and waits for the full native quorum, a failed run does not
 func TestCephPausedMonitorIntegration(t *testing.T) {
+	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != pausedMonitorSelector {
+		t.Skip("the paused-MON cell requires its exclusive selector " + pausedMonitorSelector + " and fixture capability mon-pause")
+	}
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {
 		t.Skip("requires a disposable fixture")
@@ -129,6 +150,9 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	defer c.Close()
 	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}); err != nil {
 		t.Fatal("establish MGR before MON pause", err)
+	}
+	if lifetime := time.Until(c.Snapshot().AuthTicket.Expires); lifetime < pausedMonitorAuthLifetime {
+		t.Fatal("paused-MON cell requires fixture capability mon-pause (120 s AUTH tickets); AUTH ticket expires in", lifetime)
 	}
 	client.Of(c).Mu.Lock()
 	old, oldManager := client.Of(c).Mon, client.Of(c).Mgr
@@ -201,8 +225,8 @@ func TestCephPausedMonitorIntegration(t *testing.T) {
 	// The paused MON's peers detect its silence on their own: the two others
 	// form a later election without it while it stays paused. This is read
 	// after the client recovered, so the client is offline no longer than
-	// before: past the fixture's 12 s AUTH ticket its global_id reclaim proof
-	// would expire and the MONs refuse it with -13.
+	// before: past its AUTH ticket its global_id reclaim proof would expire
+	// and the MONs refuse it with -13.
 	remaining := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == name })
 	degraded, err := nativeQuorum(ctx, c, controlDir, "degraded", remaining)
 	if err != nil || degraded.First.ElectionEpoch <= baseline.Second.ElectionEpoch {

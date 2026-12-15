@@ -68,9 +68,15 @@ func EpochMonMap(epoch, authEpoch uint32) []byte {
 // MgrMap returns a MgrMap message front whose available active MGR "a" has
 // GlobalID id and listens on port.
 func MgrMap(epoch uint32, id uint64, port uint16) []byte {
+	return MgrMapAddresses(epoch, id, []ceph.Address{{Type: 2, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), port)}})
+}
+
+// MgrMapAddresses returns a MgrMap message front whose available active MGR
+// "a" has GlobalID id and addresses.
+func MgrMapAddresses(epoch uint32, id uint64, addresses []ceph.Address) []byte {
 	e := wire.Encoder{}
 	e.U32(epoch)
-	ceph.EncodeAddresses(&e, []ceph.Address{{Type: 2, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), port)}})
+	ceph.EncodeAddresses(&e, addresses)
 	e.U64(id)
 	e.U8(1)
 	e.String("a")
