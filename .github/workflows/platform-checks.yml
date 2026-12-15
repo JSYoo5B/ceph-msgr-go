@@ -54,6 +54,11 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Require the planned commit
+        shell: bash
+        env:
+          TESTED_SHA: ${{ inputs.ref }}
+        run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"
       # The cache locator comes from this workflow's own revision: the tested
       # revision may predate it (tools/go_cache.py). It keys the entry by the
       # tested checkout's go.mod/go.sum files and is removed after use.
@@ -163,6 +168,11 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Require the planned commit
+        shell: bash
+        env:
+          TESTED_SHA: ${{ inputs.ref }}
+        run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"
       # The cache locator comes from this workflow's own revision: the tested
       # revision may predate it (tools/go_cache.py). It keys the entry by the
       # tested checkout's go.mod/go.sum files and is removed after use.
@@ -216,6 +226,11 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Require the planned commit
+        shell: bash
+        env:
+          TESTED_SHA: ${{ inputs.ref }}
+        run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"
       # The cache locator comes from this workflow's own revision: the tested
       # revision may predate it (tools/go_cache.py). It keys the entry by the
       # tested checkout's go.mod/go.sum files and is removed after use.
@@ -224,7 +239,9 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .go-cache-locator
           persist-credentials: false
-          sparse-checkout: tools/go_cache.py
+          sparse-checkout: |
+            tools/go_cache.py
+            tools/native_pull.py
           sparse-checkout-cone-mode: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -234,6 +251,7 @@ jobs:
         id: go_cache
         run: |
           python3 .go-cache-locator/tools/go_cache.py locate platform-race
+          cp .go-cache-locator/tools/native_pull.py "$RUNNER_TEMP/"
           rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
@@ -249,11 +267,7 @@ jobs:
       - name: Pre-pull the Testcontainers reaper image
         timeout-minutes: 5
         run: |
-          for attempt in 1 2 3 4 5; do
-            docker pull testcontainers/ryuk:0.14.0 && exit 0
-            sleep $((attempt * 10))
-          done
-          exit 1
+          python3 "$RUNNER_TEMP/native_pull.py" reaper testcontainers/ryuk:0.14.0 --directory "$RUNNER_TEMP"
       - name: Race detector with actual Tentacle MON and MGR sessions
         id: race_ceph
         run: |
@@ -305,6 +319,11 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Require the planned commit
+        shell: bash
+        env:
+          TESTED_SHA: ${{ inputs.ref }}
+        run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"
       # The cache locator comes from this workflow's own revision: the tested
       # revision may predate it (tools/go_cache.py). It keys the entry by the
       # tested checkout's go.mod/go.sum files and is removed after use.
@@ -385,6 +404,11 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - name: Require the planned commit
+        shell: bash
+        env:
+          TESTED_SHA: ${{ inputs.ref }}
+        run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"
       # The cache locator comes from this workflow's own revision: the tested
       # revision may predate it (tools/go_cache.py). It keys the entry by the
       # tested checkout's go.mod/go.sum files and is removed after use.

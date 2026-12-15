@@ -98,6 +98,9 @@ def verdict(planned, records, sha, run_id, attempt):
         source, record = chosen[0]
         if record.get("commit") != sha:
             problems.append("job %s tested %r, not %s (%s)" % (name, record.get("commit"), sha, source))
+        elif record.get("failed_preparation"):
+            problems.append("job %s failed preparation: %r (%s)" % (
+                name, record["failed_preparation"], source))
         elif record.get("result") != "success" or record.get("accepted") is not True:
             problems.append("job %s was not accepted: result %r, test %r, cleanup %r (%s)" % (
                 name, record.get("result"), record.get("test_result"), record.get("native_cleanup"), source))

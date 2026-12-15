@@ -1,0 +1,16 @@
+name: Controlled native failure archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    uses: ./.github/workflows/native-scenarios.yml
+    with:
+      diagnostics_probe: true
+      campaign: diagnostics
+      matrix: >-
+        {"batch":0,"include":[{"scenario":"diagnostics-probe","key":"aes256k","service":"aes256k","family":"4","test_run":"^TestCephDiagnosticsProbe$"}]}

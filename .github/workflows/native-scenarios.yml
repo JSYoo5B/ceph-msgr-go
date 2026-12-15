@@ -11,6 +11,18 @@ name: Native interoperability scenarios
 on:
   workflow_call:
     inputs:
+      diagnostics_probe:
+        description: Verify the archive of one controlled test failure on the workflow revision
+        type: boolean
+        default: false
+      release_retry:
+        description: Permit one retry of ordinary failed parent tests during candidate qualification
+        type: boolean
+        default: false
+      campaign:
+        description: Short name for a qualification batch or replay observation
+        type: string
+        default: ''
       matrix:
         description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include"}
         required: true
@@ -24,7 +36,7 @@ on:
         description: Scenario result retention in days, as a JSON number
         required: false
         type: string
-        default: '7'
+        default: '30'
       diagnostic_retention_days:
         description: Failed test diagnostic retention in days, as a JSON number
         required: false
@@ -40,7 +52,7 @@ defaults:
 
 jobs:
   ceph:
-    name: ${{ matrix.rgw_native == '1' && format('RGW-native-fixture {0} (Ceph 20.2.4 pinned image, {1}/{2}, secure, IPv{3}, container, fixed checkpoint cluster MON=1, MGR={4}, OSD=1 BlueStore, gateway=1)', matrix.scenario, matrix.key, matrix.service, matrix.family, matrix.managers || '1') || format('{0}{1}{2}Ceph {3} ({4}/{5}, {6}, IPv{7}, MGR={8}, {9}, expiry={10}, idle={11}, auth-epoch={12}, short-tickets={13}, mode-rejection={14}, mapped={15}, OSD={16}, profile={17}, store={18}, replicas={19}, native-mgr-preparation={20}, race={21}{22}){23}{24}', matrix.mon_ping == '1' && 'MON-ping ' || '', matrix.osd_cache_pools == '1' && 'OSD-cache-pools ' || '', matrix.mgr_service == '1' && 'MGR-service ' || '', matrix.release || '20.2.4', matrix.key, matrix.service, matrix.mode || 'secure', matrix.family, matrix.managers || '2', matrix.runtime || 'container', matrix.expiry || '0', matrix.idle || '0', matrix.auth_epoch || '0', matrix.short_tickets || '0', matrix.mode_rejection || 'none', matrix.mapped || '0', matrix.osd || '0', matrix.osd_profile || 'legacy-v6', matrix.osd_store || 'memstore', matrix.osd_replicas || '1', matrix.native_mgr_preparation || '0', matrix.race || '0', matrix.osd_soak && format(', soak={0}', matrix.osd_soak) || '', matrix.rbd == '1' && ' RBD-base' || (matrix.mds_cephfs_ranks_replay == '1' && ' MDS-cephfs-ranks-replay' || (matrix.mds_cephfs_ranks == '1' && ' MDS-cephfs-ranks' || (matrix.mds_cephfs_completion == '1' && ' MDS-cephfs-completion' || (matrix.mds_cephfs_data == '1' && ' MDS-cephfs-data' || (matrix.mds_cephfs == '1' && ' MDS-cephfs' || (matrix.mds_sessions == '1' && ' MDS-sessions' || (matrix.mds_commands == '1' && ' MDS-commands' || (matrix.mds_fresh == '1' && ' MDS-fresh' || '')))))))), matrix.test_sequence && format(' sequence of {0} rows', matrix.sequence_rows) || (matrix.suite_part && format(' suite part {0}', matrix.suite_part) || '')) }}
+    name: ${{ inputs.campaign && matrix.scenario || matrix.rgw_native == '1' && format('RGW-native-fixture {0} (Ceph 20.2.4 pinned image, {1}/{2}, secure, IPv{3}, container, fixed checkpoint cluster MON=1, MGR={4}, OSD=1 BlueStore, gateway=1)', matrix.scenario, matrix.key, matrix.service, matrix.family, matrix.managers || '1') || format('{0}{1}{2}Ceph {3} ({4}/{5}, {6}, IPv{7}, MGR={8}, {9}, expiry={10}, idle={11}, auth-epoch={12}, short-tickets={13}, mode-rejection={14}, mapped={15}, OSD={16}, profile={17}, store={18}, replicas={19}, native-mgr-preparation={20}, race={21}{22}){23}{24}', matrix.mon_ping == '1' && 'MON-ping ' || '', matrix.osd_cache_pools == '1' && 'OSD-cache-pools ' || '', matrix.mgr_service == '1' && 'MGR-service ' || '', matrix.release || '20.2.4', matrix.key, matrix.service, matrix.mode || 'secure', matrix.family, matrix.managers || '2', matrix.runtime || 'container', matrix.expiry || '0', matrix.idle || '0', matrix.auth_epoch || '0', matrix.short_tickets || '0', matrix.mode_rejection || 'none', matrix.mapped || '0', matrix.osd || '0', matrix.osd_profile || 'legacy-v6', matrix.osd_store || 'memstore', matrix.osd_replicas || '1', matrix.native_mgr_preparation || '0', matrix.race || '0', matrix.osd_soak && format(', soak={0}', matrix.osd_soak) || '', matrix.rbd == '1' && ' RBD-base' || (matrix.mds_cephfs_ranks_replay == '1' && ' MDS-cephfs-ranks-replay' || (matrix.mds_cephfs_ranks == '1' && ' MDS-cephfs-ranks' || (matrix.mds_cephfs_completion == '1' && ' MDS-cephfs-completion' || (matrix.mds_cephfs_data == '1' && ' MDS-cephfs-data' || (matrix.mds_cephfs == '1' && ' MDS-cephfs' || (matrix.mds_sessions == '1' && ' MDS-sessions' || (matrix.mds_commands == '1' && ' MDS-commands' || (matrix.mds_fresh == '1' && ' MDS-fresh' || '')))))))), matrix.test_sequence && format(' sequence of {0} rows', matrix.sequence_rows) || (matrix.suite_part && format(' suite part {0}', matrix.suite_part) || '')) }}
     # An architecture request's jobs carry the planner's arch
     # (scenario_plan.py ARCHITECTURES); only the labels listed here are
     # honored, every other job keeps ubuntu-latest
@@ -50,7 +62,7 @@ jobs:
     # row's job carries the planner's job_minutes (scenario_plan.py
     # LONG_ROW_MINUTES); only the values listed here are honored. The run
     # step's JOB_BUDGET_MINUTES repeats this expression (tools/test_native_job_budget.py).
-    timeout-minutes: ${{ matrix.job_minutes == '90' && 90 || (matrix.test_sequence && 120 || 45) }}
+    timeout-minutes: ${{ inputs.release_retry && (matrix.job_minutes == '90' && 180 || (matrix.test_sequence && 240 || 90)) || matrix.job_minutes == '90' && 90 || (matrix.test_sequence && 120 || 45) }}
     env:
       GOPROXY: 'https://proxy.golang.org|direct'
       CGO_ENABLED: '0'
@@ -68,6 +80,7 @@ jobs:
         id: job_clock
         run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Bind the job to its planned batch
+        id: bind_batch
         env:
           BATCH: ${{ fromJSON(inputs.matrix).batch }}
         run: |
@@ -80,11 +93,13 @@ jobs:
       # Keep verdict code from the calling workflow revision. A PR supplies
       # tests and catalog data, not the implementation of the result gate.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: trusted_checkout
         with:
           ref: ${{ github.workflow_sha }}
           path: .trusted-native
           persist-credentials: false
       - name: Preserve the trusted test result gate
+        id: preserve_tools
         run: |
           cp .trusted-native/tools/native_test_results.py "$RUNNER_TEMP/native_test_results.py"
           # The Go cache locator; the tested revision may predate it.
@@ -95,8 +110,10 @@ jobs:
           cp .trusted-native/tools/rgw_native_gate.py "$RUNNER_TEMP/rgw_native_gate.py"
           # The RGW gate loads each checkpoint's receipt check from beside it.
           cp .trusted-native/tools/rgw_native_gate_*.py "$RUNNER_TEMP/"
+          cp .trusted-native/tools/native_pull.py "$RUNNER_TEMP/"
           cp .trusted-native/tools/native_terminal.py "$RUNNER_TEMP/native_terminal.py"
           # The recorder reads the cleanup inventory this tool writes.
+          cp .trusted-native/tools/release_retry.py "$RUNNER_TEMP/"
           cp .trusted-native/tools/native_inventory.py "$RUNNER_TEMP/native_inventory.py"
           cp .trusted-native/tools/native_evidence.py "$RUNNER_TEMP/native_evidence.py"
           # The collector imports its families (native_evidence_<name>.py)
@@ -117,14 +134,17 @@ jobs:
           # only for a claimed family.
           python3 "$RUNNER_TEMP/native_evidence.py" family >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Bind execution to the requested commit
+        id: bind_commit
         env:
           TESTED_SHA: ${{ inputs.ref || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        id: toolchain
         with:
           go-version: '1.27.x'
           cache: false
@@ -143,10 +163,12 @@ jobs:
       # What the restore provided, so the report below separates the job's
       # module downloads and compilation from test time (tools/go_cache.py).
       - name: Record the restored Go caches
+        id: go_cache_record
         env:
           GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
         run: python3 "$RUNNER_TEMP/go_cache.py" census record "$RUNNER_TEMP/go-cache-census.json"
       - name: Download fixture-only dependencies
+        id: modules
         run: go -C integration/fixture mod download
       - name: Identify the fixture image cache
         id: image_cache
@@ -168,12 +190,13 @@ jobs:
           path: ${{ runner.temp }}/ceph-image-cache
           key: ${{ steps.image_cache.outputs.key }}
       - name: Load cached fixture image layers
+        id: image_load
         if: steps.image_restore.outputs.cache-hit == 'true'
         continue-on-error: true
         timeout-minutes: 5
         run: |
           # A missing or unusable cache must fall back to the registry.
-          docker load --input "$RUNNER_TEMP/ceph-image-cache/image.tar" || true
+          docker load --input "$RUNNER_TEMP/ceph-image-cache/image.tar"
       - name: Pre-pull the pinned Ceph fixture image
         id: image_pull
         timeout-minutes: 5
@@ -185,14 +208,9 @@ jobs:
           # The pinned reference is a multi-platform index; the architecture
           # Docker pulled for this runner goes to the result
           # (native_terminal.py), which compares it with the planned one.
-          for attempt in 1 2 3; do
-            if docker pull "$IMAGE"; then
-              echo "architecture=$(docker image inspect --format '{{.Architecture}}' "$IMAGE" || true)" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            sleep $((attempt * 10))
-          done
-          exit 1
+          python3 "$RUNNER_TEMP/native_pull.py" fixture "$IMAGE" --directory "$RUNNER_TEMP"
+          echo "architecture=$(docker image inspect --format '{{.Architecture}}' "$IMAGE" || true)" >> "$GITHUB_OUTPUT"
+          echo "image_id=$(docker image inspect --format '{{.Id}}' "$IMAGE")" >> "$GITHUB_OUTPUT"
       - name: Prepare a bounded shared fixture image archive
         id: image_archive
         # One writer per run, on the scheduled default branch only: the first
@@ -214,6 +232,7 @@ jobs:
             rm -f "$archive"
           fi
       - name: Save shared fixture image layers
+        id: image_save
         if: steps.image_archive.outputs.ready == 'true'
         continue-on-error: true
         timeout-minutes: 5
@@ -280,6 +299,7 @@ jobs:
           sudo rm -rf "$work"
           python3 tools/osd_native_clients.py verify --clients "$RUNNER_TEMP/osd-native-clients"
       - name: Save the native OSD clients
+        id: clients_save
         # Only the scheduled default-branch run writes the entry; requested
         # revisions read it. Several jobs of one run may build the same
         # entry, and the first save wins.
@@ -315,13 +335,25 @@ jobs:
             echo "ceph_msgr_test_mapext_oracle=$clients/mapext-range-oracle"
           } >> "$GITHUB_OUTPUT"
       - name: Pre-pull the Testcontainers reaper image
+        id: reaper_pull
         timeout-minutes: 5
         run: |
-          for attempt in 1 2 3 4 5; do
-            docker pull testcontainers/ryuk:0.14.0 && exit 0
-            sleep $((attempt * 10))
-          done
-          exit 1
+          python3 "$RUNNER_TEMP/native_pull.py" reaper testcontainers/ryuk:0.14.0 --directory "$RUNNER_TEMP"
+      - name: Stage the isolated diagnostics probe and build its reference binary
+        id: probe_build
+        if: inputs.diagnostics_probe
+        env:
+          SELECTOR: ${{ matrix.test_run }}
+          REVISION: ${{ inputs.ref }}
+          RETRY: ${{ inputs.release_retry }}
+        run: |
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test -z "$REVISION"
+          test "$RETRY" = false
+          test "$SELECTOR" = '^TestCephDiagnosticsProbe$'
+          test ! -e integration/diagnostics_probe_test.go
+          cp tools/testdata/diagnostics_probe.go.txt integration/diagnostics_probe_test.go
+          go test -c -o "$RUNNER_TEMP/probe.test" ./integration
       # The cleanup inventory's baseline: what the engine held before the
       # runner, and the runner's private TMPDIR and process token
       # (tools/native_inventory.py). Without it the record is inconclusive.
@@ -359,10 +391,20 @@ jobs:
             echo "::error::the job budget is spent before the fixture runner starts"
             exit 1
           fi
+          # Leave a second independent budget for the qualification retry.
+          if test "$RELEASE_RETRY" = true; then
+            export RETRY_DEADLINE=$CEPH_MSGR_JOB_DEADLINE
+            export CEPH_MSGR_JOB_DEADLINE=$((JOB_STARTED + JOB_BUDGET_MINUTES * 30 - POST_RUN_RESERVE))
+          fi
           # Only the runner receives the row's fixture inputs: the trusted
           # helper forwards each matrix parameter p as CEPH_MSGR_TEST_<P>
           # (tools/native_env.py), so a new input adds no line here.
           python3 "$RUNNER_TEMP/native_env.py" -- sh integration/run.sh 2>&1 | tee "$RUNNER_TEMP/ceph-tests.log" || result=$?
+          if test "$RELEASE_RETRY" = true && test "$result" -eq 1; then
+            # exec leaves no parent shell carrying the fixture owner token
+            # when the first cleanup inventory looks for leaked processes.
+            exec python3 "$RUNNER_TEMP/release_retry.py" "$(date +%s)"
+          fi
           # The cleanup inventory must finish within the reaper's window
           # after this time (tools/native_inventory.py REAPER_WINDOW).
           echo "exited=$(date +%s)" >> "$GITHUB_OUTPUT"
@@ -377,9 +419,10 @@ jobs:
           exit "$result"
         env:
           TESTED_SHA: ${{ inputs.ref || github.sha }}
+          RELEASE_RETRY: ${{ inputs.release_retry }}
           MATRIX_JSON: ${{ toJSON(matrix) }}
           # The job's timeout-minutes, verbatim, and the start of its clock.
-          JOB_BUDGET_MINUTES: ${{ matrix.job_minutes == '90' && 90 || (matrix.test_sequence && 120 || 45) }}
+          JOB_BUDGET_MINUTES: ${{ inputs.release_retry && (matrix.job_minutes == '90' && 180 || (matrix.test_sequence && 240 || 90)) || matrix.job_minutes == '90' && 90 || (matrix.test_sequence && 120 || 45) }}
           JOB_STARTED: ${{ steps.job_clock.outputs.started }}
           # The result gate's own inputs: the selector, a fixture sequence
           # (tools/scenario_plan.py plan, integration/fixture/sequence.go),
@@ -401,13 +444,17 @@ jobs:
           # carry; whatever is left of either after the runner is a leak.
           TMPDIR: ${{ steps.inventory_before.outputs.tmpdir }}
           NATIVE_OWNER_TOKEN: ${{ steps.inventory_before.outputs.token }}
+        # Only the manual proof expects a failed test. The recorder still
+        # refuses it as native evidence and the download check must pass.
+        continue-on-error: ${{ inputs.diagnostics_probe }}
       # Directly after the runner, before the session's reaper may remove
       # what the runner left: the job's own containers, networks, volumes,
       # TMPDIR entries and processes, scoped by the sessions the runner and
       # its checkpoint processes announced. The recorder turns it into
       # native_cleanup.
       - name: Record what the job still owns after the fixture runner
-        if: always() && steps.inventory_before.outcome == 'success' && steps.ceph.outcome != 'skipped'
+        id: inventory_after
+        if: always() && steps.inventory_before.outcome == 'success' && steps.ceph.outcome != 'skipped' && steps.ceph.outputs.cleanup_recorded != 'true'
         continue-on-error: true
         env:
           RUNNER_EXITED: ${{ steps.ceph.outputs.exited }}
@@ -428,8 +475,21 @@ jobs:
         env:
           GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
         run: python3 "$RUNNER_TEMP/go_cache.py" census report "$RUNNER_TEMP/go-cache-census.json"
+      - name: Preserve the original failure before the qualification retry
+        if: always() && inputs.release_retry && steps.ceph.outputs.retried == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: first-failure-${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(inputs.matrix).batch }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/first-failure/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Check diagnostics at write time
+        if: inputs.diagnostics_probe
+        env:
+          IMAGE_ID: ${{ steps.image_pull.outputs.image_id }}
+        run: python3 tools/diagnostics_probe.py write
       - name: Preserve failed Ceph test logs and crash metadata
-        if: failure() && steps.ceph.outcome == 'failure'
+        if: always() && steps.ceph.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ceph-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(inputs.matrix).batch }}-${{ strategy.job-index }}
@@ -438,6 +498,17 @@ jobs:
             ${{ runner.temp }}/ceph-diagnostics/
           retention-days: ${{ fromJSON(inputs.diagnostic_retention_days) }}
           compression-level: 9
+      - name: Download the exact failed job archive
+        if: inputs.diagnostics_probe
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ceph-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(inputs.matrix).batch }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/download
+      - name: Check the downloaded diagnostic files against the original
+        if: inputs.diagnostics_probe
+        env:
+          IMAGE_ID: ${{ steps.image_pull.outputs.image_id }}
+        run: python3 tools/diagnostics_probe.py download
       - name: Collect reviewed successful-native evidence
         id: evidence
         if: steps.ceph.outcome == 'success' && steps.evidence_family.outputs.family != ''
@@ -481,6 +552,39 @@ jobs:
           # Every row of a fixture sequence, or the one row.
           SCENARIOS: ${{ matrix.scenarios || matrix.scenario }}
           RESULT: ${{ job.status }}
+          # Keep only the status of each step, never its outputs.
+          PREPARATION: |
+            job_clock ${{ steps.job_clock.outcome }} ${{ steps.job_clock.conclusion }}
+            bind_batch ${{ steps.bind_batch.outcome }} ${{ steps.bind_batch.conclusion }}
+            trusted_checkout ${{ steps.trusted_checkout.outcome }} ${{ steps.trusted_checkout.conclusion }}
+            preserve_tools ${{ steps.preserve_tools.outcome }} ${{ steps.preserve_tools.conclusion }}
+            evidence_family ${{ steps.evidence_family.outcome }} ${{ steps.evidence_family.conclusion }}
+            checkout ${{ steps.checkout.outcome }} ${{ steps.checkout.conclusion }}
+            bind_commit ${{ steps.bind_commit.outcome }} ${{ steps.bind_commit.conclusion }}
+            toolchain ${{ steps.toolchain.outcome }} ${{ steps.toolchain.conclusion }}
+            go_cache ${{ steps.go_cache.outcome }} ${{ steps.go_cache.conclusion }}
+            go_cache_restore ${{ steps.go_cache_restore.outcome }} ${{ steps.go_cache_restore.conclusion }}
+            go_cache_record ${{ steps.go_cache_record.outcome }} ${{ steps.go_cache_record.conclusion }}
+            modules ${{ steps.modules.outcome }} ${{ steps.modules.conclusion }}
+            image_cache ${{ steps.image_cache.outcome }} ${{ steps.image_cache.conclusion }}
+            image_restore ${{ steps.image_restore.outcome }} ${{ steps.image_restore.conclusion }}
+            image_load ${{ steps.image_load.outcome }} ${{ steps.image_load.conclusion }}
+            image_pull ${{ steps.image_pull.outcome }} ${{ steps.image_pull.conclusion }}
+            image_archive ${{ steps.image_archive.outcome }} ${{ steps.image_archive.conclusion }}
+            image_save ${{ steps.image_save.outcome }} ${{ steps.image_save.conclusion }}
+            clients_key ${{ steps.clients_key.outcome }} ${{ steps.clients_key.conclusion }}
+            clients_restore ${{ steps.clients_restore.outcome }} ${{ steps.clients_restore.conclusion }}
+            clients_cached ${{ steps.clients_cached.outcome }} ${{ steps.clients_cached.conclusion }}
+            clients_build ${{ steps.clients_build.outcome }} ${{ steps.clients_build.conclusion }}
+            clients_save ${{ steps.clients_save.outcome }} ${{ steps.clients_save.conclusion }}
+            osd_native_clients ${{ steps.osd_native_clients.outcome }} ${{ steps.osd_native_clients.conclusion }}
+            reaper_pull ${{ steps.reaper_pull.outcome }} ${{ steps.reaper_pull.conclusion }}
+            probe_build ${{ steps.probe_build.outcome }} ${{ steps.probe_build.conclusion }}
+            inventory_before ${{ steps.inventory_before.outcome }} ${{ steps.inventory_before.conclusion }}
+          DIAGNOSTICS_PROBE: ${{ inputs.diagnostics_probe }}
+          QUALIFICATION: ${{ inputs.release_retry }}
+          CLEANUP_OUTCOME: ${{ steps.inventory_after.outcome }}
+          PULLED_IMAGE_ID: ${{ steps.image_pull.outputs.image_id }}
           TEST_OUTCOME: ${{ steps.ceph.outcome }}
           EVIDENCE_PILOT: ${{ steps.evidence_family.outputs.family != '' }}
           EVIDENCE_COLLECTION: ${{ steps.evidence.outcome }}
@@ -497,7 +601,17 @@ jobs:
           PLANNED_ARCH: ${{ matrix.arch || 'amd64' }}
           PULLED_IMAGE_ARCH: ${{ steps.image_pull.outputs.architecture }}
         run: |
-          python3 "$RUNNER_TEMP/native_terminal.py" --directory "$RUNNER_TEMP"
+          status=0
+          python3 "$RUNNER_TEMP/native_terminal.py" --directory "$RUNNER_TEMP" || status=$?
+          if test "$DIAGNOSTICS_PROBE" = true; then
+            test "$status" -eq 1
+            python3 tools/diagnostics_probe.py verdict
+          else
+            exit "$status"
+          fi
+      - name: Attach the original failed parents to the scenario
+        if: always() && inputs.release_retry && steps.ceph.outputs.retried == 'true'
+        run: cp "$RUNNER_TEMP/release-retry.json" "$RUNNER_TEMP/scenario-result/"
       - name: Preserve the scenario result
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -506,3 +620,11 @@ jobs:
           path: ${{ runner.temp }}/scenario-result/
           if-no-files-found: error
           retention-days: ${{ fromJSON(inputs.retention_days) }}
+      - name: Preserve compact native qualification record
+        if: always() && inputs.release_retry
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-qualification-${{ github.run_id }}-${{ github.run_attempt }}-${{ fromJSON(inputs.matrix).batch }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/qualification-record.json
+          if-no-files-found: error
+          retention-days: 90

@@ -57,8 +57,8 @@ class CrossAreaRowsTest(ci_row_catalog.RowsTestCase):
             pull = body.index("name: Pre-pull the Testcontainers reaper image")
             run = body.index("sh integration/run.sh")
             self.assertLess(pull, run)
-            self.assertIn("docker pull testcontainers/ryuk:", body[pull:run])
-            self.assertIn("for attempt in", body[pull:run])
+            self.assertIn('native_pull.py" reaper testcontainers/ryuk:', body[pull:run])
+            self.assertIn("timeout-minutes: 5", body[pull:run])
         windows = self.workflow.split("\n  windows-ceph:\n", 1)[1].split("\n  ceph:\n", 1)[0]
         step = windows.split("name: Import dedicated WSL2 development fixture", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("timeout-minutes: 12", step)

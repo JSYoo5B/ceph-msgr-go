@@ -1,0 +1,31 @@
+package integration_test
+
+import (
+	"crypto/sha256"
+	_ "embed"
+	"os"
+	"testing"
+	"time"
+)
+
+//go:embed diagnostics_probe_test.go
+var probeSource []byte
+
+// TestCephDiagnosticsProbe fails deliberately after a real MON reply.
+// Only the manual diagnostics workflow stages this file in integration.
+func TestCephDiagnosticsProbe(t *testing.T) {
+	ordinaryLogFixture(t)
+	c, ctx := fixtureClient(t, 30*time.Second)
+	command, err := newCommand("config get", map[string]any{"who": "client.test", "key": "debug_ms"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := c.MonCommand(ctx, command); err != nil || result.Code != 0 || len(result.Data) == 0 {
+		t.Fatal("MON config get failed", err)
+	}
+	binary, err := os.ReadFile("/proc/self/exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Fatalf("controlled failure after MON reply binary=%x source=%x", sha256.Sum256(binary), sha256.Sum256(probeSource))
+}

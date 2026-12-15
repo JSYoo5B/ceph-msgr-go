@@ -3,7 +3,7 @@ name: Periodic full interoperability coverage
 # Weekly full run of the scenario catalog on the default branch, independent of
 # pull-request selection. The plan's native jobs run in batches of at most 256
 # (one matrix's limit), one batch at a time. Every scenario records its exact
-# commit and image in a scenario-* artifact kept for 7 days; the summary job
+# commit and image in a scenario-* artifact kept for 30 days; the summary job
 # fails unless every batch succeeded and tools/native_verdict.py finds one
 # accepted result on the planned commit for every planned job, so a skipped or
 # missing scenario is never a pass.
@@ -91,7 +91,7 @@ jobs:
           path: ${{ runner.temp }}/native-plan.json
           if-no-files-found: error
           overwrite: true
-          retention-days: 7
+          retention-days: 30
 
   ceph:
     name: ceph
@@ -107,7 +107,7 @@ jobs:
     uses: ./.github/workflows/native-scenarios.yml
     with:
       matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[matrix.batch]) }}
-      retention_days: '7'
+      retention_days: '30'
       diagnostic_retention_days: '14'
       ref: ${{ needs.plan.outputs.sha }}
 

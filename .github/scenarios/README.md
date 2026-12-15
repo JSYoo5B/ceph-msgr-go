@@ -143,6 +143,68 @@ The assignment keeps a failed lookup's status, so the runner never starts
 with the shell's own environment; `validate` refuses a documented `env`
 lookup in any other form.
 
+## Fixed commits, release qualification and replay
+
+Dispatch `release.yml` on `main`. Pass a full lowercase Git commit SHA.
+The workflow and verdict code come from the dispatcher commit.
+The tested checkout and the catalog rows come from the selected commit.
+Before first use, run a rehearsal, record its run ID, attempt and outcome
+in the release preparation issue, and inspect both MON/MGR results.
+
+```sh
+sha=$(git rev-parse HEAD)
+gh workflow run release.yml --ref main -f mode=rehearse -f sha="$sha"
+gh workflow run release.yml --ref main -f mode=qualify -f sha="$sha"
+python3 tools/release.py evidence --sha "$sha" --run "$run" --attempt "$attempt"
+```
+
+Choose one dispatch at a time.
+Only `qualify` accepts a release candidate, which must be reachable from
+the dispatch commit on main. Run `evidence` with authenticated GitHub CLI,
+the controller checkout and the candidate Git objects available locally.
+It compares the workflow, event, run, latest attempt, candidate and complete
+job set with the API. A failed-jobs-only re-run keeps earlier successful
+jobs and their artifacts in that run. A changed candidate, including a
+documentation edit, needs a new qualification.
+The rehearsal and replay modes only record observations.
+
+`tools/release.py` owns the release scope.
+It schedules every declared row on Linux amd64, including long rows,
+and the representative MON/MGR, OSD and MDS rows on Linux arm64.
+Each row gets its own fixture so a failure cannot truncate another row.
+All five platform suites run, including the Windows IPv4 relay profiles.
+The qualification verdict checks the frozen plan, each native result and
+the platform workflow. A skipped, canceled or missing job blocks acceptance.
+
+Only qualification gives a native scenario a second job budget.
+After runner exit 1, a final Go FAIL and a complete set of parent results,
+`tools/release_retry.py` checks the first cleanup and waits for the reaper
+to disappear. On the same runner, a fresh fixture runs just the failed
+parents once. A panic, signal, build failure, skip, incomplete result,
+ambiguous selector, missing cleanup proof or routed RGW stream failure
+refuses the retry. Platform checks never retry automatically.
+The original log, test report, diagnostics and cleanup inventory remain
+in `first-failure-<run>-<attempt>-<batch>-<index>`.
+A passing retry determines the test outcome, subject to the ordinary
+evidence and cleanup gates. The summary must also record a Bug issue for
+the recovered job identifying every failed parent. Investigate it
+independently. A repeat failure blocks qualification.
+An environment failure requires replacement evidence on the same candidate.
+Cancel a run with a confirmed blocking defect and qualify the corrected
+candidate afresh. A documented known issue cannot turn a failed job green.
+
+For diagnosis, supply native row IDs or native groups and an optional
+architecture as for a reviewer request. Repetition takes 1 to 10 rounds,
+at most 100 native jobs and 3000 planned native job-minutes in total.
+Each round is an independent batch in `qualification-plan-<run>`, with
+one-based `repetition_id`. Its zero-based batch number identifies the
+corresponding scenario artifacts. No round substitutes for another.
+
+```sh
+gh workflow run release.yml --ref main -f mode=replay -f sha="$sha" \
+  -f selectors='mon-mgr.aes256k.ip4' -f repetitions=3
+```
+
 ## Requesting native CI
 
 ```
@@ -208,6 +270,47 @@ artifact) and every `scenario-*` result, and `tools/native_verdict.py`
 requires exactly one accepted result on the requested commit for every
 planned job; a missing, failed, skipped or canceled job fails the request or
 the periodic run.
+
+### Native failures and retention
+
+Start with the native job summary and its `scenario-*` artifact.
+In `result.json`, `preparation` records each step's outcome and conclusion.
+A failed optional cache restore or load can have a successful conclusion
+when a registry pull or a local build can replace it.
+The aggregate verdict reports a blocking preparation failure separately
+from a failed native test.
+The fixture and reaper pull histories show each attempt.
+Only transport errors and HTTP 5xx permit another attempt.
+An HTTP 4xx or an unrecognized failure stops the pull immediately.
+An interrupted attempt may have only a start record.
+If the runner dies before the recorder can run, the missing result fails
+the aggregate verdict.
+
+The dispatched native plan and scenario results stay for 30 days,
+covering the failed-job re-run window.
+The failed diagnostics and reviewed success bundles have separate,
+shorter lifetimes of 14 and 7 days respectively.
+Each qualifying native job also keeps a compact
+`native-qualification-<run>-<attempt>-<batch>-<index>` record for 90 days.
+It includes the tested and controller commits, image, phases, cleanup,
+retry details and SHA-256 hashes of available logs and reports.
+A missing hash means the corresponding file was unavailable.
+An expired artifact is no longer verifiable evidence.
+The permanent summary belongs in the GitHub Release notes.
+
+To check failed-test retention, dispatch `diagnostics-proof.yml` on
+`main`. The workflow stages one test from `tools/testdata` only in
+its disposable checkout and builds an independent reference binary.
+The test deliberately fails after a real MON command reply.
+The job compares the running binary and embedded test source hashes
+with the reference build and checked-in source, checks the container
+image identity and verifies cleanup.
+It checks the diagnostic files before upload, downloads the same job's
+archive, and verifies the complete entry list and each file hash again.
+An incomplete original is a write failure.
+A changed or missing downloaded file is a corrupt download.
+The successful proof still records a failed native test and cannot
+satisfy a native scenario request.
 
 ### Runner architectures
 

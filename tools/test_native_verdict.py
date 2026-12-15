@@ -145,6 +145,15 @@ class VerdictTests(unittest.TestCase):
                 self.assertTrue(problems)
                 self.assertTrue(any(message in problem for problem in problems), problems)
 
+    def test_preparation_and_native_failure_are_distinct(self):
+        document = planned(1)
+        job, = plan.dispatched_jobs(document)
+        for failed, message in ((["clients_build"], "failed preparation: ['clients_build']"),
+                                ([], "test 'failed'")):
+            source = record(job, result="failure", accepted=False, failed_preparation=failed,
+                            test_result="skipped" if failed else "failed")
+            self.assertIn(message, self.check(document, [source])[0])
+
     def test_the_latest_attempt_of_a_job_decides(self):
         document = planned(2)
         first, second = plan.dispatched_jobs(document)
@@ -181,7 +190,7 @@ class VerdictTests(unittest.TestCase):
 
 
 def artifact_templates(text):
-    return re.findall(r"^\s+name: ((?:scenario|ceph-diagnostics|native-success)-\$\{\{ github\.run_id \}\}.*)$", text, re.M)
+    return re.findall(r"^        uses: actions/upload-artifact@[^\n]+\n        with:\n          name: ((?:scenario|ceph-diagnostics|native-success|native-qualification|first-failure)-\$\{\{ github\.run_id \}\}.*)$", text, re.M)
 
 
 def render(template, batch, index, scenario):
@@ -205,7 +214,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_artifact_names_are_distinct_across_batches(self):
         templates = artifact_templates(self.native)
-        self.assertEqual(len(templates), 3)
+        self.assertEqual(len(templates), 5)
         document = full_plan()
         for template in templates:
             names = [render(template, chunk["batch"], index, job["scenario"])

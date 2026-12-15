@@ -1,0 +1,46 @@
+"""Transient registry errors, permanent responses and attempt accounting."""
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import native_pull
+
+
+class PullTests(unittest.TestCase):
+    def simulate(self, messages, limit=3):
+        results = [subprocess.CompletedProcess([], int(bool(s)), "", s) for s in messages]
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(native_pull.subprocess, "run", side_effect=results) as run, \
+                mock.patch.object(native_pull.time, "sleep") as sleep, redirect_stdout(io.StringIO()) as log:
+            code = native_pull.pull("image", "fixture", limit, directory)
+            text = (Path(directory) / "pull-fixture.json").read_text()
+            self.assertNotIn("private", text + log.getvalue())
+            records = json.loads(text)
+            self.assertEqual([r["attempt"] for r in records], list(range(1, run.call_count + 1)))
+            self.assertEqual(sleep.call_count, run.call_count - 1)
+            self.assertEqual(code, records[-1]["exit_code"])
+            return [r["outcome"] for r in records]
+
+    def test_transient_then_success(self):
+        self.assertEqual(self.simulate(["Head https://private@registry/?k=private: i/o timeout",
+                                        "unexpected status from HEAD request to https://registry: 503 Service Unavailable",
+                                        ""]), ["transport", "http_5xx", "success"])
+        for message in ("connection reset by peer", "unexpected EOF", "net/http: TLS handshake timeout",
+                        "HTTP/1.1 500", "received unexpected HTTP status: 502 Bad Gateway"):
+            with self.subTest(message=message):
+                self.assertEqual(self.simulate([message, ""])[-1], "success")
+
+    def test_do_not_retry_client_errors_or_unclassified_failures(self):
+        for message in ("status code: 404", "HTTP 429: i/o timeout", "HTTP 500: HTTP 401 Unauthorized"):
+            self.assertEqual(self.simulate([message]), ["http_4xx"])
+        for message in ("unauthorized", "disk full", "certificate signed by unknown authority"):
+            self.assertEqual(self.simulate([message]), ["other"])
+        self.assertEqual(self.simulate(["HTTP 503", "HTTP 403"]), ["http_5xx", "http_4xx"])
+
+    def test_exhausted(self):
+        self.assertEqual(self.simulate(["HTTP 503"] * 3), ["http_5xx"] * 3)
