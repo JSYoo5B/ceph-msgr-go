@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"slices"
 	"sync"
 	"testing"
@@ -26,7 +27,7 @@ func TestCephOSDMutationConcurrencyIntegration(t *testing.T) {
 	c, _, oracle, original := osdFixture(t)
 	defer func() { recoverMutationFixture(t, c, oracle, original, "", false) }()
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	const count, recordSize = 16, 64
 	record := func(id int) []byte {
 		data := make([]byte, recordSize)

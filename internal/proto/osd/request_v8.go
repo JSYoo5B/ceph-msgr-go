@@ -142,10 +142,10 @@ func encodeReplicatedRequest(r replicatedRequest, features uint64, limit uint32,
 	if r.IgnoreOverlay {
 		flags |= FlagIgnoreOverlay
 	}
-	if r.RetryAttempt < 0 || r.Request.RetryAttempt > cephosd.MaxRetryAttempt {
+	if r.RetryAttempt < 0 || r.RetryAttempt > cephosd.MaxRetryAttempt {
 		return message.Message{}, ErrRequest
 	}
-	if r.Request.RetryAttempt > 0 {
+	if r.RetryAttempt > 0 {
 		flags |= FlagRetry
 	}
 	if _, err := boundedBytes(limit, frontBytes, dataBytes); err != nil {

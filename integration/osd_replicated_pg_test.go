@@ -10,6 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -123,7 +124,7 @@ func replicatedPGFixture(t *testing.T) (*control.Client, context.Context, osdFix
 	if err != nil {
 		t.Fatal("replicated-PG MON admission", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	if c.Snapshot().OSDTicket.Expires.IsZero() {
 		t.Fatal("replicated-PG OSD service ticket missing")
 	}
@@ -149,7 +150,7 @@ func replicatedPGControl(t *testing.T, ctx context.Context, kind, action, inputN
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Close()
+	defer cleanuptest.Close(file)
 	data, err = io.ReadAll(io.LimitReader(file, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
 		t.Fatal("bounded replicated-PG native result", err)
@@ -280,7 +281,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			t.Fatal("fixture lacks distinct raw hash/native bytes", before)
 		}
 		o := replicatedPGConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		reply, err := o.Request(ctx, replicatedPGRequest(route, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: uint64(len(original) + 32)}))
 		if err != nil {
 			t.Fatal(err)
@@ -314,7 +315,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 	t.Run("nonzero actual PG owned write and native readback", func(t *testing.T) {
 		before := replicatedPGNative(t, ctx, name)
 		o := replicatedPGConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		request := replicatedPGRequest(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(current)), Data: current})
 		request.ClientIncarnation = 61
 		request.ModificationTime = osd.Time{Seconds: 1700000900, Nanoseconds: 123456789}
@@ -343,7 +344,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 	})
 	t.Run("invalid explicit placements never submit", func(t *testing.T) {
 		o := replicatedPGConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		before := replicatedPGNative(t, ctx, name)
 		for _, edit := range []func(*osd.Request){func(r *osd.Request) { r.Placement = nil }, func(r *osd.Request) { r.Placement.Primary++ }, func(r *osd.Request) { r.Placement.PG.Pool++ }} {
 			r := replicatedPGRequest(route, osd.Operation{Code: osd.Read, Length: 1})
@@ -396,9 +397,9 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer subject.Close()
+			defer cleanuptest.Close(subject)
 			o := replicatedPGConnection(t, subject, ctx, route)
-			defer o.Close()
+			defer cleanuptest.Close(o)
 			tail := []byte{0, 255, 128, 'o', 'n', 'c', 'e'}
 			if closeHandle {
 				tail = append(tail, 'C')
@@ -466,7 +467,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			armed.Store(false)
 			route = executed.Placement
 			fresh := replicatedPGConnection(t, subject, ctx, route)
-			defer fresh.Close()
+			defer cleanuptest.Close(fresh)
 			read, err := fresh.Request(ctx, replicatedPGRequest(route, osd.Operation{Code: osd.Read, Length: uint64(len(want) + 32)}))
 			if err != nil {
 				t.Fatal(err)

@@ -220,7 +220,7 @@ func TestOSDWatchQueuesOverflowAndCloseKeepFirstCause(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w.Close()
+	_ = w.Close()
 	for i := uint64(1); i <= 2; i++ {
 		event, err := w.Next(ctx)
 		if err != nil || event.NotifyID != i {

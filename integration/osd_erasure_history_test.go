@@ -9,6 +9,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"math/bits"
 	"os"
 	"reflect"
@@ -197,7 +198,7 @@ func erasurePrimaryHistoryCalibrationScenario(t *testing.T, width erasureWidth) 
 	route := poolPlace(t, ctx, 1, object, "")
 	facts.checkPlacement(t, route)
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	seed := bytes.Repeat([]byte{0x5a, 0, 0xff, 'h'}, 1024)
 	seedRequest := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(seed)), Data: seed})
 	seedRequest.ModificationTime = osd.Time{Seconds: 1700006000}

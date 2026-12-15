@@ -6,6 +6,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"strconv"
@@ -60,7 +61,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 		t.Fatal("kill primary", err)
 	}
 	killed := time.Now()
-	old.Close()
+	_ = old.Close()
 	restarted := false
 	defer func() {
 		if !restarted {
@@ -81,7 +82,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer notifier.Close()
+	defer cleanuptest.Close(notifier)
 	n, err := osd.Open(ctx, notifier, osd.Target{ID: moved.ID, Address: moved.Address})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +92,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("notify to the new primary", err)
 	}
-	defer pending.Close()
+	defer cleanuptest.Close(pending)
 	early, stop := context.WithTimeout(ctx, 2*time.Second)
 	if done, err := pending.Next(early); err == nil {
 		stop()
@@ -103,7 +104,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	current, _, err := o.ReconnectWatch(ctx, watch, osdObjectRequest(moved))
 	if err != nil {
 		t.Fatal("RECONNECT to the new primary", err)
@@ -123,7 +124,7 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 		t.Fatal("unwatch", err)
 	}
 	t.Logf("primary osd.%d -> osd.%d (epoch %d -> %d, %s after the kill); notify %d redelivered after RECONNECT and completed", route.ID, moved.ID, route.Epoch, moved.Epoch, time.Since(killed).Round(time.Second), event.NotifyID)
-	o.Close()
+	_ = o.Close()
 	recoverMutationFixture(t, c, base, original, victim, true)
 	restarted = true
 }

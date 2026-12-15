@@ -177,7 +177,7 @@ func TestCephOSDChecksumCompoundIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
-			o.Close()
+			_ = o.Close()
 		}
 	}()
 	for _, tc := range cases {

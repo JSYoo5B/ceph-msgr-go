@@ -7,6 +7,7 @@ import (
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -122,7 +123,7 @@ func TestCephOSDWriteSameIntegration(t *testing.T) {
 	subject, mirror := owned.Objects[0], owned.Objects[1]
 	route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": subject, "namespace": ""}).Placement
 	connection := mutationConnection(t, c, ctx, route)
-	defer connection.Close()
+	defer cleanuptest.Close(connection)
 	type testCase struct {
 		name, action   string
 		offset, length uint64

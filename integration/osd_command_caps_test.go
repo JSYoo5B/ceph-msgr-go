@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { client.Close() })
+		t.Cleanup(func() { _ = client.Close() })
 		return client
 	}
 	target := osd.Target{ID: base.ID, Address: base.Address}
@@ -86,18 +87,18 @@ func TestCephOSDCommandCapsChangeIntegration(t *testing.T) {
 	mon(ctx, map[string]any{"prefix": "auth caps", "entity": entity, "caps": []string{"mon", "allow r", "osd", "allow *"}})
 	time.Sleep(2 * time.Second)
 	sameSession := version(o)
-	o.Close()
+	_ = o.Close()
 	o, err = osd.Open(ctx, first, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	sameClient := version(o)
 	fresh, err := osd.Open(ctx, dial(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fresh.Close()
+	defer cleanuptest.Close(fresh)
 	newClient := version(fresh)
 	t.Logf("after auth caps: same OSD session %d, new OSD session of the same client %d, new client %d", sameSession, sameClient, newClient)
 	// Observed: capabilities travel in the OSD service ticket, so only fresh

@@ -7,6 +7,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -50,7 +51,7 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 		case "192.0.2.1:6805":
 			peer := &mdsTestPeer{conn: server, client: &mdsTestClientConn{Conn: clientPipe}, requests: make(chan message.Message, 8), done: make(chan struct{}), errors: make(chan error, 1), cephfs: cephfs}
 			go func() {
-				defer server.Close()
+				defer cleanuptest.Close(server)
 				r, _, err := clienttest.AuthenticateMDS(server, clienttest.Peer{Role: 2, CephFS: cephfs, ClientAddresses: addresses, ClientGlobalSeq: globalSeq})
 				for err == nil {
 					_, err = r.Read()
@@ -63,14 +64,16 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 				id = 1
 			}
 			go func() {
-				defer server.Close()
+				defer cleanuptest.Close(server)
 				r, _, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, ClientAddresses: addresses, ClientGlobalSeq: globalSeq})
 				for err == nil {
 					_, err = r.Read()
 				}
 			}()
 		default:
-			go mdsMockMonitorServices(server, 42, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeOSD|ceph.EntityTypeMDS)
+			go func() {
+				_ = mdsMockMonitorServices(server, 42, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeOSD|ceph.EntityTypeMDS)
+			}()
 		}
 		return clientPipe, nil
 	}
@@ -78,7 +81,7 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
@@ -253,10 +256,10 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 					}
 				}
 			}
-			first.conn.Close()
+			_ = first.conn.Close()
 			second := <-peers
 			waitResumes(1)
-			second.conn.Close()
+			_ = second.conn.Close()
 			third := <-peers
 			waitResumes(2)
 			// Close the CephFS session on the resumed transport, so the

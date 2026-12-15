@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -52,7 +53,7 @@ type monMDSMapsTestPeer struct {
 // not evidence of live Ceph interoperability.
 func (p *monMDSMapsTestPeer) serve(early bool) {
 	defer close(p.done)
-	defer p.conn.Close()
+	defer cleanuptest.Close(p.conn)
 	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Payload: func(tag transport.Tag, p []byte) []byte { return clienttest.TransportFeatures(tag, p, 1<<29) }})
 	if err != nil {
 		p.errors <- err
@@ -79,7 +80,7 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 			}
 		}
 	}()
-	defer func() { close(abort); p.conn.Close(); <-drained }()
+	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -268,11 +269,11 @@ func monMDSMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 	}
 	t.Cleanup(func() {
 		cancel()
-		c.Close()
+		_ = c.Close()
 		mu.Lock()
 		defer mu.Unlock()
 		for _, p := range all {
-			p.conn.Close()
+			_ = p.conn.Close()
 			select {
 			case <-p.done:
 			case <-time.After(time.Second):
@@ -337,13 +338,13 @@ func TestMonMDSMapsStreamsBindExplicitIDAndPreserveRaw(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fs.Close()
+	defer cleanuptest.Close(fs)
 	p.subscription(t, ctx, "fsmap.user", 0)
 	stream, err := WatchMaps(ctx, c, 7, MapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, "mdsmap.7", 0)
 	if _, err := WatchMaps(ctx, c, 8, MapOptions{}); !errors.Is(err, ErrMapWatchActive) {
 		t.Fatal(err)
@@ -384,7 +385,7 @@ func TestMonMDSMapsStreamsBindExplicitIDAndPreserveRaw(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer replacement.Close()
+	defer cleanuptest.Close(replacement)
 	p.subscription(t, ctx, "fsmap.user", 17)
 	// FSMapUser has no identity beyond its same cluster-wide topic. A late frame
 	// from the old watch satisfying StartEpoch remains a raw observation.
@@ -402,13 +403,13 @@ func TestMonMDSMapsRecoveryUsesHighestAcceptedAndNewSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fs.Close()
+	defer cleanuptest.Close(fs)
 	p.subscription(t, ctx, "fsmap.user", 4)
 	stream, err := WatchMaps(ctx, c, 0, MapOptions{StartEpoch: 8})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, "mdsmap.0", 8)
 	client.Of(c).Mu.Lock()
 	old := client.Of(c).Mon
@@ -421,7 +422,7 @@ func TestMonMDSMapsRecoveryUsesHighestAcceptedAndNewSource(t *testing.T) {
 	p.send(t, ctx, mdsMapsTestMessage(t, true, 10))
 	p.send(t, ctx, mdsMapsTestMessage(t, true, 9))
 	monMDSMapsTestBarrier(t, ctx, c)
-	p.conn.Close()
+	_ = p.conn.Close()
 	next := monMDSMapsTestNextPeer(t, ctx, peers)
 	seen := map[string]uint64{}
 	for range 2 {
@@ -489,7 +490,7 @@ func TestMonMDSMapsOverflowAndEpochExhaustionDrain(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					defer w.Close()
+					defer cleanuptest.Close(w)
 					s = w.watch
 					p.subscription(t, ctx, "mdsmap.4", 0)
 				} else {
@@ -497,7 +498,7 @@ func TestMonMDSMapsOverflowAndEpochExhaustionDrain(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					defer w.Close()
+					defer cleanuptest.Close(w)
 					s = w.watch
 					p.subscription(t, ctx, "fsmap.user", 0)
 				}
@@ -551,13 +552,13 @@ func TestMonMDSMapsMalformedCurrentSourceFailsBothWatches(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer fs.Close()
+			defer cleanuptest.Close(fs)
 			p.subscription(t, ctx, "fsmap.user", 0)
 			stream, err := WatchMaps(ctx, c, 9, MapOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			p.subscription(t, ctx, "mdsmap.9", 0)
 			p.send(t, ctx, mdsMapsTestMessage(t, false, 1))
 			p.send(t, ctx, mdsMapsTestMessage(t, true, 2))
@@ -607,7 +608,7 @@ func TestMonMDSMapsCancellationAndAdmissionBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fs.Close()
+	defer cleanuptest.Close(fs)
 	p.subscription(t, ctx, "fsmap.user", 0)
 	p.send(t, ctx, mdsMapsTestMessage(t, false, 1))
 	monMDSMapsTestBarrier(t, ctx, c)
@@ -661,7 +662,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				c.core.WG.Add(2)
 				go func() { source.Wait(); c.core.WG.Done() }()
 				go s.run()
-				t.Cleanup(func() { gate.Unblock(); finish(); c.core.Close(); peer.Close(); watchCancel() })
+				t.Cleanup(func() { gate.Unblock(); finish(); c.core.Close(); _ = peer.Close(); watchCancel() })
 				clienttest.AwaitCleanup(t, ctx, gate.Entered)
 				if err := c.handleMonMDSMap(source, mdsMapsTestMessage(t, isMDS, 5)); err != nil {
 					t.Fatal(err)
@@ -756,13 +757,13 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer stream.Close()
+				defer cleanuptest.Close(stream)
 				if _, err := stream.Next(ctx); !errors.Is(err, ErrMapEpochExhausted) {
 					t.Fatal(err)
 				}
 			}
 			monMDSMapsTestBarrier(t, ctx, c)
-			c.Close()
+			_ = c.Close()
 			if _, err := WatchFSMapUser(ctx, c, FSMapUserOptions{MaxBufferedBytes: 1}); !errors.Is(err, messenger.ErrClosed) {
 				t.Fatal(err)
 			}

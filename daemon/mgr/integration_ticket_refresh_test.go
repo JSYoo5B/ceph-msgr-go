@@ -18,6 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 
@@ -377,7 +378,7 @@ func TestCephMgrTicketRefreshSplitIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := principalRunningTTL(t, ctx, admin)
 	suffix := time.Now().UnixNano() % 1_000_000
 	fresh, freshKey, stopFresh := startPrincipalListener(t, ctx, admin, base, ttl, fmt.Sprintf("gorf%d", suffix))

@@ -140,7 +140,7 @@ func TestOSDRequestV9StartedMutationCancellationAndCloseNeverReplay(t *testing.T
 			sent := peer.next(t)
 			assertReplicatedRequestProfile(t, o.client.options.OSDProfile, sent)
 			if closeConnection {
-				o.Close()
+				_ = o.Close()
 			} else {
 				cancel()
 			}
@@ -332,7 +332,7 @@ func TestOSDRequestV9ProfileRefusesErasurePlacementBeforeSubmission(t *testing.T
 	}
 	pending, stop := context.WithCancel(ctx)
 	defer stop()
-	go o.Request(pending, r)
+	go func() { _, _ = o.Request(pending, r) }()
 	m := peer.next(t)
 	if m.Type != 42 || m.Version != 9 || m.Transaction != 1 || int8(m.Front[23]) != -1 {
 		t.Fatal("first frame after the refusal is not the replicated v9 request", m.Type, m.Version, m.Transaction, m.Front[23])

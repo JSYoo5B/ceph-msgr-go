@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -98,12 +99,12 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	watch, err := c.WatchServiceMap(ctx, control.ServiceMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer watch.Close()
+	defer cleanuptest.Close(watch)
 
 	const service = "ceph-msgr-go"
 	daemon := "go-" + time.Now().Format("150405")
@@ -120,7 +121,7 @@ func TestCephMgrServiceRegistrationIntegration(t *testing.T) {
 			// beacon grace, which the fixture teardown outlasts.
 			stop, done := context.WithTimeout(context.Background(), 10*time.Second)
 			defer done()
-			svc.Close(stop)
+			_ = svc.Close(stop)
 		}
 	}()
 	t.Logf("registered %s/%s, MGR configure %+v", service, daemon, svc.Configure())
@@ -273,7 +274,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *control.Client
 	defer func() {
 		stop, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
-		svc.Close(stop)
+		_ = svc.Close(stop)
 	}()
 	if !serviceWatch(t, ctx, service, daemon, "present", options.Metadata, options.Status, nil).ServiceMatched {
 		t.Fatal("initial recovery service was not observed natively")
@@ -346,7 +347,7 @@ func testMgrServiceRecovery(t *testing.T, ctx context.Context, c *control.Client
 	defer func() {
 		stop, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
-		reopened.Close(stop)
+		_ = reopened.Close(stop)
 	}()
 	visible := serviceWatch(t, ctx, service, daemon, "present", options.Metadata, options.Status, nil)
 	var entry struct {

@@ -39,7 +39,7 @@ func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 					}
 					auth.ReplicatedPGV8, auth.ReplicatedPGReplyV8 = true, true
 					client, peer := net.Pipe()
-					t.Cleanup(func() { client.Close(); peer.Close() })
+					t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 					cfg := freshMDSPeerDefaults()
 					cfg.Rank = uint64(rank)
 					cfg.Supported |= monAdmissionFeatures | replicatedPGReplyV8Features | 1<<29 | 1<<49
@@ -141,7 +141,7 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				client, peer := net.Pipe()
-				t.Cleanup(func() { client.Close(); peer.Close() })
+				t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 				cfg := freshMDSPeerDefaults()
 				tc.edit(&cfg)
 				done := make(chan error, 1)
@@ -171,7 +171,7 @@ func TestFreshMDSHandshakeRefusesEveryRecoveryControl(t *testing.T) {
 					t.Fatal(err)
 				}
 				client, peer := net.Pipe()
-				t.Cleanup(func() { client.Close(); peer.Close() })
+				t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 				cfg := freshMDSPeerDefaults()
 				cfg.IdentTag, cfg.IdentPayload = tag, make([]byte, 8)
 				if tag == transport.Wait {
@@ -203,7 +203,7 @@ func TestFreshMDSHandshakePinsModeAndSecretRequirements(t *testing.T) {
 						t.Fatal(err)
 					}
 					client, peer := net.Pipe()
-					t.Cleanup(func() { client.Close(); peer.Close() })
+					t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 					cfg := freshMDSPeerDefaults()
 					cfg.LegacyReply = legacy
 					if !legacy {
@@ -216,7 +216,7 @@ func TestFreshMDSHandshakePinsModeAndSecretRequirements(t *testing.T) {
 					go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 					tr, err := HandshakeFreshMDS(context.Background(), client, ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
 					if tr != nil {
-						tr.Conn.Close()
+						_ = tr.Conn.Close()
 					}
 					if legacy && mode == messenger.CRCMode {
 						if err != nil || tr == nil {
@@ -247,7 +247,7 @@ func TestFreshMDSEstablishedSessionRefusesRecoveryWithoutApplicationTraffic(t *t
 					t.Fatal(err)
 				}
 				client, peer := net.Pipe()
-				t.Cleanup(func() { client.Close(); peer.Close() })
+				t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 				cfg := freshMDSPeerDefaults()
 				cfg.AfterIdent = func(r *transport.Reader, w *transport.Writer) error {
 					if err := w.Write(transport.Frame{Tag: tag, Segments: [][]byte{make([]byte, 8)}}); err != nil {

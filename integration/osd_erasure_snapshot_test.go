@@ -8,6 +8,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"slices"
@@ -121,7 +122,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 	writeOn := func(t *testing.T, route osdFixtureOracle, data []byte, snap uint64) osd.Reply {
 		t.Helper()
 		o := mutationConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		r := request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 		r.ModificationTime = osd.Time{Seconds: 1700004000}
 		if snap != 0 {
@@ -153,7 +154,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		write(t, "ec-snap", updated, snap)
 		route := poolPlace(t, ctx, 1, "ec-snap", "")
 		o := mutationConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		read := request(route, osd.Operation{Code: osd.Read, Length: uint64(len(original) + 64)})
 		read.ReadSnapshot = snap
 		reply, err := o.Request(ctx, read)
@@ -188,7 +189,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 			if !restarted {
 				recover, stop := context.WithTimeout(context.Background(), 120*time.Second)
 				defer stop()
-				testcluster.ControlDaemon(recover, dir, "start", "osd", name)
+				_ = testcluster.ControlDaemon(recover, dir, "start", "osd", name)
 				waitOSDFixtureClean(t, recover, base)
 			}
 		}()
@@ -258,7 +259,7 @@ func erasureSnapshotScenario(t *testing.T, width erasureWidth, optimized bool, p
 		defer func() {
 			recover, stop := context.WithTimeout(context.Background(), 120*time.Second)
 			defer stop()
-			testcluster.ControlDaemon(recover, dir, "start", "osd", otherName)
+			_ = testcluster.ControlDaemon(recover, dir, "start", "osd", otherName)
 			waitOSDFixtureClean(t, recover, base)
 		}()
 		if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", otherName); err != nil {

@@ -53,7 +53,7 @@ func TestCephCloseDuringManagerHandshakeIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		finishCleanup()
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 	})
 	if err != nil {

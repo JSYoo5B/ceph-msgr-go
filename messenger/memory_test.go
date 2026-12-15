@@ -39,14 +39,14 @@ func TestCompletedQueuedCallsReleaseBulkMemory(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			client, peer := net.Pipe()
 			s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Minute}, nil, nil)
-			t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
+			t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 			s.Start()
 			first := make(chan error, 1)
 			go func() {
 				_, err := s.Call(context.Background(), message.Message{Type: ceph.MonCommandMessage})
 				first <- err
 			}()
-			peer.SetReadDeadline(time.Now().Add(3 * time.Second))
+			_ = peer.SetReadDeadline(time.Now().Add(3 * time.Second))
 			if _, err := io.ReadFull(peer, make([]byte, 16)); err != nil {
 				t.Fatal(err)
 			}
@@ -67,7 +67,9 @@ func TestCompletedQueuedCallsReleaseBulkMemory(t *testing.T) {
 				cause = ErrClosed
 				s.Fail(ErrClosed)
 				s.Wait()
-				<-first
+				if err := <-first; err != nil {
+					t.Logf("worker exited with %v", err)
+				}
 			} else {
 				cancel()
 			}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -174,7 +175,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	client.Of(c).Mu.Lock()
 	primary := client.Of(c).Mon
 	client.Of(c).Mu.Unlock()
@@ -264,7 +265,7 @@ func testAppliedMonitorTell(t *testing.T, current bool) {
 		default:
 		}
 	}
-	withheld.Close()
+	_ = withheld.Close()
 	if current {
 		select {
 		case <-primary.Done():

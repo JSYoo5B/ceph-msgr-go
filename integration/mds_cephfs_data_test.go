@@ -854,7 +854,7 @@ func (d *cephfsDataIO) last() cephfsDataObjectIO {
 // reset closes a failed OSD connection; the next request opens a new one.
 func (d *cephfsDataIO) reset() {
 	if d.osd != nil {
-		d.osd.Close()
+		_ = d.osd.Close()
 		d.osd = nil
 	}
 }
@@ -1585,7 +1585,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		if session != nil {
 			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			session.Close(closing)
+			_ = session.Close(closing)
 		}
 	})
 
@@ -2137,7 +2137,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// travels with any cap message); the revoke of Fb, which is in use,
 		// starts the held writeback, and only the cap message after the
 		// writeback drops Fb. The FLUSH_ACK answers the metadata flush.
-		var revoke, metadata, revokeBuffer, written, completed, acked int = -1, -1, -1, -1, -1, -1
+		var revoke, metadata, revokeBuffer, written, completed, acked = -1, -1, -1, -1, -1, -1
 		for i, ev := range d.Events {
 			switch {
 			case ev.Kind == "revoke" && revoke < 0:
@@ -3243,8 +3243,8 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			if !closed2 {
 				closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 				defer stop()
-				session2.Close(closing)
-				connection2.Close()
+				_ = session2.Close(closing)
+				_ = connection2.Close()
 			}
 		}()
 		agent2 := startCephFSCapAgent(ctx, session2)
@@ -3354,7 +3354,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		closing, stopClose := context.WithTimeout(ctx, 15*time.Second)
 		closeErr := session2.Close(closing)
 		stopClose()
-		connection2.Close()
+		_ = connection2.Close()
 		closed2 = true
 		snapshot2 := agent2.snapshot()
 		ox["writer2_agent"], ox["writer2_close_error"] = snapshot2, describeRecoveryError(closeErr)

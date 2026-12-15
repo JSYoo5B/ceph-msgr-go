@@ -31,6 +31,7 @@ import (
 	osdclient "github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -876,7 +877,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	var restore []func()
 	defer func() {
 		for i := len(restore) - 1; i >= 0; i-- {
@@ -971,7 +972,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("reach a MON", err)
 	}
-	probe.Close()
+	_ = probe.Close()
 	localMu.Lock()
 	address := host
 	localMu.Unlock()
@@ -988,9 +989,9 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		return l, osd.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
 	}
 	publicListener, public := bind("public")
-	defer publicListener.Close()
+	defer cleanuptest.Close(publicListener)
 	clusterListener, cluster := bind("cluster")
-	defer clusterListener.Close()
+	defer cleanuptest.Close(clusterListener)
 	backListener, back := bind("heartbeat back")
 	frontListener, front := bind("heartbeat front")
 	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
@@ -1035,20 +1036,20 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	refused("mon caps \"allow r\"", weak, bootWith(before.Epoch, encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), before.Epoch), osdFeatures),
 		func(c osdRoleMONLogCounts) int { return c.Caps })
-	weak.Close()
+	_ = weak.Close()
 	adminCommand(t, ctx, admin, map[string]any{"prefix": "auth caps", "entity": entity, "caps": osdCaps("allow profile osd")})
 
 	daemon, err := osd.Dial(ctx, daemonOptions(entity, key, public))
 	if err != nil {
-		backListener.Close()
-		frontListener.Close()
+		_ = backListener.Close()
+		_ = frontListener.Close()
 		t.Fatal(err)
 	}
 	closed := false
 	closeDaemon := func() {
 		if !closed {
 			closed = true
-			daemon.Close()
+			_ = daemon.Close()
 		}
 	}
 	defer closeDaemon()
@@ -1271,7 +1272,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer readerClient.Close()
+	defer cleanuptest.Close(readerClient)
 	stockPublic := nativeV2Address(t, stock.Public.Addrvec)
 	osd0, err := osdclient.Open(ctx, readerClient, osdclient.Target{ID: 0, Address: fmt.Sprintf("v2:%v/%d", stockPublic.Endpoint, stockPublic.Nonce)})
 	if err != nil {
@@ -1561,7 +1562,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		t.Fatal("front heartbeat to osd.0 with the renewed ticket", err)
 	}
 	answered("front session dialed with the renewed ticket", fresh, newPing(log.epoch(), 4))
-	fresh.Close()
+	_ = fresh.Close()
 	t.Logf("%s up again from epoch %d; a front session dialed %v after the first is admitted and answered", entity, self.UpFrom, time.Since(dialedAt).Round(time.Second))
 
 	// Down: the echo, the native map, osd.0 drops its sessions, YOU_DIED.
@@ -1646,7 +1647,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	ghostSession, err := ghost.DialHeartbeat(ctx, osd.HeartbeatFront, 0, stockTargets[osd.HeartbeatFront], []osd.Address{{Type: 2, Nonce: ghostPublic.Nonce, Endpoint: netip.AddrPortFrom(address, 0)}})
 	if err != nil {
-		ghost.Close()
+		_ = ghost.Close()
 		t.Fatal(ghostEntity, "front heartbeat to osd.0", err)
 	}
 	// The Go public and cluster acceptors verify the ghost's OSD service
@@ -1657,7 +1658,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	ghostSelf := []osd.Address{{Type: 2, Nonce: ghostPublic.Nonce, Endpoint: netip.AddrPortFrom(address, 0)}}
 	publicPeer, err := ghost.DialHeartbeat(ctx, osd.HeartbeatFront, int32(id), public, ghostSelf)
 	if err != nil {
-		ghost.Close()
+		_ = ghost.Close()
 		t.Fatal(ghostEntity, "to the Go public listener", err)
 	}
 	var published osd.PeerIdentity
@@ -1671,7 +1672,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		peerMu.Unlock()
 		if published.Entity == "" {
 			if time.Now().After(deadline) {
-				ghost.Close()
+				_ = ghost.Close()
 				t.Fatal("the Go public listener never published", ghostEntity)
 			}
 			sleepUntil(t, ctx, time.Now().Add(200*time.Millisecond))
@@ -1679,19 +1680,19 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	}
 	if published.Messenger != osd.MessengerPublic || published.PeerType != 4 || published.PeerID != uint64(ghostID) || !published.IdentityBound ||
 		published.SecretID == 0 || published.Target != public || published.Features&(1<<12) != 0 {
-		ghost.Close()
+		_ = ghost.Close()
 		t.Fatalf("Go public listener identity of %s: %+v", ghostEntity, published)
 	}
 	t.Logf("Go public listener published %s (stock-issued ticket, secret %d, caps %q, generation %d, features %#x)", ghostEntity, published.SecretID, published.Caps.Text, published.Generation, published.Features)
-	publicPeer.Close()
+	_ = publicPeer.Close()
 	clusterRefusals := clusterPeers.State().Refused + clusterPeers.State().Failed
 	if _, err := ghost.DialHeartbeat(ctx, osd.HeartbeatBack, int32(id), cluster, ghostSelf); err == nil {
-		ghost.Close()
+		_ = ghost.Close()
 		t.Fatal("the Go cluster messenger admitted a peer without UID")
 	}
 	clusterRefusal, err := clusterPeers.NextRefusal(ctx, clusterRefusals)
 	if err != nil || !clusterRefusal.Refused || clusterRefusal.Entity != ghostEntity || clusterRefusal.Stage != "session identification" {
-		ghost.Close()
+		_ = ghost.Close()
 		t.Fatalf("Go cluster messenger refusal of %s: %+v %v", ghostEntity, clusterRefusal, err)
 	}
 	t.Logf("Go cluster messenger refused %s at %s: %s", ghostEntity, clusterRefusal.Stage, clusterRefusal.Reason)
@@ -1699,10 +1700,10 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	ghostPing := newPing(log.epoch(), 8)
 	got = pingOSD(t, ctx, ghostSession, ghostPing, 2)
 	if got[0].Op != cephosd.OSDPingReply || got[1].Op != cephosd.OSDPingYouDied || got[1].PingStamp != ghostPing.PingStamp {
-		ghost.Close()
+		_ = ghost.Close()
 		t.Fatalf("osd.0 answer to %s, which is not in its OSDMap: %+v", ghostEntity, got)
 	}
-	ghost.Close()
+	_ = ghost.Close()
 	removeGhost()
 	t.Logf("%s (not in the OSDMap) was admitted by osd.0 and answered with PING_REPLY and YOU_DIED (epoch %d)", ghostEntity, got[1].MapEpoch)
 

@@ -215,7 +215,7 @@ func (c *Core) DialPeer(ctx context.Context, endpoint string, address ceph.Addre
 			address.Endpoint, _ = netip.ParseAddrPort(remote.String())
 		}
 		if !address.Endpoint.IsValid() {
-			conn.Close()
+			_ = conn.Close()
 			return nil, address, errors.New("ceph: dialer returned no peer IP address")
 		}
 	}

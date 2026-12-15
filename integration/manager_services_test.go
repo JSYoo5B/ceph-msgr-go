@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"maps"
 	"net"
 	"strings"
@@ -33,7 +34,7 @@ func TestCephManagerServicesIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	initial := nativeManagerSnapshot(t, ctx, c, controlDir, "initial")
 	if len(initial.Manager.Services) != 0 {
 		t.Fatal("ordinary fixture already advertises services", initial.Manager.Services)
@@ -74,7 +75,7 @@ func TestCephManagerServicesIntegration(t *testing.T) {
 			t.Error("disable fixture prometheus", err)
 			return
 		}
-		defer admin.Close()
+		defer cleanuptest.Close(admin)
 		cmd, _ := newCommand("mgr module disable", map[string]any{"module": "prometheus"})
 		if _, err := admin.MonCommand(cleanup, cmd); err != nil {
 			t.Error("disable fixture prometheus", err)

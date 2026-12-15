@@ -5,6 +5,7 @@ import (
 	"context"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 	"time"
 )
@@ -34,7 +35,7 @@ func TestCephOSDDirtyFlagIntegration(t *testing.T) {
 	poolSeed(t, ctx, 1, "dirty-obj", "", seed, nil)
 	route := poolPlace(t, ctx, 1, "dirty-obj", "")
 	conn := mutationConnection(t, c, ctx, route)
-	defer conn.Close()
+	defer cleanuptest.Close(conn)
 
 	op := func(o osd.Operation) osd.Reply {
 		t.Helper()

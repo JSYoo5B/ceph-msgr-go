@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -69,7 +70,7 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 	if tr.Features != MDSMonFeatures {
 		t.Errorf("negotiated %#x", tr.Features)
 	}
-	defer tr.Conn.Close()
+	defer cleanuptest.Close(tr.Conn)
 	if err := framelink.Writer(tr).Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 		if _, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), self, messenger.SecureMode, 4096, time.Second); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
-		server.Close()
+		_ = server.Close()
 	}
 	client, server := net.Pipe()
 	a := fixtureAuthData()
@@ -108,5 +109,7 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 	if !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatalf("missing MDSENC: %v", err)
 	}
-	<-peerDone
+	if err := <-peerDone; err != nil {
+		t.Logf("worker exited with %v", err)
+	}
 }

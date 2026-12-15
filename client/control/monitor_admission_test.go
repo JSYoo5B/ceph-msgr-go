@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -71,7 +72,7 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(message.Message) e
 			return nil, errors.New("unverified MGR map selected an unexpected endpoint")
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, cfg)
+		go clienttest.DaemonUntilDisconnect(peer, cfg)
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -81,7 +82,7 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(message.Message) e
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +125,7 @@ func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
 			return dial(ctx, network, endpoint)
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, InitialMaps: func(send func(message.Message) error) error {
+		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, InitialMaps: func(send func(message.Message) error) error {
 			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
 				return err
 			}
@@ -138,7 +139,7 @@ func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
 	if err != nil {
 		t.Fatal("valid mgrmap-first bootstrap failed", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if state := c.Snapshot(); !state.Monitor.Ready || state.Manager.GlobalID != 99 || state.Manager.MapEpoch != 1 {
 		t.Fatal("Dial returned before publishing the buffered MGR map", state)
 	}

@@ -11,6 +11,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -134,7 +135,7 @@ func objectBackoffControl(ctx context.Context, action string, input, result any)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer cleanuptest.Close(file)
 	data, err = io.ReadAll(io.LimitReader(file, (1<<20)+1))
 	if err != nil || len(data) > 1<<20 {
 		return errors.Join(err, errors.New("native object backoff result exceeds bound"))
@@ -432,7 +433,7 @@ samePGPair:
 	if err != nil {
 		t.Fatal("second independent client", err)
 	}
-	t.Cleanup(func() { c2.Close() })
+	t.Cleanup(func() { _ = c2.Close() })
 	o2 := replicatedPGConnection(t, c2, ctx, route)
 	connections = append(connections, o2)
 

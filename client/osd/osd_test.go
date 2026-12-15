@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -32,7 +33,7 @@ type osdTestPeer struct {
 
 func (p *osdTestPeer) serve() {
 	defer close(p.done)
-	defer p.conn.Close()
+	defer cleanuptest.Close(p.conn)
 	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 4,
 		ClientAddresses: func(addresses []ceph.Address) {
 			if len(addresses) == 1 {
@@ -148,7 +149,7 @@ func osdTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.
 			peers <- peer
 			go peer.serve()
 		} else {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
+			go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
 		}
 		return client, nil
 	}
@@ -158,7 +159,7 @@ func osdTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c, peers, &dials
 }
 
@@ -216,7 +217,7 @@ func TestOSDSharedHandleTargetLimitsAndSetupContext(t *testing.T) {
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
-	c.Close()
+	_ = c.Close()
 	if _, err := o.Request(context.Background(), osdTestRequest()); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("parent close", err)
 	}

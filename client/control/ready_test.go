@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -29,7 +30,7 @@ func TestReadinessOpensManagerWithoutCommandsOrCommandSlots(t *testing.T) {
 			role, id = 16, 99
 			managers.Add(1)
 		}
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m message.Message) {
+		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m message.Message) {
 			commands.Add(1)
 			if strings.Contains(string(m.Front), "block") {
 				close(blocked)
@@ -43,7 +44,7 @@ func TestReadinessOpensManagerWithoutCommandsOrCommandSlots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if err := c.WaitMonReady(ctx); err != nil || managers.Load() != 0 {
 		t.Fatal("MON readiness opened MGR", err)
 	}
@@ -101,7 +102,7 @@ func TestReadinessCancellationDoesNotCancelClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	call, stop := context.WithCancel(ctx)
 	finished := make(chan error, 1)
 	go func() { finished <- c.WaitMgrReady(call) }()
@@ -127,7 +128,7 @@ func TestReadinessCancellationDoesNotCancelClient(t *testing.T) {
 			t.Fatal("ready connection ignored an already canceled wait", err)
 		}
 	}
-	c.Close()
+	_ = c.Close()
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {
 		if err := wait(ctx); !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 			t.Fatal("closed readiness wait lost its known outcome", err)
@@ -156,7 +157,7 @@ func TestCloseReleasesManagerReadinessWaiters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	finished := make(chan error, 8)
 	for i := 0; i < cap(finished); i++ {
 		go func() { finished <- c.WaitMgrReady(ctx) }()
@@ -166,7 +167,7 @@ func TestCloseReleasesManagerReadinessWaiters(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	c.Close()
+	_ = c.Close()
 	for i := 0; i < cap(finished); i++ {
 		select {
 		case err := <-finished:
@@ -197,7 +198,7 @@ func TestReadinessPreservesAuthenticationRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	rejecting.Store(true)
 	c.core.RejectAuthentication(rejection)
 	for _, wait := range []func(context.Context) error{c.WaitMonReady, c.WaitMgrReady} {

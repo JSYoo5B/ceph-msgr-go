@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
@@ -58,7 +59,7 @@ func TestCephMonPoolOpConnectedStallIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pinned.Close()
+	defer cleanuptest.Close(pinned)
 	first, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: pool, Op: control.SelfManagedSnapshotCreate})
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +206,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pinned.Close()
+	defer cleanuptest.Close(pinned)
 	first, err := pinned.PoolOp(ctx, control.PoolOpRequest{Pool: pool, Op: control.SelfManagedSnapshotCreate})
 	if err != nil {
 		t.Fatal(err)

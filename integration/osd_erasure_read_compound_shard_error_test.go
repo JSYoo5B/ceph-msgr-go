@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -74,7 +75,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 	}
 	parity := route.Acting[2:]
 	o := mutationConnection(t, r.c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 
 	t.Run("data-shard-eio-decoded", func(t *testing.T) {
 		for _, osdID := range parity {
@@ -140,7 +141,7 @@ func TestCephOSDErasureOptimizedK2M2ReadCompoundShardErrorIntegration(t *testing
 	}
 	fresh := mutationConnection(t, r.c, ctx, route)
 	reply, err := fresh.Request(ctx, r.request(route, rcRead(0, uint64(size)).op))
-	fresh.Close()
+	_ = fresh.Close()
 	if err != nil || reply.Code != 0 || !bytes.Equal(reply.Operations[0].Data, data) {
 		t.Fatal("a fresh session does not read the seeded head", reply.Code, err)
 	}

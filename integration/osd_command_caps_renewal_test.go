@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	target := osd.Target{ID: base.ID, Address: base.Address}
 	version := func(o *osd.Connection) int32 {
 		result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
@@ -78,7 +79,7 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer held.Close()
+	defer cleanuptest.Close(held)
 	if code := version(held); code != -13 {
 		t.Fatal("an osd 'allow r' identity was not refused the command", code)
 	}
@@ -103,12 +104,12 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	heldAfter := version(held)
-	held.Close()
+	_ = held.Close()
 	reopened, err := osd.Open(ctx, client, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reopened.Close()
+	defer cleanuptest.Close(reopened)
 	afterRenewal := version(reopened)
 	t.Logf("OSD ticket renewed (expiry %s -> %s); held session code %d, new session code %d", issued.Expires.Format(time.TimeOnly), renewed.Expires.Format(time.TimeOnly), heldAfter, afterRenewal)
 	if afterRenewal != 0 {

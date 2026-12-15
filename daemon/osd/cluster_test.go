@@ -63,7 +63,7 @@ func newClusterPair(t *testing.T) *clusterPair {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { p.serverCluster.Close() })
+	t.Cleanup(func() { _ = p.serverCluster.Close() })
 	p.clientAddress = []Address{daemontest.UnusedAddress(t, 77)}
 	p.startClient(t)
 	return p
@@ -78,7 +78,7 @@ func (p *clusterPair) startClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	p.clientCluster = c
 }
 
@@ -281,7 +281,7 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextCluster(t, server)
-	p.clientCluster.Close()
+	_ = p.clientCluster.Close()
 	if _, err := client.Send(daemontest.Bounded(t), 1, testLease(2)); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send on a closed cluster", err)
 	}
@@ -585,7 +585,7 @@ func TestOSDClusterReplyStaysInItsGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := nextCluster(t, server)
-	p.clientCluster.Close()
+	_ = p.clientCluster.Close()
 	carried, err := server.Send(daemontest.Bounded(t), 1, testLease(5))
 	if err != nil {
 		t.Fatal(err)
@@ -651,7 +651,7 @@ func listeningCluster(t *testing.T, id string, nonce uint32, options ClusterOpti
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c, addresses
 }
 
@@ -667,7 +667,7 @@ func dialingCluster(t *testing.T, id string, addresses []Address, options Cluste
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
@@ -704,7 +704,7 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 			// A new instance of osd.7 at the same address identifies while
 			// osd.3 still holds the old instance's session (Live): its
 			// Authorize pauses.
-			a.Close()
+			_ = a.Close()
 			mu.Lock()
 			armed = true
 			mu.Unlock()
@@ -720,7 +720,7 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 				t.Fatal("the continuation did not reach Authorize")
 			}
 			// The old session ends and osd.9 takes the freed slot, pending.
-			peerA.Close()
+			_ = peerA.Close()
 			awaitClusterState(t, server, func(s ClusterState) bool { return s.Peers == 0 })
 			b := dialingCluster(t, "9", []Address{daemontest.UnusedAddress(t, 99)}, ClusterOptions{})
 			if _, err := b.Dial(daemontest.Bounded(t), serverAddress); err != nil {
@@ -737,7 +737,10 @@ func TestOSDClusterUnreservedContinuationRechecksCapacity(t *testing.T) {
 				t.Fatalf("refusal %+v", s.Recent)
 			}
 			select {
-			case <-dialed:
+			case err := <-dialed:
+				if err != nil {
+					t.Logf("worker exited with %v", err)
+				}
 			case <-daemontest.Bounded(t).Done():
 				t.Fatal("the restarted instance's Dial did not return")
 			}
@@ -841,7 +844,7 @@ func TestOSDClusterConcurrentDialsShareOneSlot(t *testing.T) {
 		if s := c.State(); s.Peers != 1 {
 			t.Fatalf("round %d: state %+v", round, s)
 		}
-		c.Close()
+		_ = c.Close()
 	}
 }
 
@@ -957,7 +960,7 @@ func TestOSDClusterAcceptReusesLinkAdoptedByDial(t *testing.T) {
 		if s := server.State(); s.Peers != 1 || s.Accepted != 1 || s.Refused+s.Failed != 0 {
 			t.Fatalf("round %d: server state %+v", round, s)
 		}
-		server.Close()
-		client.Close()
+		_ = server.Close()
+		_ = client.Close()
 	}
 }

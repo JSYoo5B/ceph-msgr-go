@@ -356,13 +356,13 @@ func (l *Listener) serve() {
 		l.mu.Lock()
 		if l.closed {
 			l.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		if l.handshakes >= l.options.MaxHandshakes {
 			l.record(ListenerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			l.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			continue
 		}
 		l.handshakes++
@@ -412,7 +412,7 @@ func (l *Listener) finishLocked(transport *messenger.Transport, peer messenger.A
 		l.reserved--
 	}
 	if err == nil && l.closed {
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
 	if err != nil {
@@ -547,7 +547,7 @@ func (l *Listener) shutdown(cause error) {
 	l.mu.Unlock()
 	l.cancel()
 	if l.listener != nil {
-		l.listener.Close()
+		_ = l.listener.Close()
 	}
 	for _, p := range peers {
 		p.session.Fail(messenger.ErrClosed)
@@ -822,7 +822,7 @@ func Listen(host ListenerHost, options ListenerOptions, role ListenerRole) (*Lis
 		return nil, errors.New("ceph: MGR listener requires a bound listener")
 	}
 	fail := func(err error) (*Listener, error) {
-		options.Listener.Close()
+		_ = options.Listener.Close()
 		return nil, err
 	}
 	if host.Verifier == nil || host.GlobalSeq == nil || host.Acceptor == nil || role.ServerID == nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -431,7 +432,7 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 			peers <- peer
 			go peer.serve()
 		} else {
-			go mdsMockMonitor(server)
+			go func() { _ = mdsMockMonitor(server) }()
 		}
 		return client, nil
 	}
@@ -439,7 +440,7 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	address := "v2:192.0.2.1:6805/17"
 	commandOnly, err := Open(ctx, c, Target{FilesystemID: 1, Rank: 0, Address: address})
 	if err != nil {

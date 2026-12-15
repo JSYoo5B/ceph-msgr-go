@@ -9,6 +9,7 @@ import (
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
@@ -77,7 +78,7 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 		oracle = adoptMutationPlacement(t, oracle, fresh)
 		publishReplicaOSDRouting(t, dir, oracle)
 		cleanup := mutationConnection(t, c, restore, oracle)
-		defer cleanup.Close()
+		defer cleanuptest.Close(cleanup)
 		// This explicit repair removes only owned attrs and restores original
 		// bytes/mtime; it never replays the tested APPEND+SET+RM vector.
 		r := osdObjectRequest(oracle, remove(keptName), remove(removedName), osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
@@ -91,7 +92,7 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 		}
 	}()
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	seed := osdObjectRequest(oracle, set(removedName, []byte("exists-before-crash\x00")))
 	seed.ModificationTime = osd.Time{Seconds: uint32(initial.Seconds), Nanoseconds: uint32(initial.Nanos)}
 	if reply, err := o.Request(ctx, seed); err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
@@ -178,7 +179,7 @@ func TestCephOSDXattrCrashIntegration(t *testing.T) {
 		t.Fatal("native surviving replicas changed bytes/attrs/version/mtime")
 	}
 	o = mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	read, err := o.Request(ctx, osdObjectRequest(oracle,
 		osd.Operation{Code: osd.Stat},
 		osd.Operation{Code: osd.Read, Length: uint64(len(want) + 32)},

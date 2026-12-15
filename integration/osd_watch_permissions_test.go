@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -84,12 +85,12 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer readonly.Close()
+	defer cleanuptest.Close(readonly)
 	ro, err := osd.Open(ctx, readonly, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ro.Close()
+	defer cleanuptest.Close(ro)
 
 	refused, reply, err := ro.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
 	var server *osd.Error
@@ -98,7 +99,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 		t.Fatal("a read-only WATCH must be a known EPERM", reply.Code, err)
 	}
 	if refused != nil {
-		refused.Close()
+		_ = refused.Close()
 	}
 	if listed, err := watchReconnectList(ctx, name); err != nil || len(listed.Entries) != 0 {
 		t.Fatal("the refused WATCH left a registration", listed, err)
@@ -108,7 +109,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	watch, _, err := admin.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("admin watch", err)
@@ -117,7 +118,7 @@ func TestCephOSDWatchPermissionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("a read-only NOTIFY must be accepted", err)
 	}
-	defer pending.Close()
+	defer cleanuptest.Close(pending)
 	event, err := watch.Next(ctx)
 	if err != nil || event.Opcode != cephosd.WatchEventNotify || string(event.Payload) != "ro" || event.NotifierGlobalID != readonly.Snapshot().GlobalID {
 		t.Fatal("read-only notification", event, err)

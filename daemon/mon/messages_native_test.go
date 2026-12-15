@@ -392,7 +392,7 @@ func TestMonMessagesRefuseNative(t *testing.T) {
 			whole := *segment
 			for n := 0; n < len(whole); n++ {
 				*segment = whole[:n]
-				if _, err := decodeMessage(m, limit); err == nil && !(segment == &m.Front && optional(name, n)) {
+				if _, err := decodeMessage(m, limit); err == nil && (segment != &m.Front || !optional(name, n)) {
 					t.Errorf("%s: decoded a %d-byte truncation", name, n)
 				}
 			}

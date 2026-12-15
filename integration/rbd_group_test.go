@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"maps"
 	"os"
@@ -1376,7 +1377,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate the RBD-profile Go client", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	gid := c.Snapshot().GlobalID
 	poolID, secondID := oracle.Pool.ID, second.ID
 	poolNames := map[int64]string{poolID: oracle.Plan.Pool, secondID: second.Name}
@@ -1522,7 +1523,7 @@ func TestCephRBDGroupSnapshotIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
-			o.Close()
+			_ = o.Close()
 		}
 	}()
 	// route places one object of an owned pool; pool is the ID the caller

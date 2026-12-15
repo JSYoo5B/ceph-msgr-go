@@ -745,7 +745,7 @@ func copyErasureHeldCommitLoss(t *testing.T, ctx context.Context, pools ownedPoo
 		t.Fatalf("the blocker did not end as an unknown outcome: %+v %v", lost.reply, lost.err)
 	}
 	held.BlockerOutcome, held.BlockerSubmitTID = outcomeCause(lost.err), lost.reply.Submission.Transaction
-	e.blockerConn.Close()
+	_ = e.blockerConn.Close()
 	switch {
 	case kind.snapshot:
 		r.settleSnapshotDestinationLoss(h, cell.code, e.request, e.seeded, e.copyKey, e.want, &receipt.copyChunkLossReceipt)
@@ -863,7 +863,7 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 	blockerAt := poolPlace(t, work, 2, blocker, "")
 	e.blockerAt = blockerAt
 	e.blockerConn = mutationConnection(t, r.client, ctx, blockerAt)
-	t.Cleanup(func() { e.blockerConn.Close() })
+	t.Cleanup(func() { _ = e.blockerConn.Close() })
 	e.blockerWrite = osd.Operation{Code: osd.Write, Offset: uint64(facts.chunk) + 100, Length: 16, Data: []byte("blocks the queue")}
 	blockerRequest := r.pools.request(blockerAt, e.blockerWrite)
 	blockerRequest.ClientIncarnation, blockerRequest.ModificationTime = copyHeldBlockerIncarnation, osd.Time{Seconds: 1700009810}

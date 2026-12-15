@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -226,7 +227,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	before := client.Snapshot()
 
 	// down names every MON this test may have ended and has not yet tried
@@ -334,7 +335,7 @@ func TestCephMonMapVersionUnprocessedKillIntegration(t *testing.T) {
 		result <- outcome{version, err}
 	}()
 	defer func() {
-		client.Close()
+		_ = client.Close()
 		select {
 		case <-callDone:
 		case <-time.After(5 * time.Second):

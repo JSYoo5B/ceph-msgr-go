@@ -24,6 +24,7 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -315,7 +316,7 @@ func (c *mdsPeerRankConsumer) beacons(ctx context.Context) {
 		}
 		c.mu.Unlock()
 		if h != nil {
-			h.SendBeacon(ctx, b)
+			_ = h.SendBeacon(ctx, b)
 		}
 	}
 }
@@ -714,8 +715,8 @@ type mdsRoleRank struct {
 
 func (r *mdsRoleRank) close() {
 	r.stop()
-	r.messenger.Close()
-	r.daemon.Close()
+	_ = r.messenger.Close()
+	_ = r.daemon.Close()
 }
 
 // TestCephMDSRolePeerIntegration runs a Go MDS daemon
@@ -828,7 +829,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
 	started, err := mgrPeerMDS(ctx, controlDir, "mds-peer-start", "start")
@@ -901,7 +902,7 @@ func TestCephMDSRolePeerIntegration(t *testing.T) {
 		daemon, err := mds.Dial(ctx, mds.Options{Monitors: base.Monitors, Identity: entity, Key: key,
 			ConnectionMode: base.ConnectionMode, ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
 		if err != nil {
-			bound.Close()
+			_ = bound.Close()
 			t.Fatal(label, err)
 		}
 		if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {

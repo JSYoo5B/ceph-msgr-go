@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
@@ -63,7 +64,7 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 	native := nativeOSDCommand(t, ctx, osdCommandNativeInput{OSD: &outside, Command: query, Timeout: 5})
 
 	o := mutationConnection(t, c, ctx, osdFixtureOracle{ID: outside, Address: addresses[outside]})
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	pg := osd.CommandPG{Pool: uint64(place.Pool), Seed: place.PG, Primary: outside, MapEpoch: place.Epoch}
 	result, err := o.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query)})
 	var commandErr *ceph.CommandError
@@ -74,7 +75,7 @@ func TestCephOSDCommandOutsideActingSetIntegration(t *testing.T) {
 	t.Logf("PG %s (acting %v) at osd.%d: go code=%d %q; native code=%d %q", pgid, place.Acting, outside, result.Code, result.Message, native.Code, native.Message)
 	// The native Objecter may resend an EAGAIN until its timeout (-110); any
 	// other native code must equal the single reply Go returned.
-	if native.Code == result.Code && string(native.Message) != result.Message || native.Code != result.Code && !(result.Code == -11 && native.Code == -110) {
+	if native.Code == result.Code && string(native.Message) != result.Message || native.Code != result.Code && (result.Code != -11 || native.Code != -110) {
 		t.Fatalf("native command to osd.%d answered %d %q, Go %d %q", outside, native.Code, native.Message, result.Code, result.Message)
 	}
 	if again, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Submission.Transaction <= result.Submission.Transaction {

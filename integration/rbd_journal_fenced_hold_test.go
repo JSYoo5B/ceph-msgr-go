@@ -229,7 +229,7 @@ func rbdJournalFenceControlClient(t *testing.T, s rbdJournalHeldSteps) *control.
 	if err != nil {
 		t.Fatal("authenticate the fence's control Go client", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 

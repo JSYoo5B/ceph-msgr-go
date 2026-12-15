@@ -14,6 +14,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -37,7 +38,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ceph.Address, <-chan *messenge
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ln.Close() })
+	t.Cleanup(func() { _ = ln.Close() })
 	addr := ceph.Address{Type: 2, Endpoint: ln.Addr().(*net.TCPAddr).AddrPort()}
 	target := slices.Clone([]ceph.Address{addr})[0]
 	out := make(chan *messenger.Transport, 1)
@@ -63,11 +64,11 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ceph.Address, <-chan *messenge
 		}, 5*time.Second)
 		if err != nil {
 			t.Logf("synthetic MGR: %v", err)
-			conn.Close()
+			_ = conn.Close()
 			out <- nil
 			return
 		}
-		t.Cleanup(func() { tr.Conn.Close() })
+		t.Cleanup(func() { _ = tr.Conn.Close() })
 		out <- tr
 	}()
 	return addr, out
@@ -215,7 +216,7 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 				t.Fatal("the silent dial did not start")
 			}
 			start := time.Now()
-			f.endpoint.Close()
+			_ = f.endpoint.Close()
 			if took := time.Since(start); took > 5*time.Second {
 				t.Errorf("Close took %v: it did not end the handshake", took)
 			}
@@ -280,7 +281,7 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 			}
 			tr, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
 			if tr != nil {
-				t.Cleanup(func() { tr.Conn.Close() })
+				t.Cleanup(func() { _ = tr.Conn.Close() })
 			}
 			out <- result{tr, err}
 		}()
@@ -393,7 +394,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tr.Conn.Close()
+	defer cleanuptest.Close(tr.Conn)
 	pc := accepted(t, a.listener)
 	_, err = pc.Send(ctx, pc.Identity().Generation, big)
 	refused("client", err)
@@ -491,7 +492,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tr.Conn.Close()
+		defer cleanuptest.Close(tr.Conn)
 		p := accepted(t, f.listener)
 		if err := framelink.Writer(tr).Write(transport.MessageFrame(largest())); err != nil {
 			t.Fatal(err)
@@ -649,8 +650,8 @@ func TestMonEndpointDialMonWaitersNeverGetAFailedSession(t *testing.T) {
 					}
 				}
 				cancel()
-				a.endpoint.Close()
-				b.endpoint.Close()
+				_ = a.endpoint.Close()
+				_ = b.endpoint.Close()
 			}
 		})
 	}
@@ -777,7 +778,7 @@ func TestNewMonEndpointRefusesInvalidKeepalives(t *testing.T) {
 			KeepaliveInterval: interval, KeepaliveTimeout: timeout,
 		})
 		if err == nil {
-			e.Close()
+			_ = e.Close()
 		}
 		return err
 	}
@@ -815,7 +816,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 			// The endpoint owns the socket only once Dial succeeds, so a
 			// failed option must not leave the connection open.
 			if err := conn.(*net.TCPConn).SetWriteBuffer(smallSendBuffer); err != nil {
-				conn.Close()
+				_ = conn.Close()
 				return nil, err
 			}
 			return conn, nil
@@ -876,6 +877,6 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	if n := len(mgr.sends); n != 0 {
 		t.Fatalf("%d send slots still held", n)
 	}
-	mgr.Close()
+	_ = mgr.Close()
 	refuse("ended session", func() error { return mgr.Send(ctx, big) })
 }

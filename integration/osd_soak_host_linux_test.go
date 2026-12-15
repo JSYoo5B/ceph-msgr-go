@@ -1,6 +1,8 @@
 package integration_test
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+
 	"bufio"
 	"errors"
 	"os"
@@ -30,7 +32,7 @@ func hostMemoryAvailable() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer file.Close()
+	defer cleanuptest.Close(file)
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())

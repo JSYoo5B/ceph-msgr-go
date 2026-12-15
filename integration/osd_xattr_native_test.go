@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -39,7 +40,7 @@ func TestCephOSDXattrNativeOracleIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err := io.ReadAll(io.LimitReader(f, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
 		t.Fatal("native xattr receipt exceeds its bound", err)

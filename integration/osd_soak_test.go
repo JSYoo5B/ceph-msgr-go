@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"math/rand"
 	"os"
@@ -139,7 +140,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 				fail("dial: %v", err)
 				return
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			monitor.attach(w, c)
 			defer monitor.release(w)
 			open := func() *osd.Connection {
@@ -156,7 +157,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 			}
 			defer func() {
 				if o != nil {
-					o.Close()
+					_ = o.Close()
 				}
 			}()
 			random := rand.New(rand.NewSource(int64(w) + 1))
@@ -222,7 +223,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 					case errors.As(err, &unknown):
 						unknowns.Add(1)
 						// Resolve on a fresh connection under the original identity.
-						o.Close()
+						_ = o.Close()
 						if o = open(); o == nil {
 							return
 						}
@@ -242,7 +243,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 								fail("resubmission attempt %d: %v", attempt, err)
 								return
 							}
-							o.Close()
+							_ = o.Close()
 							if o = open(); o == nil {
 								return
 							}
@@ -271,7 +272,7 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 					expected = expected[:0]
 					truncations.Add(1)
 				case 9:
-					o.Close()
+					_ = o.Close()
 					if o = open(); o == nil {
 						return
 					}
@@ -328,5 +329,5 @@ func TestCephOSDSoakIntegration(t *testing.T) {
 	if after := runtime.NumGoroutine(); after > baseline+4 {
 		t.Fatalf("goroutines did not return: before=%d after=%d", baseline, after)
 	}
-	t.Log(fmt.Sprintf("soak %s: appends=%d reads=%d xattrs=%d truncations=%d churns=%d unknown=%d resolved by %d resubmissions, unsent=%d; native bytes and xattrs matched for %d objects", duration, appends.Load(), reads.Load(), attrs.Load(), truncations.Load(), churns.Load(), unknowns.Load(), resubmissions.Load(), unsent.Load(), workers))
+	t.Logf("soak %s: appends=%d reads=%d xattrs=%d truncations=%d churns=%d unknown=%d resolved by %d resubmissions, unsent=%d; native bytes and xattrs matched for %d objects", duration, appends.Load(), reads.Load(), attrs.Load(), truncations.Load(), churns.Load(), unknowns.Load(), resubmissions.Load(), unsent.Load(), workers)
 }

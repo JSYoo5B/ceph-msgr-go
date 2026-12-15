@@ -10,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -197,11 +198,11 @@ func mdsCommandClient(t *testing.T, ctx context.Context, identity, keyPath, endp
 		t.Fatal("authenticate MDS-only command client", err)
 	}
 	t.Cleanup(func() {
-		c.Close()
+		_ = c.Close()
 		dials.mu.Lock()
 		defer dials.mu.Unlock()
 		for _, relay := range dials.relays {
-			relay.Close()
+			_ = relay.Close()
 			relay.Wait()
 		}
 	})
@@ -280,9 +281,9 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 	closedHandles := uint32(0)
 	t.Cleanup(func() {
 		if connection != nil {
-			connection.Close()
+			_ = connection.Close()
 		}
-		roConnection.Close()
+		_ = roConnection.Close()
 		data, err := json.Marshal(struct {
 			Scope                                                      nativeMDSCommands `json:"scope"`
 			Target                                                     mds.Target        `json:"target"`
@@ -434,7 +435,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		if _, e := mds.Open(ctx, disabled, target); !errors.Is(e, mds.ErrDisabled) || stats.MDS.Load() != 0 || stats.OSD.Load() != 0 {
 			t.Fatal("disabled MDS admitted a network attempt", e)
 		}
-		disabled.Close()
+		_ = disabled.Close()
 	}) {
 		return
 	}
@@ -479,7 +480,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			probes[tc.name] = probe
 			handle, e := mds.Open(ctx, probe, tc.target)
 			if e == nil {
-				handle.Close()
+				_ = handle.Close()
 				t.Fatalf("%s at the active MDS endpoint was admitted as %+v", tc.name, tc.target)
 			}
 			if !refusedBeforeSubmission(e) || !tc.refused(e) {
@@ -497,7 +498,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		if e != nil {
 			t.Fatal("the exact target did not open after the incarnation refusal", e)
 		}
-		defer handle.Close()
+		defer cleanuptest.Close(handle)
 		r, e := handle.Command(ctx, version)
 		check(t, "identity-probe-exact", r, e, version, natives["version"], probe.Snapshot().GlobalID)
 	}) {
@@ -544,7 +545,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 		check(t, "renewed-existing", old, e, version, natives["version"], fullID)
 		cases[len(cases)-1].Before = &previous.MDSTicket
 		cases[len(cases)-1].After = &renewed.MDSTicket
-		connection.Close()
+		_ = connection.Close()
 		closedHandles++
 		connection, e = mds.Open(ctx, full, target)
 		if e != nil {
@@ -603,7 +604,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 				}
 			}
 			if closeHandle {
-				connection.Close()
+				_ = connection.Close()
 				closedHandles++
 			} else {
 				stop()
@@ -628,8 +629,8 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			}
 			cases = append(cases, mdsCommandCase{Name: name, Command: version, Result: got.reply, Error: got.err.Error(), WriteChunksBefore: writes, WriteChunksAfter: relay.WriteChunks.Load()})
 			uncertain = got.reply
-			connection.Close()
-			relay.Close()
+			_ = connection.Close()
+			_ = relay.Close()
 			relay.Wait()
 			select {
 			case <-connection.Done():

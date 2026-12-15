@@ -60,7 +60,7 @@ func monitorPhases(baseline, degraded, restored testcluster.MonitorElectionRecei
 	if slices.Contains(degraded.Second.Quorum, faulted) || degraded.Second.Leader == faulted {
 		return fmt.Errorf("native degraded quorum %v led by %s still includes the faulted MON %s", degraded.Second.Quorum, degraded.Second.Leader, faulted)
 	}
-	if !(baseline.Second.ElectionEpoch < degraded.First.ElectionEpoch && degraded.Second.ElectionEpoch < restored.First.ElectionEpoch) {
+	if baseline.Second.ElectionEpoch >= degraded.First.ElectionEpoch || degraded.Second.ElectionEpoch >= restored.First.ElectionEpoch {
 		return fmt.Errorf("native election epochs did not advance across the fault: baseline %d, degraded %d, restored %d", baseline.Second.ElectionEpoch, degraded.Second.ElectionEpoch, restored.Second.ElectionEpoch)
 	}
 	return nil

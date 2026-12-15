@@ -44,7 +44,7 @@ func newTellTestPeer(t *testing.T) *tellTestPeer {
 	t.Cleanup(func() {
 		cancel()
 		h.session.Fail(ErrClosed)
-		peer.Close()
+		_ = peer.Close()
 		h.session.Wait()
 		h.calls.Wait()
 	})

@@ -113,12 +113,12 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 	if err != nil {
 		return nil, err
 	}
-	raw.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = raw.SetDeadline(time.Now().Add(5 * time.Second))
 	if c.StopAfter == "connect" {
 		return &OSDPeer{Conn: raw}, nil
 	}
 	conn := &recordingConn{Conn: raw, enabled: true}
-	fail := func(err error) (*OSDPeer, error) { raw.Close(); return nil, err }
+	fail := func(err error) (*OSDPeer, error) { _ = raw.Close(); return nil, err }
 	local := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}
 	if err := transport.WriteFull(conn, local.Encode()); err != nil {
 		return fail(err)
@@ -210,8 +210,12 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 		}
 	}
 	if connect.Mode(c.Mode) == messenger.SecureMode {
-		r.EnableSecure(secret[:16], secret[16:28])
-		w.EnableSecure(secret[:16], secret[28:40])
+		if err := r.EnableSecure(secret[:16], secret[16:28]); err != nil {
+			return fail(err)
+		}
+		if err := w.EnableSecure(secret[:16], secret[28:40]); err != nil {
+			return fail(err)
+		}
 	}
 	sig, expected := cephx.FromKey(session).Signature(conn.rx.Bytes()), cephx.FromKey(session).Signature(conn.tx.Bytes())
 	conn.enabled = false
@@ -257,7 +261,7 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 	if server.Tag != transport.ServerIdent {
 		return fail(fmt.Errorf("server ident tag %d", server.Tag))
 	}
-	raw.SetDeadline(time.Time{})
+	_ = raw.SetDeadline(time.Time{})
 	return &OSDPeer{Conn: raw, R: r, W: w, Server: server, Gid: gid}, nil
 }
 
@@ -292,7 +296,7 @@ func (o *OSDPeer) Message(t *testing.T, m message.Message) {
 // keepalives.
 func (o *OSDPeer) Next(t *testing.T) message.Message {
 	t.Helper()
-	o.Conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = o.Conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	for {
 		f, err := o.R.Read()
 		if err != nil {

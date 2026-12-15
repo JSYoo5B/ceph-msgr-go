@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -37,7 +38,7 @@ func (p *hostnameTestPeer) send(message message.Message) error {
 
 func (p *hostnameTestPeer) serve() {
 	defer close(p.done)
-	defer p.conn.Close()
+	defer cleanuptest.Close(p.conn)
 	reader, writer, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
 	if err != nil {
 		return
@@ -93,7 +94,7 @@ func hostnameTestFixture(t *testing.T, hostname string) (*Client, context.Contex
 			return nil, err
 		}
 		client, server := net.Pipe()
-		server.SetDeadline(deadline)
+		_ = server.SetDeadline(deadline)
 		peer := &hostnameTestPeer{conn: server, requests: make(chan message.Message, 32), done: make(chan struct{})}
 		mu.Lock()
 		all = append(all, peer)
@@ -109,11 +110,11 @@ func hostnameTestFixture(t *testing.T, hostname string) (*Client, context.Contex
 	}
 	t.Cleanup(func() {
 		cancel()
-		client.Close()
+		_ = client.Close()
 		mu.Lock()
 		defer mu.Unlock()
 		for _, peer := range all {
-			peer.conn.Close()
+			_ = peer.conn.Close()
 			select {
 			case <-peer.done:
 			case <-time.After(time.Second):
@@ -146,12 +147,13 @@ func (p *hostnameTestPeer) registrations(t *testing.T, ctx context.Context, host
 		case message := <-p.requests:
 			decoder := wire.NewDecoder(message.Front)
 			kind := "maps"
-			if message.Type == ceph.GetConfigMessage {
+			switch message.Type {
+			case ceph.GetConfigMessage:
 				kind = "getconfig"
 				if decoder.U32() != 8 || decoder.String() != strings.TrimPrefix(identity, "client.") || decoder.String() != hostname || decoder.String() != "" || decoder.Done() != nil {
 					t.Fatal("MGetConfig changed the authenticated name, caller hostname or empty class")
 				}
-			} else if message.Type == ceph.SubscribeMessage {
+			case ceph.SubscribeMessage:
 				count := decoder.U32()
 				maps := make(map[string]uint64)
 				for range count {
@@ -169,7 +171,7 @@ func (p *hostnameTestPeer) registrations(t *testing.T, ctx context.Context, host
 				if !mon || !mgr || maps["monmap"] != 0 || maps["mgrmap"] != 0 || decoder.String() != hostname || decoder.Done() != nil {
 					t.Fatal("subscription dropped maps or replaced the caller hostname")
 				}
-			} else {
+			default:
 				t.Fatal("watch registration sent an application command", message.Type)
 			}
 			if !pending[kind] {

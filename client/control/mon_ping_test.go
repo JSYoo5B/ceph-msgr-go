@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -38,12 +39,12 @@ type monPingPeer struct {
 
 func (p *monPingPeer) serve() {
 	defer close(p.done)
-	defer p.conn.Close()
+	defer cleanuptest.Close(p.conn)
 	if p.stall {
-		io.Copy(io.Discard, p.conn)
+		_, _ = io.Copy(io.Discard, p.conn)
 		return
 	}
-	p.conn.SetDeadline(time.Now().Add(4 * time.Second))
+	_ = p.conn.SetDeadline(time.Now().Add(4 * time.Second))
 	trace := &namedTestTraceConn{Conn: p.conn, active: true}
 	cfg := clienttest.Peer{Role: 1, ID: 1, ClientID: 84}
 	cfg.Payload = func(tag transport.Tag, raw []byte) []byte {
@@ -92,7 +93,7 @@ func (p *monPingPeer) serve() {
 			}
 		}
 	}()
-	defer func() { close(abort); p.conn.Close(); <-drained }()
+	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -199,7 +200,7 @@ func monPingFixtureFor(t *testing.T, maxInFlight int, configure func(*monPingPee
 		switch endpoint {
 		case "192.0.2.1:6800":
 			f.mgrDials.Add(1)
-			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, FSID: [16]byte{1}, ClientID: 42})
+			go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 16, ID: 99, FSID: [16]byte{1}, ClientID: 42})
 		case "192.0.2.1:3300":
 			f.monDials.Add(1)
 			p := &namedTestPeer{conn: peer, client: client, initial: true, globalID: 42,
@@ -221,8 +222,8 @@ func monPingFixtureFor(t *testing.T, maxInFlight int, configure func(*monPingPee
 			f.pingTargets <- p
 			go p.serve()
 		default:
-			client.Close()
-			peer.Close()
+			_ = client.Close()
+			_ = peer.Close()
 			return nil, fmt.Errorf("unexpected ping fixture endpoint %q", endpoint)
 		}
 		return client, nil
@@ -234,17 +235,17 @@ func monPingFixtureFor(t *testing.T, maxInFlight int, configure func(*monPingPee
 	f.c = c
 	t.Cleanup(func() {
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 		if f.primary != nil {
-			f.primary.conn.Close()
+			_ = f.primary.conn.Close()
 			monPingWaitDone(t, f.ctx, f.primary.done)
 		}
 		f.pingMu.Lock()
 		peers := append([]*monPingPeer(nil), f.pingPeers...)
 		f.pingMu.Unlock()
 		for _, p := range peers {
-			p.conn.Close()
+			_ = p.conn.Close()
 			monPingWaitDone(t, f.ctx, p.done)
 		}
 	})
@@ -435,7 +436,7 @@ func TestMonPingConcurrentConnectionsAndSourceLoss(t *testing.T) {
 		t.Fatal("another connection's TID-zero reply completed this ping", result)
 	default:
 	}
-	p.conn.Close()
+	_ = p.conn.Close()
 	result = monPingResultFrom(t, f.ctx, first)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(result.err, &unknown) || f.namedDials.Load() != 2 {
@@ -456,7 +457,7 @@ func TestMonPingCloseJoinsSetupAndPendingReply(t *testing.T) {
 				p.next(t, f.ctx, 2)
 			}
 			closed := make(chan struct{})
-			go func() { f.c.Close(); close(closed) }()
+			go func() { _ = f.c.Close(); close(closed) }()
 			monPingWaitDone(t, f.ctx, closed)
 			result := monPingResultFrom(t, f.ctx, done)
 			var unknown *messenger.OutcomeUnknownError

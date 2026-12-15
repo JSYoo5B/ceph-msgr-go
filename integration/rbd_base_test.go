@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"io"
 	"os"
@@ -466,7 +467,7 @@ func readRBDBlob(t *testing.T, dir string, blob nativeRBDBlob) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Close()
+	defer cleanuptest.Close(file)
 	data, err := io.ReadAll(io.LimitReader(file, 1<<20+1))
 	sum := sha256.Sum256(data)
 	if err != nil || uint64(len(data)) != blob.Length || hex.EncodeToString(sum[:]) != blob.SHA256 {
@@ -556,7 +557,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate the RBD-profile Go client", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if c.Snapshot().OSDTicket.Expires.IsZero() {
 		t.Fatal("OSD service ticket missing")
 	}
@@ -575,7 +576,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
-			o.Close()
+			_ = o.Close()
 		}
 	}()
 	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -29,8 +30,8 @@ func TestBootstrapLimitRefusalStopsBeforeAuthentication(t *testing.T) {
 			options.MaxFrameSize = limit
 			options.ConnectTimeout = 2 * time.Second
 			client, peer := net.Pipe()
-			defer client.Close()
-			defer peer.Close()
+			defer cleanuptest.Close(client)
+			defer cleanuptest.Close(peer)
 			var dials atomic.Uint32
 			options.DialContext = func(context.Context, string, string) (net.Conn, error) {
 				dials.Add(1)
@@ -43,7 +44,7 @@ func TestBootstrapLimitRefusalStopsBeforeAuthentication(t *testing.T) {
 			done := make(chan observation, 1)
 			go func() {
 				var observed observation
-				defer func() { peer.Close(); done <- observed }()
+				defer func() { _ = peer.Close(); done <- observed }()
 				if observed.err = peer.SetDeadline(time.Now().Add(4 * time.Second)); observed.err != nil {
 					return
 				}
@@ -77,7 +78,7 @@ func TestBootstrapLimitRefusalStopsBeforeAuthentication(t *testing.T) {
 			}()
 			c, err := Dial(ctx, options)
 			if c != nil {
-				c.Close()
+				_ = c.Close()
 				t.Fatal("limit refusal returned a client")
 			}
 			var unknown *messenger.OutcomeUnknownError

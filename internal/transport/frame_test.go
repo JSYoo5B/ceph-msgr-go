@@ -115,7 +115,9 @@ func TestCorruptAndOversizedFrames(t *testing.T) {
 		p[offset] ^= 0x80
 		r := NewReader(bytes.NewReader(p), 0)
 		k, n := testKeyNonce()
-		r.EnableSecure(k, n)
+		if err := r.EnableSecure(k, n); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := r.Read(); !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("GCM corruption at %d: %v", offset, err)
 		}
@@ -154,7 +156,9 @@ func TestWriterPoisonedAfterPartialWrite(t *testing.T) {
 	output := &partialWriter{}
 	w := NewWriter(output, 0)
 	k, n := testKeyNonce()
-	w.EnableSecure(k, n)
+	if err := w.EnableSecure(k, n); err != nil {
+		t.Fatal(err)
+	}
 	f := Frame{Tag: Ack, Segments: [][]byte{{1}}}
 	for i := 0; i < 2; i++ {
 		if !errors.Is(w.Write(f), io.ErrClosedPipe) {
@@ -170,7 +174,9 @@ func TestSecureNonceProgressionAndExhaustion(t *testing.T) {
 	k, n := testKeyNonce()
 	var out bytes.Buffer
 	w := NewWriter(&out, 0)
-	w.EnableSecure(k, n)
+	if err := w.EnableSecure(k, n); err != nil {
+		t.Fatal(err)
+	}
 	f := Frame{Tag: Message, Segments: [][]byte{make([]byte, 105), {1, 2, 3}}}
 	if err := w.Write(f); err != nil {
 		t.Fatal(err)
@@ -179,7 +185,9 @@ func TestSecureNonceProgressionAndExhaustion(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := NewReader(&out, 0)
-	r.EnableSecure(k, n)
+	if err := r.EnableSecure(k, n); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		got, err := r.Read()
 		if err != nil || !reflect.DeepEqual(got.Segments, f.Segments) {
@@ -219,7 +227,7 @@ func FuzzFrameReader(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(p[26:])
-	f.Fuzz(func(t *testing.T, p []byte) { NewReader(bytes.NewReader(p), 4096).Read() })
+	f.Fuzz(func(t *testing.T, p []byte) { _, _ = NewReader(bytes.NewReader(p), 4096).Read() })
 }
 
 func FuzzSecureFrameReader(f *testing.F) {
@@ -233,7 +241,7 @@ func FuzzSecureFrameReader(f *testing.F) {
 		if err := r.EnableSecure(key, nonce); err != nil {
 			t.Fatal(err)
 		}
-		r.Read()
+		_, _ = r.Read()
 	})
 }
 

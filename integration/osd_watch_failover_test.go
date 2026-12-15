@@ -6,6 +6,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"strconv"
@@ -107,7 +108,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	if err := testcluster.ControlDaemon(ctx, dir, "kill", "osd", victim); err != nil {
 		t.Fatal(err)
 	}
-	old.Close()
+	_ = old.Close()
 	var fresh osdFixtureOracle
 	deadline := time.Now().Add(90 * time.Second)
 	for {
@@ -124,7 +125,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	again := requestFor(fresh)
 	again.ClientIncarnation = request.ClientIncarnation
 	current, reconnect, err := o.ReconnectWatch(ctx, watch, again)
@@ -147,7 +148,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer notifier.Close()
+	defer cleanuptest.Close(notifier)
 	n, err := osd.Open(ctx, notifier, osd.Target{ID: fresh.ID, Address: fresh.Address})
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +158,7 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("notify through the replacement primary", err)
 	}
-	defer pending.Close()
+	defer cleanuptest.Close(pending)
 	event, err := current.Next(ctx)
 	if err != nil || event.Opcode != cephosd.WatchEventNotify || !bytes.Equal(event.Payload, payload) || event.Cookie != watch.Cookie() || event.Source.ID != fresh.ID {
 		t.Fatal("notification after the failover", event, err)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -127,7 +128,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 	const sourceSeq, sourceSize = uint32(3), uint64(20)
 	srcRoute := place(src)
 	sourceConn := mutationConnection(t, c, ctx, srcRoute)
-	defer sourceConn.Close()
+	defer cleanuptest.Close(sourceConn)
 	truncate := request(srcRoute,
 		osd.Operation{Code: osd.Truncate, Offset: sourceSize, TruncateSize: sourceSize, TruncateSequence: sourceSeq},
 		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "marker"}, Data: []byte("head")})
@@ -245,7 +246,7 @@ func TestCephOSDCopyFromSnapTruncateIntegration(t *testing.T) {
 			for i, dst := range dsts {
 				routes[i] = place(dst)
 				conns[i] = mutationConnection(t, c, ctx, routes[i])
-				defer conns[i].Close()
+				defer cleanuptest.Close(conns[i])
 			}
 			good := osd.Operation{Code: code, CopyFrom: osd.CopyFromInput{SourcePool: base.Pool, SourceName: src}}
 			truncated := good

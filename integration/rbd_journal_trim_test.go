@@ -10,6 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -300,7 +301,7 @@ func runRBDJournalTrim(t *testing.T, s rbdJournalTrimSteps) {
 		if err != nil {
 			t.Fatal("Go journal header notify", label, err)
 		}
-		defer n.Close()
+		defer cleanuptest.Close(n)
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
 		completion, err := n.Next(wait)

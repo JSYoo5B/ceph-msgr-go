@@ -103,7 +103,7 @@ func TestReplicatedPGV8MONHandshakeRequiresHashPSPoolWithoutDefaultDowngrade(t *
 				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 1, 0, auth, mode, 4096, time.Second)
 				if tc.wantError {
 					if peerTransport != nil {
-						peerTransport.Conn.Close()
+						_ = peerTransport.Conn.Close()
 						t.Fatal("unsupported MON pool capability produced a transport")
 					}
 					if !errors.Is(err, ceph.ErrFeatures) {
@@ -120,7 +120,7 @@ func TestReplicatedPGV8MONHandshakeRequiresHashPSPoolWithoutDefaultDowngrade(t *
 					if peerTransport.Features != want {
 						t.Fatal("MON negotiated feature set differs", peerTransport.Features, want)
 					}
-					peerTransport.Conn.Close()
+					_ = peerTransport.Conn.Close()
 				}
 				want := featuresForRole(1)
 				if tc.optIn {

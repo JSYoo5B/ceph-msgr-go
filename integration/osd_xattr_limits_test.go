@@ -8,6 +8,7 @@ import (
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -89,7 +90,7 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		defer cleanup.Close()
+		defer cleanuptest.Close(cleanup)
 		var ops []osd.Operation
 		for _, name := range names {
 			ops = append(ops, remove(name))
@@ -118,7 +119,7 @@ func TestCephOSDXattrServerLimitsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer f.Close()
+		defer cleanuptest.Close(f)
 		data, err := io.ReadAll(io.LimitReader(f, 16385))
 		if err != nil || len(data) > 16384 {
 			t.Fatal("limit receipt exceeds bound", err)

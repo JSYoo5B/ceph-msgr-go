@@ -26,6 +26,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -130,7 +131,7 @@ func (l *mgrClientLog) serveClient(ctx context.Context, p *presence.Peer, noecho
 				l.mu.Unlock()
 			}
 		case m.Close != nil:
-			var err error = errors.New("not acknowledged")
+			var err = errors.New("not acknowledged")
 			if m.Close.DaemonName != noecho {
 				err = m.Close.Acknowledge(ctx)
 			}
@@ -159,7 +160,7 @@ func (l *mgrClientLog) serveClient(ctx context.Context, p *presence.Peer, noecho
 				l.mu.Lock()
 				l.held = c
 				l.mu.Unlock()
-				p.Close()
+				_ = p.Close()
 				expired := c.Reply(ctx, 0, "too late", nil)
 				l.mu.Lock()
 				l.expired = expired
@@ -528,7 +529,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 	pools := createOwnedPools(t, ctx, base, 1)
 	pool := uint64(pools.ids[1])
@@ -570,7 +571,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	gid := daemon.Identity().GlobalID
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal("rotating MGR secrets", err)
@@ -599,14 +600,14 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer cleanuptest.Close(listener)
 
 	const noecho = "gomgr-noecho"
 	clients := &mgrClientLog{opens: map[string]cephmgr.MgrDaemonOpen{}, statuses: map[string]map[string]string{}, closes: map[string]error{}, iso: newMgrIsolation()}
 	osdPeers := make(chan *presence.Peer, 8)
 	serving, stopServing := context.WithCancel(ctx)
 	var served sync.WaitGroup
-	defer func() { stopServing(); listener.Close(); served.Wait() }()
+	defer func() { stopServing(); _ = listener.Close(); served.Wait() }()
 	// The accept loop's current call (its barrier) and terminal receipt;
 	// the receipt is read after served.Wait.
 	var acceptMu sync.Mutex
@@ -835,9 +836,15 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 			AvgCount uint64 `json:"avgcount"`
 		}
 		var opW, opWAfter uint64
-		json.Unmarshal(before.Counters["osd.op_w"], &opW)
-		json.Unmarshal(after.Counters["osd.op_w"], &opWAfter)
-		json.Unmarshal(before.Counters["osd.op_w_latency"], &w)
+		if err := json.Unmarshal(before.Counters["osd.op_w"], &opW); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(after.Counters["osd.op_w"], &opWAfter); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(before.Counters["osd.op_w_latency"], &w); err != nil {
+			t.Fatal(err)
+		}
 		if opW != opWAfter || before.After.Epoch != after.Before.Epoch || before.PG.ReportedEpoch != after.PG.ReportedEpoch ||
 			before.PG.Sum["num_write"] != after.PG.Sum["num_write"] {
 			t.Logf("attempt %d: native counters or map moved across the report (op_w %d -> %d)", attempt, opW, opWAfter)
@@ -877,7 +884,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 
 	// 5. Reconnection: a new session declares everything again.
 	firstGeneration := first.Identity().Generation
-	first.Close()
+	_ = first.Close()
 	second := nextOSD("reconnect")
 	if second.Identity().Generation <= firstGeneration {
 		t.Fatal("reconnection generation", second.Identity().Generation, firstGeneration)
@@ -1054,7 +1061,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 			shut.socketsAfter = n
 		}
 		if c, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", port), 2*time.Second); err == nil {
-			c.Close()
+			_ = c.Close()
 		} else {
 			shut.redialed = err
 		}
@@ -1182,12 +1189,12 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 
 	// Restore a stock active MGR.
 	stopServing()
-	listener.Close()
+	_ = listener.Close()
 	served.Wait()
 	if err := beacons.close(); err != nil {
 		t.Fatal("beacon loop", err)
 	}
-	daemon.Close()
+	_ = daemon.Close()
 	for _, n := range stockNames {
 		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)

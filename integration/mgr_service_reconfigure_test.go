@@ -213,7 +213,7 @@ func testMgrServiceConfiguration(t *testing.T, ctx context.Context, c *control.C
 				defer func() {
 					stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 					defer cancel()
-					probe.Close(stop)
+					_ = probe.Close(stop)
 				}()
 				waitMgrServiceConfigure(t, ctx, probe, spec.period, spec.threshold)
 				visible := serviceWatch(t, ctx, service, probeName, "present", map[string]string{"probe": spec.action}, map[string]string{"state": "configure-probe"}, nil)

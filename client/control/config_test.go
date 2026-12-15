@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
@@ -19,7 +20,7 @@ func TestConfigWatchCoalescesFullMapsAndTransfersOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.registration(t, ctx, c.options.Identity)
 	if second, err := c.WatchConfig(ctx, ConfigOptions{}); second != nil || !errors.Is(err, ErrConfigWatchActive) {
 		t.Fatal("second config watch was admitted", err)
@@ -80,13 +81,13 @@ func TestConfigWatchIndependentOfLogsAndCommandCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal("full command capacity prevented config registration", err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.registration(t, ctx, c.options.Identity)
 	logs, err := c.WatchLogs(ctx, LogOptions{})
 	if err != nil {
 		t.Fatal("config watch occupied the independent log slot", err)
 	}
-	defer logs.Close()
+	defer cleanuptest.Close(logs)
 	p.subscription(t, ctx, "log-info", 0)
 	p.send(t, ctx, configTestMessage("beside mutation", "value"))
 	p.send(t, ctx, logTestMessage([16]byte{1}, 7, logTestRawEntry("beside config")))
@@ -105,7 +106,7 @@ func TestConfigWatchIndependentOfLogsAndCommandCapacity(t *testing.T) {
 		t.Fatal("mutation local wait did not end", ctx.Err())
 	}
 	logTestBarrier(t, ctx, c)
-	stream.Close()
+	_ = stream.Close()
 	p.send(t, ctx, logTestMessage([16]byte{1}, 8, logTestRawEntry("after config close")))
 	logTestBatch(t, ctx, logs, 8, logTestRawEntry("after config close"))
 	if result, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil || result.Code != 0 {
@@ -122,14 +123,14 @@ func TestConfigWatchOverflowKeepsAcceptedMapAndFirstCause(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			p.registration(t, ctx, c.options.Identity)
 			if pending {
 				p.send(t, ctx, configTestMessage("v", strings.Repeat("x", 383)))
 			} // exact retained estimate: 512+128+1+383.
 			p.send(t, ctx, configTestMessage("v", strings.Repeat("x", 384)))
 			logTestBarrier(t, ctx, c)
-			stream.Close()
+			_ = stream.Close()
 			if pending {
 				if config, err := stream.Next(ctx); err != nil || len(config) != 1 || config["v"] != strings.Repeat("x", 383) {
 					t.Fatal("overflow discarded accepted map or accepted rejected replacement", config, err)
@@ -141,7 +142,7 @@ func TestConfigWatchOverflowKeepsAcceptedMapAndFirstCause(t *testing.T) {
 			if err != nil {
 				t.Fatal("overflow retained the watch slot", err)
 			}
-			defer replacement.Close()
+			defer cleanuptest.Close(replacement)
 			p.registration(t, ctx, c.options.Identity)
 			p.send(t, ctx, configTestMessage("fresh", "full map"))
 			if config, err := replacement.Next(ctx); err != nil || config["fresh"] != "full map" {
@@ -162,7 +163,7 @@ func TestConfigWatchLifetimeCancellationAndClientCloseJoin(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			p.registration(t, ctx, c.options.Identity)
 			p.send(t, ctx, configTestMessage("accepted", "before terminal"))
 			logTestBarrier(t, ctx, c)
@@ -180,7 +181,7 @@ func TestConfigWatchLifetimeCancellationAndClientCloseJoin(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("terminal did not join config worker", ctx.Err())
 			}
-			stream.Close()
+			_ = stream.Close()
 			if config, err := stream.Next(ctx); err != nil || config["accepted"] != "before terminal" {
 				t.Fatal("terminal discarded accepted map", config, err)
 			}
@@ -197,7 +198,7 @@ func TestConfigWatchRejectsOptionsAndDoesNotManufactureDeliveryFromAck(t *testin
 	p := configTestNextPeer(t, ctx, peers)
 	for _, options := range []ConfigOptions{{MaxBufferedBytes: 1}, {MaxBufferedBytes: (1 << 30) + 1}} {
 		if stream, err := c.WatchConfig(ctx, options); err == nil {
-			stream.Close()
+			_ = stream.Close()
 			t.Fatal("invalid config options accepted", options)
 		}
 	}
@@ -215,7 +216,7 @@ func TestConfigWatchRejectsOptionsAndDoesNotManufactureDeliveryFromAck(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.registration(t, ctx, c.options.Identity)
 	front := append(logTestU32(nil, 30), make([]byte, 16)...)
 	p.send(t, ctx, message.Message{Type: ceph.SubscribeAckMessage, Version: 1, Front: front})

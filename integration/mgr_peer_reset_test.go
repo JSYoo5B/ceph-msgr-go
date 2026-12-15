@@ -25,6 +25,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -414,7 +415,7 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 
 	var osdMap struct {
 		OSDs []nativeOSDEntry `json:"osds"`
@@ -793,7 +794,7 @@ func resetSpecimen(t *testing.T, ctx context.Context, controlDir string, admin *
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	gid := daemon.Identity().GlobalID
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal("rotating MGR secrets", err)
@@ -829,7 +830,7 @@ func resetSpecimen(t *testing.T, ctx context.Context, controlDir string, admin *
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer cleanuptest.Close(listener)
 
 	beacons := startBeaconLoop(daemon, mgr.Beacon{Metadata: map[string]string{"gotest": "standby"}})
 	defer func() {
@@ -908,7 +909,7 @@ func resetSpecimen(t *testing.T, ctx context.Context, controlDir string, admin *
 	default:
 	}
 	cut := time.Now().Add(-time.Second)
-	peer.Close()
+	_ = peer.Close()
 
 	// The OSD resumes; the Go acceptor answers SESSION_RESET; the OSD then
 	// identifies afresh, with its own cookie since it is no longer lossy.
@@ -933,12 +934,12 @@ func resetSpecimen(t *testing.T, ctx context.Context, controlDir string, admin *
 	}
 	t.Logf("reset specimen: osd.0 connection %s resumed with the claimed server cookie, decoded SESSION_RESET full=1 from the Go acceptor, reset its session and identified afresh", claimed.Conn)
 
-	resumed.Close()
-	listener.Close()
+	_ = resumed.Close()
+	_ = listener.Close()
 	if err := beacons.close(); err != nil {
 		t.Fatal("beacon loop", err)
 	}
-	daemon.Close()
+	_ = daemon.Close()
 	for _, n := range stockNames {
 		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)

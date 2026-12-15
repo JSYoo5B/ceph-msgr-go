@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"sync/atomic"
@@ -38,7 +39,7 @@ func TestRawTellCatalogRoutesAndResults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			call, role := c.MonTell, uint8(1)
 			if mgr {
 				call, role = c.MgrTell, 16

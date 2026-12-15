@@ -174,5 +174,5 @@ func FuzzMaps(f *testing.F) {
 		}
 		f.Add(blob)
 	}
-	f.Fuzz(func(t *testing.T, p []byte) { DecodeMon(p); DecodeMgr(p) })
+	f.Fuzz(func(t *testing.T, p []byte) { _, _ = DecodeMon(p); _, _ = DecodeMgr(p) })
 }

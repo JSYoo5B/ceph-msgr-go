@@ -13,6 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -64,7 +65,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authenticate held client: %q", fmt.Sprint(err))
 	}
-	defer held.Close()
+	defer cleanuptest.Close(held)
 	if err := held.WaitMgrReady(ctx); err != nil {
 		t.Fatalf("establish MGR before service-key disposal: %q", fmt.Sprint(err))
 	}
@@ -72,7 +73,7 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authenticate cold client: %q", fmt.Sprint(err))
 	}
-	defer cold.Close()
+	defer cleanuptest.Close(cold)
 	// Cached observations remain distinct from the linked selection/write trace
 	// below. Secret IDs may be
 	// reused after a wipe; equality alone never identifies the key generation.
@@ -114,14 +115,14 @@ func TestCephServiceKeyEpochIntegration(t *testing.T) {
 		// Use a newly authenticated cold client in each cycle. Its first MGR
 		// handshake must use the replacement ticket, not an existing session.
 		if cycle > 1 {
-			cold.Close()
+			_ = cold.Close()
 			coldDials = &epochDialHistory{}
 			coldOptions.DialContext = epochObservedDial(coldDial, coldDials, nil)
 			cold, err = control.Dial(coldContext, coldOptions)
 			if err != nil {
 				t.Fatalf("authenticate next cold client: %q", fmt.Sprint(err))
 			}
-			defer cold.Close()
+			defer cleanuptest.Close(cold)
 		}
 		oldHeld, oldCold := held.Snapshot(), cold.Snapshot()
 		heldBeforeBlob := client.Of(held).SnapshotAuth().Tickets[ceph.EntityTypeMgr].Blob
@@ -927,7 +928,7 @@ func TestEpochTraceCallbacksRunAfterPublicationOutsideClientLockAndTolerateClose
 					if closeDuringCallback {
 						// Close must be asynchronous because a production callback
 						// can run on the supervisor worker Close joins.
-						go func() { c.Close(); close(closed) }()
+						go func() { _ = c.Close(); close(closed) }()
 						<-client.Of(c).Ctx.Done()
 					}
 				}
@@ -940,7 +941,7 @@ func TestEpochTraceCallbacksRunAfterPublicationOutsideClientLockAndTolerateClose
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			owner.Store(c)
 			// Only the supervisor reconnects after bootstrap. A direct
 			// connectMonitor call would race its first loop iteration, which
@@ -1005,7 +1006,7 @@ func TestEpochTraceManagerCallbackCanReenterSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	owner.Store(c)
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal(err)

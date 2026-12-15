@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
@@ -50,14 +51,14 @@ func TestBootstrapRejectsCompleteMalformedPayloadWithoutRetry(t *testing.T) {
 						}
 					}
 				}
-				go clienttest.Daemon(peer, cfg)
+				go clienttest.DaemonUntilDisconnect(peer, cfg)
 				return client, ctx.Err()
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			c, err := Dial(ctx, options)
 			if c != nil {
-				c.Close()
+				_ = c.Close()
 			}
 			if !errors.Is(err, message.ErrFrame) || !errors.Is(err, io.ErrUnexpectedEOF) || attempts.Load() != 1 {
 				t.Fatal("malformed complete payload was retried as transport loss", attempts.Load(), err)
@@ -88,7 +89,7 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 		client, peer := net.Pipe()
 		held := &clienttest.DetachedCleanupConn{Conn: client, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 		started <- setup{ctx: ctx, conn: held}
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Payload: func(tag transport.Tag, payload []byte) []byte {
+		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Payload: func(tag transport.Tag, payload []byte) []byte {
 			if tag == transport.Hello {
 				return payload[:len(payload)-1]
 			}
@@ -113,7 +114,7 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 		select {
 		case result := <-finished:
 			if result.client != nil {
-				result.client.Close()
+				_ = result.client.Close()
 			}
 		default:
 		}
@@ -124,7 +125,7 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 			}
 		}
 		if first.conn != nil {
-			first.conn.Close()
+			_ = first.conn.Close()
 		}
 	})
 	go func() {
@@ -156,7 +157,7 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 	select {
 	case result := <-finished:
 		if result.client != nil {
-			result.client.Close()
+			_ = result.client.Close()
 		}
 		if result.client != nil || !errors.Is(result.err, message.ErrFrame) || !errors.Is(result.err, io.ErrUnexpectedEOF) || attempts.Load() != 1 {
 			t.Fatal("malformed complete HELLO became a retryable timeout", attempts.Load(), result.err)
@@ -200,8 +201,8 @@ func TestBootstrapRetriesPartiallyTransmittedHandshakeFrame(t *testing.T) {
 		}
 		client, peer := net.Pipe()
 		go func() {
-			defer peer.Close()
-			peer.SetDeadline(time.Now().Add(2 * time.Second))
+			defer cleanuptest.Close(peer)
+			_ = peer.SetDeadline(time.Now().Add(2 * time.Second))
 			banner := transport.Banner{Supported: 3, Required: 1}
 			if _, err := transport.ReadBanner(peer, banner); err != nil {
 				peerDone <- err
@@ -235,7 +236,7 @@ func TestBootstrapRetriesPartiallyTransmittedHandshakeFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal("partial network frame was not retried", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if err := <-peerDone; err != nil || attempts.Load() != 2 {
 		t.Fatal("partial network loss did not lead to exactly one retry", attempts.Load(), err)
 	}

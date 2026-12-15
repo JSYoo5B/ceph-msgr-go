@@ -7,6 +7,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -59,7 +60,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 				w := pools.request(r, osd.Operation{Code: osd.WriteFull, Length: 6, Data: []byte("filler")})
 				w.ModificationTime = osd.Time{Seconds: 1700001300}
 				_, err := o.Request(ctx, w)
-				o.Close()
+				_ = o.Close()
 				if err != nil {
 					t.Fatal("filler write", err)
 				}
@@ -72,7 +73,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		t.Helper()
 		r := poolPlace(t, ctx, 1, object, "")
 		o := mutationConnection(t, c, ctx, r)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		w := pools.request(r, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 		w.ModificationTime = osd.Time{Seconds: 1700001301}
 		reply, err := o.Request(ctx, w)
@@ -86,7 +87,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		t.Helper()
 		r := poolPlaceOn(t, ctx, 1, object, "", &id)
 		o := mutationConnection(t, c, ctx, r)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		req := pools.request(r, osd.Operation{Code: osd.Read, Length: 64})
 		if req.Placement != nil {
 			req.Placement.Primary = r.PrimaryID
@@ -144,7 +145,7 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 			restore, stop := context.WithTimeout(context.Background(), 200*time.Second)
 			defer stop()
 			if !started {
-				testcluster.ControlDaemon(restore, dir, "start", "osd", name)
+				_ = testcluster.ControlDaemon(restore, dir, "start", "osd", name)
 			}
 			recovery.release(restore)
 			waitOSDFixtureClean(t, restore, base)

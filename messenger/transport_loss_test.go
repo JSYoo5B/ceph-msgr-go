@@ -21,9 +21,9 @@ func TestTransportLossClassifiesCallsByTransmissionStart(t *testing.T) {
 	open := func(t *testing.T) (*Session, net.Conn) {
 		t.Helper()
 		client, peer := net.Pipe()
-		peer.SetDeadline(time.Now().Add(3 * time.Second))
+		_ = peer.SetDeadline(time.Now().Add(3 * time.Second))
 		s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second}, nil, nil)
-		t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
+		t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 		return s, peer
 	}
 	type outcome struct {
@@ -45,7 +45,7 @@ func TestTransportLossClassifiesCallsByTransmissionStart(t *testing.T) {
 		done := call(s)
 		// The peer received the complete frame, so its write had started.
 		sent := readRequest(t, transport.NewReader(peer, 0))
-		peer.Close()
+		_ = peer.Close()
 		got := <-done
 		if !errors.As(got.err, &unknown) || errors.Is(got.err, ErrClosed) || got.message.Transaction != sent.Transaction || sent.Transaction == 0 {
 			t.Fatal("a started call lost its unknown outcome or its transaction", got.err, got.message.Transaction)

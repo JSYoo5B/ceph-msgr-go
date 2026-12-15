@@ -10,6 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -80,7 +81,7 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 			t.Error("open explicitly targeted permission cleanup", err)
 			return
 		}
-		defer cleanup.Close()
+		defer cleanuptest.Close(cleanup)
 		r := osdObjectRequest(oracle, osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}})
 		r.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
 		if _, err := cleanup.Request(restore, r); err != nil {
@@ -117,9 +118,9 @@ func TestCephOSDXattrPermissionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate explicit readonly identity", err)
 	}
-	defer reader.Close()
+	defer cleanuptest.Close(reader)
 	o := mutationConnection(t, reader, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	all := osd.Operation{Code: osd.GetXattrs, Xattr: osd.XattrInput{MaxOutputBytes: 64 << 10}}
 	read := func(t *testing.T) osd.Reply {
 		t.Helper()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
@@ -50,7 +51,7 @@ func TestHandshakeRejectsUnofferedCompressionSelection(t *testing.T) {
 func completeHandshakeRefusal(t *testing.T, mode ConnectionMode, cfg messengertest.PeerConfig) error {
 	t.Helper()
 	client, peer := net.Pipe()
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	auth := fixtureAuthData()
 	cfg.Mode, cfg.OfferedMode = uint32(mode), uint32(mode)
 	done := make(chan error, 1)
@@ -59,7 +60,7 @@ func completeHandshakeRefusal(t *testing.T, mode ConnectionMode, cfg messengerte
 		ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
 		1, 0, auth, mode, 4096, time.Second)
 	if transport != nil {
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		t.Error("terminal peer refusal published a transport")
 	}
 	if peerErr := <-done; peerErr != nil {

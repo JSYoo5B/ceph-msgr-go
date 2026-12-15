@@ -315,7 +315,7 @@ func (s *Session) Fail(err error) {
 	conn := s.transport.Conn
 	s.mu.Unlock()
 	defer close(s.cleanupDone)
-	conn.Close()
+	_ = conn.Close()
 	if s.onClose != nil {
 		s.onClose(err)
 	}
@@ -868,7 +868,7 @@ func (s *Session) fault(epoch uint64, err error) {
 	s.wg.Add(1)
 	s.mu.Unlock()
 	close(stop)
-	t.Conn.Close()
+	_ = t.Conn.Close()
 	go s.resume(err, loops)
 }
 
@@ -919,12 +919,12 @@ func (s *Session) install(t *Transport, cause error) {
 	s.mu.Lock()
 	if s.err != nil {
 		s.mu.Unlock()
-		t.Conn.Close()
+		_ = t.Conn.Close()
 		return
 	}
 	if t.PeerSequence > s.sent.Load() {
 		s.mu.Unlock()
-		t.Conn.Close()
+		_ = t.Conn.Close()
 		s.Fail(fmt.Errorf("%w: peer acknowledged unsent messages on resume", message.ErrFrame))
 		return
 	}

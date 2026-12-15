@@ -19,6 +19,7 @@ import (
 
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -69,7 +70,7 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -123,7 +124,7 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	first := f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -131,7 +132,7 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first.Conn.Close()
+	_ = first.Conn.Close()
 	f.Next(t)
 	select {
 	case <-old.Done():
@@ -155,7 +156,7 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if n := len(f.ReceivedReports()); n != 1 {
 		t.Fatal("the expired handle's report was sent", n)
 	}
-	d.Close()
+	_ = d.Close()
 	if err := current.SendReport(ctx, report); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("report after Close", err)
 	}
@@ -221,7 +222,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -242,7 +243,7 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	}
 	waitFor(func() bool { return hooks.PendingSends() == 2 })
 	time.Sleep(200 * time.Millisecond) // let the writer take one into its blocked write
-	d.Close()
+	_ = d.Close()
 	if len(early) != 2 || !errors.Is(late, ErrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
 		t.Fatal("Close hook", early, late)
 	}
@@ -277,7 +278,7 @@ func TestMgrMonitorWaitsForAdmissionAndHonorsContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	f.Next(t)
 	canceled, stop := context.WithCancel(context.Background())
 	stop()
@@ -317,7 +318,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	f.Next(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

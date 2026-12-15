@@ -304,7 +304,7 @@ func erasureUnsupportedOperations(t *testing.T, width erasureWidth, optimized bo
 	connection := func(r osdFixtureOracle) *osd.Connection {
 		if connections[r.ID] == nil {
 			connections[r.ID] = mutationConnection(t, c, ctx, r)
-			t.Cleanup(func() { connections[r.ID].Close() })
+			t.Cleanup(func() { _ = connections[r.ID].Close() })
 		}
 		return connections[r.ID]
 	}

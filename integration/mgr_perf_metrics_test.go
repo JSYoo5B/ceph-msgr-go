@@ -60,7 +60,7 @@ func mgrPerfProjection(payload, query []byte, descriptors []uint8) (map[string]m
 			}
 		}
 		for range report.Count(16, 10) {
-			if report.U32() != 1 || report.U32() != 1 {
+			if dimensions := report.U32(); dimensions != 1 || report.U32() != 1 {
 				return nil, fmt.Errorf("client key dimensions")
 			}
 			key := report.String()

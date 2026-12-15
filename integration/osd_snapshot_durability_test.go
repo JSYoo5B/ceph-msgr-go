@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -56,7 +57,7 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 	w.ModificationTime = osd.Time{Seconds: 1700006000}
 	w.SnapContext = osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}
 	reply, err := o.Request(ctx, w)
-	o.Close()
+	_ = o.Close()
 	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 		t.Fatal("ONDISK snapshot write", err)
 	}
@@ -66,7 +67,7 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 		if !restarted {
 			recover, stop := context.WithTimeout(context.Background(), 120*time.Second)
 			defer stop()
-			testcluster.ControlDaemon(recover, dir, "start", "osd", name)
+			_ = testcluster.ControlDaemon(recover, dir, "start", "osd", name)
 			waitOSDFixtureClean(t, recover, base)
 		}
 	}()
@@ -88,7 +89,7 @@ func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
 	}
 	route = poolPlace(t, ctx, 1, object, "")
 	o = mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	list, err := o.Request(ctx, pools.request(route, osd.Operation{Code: osd.ListSnapshots, ListSnapshots: osd.ListSnapshotsInput{MaxOutputBytes: 4096}}))
 	if err != nil {
 		t.Fatal("list snapshots", err)
@@ -158,7 +159,7 @@ func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	o := mutationConnection(t, client, ctx, route)
 	armed.Store(true)
 	updated := []byte("snapshot updated head")
@@ -195,10 +196,10 @@ func TestCephOSDSnapshotLostReplyIntegration(t *testing.T) {
 	if !errors.As(got.e, &unknown) || got.r.Submission.Transaction == 0 {
 		t.Fatal("expected an unknown outcome with identity", got.e)
 	}
-	o.Close()
+	_ = o.Close()
 	armed.Store(false)
 	o = mutationConnection(t, client, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	again := w
 	again.Resubmit, again.RetryAttempt = &got.r.Submission, 1
 	resolved, err := o.Request(ctx, again)

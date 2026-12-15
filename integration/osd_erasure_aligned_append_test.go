@@ -9,6 +9,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"slices"
 	"strings"
@@ -133,7 +134,7 @@ func erasureAlignedAppend(t *testing.T, width erasureWidth) {
 		t.Fatalf("native placement is not a full primary-shard placement of the owned pool: %+v", route)
 	}
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	t.Logf("%s pool %d without overwrites, stripe_width %d, pg %s acting %v primary osd.%d shard %d", width, created.PoolID, stripe, route.PGID, route.Acting, route.ID, route.Shard)
 	for i, step := range alignedAppendSteps(stripe) {
 		t.Run(step.name, func(t *testing.T) {
@@ -277,7 +278,7 @@ func TestErasureAlignedAppendSequenceAndPoolCheck(t *testing.T) {
 					}
 				case osd.Zero:
 					// At or past the end of an existing object: a no-op.
-					refused = !(present && length == 0 && op.op.Length >= 1 && offset >= next)
+					refused = !present || length != 0 || op.op.Length < 1 || offset < next
 					if op.echo != 0 != (present && op.op.Length >= 1 && offset < next && offset+op.op.Length >= next) {
 						t.Fatal("the step's echoed opcode disagrees with the ZERO to TRUNCATE rewrite", step.name)
 					}

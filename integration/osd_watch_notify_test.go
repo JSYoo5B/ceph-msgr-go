@@ -8,6 +8,7 @@ import (
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -84,7 +85,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 			}
 		}
 		if conn != nil {
-			conn.Close()
+			_ = conn.Close()
 		}
 		if watching {
 			watcherOracle(t, cleanup, "stop")
@@ -116,7 +117,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer n.Close()
+		defer cleanuptest.Close(n)
 		replies = append(replies, reply)
 		completion, err := n.Next(ctx)
 		if err != nil {
@@ -158,7 +159,7 @@ func TestCephOSDWatchNotifyIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer n.Close()
+		defer cleanuptest.Close(n)
 		replies = append(replies, reply)
 		notification, err := w.Next(ctx)
 		if err != nil {

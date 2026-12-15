@@ -34,10 +34,10 @@ func TestConcurrentCloseWaitsForHandshakeCancellationCleanup(t *testing.T) {
 	c, err := Dial(ctx, options)
 	t.Cleanup(func() {
 		finish()
-		peer.Close()
-		held.Close()
+		_ = peer.Close()
+		_ = held.Close()
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 	})
 	if err != nil {

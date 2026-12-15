@@ -35,7 +35,7 @@ func TestScopedMonitorSeedsRejectedBeforeDial(t *testing.T) {
 			defer cancel()
 			c, err := Dial(ctx, options)
 			if c != nil {
-				c.Close()
+				_ = c.Close()
 			}
 			if err == nil || !strings.Contains(err.Error(), "zone") || !strings.Contains(err.Error(), "unsupported") || calls.Load() != 0 {
 				t.Fatal("scoped seed did not fail during input validation", err, calls.Load())

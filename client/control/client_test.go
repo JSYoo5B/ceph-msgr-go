@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestNativeMONAndMGRCommandPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	input := []byte{0, 0xff, 0x7f}
 	command := ceph.Command{JSON: []byte(`{"prefix":"status"}`), Input: input}
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
@@ -61,7 +62,7 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	c, err := Dial(ctx, mockOptions(t, 19, fsid))
 	if c != nil || !errors.Is(err, maps.ErrRelease) || errors.As(err, &rejected) || strings.Contains(fmt.Sprint(err), "FSID") {
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 		t.Fatal("Squid accepted or refused for another reason", err)
 	}
@@ -70,7 +71,7 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	c, err = Dial(ctx, options)
 	if c != nil || errors.Is(err, maps.ErrRelease) || errors.As(err, &rejected) || fmt.Sprint(err) != "ceph: monitor FSID mismatch" {
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 		t.Fatal("wrong cluster accepted or refused for another reason", err)
 	}
@@ -78,7 +79,7 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	if c, err = Dial(ctx, options); err != nil {
 		t.Fatal("the expected cluster was refused", err)
 	}
-	c.Close()
+	_ = c.Close()
 }
 func TestManagerMapChangeSelectsNewDaemon(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -87,7 +88,7 @@ func TestManagerMapChangeSelectsNewDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	command := ceph.Command{JSON: []byte(`{"prefix":"status"}`)}
 	if _, err := c.MgrCommand(ctx, command); err != nil {
 		t.Fatal(err)

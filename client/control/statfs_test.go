@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -19,7 +20,7 @@ func TestStatfsClusterAndPool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	want := StatfsResult{Version: 41, KB: 1000, KBUsed: 300, KBAvail: 700, Objects: 12}
 	got, err := c.Statfs(ctx, nil)
 	if err != nil || got != want {
@@ -65,7 +66,7 @@ func TestStatfsIgnoredRequestIsAnUnknownOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	// The MON has no error reply for a removed pool or missing capability: it
 	// sends nothing, so the wait ends by its context as an unknown outcome.
 	ignored := int64(0x7fffffffffffffff)

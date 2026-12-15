@@ -6,6 +6,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -41,8 +42,8 @@ type fakeMDSMgr struct {
 }
 
 func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(3 * time.Second))
+	defer cleanuptest.Close(conn)
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	var ident daemontest.ClientIdent
 	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeMgr), ClientID: gid, ID: 99, ServerFeatures: policy.MDSMgrFeatures,
 		HelloEntity:     func(e uint8) { g.mu.Lock(); g.hello = append(g.hello, e); g.mu.Unlock() },
@@ -208,7 +209,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 
 	// The daemon's Close ends its MGR sessions.
-	d.Close()
+	_ = d.Close()
 	select {
 	case <-s.Done():
 	case <-time.After(5 * time.Second):
@@ -281,7 +282,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		r, _ := n.NextRefusal(ctx, 3)
 		t.Fatal(err, r)
 	}
-	defer peerMGR.Conn.Close()
+	defer cleanuptest.Close(peerMGR.Conn)
 	server := wire.NewDecoder(peerMGR.Server.Segments[0])
 	ceph.DecodeAddresses(server)
 	if name := server.U64(); name != 3 {
@@ -320,7 +321,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if raw, err := peer.Next(ctx); err != nil || raw.Type != ceph.MgrOpenMessage || raw.Open != nil {
 		t.Fatalf("MMgrOpen on the command path %+v %v", raw, err)
 	}
-	peerMGR.Conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = peerMGR.Conn.SetDeadline(time.Now().Add(5 * time.Second))
 	for {
 		frame, err := peerMGR.R.Read()
 		if err != nil {

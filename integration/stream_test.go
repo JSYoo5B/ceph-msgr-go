@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
@@ -64,7 +65,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 			if wrapped.CompareAndSwap(false, true) {
 				relay := testcluster.NewStreamRelay(conn)
 				stream.Store(relay)
-				t.Cleanup(func() { relay.Close(); relay.Wait() })
+				t.Cleanup(func() { _ = relay.Close(); relay.Wait() })
 				return relay, nil
 			}
 		}
@@ -74,7 +75,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	call, warm := c.MonCommand, c.WaitMonReady
 	query := ceph.Command{JSON: []byte(`{"prefix":"status","format":"json"}`)}
 	if mgr {
@@ -210,7 +211,7 @@ func testStreamCancellation(t *testing.T, mgr bool) {
 	if targetDials.Load() != connections || relay.ReadChunks.Load() <= 1 || relay.WriteChunks.Load() <= 1 {
 		t.Fatal("cancellation replaced the connection or bypassed stream fragmentation", connections, targetDials.Load())
 	}
-	c.Close()
+	_ = c.Close()
 	relay.Wait()
 	t.Logf("partial-frame cancellation, known queued timeout and delayed fragmented responses preserved 8 live requests on the same connection; read chunks=%d write chunks=%d", relay.ReadChunks.Load(), relay.WriteChunks.Load())
 }

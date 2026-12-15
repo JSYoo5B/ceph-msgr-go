@@ -43,13 +43,15 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 				if tr.Features != Features|1<<8|1<<9 {
 					t.Fatal("negotiated feature intersection lost", tr.Features)
 				}
-				tr.Conn.Close()
+				_ = tr.Conn.Close()
 			}
 			if test.name == "unsupported-crush" && !errors.Is(err, ceph.ErrFeatures) {
 				t.Fatal("unsupported feature error classification", err)
 			}
 			// The peer waits for the next frame; connection cleanup ends its wait.
-			<-done
+			if err := <-done; err != nil {
+				t.Logf("worker exited with %v", err)
+			}
 		})
 	}
 }

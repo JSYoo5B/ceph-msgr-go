@@ -20,6 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -128,7 +129,7 @@ func principalPresent(t *testing.T, ctx context.Context, admin *control.Client, 
 	adminOptions := client.OptionsOf[control.Client, control.Options](admin)
 	transport, err := policy.Handshake(dial, conn, address, 16, target.daemon.Identity().GlobalID, policy.ServiceAuth{Authorizer: authorizer}, connect.Mode(adminOptions.ConnectionMode), adminOptions.MaxFrameSize, adminOptions.ConnectTimeout)
 	if err == nil {
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		for {
 			state := listener.State()
 			if state.Accepted > before.Accepted && state.LastAccepted.Remote == local {
@@ -136,7 +137,7 @@ func principalPresent(t *testing.T, ctx context.Context, admin *control.Client, 
 				if err != nil || peer.Identity().Remote != local {
 					t.Fatal(label, "admitted session not published first", err)
 				}
-				peer.Close()
+				_ = peer.Close()
 				return state.LastAccepted, nil, nil
 			}
 			select {
@@ -265,7 +266,7 @@ func TestCephMgrTicketPrincipalsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := principalRunningTTL(t, ctx, admin)
 	probe := make([]byte, 32)
 	if _, err := rand.Read(probe); err != nil {
@@ -431,7 +432,7 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 	if err != nil {
 		t.Fatal(entity, err)
 	}
-	stops = append(stops, func() { daemon.Close() })
+	stops = append(stops, func() { _ = daemon.Close() })
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal(entity, "rotating MGR secrets", err)
 	}
@@ -461,7 +462,7 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 	if err != nil {
 		t.Fatal(err)
 	}
-	stops = append(stops, func() { listener.Close() })
+	stops = append(stops, func() { _ = listener.Close() })
 	return principalListener{name: entity, daemon: daemon, listener: listener, advertised: advertised}, key, stop
 }
 

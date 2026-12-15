@@ -170,7 +170,7 @@ func TestOSDWriteSamePublicV8AndUnknownOutcome(t *testing.T) {
 		if !errors.As(got.e, &unknown) || !errors.Is(got.e, context.Canceled) || got.r.Submission.Transaction != sent.Transaction || got.r.Transaction != 0 || len(got.r.RawFront) != 0 {
 			t.Fatal("unknown outcome identity", got.r, got.e)
 		}
-		o.Close()
+		_ = o.Close()
 		select {
 		case m := <-peer.requests:
 			t.Fatal("uncertain writesame replayed", m.Transaction)

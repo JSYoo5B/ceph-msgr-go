@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestFreshMDSHandshakeNegativeRankClosesBeforeAuthentication(t *testing.T) {
 	client, peer := net.Pipe()
-	defer peer.Close()
+	defer cleanuptest.Close(peer)
 	// A nil authenticator is safe here only because invalid rank admission
 	// must close before reading, writing or starting authentication.
 	tr, err := HandshakeFreshMDS(context.Background(), client, ceph.Address{Type: 2}, -1, nil, messenger.SecureMode, 4096, time.Second, nil)
@@ -30,7 +31,7 @@ func TestFreshMDSHandshakeNegativeRankClosesBeforeAuthentication(t *testing.T) {
 
 func TestHandshakeInstanceRequiresAnInstance(t *testing.T) {
 	client, server := net.Pipe()
-	defer server.Close()
+	defer cleanuptest.Close(server)
 	if tr, err := HandshakeInstance(context.Background(), client, ceph.Address{Type: 2}, 4, 0, nil, messenger.SecureMode, 4096, time.Second, nil); err == nil || tr != nil {
 		t.Fatal("nil instance admitted", err)
 	}

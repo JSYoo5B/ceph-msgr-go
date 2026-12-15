@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -123,7 +124,7 @@ func TestCephMonStatfsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer restricted.Close()
+		defer cleanuptest.Close(restricted)
 		for _, pool := range []*int64{nil, &base.Pool} {
 			waitCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 			_, err := restricted.Statfs(waitCtx, pool)

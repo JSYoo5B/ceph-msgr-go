@@ -8,6 +8,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
@@ -614,9 +615,9 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.Opcode, route, source 
 	t.Helper()
 	h := &copyChunkHold{done: make(chan copyChunkOutcome, 1), route: route, source: source, max: multiChunkLimit}
 	writer := mutationConnection(t, r.client, ctx, source)
-	defer writer.Close()
+	defer cleanuptest.Close(writer)
 	h.o = mutationConnection(t, r.client, ctx, route)
-	t.Cleanup(func() { h.o.Close() })
+	t.Cleanup(func() { _ = h.o.Close() })
 	write := r.pools.request(source, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data},
 		osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "copy-primary-attr"}, Data: []byte{9, 0xfe}})
 	write.ClientIncarnation, write.ModificationTime = copyPrimaryWriteIncarnation, osd.Time{Seconds: 1700009050}
@@ -813,7 +814,7 @@ func (r *copyPrimaryChangeRun) settleDestinationLoss(h *copyChunkHold, code osd.
 	}
 	receipt.Unknown = &copyChunkUnknown{TID: lost.reply.Submission.Transaction, GlobalID: lost.reply.Submission.GlobalID,
 		Incarnation: lost.reply.Submission.ClientIncarnation, Epoch: lost.reply.Submission.MapEpoch, Cause: outcomeCause(lost.err)}
-	h.o.Close()
+	_ = h.o.Close()
 	t.Logf("osd.%d killed (exit %d) between chunks; the copy ended unknown (%s): %v", primary, receipt.KillExit, receipt.Unknown.Cause, lost.err)
 	r.recovery.markDown(t, ctx, primary)
 	r.restartedPrimary = true
@@ -973,7 +974,7 @@ func (r *copyPrimaryChangeRun) finishCopyAfterReplicaLoss(h *copyChunkHold, now 
 		len(got.reply.Operations) != 1 || got.reply.Operations[0].Result != 0 || got.reply.UserVersion != h.write.UserVersion {
 		t.Fatalf("the restarted copy was not answered once for the held write: %+v %v", receipt.Reply, got.err)
 	}
-	h.o.Close()
+	_ = h.o.Close()
 	written := r.observeWritten(h, data)
 	after := poolObserve(t, ctx, 2, r.dest, "", "")
 	receipt.Native = nativeDigest(after)

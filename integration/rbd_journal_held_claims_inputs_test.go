@@ -1,7 +1,6 @@
 package integration_test
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -292,7 +291,7 @@ func TestRBDJournalHeldClaimsRefuseMissingInputs(t *testing.T) {
 			}
 		}
 		if applied < len(sample().Views)*2+10 {
-			t.Fatal(fmt.Sprintf("%s: only %d breaks applied", name, applied))
+			t.Fatalf("%s: only %d breaks applied", name, applied)
 		}
 	}
 }

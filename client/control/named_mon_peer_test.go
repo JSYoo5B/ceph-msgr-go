@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -50,15 +51,15 @@ type namedTestPeer struct {
 
 func (p *namedTestPeer) serve() {
 	defer close(p.done)
-	defer p.conn.Close()
+	defer cleanuptest.Close(p.conn)
 	if p.dropAuth {
 		return
 	}
 	if p.stallAuth {
-		io.Copy(io.Discard, p.conn)
+		_, _ = io.Copy(io.Discard, p.conn)
 		return
 	}
-	p.conn.SetDeadline(time.Now().Add(4 * time.Second))
+	_ = p.conn.SetDeadline(time.Now().Add(4 * time.Second))
 	trace := &namedTestTraceConn{Conn: p.conn, active: true}
 	cfg := clienttest.Peer{Role: 1, ClientID: p.globalID}
 	if !p.initial {
@@ -112,7 +113,7 @@ func (p *namedTestPeer) serve() {
 			}
 		}
 	}()
-	defer func() { close(abort); p.conn.Close(); <-drained }()
+	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -268,7 +269,7 @@ func namedTestFixtureFor(t *testing.T, address ceph.Address, change func(*Option
 		if endpoint == "192.0.2.1:6800" {
 			f.mgrDials.Add(1)
 			client, peer := net.Pipe()
-			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, FSID: [16]byte{1}, ClientID: 42})
+			go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 16, ID: 99, FSID: [16]byte{1}, ClientID: 42})
 			return client, nil
 		}
 		initial := endpoint == "192.0.2.1:3300"
@@ -305,13 +306,13 @@ func namedTestFixtureFor(t *testing.T, address ceph.Address, change func(*Option
 	f.c = c
 	t.Cleanup(func() {
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 		f.mu.Lock()
 		peers := append([]*namedTestPeer(nil), f.peers...)
 		f.mu.Unlock()
 		for _, p := range peers {
-			p.conn.Close()
+			_ = p.conn.Close()
 			select {
 			case <-p.done:
 			case <-time.After(time.Second):

@@ -147,7 +147,7 @@ func TestMonSnapshotWatchesShareTerminalTransition(t *testing.T) {
 			if err != nil {
 				t.Fatal("closed watch retained its slot", err)
 			}
-			defer replacement.close()
+			defer func() { _ = replacement.close() }()
 			test.register(t, ctx, p, c)
 			first.stop(errors.New("stale predecessor callback"))
 			p.send(t, ctx, test.message(2))
@@ -173,7 +173,7 @@ func TestMonSnapshotWatchesShareTerminalTransition(t *testing.T) {
 			if err != nil {
 				t.Fatal("source failure retained the watch slot", err)
 			}
-			again.close()
+			_ = again.close()
 		})
 	}
 }

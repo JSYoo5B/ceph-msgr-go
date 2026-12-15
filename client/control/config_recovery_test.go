@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
@@ -22,14 +23,14 @@ func TestConfigWatchRecoveryRequestsFullMapAndIgnoresUnadmittedSources(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	first.registration(t, ctx, c.options.Identity)
 	first.send(t, ctx, configTestMessage("removed in recovery", "old", "retained", "old value"))
 	logTestBarrier(t, ctx, c)
 	c.core.Mu.Lock()
 	previous := c.core.Mon
 	c.core.Mu.Unlock()
-	first.conn.Close()
+	_ = first.conn.Close()
 	second := configTestNextPeer(t, ctx, peers)
 	second.registration(t, ctx, c.options.Identity) // Fresh Subscribe + GetConfig, no cursor.
 	bad := message.Message{Type: 62, Version: 2, CompatVersion: 2, Front: []byte{0}}
@@ -69,7 +70,7 @@ func TestConfigWatchMalformedCurrentMapFailsUncertainCallWithoutReplay(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			p.registration(t, ctx, c.options.Identity)
 			p.send(t, ctx, configTestMessage("accepted", "before malformed"))
 			logTestBarrier(t, ctx, c)
@@ -153,7 +154,7 @@ func TestConfigWatchRestoredMonitorRequestsFullMapWhenWorkerMissedCandidate(t *t
 	old := c.core.Mon
 	c.core.Mu.Unlock()
 	go stream.watch.run()
-	t.Cleanup(func() { gate.Unblock(); stream.Close() })
+	t.Cleanup(func() { gate.Unblock(); _ = stream.Close() })
 	p.registration(t, ctx, c.options.Identity)
 	p.send(t, ctx, configTestMessage("before rejected candidate", "old full value"))
 	logTestBarrier(t, ctx, c)
@@ -191,7 +192,7 @@ func TestConfigWatchConcurrentNextTransfersMapOnceAndCloseReleasesWaiters(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.registration(t, ctx, c.options.Identity)
 	p.send(t, ctx, configTestMessage("single", "ownership"))
 	logTestBarrier(t, ctx, c)

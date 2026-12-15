@@ -120,7 +120,7 @@ func TestCephTellIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate read-only tell client", err)
 	}
-	t.Cleanup(func() { readonly.Close() })
+	t.Cleanup(func() { _ = readonly.Close() })
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){readonly.MonTell, readonly.MgrTell} {
 		result, err := call(ctx, versionCommand)
 		var server *ceph.CommandError

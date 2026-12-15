@@ -8,6 +8,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -72,7 +73,7 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 	attrs := []nativeXattrEntry{{Name: []byte("copy-failover"), Value: []byte{1, 2, 3}}}
 	seeded := poolSeed(t, ctx, 1, source, "", data, attrs)
 	o := mutationConnection(t, c, ctx, dstRoute)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 
 	frozen := strconv.Itoa(int(srcRoute.ID))
 	lease := pauseDaemon(t, ctx, dir, "osd", frozen, leaseUntil(ctx))
@@ -160,7 +161,7 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 	attrs := []nativeXattrEntry{{Name: []byte("copy-crash"), Value: []byte{4, 5, 6}}}
 	seeded := poolSeed(t, ctx, 1, source, "", data, attrs)
 	o := mutationConnection(t, c, ctx, dstRoute)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 
 	frozen, killed := strconv.Itoa(int(srcRoute.ID)), strconv.Itoa(int(dstRoute.ID))
 	lease := pauseDaemon(t, ctx, dir, "osd", frozen, leaseUntil(ctx))

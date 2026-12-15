@@ -173,6 +173,6 @@ func FuzzDecodeWatchEvent(f *testing.F) {
 		if len(front)+len(data) > 65536 {
 			t.Skip()
 		}
-		DecodeWatchEvent(message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: front, Data: data}, 65536)
+		_, _ = DecodeWatchEvent(message.Message{Type: 44, Version: 3, CompatVersion: 1, Front: front, Data: data}, 65536)
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -268,7 +269,7 @@ func TestCephMgrVIPIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	var osdMap struct {
 		OSDs []nativeOSDEntry `json:"osds"`
 	}

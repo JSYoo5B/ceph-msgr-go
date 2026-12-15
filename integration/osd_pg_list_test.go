@@ -94,10 +94,10 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 		// OpenOSD reuses the same connection for one OSD target. Delete the
 		// isolated head before closing any alias retained in connections.
 		if nsConn != nil {
-			nsConn.Close()
+			_ = nsConn.Close()
 		}
 		for _, conn := range connections {
-			conn.Close()
+			_ = conn.Close()
 		}
 		if prepared && !nativeOmapWrite(t, cleanup, base, "cleanup", omapWriteInput{}).Cleanup.Removed {
 			t.Error("PG listing object cleanup failed")
@@ -120,7 +120,7 @@ func TestCephOSDPGListIntegration(t *testing.T) {
 	route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": owned.Objects[0], "namespace": namespace}).Placement
 	connection := mutationConnection(t, c, ctx, route)
 	if _, err := connection.Request(ctx, osdObjectRequest(route, osd.Operation{Code: osd.WriteFull, Length: 2, Data: []byte{0, 255}})); err != nil {
-		connection.Close()
+		_ = connection.Close()
 		t.Fatal(err)
 	}
 	nsRoute, nsConn = &route, connection

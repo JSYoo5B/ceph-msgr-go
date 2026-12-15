@@ -8,6 +8,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -45,7 +46,7 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 	poolSeed(t, ctx, 2, target, "", targetData, nil)
 	route := poolPlace(t, ctx, 1, source, "")
 	setup := mutationConnection(t, setupClient, ctx, route)
-	defer setup.Close()
+	defer cleanuptest.Close(setup)
 	apply := func(op osd.Operation) {
 		t.Helper()
 		req := pools.request(route, op)
@@ -99,9 +100,9 @@ func TestCephManifestTierEvictLostReplyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	handle := mutationConnection(t, client, ctx, route)
-	defer handle.Close()
+	defer cleanuptest.Close(handle)
 	if err := gate.Arm([]byte(source)); err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"net"
 	"sync"
@@ -46,7 +47,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	state := clienttest.AwaitState(t, ctx, c.Snapshot, func(s State) bool { return s.Manager.Available })
 	if state.Closed || state.FSID.String() != "01020300-0000-0000-0000-000000000000" || state.GlobalID != 42 || !state.Monitor.Ready || state.Manager.Ready || state.AuthRejection != nil {
 		t.Fatal("unexpected bootstrap state", state)
@@ -81,7 +82,7 @@ func TestSnapshotReadinessAndIsolation(t *testing.T) {
 	if c.Snapshot().AuthRejection.Code != -13 {
 		t.Fatal("snapshot altered the published authentication rejection")
 	}
-	c.Close()
+	_ = c.Close()
 	state = c.Snapshot()
 	if !state.Closed || state.Monitor.Ready || state.Manager.Ready || state.GlobalID != 42 || state.FSID == (ceph.FSID{}) || !state.Manager.Available {
 		t.Fatal("Close lost known state or retained readiness", state)
@@ -95,7 +96,7 @@ func TestSnapshotConcurrentCommandsAndClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {
 		wg.Add(1)
@@ -121,7 +122,7 @@ func TestSnapshotConcurrentCommandsAndClose(t *testing.T) {
 			break
 		}
 	}
-	c.Close()
+	_ = c.Close()
 	wg.Wait()
 }
 
@@ -142,7 +143,7 @@ func TestSnapshotManagerReadinessRequiresMonitorAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestSnapshotAuthenticationCallbacksRunOutsideClientLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Close() // Stop other lock owners before testing the custom callback.
+	_ = c.Close() // Stop other lock owners before testing the custom callback.
 	c.core.AuthErr = snapshotAuthenticationError{err: &ceph.AuthenticationError{Method: 2, Code: -13}, onAs: func() {
 		if !c.core.Mu.TryLock() {
 			t.Error("Snapshot invoked a custom authentication error under its client lock")

@@ -100,7 +100,7 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 				t.Fatal("explicit barrier was not observed")
 			}
 
-			configs.Close()
+			_ = configs.Close()
 			configs, err = client.WatchConfig(ctx, ConfigOptions{})
 			if err != nil {
 				t.Fatal("same-session config reopen", err)
@@ -122,7 +122,7 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 			if client.Snapshot().GlobalID != initialID {
 				t.Fatal("renewal changed client identity")
 			}
-			peer.conn.Close()
+			_ = peer.conn.Close()
 			peer = hostnameTestNextPeer(t, ctx, peers)
 			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest")
 			if err := peer.send(configTestMessage("recovered", "raw value\x00\xff")); err != nil {
@@ -157,7 +157,7 @@ func TestHostnameRequestLimitBeforeDial(t *testing.T) {
 				options.DialContext = func(context.Context, string, string) (net.Conn, error) { calls++; return nil, dialCause }
 				client, err := Dial(context.Background(), options)
 				if client != nil {
-					client.Close()
+					_ = client.Close()
 					t.Fatal("sentinel dial returned a client")
 				}
 				if extra == 0 {

@@ -507,7 +507,7 @@ func (e *Endpoint) Close() error {
 	e.mu.Unlock()
 	e.cancel()
 	for _, l := range listeners {
-		l.Close()
+		_ = l.Close()
 	}
 	e.lossless.Close()
 	e.setups.Wait()
@@ -518,7 +518,7 @@ func (e *Endpoint) Close() error {
 	}
 	e.mu.Unlock()
 	for _, s := range mgrs {
-		s.Close()
+		_ = s.Close()
 	}
 	return nil
 }
@@ -802,7 +802,7 @@ func (e *Endpoint) Listen(listener net.Listener) (*Listener, error) {
 		return nil, errors.New("ceph: MON listener requires a bound listener")
 	}
 	if e.options.KeyServer == nil {
-		listener.Close()
+		_ = listener.Close()
 		return nil, errors.New("ceph: MON listener requires a key server")
 	}
 	o := e.options
@@ -825,7 +825,7 @@ func (e *Endpoint) Listen(listener net.Listener) (*Listener, error) {
 	if e.closed {
 		e.mu.Unlock()
 		cancel()
-		listener.Close()
+		_ = listener.Close()
 		return nil, messenger.ErrClosed
 	}
 	e.listeners[l] = struct{}{}
@@ -884,13 +884,13 @@ func (l *Listener) serve() {
 		l.mu.Lock()
 		if l.closed {
 			l.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		if l.handshakes >= l.endpoint.options.MaxHandshakes {
 			l.record(ListenerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			l.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			continue
 		}
 		l.handshakes++
@@ -969,7 +969,7 @@ func (l *Listener) handshake(conn net.Conn) {
 	}
 	if err == nil && (l.closed || (!reserved && len(l.pending)+l.reserved >= l.endpoint.options.MaxPendingPeers)) {
 		if transport != nil {
-			transport.Conn.Close()
+			_ = transport.Conn.Close()
 		}
 		if published != nil {
 			published.link.Close()
@@ -1105,7 +1105,7 @@ func (l *Listener) Close() error {
 	l.signal()
 	l.mu.Unlock()
 	l.cancel()
-	l.listener.Close()
+	_ = l.listener.Close()
 	for _, p := range clients {
 		p.session.Fail(messenger.ErrClosed)
 	}

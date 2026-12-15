@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
@@ -142,8 +143,8 @@ func TestOversizedHelloTranscriptStopsBeforeAuthentication(t *testing.T) {
 	client, peer := net.Pipe()
 	peerDone := make(chan bool, 1)
 	go func() {
-		defer peer.Close()
-		peer.SetDeadline(time.Now().Add(2 * time.Second))
+		defer cleanuptest.Close(peer)
+		_ = peer.SetDeadline(time.Now().Add(2 * time.Second))
 		banner := transport.Banner{Supported: 3, Required: 1}
 		if _, err := transport.ReadBanner(peer, banner); err != nil {
 			peerDone <- false

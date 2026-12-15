@@ -24,6 +24,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -286,7 +287,7 @@ func (h connectorHello) String() string {
 // ten seconds. Nothing is authenticated.
 func readConnectorHello(conn net.Conn) connectorHello {
 	h := connectorHello{Remote: conn.RemoteAddr().String()}
-	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	local := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
 	if h.Err = transport.WriteFull(conn, local.Encode()); h.Err != nil {
 		return h
@@ -322,7 +323,7 @@ func observeHellos(listener net.Listener, out chan<- connectorHello, done <-chan
 			return
 		}
 		go func() {
-			defer conn.Close()
+			defer cleanuptest.Close(conn)
 			h := readConnectorHello(conn)
 			select {
 			case out <- h:
@@ -448,7 +449,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
 	// Scoped credential: MON profile mgr, as a native MGR keyring has.
@@ -500,7 +501,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d, err := mgr.Dial(ctx, wrongOptions); err == nil {
-		d.Close()
+		_ = d.Close()
 		t.Fatal("wrong MGR key admitted")
 	} else if rejection := (*ceph.AuthenticationError)(nil); !errors.As(err, &rejection) {
 		t.Fatal("wrong MGR key was not an explicit MON refusal", err)
@@ -512,7 +513,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	identity := daemon.Identity()
 	if identity.Entity != entity || identity.Name != name || identity.GlobalID == 0 || identity.FSID != admin.Snapshot().FSID {
 		t.Fatal("daemon identity", identity, admin.Snapshot().FSID)
@@ -629,7 +630,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer cleanuptest.Close(listener)
 	hellos, observing := make(chan connectorHello, 16), make(chan struct{})
 	defer close(observing)
 	go observeHellos(listener, hellos, observing)
@@ -767,7 +768,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	if err := beacons.close(); err != nil {
 		t.Fatal("beacon loop", err)
 	}
-	daemon.Close()
+	_ = daemon.Close()
 	for _, n := range stockNames {
 		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)

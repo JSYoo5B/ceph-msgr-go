@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
@@ -49,7 +50,7 @@ func TestCephOSDScrubListIntegration(t *testing.T) {
 		t.Fatalf("expected three replicas: %+v", route)
 	}
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	// do_scrub_ls compares the request's PG with the PG's own id unfolded, so
 	// the seed is the actual PG in every profile (PGNLS folds a raw hash).
 	target := osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
@@ -77,7 +78,7 @@ func TestCephOSDScrubListIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	defer cleanuptest.Close(r)
 	// BlueStore turns an injected data error into a read error only with
 	// bluestore_debug_inject_read_err; it is set for the test and removed.
 	mon := func(call context.Context, fields map[string]string) error {

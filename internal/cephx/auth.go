@@ -45,7 +45,7 @@ type Ticket struct {
 // ticketReceipt identifies a successful local service-ticket parse, not server
 // issuance or a rotating-key generation. It survives immutable snapshot copies
 // and invalidation. A non-zero-size allocation gives each parse its own identity.
-type ticketReceipt struct{ marker byte }
+type ticketReceipt struct{ _ byte }
 
 // ReceiptIdentity is an opaque, non-secret identity for internal test observers.
 // A nil result means no parsed-ticket provenance is available.

@@ -344,7 +344,7 @@ func (r *copyPrimaryChangeRun) holdAtChunk(request osd.Request, route, source os
 	}
 	h := &copyChunkHold{done: make(chan copyChunkOutcome, 1), route: route, source: source, max: r.copyGetMax()}
 	h.o = mutationConnection(t, r.client, ctx, route)
-	t.Cleanup(func() { h.o.Close() })
+	t.Cleanup(func() { _ = h.o.Close() })
 	call, cancel := context.WithTimeout(ctx, 600*time.Second)
 	t.Cleanup(cancel)
 	for chunk := 1; chunk < held; chunk++ {
@@ -822,7 +822,7 @@ func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, 
 	if err := judgeSourceChange(cell.snapshot, got.reply, h.op.TID, copied.Version); err != nil {
 		t.Fatal(err)
 	}
-	h.o.Close()
+	_ = h.o.Close()
 	if head := poolObserve(t, ctx, 1, r.source, "", ""); head.Code != 0 || head.Version != changed.UserVersion || string(head.Data) != "source changed between chunks" {
 		t.Fatalf("native source head is not the write between chunks: code %d version %d (reply %d)", head.Code, head.Version, changed.UserVersion)
 	}
@@ -863,7 +863,7 @@ func copyChunkSourceChange(t *testing.T, ctx context.Context, pools ownedPools, 
 	read := r.pools.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want.Data) + 64)})
 	o := mutationConnection(t, r.client, ctx, route)
 	reply, err := o.Request(ctx, read)
-	o.Close()
+	_ = o.Close()
 	if err != nil || reply.Code != 0 || reply.Transaction <= h.op.TID || !bytes.Equal(reply.Operations[0].Data, want.Data) {
 		t.Fatalf("fresh-session read: err=%v code=%d tid=%d %d bytes", err, reply.Code, reply.Transaction, len(reply.Operations[0].Data))
 	}

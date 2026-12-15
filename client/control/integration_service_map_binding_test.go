@@ -64,7 +64,7 @@ func TestCephMonServiceMapBindingIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	initial := c.Snapshot()
-	c.Close()
+	_ = c.Close()
 	members := initial.Monitor.Members
 	if len(members) < 3 {
 		t.Fatal("MON binding control needs three MONs", members)

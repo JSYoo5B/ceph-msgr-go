@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
@@ -17,7 +18,7 @@ import (
 
 func TestFreshMDSHandshakeCancellationBeforeBanner(t *testing.T) {
 	client, peer := net.Pipe()
-	defer peer.Close()
+	defer cleanuptest.Close(peer)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	tr, err := testFreshMDS(ctx, client, ceph.Address{Type: 2}, 0, nil, SecureMode, 4096, time.Second, nil)
@@ -39,7 +40,7 @@ func TestFreshMDSHandshakeCancellationAndTimeoutBeforeIdentification(t *testing.
 					t.Fatal(err)
 				}
 				client, peer := net.Pipe()
-				t.Cleanup(func() { client.Close(); peer.Close() })
+				t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 				entered := make(chan struct{})
 				cfg := freshMDSPeerDefaults()
 				cfg.BeforeServerIdent = func(r *transport.Reader, _ *transport.Writer) error {
@@ -58,7 +59,7 @@ func TestFreshMDSHandshakeCancellationAndTimeoutBeforeIdentification(t *testing.
 				go func() {
 					tr, err := testFreshMDS(ctx, client, ceph.Address{Type: 2}, 0, auth, mode, 4096, duration, nil)
 					if tr != nil {
-						tr.Conn.Close()
+						_ = tr.Conn.Close()
 						err = errors.New("unfinished identification returned a transport")
 					}
 					finished <- err
@@ -109,7 +110,7 @@ func TestFreshMDSHandshakeDoesNotReuseCookieAcrossAttempts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tr.Conn.Close()
+		_ = tr.Conn.Close()
 		cookie := <-seen
 		if cookie == 0 || cookie == previous {
 			t.Fatal("fresh attempt reused its previous cookie")

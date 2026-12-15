@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
@@ -80,7 +81,7 @@ func TestCephManagerAvailabilityIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closing.Close()
+	defer cleanuptest.Close(closing)
 	closedCalls := make(chan error, 8)
 	for i := 0; i < cap(closedCalls); i++ {
 		// Half of the waiters use the current-manager Tell.

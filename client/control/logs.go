@@ -189,7 +189,7 @@ func (s *LogStream) Close() error {
 // leaves the watch active. An already canceled ctx consumes no queued batch.
 // With a live ctx, accepted batches drain before the stable terminal error.
 func (s *LogStream) Next(ctx context.Context) (cephmon.LogBatch, error) {
-	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (cephmon.LogBatch, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (cephmon.LogBatch, bool, <-chan struct{}, error) {
 		if len(s.queue) != 0 {
 			next := s.queue[0]
 			s.queue[0] = queuedLogBatch{}
@@ -197,7 +197,7 @@ func (s *LogStream) Next(ctx context.Context) (cephmon.LogBatch, error) {
 			s.bufferedBytes -= next.bytes
 			return next.batch, true, nil, nil
 		}
-		return cephmon.LogBatch{}, false, s.terminal, s.changed
+		return cephmon.LogBatch{}, false, s.changed, s.terminal
 	}, s.stop)
 }
 

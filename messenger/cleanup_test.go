@@ -18,7 +18,7 @@ type cleanupConn struct {
 
 func (c *cleanupConn) Close() error {
 	c.once.Do(func() {
-		c.Conn.Close()
+		_ = c.Conn.Close()
 		close(c.entered)
 		<-c.release
 	})
@@ -39,12 +39,12 @@ func TestWaitIncludesConnectionAndCallbackCleanup(t *testing.T) {
 				close(callbackEntered)
 				<-callbackRelease
 			})
-			t.Cleanup(func() { releaseClose(); releaseCallback(); s.Fail(ErrClosed); peer.Close(); s.Wait() })
+			t.Cleanup(func() { releaseClose(); releaseCallback(); s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 			if owner != "before Start" {
 				s.Start()
 			}
 			if owner == "reader Fail" {
-				peer.Close()
+				_ = peer.Close()
 			} else {
 				go func() { s.Fail(io.EOF); close(failed) }()
 			}
@@ -95,7 +95,7 @@ func TestWaitIncludesConnectionAndCallbackCleanup(t *testing.T) {
 func TestWaitBeforeStartWaitsForSessionTermination(t *testing.T) {
 	conn, peer := net.Pipe()
 	s := New(&Transport{Conn: conn, reader: transport.NewReader(conn, 0), writer: transport.NewWriter(conn, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second}, nil, nil)
-	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
+	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	waited := make(chan struct{})
 	go func() { s.Wait(); close(waited) }()
 	select {
@@ -104,7 +104,7 @@ func TestWaitBeforeStartWaitsForSessionTermination(t *testing.T) {
 	case <-time.After(20 * time.Millisecond):
 	}
 	s.Start()
-	peer.Close()
+	_ = peer.Close()
 	select {
 	case <-waited:
 	case <-time.After(time.Second):

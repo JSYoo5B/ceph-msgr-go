@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"hash/crc32"
 	"os"
@@ -1209,7 +1210,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate the RBD-profile Go client", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if c.Snapshot().OSDTicket.Expires.IsZero() {
 		t.Fatal("OSD service ticket missing")
 	}
@@ -1341,7 +1342,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
-			o.Close()
+			_ = o.Close()
 		}
 	}()
 	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {
@@ -1563,7 +1564,8 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 	sameHex(t, "setup", setup.ClassCalls[3], header, "rbd", "get_features", featuresInput, out)
 	// The exclusive-lock, object-map and fast-diff bits are all
 	// RBD_FEATURES_RW_INCOMPATIBLE: a writer must implement them.
-	if d := (&rbdDecoder{data: out}); d.u64() != rbdLockImageFeatures || d.u64() != rbdLockImageFeatures || d.done() != nil {
+	features := &rbdDecoder{data: out}
+	if enabled := features.u64(); enabled != rbdLockImageFeatures || features.u64() != rbdLockImageFeatures || features.done() != nil {
 		t.Fatal("get_features differs from exclusive-lock, object-map and fast-diff", out)
 	}
 	out = call(t, "get_snapcontext", header, "rbd", "get_snapcontext", osd.CallRead, nil)
@@ -1807,7 +1809,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			responder.handle(respondCtx, w, hr.Epoch, goID, responderStarted, event)
 		}
 	}()
-	var watching, headerLockSent, headerUnlocked, mapLockSent, mapUnlocked bool = true, false, false, false, false
+	var watching, headerLockSent, headerUnlocked, mapLockSent, mapUnlocked = true, false, false, false, false
 	stopResponder := func() {
 		stopResponding()
 		<-responderDone
@@ -1840,7 +1842,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 			if n, reply, err := ho.NotifyObject(cleanup, req, rbdLockNotify(rbdNotifyReleasedLock, goID), osd.WatchOptions{TimeoutSeconds: 5}); err == nil {
 				record("compensating_released_lock", hr, req, reply, err)
 				_, _ = n.Next(cleanup)
-				n.Close()
+				_ = n.Close()
 			}
 		}
 		stopResponder()
@@ -1895,7 +1897,7 @@ func TestCephRBDExclusiveLockIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("Go notify", label, err)
 		}
-		defer n.Close()
+		defer cleanuptest.Close(n)
 		checkReply(t, hr, reply, 0, false)
 		notifyID := binary.LittleEndian.Uint64(reply.Operations[0].Data)
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)

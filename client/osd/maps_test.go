@@ -228,7 +228,7 @@ func TestOSDMapOverflowFailsStartedRequestButDrainsAcceptedFIFO(t *testing.T) {
 			if !errors.Is(cause, ErrMapOverflow) {
 				t.Fatal("queue exhaustion did not expose overflow", cause)
 			}
-			o.Close()
+			_ = o.Close()
 			if _, err := o.NextMap(ctx); err != cause {
 				t.Fatal("Close replaced the first terminal overflow cause", err, cause)
 			}
@@ -259,9 +259,9 @@ func TestOSDMapInvalidPublicationsFailWithStableCauseAfterClose(t *testing.T) {
 					t.Fatal("invalid publication did not fail the started request with its raw cause", err)
 				}
 				if closer == "handle" {
-					o.Close()
+					_ = o.Close()
 				} else {
-					c.Close()
+					_ = c.Close()
 				}
 				batch, err := o.NextMap(ctx)
 				if err != nil || len(batch.FullMaps) != 1 || batch.FullMaps[0].Epoch != 5 {
@@ -292,9 +292,9 @@ func TestOSDMapHandleAndParentCloseDrainAcceptedPublication(t *testing.T) {
 				t.Fatal(err)
 			}
 			if closer == "handle" {
-				o.Close()
+				_ = o.Close()
 			} else {
-				c.Close()
+				_ = c.Close()
 			}
 			batch, err := o.NextMap(ctx)
 			if err != nil || len(batch.FullMaps) != 1 || batch.FullMaps[0].Epoch != 9 {
@@ -332,7 +332,7 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 			// publishes Err and Done before Conn.Close or onClose completes.
 			c.core.WG.Add(1)
 			go func() { source.Wait(); c.core.WG.Done() }()
-			t.Cleanup(func() { finish(); c.core.Close(); peer.Close(); osdCancel() })
+			t.Cleanup(func() { finish(); c.core.Close(); _ = peer.Close(); osdCancel() })
 			if err := o.handleMap(source, osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{1}}})); err != nil {
 				t.Fatal(err)
 			}
@@ -422,7 +422,7 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	c.core.Sessions[source] = struct{}{}
 	c.core.WG.Add(1)
 	go func() { source.Wait(); c.core.WG.Done() }()
-	t.Cleanup(func() { finish(); c.core.Close(); peer.Close(); osdCancel() })
+	t.Cleanup(func() { finish(); c.core.Close(); _ = peer.Close(); osdCancel() })
 
 	// Close cancels this context before failing its active session. Cancellation
 	// alone must not fix messenger.ErrClosed while a concurrent writer is still able to

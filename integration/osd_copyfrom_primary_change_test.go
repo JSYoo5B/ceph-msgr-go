@@ -13,6 +13,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -627,7 +628,7 @@ func newCopyPrimaryChangeRun(t *testing.T, ctx context.Context, pools ownedPools
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { client.Close() })
+	t.Cleanup(func() { _ = client.Close() })
 	r.client, r.gid = client, client.Snapshot().GlobalID
 	r.source, r.dest = "copy-primary-"+label+"-source", "copy-primary-"+label+"-destination"
 	if poolObserve(t, ctx, 1, r.source, "", "").Code != -2 || poolObserve(t, ctx, 2, r.dest, "", "").Code != -2 {
@@ -660,7 +661,7 @@ func (r *copyPrimaryChangeRun) fault(endpoint string) *atomic.Bool {
 func (r *copyPrimaryChangeRun) send(label string, route osdFixtureOracle, request osd.Request) osd.Reply {
 	r.t.Helper()
 	o := mutationConnection(r.t, r.client, r.ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	reply, err := o.Request(r.ctx, request)
 	if err != nil || reply.Code != 0 || reply.Flags&cephosd.FlagOnDisk == 0 {
 		r.t.Fatalf("%s: err=%v code=%d flags=%#x; not resent", label, err, reply.Code, reply.Flags)
@@ -789,7 +790,7 @@ func (r *copyPrimaryChangeRun) finish(want nativeXattrSnapshot, last uint64, cop
 	read := r.pools.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(want.Data) + 64)})
 	o := mutationConnection(r.t, r.client, r.ctx, route)
 	reply, err := o.Request(r.ctx, read)
-	o.Close()
+	_ = o.Close()
 	if err != nil || reply.Code != 0 || reply.Transaction <= last || !bytes.Equal(reply.Operations[0].Data, want.Data) {
 		r.t.Fatalf("fresh-session read: err=%v code=%d tid=%d (last %d) %d bytes", err, reply.Code, reply.Transaction, last, len(reply.Operations[0].Data))
 	}
@@ -898,7 +899,7 @@ func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
 				lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != r.dstRoute.Epoch {
 				t.Fatalf("lost reply metadata: %+v %v", lost.reply, lost.err)
 			}
-			o.Close()
+			_ = o.Close()
 			r.fault(endpoint).Store(false)
 
 			second, _ := r.writeSource("second source write", 1700009200, []byte("copy-primary second source bytes, longer"), []byte{2, 0xfe})
@@ -962,8 +963,8 @@ func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
 			t.Cleanup(func() { recovery.restore(t) })
 			r := newCopyPrimaryChangeRun(t, ctx, pools, recovery, "held-"+strconv.Itoa(int(tc.code)))
 			first, firstSource := r.writeSource("first source write", 1700009000, []byte("copy-primary\x00\xff held source bytes"), []byte{3, 0xff})
-			seeded := poolSeed(t, ctx, 2, r.dest, "", []byte("stale destination bytes"), []nativeXattrEntry{{Name: []byte("stale-attr"), Value: []byte{9}}})
-			seeded = poolObserve(t, ctx, 2, r.dest, "", "")
+			poolSeed(t, ctx, 2, r.dest, "", []byte("stale destination bytes"), []nativeXattrEntry{{Name: []byte("stale-attr"), Value: []byte{9}}})
+			seeded := poolObserve(t, ctx, 2, r.dest, "", "")
 			if seeded.Code != 0 || seeded.Version == 0 {
 				t.Fatal("native destination seed", seeded.Code)
 			}
@@ -1040,7 +1041,7 @@ func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
 				lost.reply.Submission.GlobalID != r.gid || lost.reply.Submission.ClientIncarnation != copyPrimaryCopyIncarnation || lost.reply.Submission.MapEpoch != route.Epoch {
 				t.Fatalf("held copy metadata (barrier tid %d): %+v %v", held.TID, lost.reply, lost.err)
 			}
-			o.Close()
+			_ = o.Close()
 			r.recovery.clearPauseReads(t, ctx)
 
 			// Native evidence that the copy did not run, before any resubmission.

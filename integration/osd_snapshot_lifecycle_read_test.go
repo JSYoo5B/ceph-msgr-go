@@ -199,7 +199,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 		routes[name] = route
 	}
 	conn := mutationConnection(t, c, ctx, routes[shared])
-	defer func() { conn.Close() }()
+	defer func() { _ = conn.Close() }()
 	epoch := uint32(0)
 	send := func(name string, configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		r := request(routes[name], ops...)
@@ -701,7 +701,7 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	// A fresh session reads the same bytes at s2, and the native heads and
 	// the clones at s2 are unchanged.
 	first := receipt.Cells
-	conn.Close()
+	_ = conn.Close()
 	conn = mutationConnection(t, c, ctx, routes[shared])
 	compound(t, "fresh-session", shared, s2, "shared")
 	compound(t, "fresh-session", split, s2, "split@s2")

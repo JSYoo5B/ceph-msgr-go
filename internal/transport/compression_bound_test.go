@@ -42,7 +42,7 @@ func compressedCRCFrame(t testing.TB, segs ...[]byte) []byte {
 // readAllocating reads one frame and reports how many bytes the read
 // allocated, so a test can show a refused frame was refused before its
 // declared size was allocated.
-func readAllocating(t *testing.T, method CompressionAlgorithm, onwire []byte, limit uint32) (Frame, error, uint64) {
+func readAllocating(t *testing.T, method CompressionAlgorithm, onwire []byte, limit uint32) (Frame, uint64, error) {
 	t.Helper()
 	r := NewReader(bytes.NewReader(onwire), limit)
 	if err := r.EnableCompression(method); err != nil {
@@ -53,7 +53,7 @@ func readAllocating(t *testing.T, method CompressionAlgorithm, onwire []byte, li
 	runtime.ReadMemStats(&before)
 	f, err := r.Read()
 	runtime.ReadMemStats(&after)
-	return f, err, after.TotalAlloc - before.TotalAlloc
+	return f, after.TotalAlloc - before.TotalAlloc, err
 }
 
 // A compressed segment's declared original length (zstd's 4-byte prefix,
@@ -80,7 +80,7 @@ func TestCompressedSegmentDeclaredLengthIsBoundedBeforeAllocation(t *testing.T) 
 		{"snappy", CompAlgSnappy, snappySeg},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err, allocated := readAllocating(t, tc.method, compressedCRCFrame(t, tc.seg), limit)
+			_, allocated, err := readAllocating(t, tc.method, compressedCRCFrame(t, tc.seg), limit)
 			if !errors.Is(err, wire.ErrLimit) {
 				t.Fatalf("declared 4 GiB segment: got %v, want wire.ErrLimit", err)
 			}
@@ -101,7 +101,7 @@ func TestZstdSegmentCannotDecodePastItsPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	binary.LittleEndian.PutUint32(seg, 16)
-	_, err, allocated := readAllocating(t, CompAlgZstd, compressedCRCFrame(t, seg), 16<<20)
+	_, allocated, err := readAllocating(t, CompAlgZstd, compressedCRCFrame(t, seg), 16<<20)
 	if !errors.Is(err, message.ErrFrame) || !errors.Is(err, ErrCompression) {
 		t.Fatalf("understated zstd prefix: got %v, want a compression framing error", err)
 	}
@@ -119,11 +119,11 @@ func TestCompressedFrameTotalIsBoundedAcrossSegments(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err, _ = readAllocating(t, method, compressedCRCFrame(t, seg), limit)
+		_, _, err = readAllocating(t, method, compressedCRCFrame(t, seg), limit)
 		if err != nil {
 			t.Fatalf("method %d: one segment within the limit: %v", method, err)
 		}
-		_, err, allocated := readAllocating(t, method, compressedCRCFrame(t, seg, seg), limit)
+		_, allocated, err := readAllocating(t, method, compressedCRCFrame(t, seg, seg), limit)
 		if !errors.Is(err, wire.ErrLimit) {
 			t.Fatalf("method %d: two segments over the limit: got %v, want wire.ErrLimit", method, err)
 		}

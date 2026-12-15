@@ -26,7 +26,7 @@ func gatedOSDPipe(t *testing.T, gate *OSDReplyGate) (net.Conn, net.Conn) {
 	t.Helper()
 	local, peer := net.Pipe()
 	conn := gate.Wrap(local)
-	t.Cleanup(func() { conn.Close(); peer.Close() })
+	t.Cleanup(func() { _ = conn.Close(); _ = peer.Close() })
 	return conn, peer
 }
 

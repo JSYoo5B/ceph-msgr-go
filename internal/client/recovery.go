@@ -159,7 +159,7 @@ func (c *Core) RetireMonitor(s *messenger.Session) {
 		defer c.WG.Done()
 		ctx, cancel := context.WithTimeout(c.Ctx, c.Config.ConnectTimeout)
 		defer cancel()
-		s.WaitIdle(ctx)
+		_ = s.WaitIdle(ctx)
 		s.Fail(messenger.ErrRetired)
 	}()
 }

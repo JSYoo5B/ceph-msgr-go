@@ -174,7 +174,9 @@ func namedTestClientID(p []byte) (uint64, error) {
 	for i := range secret {
 		secret[i] = byte(i)
 	} // Existing mock peer's independent secure secret.
-	r.EnableSecure(secret[:16], secret[28:40])
+	if err := r.EnableSecure(secret[:16], secret[28:40]); err != nil {
+		return 0, err
+	}
 	var frame transport.Frame
 	for _, tag := range []transport.Tag{transport.AuthSignature, transport.CompressionRequest, transport.ClientIdent} {
 		var err error

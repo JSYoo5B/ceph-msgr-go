@@ -73,7 +73,7 @@ func Example() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	call, cancelCall := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelCall()

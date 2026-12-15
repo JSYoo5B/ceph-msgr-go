@@ -222,7 +222,7 @@ func TestCephOSDErasureDupHistoryRestartIntegration(t *testing.T) {
 					route := poolPlace(t, r.ctx, o.slot, o.name, "")
 					conn := mutationConnection(t, r.c, r.ctx, route)
 					reply, err := conn.Request(r.ctx, r.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(native.Data))}))
-					conn.Close()
+					_ = conn.Close()
 					if err != nil || reply.Code != 0 || reply.UserVersion != native.Version || len(reply.Operations) != 1 || !slices.Equal(reply.Operations[0].Data, native.Data) {
 						t.Fatal("fresh Go read differs from native", o.name, err)
 					}

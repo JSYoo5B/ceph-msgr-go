@@ -16,6 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -152,7 +153,7 @@ func AuthReplyMessage(gid uint64, code int32, result []byte) message.Message {
 
 // Serve runs one MON session on conn until it ends.
 func (f *FakeMon) Serve(conn net.Conn) {
-	defer conn.Close()
+	defer cleanuptest.Close(conn)
 	f.Mu.Lock()
 	if f.Wrap != nil {
 		conn = f.Wrap(conn)
@@ -170,7 +171,7 @@ func (f *FakeMon) Serve(conn net.Conn) {
 	}
 	serverFeatures := f.ServerFeatures
 	f.Mu.Unlock()
-	conn.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	var ident ClientIdent
 	extra := f.ExtraTickets
 	if extra == nil {
@@ -237,10 +238,6 @@ func (f *FakeMon) Serve(conn net.Conn) {
 			f.Mu.Lock()
 			f.Reports = append(f.Reports, m)
 			f.Mu.Unlock()
-		default:
-			f.Mu.Lock()
-			f.Received = append(f.Received, m)
-			f.Mu.Unlock()
 		case ceph.AuthMessage:
 			d := wire.NewDecoder(m.Front)
 			d.Raw(18)
@@ -289,6 +286,10 @@ func (f *FakeMon) Serve(conn net.Conn) {
 			if c.Push(AuthReplyMessage(gid, 0, result.Data)) != nil {
 				return
 			}
+		default:
+			f.Mu.Lock()
+			f.Received = append(f.Received, m)
+			f.Mu.Unlock()
 		}
 	}
 }

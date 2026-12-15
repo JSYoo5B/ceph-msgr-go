@@ -1,6 +1,8 @@
 package control_test
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+
 	"encoding/json"
 	"io"
 	"os"
@@ -14,7 +16,7 @@ func readNativeReceiptFile(path string, limit int64, boundErr error, receipt any
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer cleanuptest.Close(file)
 	return decodeNativeReceipt(file, limit, boundErr, receipt)
 }
 

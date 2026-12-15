@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -89,7 +90,7 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 	connections := map[string]*osd.Connection{}
 	defer func() {
 		for _, conn := range connections {
-			conn.Close()
+			_ = conn.Close()
 		}
 	}()
 	for _, name := range []string{main, absent} {
@@ -169,9 +170,9 @@ func TestCephOSDListWatchersIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer independent.Close()
+		defer cleanuptest.Close(independent)
 		limited := mutationConnection(t, independent, ctx, routes[main])
-		defer limited.Close()
+		defer cleanuptest.Close(limited)
 		reply, err := limited.Request(ctx, osdObjectRequest(routes[main], osd.Operation{Code: osd.ListWatchers, ListWatchers: osd.ListWatchersInput{MaxOutputBytes: 10}}))
 		var unknown *messenger.OutcomeUnknownError
 		if !errors.As(err, &unknown) || reply.Submission.Transaction == 0 || len(reply.RawData) <= 10 {

@@ -11,6 +11,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -139,7 +140,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
-			o.Close()
+			_ = o.Close()
 		}
 	}()
 	send := func(t *testing.T, c *control.Client, name string, data []byte, enforce bool, snapc osd.SnapContext, tick uint32) (osd.Reply, error) {
@@ -154,7 +155,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 			}
 		} else {
 			o = mutationConnection(t, c, ctx, route)
-			defer o.Close()
+			defer cleanuptest.Close(o)
 		}
 		request := pools.request(route, osd.Operation{Code: osd.WriteFull, Length: uint64(len(data)), Data: data})
 		request.EnforceSnapContext = enforce
@@ -276,7 +277,7 @@ func TestCephOSDEnforceSnapContextIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer ro.Close()
+		defer cleanuptest.Close(ro)
 		r, err = send(t, ro, enforcedHead, []byte("forbidden"), true, osd.SnapContext{Sequence: snap, Snapshots: []uint64{snap}}, 6)
 		requireRefusal(t, r, err, -1)
 		after := native(t, "observe", enforcedHead)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -33,7 +34,7 @@ func TestRecoveryReadOracleRejectsMalformedReply(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go clienttest.Daemon(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: func(m *message.Message) {
+				go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: func(m *message.Message) {
 					commands.Add(1)
 					m.Front = m.Front[:len(m.Front)-1]
 				}})
@@ -45,7 +46,7 @@ func TestRecoveryReadOracleRejectsMalformedReply(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			read, stop := context.WithTimeout(ctx, 250*time.Millisecond)
 			defer stop()
 			err = fixtureRecoveryRead(read, c, mgr)

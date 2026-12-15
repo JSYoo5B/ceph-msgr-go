@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -57,7 +58,7 @@ func TestDigestWatchCoalescesRawPairsAndTransfersOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	digestTestRegistration(t, ctx, p)
 	if second, err := c.WatchDigest(ctx, DigestOptions{}); second != nil || !errors.Is(err, ErrDigestWatchActive) {
 		t.Fatal("second digest watch was admitted", err)
@@ -92,13 +93,13 @@ func TestDigestWatchCoalescesRawPairsAndTransfersOwnership(t *testing.T) {
 	stop()
 	p.send(t, ctx, digestTestMessage("after local wait", "health"))
 	digestTestNext(t, ctx, stream, "after local wait", "health")
-	stream.Close()
+	_ = stream.Close()
 	digestTestTerminal(t, ctx, stream, ErrDigestStreamClosed)
 	reopened, err := c.WatchDigest(ctx, DigestOptions{})
 	if err != nil {
 		t.Fatal("closed watch retained its slot", err)
 	}
-	defer reopened.Close()
+	defer cleanuptest.Close(reopened)
 	digestTestRegistration(t, ctx, p)
 	p.send(t, ctx, digestTestMessage("same-session reopen", "fresh"))
 	digestTestNext(t, ctx, reopened, "same-session reopen", "fresh")
@@ -126,19 +127,19 @@ func TestDigestWatchIndependentOfConfigLogsAndCommandCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal("full command capacity blocked digest registration", err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	digestTestRegistration(t, ctx, p)
 	configs, err := c.WatchConfig(ctx, ConfigOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer configs.Close()
+	defer cleanuptest.Close(configs)
 	p.registration(t, ctx, c.options.Identity)
 	logs, err := c.WatchLogs(ctx, LogOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer logs.Close()
+	defer cleanuptest.Close(logs)
 	p.subscription(t, ctx, "log-info", 0)
 	p.send(t, ctx, digestTestMessage("beside commands", "health"))
 	p.send(t, ctx, configTestMessage("beside digest", "value"))
@@ -158,7 +159,7 @@ func TestDigestWatchIndependentOfConfigLogsAndCommandCapacity(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("command wait did not end", ctx.Err())
 	}
-	stream.Close()
+	_ = stream.Close()
 	p.send(t, ctx, configTestMessage("after digest close", "value"))
 	p.send(t, ctx, logTestMessage([16]byte{1}, 8, logTestRawEntry("after digest close")))
 	if config, err := configs.Next(ctx); err != nil || config["after digest close"] != "value" {
@@ -177,14 +178,14 @@ func TestDigestWatchOverflowPreservesAcceptedPairAndFirstCause(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			digestTestRegistration(t, ctx, p)
 			if pending {
 				p.send(t, ctx, digestTestMessage("", strings.Repeat("x", 512)))
 			}
 			p.send(t, ctx, digestTestMessage("", strings.Repeat("x", 513)))
 			logTestBarrier(t, ctx, c)
-			stream.Close()
+			_ = stream.Close()
 			if pending {
 				digestTestNext(t, ctx, stream, "", strings.Repeat("x", 512))
 			}
@@ -205,7 +206,7 @@ func TestDigestWatchLifetimeAndClientClosePreserveAcceptedPair(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			digestTestRegistration(t, ctx, p)
 			p.send(t, ctx, digestTestMessage("accepted", "before terminal"))
 			logTestBarrier(t, ctx, c)
@@ -214,10 +215,10 @@ func TestDigestWatchLifetimeAndClientClosePreserveAcceptedPair(t *testing.T) {
 				cancel()
 			} else {
 				cause = messenger.ErrClosed
-				c.Close()
+				_ = c.Close()
 			}
 			clienttest.AwaitCleanup(t, ctx, stream.watch.done)
-			stream.Close()
+			_ = stream.Close()
 			digestTestNext(t, ctx, stream, "accepted", "before terminal")
 			digestTestTerminal(t, ctx, stream, cause)
 			if mode == "lifetime" {
@@ -232,7 +233,7 @@ func TestDigestWatchRegistrationValidationAndAckIsNotDelivery(t *testing.T) {
 	p := configTestNextPeer(t, ctx, peers)
 	for _, limit := range []uint32{1, (1 << 30) + 1} {
 		if stream, err := c.WatchDigest(ctx, DigestOptions{MaxBufferedBytes: limit}); err == nil {
-			stream.Close()
+			_ = stream.Close()
 			t.Fatal("invalid digest limit accepted", limit)
 		}
 	}
@@ -245,7 +246,7 @@ func TestDigestWatchRegistrationValidationAndAckIsNotDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	digestTestRegistration(t, ctx, p)
 	front := append(logTestU32(nil, 30), make([]byte, 16)...)
 	p.send(t, ctx, message.Message{Type: ceph.SubscribeAckMessage, Version: 1, Front: front})
@@ -255,7 +256,7 @@ func TestDigestWatchRegistrationValidationAndAckIsNotDelivery(t *testing.T) {
 		t.Fatal("SubscribeAck manufactured digest delivery", err)
 	}
 	stop()
-	c.Close()
+	_ = c.Close()
 	if stream, err := c.WatchDigest(ctx, DigestOptions{MaxBufferedBytes: 1}); stream != nil || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("closed client validated options before lifetime", err)
 	}

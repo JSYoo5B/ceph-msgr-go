@@ -714,7 +714,7 @@ func runRBDJournalHeld(t *testing.T, s rbdJournalHeldSteps) {
 		s.done("unwatch")
 	case rbdJournalVariantFencedHold:
 		// The fence while the append is held, then the stat that probes it.
-		rbdJournalHeldFence(t, s, appendConn, rbdJournalFenceStat(s, targetRoute), pending)
+		_, _ = rbdJournalHeldFence(t, s, appendConn, rbdJournalFenceStat(s, targetRoute), pending)
 		s.judge(t, "refusal_recorded")
 		resume(t)
 		select {

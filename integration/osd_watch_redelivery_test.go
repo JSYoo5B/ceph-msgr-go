@@ -6,6 +6,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 	"time"
 )
@@ -69,7 +70,7 @@ func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("watch", err)
 	}
-	old.Close()
+	_ = old.Close()
 
 	options := integrationOptions(t)
 	options.EnableOSD = true
@@ -80,7 +81,7 @@ func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer notifier.Close()
+	defer cleanuptest.Close(notifier)
 	n, err := osd.Open(ctx, notifier, target)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +91,7 @@ func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("notify while the watcher is disconnected", err)
 	}
-	defer pending.Close()
+	defer cleanuptest.Close(pending)
 	// The notify cannot complete yet: its only watcher is disconnected.
 	early, stop := context.WithTimeout(ctx, 2*time.Second)
 	if done, err := pending.Next(early); err == nil {
@@ -103,7 +104,7 @@ func TestCephOSDWatchNotifyRedeliveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	current, _, err := o.ReconnectWatch(ctx, watch, requestFor(route))
 	if err != nil {
 		t.Fatal("RECONNECT", err)

@@ -169,7 +169,7 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	for _, name := range []string{y, x, z, w} {
@@ -183,14 +183,12 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 		}
 	}
 	expected := func(object string, snap uint64, offset, length uint64) ([]byte, bool) {
-		at := snap
+		var at uint64
 		switch {
 		case object == x && snap == s1, object == w && snap == s1:
 			at = s1
 		case object == z && snap == s1:
 			return nil, false
-		default:
-			at = 0
 		}
 		data, exists := model[object][at]
 		if !exists {

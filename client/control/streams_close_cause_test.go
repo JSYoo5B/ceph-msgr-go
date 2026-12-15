@@ -86,7 +86,7 @@ func newStreamCloseFixture(t *testing.T) *streamCloseFixture {
 	clienttest.AwaitCleanup(t, ctx, logGate.Entered)
 	var once sync.Once
 	finish := func() { once.Do(func() { configGate.Unblock(); logGate.Unblock(); close(release) }) }
-	t.Cleanup(func() { finish(); c.Close(); peer.Close(); cancel() })
+	t.Cleanup(func() { finish(); _ = c.Close(); _ = peer.Close(); cancel() })
 	return &streamCloseFixture{client: c, ctx: ctx, source: source, held: held, config: config, logs: logs, configGate: configGate, logGate: logGate, finish: finish}
 }
 
@@ -125,7 +125,7 @@ func (f *streamCloseFixture) drainCauses(t *testing.T, configCause, logCause err
 func (f *streamCloseFixture) replaceSource(t *testing.T, updateObserved bool) {
 	t.Helper()
 	conn, peer := net.Pipe()
-	t.Cleanup(func() { peer.Close() })
+	t.Cleanup(func() { _ = peer.Close() })
 	replacement := messenger.New(&messenger.Transport{Conn: conn}, messenger.Config{}, nil, nil)
 	f.client.core.Mu.Lock()
 	f.client.core.Mon = replacement
@@ -251,8 +251,8 @@ func TestStreamClosePreservesRecordedSourceCauseAndJoinsWorker(t *testing.T) {
 				go func() { closed <- f.config.Close() }()
 				go func() { closed <- f.logs.Close() }()
 			}
-			clienttest.AwaitCleanup(t, f.ctx, f.configGate.Context.Done())
-			clienttest.AwaitCleanup(t, f.ctx, f.logGate.Context.Done())
+			clienttest.AwaitCleanup(t, f.ctx, f.configGate.Done())
+			clienttest.AwaitCleanup(t, f.ctx, f.logGate.Done())
 			select {
 			case err := <-closed:
 				t.Fatal("Stream.Close returned before its worker joined", err)
@@ -310,8 +310,8 @@ func TestStreamCloseIgnoresAlreadyReplacedSource(t *testing.T) {
 	closed := make(chan error, 2)
 	go func() { closed <- f.config.Close() }()
 	go func() { closed <- f.logs.Close() }()
-	clienttest.AwaitCleanup(t, f.ctx, f.configGate.Context.Done())
-	clienttest.AwaitCleanup(t, f.ctx, f.logGate.Context.Done())
+	clienttest.AwaitCleanup(t, f.ctx, f.configGate.Done())
+	clienttest.AwaitCleanup(t, f.ctx, f.logGate.Done())
 	f.configGate.Unblock()
 	f.logGate.Unblock()
 	for range 2 {

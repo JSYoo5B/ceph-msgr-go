@@ -217,13 +217,13 @@ func (a *osdAcceptor[S, I]) serve() {
 		a.mu.Lock()
 		if a.closed {
 			a.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		if a.handshakes >= a.limits.MaxHandshakes {
 			a.record(ListenerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			a.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			continue
 		}
 		a.handshakes++
@@ -248,7 +248,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 		a.reserved--
 	}
 	if err == nil && a.closed {
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
 	if err != nil {
@@ -385,7 +385,7 @@ func (a *osdAcceptor[S, I]) shutdown(cause error) {
 	a.signal()
 	a.mu.Unlock()
 	a.cancel()
-	a.listener.Close()
+	_ = a.listener.Close()
 	for _, s := range peers {
 		s.osdPeerOf().session.Fail(messenger.ErrClosed)
 	}

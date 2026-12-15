@@ -13,6 +13,7 @@ import (
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -41,7 +42,7 @@ func backoffTransportOpen(t *testing.T) (*control.Client, *Connection, *osdTestP
 		}
 		client, server := net.Pipe()
 		if endpoint != "192.0.2.1:6804" {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte { return clienttest.TransportFeatures(tag, p, 1<<30) }})
+			go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte { return clienttest.TransportFeatures(tag, p, 1<<30) }})
 			return client, nil
 		}
 		dials.Add(1)
@@ -49,7 +50,7 @@ func backoffTransportOpen(t *testing.T) (*control.Client, *Connection, *osdTestP
 		peers <- peer
 		go func() {
 			defer close(peer.done)
-			defer server.Close()
+			defer cleanuptest.Close(server)
 			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag transport.Tag, p []byte) []byte {
 				return clienttest.TransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<56|1<<57)
 			}})
@@ -81,7 +82,7 @@ func backoffTransportOpen(t *testing.T) (*control.Client, *Connection, *osdTestP
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +211,7 @@ func TestOSDBackoffTransportCommandsEventsAndStartedCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	block := backoffTransportControl(t, 22, cephosd.BackoffBlock, 5)
 	block.Transaction = sent.Transaction
 	if err := osdMapsWrite(peer, block); err != nil {

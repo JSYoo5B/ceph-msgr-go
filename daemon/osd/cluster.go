@@ -232,7 +232,7 @@ type Cluster struct {
 func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	fail := func(err error) (*Cluster, error) {
 		if options.Listener != nil {
-			options.Listener.Close()
+			_ = options.Listener.Close()
 		}
 		return nil, err
 	}
@@ -372,7 +372,7 @@ func (c *Cluster) shutdown(cause error) {
 	c.mu.Unlock()
 	c.cancel()
 	if c.options.Listener != nil {
-		c.options.Listener.Close()
+		_ = c.options.Listener.Close()
 	}
 	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
 	c.wg.Add(1)
@@ -408,13 +408,13 @@ func (c *Cluster) serve() {
 		c.mu.Lock()
 		if c.closed {
 			c.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		if c.handshakes >= c.options.MaxHandshakes {
 			c.record(ClusterRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			c.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			continue
 		}
 		c.handshakes++

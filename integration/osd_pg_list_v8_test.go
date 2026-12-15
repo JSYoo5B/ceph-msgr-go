@@ -82,7 +82,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 		if namespaceOwned && nsConn != nil {
 			_, err := nsConn.Request(cleanup, replicatedPGRequest(nsRoute, osd.Operation{Code: osd.Delete}))
 			var server *osd.Error
-			if err != nil && !(errors.As(err, &server) && server.Code == -2) {
+			if err != nil && (!errors.As(err, &server) || server.Code != -2) {
 				t.Error("isolated v8 listing head cleanup", err)
 			}
 			after := pgListV8NamespaceNative(t, cleanup, nsRoute.Name, namespace)

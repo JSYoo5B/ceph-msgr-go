@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -32,7 +33,7 @@ func TestRejectedRenewalPreservesServerErrorAndRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	// Force a missing MGR ticket, then let the actual coordinator attempt
 	// renewal. The waiting call has not submitted a command to any daemon.
 	snapshot := c.core.SnapshotAuth()
@@ -77,7 +78,7 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 			return nil, rejection
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
+		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
 			if strings.Contains(string(m.Front), "block mutation") {
 				mutations.Add(1)
 				close(started)
@@ -91,7 +92,7 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	finished := make(chan error, 1)
 	go func() {
 		_, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"block mutation"}`)})
@@ -148,7 +149,7 @@ func TestManagerHandshakeCannotPublishAfterAuthenticationRejection(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	finished := make(chan error, 1)
 	go func() {
 		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})
@@ -216,7 +217,7 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 			cfg.ClientID = 43
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, cfg)
+		go clienttest.DaemonUntilDisconnect(peer, cfg)
 		return client, ctx.Err()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -225,7 +226,7 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	finished := make(chan error, 1)
 	go func() {
 		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)})

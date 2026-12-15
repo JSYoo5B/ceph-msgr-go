@@ -91,7 +91,7 @@ func TestCephOSDChecksumIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, conn := range connections {
-			conn.Close()
+			_ = conn.Close()
 		}
 	}()
 	type caseReceipt struct {

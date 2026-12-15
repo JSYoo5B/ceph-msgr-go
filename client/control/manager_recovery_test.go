@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -37,7 +38,7 @@ func TestManagerSetupFailureUsesRenewedTicketWithoutChangingManager(t *testing.T
 			}
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, Command: func(message.Message) { commands.Add(1) }})
+		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 16, ID: 99, Command: func(message.Message) { commands.Add(1) }})
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -46,7 +47,7 @@ func TestManagerSetupFailureUsesRenewedTicketWithoutChangingManager(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	finished := make(chan error, 1)
 	go func() {
 		_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
@@ -111,11 +112,11 @@ func TestManagerSuccessfulObsoleteSetupDiscardsEarlierEndpointFailures(t *testin
 				return nil, ctx.Err()
 			}
 			client, peer := net.Pipe()
-			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 99, Command: func(message.Message) { oldCommands.Add(1) }})
+			go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 16, ID: 99, Command: func(message.Message) { oldCommands.Add(1) }})
 			return client, nil
 		case strings.HasSuffix(endpoint, ":6801"):
 			client, peer := net.Pipe()
-			go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 100, Command: func(message.Message) { commands.Add(1) }})
+			go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 16, ID: 100, Command: func(message.Message) { commands.Add(1) }})
 			return client, nil
 		}
 		return dial(ctx, network, endpoint)
@@ -126,7 +127,7 @@ func TestManagerSuccessfulObsoleteSetupDiscardsEarlierEndpointFailures(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	for {
 		c.core.Mu.Lock()
 		if c.core.MgrMap.Available {
@@ -187,7 +188,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 					switch failure {
 					case "handshake":
 						client, peer := net.Pipe()
-						peer.Close()
+						_ = peer.Close()
 						return client, nil
 					case "old authorizer":
 						return nil, &ceph.AuthenticationError{Method: 2, Code: -13}
@@ -198,7 +199,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 				if strings.HasSuffix(endpoint, ":6801") {
 					newAttempts.Add(1)
 					client, peer := net.Pipe()
-					go clienttest.Daemon(peer, clienttest.Peer{Role: 16, ID: 100, Command: func(message.Message) { commands.Add(1) }})
+					go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 16, ID: 100, Command: func(message.Message) { commands.Add(1) }})
 					return client, nil
 				}
 				return dial(ctx, network, endpoint)
@@ -209,7 +210,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			finished := make(chan error, 1)
 			go func() {
 				_, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
@@ -257,7 +258,7 @@ func TestManagerCurrentSetupFailureIsRetriedWithinContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	// A stock client's messenger presents a refused MGR authorizer again
 	// while the MON admits the identity; the caller's context bounds the
 	// wait, and nothing is written to the MGR in between.
@@ -296,7 +297,7 @@ func TestManagerSetupCancellationAndCloseRemainKnown(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { c.Close() })
+		t.Cleanup(func() { _ = c.Close() })
 		call, stop := context.WithCancel(ctx)
 		t.Cleanup(stop)
 		finished := make(chan error, 1)
@@ -315,7 +316,7 @@ func TestManagerSetupCancellationAndCloseRemainKnown(t *testing.T) {
 		want := error(context.Canceled)
 		if closing {
 			want = messenger.ErrClosed
-			c.Close()
+			_ = c.Close()
 		} else {
 			stop()
 		}
@@ -329,7 +330,7 @@ func TestManagerSetupCancellationAndCloseRemainKnown(t *testing.T) {
 			t.Error(ctx.Err())
 		}
 		stop()
-		c.Close()
+		_ = c.Close()
 		cancel()
 	}
 }

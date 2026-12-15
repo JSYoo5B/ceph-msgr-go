@@ -19,11 +19,6 @@ const (
 	// baseline: at least one profile declares the bit (ClientFeatures or
 	// CephFSClientFeatures); its contract is on that declaration.
 	baseline extensionDecision = iota + 1
-	// implement: the next stage for the bit. A new codec needs fresh native
-	// vectors, and the selected profile needs operation, push and failure
-	// acceptance with independent namespace or inode observation, before
-	// the bit can be declared.
-	implement
 	// deferred: optional, with no caller contract or native oracle yet.
 	deferred
 	// consumerOwned: the bit promises a policy of the layer above this

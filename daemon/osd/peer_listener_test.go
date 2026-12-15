@@ -49,7 +49,7 @@ func newPeerListenerFixture(t *testing.T, messenger Messenger, authorize func(co
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { f.listener.Close() })
+	t.Cleanup(func() { _ = f.listener.Close() })
 	return f
 }
 
@@ -65,7 +65,7 @@ func (f *peerListenerFixture) dial(t *testing.T, c daemontest.OSDPeerConfig) (*d
 	}
 	o, err := daemontest.DialOSDPeer(t, f.address.Endpoint.String(), c)
 	if err == nil {
-		t.Cleanup(func() { o.Conn.Close() })
+		t.Cleanup(func() { _ = o.Conn.Close() })
 	}
 	return o, err
 }
@@ -143,12 +143,12 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 
 	// The peer's end is observed: the session reports it after its queue
 	// drained.
-	client.Conn.Close()
+	_ = client.Conn.Close()
 	if _, err := server.Next(daemontest.Bounded(t)); !errors.Is(err, ErrPeerExpired) {
 		t.Fatal("after the peer closed", err)
 	}
 	// The listener's Close ends every published session and the listener.
-	f.listener.Close()
+	_ = f.listener.Close()
 	if _, err := osd.Next(daemontest.Bounded(t)); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("session after the listener's Close", err)
 	}
@@ -158,7 +158,7 @@ func TestOSDPublicListenerPublishesClientsAndOSDsAfterIdentification(t *testing.
 	if s := f.listener.State(); !s.Closed || s.Accepted != 2 || s.Peers != 0 || s.Messenger != MessengerPublic {
 		t.Fatal("state", s)
 	}
-	f.listener.Close() // idempotent
+	_ = f.listener.Close() // idempotent
 }
 
 func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
@@ -194,7 +194,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	}
 
 	// The daemon's Close ends the listener.
-	public.daemon.Close()
+	_ = public.daemon.Close()
 	if !public.listener.State().Closed {
 		t.Fatal("listener outlived the daemon")
 	}

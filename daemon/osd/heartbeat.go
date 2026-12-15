@@ -257,7 +257,7 @@ func (o *Daemon) ListenHeartbeat(options HeartbeatListenerOptions) (*HeartbeatLi
 		return nil, errors.New("ceph: heartbeat listener requires a bound listener")
 	}
 	fail := func(err error) (*HeartbeatListener, error) {
-		options.Listener.Close()
+		_ = options.Listener.Close()
 		return nil, err
 	}
 	if options.Channel != HeartbeatBack && options.Channel != HeartbeatFront {

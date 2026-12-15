@@ -15,6 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
@@ -957,7 +958,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate the RBD-profile Go client", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if c.Snapshot().OSDTicket.Expires.IsZero() {
 		t.Fatal("OSD service ticket missing")
 	}
@@ -1129,7 +1130,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
-			o.Close()
+			_ = o.Close()
 		}
 	}()
 	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {
@@ -2142,7 +2143,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 				if n, reply, err := ho.NotifyObject(cleanup, notify, rbdLockNotify(rbdNotifyReleasedLock, goID), osd.WatchOptions{TimeoutSeconds: 5}); err == nil {
 					record("concurrent_released_lock_compensate", hr, notify, reply, err)
 					_, _ = n.Next(cleanup)
-					n.Close()
+					_ = n.Close()
 				}
 			}
 			stopResponder()
@@ -2198,7 +2199,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatal("Go notify", label, err)
 			}
-			defer n.Close()
+			defer cleanuptest.Close(n)
 			checkReply(t, r, reply, 0, false)
 			notifyID := binary.LittleEndian.Uint64(reply.Operations[0].Data)
 			wait, stop := context.WithTimeout(ctx, 20*time.Second)
@@ -2375,7 +2376,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			names[i] = prefix + strconv.FormatUint(before.ActiveSet*splay+uint64(i)%splay, 10)
 		}
 		// Entry 0 in librbd's form while the native writer is idle.
-		reply = vector(t, "concurrent_append_0", names[0], 0, classOp("journal", "append", osd.CallWrite, append(slices.Clone(softMax), rbdJournalBL(entries[0])...)))
+		vector(t, "concurrent_append_0", names[0], 0, classOp("journal", "append", osd.CallWrite, append(slices.Clone(softMax), rbdJournalBL(entries[0])...)))
 
 		// The native writer issues its aio writes now; librbd queues them and
 		// asks Go, the lock owner, for the lock.
@@ -2456,7 +2457,7 @@ func TestCephRBDJournalIntegration(t *testing.T) {
 			number, offset := e.Offset/objectSize, e.Offset%objectSize
 			data := rbdJournalPattern(token, "go-concurrent", e.Offset, e.Length)
 			label := fmt.Sprintf("concurrent_data_write_%d", i)
-			reply = vector(t, label, fmt.Sprintf("%s.%016x", setup.Stat.Prefix, number),
+			vector(t, label, fmt.Sprintf("%s.%016x", setup.Stat.Prefix, number),
 				0, osd.Operation{Code: osd.SetAllocHint, Flags: osd.FailOK, AllocHint: osd.AllocHint{ExpectedObjectSize: objectSize, ExpectedWriteSize: objectSize}},
 				osd.Operation{Code: osd.Write, Offset: offset, Length: e.Length, Data: data})
 			copy(expected[e.Offset:], data)

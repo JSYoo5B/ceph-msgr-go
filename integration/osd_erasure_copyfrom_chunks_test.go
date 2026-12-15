@@ -267,7 +267,7 @@ func copyErasureChunks(t *testing.T, ctx context.Context, pools ownedPools, reco
 		// no temporary object is started.
 		o := mutationConnection(t, r.client, ctx, route)
 		reply, err := o.Request(ctx, request)
-		o.Close()
+		_ = o.Close()
 		receipt.Reply = newCopyChunkReply(reply)
 		t.Logf("answered: code=%d ops=%v tid=%d attempt=%d err=%v", reply.Code, receipt.Reply.OpResults, reply.Transaction, reply.RetryAttempt, err)
 		var server *osd.Error

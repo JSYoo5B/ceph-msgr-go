@@ -77,7 +77,7 @@ func TestCephMappedAddressIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("default Go dialer could not authenticate authoritative mapped MON", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	for _, target := range []struct {
 		call   func(context.Context, ceph.Command) (ceph.Result, error)
 		prefix string

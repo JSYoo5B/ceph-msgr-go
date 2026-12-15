@@ -20,7 +20,7 @@ func reconnectSlotFixture(t *testing.T, count, queued int) (*clientRef, *Connect
 	t.Helper()
 	local, remote := net.Pipe()
 	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
-	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); remote.Close(); transport.Wait() })
+	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); _ = remote.Close(); transport.Wait() })
 	for range queued {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		err := transport.SendControl(ctx, message.Message{Type: ceph.ClientSessionMessage})
@@ -159,7 +159,10 @@ func TestCephFSReconnectPreparePrefixAndSuffixReleaseOnce(t *testing.T) {
 					}
 				}
 				select {
-				case <-result:
+				case err := <-result:
+					if err != nil {
+						t.Logf("worker exited with %v", err)
+					}
 				case <-time.After(time.Second):
 					t.Fatal("reconnect remained stuck after bounded regression cleanup")
 				}

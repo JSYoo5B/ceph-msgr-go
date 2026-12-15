@@ -12,6 +12,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -372,7 +373,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 		defer stop()
 		r := ob.Route
 		o := replicatedPGConnection(t, c, call, r)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		req := replicatedPGRequest(r, osd.Operation{Code: osd.Stat}, osd.Operation{Code: osd.Read, Length: uint64(len(ob.State.Data) + 64)})
 		req.ClientIncarnation = 129
 		reply := submit(t, call, stage, o, r, req)
@@ -412,7 +413,7 @@ func TestCephOSDUpmapIntegration(t *testing.T) {
 			call, stop := context.WithTimeout(ctx, 20*time.Second)
 			defer stop()
 			o := replicatedPGConnection(t, c, call, selected.Route)
-			defer o.Close()
+			defer cleanuptest.Close(o)
 			tail := append([]byte{0, 255, 128}, []byte("upmap-"+slot+"-once-"+prepared.Token+"\x00")...)
 			request := replicatedPGRequest(selected.Route, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
 			request.ClientIncarnation = uint32(131 + index*2)

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
@@ -98,7 +99,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	probe.enabled.Store(options.ConnectionMode == messenger.CRCMode)
 	originalGlobalID := client.Of(c).SnapshotAuth().GlobalID
 	client.Of(c).Mu.Lock()
@@ -160,7 +161,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	if err := testcluster.RestartMonitor(ctx, os.Getenv("CEPH_MSGR_CONTROL_DIR"), name); err != nil {
 		t.Fatal("restart the MON that applied the unanswered mutation", err)
 	}
-	stalled.Close()
+	_ = stalled.Close()
 	select {
 	case err := <-finished:
 		var unknown *messenger.OutcomeUnknownError

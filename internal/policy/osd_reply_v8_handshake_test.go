@@ -114,7 +114,7 @@ func TestReplicatedPGReplyV8HandshakeAdmission(t *testing.T) {
 				defer cancel()
 				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
 				if peerTransport != nil {
-					peerTransport.Conn.Close()
+					_ = peerTransport.Conn.Close()
 				}
 				if tc.accept {
 					if err != nil || peerTransport == nil {
@@ -146,7 +146,7 @@ func TestReplicatedPGReplyV8HandshakeDoesNotDowngradeSecurity(t *testing.T) {
 	}()
 	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, messenger.SecureMode, 4096, time.Second)
 	if transport != nil {
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		t.Fatal("secure reply profile silently downgraded")
 	}
 	if err == nil || !strings.Contains(err.Error(), "server selected connection mode") {
@@ -197,7 +197,7 @@ func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *test
 				}()
 				peerTransport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, role, 0, auth, mode, 4096, time.Second)
 				if peerTransport != nil {
-					peerTransport.Conn.Close()
+					_ = peerTransport.Conn.Close()
 				}
 				if peerTransport != nil || !errors.Is(err, ceph.ErrFeatures) {
 					t.Fatal("OSD reply selector enabled a different daemon role", err)

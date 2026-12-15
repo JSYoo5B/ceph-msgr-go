@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
@@ -35,8 +36,8 @@ func connectHello(t *testing.T, endpoint string, frame *transport.Frame) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	defer cleanuptest.Close(conn)
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	local := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
 	if err := transport.WriteFull(conn, local.Encode()); err != nil {
 		t.Fatal(err)
@@ -50,7 +51,7 @@ func connectHello(t *testing.T, endpoint string, frame *transport.Frame) {
 	if err := transport.NewWriter(conn, 4096).Write(*frame); err != nil {
 		t.Fatal(err)
 	}
-	io.Copy(io.Discard, conn)
+	_, _ = io.Copy(io.Discard, conn)
 }
 
 func helloFrame(entity uint8, target ceph.Address) *transport.Frame {
@@ -66,7 +67,7 @@ func startHelloObserver(t *testing.T) (string, chan connectorHello) {
 	}
 	hellos, done := make(chan connectorHello, 64), make(chan struct{})
 	go observeHellos(listener, hellos, done)
-	t.Cleanup(func() { listener.Close(); close(done) })
+	t.Cleanup(func() { _ = listener.Close(); close(done) })
 	return listener.Addr().String(), hellos
 }
 

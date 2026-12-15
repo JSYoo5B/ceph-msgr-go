@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -85,7 +86,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	tail := []byte("\x00once-across-restart\xff")
 	build := func(r osdFixtureOracle) osd.Request {
 		req := request(r, osd.Operation{Code: osd.Append, Length: uint64(len(tail)), Data: tail})
@@ -130,7 +131,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 	if !errors.As(lost.err, &unknown) || lost.reply.Submission.Transaction == 0 {
 		t.Fatal("expected an unknown outcome with its identity", lost.err)
 	}
-	o.Close()
+	_ = o.Close()
 	armed.Store(false)
 
 	victim := strconv.Itoa(int(target.ID))
@@ -143,7 +144,7 @@ func TestCephOSDResubmitRestartIntegration(t *testing.T) {
 		t.Fatal("the restarted OSD kept its address nonce")
 	}
 	n := mutationConnection(t, c, ctx, fresh)
-	defer n.Close()
+	defer cleanuptest.Close(n)
 	again := build(fresh)
 	again.Resubmit, again.RetryAttempt = &lost.reply.Submission, 1
 	resolved, err := n.Request(ctx, again)

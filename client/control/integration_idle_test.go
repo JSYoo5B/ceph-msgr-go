@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"net"
@@ -48,7 +49,7 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("independent idle fixture observer", err)
 	}
-	defer observer.Close()
+	defer cleanuptest.Close(observer)
 	// Pinned DaemonServer::config show returns a single running value plus
 	// newline for a key, even with JSON formatting. Unlike config get, this
 	// queries the daemon's reported effective configuration, not the MON DB.
@@ -124,7 +125,7 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	query := ceph.Command{JSON: []byte(`{"prefix":"pg stat","format":"json"}`)}
 	if result, err := c.MgrCommand(ctx, query); err != nil || !json.Valid(result.Data) {
 		t.Fatal("establish the initial MGR session", err)
@@ -147,7 +148,7 @@ func TestCephIdleSessionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate the slow-keepalive trim control", err)
 	}
-	defer trimControl.Close()
+	defer cleanuptest.Close(trimControl)
 	client.Of(trimControl).Mu.Lock()
 	controlMon, controlAuth := client.Of(trimControl).Mon, client.Of(trimControl).Auth
 	client.Of(trimControl).Mu.Unlock()

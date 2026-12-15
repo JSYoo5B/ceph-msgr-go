@@ -42,11 +42,11 @@ func Dialer() func(context.Context, string, string) (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		stop := context.AfterFunc(ctx, func() { conn.Close() })
+		stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 		defer func() {
 			stop()
 			if err != nil {
-				conn.Close()
+				_ = conn.Close()
 			}
 		}()
 		deadline := time.Now().Add(10 * time.Second)

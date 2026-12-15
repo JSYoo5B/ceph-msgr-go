@@ -73,7 +73,7 @@ func TestCephOSDCopyFromIntegration(t *testing.T) {
 	connections := map[uint64]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	route := func(name string) (osdFixtureOracle, *osd.Connection) {

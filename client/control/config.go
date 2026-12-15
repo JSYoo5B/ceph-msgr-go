@@ -120,13 +120,13 @@ func (s *ConfigStream) Close() error {
 // Cancellation affects only this call; an already canceled context consumes
 // nothing. An empty non-nil map is a valid full replacement.
 func (s *ConfigStream) Next(ctx context.Context) (map[string]string, error) {
-	return client.NextStreamItem(ctx, s.watch.client.core, s.watch.ctx, func() (map[string]string, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.watch.client.core, s.watch.ctx, func() (map[string]string, bool, <-chan struct{}, error) {
 		if s.pending != nil {
 			next := s.pending
 			s.pending = nil
 			return next, true, nil, nil
 		}
-		return nil, false, s.watch.terminal, s.watch.changed
+		return nil, false, s.watch.changed, s.watch.terminal
 	}, s.watch.stop)
 }
 

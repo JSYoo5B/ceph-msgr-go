@@ -152,7 +152,7 @@ func requestOwnAck(ctx context.Context, control, request, response string, args 
 		return "", err
 	}
 	ack := filepath.Join(control, fmt.Sprintf("%s.%d", response, id))
-	defer os.Remove(ack)
+	defer func(name string) { _ = os.Remove(name) }(ack)
 	if _, err := waitControl(ctx, control, ack); err != nil {
 		return "", err
 	}

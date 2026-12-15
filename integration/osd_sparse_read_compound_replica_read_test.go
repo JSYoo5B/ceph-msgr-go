@@ -8,6 +8,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"reflect"
@@ -98,7 +99,7 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	connect := func(route osdFixtureOracle) *osd.Connection {
@@ -423,9 +424,9 @@ func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer independent.Close()
+		defer cleanuptest.Close(independent)
 		separate := mutationConnection(t, independent, ctx, replica)
-		defer separate.Close()
+		defer cleanuptest.Close(separate)
 		r := request(replica, nil, librbd...)
 		callCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 		defer stop()

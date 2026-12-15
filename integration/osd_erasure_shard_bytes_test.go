@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"maps"
 	"os"
@@ -309,7 +310,7 @@ func (r *ecEpochRun) shardBytes(label, object string, route osdFixtureOracle, co
 func (r *ecEpochRun) readContent(label string, route osdFixtureOracle, data []byte, version uint64) {
 	r.t.Helper()
 	o := mutationConnection(r.t, r.c, r.ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	reply, err := o.Request(r.ctx, r.request(route, osd.Operation{Code: osd.Read, Length: uint64(len(data))}))
 	if err != nil || reply.Code != 0 || len(reply.Operations) != 1 || reply.Operations[0].Result != 0 || !bytes.Equal(reply.Operations[0].Data, data) || reply.UserVersion != version {
 		r.t.Fatalf("%s: err=%v code=%d version %d (want %d)", label, err, reply.Code, reply.UserVersion, version)
