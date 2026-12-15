@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Validate the CI request queue before running the pinned actionlint.
 
-GitHub supports concurrency.queue, while actionlint v1.7.7 (and every
-release up to v1.7.12) rejects that key. Only the concurrency mapping of
+GitHub supports concurrency.queue, while actionlint v1.7.12 rejects that key. Only the concurrency mapping of
 ci-command.yml's serve job is adapted. Its three scalar entries must be
 explicit, unique and match this repository's queue policy: the per-PR group,
 cancel-in-progress: false (queue: max with cancel-in-progress: true is a
@@ -23,7 +22,7 @@ import sys
 # Here: the pinned Go tool runs under the product toolchain.
 GO_LISTING = (None, (".",))
 
-ACTIONLINT = "github.com/rhysd/actionlint/cmd/actionlint@v1.7.7"
+ACTIONLINT = "github.com/rhysd/actionlint/cmd/actionlint@v1.7.12"
 GROUP = "ci-command-${{ github.event.issue.number || inputs.pull_request || 'main' }}"
 QUEUE_JOB = "serve"
 QUEUE_KEY = re.compile(r"^\s*-?\s*['\"]?queue['\"]?\s*:")
@@ -71,7 +70,9 @@ def command_queue_source(source):
 
 
 def lint(root):
-    command = ["go", "run", ACTIONLINT, "-shellcheck=", "-pyflakes="]
+    # Token modes and inheritance are checked by tools/quality/workflowcheck.
+    command = ["go", "run", ACTIONLINT, "-shellcheck=", "-pyflakes=",
+               "-ignore", '^unexpected key "cache-mode" for "job" section']
     result = 0
     for path in sorted((root / ".github/workflows").glob("*")):
         if path.suffix not in (".yml", ".yaml"):

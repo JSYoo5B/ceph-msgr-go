@@ -5,7 +5,7 @@ name: CI command request
 # call. The github context (event, workflow_sha, run_id, run_attempt) is the
 # caller's, so this file is trusted default-branch control code as well; the
 # manual selection inputs arrive through workflow_call inputs. The pull
-# request's code is only checked out inside native-scenarios.yml (read-only,
+# request's code is only checked out in the called test workflows (read-only,
 # no persisted credential). The comment text is passed through environment
 # variables and parsed by tools/ci_command.py; it is never interpolated into a
 # shell command. The plan's native jobs run in batches of at most 256 (one
@@ -43,8 +43,9 @@ env:
 
 jobs:
   request:
+    cache-mode: read
     name: Check the request
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -195,6 +196,7 @@ jobs:
             -f context="ci-command/run-$GITHUB_RUN_ID/attempt-$GITHUB_RUN_ATTEMPT" -f description="Requested scenarios are running" -f target_url="$RUN_URL"
 
   run:
+    cache-mode: read
     name: Scenarios
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
@@ -216,7 +218,7 @@ jobs:
     name: Native aggregate verdict
     needs: [request, run]
     if: always() && needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -245,6 +247,7 @@ jobs:
             --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" | tee -a "$GITHUB_STEP_SUMMARY"
 
   checks:
+    cache-mode: read
     name: Selected platform checks
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.has_checks == 'true'
@@ -259,7 +262,7 @@ jobs:
     name: Report the result
     needs: [request, run, verdict, checks]
     if: always() && needs.request.outputs.accepted == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
