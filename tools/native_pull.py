@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pre-pull a fixture image, keeping a bounded, endpoint-free attempt log."""
 import argparse
+from http import HTTPStatus
 import json
 from pathlib import Path
 import re
@@ -10,8 +11,13 @@ import time
 # Docker wraps registry errors in text. Give explicit client responses priority
 # even if another layer reports a timeout or a 500 for the same request.
 STATUS = re.compile(
-    r"\b(?:HTTP(?:/\d(?:\.\d)?)?|(?:unexpected )?status(?: code)?|response code)"
-    r"[ :=]+([45][0-9]{2})\b|(?:^|:\s*)([45][0-9]{2})(?:\s+[A-Z]|$)", re.I | re.M)
+    r"(?:\b(?:HTTP(?:/\d(?:\.\d)?)?|(?:unexpected )?status(?: code)?|response code)[ :=]+"
+    r"|\bstatus from (?:HEAD|GET) request(?: to [^\n]+?)?:[ \t]+"
+    r")([45][0-9]{2})\b", re.I)
+# Without a status marker require the standard reason phrase, not a byte count.
+STATUS_LINE = re.compile(
+    r"(?:^|:[ \t]*)(" + "|".join(f"{s.value} {re.escape(s.phrase)}" for s in HTTPStatus if s.value >= 400)
+    + r")\b", re.I | re.M)
 TRANSPORT = re.compile(
     r"\b(?:i/o timeout|connection (?:reset by peer|refused|timed out)|"
     r"TLS handshake timeout|context deadline exceeded|temporary failure in name resolution|"
@@ -21,7 +27,8 @@ TRANSPORT = re.compile(
 
 
 def classify(message):
-    codes = [int(a or b) for a, b in STATUS.findall(message)]
+    codes = [int(code) for code in STATUS.findall(message)]
+    codes.extend(int(line[:3]) for line in STATUS_LINE.findall(message))
     if any(code < 500 for code in codes):
         return "http_4xx"
     if codes:

@@ -42,5 +42,15 @@ class PullTests(unittest.TestCase):
             self.assertEqual(self.simulate([message]), ["other"])
         self.assertEqual(self.simulate(["HTTP 503", "HTTP 403"]), ["http_5xx", "http_4xx"])
 
+    def test_registry_status_context_controls_attempts(self):
+        self.assertEqual(self.simulate(["unexpected status from HEAD request: 403: i/o timeout"]),
+                         ["http_4xx"])
+        self.assertEqual(self.simulate(["unexpected status from HEAD request: 503 (Service Unavailable)", ""]),
+                         ["http_5xx", "success"])
+        for prefix in ("", "Error response from daemon: "):
+            self.assertEqual(self.simulate([prefix + "500 bytes remaining: disk full"]), ["other"])
+        self.assertEqual(self.simulate(["Error response from daemon: 502 Bad Gateway", ""]),
+                         ["http_5xx", "success"])
+
     def test_exhausted(self):
         self.assertEqual(self.simulate(["HTTP 503"] * 3), ["http_5xx"] * 3)
