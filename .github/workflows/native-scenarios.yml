@@ -223,7 +223,7 @@ jobs:
         # One writer per run, on the scheduled default branch only: the first
         # job of the first batch. Requested PR revisions consume the cache
         # without creating branch copies.
-        if: github.event_name == 'schedule' && fromJSON(inputs.matrix).batch == 0 && strategy.job-index == 0 && steps.image_cache.outputs.key != '' && steps.image_restore.outputs.cache-hit != 'true'
+        if: github.event_name == 'schedule' && matrix.arch != 'arm64' && fromJSON(inputs.matrix).batch == 0 && strategy.job-index == 0 && steps.image_cache.outputs.key != '' && steps.image_restore.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -310,7 +310,7 @@ jobs:
         # Only the scheduled default-branch run writes the entry; requested
         # revisions read it. Several jobs of one run may build the same
         # entry, and the first save wins.
-        if: github.event_name == 'schedule' && steps.clients_build.outcome == 'success'
+        if: github.event_name == 'schedule' && steps.clients_build.outcome == 'success' && matrix.arch != 'arm64'
         continue-on-error: true
         timeout-minutes: 5
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

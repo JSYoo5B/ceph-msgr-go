@@ -1,0 +1,44 @@
+name: Pull request interoperability
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-baseline-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    cache-mode: read
+    uses: ./.github/workflows/change-plan.yml
+
+  native:
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'false'
+    cache-mode: read
+    uses: ./.github/workflows/automated-native.yml
+    with:
+      selection: baseline
+
+  baseline:
+    name: Native baseline
+    needs: [changes, native]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require an explicit classification and its matching outcome
+        env:
+          CLASSIFICATION: ${{ needs.changes.result }}
+          DOCUMENTATION: ${{ needs.changes.outputs.docs_only }}
+          NATIVE: ${{ needs.native.result }}
+        run: |
+          case "$CLASSIFICATION/$DOCUMENTATION/$NATIVE" in
+            success/true/skipped) echo 'Documentation only. No native evidence.' ;;
+            success/false/success) echo 'Baseline accepted.' ;;
+            *) echo "::error::Unexpected baseline result $CLASSIFICATION/$DOCUMENTATION/$NATIVE"; exit 1 ;;
+          esac

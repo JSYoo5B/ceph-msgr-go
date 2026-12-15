@@ -1,0 +1,42 @@
+name: Advisory Linux ARM64 interoperability
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  schedule:
+    - cron: '41 3 * * 3'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-arm64-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: read
+    outputs:
+      selected: ${{ steps.select.outputs.selected }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the complete change set for platform-sensitive paths
+        id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/automatic_native.py changes >> "$GITHUB_OUTPUT"
+
+  native:
+    name: ARM64 advisory
+    needs: changes
+    if: needs.changes.outputs.selected == 'true'
+    cache-mode: read
+    uses: ./.github/workflows/automated-native.yml
+    with:
+      selection: arm64

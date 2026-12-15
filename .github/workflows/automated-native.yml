@@ -1,0 +1,85 @@
+name: Automatic native checks
+
+# Each caller has its own workflow run, plan and scenario artifacts.
+on:
+  workflow_call:
+    inputs:
+      selection:
+        description: baseline or arm64
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Freeze one batch on the event commit
+        id: plan
+        env:
+          SELECTION: ${{ inputs.selection }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 tools/automatic_native.py "$SELECTION" > "$RUNNER_TEMP/native-plan.json"
+          echo "matrix=$(cat "$RUNNER_TEMP/native-plan.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/native-plan.json
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: error
+
+  ceph:
+    needs: plan
+    cache-mode: read
+    uses: ./.github/workflows/native-scenarios.yml
+    with:
+      matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[0]) }}
+      ref: ${{ github.sha }}
+      retention_days: '30'
+
+  verdict:
+    needs: [plan, ceph]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/native-plan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: scenario-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/native-results
+      - name: Check every planned result on this commit
+        run: |
+          python3 tools/native_verdict.py --plan "$RUNNER_TEMP/native-plan/native-plan.json" \
+            --results "$RUNNER_TEMP/native-results" --sha "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Require successful planning and execution
+        if: always()
+        env:
+          PLAN: ${{ needs.plan.result }}
+          CEPH: ${{ needs.ceph.result }}
+        run: |
+          test "$PLAN" = success
+          test "$CEPH" = success
