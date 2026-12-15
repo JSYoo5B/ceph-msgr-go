@@ -1,11 +1,7 @@
 # Native scenarios and CI requests
 
-Automatic pull-request CI starts no cluster. It checks formatting, builds,
-vet, workflow syntax, the Python tools, product dependencies, unit and race
-tests and the fixture module's unit checks (`.github/workflows/ci.yml`,
-`code.yml`). Native scenarios against actual Ceph daemons run only when
-requested or on the weekly periodic run. How each tool decides is in its own
-docstring; this file says what an author declares and what an operator runs.
+[CONTRIBUTING.md](../../CONTRIBUTING.md#pull-request-checks) describes
+automatic checks. This guide covers the native catalog, selection and review.
 
 ## Adding a native test
 
@@ -334,6 +330,15 @@ resources never count. `result.json` reports it as `native_cleanup`:
 beside it lists what remained) or `inconclusive`. A test's own cleanup
 assertions and an evidence family's cleanup fields are not this record.
 
+[GitHub's job cache policy](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idcache-mode)
+uses scoped tokens. A caller's `cache-mode: read` allows restores and
+prevents saves throughout the called workflow, including arbitrary commands.
+A disallowed save logs a notice and continues. The request queue and both
+test calls apply this cap. Their reusable jobs inherit it. The separate
+periodic jobs run only on main and pass the workflow's own commit to the
+same runners with the default cache grant. The policy tests in
+`tools/quality/workflowcheck` follow calls and reject grant escalation.
+
 A request runs in the default branch's cache scope, so its jobs only read
 Go module and build caches: every job restores them once, before any step
 runs Go, and only a default-branch push, schedule or manual dispatch that
@@ -371,25 +376,10 @@ Only a same-repository pull request that changes nothing but `README.md` or
 
 ## Required pull request checks
 
-The `main` ruleset requires `Build, lint and unit tests` and `Fixture build
-and unit checks without a cluster` from GitHub Actions. GitHub evaluates an
-Actions check for a required status check only when its workflow run was
-started by `push`, `pull_request`, `pull_request_review`,
-`pull_request_target`, `deployment` or `deployment_status`; a
-`workflow_dispatch` run is not evaluated
-([troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
-In this repository `Basic CI` reaches a pull request head only through its
-`pull_request` trigger (its `push` trigger is limited to `main`), so those
-two checks come from the run that the pull request's own `opened`,
-`synchronize` or `reopened` activity starts. A manual dispatch of
-`Basic CI` on the head or on the test-merge commit runs the same jobs but
-cannot fill them, and the merge gate keeps reporting them as expected.
-
-The merge policy also needs `Quality tooling tests` and every
-`Vulnerabilities (...)` job of `Code quality` to succeed. Those are not
-ruleset contexts, and the policy does not restrict the event: a successful
-`Code quality` run dispatched on the exact head under review is valid
-evidence for them.
+See [the required checks and rollout procedure](../../CONTRIBUTING.md#pull-request-checks).
+Only runs from a pull request event count here. A manual dispatch on the
+same commit cannot fill those contexts
+([GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 
 When a head has no `pull_request` run of `Basic CI`
 (`gh api "repos/{owner}/{repo}/actions/runs?head_sha=<sha>"`), first rule
@@ -397,9 +387,7 @@ out the reasons GitHub starts none while working normally
 ([`pull_request` event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)):
 a merge conflict (`mergeable: false`, `mergeable_state: dirty`; resolve it
 instead of re-triggering), the trigger configuration of the pull request's
-workflows (activity `types`, `branches` and `paths` filters; none are set
-on the `pull_request` triggers of `ci.yml`, `code.yml` and
-`structural-collect.yml` today), a skip instruction such as `[skip ci]` in
+workflows (activity types, branch and path filters), a skip instruction such as `[skip ci]` in
 the head commit message, and a fork pull request whose workflows still need
 a maintainer's approval. A workflow GitHub cannot parse leaves a failed run,
 and a concurrency group or a job condition leaves a canceled or skipped one,
