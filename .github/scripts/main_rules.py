@@ -41,7 +41,7 @@ def requested_delivered(sha):
     # earlier bot record. The state itself belongs to pre-merge review.
     for page in pages(f"commits/{sha}/statuses?per_page=100"):
         for status in page:
-            if status["context"] == REQUESTED:
+            if status["context"].casefold() == REQUESTED.casefold():
                 return (status.get("creator") or {}).get("login") == "github-actions[bot]"
     return False
 

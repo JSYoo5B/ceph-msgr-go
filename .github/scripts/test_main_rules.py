@@ -64,8 +64,10 @@ class MainRules(unittest.TestCase):
         jobs = [{"jobs": [{"name": baseline}, {"name": requested}]}]
         for path, statuses, gaps in [
             (run["path"], [[], [status]], set()),
+            (run["path"], [[dict(status, context=requested.upper())]], set()),
             (run["path"], [[]], {requested}),
             (run["path"], [[dict(status, creator={"login": "other"}), status]], {requested}),
+            (run["path"], [[dict(status, context=requested.lower(), creator={"login": "other"})], [status]], {requested}),
             ("another.yml", [[status, dict(status, context=baseline)]], {baseline}),
         ]:
             with self.subTest(path=path, statuses=statuses):
