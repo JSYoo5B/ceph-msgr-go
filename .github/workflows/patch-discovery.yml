@@ -1,0 +1,40 @@
+name: Tentacle patch discovery
+
+# Observations only. The native jobs keep their own results even if another
+# source is unavailable. This workflow never changes the supported image.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: read
+    outputs:
+      batch: ${{ steps.cells.outputs.batch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: List pinned discovery cells
+        id: cells
+        run: |
+          python3 tools/patch_discovery.py > "$RUNNER_TEMP/discovery.json"
+          echo "batch=$(cat "$RUNNER_TEMP/discovery.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: discovery-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/discovery.json
+          retention-days: 30
+          if-no-files-found: error
+
+  observe:
+    needs: plan
+    cache-mode: read
+    uses: ./.github/workflows/native-scenarios.yml
+    with:
+      campaign: discovery
+      matrix: ${{ needs.plan.outputs.batch }}

@@ -17,7 +17,7 @@ class PullTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(native_pull.subprocess, "run", side_effect=results) as run, \
                 mock.patch.object(native_pull.time, "sleep") as sleep, redirect_stdout(io.StringIO()) as log:
-            code = native_pull.pull("image", "fixture", limit, directory)
+            code = native_pull.pull(["docker", "pull", "image"], "fixture", limit, directory)
             text = (Path(directory) / "pull-fixture.json").read_text()
             self.assertNotIn("private", text + log.getvalue())
             records = json.loads(text)
@@ -31,12 +31,12 @@ class PullTests(unittest.TestCase):
                                         "unexpected status from HEAD request to https://registry: 503 Service Unavailable",
                                         ""]), ["transport", "http_5xx", "success"])
         for message in ("connection reset by peer", "unexpected EOF", "net/http: TLS handshake timeout",
-                        "HTTP/1.1 500", "received unexpected HTTP status: 502 Bad Gateway"):
+                        "HTTP/1.1 500", "unexpected status from HEAD request: 503", "received unexpected HTTP status: 502 Bad Gateway"):
             with self.subTest(message=message):
                 self.assertEqual(self.simulate([message, ""])[-1], "success")
 
     def test_do_not_retry_client_errors_or_unclassified_failures(self):
-        for message in ("status code: 404", "HTTP 429: i/o timeout", "HTTP 500: HTTP 401 Unauthorized"):
+        for message in ("status code: 404", "404 Not Found: i/o timeout", "HTTP 429: i/o timeout", "HTTP 500: HTTP 401 Unauthorized"):
             self.assertEqual(self.simulate([message]), ["http_4xx"])
         for message in ("unauthorized", "disk full", "certificate signed by unknown authority"):
             self.assertEqual(self.simulate([message]), ["other"])

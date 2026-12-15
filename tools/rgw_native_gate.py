@@ -32,10 +32,12 @@ import re
 import sys
 from pathlib import Path
 
+import native_env
+
 # The module path in integration/fixture/go.mod; every checkpoint lives in its root package.
 PACKAGE = "github.com/JSYoo5B/ceph-msgr-go/integration/fixture"
 SOURCE = "7f793731f1b39eb4f465e960113d2363c311b964"
-IMAGE_DIGEST = "6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
+IMAGE_DIGEST = native_env.IMAGE.split("@sha256:")[1]
 # Match rgwNativeCallMethods in integration/fixture, including its eight-call bound.
 CALL_METHOD = re.compile(r"(?:\[|,)call ([a-z_]+\.[a-z_]+)(?:[ ,\]]|$)")
 CLEANUP = re.compile(r"RGW_NATIVE_CLEANUP independent inspection confirms containers=([1-9][0-9]*) volumes=([1-9][0-9]*) network=removed")

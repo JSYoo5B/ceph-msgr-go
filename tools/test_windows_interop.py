@@ -622,7 +622,10 @@ class WindowsProfilesTest(unittest.TestCase):
                 self.assertEqual(rows[row].get("runtime"), "host")
                 self.assertEqual(rows[row].get("family"), "4")
                 self.assertNotIn("image", rows[row])
-        self.assertIn(verifier.IMAGE, (verifier.PROJECT / ".github/workflows/native-scenarios.yml").read_text(encoding="utf-8"))
+        self.assertEqual(verifier.IMAGE, scenario_plan.native_env.IMAGE)
+        workflow = (verifier.PROJECT / ".github/workflows/native-scenarios.yml").read_text(encoding="utf-8")
+        self.assertIn('image=$(python3 "$RUNNER_TEMP/native_env.py" image)', workflow)
+        self.assertIn("IMAGE: ${{ matrix.image || steps.preserve_tools.outputs.image }}", workflow)
 
     def test_each_test_is_a_test_of_its_row_in_its_suite_package(self):
         rows = {entry["id"]: entry["params"] for entry in scenario_plan.load_catalog()}

@@ -132,6 +132,8 @@ jobs:
           # The run step forwards the job's matrix to the runner alone with
           # this helper, so no row parameter reaches a trusted step.
           cp .trusted-native/tools/native_env.py "$RUNNER_TEMP/native_env.py"
+          image=$(python3 "$RUNNER_TEMP/native_env.py" image)
+          echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Ask the trusted collector for the job's evidence family
         id: evidence_family
         env:
@@ -180,7 +182,7 @@ jobs:
       - name: Identify the fixture image cache
         id: image_cache
         env:
-          IMAGE: ${{ matrix.image || 'quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9' }}
+          IMAGE: ${{ matrix.image || steps.preserve_tools.outputs.image }}
         run: |
           # Only immutable references may share an archive across runs.
           if [[ "$IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
@@ -208,14 +210,14 @@ jobs:
         id: image_pull
         timeout-minutes: 5
         env:
-          IMAGE: ${{ matrix.image || 'quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9' }}
+          IMAGE: ${{ matrix.image || steps.preserve_tools.outputs.image }}
         run: |
           # docker save/load can lose RepoDigests. Always pull the original
           # reference to restore its identity, reusing the cached local layers.
           # The pinned reference is a multi-platform index; the architecture
           # Docker pulled for this runner goes to the result
           # (native_terminal.py), which compares it with the planned one.
-          python3 "$RUNNER_TEMP/native_pull.py" fixture "$IMAGE" --directory "$RUNNER_TEMP"
+          python3 "$RUNNER_TEMP/native_pull.py" fixture docker pull "$IMAGE" --directory "$RUNNER_TEMP"
           echo "architecture=$(docker image inspect --format '{{.Architecture}}' "$IMAGE" || true)" >> "$GITHUB_OUTPUT"
           echo "image_id=$(docker image inspect --format '{{.Id}}' "$IMAGE")" >> "$GITHUB_OUTPUT"
       - name: Prepare a bounded shared fixture image archive
@@ -227,7 +229,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 5
         env:
-          IMAGE: ${{ matrix.image || 'quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9' }}
+          IMAGE: ${{ matrix.image || steps.preserve_tools.outputs.image }}
         run: |
           mkdir -p "$RUNNER_TEMP/ceph-image-cache"
           archive="$RUNNER_TEMP/ceph-image-cache/image.tar"
@@ -289,7 +291,7 @@ jobs:
         if: matrix.osd_native_clients == '1' && steps.clients_cached.outputs.ready != 'true'
         timeout-minutes: 20
         env:
-          IMAGE: quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9
+          IMAGE: ${{ steps.preserve_tools.outputs.image }}
         run: |
           # An owned disposable container of the pinned image builds them;
           # the tested revision's tools are mounted read-only.
@@ -345,7 +347,7 @@ jobs:
         id: reaper_pull
         timeout-minutes: 5
         run: |
-          python3 "$RUNNER_TEMP/native_pull.py" reaper testcontainers/ryuk:0.14.0 --directory "$RUNNER_TEMP"
+          python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull testcontainers/ryuk:0.14.0 --directory "$RUNNER_TEMP"
       - name: Stage the isolated diagnostics probe and build its reference binary
         id: probe_build
         if: inputs.diagnostics_probe
@@ -588,6 +590,7 @@ jobs:
             reaper_pull ${{ steps.reaper_pull.outcome }} ${{ steps.reaper_pull.conclusion }}
             probe_build ${{ steps.probe_build.outcome }} ${{ steps.probe_build.conclusion }}
             inventory_before ${{ steps.inventory_before.outcome }} ${{ steps.inventory_before.conclusion }}
+          DISCOVERY_PATCH: ${{ inputs.campaign == 'discovery' && matrix.release || '' }}
           DIAGNOSTICS_PROBE: ${{ inputs.diagnostics_probe }}
           QUALIFICATION: ${{ inputs.release_retry }}
           CLEANUP_OUTCOME: ${{ steps.inventory_after.outcome }}
@@ -602,7 +605,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
-          IMAGE: ${{ matrix.image || 'quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9' }}
+          IMAGE: ${{ matrix.image || steps.preserve_tools.outputs.image }}
           # The architecture the plan chose (scenario_plan.py ARCHITECTURES)
           # and the one Docker pulled; the recorder reads the runner's own
           # RUNNER_ARCH and the fixture's manifest beside them.

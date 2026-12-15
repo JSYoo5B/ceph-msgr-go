@@ -11,10 +11,10 @@ import time
 # even if another layer reports a timeout or a 500 for the same request.
 STATUS = re.compile(
     r"\b(?:HTTP(?:/\d(?:\.\d)?)?|(?:unexpected )?status(?: code)?|response code)"
-    r"[ :=]+([45][0-9]{2})\b|:\s*([45][0-9]{2})\s+[A-Z]", re.I)
+    r"[ :=]+([45][0-9]{2})\b|(?:^|:\s*)([45][0-9]{2})(?:\s+[A-Z]|$)", re.I | re.M)
 TRANSPORT = re.compile(
     r"\b(?:i/o timeout|connection (?:reset by peer|refused|timed out)|"
-    r"TLS handshake timeout|temporary failure in name resolution|"
+    r"TLS handshake timeout|context deadline exceeded|temporary failure in name resolution|"
     r"network is unreachable|unexpected EOF|timeout awaiting response headers|"
     r"no such host|net/http: request canceled while waiting for connection)\b|"
     r"(?:Get|Head) [^\n]+: EOF\b", re.I)
@@ -31,7 +31,7 @@ def classify(message):
     return "other"
 
 
-def pull(image, role, attempts, directory):
+def pull(command, role, attempts, directory):
     path = Path(directory) / ("pull-" + role + ".json")
     records = []
     for attempt in range(1, attempts + 1):
@@ -39,7 +39,7 @@ def pull(image, role, attempts, directory):
         record = {"attempt": attempt, "outcome": "started"}
         records.append(record)
         path.write_text(json.dumps(records))
-        result = subprocess.run(["docker", "pull", image], capture_output=True,
+        result = subprocess.run(command, capture_output=True,
                                 text=True, errors="replace")
         outcome = classify(result.stderr + "\n" + result.stdout) if result.returncode else "success"
         record.update(outcome=outcome, exit_code=result.returncode)
@@ -53,7 +53,10 @@ def pull(image, role, attempts, directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("role", choices=["fixture", "reaper"])
+    parser.add_argument("engine", choices=["docker"])
+    parser.add_argument("operation", choices=["pull"])
     parser.add_argument("image")
     parser.add_argument("--directory", required=True)
     args = parser.parse_args()
-    raise SystemExit(pull(args.image, args.role, 3 if args.role == "fixture" else 5, args.directory))
+    command = [args.engine, args.operation, args.image]
+    raise SystemExit(pull(command, args.role, 3 if args.role == "fixture" else 5, args.directory))
