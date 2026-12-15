@@ -280,3 +280,90 @@ func TestOutboundWrittenInCountsDistinctGenerations(t *testing.T) {
 		t.Fatal("more after a later generation", o.writtenMore)
 	}
 }
+
+// With no transport goroutines, only received can own the mutex at the
+// barrier. TryLock establishes exclusion independently of scheduling.
+//
+//spec:unit MDS daemon peer and client sessions
+func TestLosslessDecodeSerializesPublication(t *testing.T) {
+	for _, op := range []string{"state", "next", "send", "close"} {
+		t.Run(op, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			entered, resume := make(chan struct{}), make(chan struct{})
+			r := &Lossless{links: make(map[ceph.Address]*Link)}
+			r.config = LosslessConfig{MaxInboundMessages: 1, MaxQueued: 1, MessageLimit: 1024,
+				DecodeSession: func(_ *Link, id LinkIdentity, _ message.Message) (any, error) {
+					close(entered)
+					select {
+					case <-resume:
+						return id.Generation, nil
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				},
+			}
+			l := r.newLinkLocked(nil)
+			l.beginSessionLocked()
+			received := make(chan bool, 1)
+			go func() { received <- l.received(0, message.Message{Sequence: 1}) }()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("decoder did not start")
+			}
+			if l.mu.TryLock() {
+				l.mu.Unlock()
+				t.Fatal("decoder ran outside the link lock")
+			}
+			started, finished := make(chan struct{}), make(chan error, 1)
+			go func() {
+				close(started)
+				var err error
+				switch op {
+				case "state":
+					if l.State().InSeq != 1 {
+						err = errors.New("snapshot preceded publication")
+					}
+				case "next":
+					var m LinkMessage
+					m, err = l.Next(ctx)
+					if err == nil && (m.Message.Sequence != 1 || m.Decoded != uint64(1)) {
+						err = errors.New("wrong delivery")
+					}
+				case "send":
+					_, err = l.Send(ctx, 1, ping(1))
+				case "close":
+					l.Close()
+				}
+				finished <- err
+			}()
+			<-started
+			select {
+			case err := <-finished:
+				t.Fatalf("%s completed during decode: %v", op, err)
+			default:
+			}
+			close(resume)
+			select {
+			case ok := <-received:
+				if !ok {
+					t.Fatal("receive rejected")
+				}
+			case <-ctx.Done():
+				t.Fatal("receive stalled")
+			}
+			select {
+			case err := <-finished:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatal("operation stalled")
+			}
+			if state := l.State(); state.InSeq != 1 || state.Closed != (op == "close") || (op == "send" && state.Queued != 1) {
+				t.Fatalf("after decode: %+v", state)
+			}
+		})
+	}
+}
