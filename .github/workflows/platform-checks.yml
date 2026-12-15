@@ -79,7 +79,7 @@ jobs:
       # The Python tools list Go tests in every module, and the fixture module
       # needs Go 1.26 or later. They run first with Go 1.27.x; the product
       # steps below run with the matrix Go, installed after them.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache: false
@@ -92,7 +92,7 @@ jobs:
           rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
@@ -108,14 +108,14 @@ jobs:
           "$DIAGNOSTIC_PYTHON" -m unittest discover -s tools -p 'test_*.py'
       - name: Preserve failed merge proof runs
         if: failure() && steps.tools_suite.outcome == 'failure'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: merge-proof-${{ matrix.os }}-${{ matrix.go }}
           path: ${{ runner.temp }}/merge-proof/
           retention-days: 14
           if-no-files-found: warn
           compression-level: 9
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go }}
           cache: false
@@ -143,13 +143,13 @@ jobs:
         run: '"$DIAGNOSTIC_PYTHON" tools/product_dependencies.py'
       - name: Save the Go caches from the default branch
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
       - name: Preserve failed Go test events
         if: failure() && steps.unit_tests.outcome == 'failure'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: go-tests-${{ matrix.os }}-${{ matrix.go }}
           path: ${{ runner.temp }}/go-tests.jsonl
@@ -191,7 +191,7 @@ jobs:
           sparse-checkout: tools/go_cache.py
           sparse-checkout-cone-mode: false
       # Keep the Go 1.26+ Testcontainers module outside the product's Go 1.25 checks.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache: false
@@ -202,7 +202,7 @@ jobs:
           rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
@@ -215,7 +215,7 @@ jobs:
         run: go -C integration/fixture vet -mod=readonly ./...
       - name: Save the Go caches from the default branch
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
@@ -254,7 +254,7 @@ jobs:
             tools/go_cache.py
             tools/native_pull.py
           sparse-checkout-cone-mode: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: toolchain
         with:
           go-version: '1.27.x'
@@ -267,7 +267,7 @@ jobs:
           rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
@@ -295,13 +295,13 @@ jobs:
           CEPH_MSGR_TEST_DIAGNOSTICS: ${{ runner.temp }}/ceph-diagnostics
       - name: Save the Go caches from the default branch
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
       - name: Preserve failed Ceph race test logs and crash metadata
         if: failure() && steps.race_ceph.outcome == 'failure'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ceph-race-diagnostics
           path: |
@@ -319,7 +319,7 @@ jobs:
         run: python3 tools/scenario_history.py race
       - name: Keep compact platform history input
         if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: platform-history-${{ github.run_id }}-${{ github.run_attempt }}-race
           path: ${{ runner.temp }}/platform-history.json
@@ -362,7 +362,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools/go_cache.py
           sparse-checkout-cone-mode: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache: false
@@ -373,7 +373,7 @@ jobs:
           rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
@@ -386,7 +386,7 @@ jobs:
         run: python3 -m unittest discover -s tools -p 'test_*.py'
       - name: Preserve failed merge proof runs
         if: failure() && steps.tools_suite.outcome == 'failure'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: merge-proof-fuzz
           path: ${{ runner.temp }}/merge-proof/
@@ -398,13 +398,13 @@ jobs:
         run: python3 tools/fuzz_targets.py run --output "$RUNNER_TEMP/fuzz-results"
       - name: Save the Go caches from the default branch
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
       - name: Preserve fuzz execution evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-results
           path: ${{ runner.temp }}/fuzz-results/
@@ -451,7 +451,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools/go_cache.py
           sparse-checkout-cone-mode: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: toolchain
         with:
           go-version: '1.27.x'
@@ -464,7 +464,7 @@ jobs:
           rm -rf .go-cache-locator
       - name: Restore the Go caches
         id: go_cache_restore
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
@@ -528,7 +528,7 @@ jobs:
         run: python tools/windows_interop.py --distro $env:CEPH_MSGR_WSL_DISTRO --diagnostics "$env:RUNNER_TEMP/ceph-windows-diagnostics"
       - name: Save the Go caches from the default branch
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
@@ -539,7 +539,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'WSL2 fixture cleanup failed' }
       - name: Preserve Windows interoperability evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ceph-windows-evidence
           path: ${{ runner.temp }}/ceph-windows-diagnostics/
@@ -555,7 +555,7 @@ jobs:
         run: python tools/scenario_history.py windows-ceph
       - name: Keep compact platform history input
         if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: platform-history-${{ github.run_id }}-${{ github.run_attempt }}-windows-ceph
           path: ${{ runner.temp }}/platform-history.json
