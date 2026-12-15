@@ -374,6 +374,11 @@ jobs:
           test ! -e integration/diagnostics_probe_test.go
           cp tools/testdata/diagnostics_probe.go.txt integration/diagnostics_probe_test.go
           go test -c -o "$RUNNER_TEMP/probe.test" ./integration
+      - name: Stop before starting a fixture during release coverage
+        if: inputs.yield_to_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/periodic.py guard
       # The cleanup inventory's baseline: what the engine held before the
       # runner, and the runner's private TMPDIR and process token
       # (tools/native_inventory.py). Without it the record is inconclusive.
@@ -381,11 +386,6 @@ jobs:
         id: inventory_before
         continue-on-error: true
         run: python3 "$RUNNER_TEMP/native_inventory.py" snapshot --directory "$RUNNER_TEMP" >> "$GITHUB_OUTPUT"
-      - name: Stop before starting a fixture during release coverage
-        if: inputs.yield_to_release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/periodic.py guard
       - name: Real MON, MGR and opt-in OSD protocol verification
         id: ceph
         run: |
