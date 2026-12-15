@@ -100,7 +100,7 @@ type AcceptPolicy struct {
 	// lossless registry, whose Target and PeerID are then unset. A non-nil
 	// error refuses the peer without a frame.
 	CheckIdentity func(AcceptedPeer) error
-	// Lossless, when set, holds the sessions of its peer type (lossless.go):
+	// Lossless, when set, holds the sessions of its peer type:
 	// CLIENT_IDENT and SESSION_RECONNECT of that type are decided against
 	// its existing sessions, as native handle_existing_connection and
 	// handle_reconnect do, and an admitted connection is handed to its
@@ -247,7 +247,7 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 	}
 	defer func() {
 		// A claimed lossless session that this connection did not complete
-		// goes back to its previous state (lossless.go).
+		// goes back to its previous state.
 		if err != nil && a.claim != nil {
 			a.claim.abort(err)
 		}
@@ -430,7 +430,7 @@ func u64Payload(v uint64) []byte {
 }
 
 // The payload encoders below are the acceptor's control frames, compared
-// with natively assembled frames in accept_native_test.go.
+// with natively assembled frames in TestAcceptFramesMatchNativeAssembly.
 
 // helloPayload is this entity type and the peer's socket address.
 func (a *acceptor) helloPayload() []byte {

@@ -3,7 +3,7 @@
 // commands, CephFS MDS sessions with their requests, capabilities and
 // reconnect, and the MON FSMap-user and MDSMap watches. Callers own command
 // construction, result interpretation and path, inode, cache and writeback
-// state. See README.md for the current verification status.
+// state.
 //
 // The functions of this package take the control.Client that owns the
 // connection: Open, WatchFSMapUser, WatchMaps and ClientFeatures. The context

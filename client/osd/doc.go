@@ -2,8 +2,7 @@
 // Tentacle OSD daemons over authenticated msgr2.1, on a control.Client:
 // bounded object requests, OSD and PG commands, watch and notify, and the MON
 // OSD map watch and request. Callers own placement, command construction,
-// result interpretation and management policy. See README.md for the current
-// verification status.
+// result interpretation and management policy.
 //
 // The functions of this package take the control.Client that owns the
 // connection: Open, WatchMaps and RequestMaps. The context that opens a
