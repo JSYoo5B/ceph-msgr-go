@@ -16,7 +16,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// ErrConnectionLimit means the client has no free OSD connection slot.
 var ErrConnectionLimit = errors.New("ceph: OSD connection limit reached")
+
+// ErrTargetChanged means the same OSD ID is already bound to another target.
 var ErrTargetChanged = errors.New("ceph: OSD ID already has a different connection target")
 
 // Target is chosen by the caller's routing layer. ID is the nonnegative OSD

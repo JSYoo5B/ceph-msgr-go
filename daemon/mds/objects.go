@@ -200,7 +200,9 @@ func (s *ObjectSession) Features() uint64 { return s.features }
 
 // Done is closed once the session has ended; Err is then its cause.
 func (s *ObjectSession) Done() <-chan struct{} { return s.session.Done() }
-func (s *ObjectSession) Err() error            { return s.session.Err() }
+
+// Err returns the session's terminal cause, or nil while it is live.
+func (s *ObjectSession) Err() error { return s.session.Err() }
 
 // Next returns the oldest undelivered inbound message that answered no
 // request (Peer is OSD; its segments are raw). After the session ended

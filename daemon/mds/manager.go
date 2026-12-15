@@ -183,7 +183,9 @@ func (s *ManagerSession) Features() uint64 { return s.peer.features }
 
 // Done is closed once the session has ended; Err is then its cause.
 func (s *ManagerSession) Done() <-chan struct{} { return s.peer.session.Done() }
-func (s *ManagerSession) Err() error            { return s.peer.session.Err() }
+
+// Err returns the session's terminal cause, or nil while it is live.
+func (s *ManagerSession) Err() error { return s.peer.session.Err() }
 
 // Next returns the oldest undelivered inbound message (Peer is MGR). After
 // the session ended and its queue drained it returns ErrPeerExpired with

@@ -24,12 +24,25 @@ const DefaultLimit = 16 << 20
 // what is encoded is the caller's responsibility.
 type Encoder struct{ Data []byte }
 
-func (e *Encoder) U8(v uint8)      { e.Data = append(e.Data, v) }
-func (e *Encoder) U16(v uint16)    { e.Data = binary.LittleEndian.AppendUint16(e.Data, v) }
-func (e *Encoder) U32(v uint32)    { e.Data = binary.LittleEndian.AppendUint32(e.Data, v) }
-func (e *Encoder) U64(v uint64)    { e.Data = binary.LittleEndian.AppendUint64(e.Data, v) }
-func (e *Encoder) Raw(v []byte)    { e.Data = append(e.Data, v...) }
-func (e *Encoder) Bytes(v []byte)  { e.U32(uint32(len(v))); e.Raw(v) }
+// U8 appends v as a byte.
+func (e *Encoder) U8(v uint8) { e.Data = append(e.Data, v) }
+
+// U16 appends v as a little-endian uint16.
+func (e *Encoder) U16(v uint16) { e.Data = binary.LittleEndian.AppendUint16(e.Data, v) }
+
+// U32 appends v as a little-endian uint32.
+func (e *Encoder) U32(v uint32) { e.Data = binary.LittleEndian.AppendUint32(e.Data, v) }
+
+// U64 appends v as a little-endian uint64.
+func (e *Encoder) U64(v uint64) { e.Data = binary.LittleEndian.AppendUint64(e.Data, v) }
+
+// Raw appends a copy of v without a length prefix.
+func (e *Encoder) Raw(v []byte) { e.Data = append(e.Data, v...) }
+
+// Bytes appends a uint32 length followed by a copy of v. Its length must fit in uint32.
+func (e *Encoder) Bytes(v []byte) { e.U32(uint32(len(v))); e.Raw(v) }
+
+// String appends the bytes of v with a uint32 length prefix.
 func (e *Encoder) String(v string) { e.Bytes([]byte(v)) }
 
 // Struct appends a versioned struct: version, compat and the length-prefixed
@@ -94,6 +107,8 @@ func (d *Decoder) Raw(n uint32) []byte {
 	d.pos += int(n)
 	return p
 }
+
+// U8 reads a byte or returns zero on error. Check Err after reading.
 func (d *Decoder) U8() uint8 {
 	p := d.Raw(1)
 	if p == nil {
@@ -101,6 +116,8 @@ func (d *Decoder) U8() uint8 {
 	}
 	return p[0]
 }
+
+// U16 reads a little-endian uint16 or returns zero on error. Check Err after reading.
 func (d *Decoder) U16() uint16 {
 	p := d.Raw(2)
 	if p == nil {
@@ -108,6 +125,8 @@ func (d *Decoder) U16() uint16 {
 	}
 	return binary.LittleEndian.Uint16(p)
 }
+
+// U32 reads a little-endian uint32 or returns zero on error. Check Err after reading.
 func (d *Decoder) U32() uint32 {
 	p := d.Raw(4)
 	if p == nil {
@@ -115,6 +134,8 @@ func (d *Decoder) U32() uint32 {
 	}
 	return binary.LittleEndian.Uint32(p)
 }
+
+// U64 reads a little-endian uint64 or returns zero on error. Check Err after reading.
 func (d *Decoder) U64() uint64 {
 	p := d.Raw(8)
 	if p == nil {

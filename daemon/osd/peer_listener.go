@@ -120,7 +120,9 @@ func (s *PeerSession) Identity() PeerIdentity { return s.identity.clone() }
 
 // Done is closed once the session has ended; Err is then its cause.
 func (s *PeerSession) Done() <-chan struct{} { return s.peer.session.Done() }
-func (s *PeerSession) Err() error            { return s.peer.session.Err() }
+
+// Err returns the session's terminal cause, or nil while it is live.
+func (s *PeerSession) Err() error { return s.peer.session.Err() }
 
 // Next returns the oldest undelivered inbound message with its raw
 // segments (Peer is the PeerType). On a public session an MOSDOp, an

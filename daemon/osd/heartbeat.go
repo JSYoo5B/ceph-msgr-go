@@ -133,7 +133,9 @@ func (h *HeartbeatSession) Identity() HeartbeatIdentity { return h.identity.clon
 
 // Done is closed once the session has ended; Err is then its cause.
 func (h *HeartbeatSession) Done() <-chan struct{} { return h.peer.session.Done() }
-func (h *HeartbeatSession) Err() error            { return h.peer.session.Err() }
+
+// Err returns the session's terminal cause, or nil while it is live.
+func (h *HeartbeatSession) Err() error { return h.peer.session.Err() }
 
 // Next returns the oldest undelivered inbound message (Peer is OSD; a
 // MOSDPing 5/4 is decoded into Ping, and one that does not decode ends the

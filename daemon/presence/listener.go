@@ -204,6 +204,7 @@ type ListenerState struct {
 	LastAccepted PeerIdentity
 }
 
+// MaxRecentRefusals bounds the recent refusals and failures in ListenerState.
 const MaxRecentRefusals = 32
 
 // Listener accepts OSD and client sessions for one daemon. The MDS
@@ -316,6 +317,8 @@ func (l *Listener) identity(peer messenger.AcceptedPeer, serverID uint64, remote
 	}
 }
 
+// RemoteOf returns the remote TCP endpoint with IPv4-mapped addresses
+// unmapped, or the zero value for other address types.
 func RemoteOf(conn net.Conn) netip.AddrPort {
 	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 		endpoint := tcp.AddrPort()
@@ -680,6 +683,7 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 // cause (messenger.ErrClosed after Close).
 func (p *Peer) Done() <-chan struct{} { return p.session.Done() }
 
+// Err returns the session's terminal cause, or nil while it is live.
 func (p *Peer) Err() error { return p.session.Err() }
 
 // Close ends the session and waits for its workers. The stock peer sees a

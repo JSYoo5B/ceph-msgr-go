@@ -16,9 +16,13 @@ import (
 )
 
 var (
-	ErrBackoff             = errors.New("ceph: OSD object admission blocked by backoff")
-	ErrBackoffOverflow     = errors.New("ceph: OSD backoff queue or active set exceeded")
-	ErrBackoffIdentity     = errors.New("ceph: OSD backoff does not belong to this live connection")
+	// ErrBackoff refuses admission of a request matching an active block.
+	ErrBackoff = errors.New("ceph: OSD object admission blocked by backoff")
+	// ErrBackoffOverflow signals exhaustion of the backoff queue or active set.
+	ErrBackoffOverflow = errors.New("ceph: OSD backoff queue or active set exceeded")
+	// ErrBackoffIdentity rejects an acknowledgement for a different or stale block.
+	ErrBackoffIdentity = errors.New("ceph: OSD backoff does not belong to this live connection")
+	// ErrBackoffAcknowledged means the acknowledgement is already queued.
 	ErrBackoffAcknowledged = errors.New("ceph: OSD backoff acknowledgement already queued")
 )
 

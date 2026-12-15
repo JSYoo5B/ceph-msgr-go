@@ -103,6 +103,8 @@ type Reply struct {
 	Received                 time.Time
 }
 
+// DecodeTrace decodes the reply's trace using IsDentry and IsTarget to
+// select the records present on the wire.
 func (r Reply) DecodeTrace() (cephmds.Trace, error) {
 	return mdsproto.DecodeTrace(r.Trace, r.IsDentry, r.IsTarget)
 }
@@ -122,6 +124,7 @@ func (r Reply) DecodeCreateExtra() (cephmds.CreateExtra, error) {
 	return mdsproto.DecodeCreateExtra(r.Extra)
 }
 
+// DecodeSnapTrace decodes the snapshot realm records in the reply's SnapTrace.
 func (r Reply) DecodeSnapTrace() ([]cephmds.SnapRealm, error) {
 	return mdsproto.DecodeSnapTrace(r.SnapTrace)
 }

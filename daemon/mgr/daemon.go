@@ -85,7 +85,7 @@ type Options struct {
 	DialContext       func(context.Context, string, string) (net.Conn, error)
 }
 
-// MgrBeacon is the consumer's beacon content. Native standby sends
+// Beacon is the consumer's beacon content. Native standby sends
 // Available false with no Addresses; an active daemon sends the addresses
 // stock OSDs then select from the published map. Commands are what native
 // MGR includes in its first available beacon. Every field is carried
@@ -102,7 +102,7 @@ type Beacon struct {
 	Clients   []cephmaps.MgrClient
 }
 
-// MgrRole is this daemon's place in one MgrMap, decided by stock MON.
+// Role is this daemon's place in one MgrMap, decided by stock MON.
 type Role uint8
 
 const (

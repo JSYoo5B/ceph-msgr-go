@@ -140,6 +140,8 @@ type Transport struct {
 // here and are ever negotiated.
 type Compression uint32
 
+// The compression IDs include methods that can be identified on the wire
+// even when they cannot be negotiated by this implementation.
 const (
 	CompressionNone   = Compression(transport.CompAlgNone)
 	CompressionSnappy = Compression(transport.CompAlgSnappy)

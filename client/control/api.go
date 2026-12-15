@@ -16,6 +16,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// ErrManagerChanged indicates that the active manager changed. A command
+// already in flight may still have executed on the previous manager.
 var ErrManagerChanged = errors.New("ceph: active manager changed")
 
 // ErrMalformedMessage identifies invalid Messenger framing or message encoding.
@@ -24,6 +26,8 @@ var ErrManagerChanged = errors.New("ceph: active manager changed")
 // Started commands still have an messenger.OutcomeUnknownError and are never replayed.
 var ErrMalformedMessage = message.ErrFrame
 
+// Options configures the client's identity, monitor endpoints, protocol
+// profiles and resource limits before Dial establishes any sessions.
 type Options struct {
 	// Monitors are host:port endpoints, optionally prefixed with v2: and
 	// suffixed with /nonce. IPv6 addresses must be bracketed; %zone is unsupported.

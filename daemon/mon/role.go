@@ -300,6 +300,9 @@ func (p *Peer) decoded(m InboundMessage) InboundMessage {
 // SendState is a send's outcome so far.
 type SendState uint8
 
+// A send progresses from queued to written. Acknowledged means the peer's
+// Messenger received it. Not sent and uncertain distinguish a discard before
+// any write from a discard without acknowledgement after a write.
 const (
 	SendQueued       = SendState(messenger.SendQueued)
 	SendWritten      = SendState(messenger.SendWritten)
@@ -1327,7 +1330,9 @@ func frameFits(m message.Message, limit uint32) error {
 
 // Done is closed when the session ended; Err is then its cause.
 func (s *MgrSession) Done() <-chan struct{} { return s.session.Done() }
-func (s *MgrSession) Err() error            { return s.session.Err() }
+
+// Err returns the session's terminal cause, or nil while it is live.
+func (s *MgrSession) Err() error { return s.session.Err() }
 
 // Close is idempotent.
 func (s *MgrSession) Close() error {

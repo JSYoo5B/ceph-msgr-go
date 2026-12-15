@@ -46,6 +46,7 @@ func managerModules(modules []cephmaps.ModuleInfo) []cephmaps.ModuleInfo {
 	return out
 }
 
+// NewManagerMap returns a snapshot of m with independent maps and slices.
 func NewManagerMap(m cephmaps.Mgr) ManagerMap {
 	out := ManagerMap{
 		Epoch: m.Epoch, ActiveGlobalID: m.GlobalID, ActiveName: m.Name, Available: m.Available,
