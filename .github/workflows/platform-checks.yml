@@ -10,6 +10,10 @@ on:
         description: Per-job conclusions for required CI, including skipped jobs
         value: ${{ toJSON(jobs) }}
     inputs:
+      yield_to_release:
+        description: Recheck release activity after the scheduled job leaves the queue
+        type: boolean
+        default: false
       matrix:
         description: Scenario plan containing selected fixed check IDs
         required: true
@@ -19,8 +23,8 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
+# Callers supply contents: read. Periodic also grants actions: read
+# for the release check after leaving the concurrency queue.
 
 defaults:
   run:
@@ -254,6 +258,11 @@ jobs:
             tools/go_cache.py
             tools/native_pull.py
           sparse-checkout-cone-mode: false
+      - name: Recheck the release queue before preparing native dependencies
+        if: inputs.yield_to_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/periodic.py guard
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: toolchain
         with:
@@ -280,6 +289,11 @@ jobs:
         timeout-minutes: 5
         run: |
           python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull testcontainers/ryuk:0.14.0 --directory "$RUNNER_TEMP"
+      - name: Stop before starting a fixture during release coverage
+        if: inputs.yield_to_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/periodic.py guard
       - name: Race detector with actual Tentacle MON and MGR sessions
         id: race_ceph
         run: |
@@ -451,6 +465,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools/go_cache.py
           sparse-checkout-cone-mode: false
+      - name: Recheck the release queue before preparing native dependencies
+        if: inputs.yield_to_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/periodic.py guard
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: toolchain
         with:
@@ -522,6 +541,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'WSL2 fixture startup failed' }
       # One fixture per catalog row of tools/windows_interop.py, in turn. The
       # step bound leaves the WSL removal and the evidence upload their time.
+      - name: Stop before starting a fixture during release coverage
+        if: inputs.yield_to_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/periodic.py guard
       - name: Execute Windows binaries against real MON, MGR, OSD and MDS
         id: windows_ceph
         timeout-minutes: 40

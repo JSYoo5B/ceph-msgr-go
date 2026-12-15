@@ -252,8 +252,24 @@ gh workflow run ci-command.yml --ref main \
   -f pull_request=123 -f selectors='unit fixture-tools'
 ```
 
-`periodic.yml` runs every row but the long rows, and every check suite, on
-`main` every Sunday.
+### Periodic coverage
+
+Dispatch `gh workflow run periodic.yml --ref main` for the default catalog
+(all except long rows) and every check suite. On Sundays the same workflow
+keeps every fixed check and samples up to 21 default native rows on main.
+That caps the native matrix at three waves of seven before fixture sharing.
+Eight of 21 slots go to the least observed rows, with random tie breaking.
+The remaining 13 are drawn uniformly without replacement from the rest.
+An absent history branch starts all counts at zero. Read errors stop planning.
+
+The first attempt freezes `native-plan-<run>` for 30 days. A rerun of the
+planner downloads it by run ID and fails if it is missing. A scheduled run
+defers both matrices when `release.yml` is active, including rehearsals and
+replays. A deferred run supplies no verdict or history. Rerun all jobs to
+resume the same plan. Each scheduled fixture job checks again before launch.
+A late conflict fails that job so a partial run cannot pass. Already running
+fixtures finish normally. Manual runs do not yield. Both paths keep the
+ordinary failure annotations, diagnostics and aggregate verdict.
 
 ### Requiring requested CI before a merge
 
@@ -411,6 +427,12 @@ available. Platform snapshots must match the run, attempt and job in their
 artifact name. Newly recovered failures get notices for their original
 attempt, counting only earlier observations. Replaying stored rows adds
 no notices. A missing job supplies no observation.
+
+The writer rebuilds `periodic_counts` in `summary.json` from the unique
+attempt records. Each complete native job with a parent pass or failure
+counts once for each profile in its sequence, across source revisions.
+Cancelled jobs, partial sequences and platform jobs contribute nothing.
+These scheduling counts are separate from evidence of individual test success.
 
 `summary.json` groups rows by the ordered profile set, job kind, architecture,
 pinned image and resolved image ID, Go version, workflow revision and build

@@ -1,6 +1,6 @@
-name: Periodic full interoperability coverage
+name: Periodic interoperability coverage
 
-# Weekly full run of the scenario catalog on the default branch, independent of
+# Weekly sample or manual full run of the scenario catalog on the default branch, independent of
 # pull-request selection. The plan's native jobs run in batches of at most 256
 # (one matrix's limit), one batch at a time. Every scenario records its exact
 # commit and image in a scenario-* artifact kept for 30 days; the summary job
@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: periodic-${{ github.ref }}
@@ -28,12 +29,13 @@ env:
 
 jobs:
   plan:
-    name: Plan the full catalog
+    name: Freeze the coverage plan
     # Only this controller's own default-branch revision may refresh caches.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
+      deferred: ${{ steps.release.outputs.deferred }}
       matrix: ${{ steps.plan.outputs.matrix }}
       native: ${{ steps.plan.outputs.native }}
       checks: ${{ steps.plan.outputs.checks }}
@@ -76,27 +78,54 @@ jobs:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
           restore-keys: ${{ steps.go_cache.outputs.prefix }}
-      - name: Validate the catalog and select everything
-        id: plan
+      - name: Validate the catalog
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 tools/scenario_plan.py validate
-          python3 tools/scenario_plan.py plan --select all > "$RUNNER_TEMP/native-plan.json"
-          echo "matrix=$(cat "$RUNNER_TEMP/native-plan.json")" >> "$GITHUB_OUTPUT"
-          # Decisions read these small outputs, never an element of the plan.
-          python3 tools/scenario_plan.py outputs "$RUNNER_TEMP/native-plan.json" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
-          echo "scenarios=$(python3 tools/scenario_plan.py list | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
+      - name: Recover the original selection on every rerun
+        if: github.run_attempt != '1'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}
+      - name: Draw the scheduled sample
+        if: github.run_attempt == '1' && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/periodic.py sample > "$RUNNER_TEMP/selection"
+          args=(--select group:checks)
+          while read -r row; do args+=(--select "$row"); done < "$RUNNER_TEMP/selection"
+          python3 tools/scenario_plan.py plan "${args[@]}" > "$RUNNER_TEMP/native-plan.json"
+      - name: Select the full default catalog on manual dispatch
+        if: github.run_attempt == '1' && github.event_name == 'workflow_dispatch'
+        run: python3 tools/scenario_plan.py plan --select all > "$RUNNER_TEMP/native-plan.json"
       # The verdict judges the results against the plan that was dispatched.
       - name: Keep the dispatched plan
+        if: github.run_attempt == '1'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-plan-${{ github.run_id }}
           path: ${{ runner.temp }}/native-plan.json
           if-no-files-found: error
-          overwrite: true
           retention-days: 30
+
+      - name: Yield scheduled coverage to active release runs
+        id: release
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/periodic.py gate
+      - name: Dispatch the frozen plan
+        id: plan
+        if: steps.release.outputs.deferred != 'true'
+        run: |
+          plan="$RUNNER_TEMP/native-plan.json"
+          echo "matrix=$(cat "$plan")" >> "$GITHUB_OUTPUT"
+          python3 tools/scenario_plan.py outputs "$plan" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+          echo "scenarios=$(python3 tools/periodic.py count < "$plan")" >> "$GITHUB_OUTPUT"
 
   ceph:
     name: ceph
@@ -111,6 +140,7 @@ jobs:
         batch: ${{ fromJSON(needs.plan.outputs.matrix).batch_ids }}
     uses: ./.github/workflows/native-scenarios.yml
     with:
+      yield_to_release: ${{ github.event_name == 'schedule' }}
       matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[matrix.batch]) }}
       retention_days: '30'
       diagnostic_retention_days: '14'
@@ -118,16 +148,18 @@ jobs:
 
   checks:
     name: Platform checks
+    if: needs.plan.outputs.deferred != 'true'
     needs: plan
     uses: ./.github/workflows/platform-checks.yml
     with:
+      yield_to_release: ${{ github.event_name == 'schedule' }}
       matrix: ${{ needs.plan.outputs.checks }}
       ref: ${{ github.workflow_sha }}
 
   summary:
-    name: Full coverage verdict
+    name: Planned coverage verdict
     needs: [plan, ceph, checks]
-    if: always()
+    if: always() && needs.plan.outputs.deferred != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -178,7 +210,7 @@ jobs:
   history:
     name: History
     needs: [plan, ceph, checks]
-    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && needs.plan.result == 'success'
+    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && needs.plan.outputs.deferred != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
