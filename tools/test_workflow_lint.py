@@ -96,14 +96,49 @@ class QueueWorkflowTest(unittest.TestCase):
             self.assertIn(source.replace("      queue: max\n", "\n"), inputs)
             self.assertTrue(all("-stdin-filename" in call.args[0] for call in run.call_args_list))
 
+    def test_native_queues_bound_the_shared_runner_budget(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        expected = {
+            "native-scenarios.yml": {None: "ceph-native-batch"},
+            "msgr-capture-poc.yml": {"live": "ceph-native-standalone"},
+            "rgw-native.yml": {"native": "ceph-native-standalone"},
+            "platform-checks.yml": {"race": "ceph-native-standalone",
+                                    "windows-ceph": "ceph-native-standalone"},
+        }
+        for name, owners in expected.items():
+            with self.subTest(workflow=name):
+                self.assertEqual(lint.QUEUES[name], owners)
+                source = (workflows / name).read_text()
+                adapted = lint.queue_source(name, source)
+                self.assertEqual(adapted, "".join(
+                    "\n" if line.strip() == "queue: max" else line
+                    for line in source.splitlines(keepends=True)))
+                for before, after in [("queue: max", "queue: single"),
+                                      ("cancel-in-progress: false", "cancel-in-progress: true"),
+                                      ("group: ceph-native-", "group: other-")]:
+                    with self.assertRaises(ValueError):
+                        lint.queue_source(name, source.replace(before, after, 1))
+                with self.assertRaises(ValueError):
+                    lint.queue_source(name, source + "queue: max\n")
+        # One admitted batch and one shared standalone slot cannot exceed eight.
+        batch = (workflows / "native-scenarios.yml").read_text()
+        self.assertRegex(batch, r"(?m)^    strategy:\n      fail-fast: false\n      max-parallel: 7$")
+
     def test_repo_keeps_baseline_cancellation_and_request_status(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / ".github/workflows/ci-command.yml").read_text()
         lint.command_queue_source(source)
         pipeline = (root / ".github/workflows/ci-command-request.yml").read_text()
-        # The called pipeline holds no group of its own and no queue key.
-        self.assertNotIn("concurrency", pipeline)
-        self.assertNotRegex(pipeline, lint.QUEUE_KEY.pattern[1:].join(["(?m)^", ""]))
+        # Only publishers share the status queue. Holding it across the native
+        # run would block all other pull requests from updating their status.
+        for name, owners in (("ci-command-request.yml", ("request", "report")),
+                             ("requested-ci-gate.yml", ("evaluate",))):
+            text = (root / ".github/workflows" / name).read_text()
+            self.assertEqual(lint.QUEUES[name], dict.fromkeys(owners, "required-requested-ci"))
+            self.assertEqual(text.count("concurrency:"), len(owners))
+            lint.queue_source(name, text)
+            with self.assertRaises(ValueError):
+                lint.queue_source(name, text.replace("group: required-requested-ci", "group: other", 1))
         self.assertIn('context="ci-command/run-$GITHUB_RUN_ID/attempt-$GITHUB_RUN_ATTEMPT"', pipeline)
         self.assertEqual(pipeline.count("actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}"), 2)
         self.assertIn("needs.request.outputs.sha", pipeline)

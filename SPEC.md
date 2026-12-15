@@ -105,8 +105,10 @@ the `ceph` declarations. An item's unit evidence is its tests. Its
 native evidence is the CI result of the catalog rows (the `//scenario:row`
 declarations beside the native tests) whose tests exercise it; an item that
 no row exercises has no native evidence. Run results live in PR bodies,
-issue comments and CI results, not in the repository. A classification does
-not execute a test or establish every semantic promise of an advertised
+issue comments and CI results. The separate orphan branch `scenario-history`
+keeps normalized scheduled native observations and their same-configuration
+statistics outside the source tree. History is diagnostic only. A classification
+does not execute a test or establish every semantic promise of an advertised
 feature bit.
 
 Current code includes secure/CRC framing, CephX aes/aes256k, MON/MGR commands,

@@ -45,6 +45,7 @@ establishes nothing about whether the test ran or cleaned up, and a later
 attempt's artifacts never fill it.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -99,6 +100,90 @@ def architectures(env, root):
     return dict(planned_arch=planned, **observed, architecture_check=check)
 
 
+def preparation(env, root):
+    phases = {}
+    for row in env.get("PREPARATION", "").splitlines():
+        if row.strip():
+            name, outcome, conclusion = (row.split() + [UNOBSERVED, UNOBSERVED])[:3]
+            phases[name] = {"outcome": outcome, "conclusion": conclusion}
+    # Only the conclusion blocks execution. For example, docker load can
+    # fail and the subsequent pull still install the correct image.
+    failed = [name for name, phase in phases.items() if phase["conclusion"] == "failure"]
+    pulls = {}
+    for role in ("fixture", "reaper"):
+        path = root / ("pull-" + role + ".json")
+        if path.is_file():
+            try:
+                entries = json.loads(path.read_text())
+                for index, entry in enumerate(entries, 1):
+                    if (entry["attempt"] != index or index > 5
+                            or entry["outcome"] not in ("started", "transport", "http_4xx", "http_5xx", "other", "success")):
+                        raise ValueError("invalid image pull record")
+                pulls[role] = entries
+            except (ValueError, KeyError, TypeError):
+                # A killed pull may leave an incomplete record.
+                pulls[role] = [{"attempt": "unknown", "outcome": "interrupted"}]
+    return {"preparation": phases, "failed_preparation": failed, "pulls": pulls}
+
+
+def discovery_status(env, root, phases):
+    """Check the running daemon independently of the discovery tag."""
+    patch = env["DISCOVERY_PATCH"]
+    if "image_pull" in phases["failed_preparation"]:
+        return "artifact_unavailable"
+    path = root / FIXTURE_MANIFEST
+    try:
+        if path.stat().st_size > MANIFEST_LIMIT:
+            return UNOBSERVED
+        value = json.loads(path.read_text(encoding="utf-8"))
+        match = re.fullmatch(r"ceph version (20\.2\.\d+) \([a-f0-9]{40}\) tentacle \(stable\)",
+                             value["daemon_version"])
+        if (match and match[1] == patch and value["image"] == env["IMAGE"]
+                and value["image_id"] == env["PULLED_IMAGE_ID"]):
+            return "matched"
+    except (OSError, ValueError, KeyError, TypeError):
+        return UNOBSERVED
+    return "mismatched"
+
+
+def summary(path, result):
+    with open(path, "a", encoding="utf-8") as out:
+        print("### Native job phases\n\nPhase | Outcome | Conclusion\n--- | --- | ---", file=out)
+        for name, phase in result["preparation"].items():
+            print(name, phase["outcome"], phase["conclusion"], sep=" | ", file=out)
+        print("native |", result["test_result"], "|", result["test_evidence"], file=out)
+        print("cleanup |", result["cleanup_outcome"], "|", result["native_cleanup"], file=out)
+        if "patch_discovery_not_support" in result:
+            print("discovery image |", result["patch_discovery_not_support"], "| observation only", file=out)
+        print(file=out)
+        for role, attempts in result["pulls"].items():
+            for item in attempts:
+                print("- %s pull %s: %s" % (role, item["attempt"], item["outcome"]), file=out)
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def qualification_record(root, result):
+    """Freeze the compact record separately from the ordinary result upload."""
+    paths = ("ceph-tests.log", "scenario-result/result.json", "scenario-result/tests.json",
+             "scenario-result/cleanup-inventory.json", "scenario-result/evidence-collection.json",
+             "ceph-diagnostics/fixture-manifest.json", "release-retry.json",
+             "first-failure/ceph-tests.log", "first-failure/native-tests.json",
+             "first-failure/cleanup-inventory.json")
+    hashes = {name: sha256(root / name) for name in paths if (root / name).is_file()}
+    receipt = {"result": result, "sha256": hashes}
+    retry = root / "release-retry.json"
+    if retry.is_file():
+        receipt["retry"] = json.loads(retry.read_text())
+    (root / "qualification-record.json").write_text(json.dumps(receipt, indent=2) + "\n")
+
+
 def record(env, directory):
     root = Path(directory)
     output = root / "scenario-result"
@@ -151,7 +236,12 @@ def record(env, directory):
     arch = architectures(env, root)
     arch_accepted = (arch["architecture_check"] == "matched" if arch["planned_arch"] != DEFAULT_ARCHITECTURE
                      else arch["architecture_check"] != "mismatched")
-    accepted = (env["RESULT"] == "success" and test_result == "passed"
+    phases = preparation(env, root)
+    discovery = {}
+    if env.get("DISCOVERY_PATCH"):
+        discovery["patch_discovery_not_support"] = discovery_status(env, root, phases)
+    accepted = (not phases["failed_preparation"] and (not discovery or discovery["patch_discovery_not_support"] == "matched")
+                and env["RESULT"] == "success" and test_result == "passed"
                 and evidence in ("complete", "not_requested") and cleanup != "leaked" and arch_accepted)
     result = {
         "schema_version": 1,
@@ -165,7 +255,12 @@ def record(env, directory):
         "run_attempt": attempt,
         "result": "failure" if env["RESULT"] == "success" and not accepted else env["RESULT"],
         "job_result_before_record": env["RESULT"],
+        "go_version": env.get("GO_VERSION") or UNOBSERVED,
         "image": env["IMAGE"],
+        "image_id": env.get("PULLED_IMAGE_ID") or UNOBSERVED,
+        **phases,
+        **discovery,
+        "cleanup_outcome": env.get("CLEANUP_OUTCOME") or UNOBSERVED,
         "test_result": test_result,
         "test_evidence": completeness,
         "test_gate_passed": gate["passed"] if gate is not None else False,
@@ -181,6 +276,10 @@ def record(env, directory):
         "accepted": accepted,
     }
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    if env.get("QUALIFICATION") == "true":
+        qualification_record(root, result)
+    if env.get("GITHUB_STEP_SUMMARY"):
+        summary(env["GITHUB_STEP_SUMMARY"], result)
     return result
 
 

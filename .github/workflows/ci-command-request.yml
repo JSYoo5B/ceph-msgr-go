@@ -47,18 +47,23 @@ jobs:
     name: Check the request
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    concurrency:
+      group: required-requested-ci
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       pull-requests: write
       statuses: write
     outputs:
-      accepted: ${{ steps.verdict.outputs.accepted }}
+      accepted: ${{ steps.verdict.outputs.accepted == 'true' && (steps.parse.outputs.verb == 'run' || (steps.parse.outputs.verb != 'drop' && steps.register.outputs.settled == 'true')) }}
+      verb: ${{ steps.parse.outputs.verb }}
       sha: ${{ steps.pull.outputs.sha }}
       matrix: ${{ steps.plan.outputs.matrix }}
       native: ${{ steps.plan.outputs.native }}
       has_checks: ${{ steps.plan.outputs.has_checks }}
       checks: ${{ steps.plan.outputs.checks }}
-      selectors: ${{ steps.parse.outputs.selectors }}
+      selectors: ${{ steps.prepare.outputs.selectors || steps.parse.outputs.selectors }}
       number: ${{ steps.parse.outputs.number }}
     steps:
       # Default branch only: trusted scripts.
@@ -107,6 +112,17 @@ jobs:
           PR_STATE: ${{ steps.pull.outputs.state }}
           PULL_LOOKUP_ERROR: ${{ steps.pull.outputs.reason }}
         run: python3 tools/ci_command.py pull
+      - name: Choose a required selection from the PR ledger
+        id: prepare
+        if: steps.pullcheck.outputs.pull == 'accepted' && steps.parse.outputs.verb != 'run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.pull.outputs.sha }}
+          NUMBER: ${{ steps.parse.outputs.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          VERB: ${{ steps.parse.outputs.verb }}
+          SELECTORS: ${{ steps.parse.outputs.selectors }}
+        run: python3 tools/required_ci.py prepare
       # The vocabulary comes from the tested revision (a same-repository commit,
       # forks are refused above); the planner that reads it is the trusted one.
       # plan --revision reads the revision's scenario declarations and fixture
@@ -116,9 +132,9 @@ jobs:
       # workflow's own platform-checks.yml, which runs them.
       - name: Resolve the selectors against the tested revision
         id: plan
-        if: steps.parse.outputs.command == 'accepted' && (steps.parse.outputs.target == 'main' || steps.pullcheck.outputs.pull == 'accepted')
+        if: steps.parse.outputs.command == 'accepted' && (steps.parse.outputs.target == 'main' || steps.pullcheck.outputs.pull == 'accepted') && steps.parse.outputs.verb != 'drop' && steps.prepare.outputs.note == ''
         env:
-          SELECTORS: ${{ steps.parse.outputs.selectors }}
+          SELECTORS: ${{ steps.prepare.outputs.selectors || steps.parse.outputs.selectors }}
           SHA: ${{ steps.pull.outputs.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$SHA"
@@ -144,7 +160,10 @@ jobs:
           REFUSAL: ${{ steps.parse.outputs.reason }}
           PULL: ${{ steps.pullcheck.outputs.pull }}
           PULL_REFUSAL: ${{ steps.pullcheck.outputs.reason }}
+          NOTE: ${{ steps.prepare.outputs.note }}
+          VERB: ${{ steps.parse.outputs.verb }}
           PLANNED: ${{ steps.plan.outputs.planned }}
+          HAS_WORK: ${{ steps.plan.outputs.native == 'true' || steps.plan.outputs.has_checks == 'true' }}
           PLAN_REFUSAL: ${{ steps.plan.outputs.reason }}
           TARGET: ${{ steps.parse.outputs.target }}
         run: |
@@ -152,7 +171,12 @@ jobs:
           if test "$COMMAND" = refused; then reason=$REFUSAL
           elif test "$COMMAND" = accepted; then
             if test "$TARGET" = pull && test "$PULL" != accepted; then reason=$PULL_REFUSAL
-            elif test "$PLANNED" != true; then reason=${PLAN_REFUSAL:-the selectors could not be resolved}
+            elif test -n "$NOTE"; then
+              echo "accepted=false" >> "$GITHUB_OUTPUT"
+              printf 'No requirement changed. %s\n' "$NOTE" > "$RUNNER_TEMP/reply.md"
+              exit 0
+            elif test "$VERB" != drop && { test "$PLANNED" != true || test "$HAS_WORK" != true; }; then
+              reason=${PLAN_REFUSAL:-the selectors resolved to no work}
             fi
           else
             echo "accepted=false" >> "$GITHUB_OUTPUT"
@@ -177,16 +201,27 @@ jobs:
           fi
       # The verdict judges the results against the plan that was dispatched.
       - name: Keep the dispatched plan
-        if: steps.verdict.outputs.accepted == 'true'
+        if: steps.verdict.outputs.accepted == 'true' && steps.parse.outputs.verb != 'drop'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: native-plan-${{ github.run_id }}
           path: ${{ runner.temp }}/native-plan.json
           if-no-files-found: error
           overwrite: true
-          retention-days: 7
+          retention-days: 30
+      - name: Register and acknowledge a validated requirement change
+        id: register
+        if: steps.verdict.outputs.accepted == 'true' && steps.parse.outputs.verb != 'run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.pull.outputs.sha }}
+          NUMBER: ${{ steps.parse.outputs.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          VERB: ${{ steps.parse.outputs.verb }}
+          SELECTORS: ${{ steps.prepare.outputs.selectors }}
+        run: python3 tools/required_ci.py register
       - name: Mark the requested commit pending
-        if: steps.verdict.outputs.accepted == 'true'
+        if: steps.verdict.outputs.accepted == 'true' && steps.parse.outputs.verb != 'drop'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.pull.outputs.sha }}
@@ -194,6 +229,15 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending \
             -f context="ci-command/run-$GITHUB_RUN_ID/attempt-$GITHUB_RUN_ATTEMPT" -f description="Requested scenarios are running" -f target_url="$RUN_URL"
+      - name: Withdraw an unsettled required status
+        if: always() && steps.pullcheck.outputs.pull == 'accepted' && steps.parse.outputs.verb != 'run' && (steps.prepare.outcome == 'failure' || steps.prepare.outcome == 'cancelled' || (steps.verdict.outputs.accepted == 'true' && (steps.register.outputs.settled != 'true' || !success())))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.pull.outputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=error \
+            -f context='Required requested CI' -f description='Evaluation interrupted. Refresh the Requested CI gate.' >/dev/null
 
   run:
     cache-mode: read
@@ -264,13 +308,29 @@ jobs:
     if: always() && needs.request.outputs.accepted == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    concurrency:
+      group: required-requested-ci
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       pull-requests: write
       statuses: write
+    env:
+      EXPECTED_NATIVE: ${{ needs.request.outputs.native }}
+      NATIVE_RUN: ${{ needs.run.result }}
+      NATIVE_VERDICT: ${{ needs.verdict.result }}
+      EXPECTED_CHECKS: ${{ needs.request.outputs.checks }}
+      PLATFORM_RUN: ${{ needs.checks.result }}
+      PLATFORM_JOBS: ${{ needs.checks.outputs.conclusions }}
     outputs:
       reported: ${{ steps.publish.outputs.reported }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.request.outputs.verb != 'run'
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
       # Only conclusions of the scenario jobs matter here: failed, canceled and
       # skipped are all reported as not passed; only success is a pass. The
       # native result passes only when every batch and the aggregate verdict do.
@@ -280,6 +340,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ needs.request.outputs.number }}
           REQUEST_SOURCE: ${{ github.event_name }}
+          VERB: ${{ needs.request.outputs.verb }}
           SHA: ${{ needs.request.outputs.sha }}
           SELECTORS: ${{ needs.request.outputs.selectors }}
           NATIVE: ${{ needs.run.result == 'success' && needs.verdict.result || needs.run.result }}
@@ -296,6 +357,9 @@ jobs:
               true:*) RESULT=${item#true:} ;;
             esac
           done
+          if test "$VERB" != run && test "$RESULT" = success; then
+            RESULT=$(STATE=success python3 tools/required_ci.py coverage)
+          fi
           case "$RESULT" in
             success) state=success; description="Requested scenarios passed" ;;
             failure) state=failure; description="Requested scenarios failed" ;;
@@ -307,9 +371,31 @@ jobs:
             -f context="ci-command/run-$GITHUB_RUN_ID/attempt-$GITHUB_RUN_ATTEMPT" -f description="$description" -f target_url="$RUN_URL"
           # The request-specific status exists; the caller's notice job is not needed.
           echo "reported=true" >> "$GITHUB_OUTPUT"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
           printf 'CI selection `%s` (%s) on commit `%s`: **%s** (%s).\n\nRun: %s\n\nThe result belongs to this exact commit; later pushes need a new request. Baseline checks run independently. Per-scenario results are in the run'"'"'s `scenario-*` artifacts.\n' \
             "$SELECTORS" "$REQUEST_SOURCE" "$SHA" "$RESULT" "$description" "$RUN_URL" > "$RUNNER_TEMP/final.md"
           cat "$RUNNER_TEMP/final.md" >> "$GITHUB_STEP_SUMMARY"
           if test -n "$NUMBER"; then
             gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/final.md"
           fi
+      - name: Record the selection outcome and evaluate the shared head
+        id: evaluate
+        if: needs.request.outputs.verb != 'run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.request.outputs.sha }}
+          NUMBER: ${{ needs.request.outputs.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          VERB: ${{ needs.request.outputs.verb }}
+          SELECTORS: ${{ needs.request.outputs.selectors }}
+          STATE: ${{ steps.publish.outputs.state }}
+        run: python3 tools/required_ci.py result
+      - name: Withdraw an unsettled required status
+        if: always() && needs.request.outputs.verb != 'run' && steps.evaluate.outputs.settled != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.request.outputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=error \
+            -f context='Required requested CI' -f description='Evaluation interrupted. Refresh the Requested CI gate.' >/dev/null

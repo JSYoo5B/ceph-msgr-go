@@ -13,6 +13,8 @@ import tempfile
 import time
 import traceback
 
+from native_env import IMAGE
+
 import go_test_annotations
 import product_dependencies
 
@@ -25,7 +27,6 @@ GO_LISTING = (None, (".", "integration/fixture"))
 PROJECT = Path(__file__).resolve().parent.parent
 MODULE = "github.com/JSYoo5B/ceph-msgr-go"
 DAEMON_VERSION = "ceph version 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964) tentacle (stable)"
-IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
 # The package of each native suite the Windows profiles run, in the order a
 # fixture runs them: the fixture's own runSuites runs api before client, whose
 # final recovery test leaves MON a down. No profile runs the daemon suite
@@ -476,6 +477,9 @@ def verify_fixture(row, suites, record, *, evidence, build, env, project, wsl, f
         record["fixture_provider"] = fixture_provider(manifest)
         record["daemon_version"] = daemon_version
         record["profile"] = fixture_profile(manifest)
+        # Keep the resolved image beside the pinned multi-platform reference.
+        # The live manifest itself disappears at fixture cleanup.
+        record["image_id"] = manifest.get("image_id")
         check_relay(proxy, peers["mon.a"])
         require_provider_running(provider)
         record["windows_relay_admission"] = True

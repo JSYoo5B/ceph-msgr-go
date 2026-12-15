@@ -19,7 +19,7 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
-const rgwNativeImage = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
+const rgwNativeImage = profileDefaultImage
 
 // TestRGWNativeCheckpointIntegration is a dedicated fixture-only checkpoint,
 // not a profile of the Messenger product suite. A catalog row with

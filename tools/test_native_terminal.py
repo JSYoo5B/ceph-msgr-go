@@ -1,4 +1,6 @@
+import hashlib
 import json
+import re
 import os
 import subprocess
 import sys
@@ -177,6 +179,50 @@ class TerminalTests(unittest.TestCase):
         self.assertTrue(second["accepted"])
         self.assertFalse(first["accepted"])
         self.assertEqual(json.loads((self.root / "scenario-result/result.json").read_text()), first)
+
+    def test_preparation_failure_is_reported_without_a_runner_log(self):
+        summary = self.root / "summary"
+        (self.root / "pull-fixture.json").write_text('[{"attempt":1,"outcome":"http_4xx"}]')
+        result = self.record(RESULT="failure", TEST_OUTCOME="skipped", GITHUB_STEP_SUMMARY=str(summary),
+                             PREPARATION="image_restore failure success\nimage_pull failure failure")
+        self.assertEqual(result["failed_preparation"], ["image_pull"])
+        self.assertFalse(result["accepted"])
+        self.assertIn("image_restore | failure | success", summary.read_text())
+        self.assertIn("fixture pull 1: http_4xx", summary.read_text())
+
+    def test_qualification_record_hashes_both_attempts_and_preserves_identity(self):
+        self.log("--- PASS: TestNative (1s)\n")
+        self.inventory("verified")
+        first = self.root / "first-failure"
+        first.mkdir()
+        (first / "ceph-tests.log").write_text("original failure")
+        (self.root / "release-retry.json").write_text('{"passed_on_retry":true}')
+        result = self.record(QUALIFICATION="true", PREPARATION="image_restore failure success",
+                             PULLED_IMAGE_ID="image-id", CLEANUP_OUTCOME="success")
+        receipt = json.loads((self.root / "qualification-record.json").read_text())
+        self.assertTrue(result["accepted"])
+        self.assertEqual(receipt["result"], result)
+        self.assertEqual(receipt["result"]["image_id"], "image-id")
+        self.assertTrue(receipt["retry"]["passed_on_retry"])
+        for path in ("first-failure/ceph-tests.log", "ceph-tests.log", "scenario-result/tests.json",
+                     "scenario-result/cleanup-inventory.json", "scenario-result/result.json", "release-retry.json"):
+            self.assertEqual(receipt["sha256"][path], hashlib.sha256((self.root / path).read_bytes()).hexdigest())
+
+    def test_every_preparation_step_is_accounted_for(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        text = (workflows / "native-scenarios.yml").read_text()
+        prep = text.split("      - name: Real MON", 1)[0]
+        ids = re.findall(r"(?m)^        id: (.+)$", prep)
+        self.assertEqual(len(ids), len(re.findall(r"(?m)^      - (?:uses|name): ", prep)))
+        for name in ids:
+            self.assertIn("%s ${{ steps.%s.outcome }} ${{ steps.%s.conclusion }}" % (name, name, name), text)
+        self.assertRegex(text, r"retention_days:\n(?: +.*\n){3} +default: '30'")
+        self.assertIn("QUALIFICATION: ${{ inputs.release_retry }}", text)
+        self.assertIn("retention-days: 90", text.split("name: native-qualification-")[1])
+        for name in ("periodic", "ci-command-request"):
+            plan = (workflows / (name + ".yml")).read_text().split("name: native-plan-")[1]
+            self.assertIn("retention-days: 30", plan)
+            self.assertNotIn("retention_days: '7'", plan)
 
     def test_workflow_attempt_identity_and_trusted_recorder(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/native-scenarios.yml").read_text()

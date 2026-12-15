@@ -81,7 +81,9 @@ class RGWRowsTest(ci_row_catalog.RowsTestCase):
         # OSD, store, profile) fall back to controller defaults that a routed
         # checkpoint never uses, so a routed job gets its own name: the row
         # and the fixed cluster rgwNativeStartFixture starts.
-        match = re.search(r"^    name: \$\{\{ matrix\.rgw_native == '1' && format\('([^']*)', ([^)]*)\) \|\| format\('([^']*)', ", self.workflow, re.M)
+        # Campaigns use the unique scenario ID expected by release evidence.
+        # Preserve both detailed formats for ordinary reviewer and periodic jobs.
+        match = re.search(r"^    name: \$\{\{ inputs\.campaign && matrix\.scenario \|\| matrix\.rgw_native == '1' && format\('([^']*)', ([^)]*)\) \|\| format\('([^']*)', ", self.workflow, re.M)
         self.assertIsNotNone(match)
         routed, args, ordinary = match.groups()
         self.assertEqual(args.split(", "), ["matrix.scenario", "matrix.key", "matrix.service", "matrix.family", "matrix.managers || '1'"])

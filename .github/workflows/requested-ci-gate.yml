@@ -1,0 +1,50 @@
+name: Requested CI gate
+
+# A pull request can change Basic CI. Its request is a signal only.
+# Never consume its checkout, artifacts or outputs in this trusted job.
+on:
+  workflow_run:
+    workflows: [Basic CI]
+    types: [requested]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full head SHA to refresh
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  evaluate:
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') || (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: required-requested-ci
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Evaluate every open PR on this head
+        id: evaluate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || inputs.sha }}
+        run: python3 tools/required_ci.py evaluate
+      - name: Withdraw an unsettled required status
+        if: always() && steps.evaluate.outputs.settled != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || inputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=error \
+            -f context='Required requested CI' -f description='Evaluation interrupted. Refresh the Requested CI gate.' >/dev/null

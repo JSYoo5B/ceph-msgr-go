@@ -18,7 +18,6 @@ esac
 test -d "$2" || { echo 'fixture output directory does not exist' >&2; exit 2; }
 out=$(CDPATH='' cd -- "$2" && pwd)
 project_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-image=quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9
 
 read_provider() {
     test -f "$out/provider.pid" || return 1
@@ -120,6 +119,7 @@ if test -n "$missing"; then
     apt-get install -y --no-install-recommends $missing
 fi
 
+image=$(python3 "$project_root/tools/native_env.py" image)
 # The controller owns the source snapshot, Ceph container and network. Its
 # environment is exactly the catalog row's as the native workflow forwards it
 # (tools/scenario_plan.py env), independent of inherited settings for other

@@ -29,6 +29,7 @@ names and fallbacks exactly; that set is frozen and a new parameter never
 joins it (tools/test_native_env.py).
 
   native_env.py -- COMMAND [ARG ...]   exec COMMAND with MATRIX_JSON's fixture inputs
+  native_env.py image                  print the pinned fixture reference
   native_env.py serve                  one JSON matrix per input line, one JSON answer per output line
 """
 import json
@@ -178,6 +179,9 @@ def serve(lines, output):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv == ["image"]:
+        print(IMAGE)
+        return 0
     if argv == ["serve"]:
         serve(sys.stdin, sys.stdout)
         return 0

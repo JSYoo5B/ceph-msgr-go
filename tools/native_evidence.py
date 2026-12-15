@@ -70,6 +70,8 @@ import shutil
 import stat
 import sys
 
+from native_env import IMAGE
+
 # The manifest's schema_version names the shape of the retained tests.json:
 # the result gate's record with the fixture's announced selection
 # ("selected", tools/native_test_results.py), which must equal exactly the
@@ -78,7 +80,6 @@ SCHEMA_VERSION = 2
 # The fields of the result gate's record (native_test_results.py verify).
 GATE_FIELDS = frozenset({"selector", "expected", "selected", "observed", "problems", "passed"})
 SOURCE = "7f793731f1b39eb4f465e960113d2363c311b964"
-IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
 INPUT_LIMIT = 16 << 20
 FILE_LIMIT = 256 << 10
 TOTAL_LIMIT = 1 << 20
