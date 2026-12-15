@@ -167,15 +167,15 @@ jobs:
           - module: tools/quality
             id: quality
             go: '1.27.x'
-            target: module
+            target: linux/amd64
           - module: tools/msgrcap
             id: msgrcap
             go: '1.27.x'
-            target: module
+            target: linux/amd64
           - module: tools/msgrcap/providercap
             id: providercap
             go: '1.27.x'
-            target: module
+            target: linux/amd64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.docs_only != 'true'

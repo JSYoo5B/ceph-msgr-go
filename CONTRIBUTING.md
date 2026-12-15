@@ -34,7 +34,7 @@ fixture job. A local `tools` run already includes it.
 
 The product scans cover Linux amd64 and arm64, Windows amd64 and macOS
 arm64. The fixture runs on both supported compiler lines for that module.
-The remaining development modules use module scans. Each job preserves the
+Every scan includes tests and checks symbol reachability. Each job preserves the
 scanner stream and [policy](AGENTS.md#quality-checks) report.
 Only a pull request run supplies the required contexts. A documentation
 exemption records a skip and supplies no test evidence.

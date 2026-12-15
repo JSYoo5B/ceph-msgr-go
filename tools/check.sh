@@ -89,11 +89,7 @@ case "${1:-all}" in
             echo "Invalid scan policy for $module on $target" >&2
             exit 1
         fi
-        if [[ $target == module ]]; then
-            (cd "$module" && "$RUNNER_TEMP/quality-bin/govulncheck" -scan module -format json)
-        else
-            (cd "$module" && GOOS="${target%/*}" GOARCH="${target#*/}" "$RUNNER_TEMP/quality-bin/govulncheck" -test -format json ./...)
-        fi > "$RUNNER_TEMP/vulnerabilities.json"
+        (cd "$module" && GOOS="${target%/*}" GOARCH="${target#*/}" "$RUNNER_TEMP/quality-bin/govulncheck" -test -format json ./...) > "$RUNNER_TEMP/vulnerabilities.json"
         result=0
         python3 .github/scripts/check_vulns.py "$RUNNER_TEMP/vulnerabilities.json" $policy_flag 2>&1 | tee "$RUNNER_TEMP/vulnerabilities.txt" || result=$?
         if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
