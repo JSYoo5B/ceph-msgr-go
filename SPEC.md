@@ -206,11 +206,15 @@ higher-level consumer completion must be recorded independently.
 
 ## Layer responsibilities
 
-The transport provides raw inputs/outputs and identities. Consumers own:
-command construction/schema/result interpretation; credentials and text config;
-map application, object hashes and CRUSH; pool/namespace selection and routing;
-filesystem/inode/cache/layout state; RBD image/lock/clone/journal policy;
-operational retries, reconciliation and service workflows.
+The product is a session-level communication API. The transport provides raw
+inputs/outputs and identities, and the entry points establish and keep sessions
+the way a stock client does before a command is written: MON hunting and
+admission, ticket renewal, and reconnection after a refusal that a stock
+messenger retries. Consumers own: command construction/schema/result
+interpretation; credentials and text config; map application, object hashes and
+CRUSH; pool/namespace selection and routing; filesystem/inode/cache/layout
+state; RBD image/lock/clone/journal policy; operational retries of written
+commands, reconciliation and service workflows.
 
 Test-only consumers may construct commands, interpret native output and configure
 disposable clusters to test communication. They must not become exported product
