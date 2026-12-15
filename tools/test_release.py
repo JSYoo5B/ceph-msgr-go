@@ -56,7 +56,12 @@ class Planning(unittest.TestCase):
                     "--sha", sha, "--output", "plan.json"]
             done = subprocess.run(args, cwd=temp, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertEqual(json.loads((root / "plan.json").read_text())["sha"], sha)
+            plan = json.loads((root / "plan.json").read_text())
+            self.assertEqual(plan["sha"], sha)
+            self.assertEqual([(job.get("arch", "amd64"), job["scenario"])
+                              for job in release.planner.dispatched_jobs(plan)],
+                             [("amd64", "mon-mgr.aes256k.ip4"), ("arm64", "mon-mgr.aes256k.ip4")])
+            self.assertEqual(plan["fixed"], [])
             git("commit", "-qm", "changed", "--allow-empty")
             for bad in (sha, sha[:12], "HEAD"):
                 args[5] = bad

@@ -23,8 +23,9 @@ import windows_interop
 REPOSITORY = "JSYoo5B/ceph-msgr-go"
 WORKFLOW = ".github/workflows/release.yml"
 CHECKS = ("unit", "fixture-tools", "race", "fuzz", "windows-ceph")
+REHEARSAL_ROW = "mon-mgr.aes256k.ip4"
 ARM64 = (
-    "mon-mgr.aes256k.ip4",
+    REHEARSAL_ROW,
     "osd.aes256k.ip4.osd-store-bluestore",
     "mds-cephfs.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-suite-1c00e7",
 )
@@ -126,8 +127,9 @@ def build(sha, catalog, mode, selectors=(), repetitions=1):
             fixed = [entry["id"] for entry in catalog["fixed_jobs"]]
             batches = planner.batches(planner.matrix(rows)["include"])
         else:
-            batches = planner.batches(planner.matrix(arm[:1])["include"])
-            arm = arm[:1]
+            # select returns catalog order, independent of the selector order.
+            arm, _ = planner.select(arm, [REHEARSAL_ROW])
+            batches = planner.batches(planner.matrix(arm)["include"])
         batches.append({"batch": len(batches), "include": planner.on_architecture(
             planner.matrix(arm), "arm64")["include"]})
     plan = dict(sha=sha, mode=mode, batches=batches, fixed=fixed, batch_ids=list(range(len(batches))))
