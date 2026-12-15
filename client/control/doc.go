@@ -33,4 +33,18 @@
 // forwards these names: internal code returns those values, and this package
 // passes the sentinels only it defines to the core. errors.Is and errors.As
 // therefore match a public name whichever package produced the error.
+//
+// For ticket renewal the client tries the healthy admitting MON first,
+// requesting its existing GlobalID. Configured seeds and learned MonMap
+// addresses provide alternatives. MON, MGR and OSD sessions do not resume
+// by cookie. Ending a local wait cannot establish remote rollback.
+//
+// The client offers only the selected connection mode. Both modes
+// authenticate the transcript with CephX. Secure mode encrypts subsequent
+// traffic. CRC mode uses CRC32C for corruption detection and leaves the
+// traffic unencrypted. If the peer advertises compression in CRC mode,
+// the client offers snappy and zstd and honors the peer's selection.
+// The frame limit bounds decompression before allocation. There is no
+// secure-mode compression or zlib codec. The pinned daemons declined
+// compression in client tests, so live compressed frames remain unverified.
 package control
