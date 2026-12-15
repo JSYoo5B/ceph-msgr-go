@@ -104,7 +104,10 @@ class FuzzTargetsTests(unittest.TestCase):
         self.assertNotIn("-fuzz '^Fuzz", section)
         # tools/test_platform_fuzz_budget.py checks the job's phases and budget.
         basic = (fuzz.ROOT / ".github/workflows/ci.yml").read_text()
-        self.assertIn("tools/fuzz_targets.py verify", basic)
+        self.assertIn("bash tools/check.sh fuzz", basic)
+        checks = (fuzz.ROOT / "tools/check.sh").read_text().split("    fuzz)")[1].split(";;")[0]
+        self.assertIn("tools/fuzz_targets.py verify", checks)
+        self.assertNotIn("tools/fuzz_targets.py run", checks)
         self.assertNotIn("tools/fuzz_targets.py run", basic)
 
 

@@ -50,7 +50,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Build, lint and unit tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       # The key this job saved, for the prune job; empty without a save.
@@ -92,8 +92,7 @@ jobs:
         env:
           CEPH_MSGR_MERGE_PROOF_JOB: fixture-static
         run: |
-          python3 -m unittest discover -s tools -p 'test_*.py' --durations 20
-          python3 tools/scenario_plan.py validate
+          bash tools/check.sh tools
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.25.0'
@@ -104,34 +103,18 @@ jobs:
         run: python3 tools/go_cache.py probe .
       - name: Check Go formatting
         run: |
-          go version | grep -F ' go1.25.0 '
-          files=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
-          if test -n "$files"; then printf '%s\n' "$files"; exit 1; fi
+          bash tools/check.sh format
       - name: Build and lint the product
         run: |
-          go build -mod=readonly ./...
-          go vet -mod=readonly ./...
-          python3 tools/product_dependencies.py
+          bash tools/check.sh build
       - name: Unit tests without integration tests
         run: |
-          packages=$(go list -mod=readonly ./... | sed '\|/integration$|d; \|/integration/|d')
-          result=0
-          go test -mod=readonly -count=1 -json -fullpath $packages > "$RUNNER_TEMP/unit-tests.jsonl" 2>&1 || result=$?
-          if test "$result" -ne 0; then
-            python3 tools/go_test_annotations.py "$RUNNER_TEMP/unit-tests.jsonl" "$result" || true
-          fi
-          exit "$result"
+          bash tools/check.sh unit
       - name: Race detector on unit tests without integration tests
         env:
           CGO_ENABLED: '1'
         run: |
-          packages=$(go list -mod=readonly ./... | sed '\|/integration$|d; \|/integration/|d')
-          result=0
-          go test -mod=readonly -race -count=1 -json -fullpath $packages > "$RUNNER_TEMP/race-tests.jsonl" 2>&1 || result=$?
-          if test "$result" -ne 0; then
-            python3 tools/go_test_annotations.py "$RUNNER_TEMP/race-tests.jsonl" "$result" || true
-          fi
-          exit "$result"
+          bash tools/check.sh race
       - name: Cluster-free integration tests with race detector
         # Every top-level integration test not named TestCeph...Integration,
         # as go test -list reports them (tools/cluster_free_tests.py); the native
@@ -140,13 +123,11 @@ jobs:
         env:
           CGO_ENABLED: '1'
         run: |
-          selector=$(python3 tools/cluster_free_tests.py selector)
-          go test -mod=readonly -race -count=1 -v -run "$selector" ./integration | tee "$RUNNER_TEMP/cluster-free.log"
-          python3 tools/cluster_free_tests.py verify --log "$RUNNER_TEMP/cluster-free.log"
+          bash tools/check.sh cluster-free
       - name: Verify compiled fuzz inventory without fuzzing
-        run: python3 tools/fuzz_targets.py verify
+        run: bash tools/check.sh fuzz
       - name: Validate workflow syntax
-        run: python3 tools/workflow_lint.py
+        run: bash tools/check.sh workflows
       - name: Report the Go cache work
         id: go_cache_census
         if: always()
@@ -185,7 +166,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Fixture build and unit checks without a cluster
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       # The key this job saved, for the prune job; empty without a save.
@@ -220,18 +201,12 @@ jobs:
         run: python3 tools/go_cache.py probe integration/fixture
       - name: Build and lint fixture tools
         run: |
-          go -C integration/fixture build -mod=readonly ./...
-          go -C integration/fixture vet -mod=readonly ./...
+          bash tools/check.sh fixture-build
       - name: Unit test fixture tools without a cluster
         env:
           CEPH_MSGR_CI_SELECTION_REPORT: ${{ runner.temp }}/native-test-selection.json
         run: |
-          result=0
-          go -C integration/fixture test -mod=readonly -count=1 -json -fullpath ./... > "$RUNNER_TEMP/fixture-tests.jsonl" 2>&1 || result=$?
-          if test "$result" -ne 0; then
-            python3 tools/go_test_annotations.py "$RUNNER_TEMP/fixture-tests.jsonl" "$result" || true
-          fi
-          exit "$result"
+          bash tools/check.sh fixture
       # The merge proof leaves the Basic CI job above (CEPH_MSGR_MERGE_PROOF_JOB)
       # and runs here. Every one of its tests must run: a skip fails the step.
       # Each nested run writes its whole output (go test -json events) to
@@ -241,8 +216,7 @@ jobs:
         env:
           CEPH_MSGR_MERGE_PROOF_EVIDENCE: ${{ runner.temp }}/merge-proof
         run: |
-          python3 -m unittest discover -s tools -p 'test_merge_proof.py' -v --durations 20 2>&1 | tee "$RUNNER_TEMP/merge-proof.log"
-          test "$(tail -n 1 "$RUNNER_TEMP/merge-proof.log")" = OK
+          bash tools/check.sh merge-proof
       - name: Report the Go cache work
         id: go_cache_census
         if: always()
@@ -297,7 +271,7 @@ jobs:
     needs: [basic, fixture-static]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.basic.outputs.go_cache_saved != '' || needs.fixture-static.outputs.go_cache_saved != '') }}
     name: Prune superseded Go caches
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write

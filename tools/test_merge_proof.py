@@ -923,13 +923,16 @@ class MergeProofScheduleTest(unittest.TestCase):
         return found
 
     def proof_steps(self, job):
-        return [step for step in job_steps(self.jobs[job]) if "-p 'test_merge_proof.py'" in step]
+        return [step for step in job_steps(self.jobs[job]) if "bash tools/check.sh merge-proof" in step]
 
     def test_the_deferring_step_names_a_job_that_runs_the_proof(self):
         deferring = self.deferring()
         self.assertTrue(deferring, "no Basic CI step leaves the merge proof to another job")
         for job, step, named in deferring:
-            self.assertIn("-m unittest discover -s tools -p 'test_*.py'", step, job)
+            self.assertIn("bash tools/check.sh tools", step, job)
+            checks = (ROOT / "tools/check.sh").read_text()
+            self.assertIn("-m unittest discover -s tools -p 'test_*.py'", checks.split("    tools)")[1].split(";;")[0])
+            self.assertIn("-p 'test_merge_proof.py'", checks.split("    merge-proof)")[1].split(";;")[0])
             self.assertIn(named, self.jobs, "%s leaves the merge proof to %s, which is not a Basic CI job" % (job, named))
             self.assertNotEqual(named, job)
             steps = self.proof_steps(named)

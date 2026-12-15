@@ -6,6 +6,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import scan_matrix
+
 import check_vulns
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -96,8 +98,18 @@ class CheckVulnsTests(unittest.TestCase):
         self.assertIn("matrix.policy || 'security'", workflow)
         scan = workflow.split("      - name: Scan module and apply reachability policy", 1)[1]
         self.assertNotIn("continue-on-error", scan)
-        self.assertIn('exit "$result"', scan)
-        self.assertIn('cat "$RUNNER_TEMP/vulnerabilities.txt" >> "$GITHUB_STEP_SUMMARY"', scan)
+        self.assertIn('bash tools/check.sh scan "${{ matrix.module }}" "${{ matrix.target }}" "$SCAN_POLICY"', scan)
+        self.assertIn("name: vulnerabilities-${{ matrix.id }}", scan)
+        self.assertIn("path: ${{ runner.temp }}/vulnerabilities.*", scan)
+        script = (Path(__file__).resolve().parents[2] / "tools/check.sh").read_text().split("    scan)\n")[1].split("        ;;")[0]
+        self.assertIn('exit "$result"', script)
+        self.assertIn('cat "$RUNNER_TEMP/vulnerabilities.txt" >> "$GITHUB_STEP_SUMMARY"', script)
+        rows = scan_matrix.scans(workflow)
+        self.assertEqual(len({r["id"] for r in rows}), len(rows))
+        self.assertEqual({r["module"] for r in rows}, {".", "integration/fixture", "tools/quality",
+                                                      "tools/msgrcap", "tools/msgrcap/providercap"})
+        self.assertEqual({r["target"] for r in rows if r["module"] == "." and "policy" not in r},
+                         {"linux/amd64", "linux/arm64", "darwin/arm64", "windows/amd64"})
 
     def test_a_clean_scan_passes(self):
         code, out, _ = self.run_main(stream(CONFIG, {"progress": {"message": "Scanning..."}}))

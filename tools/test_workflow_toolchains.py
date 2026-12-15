@@ -12,6 +12,8 @@ import fnmatch
 import itertools
 import re
 import unittest
+
+import check_steps
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -122,6 +124,7 @@ def go_versions(job, step):
 def step_requirements(step):
     """(what, module directories) for each Go listing a step runs."""
     found = []
+    step = check_steps.expand(step)
     for match in SUITE.finditer(step):
         modules = suite_modules(match.group(1) or "test*.py")
         if modules:
@@ -163,7 +166,7 @@ def active_go(text, job_name, command):
     for step in steps(job):
         if "uses: actions/setup-go@" in step:
             versions = go_versions(job, step)
-        elif command in step:
+        elif command in check_steps.expand(step):
             return versions
     raise AssertionError("%s has no step running %s" % (job_name, command))
 
