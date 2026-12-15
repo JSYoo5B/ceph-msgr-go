@@ -159,6 +159,7 @@ jobs:
           TESTED_SHA: ${{ inputs.ref || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"
       - name: Recheck the release queue before preparing native dependencies
+        id: release_queue
         if: inputs.yield_to_release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -375,6 +376,7 @@ jobs:
           cp tools/testdata/diagnostics_probe.go.txt integration/diagnostics_probe_test.go
           go test -c -o "$RUNNER_TEMP/probe.test" ./integration
       - name: Stop before starting a fixture during release coverage
+        id: release_launch
         if: inputs.yield_to_release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -586,6 +588,7 @@ jobs:
             evidence_family ${{ steps.evidence_family.outcome }} ${{ steps.evidence_family.conclusion }}
             checkout ${{ steps.checkout.outcome }} ${{ steps.checkout.conclusion }}
             bind_commit ${{ steps.bind_commit.outcome }} ${{ steps.bind_commit.conclusion }}
+            release_queue ${{ steps.release_queue.outcome }} ${{ steps.release_queue.conclusion }}
             toolchain ${{ steps.toolchain.outcome }} ${{ steps.toolchain.conclusion }}
             go_cache ${{ steps.go_cache.outcome }} ${{ steps.go_cache.conclusion }}
             go_cache_restore ${{ steps.go_cache_restore.outcome }} ${{ steps.go_cache_restore.conclusion }}
@@ -605,6 +608,7 @@ jobs:
             osd_native_clients ${{ steps.osd_native_clients.outcome }} ${{ steps.osd_native_clients.conclusion }}
             reaper_pull ${{ steps.reaper_pull.outcome }} ${{ steps.reaper_pull.conclusion }}
             probe_build ${{ steps.probe_build.outcome }} ${{ steps.probe_build.conclusion }}
+            release_launch ${{ steps.release_launch.outcome }} ${{ steps.release_launch.conclusion }}
             inventory_before ${{ steps.inventory_before.outcome }} ${{ steps.inventory_before.conclusion }}
           DISCOVERY_PATCH: ${{ inputs.campaign == 'discovery' && matrix.release || '' }}
           DIAGNOSTICS_PROBE: ${{ inputs.diagnostics_probe }}
