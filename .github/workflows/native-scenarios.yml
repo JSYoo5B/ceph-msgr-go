@@ -43,6 +43,13 @@ on:
         type: string
         default: '14'
 
+# Admit one batch across all callers, including overlapping PR and periodic
+# runs. Its matrix can occupy seven runners. Standalone native jobs share one.
+concurrency:
+  group: ceph-native-batch
+  cancel-in-progress: false
+  queue: max
+
 permissions:
   contents: read
 
@@ -70,7 +77,7 @@ jobs:
       GOWORK: 'off'
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 7
       matrix:
         include: ${{ fromJSON(inputs.matrix).include }}
     steps:

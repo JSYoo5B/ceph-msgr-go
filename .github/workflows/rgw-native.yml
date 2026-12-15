@@ -70,6 +70,10 @@ jobs:
       fail-fast: false
       matrix:
         test: ${{ fromJSON(needs.checkpoints.outputs.tests) }}
+    concurrency:
+      group: ceph-native-standalone
+      cancel-in-progress: false
+      queue: max
     steps:
       # Copy the result gate from the workflow's own revision before the
       # tested checkout and its test code exist. This is a development run of

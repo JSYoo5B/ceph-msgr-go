@@ -221,6 +221,10 @@ jobs:
     env:
       GOTOOLCHAIN: local
       GOWORK: 'off'
+    concurrency:
+      group: ceph-native-standalone
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -399,6 +403,10 @@ jobs:
       GOTOOLCHAIN: local
       GOWORK: 'off'
       PYTHONIOENCODING: utf-8
+    concurrency:
+      group: ceph-native-standalone
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
