@@ -102,7 +102,8 @@ def platform(kind):
     else:
         reports = list(windows_observations(root / "ceph-windows-diagnostics"))
     # A job that failed before creating a fixture still has a phase outcome.
-    snapshot = dict(commit=os.environ["TESTED_SHA"], go_version=os.getenv("GO_VERSION") or UNKNOWN,
+    snapshot = dict(run_id=int(os.environ["GITHUB_RUN_ID"]), attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
+                    job=kind, commit=os.environ["TESTED_SHA"], go_version=os.getenv("GO_VERSION") or UNKNOWN,
                     result=os.environ["RESULT"], test_result=os.environ["TEST_RESULT"] or UNKNOWN,
                     reports=reports or [dict(scenarios=[kind], tests={}, inputs={}, image=UNKNOWN,
                                              image_id=UNKNOWN, arch=UNKNOWN, cleanup=UNKNOWN)])
@@ -175,7 +176,8 @@ def incoming(root, source, run, attempt, plan, *, prior=False):
         data = json.loads(path.read_bytes())
         if prior and data["commit"] != source["commit"]:
             continue
-        if not artifact or artifact[1] not in plan["fixed"] or data["commit"] != source["commit"]:
+        if (not artifact or artifact[1] not in plan["fixed"] or data["commit"] != source["commit"]
+                or (data["run_id"], data["attempt"], data["job"]) != (run, attempt, artifact[1])):
             raise ValueError("unexpected platform artifact")
         for report in data["reports"]:
             phases = dict(result=data["result"], test_result=data["test_result"], native_cleanup=report["cleanup"])
@@ -197,12 +199,14 @@ def order(row):
     return row["run_id"], row["attempt"]
 
 
-def classify(rows, notify=None):
+def classify(rows, notify=()):
     """Fold in execution order. Only observed terminal PASS and FAIL count."""
     groups = {}
     signatures = defaultdict(set)
     for row in sorted(rows, key=order):
         config = row["config"]
+        announce = order(row) in notify
+        label = f"attempt {row['attempt']} {row['job']} {row['profiles'][0]}"
         failed = tuple(sorted(k for k, v in row["tests"].items() if v == "FAIL"))
         excluded = row["phases"]["result"] == "cancelled" or row["phases"]["test_result"] in (
             "skipped", "cancelled", "unknown", UNKNOWN)
@@ -210,14 +214,14 @@ def classify(rows, notify=None):
             if outcome == "SKIP":
                 continue
             if not config or excluded:
-                if notify == order(row) and outcome == "FAIL":
-                    print(f"::notice title=Native history::{name}: no comparable observation")
+                if announce and outcome == "FAIL":
+                    print(f"::notice title=Native history::{label} {name}: no comparable observation")
                 continue
             group = groups.setdefault(config, {"identity": row["identity"], "tests": {}})
             stats = group["tests"].setdefault(name, {"passed": 0, "failed": 0})
-            if notify == order(row) and outcome == "FAIL":
+            if announce and outcome == "FAIL":
                 count = stats["passed"] + stats["failed"]
-                print(f"::notice title=Native history::{row['job']} {row['profiles'][0]} {name} "
+                print(f"::notice title=Native history::{label} {name} "
                       f"failed {stats['failed']}/{count} earlier same-config attempts that ran it")
             if outcome == "FAIL":
                 stats.setdefault("first_failure", order(row))
@@ -256,7 +260,9 @@ def ingest(directory, rows, current):
         # A completed attempt file is immutable, including its set of jobs.
         with path.open("x", encoding="utf-8") as out:
             print(canonical([batch[key] for key in sorted(batch)]), file=out)
-    summary = classify(indexed.values(), notify=current)
+    # A writer-only retry may add failures from earlier attempts. Use
+    # their original position in the history for both notices and counts.
+    summary = classify(indexed.values(), notify=additions)
     (directory / "summary.json").write_text(canonical(summary) + "\n", encoding="utf-8")
 
 

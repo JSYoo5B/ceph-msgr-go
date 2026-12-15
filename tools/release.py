@@ -10,6 +10,7 @@ import argparse
 import ast
 import collections
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -95,7 +96,7 @@ def validate_scope(plan, catalog):
             "missing Windows relay control row")
 
 
-def build(sha, catalog, mode, selectors=(), repetitions=1):
+def build(sha, catalog, mode, selectors=(), repetitions=1, *, plan_attempt=1):
     rows = catalog["scenarios"]
     problems = planner.validate_catalog(rows)
     require(not problems, "; ".join(problems))
@@ -132,7 +133,8 @@ def build(sha, catalog, mode, selectors=(), repetitions=1):
             batches = planner.batches(planner.matrix(arm)["include"])
         batches.append({"batch": len(batches), "include": planner.on_architecture(
             planner.matrix(arm), "arm64")["include"]})
-    plan = dict(sha=sha, mode=mode, batches=batches, fixed=fixed, batch_ids=list(range(len(batches))))
+    plan = dict(sha=sha, mode=mode, plan_attempt=plan_attempt, batches=batches, fixed=fixed,
+                batch_ids=list(range(len(batches))))
     for batch in batches:
         problems = planner.batch_problems(planner.dispatch({"include": batch["include"], "fixed": []}))
         require(len(batch["include"]) <= planner.MATRIX_JOB_LIMIT and not problems, "invalid batch: %s" % problems)
@@ -144,7 +146,7 @@ def build(sha, catalog, mode, selectors=(), repetitions=1):
 def plan_command(args):
     revision(args.sha, checkout=True)
     plan = build(args.sha, planner.load_catalog_document(args.sha), args.mode,
-                 args.selectors.split(), args.repetitions)
+                 args.selectors.split(), args.repetitions, plan_attempt=int(os.getenv("GITHUB_RUN_ATTEMPT", "1")))
     if args.mode == "qualify":
         plan["windows"] = windows_rows(subprocess.check_output(["git", "show", args.sha + ":tools/windows_interop.py"]))
         platform_names(planner.CHECKS_WORKFLOW.read_text(encoding="utf-8"))
@@ -158,6 +160,7 @@ def plan_command(args):
 def evaluate(plan, results, sha, mode, run, attempt):
     """Run the native verdict separately per batch, including previous attempts."""
     require(plan["sha"] == sha and plan["mode"] == mode, "plan identity mismatch")
+    require(1 <= plan["plan_attempt"] <= attempt, "wrong plan attempt")
     found = collections.defaultdict(list)
     records, problems = native_verdict.read_results(results)
     for source, record in records:
@@ -165,7 +168,10 @@ def evaluate(plan, results, sha, mode, run, attempt):
         match = re.fullmatch(r"scenario-(\d+)-(\d+)-(\d+)-(\d+)-(.+)", name)
         require(match is not None, "malformed scenario artifact")
         run_id, number, batch, index = map(int, match.groups()[:4])
-        require(run_id == run and record.get("run_attempt") == number, "wrong run or attempt")
+        require(run_id == run and 1 <= number <= attempt and record.get("run_attempt") == number,
+                "wrong run or attempt")
+        if number < plan["plan_attempt"]:
+            continue
         require(batch in plan["batch_ids"] and index < len(plan["batches"][batch]["include"]),
                 "artifact outside the plan")
         job = plan["batches"][batch]["include"][index]
@@ -259,22 +265,20 @@ def verify(get, run, attempt, sha, names):
             info["status"] == "completed" and info["conclusion"] == "success", "wrong or incomplete qualification")
     # head_sha identifies the trusted dispatcher. The checked-out candidate
     # is bound by the input in the run title, plan and aggregate job names.
-    effective = {}
-    for number in range(1, attempt + 1):
-        seen = set()
-        for job in jobs(get, path + "/attempts/%d" % number):
-            name = job["name"]
-            require(job["run_id"] == run and job["run_attempt"] == number and
-                    job["head_sha"] == info["head_sha"] and name not in seen, "ambiguous job " + name)
-            seen.add(name)
-            if name.startswith("Qualification ") and number != attempt:
-                continue
-            effective[name] = job
-    require(set(effective) == names, "missing jobs %s, extra jobs %s" %
-            (names - effective.keys(), effective.keys() - names))
-    for name, job in effective.items():
+    # GitHub lists carried successes under the latest attempt too. A Plan
+    # entry alone cannot tell us whether the workflow rebuilt the plan.
+    seen = set()
+    for job in jobs(get, path + "/attempts/%d" % attempt):
+        name = job["name"]
+        require(job["run_id"] == run and job["run_attempt"] == attempt and
+                job["head_sha"] == info["head_sha"] and name not in seen, "ambiguous job " + name)
         require(job["status"] == "completed" and job["conclusion"] == "success", "unaccepted job " + name)
-    require(get(path)["run_attempt"] == attempt, "attempt changed during verification")
+        seen.add(name)
+    require(seen == names, "missing jobs %s, extra jobs %s" % (names - seen, seen - names))
+    latest = get(path)
+    identity = ("id", "run_attempt", "head_sha", "path", "event", "head_branch",
+                "display_title", "status", "conclusion")
+    require(all(latest[key] == info[key] for key in identity), "run changed during verification")
     return info["head_sha"]
 
 

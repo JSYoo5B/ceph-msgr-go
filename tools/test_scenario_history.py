@@ -90,7 +90,7 @@ class HistoryTests(unittest.TestCase):
                 row(11, scenarios=["suite.b"])]
         original = copy.deepcopy(rows)
         with redirect_stdout(io.StringIO()) as out:
-            groups = history.classify(rows, (17, 12))["configs"]
+            groups = history.classify(rows, {(17, 12)})["configs"]
         self.assertIn("api/TestNative failed 1/2 earlier same-config attempts", out.getvalue())
         self.assertEqual(groups[fail["config"]]["tests"][TEST]["failed"], 3)
         self.assertEqual(rows, original)
@@ -114,6 +114,7 @@ class HistoryTests(unittest.TestCase):
         (self.root / "ceph-tests.log").write_text("Running Ceph test suite: api\n--- SKIP: TestRace (1s)\n")
         for kind in ("windows-ceph", "race"):
             with patch.dict(os.environ, dict(RUNNER_TEMP=str(self.root), TESTED_SHA=SOURCE["commit"],
+                                             GITHUB_RUN_ID="17", GITHUB_RUN_ATTEMPT="1",
                                              GO_VERSION="1.27.5", RESULT="failure", TEST_RESULT="failure")):
                 history.platform(kind)
             dest = self.root / ("platform-history-17-1-" + kind)
@@ -125,6 +126,20 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(windows["phases"]["native_cleanup"], "verified")
         self.assertTrue(windows["config"])
         self.assertNotEqual(windows["config"], race["config"])
+
+        path = self.root / "platform-history-17-1-race/platform-history.json"
+        original = json.loads(path.read_bytes())
+        for field, value in (("run_id", 18), ("attempt", 2), ("job", "windows-ceph")):
+            path.write_text(json.dumps(dict(original, **{field: value})))
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "platform artifact"):
+                list(history.incoming(self.root, SOURCE, 17, 1, PLAN))
+
+    def test_writer_retry_annotates_recovered_failure_only_once(self):
+        with redirect_stdout(io.StringIO()) as out:
+            history.ingest(self.root, [row(1, "PASS"), row(2)], (17, 3))
+            history.ingest(self.root, [row(1, "PASS"), row(2)], (17, 4))
+        self.assertEqual(out.getvalue().count("failed 0/1 earlier"), 1)
+        self.assertIn("attempt 2", out.getvalue())
 
     def test_orphan_publication_and_replay_against_real_git(self):
         remote = str(self.root / "bare.git")

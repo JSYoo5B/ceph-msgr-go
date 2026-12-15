@@ -185,8 +185,14 @@ Only `qualify` accepts a release candidate, which must be reachable from
 the dispatch commit on main. Run `evidence` with authenticated GitHub CLI,
 the controller checkout and the candidate Git objects available locally.
 It compares the workflow, event, run, latest attempt, candidate and complete
-job set with the API. A failed-jobs-only re-run keeps earlier successful
-jobs and their artifacts in that run. A changed candidate, including a
+job set with the API. GitHub lists carried successes in the latest attempt
+when only failed jobs run again. The verifier requires that listing to be
+complete. It never fills gaps from earlier attempts.
+
+The native verdict uses the planning attempt recorded in the frozen plan.
+Retries can reuse earlier results under that plan. Rerunning the plan
+excludes artifacts from before the new planning attempt, even when the
+candidate is unchanged. A changed candidate, including a
 documentation edit, needs a new qualification.
 The rehearsal and replay modes only record observations.
 
@@ -401,7 +407,10 @@ the tested commit and tree, workflow commit, phase outcomes, observed
 suite/test results and input hashes. A repeated row is idempotent. A change
 to an existing row fails publication. A retry of the writer can recover
 earlier receipts from the same run and tested commit while they remain
-available. A missing job supplies no observation.
+available. Platform snapshots must match the run, attempt and job in their
+artifact name. Newly recovered failures get notices for their original
+attempt, counting only earlier observations. Replaying stored rows adds
+no notices. A missing job supplies no observation.
 
 `summary.json` groups rows by the ordered profile set, job kind, architecture,
 pinned image and resolved image ID, Go version, workflow revision and build

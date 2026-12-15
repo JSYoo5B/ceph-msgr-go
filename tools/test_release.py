@@ -1,6 +1,7 @@
 """Offline qualification rehearsal and rejection cases."""
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -54,10 +55,12 @@ class Planning(unittest.TestCase):
             sha = git("rev-parse", "HEAD")
             args = [sys.executable, release.__file__, "plan", "--mode", "rehearse",
                     "--sha", sha, "--output", "plan.json"]
-            done = subprocess.run(args, cwd=temp, capture_output=True, text=True)
+            done = subprocess.run(args, cwd=temp, capture_output=True, text=True,
+                                  env=dict(os.environ, GITHUB_RUN_ATTEMPT="3"))
             self.assertEqual(done.returncode, 0, done.stderr)
             plan = json.loads((root / "plan.json").read_text())
             self.assertEqual(plan["sha"], sha)
+            self.assertEqual(plan["plan_attempt"], 3)
             self.assertEqual([(job.get("arch", "amd64"), job["scenario"])
                               for job in release.planner.dispatched_jobs(plan)],
                              [("amd64", "mon-mgr.aes256k.ip4"), ("arm64", "mon-mgr.aes256k.ip4")])
@@ -134,6 +137,11 @@ class Planning(unittest.TestCase):
             release.evaluate(plan, root, SHA, "replay", 7, 2)
             with self.assertRaises(ValueError):
                 release.evaluate(plan, root, SHA, "qualify", 7, 2)
+            fresh = release.build(SHA, self.catalog, "replay", [row], 2, plan_attempt=2)
+            with self.assertRaisesRegex(ValueError, "no result"):
+                release.evaluate(fresh, root, SHA, "replay", 7, 2)
+            write(root, 0, result(row, 2))
+            release.evaluate(fresh, root, SHA, "replay", 7, 2)
 
     def test_only_qualification_can_retry(self):
         workflow = (release.planner.ROOT / release.WORKFLOW).read_text()
@@ -151,15 +159,24 @@ class Evidence(unittest.TestCase):
                          display_title="qualify " + SHA, status="completed", conclusion="success", head_sha=CONTROLLER)
         self.aggregate = "Qualification %s attempt 2" % SHA
         self.names = {"Plan " + SHA, "Native (0) / osd.a", "Platform / race", self.aggregate}
-        self.jobs = {1: [self.job("Plan " + SHA, 1), self.job("Platform / race", 1),
-                         self.job("Native (0) / osd.a", 1, "failure"),
-                         self.job("Qualification %s attempt 1" % SHA, 1, "failure")],
-                     2: [self.job("Native (0) / osd.a", 2), self.job(self.aggregate, 2)]}
+        self.jobs = {1: self.listing(1), 2: self.listing(2, failed_only=True)}
         self.calls = []
 
-    def job(self, name, attempt, conclusion="success"):
-        return dict(run_id=7, run_attempt=attempt, name=name, conclusion=conclusion, status="completed",
-                    head_sha=CONTROLLER)
+    def listing(self, attempt, *, failed_only=False):
+        names = ["Plan " + SHA, "Native (0) / osd.a", "Platform / race",
+                 "Qualification %s attempt %d" % (SHA, attempt)]
+        jobs = []
+        for index, name in enumerate(names):
+            # The failed platform job and its aggregate run again. GitHub
+            # reissues the other job IDs while retaining their timestamps.
+            execution = 1 if failed_only and index < 2 else attempt
+            minute = 10 * execution + index
+            jobs.append(dict(id=100 * attempt + index, run_id=7, run_attempt=attempt,
+                             name=name, status="completed", head_sha=CONTROLLER,
+                             conclusion="failure" if attempt == 1 and index >= 2 else "success",
+                             started_at=f"2026-01-01T00:{minute:02d}:00Z",
+                             completed_at=f"2026-01-01T00:{minute:02d}:30Z"))
+        return jobs
 
     def get(self, path):
         self.calls.append(path)
@@ -172,7 +189,34 @@ class Evidence(unittest.TestCase):
 
     def test_failed_jobs_only_rerun_and_5xx_page_fallback(self):
         self.assertEqual(release.verify(self.get, 7, 2, SHA, self.names), CONTROLLER)
-        self.assertTrue(any("per_page=30" in path for path in self.calls))
+        self.assertEqual(self.calls, [
+            "actions/runs/7",
+            "actions/runs/7/attempts/2/jobs?per_page=100&page=1",
+            "actions/runs/7/attempts/2/jobs?per_page=30&page=1",
+            "actions/runs/7",
+        ])
+
+    def test_full_rerun_with_fresh_jobs(self):
+        self.jobs[2] = self.listing(2)
+        self.assertEqual(release.verify(self.get, 7, 2, SHA, self.names), CONTROLLER)
+
+    def test_incomplete_latest_listing_cannot_borrow_earlier_successes(self):
+        self.jobs[2] = self.jobs[2][2:]
+        with self.assertRaisesRegex(ValueError, "missing jobs"):
+            release.verify(self.get, 7, 2, SHA, self.names)
+
+    def test_carried_success_must_belong_to_the_latest_attempt(self):
+        self.jobs[2][0] = self.jobs[1][0]
+        with self.assertRaisesRegex(ValueError, "ambiguous job"):
+            release.verify(self.get, 7, 2, SHA, self.names)
+
+    def test_run_must_still_be_successful_after_pagination(self):
+        def changed(path):
+            if path == "actions/runs/7" and path in self.calls:
+                return dict(self.info, conclusion="cancelled")
+            return self.get(path)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            release.verify(changed, 7, 2, SHA, self.names)
 
     def test_missing_failed_skipped_cancelled_and_duplicates_fail(self):
         for state in ("failure", "cancelled", "skipped"):
@@ -184,7 +228,7 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.verify(self.get, 7, 2, SHA, self.names)
         self.jobs[2].pop()
-        self.jobs[1].pop(1)
+        self.jobs[2].pop(1)
         with self.assertRaises(ValueError):
             release.verify(self.get, 7, 2, SHA, self.names)
 
