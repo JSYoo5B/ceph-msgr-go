@@ -64,7 +64,11 @@ pull request and issue descriptions, reviews and comments.
 
 - Write documentation, code comments, commit messages, release notes and issue/PR descriptions in English. Preserve intentional non-ASCII test inputs.
 - Describe current behavior, supported configurations and explicit limitations. Keep planned work separate from implemented and independently verified behavior.
-- Keep `README.md` focused on usage and feature boundaries; put detailed wire contracts beside their implementations and reproducible test recipes beside the fixtures.
+- Give each document one purpose. `README.md` introduces the module, the order of use and its limits. `SPEC.md` defines product scope, protocol requirements and evidence boundaries. `AGENTS.md` sets project rules. `THIRD_PARTY_NOTICES.md` records attribution and licenses. `.github/scenarios/README.md` explains how to declare, select and run scenarios.
+- Contributor documents such as `CONTRIBUTING.md`, the pull request template and the release procedure describe process. Keep contracts in Go doc and reproducible recipes, oracles and limits in the doc comments of the tests or fixtures they describe. Do not add Markdown beside the code for either purpose.
+- Put package documentation in `doc.go` (or `<pkg>.go` in a single-file package). Start with the purpose in one sentence. State what belongs elsewhere and explain shared rules such as context lifetimes, partial results and cleanup. Start command docs with `Command <name>`.
+- Give each export a self-contained contract covering applicable preconditions, ownership, errors and uncertain outcomes. Name related code by package and identifier in plain text. Keep source filenames, links, markup and walkthroughs out of symbol docs. Use `# Heading` only in package docs and write complete sentences instead of label paragraphs.
+- Refer to repository documents by unambiguous paths from the module root. Keep issue numbers out of contracts. Leave development history to Git and release notes.
 - Record protocol references, licensing, test selectors, image versions and relevant observations. Keep private execution details and incidental diagnostic metadata out of examples.
 - Match verification claims to the tested source and configuration. Unit tests, native codec parity, live daemon interoperability and CI are distinct evidence. Do not treat a later pass as the explanation of an earlier failure.
 - Run substantial checks and Docker integration on an authorized Linux runner.

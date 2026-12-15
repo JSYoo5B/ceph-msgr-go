@@ -164,7 +164,9 @@ stays a fixture.
 
 A native test names each path of this table that it gives native evidence for
 in a `//scenario:covers <Path>` line beside it, with the Path column's text.
-Open gaps of the paths are tracked by issues #9 to #14.
+Each declaration covers only the operations and profiles the test exercises.
+The remaining operations, fault and recovery cases, and unverified profiles
+in the table stay in scope until they meet the acceptance criteria below.
 
 ### Environment acceptance
 
