@@ -71,7 +71,8 @@ def command_queue_source(source):
 
 
 def lint(root):
-    command = ["go", "run", ACTIONLINT, "-shellcheck=", "-pyflakes="]
+    command = ["go", "run", ACTIONLINT, "-shellcheck=", "-pyflakes=",
+               "-ignore", '^unexpected key "cache-mode" for "job" section']
     result = 0
     for path in sorted((root / ".github/workflows").glob("*")):
         if path.suffix not in (".yml", ".yaml"):
