@@ -11,7 +11,8 @@ import (
 )
 
 // DecodeReplyV8 decodes the current Tentacle MOSDOpReply v8/compat2 branch.
-// Independently translated from Ceph 20.2.4 commit
+// Implemented independently in Go. Wire format and semantics were
+// determined from Ceph v20.2.4 commit
 // 7f793731f1b39eb4f465e960113d2363c311b964 messages/MOSDOpReply.h and
 // msg/Message.cc (LGPL-2.1; no upstream implementation copied).
 // The caller must require negotiated NEW_OSDOPREPLY_ENCODING before selecting

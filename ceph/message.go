@@ -251,7 +251,8 @@ const (
 	// and with empty middle and data; the ServiceMap and service structs accept
 	// compat at most 1 and the daemon struct at most 2.
 	//
-	// MServiceMap and ServiceMap, independently translated from Ceph 20.2.4
+	// MServiceMap and ServiceMap are implemented independently in Go.
+	// Wire format and semantics were determined from Ceph v20.2.4
 	// commit 7f793731f1b39eb4f465e960113d2363c311b964: messages/MServiceMap.h,
 	// mgr/ServiceMap.cc encode/decode, msg/Message.h MSG_SERVICE_MAP and
 	// mon/MgrStatMonitor.cc check_sub (LGPL-2.1; no code copied).
@@ -325,7 +326,8 @@ const (
 	// PingMessage is sent with header 1/1; the reply must have header 1 with
 	// compat 0, empty middle and data and transaction 0.
 	//
-	// MPing, independently translated from Ceph v20.2.4 commit
+	// MPing is implemented independently in Go.
+	// Wire format and semantics were determined from Ceph v20.2.4 commit
 	// 7f793731f1b39eb4f465e960113d2363c311b964: messages/MPing.h,
 	// mon/Monitor.cc handle_ping and mon/MonClient.h MonClientPinger (LGPL-2.1;
 	// no native code copied). Both directions use type 2 and TID zero.

@@ -7,8 +7,10 @@ import (
 
 // ISDIRTY and UNDIRTY operate on the committed object_info dirty flag, which an
 // ordinary WRITE/WRITEFULL/TRUNCATE/OMAP mutation sets and the cache-tier flush
-// path clears. They are independently translated from Ceph v20.2.4, commit
-// 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h (the opcode values),
+// path clears. They are implemented independently in Go.
+// Wire format and semantics were determined from Ceph v20.2.4, commit
+// 7f793731f1b39eb4f465e960113d2363c311b964 (LGPL-2.1):
+// include/rados.h (the opcode values),
 // osdc/Objecter.h (the inputless builders cache_evict/undirty and is_dirty) and
 // osd/PrimaryLogPG.cc do_osd_ops. Both reach the handler on a plain replicated
 // pool; neither requires a cache-tier overlay.

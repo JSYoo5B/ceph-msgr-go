@@ -8,7 +8,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Independently translated from Ceph 20.2.4, commit
+// Implemented independently in Go. Wire format and semantics were
+// determined from Ceph v20.2.4, commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h:656-660,
 // osdc/Objecter.h:182-188 and osd/PrimaryLogPG.cc:5051-5084,6895-6900.
 // LGPL-2.1 sources; no native implementation is copied.

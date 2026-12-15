@@ -7,7 +7,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MPoolOp and MPoolOpReply are independently translated from Ceph 20.2.4,
+// MPoolOp and MPoolOpReply are implemented independently in Go.
+// Wire format and semantics were determined from Ceph v20.2.4,
 // commit 7f793731f1b39eb4f465e960113d2363c311b964: messages/MPoolOp.h,
 // messages/MPoolOpReply.h, messages/PaxosServiceMessage.h, include/ceph_fs.h
 // (POOL_OP_*) and mon/OSDMonitor.cc enforce_pool_op_caps/preprocess_pool_op/

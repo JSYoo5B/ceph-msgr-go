@@ -9,7 +9,8 @@ import "github.com/JSYoo5B/ceph-msgr-go/ceph"
 // (STAT, ISDIRTY, GETXATTR, GETXATTRS, the OMAP reads, CALL, LIST_WATCHERS,
 // LIST_SNAPS, MAPEXT).
 //
-// Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
+// Protocol behaviour was determined from Ceph v20.2.4
+// 7f793731f1b39eb4f465e960113d2363c311b964,
 // PrimaryLogPG.cc: on an EC pool do_read and do_sparse_read queue their read
 // and the pass goes on, while do_checksum and do_extent_cmp queue theirs and
 // end the pass with -EINPROGRESS. When a pass queued reads, execute_ctx
@@ -28,8 +29,8 @@ import "github.com/JSYoo5B/ceph-msgr-go/ceph"
 // The client refuses every such vector for an erasure-coded placement before
 // submission, rather than the order-dependent subset that the server
 // answers with repeated output; the object-hash profile names no placement,
-// so this does not apply to it. LGPL-2.1; independently translated, no
-// source copied.
+// so this does not apply to it.
+// The upstream source is LGPL-2.1. The Go implementation is independent.
 func ErasureReexecutedVector(ops []Operation) bool {
 	if len(ops) < 2 {
 		return false

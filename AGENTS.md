@@ -23,13 +23,20 @@
 - Never advertise unimplemented protocol features or silently downgrade authentication or connection security.
 - MON admission is an explicit narrow exception for CRUSH-generation feature bits: Tentacle MON requires them even from command-only clients. Keep those bits confined to MON sessions, document their admission meaning, and never treat them as permission to subscribe to OSDMap or claim CRUSH/object I/O support.
 - OSD sessions must independently negotiate only implemented features. CRUSH_V2 (feature bit 36) is the narrow admission exception: MON and OSDs require it from every client once any erasure-code rule exists, so both roles advertise it for admission only. It never claims CRUSH computation or placement. Reject other unsupported OSDMap/CRUSH/pool feature requirements explicitly and state the configurations actually verified.
-- Distinguish Messenger framing, CephX, message encoding, and command schema changes. Translate wire semantics rather than C++ implementation details.
+- Distinguish Messenger framing, CephX, message encoding, and command schema changes. Implement the wire contract independently in Go.
 - Current Tentacle authentication includes the new `aes256k` key type. Legacy-key-only testing does not prove current authentication support.
 - Claim compatibility only for configurations actually verified. A Messenger feature bit does not establish the Ceph release family.
 - Ceph fixtures, CLI tools, and containers may be used for development and independent interoperability tests; they must not become product dependencies.
 - Development tests may construct commands, interpret responses, and change disposable cluster configuration to verify communication. Keep these consumer helpers in test-only files, without exporting them as product APIs.
 - Test actual Ceph interoperability, authentication renewal, MON/MGR failover, concurrency, cancellation, and shutdown. For OSD work, compare replies and object bytes with an independent native client on a disposable fixture, and preserve map epochs, request identity and uncertain outcomes. Do not rely solely on self-generated encoder/decoder round trips.
 - Keep source provenance and check the licenses of any code or fixtures incorporated into this project.
+
+## Source provenance
+
+- Read the pinned Ceph source to determine wire facts such as field order, sizes, message numbers and feature bits, and to establish protocol behaviour.
+- Do not transliterate C or C++ code or copy upstream comments. Design Go functions independently. Do not mirror upstream function boundaries or reuse identifiers beyond names required by the wire format or documented protocol.
+- Generate numeric tables and constants from their definitions. Do not copy them from upstream source. Test the generated values against the pinned upstream definitions.
+- Record the Ceph tag, commit, source paths and applicable license. Describe wire facts as “determined from” the source and results as “verified against” the named evidence. State that the Go implementation was written independently. Never describe it as “translated from” or “ported from” Ceph.
 
 ## Privacy review
 

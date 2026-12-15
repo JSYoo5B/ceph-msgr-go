@@ -5,8 +5,10 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
 
-// Cache-tier operations, independently translated from Ceph v20.2.4, commit
-// 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h (opcode and flag
+// Cache-tier operations are implemented independently in Go.
+// Wire format and semantics were determined from Ceph v20.2.4, commit
+// 7f793731f1b39eb4f465e960113d2363c311b964 (LGPL-2.1):
+// include/rados.h (opcode and flag
 // values), osdc/Objecter.h (the inputless builders cache_flush,
 // cache_try_flush, cache_evict, cache_pin, cache_unpin), tools/rados/rados.cc
 // and librados_util.cc translate_flags (the native request flags) and

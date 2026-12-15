@@ -12,8 +12,10 @@ import (
 )
 
 // SCRUBLS lists the scrub errors a PG primary retained from its last scrub
-// (librados get_inconsistent_objects/snapsets). Independently translated from
-// Ceph 20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964): include/rados.h,
+// (librados get_inconsistent_objects/snapsets).
+// The Go implementation is independent.
+// Wire semantics were determined from Ceph v20.2.4
+// (7f793731f1b39eb4f465e960113d2363c311b964): include/rados.h,
 // common/scrub_types.{h,cc} scrub_ls_arg_t/scrub_ls_result_t, osdc/Objecter.h
 // scrub_ls and osd/PrimaryLogPG.cc do_scrub_ls. LGPL-2.1; no code copied.
 

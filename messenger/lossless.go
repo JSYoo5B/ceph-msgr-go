@@ -30,7 +30,10 @@ import (
 // messenger and by ceph/ceph/blob/v20.2.4/src/ceph_mds.cc to MDS peers; and
 // stateful_server (not lossy, server, standby, resetcheck,
 // LosslessConfig.ServerOnly), given by ceph_mds.cc to CLIENT peers.
-// Translated from ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc:
+// The Go implementation is independent.
+// Session behaviour was determined from Ceph v20.2.4
+// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
+// ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc:
 // _fault, requeue_sent, discard_requeued_up_to, reset_session,
 // send_client_ident, send_reconnect, handle_session_reset,
 // handle_session_retry, handle_session_retry_global, handle_wait,

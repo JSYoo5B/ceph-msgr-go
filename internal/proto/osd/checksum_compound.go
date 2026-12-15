@@ -122,9 +122,11 @@ func checksumCompoundOriginalUnion(requested Operation, op OperationResult) bool
 // ValidateChecksumCompoundReply preserves successful output before an ordinary
 // failure without treating an unexecuted rval=0 as success. The caller checks
 // object/PG/TID/attempt identity and exact raw payload splitting first.
-// Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964:
+// Protocol behaviour was determined from Ceph v20.2.4
+// 7f793731f1b39eb4f465e960113d2363c311b964:
 // PrimaryLogPG.cc:8205-8213,4310-4321,9183-9222; osd_types.cc:7408-7415;
-// include/types.h:617-621. LGPL-2.1; independently translated, no source copied.
+// include/types.h:617-621.
+// The upstream sources are LGPL-2.1. The Go implementation is independent.
 func ValidateChecksumCompoundReply(requested []Operation, reply Reply) error {
 	if !ChecksumCompound(requested) || len(requested) != len(reply.Operations) {
 		return cephosd.ErrOperation
