@@ -49,6 +49,7 @@ jobs:
     uses: ./.github/workflows/native-scenarios.yml
     with:
       matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[0]) }}
+      baseline: ${{ inputs.selection == 'baseline' }}
       ref: ${{ github.sha }}
       retention_days: '30'
 

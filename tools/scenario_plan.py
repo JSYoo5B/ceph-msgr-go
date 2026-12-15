@@ -95,7 +95,7 @@ and the default coverage's job count.
 
 GitHub generates at most MATRIX_JOB_LIMIT jobs from one matrix, so plan
 prints the planned jobs, in order, cut into consecutive batches of at most that
-many: {"batches": [{"batch": N, "include": [...]}], "batch_ids": [...],
+many: {"batches": [{"batch": N, "include": [...], "slots": [...]}], "batch_ids": [...],
 "fixed": [...]} (dispatch). Each job appears once, in its batch; a fixture
 sequence is one job and never spans two batches. The controllers
 (ci-command-request.yml, periodic.yml) call native-scenarios.yml once per batch, and a
@@ -799,6 +799,16 @@ def job_parameters(job):
                 sequence_rows=str(len(job)), test_run="|".join(runs), test_sequence=" ".join(runs))
 
 
+def assign_slots(batch, *, advisory=False):
+    """Stripe jobs across six shared queues without changing job identity.
+
+    Rotate small calls by workflow run number. Consecutive three-job ARM64
+    calls use opposite halves. The baseline bypasses this list at admission.
+    """
+    start = int(os.environ.get("GITHUB_RUN_NUMBER", "0")) * (3 if advisory else 1)
+    batch["slots"] = [(start + index) % 6 for index in range(len(batch["include"]))]
+
+
 def batches(include, limit=MATRIX_JOB_LIMIT):
     """The planned jobs in consecutive batches of at most limit jobs, in
     order, each numbered from 0."""
@@ -1019,6 +1029,8 @@ def main(argv=None):
                 print("fixture sequence of %s rows: %s" % (job["sequence_rows"], job["scenarios"]), file=sys.stderr)
             print("%d native jobs" % len(planned["include"]), file=sys.stderr)
             document = dispatch(planned)
+            for batch in document["batches"]:
+                assign_slots(batch)
             print("%d batches of at most %d jobs: %s" % (len(document["batches"]), MATRIX_JOB_LIMIT, " ".join(
                 str(len(chunk["include"])) for chunk in document["batches"]) or "none"), file=sys.stderr)
             problems = batch_problems(document, planned["include"])

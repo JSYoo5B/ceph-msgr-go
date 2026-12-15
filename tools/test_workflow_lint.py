@@ -99,7 +99,8 @@ class QueueWorkflowTest(unittest.TestCase):
     def test_native_queues_bound_the_shared_runner_budget(self):
         workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
         expected = {
-            "native-scenarios.yml": {None: "ceph-native-batch"},
+            "native-scenarios.yml": {None: "ceph-native-call-${{ inputs.baseline && 'baseline' || fromJSON(inputs.matrix).include[6] && (fromJSON(inputs.matrix).slots[0] < 3 && 'large-a' || 'large-b') || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[0]] || 1 }}",
+                                     "ceph": "ceph-native-${{ inputs.baseline && 'baseline' || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[strategy.job-index]] || 1 }}"},
             "msgr-capture-poc.yml": {"live": "ceph-native-standalone"},
             "rgw-native.yml": {"native": "ceph-native-standalone"},
             "platform-checks.yml": {"race": "ceph-native-standalone",
@@ -120,9 +121,14 @@ class QueueWorkflowTest(unittest.TestCase):
                         lint.queue_source(name, source.replace(before, after, 1))
                 with self.assertRaises(ValueError):
                     lint.queue_source(name, source + "queue: max\n")
-        # One admitted batch and one shared standalone slot cannot exceed eight.
+        # One baseline, six shared slots and one standalone job.
         batch = (workflows / "native-scenarios.yml").read_text()
-        self.assertRegex(batch, r"(?m)^    strategy:\n      fail-fast: false\n      max-parallel: 7$")
+        self.assertRegex(batch, r"(?m)^    strategy:\n      fail-fast: false\n      max-parallel: 6$")
+
+        for before, after in (("include[6]", "include[7]"), ("slots[0] < 3", "slots[0] < 4"),
+                              ("slots[strategy.job-index]", "slots[0]")):
+            with self.assertRaises(ValueError):
+                lint.queue_source("native-scenarios.yml", batch.replace(before, after))
 
     def test_repo_keeps_baseline_cancellation_and_request_status(self):
         root = Path(__file__).resolve().parents[1]

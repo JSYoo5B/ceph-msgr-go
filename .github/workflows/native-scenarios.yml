@@ -25,12 +25,16 @@ on:
         description: Permit one retry of ordinary failed parent tests during candidate qualification
         type: boolean
         default: false
+      baseline:
+        description: Reserve the required PR baseline slot
+        type: boolean
+        default: false
       campaign:
         description: Short name for a qualification batch or replay observation
         type: string
         default: ''
       matrix:
-        description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include"}
+        description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include", "slots"}
         required: true
         type: string
       ref:
@@ -49,10 +53,12 @@ on:
         type: string
         default: '14'
 
-# Admit one batch across all callers, including overlapping PR and periodic
-# runs. Its matrix can occupy seven runners. Standalone native jobs share one.
+# Bound queue depth even if GitHub queues every matrix job before applying
+# max-parallel. Two large calls contribute at most 2 * ceil(256 / 6) jobs
+# per slot. Six calls of up to six jobs add at most one each (92 total).
+# Baselines have a separate call queue and a separate runner slot.
 concurrency:
-  group: ceph-native-batch
+  group: ceph-native-call-${{ inputs.baseline && 'baseline' || fromJSON(inputs.matrix).include[6] && (fromJSON(inputs.matrix).slots[0] < 3 && 'large-a' || 'large-b') || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[0]] || 1 }}
   cancel-in-progress: false
   queue: max
 
@@ -83,9 +89,15 @@ jobs:
       GOWORK: 'off'
     strategy:
       fail-fast: false
-      max-parallel: 7
+      max-parallel: 6
       matrix:
         include: ${{ fromJSON(inputs.matrix).include }}
+    # Resolve only to the baseline or one of six fixed groups. A plan
+    # cannot introduce another group by supplying an arbitrary slot.
+    concurrency:
+      group: ceph-native-${{ inputs.baseline && 'baseline' || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[strategy.job-index]] || 1 }}
+      cancel-in-progress: false
+      queue: max
     steps:
       # The job's budget counts from here; the run step derives the fixture
       # runner's deadline from it.

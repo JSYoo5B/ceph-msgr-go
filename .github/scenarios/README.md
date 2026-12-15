@@ -458,17 +458,34 @@ Keep at most eight native jobs running here across all callers.
 Other repositories and cluster-free jobs compete for the same capacity,
 so eight is a ceiling, with no guarantee that all eight will be available.
 
-- The `ceph-native-batch` concurrency group admits one call to
-  `native-scenarios.yml` at a time across the repository.
-  Its matrix runs up to seven jobs in parallel.
-  Queueing whole batches keeps the queue independent of matrix size.
+- The required PR baseline has its own `ceph-native-baseline` slot.
+  Only other baselines contend for it, even during release qualification.
+- ARM64 advisory, requested, periodic, qualification, replay, discovery
+  and diagnostics jobs share six slots (`ceph-native-1` to `ceph-native-6`).
+  Each matrix job queues separately. The plan lists zero-based slot indexes
+  in job order, starting at the workflow run number modulo six and wrapping
+  every six jobs. ARM64 advisory runs multiply the run number by three
+  first so successive three-job calls use opposite halves.
+  A batch admits up to six jobs at once. Jobs assigned to the same slot
+  wait even if another slot is free. No call holds slots between jobs.
+- Before jobs enter those slots, workflow queues limit the number of
+  batches that can contribute pending jobs. A baseline has its own queue.
+  Calls of up to six shared jobs queue by their first slot. Larger calls
+  use one of two queues, one for starting indexes 0–2 and one for 3–5.
+  Calls in the same queue wait for the previous batch to finish.
+  Even if every matrix job enters its slot queue before GitHub applies
+  `max-parallel`, each of the two large batches contributes at most
+  43 jobs per slot (256 jobs spread over six slots). Each of the six
+  small batches contributes at most one. That bounds each shared slot
+  at 92 entries including the running job, below the pending limit.
 - The `ceph-native-standalone` group serializes the platform race and
   Windows Ceph checks, live capture and standalone RGW checkpoints.
   These jobs can make progress even during a full batch.
-- Both groups use [GitHub's concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+- Both the call queues and the eight runner groups use [GitHub's concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
   with `queue: max` and `cancel-in-progress: false`.
   Each accepts up to 100 pending entries before GitHub cancels new arrivals.
-  A caller can still cancel a superseded run.
+  Both automatic PR workflows cancel superseded runs per PR, releasing
+  their queued and running jobs.
 
 Measure completed attempts with an authenticated GitHub CLI.
 Pass overlapping runs together to measure their joint peak.

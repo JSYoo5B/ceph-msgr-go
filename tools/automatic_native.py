@@ -73,6 +73,7 @@ def build(selection, rows):
     problems = scenario_plan.batch_problems(plan, matrix["include"])
     if problems or plan["batch_ids"] != [0] or sorted(job["scenario"] for job in matrix["include"]) != sorted(ids):
         raise ValueError("expected exactly one batch with the requested rows: %s" % problems)
+    scenario_plan.assign_slots(plan["batches"][0], advisory=selection == "arm64")
     return plan
 
 
