@@ -89,6 +89,18 @@ class Planning(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.windows_rows(source.replace(rows[0].encode(), b"another-row"))
 
+    def test_candidate_windows_profiles_require_suites_and_parents(self):
+        source = (release.planner.ROOT / "tools/windows_interop.py").read_text()
+        for before, after in (
+            ('("api", ("TestCephMDSSessionsIntegration",), 15),', ''),
+            ('"TestCephTellIntegration",', ''),
+            ('"TestCephOSDIOIntegration",', ''),
+            ('"client", ("TestCephIntegration",)', '"api", ("TestCephIntegration",)'),
+            ('"api", API_TESTS,', '"api", (),'),
+        ):
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                release.windows_rows(source.replace(before, after, 1))
+
     def test_replay_is_bounded_and_never_qualifies(self):
         row = release.ARM64[0]
         plan = release.build(SHA, self.catalog, "replay", [row], 2)

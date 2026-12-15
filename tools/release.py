@@ -44,16 +44,39 @@ def revision(sha, checkout=False):
 
 
 def windows_rows(source):
-    """Read the candidate's Windows row identifiers without importing it."""
-    definitions = [node.value for node in ast.parse(source).body if isinstance(node, ast.Assign)
-                   and any(isinstance(target, ast.Name) and target.id == "PROFILES" for target in node.targets)]
-    require(len(definitions) == 1 and isinstance(definitions[0], ast.Tuple), "missing Windows profiles")
-    rows = []
-    for entry in definitions[0].elts:
-        require(isinstance(entry, ast.Tuple) and len(entry.elts) == 2, "invalid Windows profile")
-        rows.append(ast.literal_eval(entry.elts[0]))
-    require(rows == [row for row, _ in windows_interop.PROFILES], "candidate Windows profiles differ")
-    return rows
+    """Compare ordered suites and parent tests without running candidate code."""
+    values = {}
+    for node in ast.parse(source).body:
+        if not isinstance(node, ast.Assign):
+            continue
+        for target in node.targets:
+            if isinstance(target, ast.Name) and target.id in ("API_TESTS", "PROFILES"):
+                require(target.id not in values, "duplicate Windows declaration")
+                values[target.id] = node.value
+    require(set(values) == {"API_TESTS", "PROFILES"}, "missing Windows declarations")
+    api_tests = ast.literal_eval(values["API_TESTS"])
+    require(api_tests == windows_interop.API_TESTS, "candidate Windows API tests differ")
+
+    def read(node):
+        if isinstance(node, ast.Tuple):
+            return tuple(read(item) for item in node.elts)
+        if isinstance(node, ast.Name) and node.id == "API_TESTS":
+            return api_tests
+        return ast.literal_eval(node)
+
+    profiles = read(values["PROFILES"])
+    expected = windows_interop.PROFILES
+    require(isinstance(profiles, tuple) and len(profiles) == len(expected), "invalid Windows profiles")
+    for entry, (row, suites) in zip(profiles, expected):
+        require(isinstance(entry, tuple) and len(entry) == 2 and entry[0] == row,
+                "candidate Windows profiles differ")
+        selected = entry[1]
+        require(isinstance(selected, tuple) and len(selected) == len(suites),
+                f"candidate Windows suites differ for {row}")
+        for suite, required in zip(selected, suites):
+            require(isinstance(suite, tuple) and len(suite) == 3 and suite[:2] == required[:2],
+                    f"candidate Windows suite or parents differ for {row}")
+    return [row for row, _ in profiles]
 
 
 def validate_scope(plan, catalog):
