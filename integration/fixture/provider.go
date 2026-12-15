@@ -295,6 +295,11 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 		auth = 120 * time.Second
 		service = 120 * time.Second
 	}
+	if p.admits(capMONPause) {
+		// A stock MGR keeps the paused MON's session past the pause and then
+		// presents a reclaim proof from before it (mon_pause.go).
+		auth = 120 * time.Second
+	}
 	if p.monForcedKillSelected() {
 		// The unprocessed-request cell keeps every MON out of quorum for
 		// tens of seconds. Routine 12 s renewal would replace the subject
