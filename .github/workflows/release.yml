@@ -1,0 +1,147 @@
+name: Fixed-commit qualification and native replay
+run-name: ${{ inputs.mode }} ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Only qualify produces release evidence
+        type: choice
+        required: true
+        options: [rehearse, replay, qualify]
+      sha:
+        description: Full commit SHA
+        type: string
+        required: true
+      selectors:
+        description: Native row or group selectors separated by spaces (replay only)
+        type: string
+        default: ''
+      repetitions:
+        description: Replay observations (1 to 10)
+        type: number
+        default: 1
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan ${{ inputs.sha }}
+    runs-on: ubuntu-24.04
+    cache-mode: read
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      checks: ${{ steps.plan.outputs.checks }}
+    steps:
+      - name: Require the trusted branch and a full commit
+        shell: bash
+        env:
+          REVISION: ${{ inputs.sha }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          path: candidate
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind the trusted plan to the selected Git objects
+        id: plan
+        working-directory: candidate
+        shell: bash
+        env:
+          REVISION: ${{ inputs.sha }}
+          MODE: ${{ inputs.mode }}
+          SELECTORS: ${{ inputs.selectors }}
+          COUNT: ${{ inputs.repetitions }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          if test "$MODE" = qualify; then
+            git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
+          fi
+          python3 ../tools/release.py plan --sha "$REVISION" --mode "$MODE" \
+            --selectors="$SELECTORS" --repetitions "$COUNT" --output "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: qualification-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  native:
+    name: Native
+    needs: plan
+    cache-mode: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        batch: ${{ fromJSON(needs.plan.outputs.matrix).batch_ids }}
+    uses: ./.github/workflows/native-scenarios.yml
+    with:
+      matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[matrix.batch]) }}
+      ref: ${{ inputs.sha }}
+      campaign: ${{ inputs.mode }}
+      release_retry: ${{ inputs.mode == 'qualify' }}
+      retention_days: '30'
+
+  platform:
+    name: Platform
+    needs: plan
+    if: inputs.mode == 'qualify'
+    cache-mode: read
+    uses: ./.github/workflows/platform-checks.yml
+    with:
+      matrix: ${{ needs.plan.outputs.checks }}
+      ref: ${{ inputs.sha }}
+
+  summary:
+    name: ${{ inputs.mode == 'qualify' && 'Qualification' || 'Observation' }} ${{ inputs.sha }} attempt ${{ github.run_attempt }}
+    needs: [plan, native, platform]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qualification-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: scenario-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/results
+      - name: Check every native result and report recovered failures
+        env:
+          REVISION: ${{ inputs.sha }}
+          MODE: ${{ inputs.mode }}
+          GH_TOKEN: ${{ inputs.mode == 'qualify' && github.token || '' }}
+        shell: bash
+        run: |
+          python3 tools/release.py verdict --mode "$MODE" --sha "$REVISION" --run "$GITHUB_RUN_ID" \
+            --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/plan/plan.json" \
+            --results "$RUNNER_TEMP/results" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Require successful dispatch and every requested suite
+        if: always()
+        env:
+          PLAN: ${{ needs.plan.result }}
+          NATIVE: ${{ needs.native.result }}
+          PLATFORM: ${{ needs.platform.result }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          test "$PLAN:$NATIVE" = success:success
+          if test "$MODE" = qualify; then test "$PLATFORM" = success; else test "$PLATFORM" = skipped; fi
