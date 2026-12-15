@@ -64,10 +64,13 @@ command exits nonzero on drift. The definition alone changes no live rule.
 
 Before updating the existing ruleset, run
 `python3 .github/scripts/main_rules.py ready` and confirm every open pull
-request receives every context, including Dependabot updates. The check
-checks the latest matching pull request runs and, separately, the most
-recent Required requested CI status on each head. Its publisher must be
-github-actions[bot].
+request receives every context, including Dependabot updates. For each head,
+match the reported run, attempt, job and result to the latest pull request
+run of Basic CI, Code quality or Pull request interoperability, respectively
+from `ci.yml`, `code.yml` or `native-baseline.yml`. A job from another
+workflow cannot fill a gap. The separate Required requested CI entry
+shows the latest commit status ID, state and description. Its publisher
+must be github-actions[bot].
 An unrelated job with that name cannot satisfy the status check. A pending
 or failed status demonstrates delivery only. Review results separately,
 including success on a Dependabot head with no requests. Verify a grouped
