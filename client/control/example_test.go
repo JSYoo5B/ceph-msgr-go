@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"log"
 	"os"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // mutationOutcome is the decision a caller makes after a mutating call
@@ -32,11 +33,11 @@ func mutationOutcome(result ceph.Result, err error) string {
 }
 
 // A daemon command's context bounds only the local wait. A deadline that
-// expires after transmission started reports an messenger.OutcomeUnknownError: the
+// expires after transmission started reports a messenger.OutcomeUnknownError: the
 // daemon may still have applied the mutation, so the caller verifies before
 // acting again. (An MDS request wait instead returns the bare context error
-// while its call stays pending; see the package overview.)
-func ExampleOutcomeUnknownError() {
+// while its call stays pending. See client/mds.RequestCall.)
+func ExampleClient_MonCommand() {
 	timedOut := &messenger.OutcomeUnknownError{Cause: context.DeadlineExceeded}
 	fmt.Println(mutationOutcome(ceph.Result{}, timedOut))
 	fmt.Println(errors.Is(timedOut, context.DeadlineExceeded))
@@ -73,7 +74,7 @@ func Example() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	call, cancelCall := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelCall()
@@ -89,5 +90,43 @@ func Example() {
 			log.Fatal(err)
 		}
 		fmt.Printf("pools: %s\n", pools.Data)
+	}
+}
+
+// Canceling the WatchConfig context on return from a setup helper would
+// end the subscription. Let its consumer own that context instead.
+// This example needs a cluster and is compiled, not run.
+func ExampleClient_WatchConfig() {
+	var options control.Options // Supply the MON addresses, client identity and key.
+	setup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	client, err := control.Dial(setup, options)
+	cancel() // The client's lifetime is independent of setup.
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() { _ = client.Close() }()
+
+	lifetime, stop := context.WithCancel(context.Background())
+	defer stop()
+	stream, err := client.WatchConfig(lifetime, control.ConfigOptions{})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() { _ = stream.Close() }()
+
+	for range 2 {
+		wait, endWait := context.WithTimeout(lifetime, 5*time.Second)
+		config, err := stream.Next(wait)
+		endWait()
+		if err == context.DeadlineExceeded {
+			continue // Only this wait ended. The watch is still active.
+		}
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println("settings:", len(config))
 	}
 }
