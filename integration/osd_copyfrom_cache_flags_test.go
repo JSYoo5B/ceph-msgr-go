@@ -11,6 +11,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -137,7 +138,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 	prepared, overlay := false, false
 	t.Cleanup(func() {
 		for _, c := range clients {
-			c.Close()
+			_ = c.Close()
 		}
 		clean, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()
@@ -224,7 +225,7 @@ func TestCephOSDCopyFromCacheFlagsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("explicit OSD", err)
 		}
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		object := osd.Object{Pool: r.Pool, Name: r.Name, Namespace: r.Namespace, Hash: r.Hash}
 		label := []byte(fmt.Sprintf("sentinel-%x-%s", code, tc.name))
 		sentinel++

@@ -20,6 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -225,7 +226,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
 	name := fmt.Sprintf("goacc%d", time.Now().UnixNano()%1_000_000)
@@ -265,7 +266,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	gid := daemon.Identity().GlobalID
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal("rotating MGR secrets", err)
@@ -333,7 +334,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { listener.Close() }()
+	defer func() { _ = listener.Close() }()
 
 	// Become the active MGR (as in TestCephMgrDaemonControlIntegration).
 	beacons := startBeaconLoop(daemon, mgr.Beacon{Metadata: map[string]string{"gotest": "standby"}})
@@ -412,8 +413,8 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	// sealed with a newer rotating secret is presented (key rollover).
 	deadline := time.Now().Add(3 * time.Minute)
 	for reconnects := 0; ; reconnects++ {
-		peer.Close()
-		peer, log = accept(listener, fmt.Sprintf("reconnect-%d", reconnects+1))
+		_ = peer.Close()
+		peer, _ = accept(listener, fmt.Sprintf("reconnect-%d", reconnects+1))
 		var ids []uint64
 		for _, s := range sessions {
 			if !slices.Contains(ids, s.SecretID) {
@@ -436,11 +437,11 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stall.Close()
+	defer cleanuptest.Close(stall)
 	waitFor(t, ctx, "stalled handshake", func() bool { return listener.State().Handshakes == 1 })
 	stallStart := time.Now()
-	peer.Close()
-	peer, log = accept(listener, "beside-a-stalled-peer")
+	_ = peer.Close()
+	peer, _ = accept(listener, "beside-a-stalled-peer")
 	admitted := time.Now()
 	stallAddress := stall.LocalAddr().(*net.TCPAddr).AddrPort()
 	stalled := waitRefusalFrom(t, ctx, listener, before.Refused+before.Failed, func(r presence.ListenerRefusal) bool {
@@ -463,7 +464,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	// AuthRegistry observes the option at runtime; give the MON's config
 	// push a moment before the OSD reconnects.
 	time.Sleep(3 * time.Second)
-	peer.Close()
+	_ = peer.Close()
 	refusalDeadline := time.Now().Add(90 * time.Second)
 	for refused := false; !refused; {
 		if time.Now().After(refusalDeadline) {
@@ -476,7 +477,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 			// Admitted with the option not yet applied: not the refused
 			// attempt, so end it and let the OSD reconnect again.
 			t.Logf("%s session %d admitted before the option applied; closing it", time.Now().Format("15:04:05.000"), early.Identity().Generation)
-			early.Close()
+			_ = early.Close()
 			continue
 		}
 		for _, r := range listener.State().Recent {
@@ -504,7 +505,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 			monRefusals++
 		}
 	}
-	listener.Close()
+	_ = listener.Close()
 	select {
 	case <-peer.Done():
 	case <-ctx.Done():
@@ -556,12 +557,12 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 	t.Logf("first listener: %d of its latest %d records are other entity types (stock MON MgrClients) refused at HELLO", monRefusals, recentRecords)
 
 	// Restore a stock active MGR.
-	peer.Close()
-	listener.Close()
+	_ = peer.Close()
+	_ = listener.Close()
 	if err := beacons.close(); err != nil {
 		t.Fatal("beacon loop", err)
 	}
-	daemon.Close()
+	_ = daemon.Close()
 	for _, n := range stockNames {
 		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)

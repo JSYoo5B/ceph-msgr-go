@@ -1,5 +1,8 @@
 name: Selected platform checks
 
+# The caller limits the cache token to read for every selected revision.
+# The periodic caller on its own revision can still refresh these caches.
+
 on:
   workflow_call:
     inputs:
@@ -32,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-15, windows-2025]
         go: ['1.25.0', '1.27.x']
     runs-on: ${{ matrix.os }}
     # The job limit is the sum of the bounds of its two long steps (tools
@@ -47,7 +50,7 @@ jobs:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
       GOWORK: 'off'
-      DIAGNOSTIC_PYTHON: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      DIAGNOSTIC_PYTHON: ${{ matrix.os == 'windows-2025' && 'python' || 'python3' }}
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,7 +154,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -206,7 +209,7 @@ jobs:
   # Race detector with actual Tentacle MON and MGR sessions.
   race:
     if: contains(fromJSON(inputs.matrix).fixed, 'race')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       GOTOOLCHAIN: local
@@ -287,7 +290,7 @@ jobs:
   # Bounded fuzz runs of every registered compiled root-module fuzz target.
   fuzz:
     if: contains(fromJSON(inputs.matrix).fixed, 'fuzz')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # The job limit is the sum of the bounds of its two long steps (tools
     # suite with the merge proof; compiled discovery and every registered
     # target at 20 s each) and a reserve for every other step: checkout,

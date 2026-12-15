@@ -153,7 +153,7 @@ func parseMDSFreshOracle(p profile, token, name, identity string, owned map[stri
 	if m.Name != name || m.Epoch == 0 || !m.Enabled || m.MaxMDS != active || !reflect.DeepEqual(m.In, in) || len(m.Up) != active || len(m.Info) != active || len(m.Failed)+len(m.Stopped)+len(m.Damaged) != 0 || m.MetadataPool < 0 || len(m.DataPools) != 1 || m.DataPools[0] < 0 || m.DataPools[0] == m.MetadataPool {
 		return result, errors.New("MDS fresh native map metadata differs")
 	}
-	for _, d := range append(append([]cephfs.MDSStatus{}, status.Active...), status.Standby...) {
+	for _, d := range append(append([]cephfs.MDSDaemonStatus{}, status.Active...), status.Standby...) {
 		if !d.Owned || !owned[d.Name] || d.GID == 0 {
 			return result, errors.New("MDS fresh filesystem has a daemon it does not own")
 		}
@@ -212,7 +212,7 @@ func writeMDSFreshJSON(out, name string, value any) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func(name string) { _ = os.Remove(name) }(f.Name())
 	if _, err = f.Write(append(data, '\n')); err == nil {
 		err = f.Chmod(0644)
 	}
@@ -667,11 +667,11 @@ func (c *fixtureCluster) finishMDSFresh(ctx context.Context) error {
 		}
 	}
 	if removeErr == nil && c.mdsCommands != nil && c.mdsCommands.client != nil {
-		removeErr = c.mdsCommands.client.Delete(ctx)
+		removeErr = c.mdsCommands.client.Remove(ctx)
 		receipt.CommandIdentityRemoved = removeErr == nil
 	}
 	if removeErr == nil && s.client != nil {
-		removeErr = s.client.Delete(ctx)
+		removeErr = s.client.Remove(ctx)
 		receipt.IdentityRemoved = removeErr == nil
 	}
 	removeErr = errors.Join(sessionsErr, removeErr)

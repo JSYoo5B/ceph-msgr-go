@@ -124,7 +124,7 @@ func TestCephTellRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate independent tell recovery observer", err)
 	}
-	t.Cleanup(func() { observer.Close() })
+	t.Cleanup(func() { _ = observer.Close() })
 	if id := observer.Snapshot().GlobalID; id == 0 || id == initial.GlobalID {
 		t.Fatal("tell observer did not acquire an independent client identity", id)
 	}

@@ -21,7 +21,7 @@ func publishAck(out, name string) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func(name string) { _ = os.Remove(name) }(f.Name())
 	if err = f.Close(); err != nil {
 		return err
 	}

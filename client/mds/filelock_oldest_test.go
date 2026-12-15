@@ -117,7 +117,7 @@ func TestMDSFilelockOldestExplicitReconnectResubmission(t *testing.T) {
 	if reply, err := ordinary.Wait(ctx); err != nil || reply.Safe {
 		t.Fatal("could not establish the unsafe ordinary request", reply, err)
 	}
-	p0.conn.Close()
+	_ = p0.conn.Close()
 	select {
 	case <-previous.Done():
 	case <-ctx.Done():

@@ -5,6 +5,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 
 	// The admitted MON session has no compression and still runs commands.
 	if comp := c.Snapshot().Monitor.Compression; comp != "" {
@@ -76,7 +77,7 @@ func TestCephMsgrCompressionOfferIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer cleanuptest.Close(conn)
 	if comp := conn.Compression(); comp != "" {
 		t.Fatalf("OSD negotiated compression %q toward a client", comp)
 	}

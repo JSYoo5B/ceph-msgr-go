@@ -71,7 +71,9 @@ func TestCompleteMalformedCephXPayloadIsProtocolFailure(t *testing.T) {
 			}
 			// A peer sending empty AUTH_DONE cannot complete this handshake.
 			// The client closes the socket after parsing its complete payload.
-			<-peerDone
+			if err := <-peerDone; err != nil {
+				t.Logf("worker exited with %v", err)
+			}
 		})
 	}
 }
@@ -138,7 +140,9 @@ func TestAuthenticatorNonEncodingFailuresRetainTheirClasses(t *testing.T) {
 				if _, explicit := cause.(*ceph.AuthenticationError); explicit && (!errors.As(err, &rejection) || rejection.Method != 2 || rejection.Code != -13) {
 					t.Errorf("explicit rejection class or server code lost: %v", err)
 				}
-				<-peerDone
+				if err := <-peerDone; err != nil {
+					t.Logf("worker exited with %v", err)
+				}
 			})
 		}
 	}

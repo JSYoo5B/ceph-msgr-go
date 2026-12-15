@@ -35,7 +35,7 @@ func TestCephManagerModuleOptionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	schema := func(state control.State) map[string]cephmaps.ModuleOption {
 		for _, module := range state.Manager.AvailableModules {
 			if module.Name == "prometheus" {

@@ -19,6 +19,7 @@ import (
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -348,7 +349,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
 	var nonce [3]byte
@@ -399,10 +400,10 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reporter.Close()
+	defer cleanuptest.Close(reporter)
 	gidA := reporter.Identity().GlobalID
 	beaconsA := startBeaconLoop(reporter, mgr.Beacon{Metadata: map[string]string{"gotest": "reporter"}})
-	defer beaconsA.close()
+	defer func() { _ = beaconsA.close() }()
 	standby := nextMgrEvent(t, ctx, reporter, "reporter standby", func(e mgr.MapEvent) bool { return e.Role == mgr.RoleStandby })
 	stock := waitMgrDump(t, ctx, controlDir, "report-standby", func(d nativeMgrDump) bool {
 		return d.Epoch >= standby.Map.Epoch && d.standby(gidA, nameA)
@@ -439,10 +440,10 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stale.Close()
+	defer cleanuptest.Close(stale)
 	gidB := stale.Identity().GlobalID
 	beaconsB := startBeaconLoop(stale, mgr.Beacon{Metadata: map[string]string{"gotest": "stale"}})
-	defer beaconsB.close()
+	defer func() { _ = beaconsB.close() }()
 	roles := waitMgrDump(t, ctx, controlDir, "report-roles", func(d nativeMgrDump) bool {
 		return d.ActiveGID == gidA && d.ActiveName == nameA && d.standby(gidB, nameB)
 	})
@@ -622,8 +623,8 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	if err := beaconsB.close(); err != nil {
 		t.Fatal("stale beacons", err)
 	}
-	reporter.Close()
-	stale.Close()
+	_ = reporter.Close()
+	_ = stale.Close()
 	for _, h := range []*mgr.MonitorSession{handleA2, handleB} {
 		if err := h.SendReport(ctx, reportA); !errors.Is(err, mgr.ErrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("a report after Close", err)

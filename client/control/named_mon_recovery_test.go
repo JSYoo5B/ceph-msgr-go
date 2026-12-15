@@ -253,18 +253,19 @@ func TestNamedMonitorCancellationAndCloseKeepExecutionUncertainty(t *testing.T) 
 			p.next(t, f.ctx, 5)
 			p.next(t, f.ctx, 97)
 			want := error(context.Canceled)
-			if mode == "Close" {
+			switch mode {
+			case "Close":
 				want = messenger.ErrClosed
 				if err := f.c.Close(); err != nil {
 					t.Fatal(err)
 				}
-			} else if mode == "cancel" {
+			case "cancel":
 				cancel()
-			} else {
+			default:
 				want = io.EOF
 			}
 			var unknown *messenger.OutcomeUnknownError
-			if err := admissionResult(t, f.ctx, finished); !(errors.Is(err, want) || mode == "disconnect" && errors.Is(err, io.ErrClosedPipe)) || !errors.As(err, &unknown) {
+			if err := admissionResult(t, f.ctx, finished); (!errors.Is(err, want) && (mode != "disconnect" || !errors.Is(err, io.ErrClosedPipe))) || !errors.As(err, &unknown) {
 				t.Fatal("started named mutation lost cancellation/shutdown uncertainty", err)
 			}
 			select {

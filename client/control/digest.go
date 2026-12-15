@@ -120,13 +120,13 @@ func (s *DigestStream) Close() error {
 // Cancellation affects only this call; an already canceled context consumes
 // nothing. A pair of empty buffers is a valid full digest.
 func (s *DigestStream) Next(ctx context.Context) (ClusterDigest, error) {
-	return client.NextStreamItem(ctx, s.watch.client.core, s.watch.ctx, func() (ClusterDigest, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.watch.client.core, s.watch.ctx, func() (ClusterDigest, bool, <-chan struct{}, error) {
 		if s.pending != nil {
 			next := *s.pending
 			s.pending = nil
 			return next, true, nil, nil
 		}
-		return ClusterDigest{}, false, s.watch.terminal, s.watch.changed
+		return ClusterDigest{}, false, s.watch.changed, s.watch.terminal
 	}, s.watch.stop)
 }
 

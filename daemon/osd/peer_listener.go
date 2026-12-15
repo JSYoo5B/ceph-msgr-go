@@ -196,7 +196,7 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 		return nil, errors.New("ceph: OSD peer listener requires a bound listener")
 	}
 	fail := func(err error) (*PeerListener, error) {
-		options.Listener.Close()
+		_ = options.Listener.Close()
 		return nil, err
 	}
 	var peers map[uint8]messenger.AcceptPeerFeatures

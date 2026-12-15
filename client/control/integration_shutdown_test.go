@@ -67,7 +67,7 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 					if err != nil {
 						var network *net.OpError
 						closing := client.Of(c).Ctx.Err() != nil
-						if !errors.Is(err, messenger.ErrClosed) && !(closing && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, net.ErrClosed) || errors.As(err, &network))) {
+						if !errors.Is(err, messenger.ErrClosed) && (!closing || !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, net.ErrClosed) && !errors.As(err, &network)) {
 							t.Errorf("shutdown request: %v", err)
 						}
 						return
@@ -85,18 +85,18 @@ func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {
 		select {
 		case <-ready:
 		case <-ctx.Done():
-			c.Close()
+			_ = c.Close()
 			t.Fatal("traffic did not start", ctx.Err())
 		}
 		closed := make(chan struct{})
-		go func() { c.Close(); close(closed) }()
+		go func() { _ = c.Close(); close(closed) }()
 		select {
 		case <-closed:
 		case <-ctx.Done():
 			t.Fatal("Close blocked under traffic", ctx.Err())
 		}
 		workers.Wait()
-		c.Close()
+		_ = c.Close()
 		if after := fixtureFDCount(); baselineFDs >= 0 && after > baselineFDs+2 {
 			t.Fatalf("file descriptors accumulate after cycle %d: before=%d after=%d", cycle+1, baselineFDs, after)
 		}

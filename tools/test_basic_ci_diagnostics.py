@@ -17,7 +17,8 @@ STEPS = {
 def script(name):
     section = (ROOT / ".github/workflows/ci.yml").read_text().split(
         "      - name: " + name + "\n", 1)[1].split("      - ", 1)[0]
-    return "\n".join(line[10:] for line in section.split("        run: |\n", 1)[1].splitlines())
+    return "\n".join(line[10:] for line in section.split("        run: |\n", 1)[1].splitlines()
+                     if line.startswith("          "))
 
 
 @unittest.skipUnless(os.name == "posix", "Basic CI uses POSIX executable shims on Linux")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -24,7 +25,7 @@ func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			digestTestRegistration(t, ctx, first)
 			first.send(t, ctx, digestTestMessage("before", "old health"))
 			logTestBarrier(t, ctx, c)
@@ -32,7 +33,7 @@ func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
 			previous := c.core.Mon
 			c.core.Mu.Unlock()
 			if mode == "transport" {
-				first.conn.Close()
+				_ = first.conn.Close()
 			} else {
 				// Only the supervisor reconnects after bootstrap (see be968a3):
 				// make every ticket due and wake it, instead of racing it with a
@@ -82,7 +83,7 @@ func TestDigestWatchRestoredMONReregistersAfterMissedCandidate(t *testing.T) {
 	old := c.core.Mon
 	c.core.Mu.Unlock()
 	go stream.watch.run()
-	t.Cleanup(func() { gate.Unblock(); stream.Close() })
+	t.Cleanup(func() { gate.Unblock(); _ = stream.Close() })
 	digestTestRegistration(t, ctx, p)
 	gate.Armed.Store(true)
 	c.core.Mu.Lock()
@@ -111,7 +112,7 @@ func TestDigestWatchMalformedPairPreservesAcceptedDataAndCommandOutcome(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	digestTestRegistration(t, ctx, p)
 	p.send(t, ctx, digestTestMessage("accepted", "before malformed"))
 	logTestBarrier(t, ctx, c)

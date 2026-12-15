@@ -29,7 +29,7 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Registered first, so it closes after the cleanup below has run.
-	t.Cleanup(func() { admin.Close() })
+	t.Cleanup(func() { _ = admin.Close() })
 	const entity = "client.ceph-msgr-mon-caps-change"
 	mon := func(call context.Context, fields map[string]any) ceph.Result {
 		encoded, _ := json.Marshal(fields)
@@ -61,7 +61,7 @@ func TestCephMonCommandCapsChangeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { client.Close() })
+		t.Cleanup(func() { _ = client.Close() })
 		return client
 	}
 	write := ceph.Command{JSON: []byte(`{"prefix":"config set","who":"` + entity + `","name":"debug_ms","value":"0/0"}`)}

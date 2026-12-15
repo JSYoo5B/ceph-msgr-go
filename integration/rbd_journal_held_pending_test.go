@@ -631,7 +631,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 		t.Helper()
 		c := &p.Calls[i]
 		route := s.route(t, c.Entry.ObjectName)
-		if route.Primary != h.Primary && !(multi && i == 1 && route.Primary == h.Multi.SecondPrimary) && !(three && i == 2 && route.Primary == h.Multi.ThirdPrimary) {
+		if route.Primary != h.Primary && (!multi || i != 1 || route.Primary != h.Multi.SecondPrimary) && (!three || i != 2 || route.Primary != h.Multi.ThirdPrimary) {
 			t.Fatal("a journal object of the pending entries has another primary", c.Entry.ObjectName, route.Primary)
 		}
 		req := s.request(route, classOp("journal", "append", osd.CallWrite, inputs[i]))
@@ -646,7 +646,7 @@ func runRBDJournalHeldPending(t *testing.T, s rbdJournalHeldSteps, imageCommit [
 			// Each append on the connection to its own PG's primary; the
 			// three-PG cells recorded PG C's when they dialled it.
 			conn = s.connect(t, route)
-			if !(three && i == 2) {
+			if !three || i != 2 {
 				h.Multi.Connections = slices.Insert(h.Multi.Connections, i, s.dialOf(conn))
 			}
 		}

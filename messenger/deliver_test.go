@@ -20,9 +20,9 @@ func pipeSession(t *testing.T) (*Session, net.Conn) {
 func pipeSessionWith(t *testing.T, config Config) (*Session, net.Conn) {
 	t.Helper()
 	client, peer := net.Pipe()
-	peer.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = peer.SetDeadline(time.Now().Add(5 * time.Second))
 	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, config, nil, nil)
-	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
+	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	s.Start()
 	return s, peer
 }
@@ -80,7 +80,7 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 	if _, err := io.ReadFull(peer, make([]byte, 16)); err != nil {
 		t.Fatal(err)
 	}
-	peer.Close()
+	_ = peer.Close()
 	var unknown *OutcomeUnknownError
 	if err := <-fourth; !errors.As(err, &unknown) || errors.Is(err, ErrNotSent) {
 		t.Fatal("a started, failed write must be uncertain", err)
@@ -94,7 +94,7 @@ func TestDeliverReportsWrittenNotSentAndUnknown(t *testing.T) {
 // Deliver is queued behind a held frame: it is known not sent.
 func TestDeliverSessionFailureWithdrawsQueuedMessage(t *testing.T) {
 	s, peer := pipeSession(t)
-	go s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("held")})
+	go func() { _ = s.Deliver(context.Background(), message.Message{Type: 98, Front: []byte("held")}) }()
 	if _, err := io.ReadFull(peer, make([]byte, 16)); err != nil {
 		t.Fatal(err)
 	}

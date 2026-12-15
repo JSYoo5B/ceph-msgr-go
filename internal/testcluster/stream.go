@@ -1,6 +1,8 @@
 package testcluster
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+
 	"bytes"
 	"io"
 	"net"
@@ -60,7 +62,7 @@ func (p *StreamRelay) Wait()          { p.wg.Wait() }
 
 func (p *StreamRelay) send() {
 	defer p.wg.Done()
-	defer p.Close()
+	defer cleanuptest.Close(p)
 	buffer := make([]byte, 4096)
 	for {
 		n, err := p.peer.Read(buffer)
@@ -92,7 +94,7 @@ func (p *StreamRelay) send() {
 
 func (p *StreamRelay) receive() {
 	defer p.wg.Done()
-	defer p.Close()
+	defer cleanuptest.Close(p)
 	buffer := make([]byte, 4096)
 	for {
 		n, err := p.remote.Read(buffer)
@@ -118,9 +120,9 @@ func (p *StreamRelay) receive() {
 func (p *StreamRelay) Close() error {
 	p.closeOnce.Do(func() {
 		close(p.closed)
-		p.Conn.Close()
-		p.peer.Close()
-		p.remote.Close()
+		_ = p.Conn.Close()
+		_ = p.peer.Close()
+		_ = p.remote.Close()
 	})
 	return nil
 }

@@ -137,7 +137,9 @@ func TestOSDCommandRepliesShareTheObjectSessionAndPreserveRawResults(t *testing.
 		t.Fatal("OSD command failed the shared session", o.session.Err())
 	}
 	_ = o.Close()
-	<-objectDone
+	if err := <-objectDone; err != nil {
+		t.Logf("worker exited with %v", err)
+	}
 }
 
 func TestOSDCommandServerRefusalsAndInvalidReplies(t *testing.T) {

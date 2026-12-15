@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -102,7 +103,7 @@ func serviceOptions(t *testing.T, peerMGR *serviceMGR) control.Options {
 		peerMGR.connects++
 		peerMGR.mu.Unlock()
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 16, ID: id, Service: peerMGR.handle})
+		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 16, ID: id, Service: peerMGR.handle})
 		return client, nil
 	}
 	return options
@@ -121,7 +122,7 @@ func dialWithOptions(t *testing.T, options control.Options) (*control.Client, co
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c, ctx
 }
 
@@ -177,7 +178,7 @@ func TestMgrServiceOpenUpdateReportAndAcknowledgedClose(t *testing.T) {
 	if err != nil {
 		t.Fatal("re-registration after close:", err)
 	}
-	again.Close(ctx)
+	_ = again.Close(ctx)
 }
 
 func TestMgrServiceRequiresOptInAndValidIdentity(t *testing.T) {
@@ -187,7 +188,7 @@ func TestMgrServiceRequiresOptInAndValidIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d"}); !errors.Is(err, ErrDisabled) {
 		t.Fatal("opt-in not required:", err)
 	}
@@ -300,9 +301,9 @@ func TestMgrServiceDuplicateAndBoundAreRefusedBeforeSending(t *testing.T) {
 	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "over", DisableBeacon: true}); !errors.Is(err, ErrExists) {
 		t.Fatal("bound:", err)
 	}
-	first.Close(ctx)
+	_ = first.Close(ctx)
 	for _, s := range open {
-		s.Close(ctx)
+		_ = s.Close(ctx)
 	}
 }
 
@@ -313,7 +314,7 @@ func TestMgrServiceBeaconFollowsTheConfiguredPeriod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer svc.Close(ctx)
+	defer func() { _ = svc.Close(ctx) }()
 	if svc.Configure().StatsPeriod != time.Second {
 		t.Fatal("period not recorded", svc.Configure())
 	}
@@ -335,7 +336,7 @@ func TestMgrServiceZeroPeriodAndDisabledBeaconSendNoReports(t *testing.T) {
 	if n := len(peerMGR.messages(ceph.MgrReportMessage)); n != 0 {
 		t.Fatalf("%d reports with a zero period", n)
 	}
-	svc.Close(ctx)
+	_ = svc.Close(ctx)
 }
 
 func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
@@ -421,7 +422,7 @@ func TestMgrServiceDoesNotChangeOrdinaryManagerCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer svc.Close(ctx)
+	defer func() { _ = svc.Close(ctx) }()
 	got, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)})
 	if err != nil || string(got.Data) != `{"ok":true}` {
 		t.Fatal("ordinary MGR command beside a service session:", got, err)
@@ -438,7 +439,7 @@ func TestMgrServiceCloseOfTheClientEndsHandles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Close()
+	_ = c.Close()
 	select {
 	case <-svc.Done():
 	case <-time.After(2 * time.Second):

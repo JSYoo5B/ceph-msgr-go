@@ -28,7 +28,7 @@ func TestCephFSCharmapOptInRequiresCephFS(t *testing.T) {
 	options.EnableMDS, options.EnableCephFSCharmap = true, true
 	if c, err := control.Dial(ctx, options); err == nil || err.Error() != "ceph: EnableCephFSCharmap requires EnableCephFS" {
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 		t.Fatal("charmap opt-in admitted without EnableCephFS", err)
 	}

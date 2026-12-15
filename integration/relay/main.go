@@ -39,8 +39,10 @@ func allowed(endpoint string, peers map[string]string) bool {
 	return false
 }
 func forward(conn net.Conn, peers map[string]string) {
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		return
+	}
 	var header [2]byte
 	if _, err := io.ReadFull(conn, header[:]); err != nil {
 		return
@@ -61,17 +63,19 @@ func forward(conn net.Conn, peers map[string]string) {
 	if err != nil {
 		return
 	}
-	defer remote.Close()
+	defer func() { _ = remote.Close() }()
 	if _, err = conn.Write([]byte{0}); err != nil {
 		return
 	}
-	conn.SetDeadline(time.Time{})
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		return
+	}
 	done := make(chan struct{}, 2)
-	go func() { io.Copy(remote, conn); done <- struct{}{} }()
-	go func() { io.Copy(conn, remote); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(remote, conn); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(conn, remote); done <- struct{}{} }()
 	<-done
-	conn.Close()
-	remote.Close()
+	_ = conn.Close()
+	_ = remote.Close()
 	<-done
 }
 func main() {
@@ -91,7 +95,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	if *ready != "" {
 		if err = os.WriteFile(*ready, nil, 0600); err != nil {
 			log.Fatal(err)

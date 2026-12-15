@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -326,12 +327,12 @@ func TestMonRoleNativeOracle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	defer cleanuptest.Close(r)
 	w, err := os.OpenFile(out, os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer cleanuptest.Close(w)
 	o := &monRoleOracle{}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 1<<20), 1<<20)

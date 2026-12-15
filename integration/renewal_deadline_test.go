@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"os"
 	"path/filepath"
@@ -50,7 +51,7 @@ func TestCephFractionalTicketRenewalIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authenticate with fractional ticket validity: %q", fmt.Sprint(err))
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if err := c.WaitMgrReady(ctx); err != nil {
 		// Freeze the first refusal and the identities the client saw, then
 		// collect the bounded native first-failure bundle before any other

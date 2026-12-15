@@ -93,7 +93,7 @@ func TestCephOSDXattrNamespacesIntegration(t *testing.T) {
 			}
 			reply, err := cleanup.Request(restore, osdObjectRequest(state.oracle, osd.Operation{Code: osd.Delete}))
 			var absent *osd.Error
-			if err != nil && !(errors.As(err, &absent) && absent.Code == -2) {
+			if err != nil && (!errors.As(err, &absent) || absent.Code != -2) {
 				t.Error("delete owned namespace object", err)
 			} else if err == nil && reply.Flags&cephosd.FlagOnDisk == 0 {
 				t.Error("namespace cleanup lacks ONDISK completion")

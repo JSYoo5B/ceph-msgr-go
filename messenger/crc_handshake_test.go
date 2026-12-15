@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
@@ -72,7 +73,7 @@ func TestCRCHandshakeAuthenticatesAndRetainsCRCFraming(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer tr.Conn.Close()
+			defer cleanuptest.Close(tr.Conn)
 			if !auth.done || tr.GlobalID != 42 {
 				t.Fatal("CRC skipped authentication completion")
 			}

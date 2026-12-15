@@ -15,7 +15,7 @@ import (
 
 // reconnectAgainst runs reconnect against pre-written peer answers and
 // returns its result and the number of SESSION_RECONNECT frames sent.
-func reconnectAgainst(t *testing.T, state ResumeState, answers ...transport.Frame) (ResumeState, error, int) {
+func reconnectAgainst(t *testing.T, state ResumeState, answers ...transport.Frame) (ResumeState, int, error) {
 	t.Helper()
 	var peer bytes.Buffer
 	w := transport.NewWriter(&peer, 0)
@@ -32,7 +32,7 @@ func reconnectAgainst(t *testing.T, state ResumeState, answers ...transport.Fram
 		sent++
 		return nil
 	}, state)
-	return got, err, sent
+	return got, sent, err
 }
 
 func reconnectState() ResumeState {
@@ -57,7 +57,7 @@ func TestReconnectRetriesAreBounded(t *testing.T) {
 	for i := range 9 {
 		answers = append(answers, u64Frame(transport.SessionRetry, uint64(10+i)))
 	}
-	_, err, sent := reconnectAgainst(t, reconnectState(), answers...)
+	_, sent, err := reconnectAgainst(t, reconnectState(), answers...)
 	if err == nil || !strings.Contains(err.Error(), "retries exhausted") {
 		t.Fatalf("endless RETRY: got %v", err)
 	}
@@ -84,14 +84,14 @@ func TestReconnectRefusesMalformedAnswersAndExhaustedSequences(t *testing.T) {
 		{"unexpected tag", u64Frame(transport.ServerIdent, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err, _ := reconnectAgainst(t, reconnectState(), tc.answer); !errors.Is(err, message.ErrFrame) {
+			if _, _, err := reconnectAgainst(t, reconnectState(), tc.answer); !errors.Is(err, message.ErrFrame) {
 				t.Fatalf("got %v, want message.ErrFrame", err)
 			}
 		})
 	}
 	state := reconnectState()
 	state.ConnectSeq = ^uint64(0)
-	if _, err, sent := reconnectAgainst(t, state); err == nil || sent != 0 {
+	if _, sent, err := reconnectAgainst(t, state); err == nil || sent != 0 {
 		t.Fatalf("exhausted connect sequence: err %v after %d frames", err, sent)
 	}
 }

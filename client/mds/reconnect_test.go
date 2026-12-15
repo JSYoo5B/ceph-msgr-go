@@ -39,7 +39,7 @@ func lostCephFSSession(t *testing.T, maxFrame uint32) (*control.Client, *Session
 		t.Fatal(opened.err)
 	}
 	mdsSessionNext(t, peer, mdsproto.SessionRequestRenewCaps)
-	peer.conn.Close()
+	_ = peer.conn.Close()
 	<-opened.session.Done()
 	if opened.session.Status().State != SessionLost || !errors.Is(opened.session.Err(), mdsproto.ErrSession) && opened.session.Err() == nil {
 		t.Fatal("restart did not lose the session", opened.session.Status())
@@ -247,7 +247,7 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 	if _, err := lookup.WaitSafe(ctx); err != nil {
 		t.Fatal(err)
 	}
-	peer.conn.Close()
+	_ = peer.conn.Close()
 	<-lost.Done()
 	<-peers // RESET resume attempt
 	if err := m.Close(); err != nil {

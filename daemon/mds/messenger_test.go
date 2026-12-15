@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
@@ -161,7 +162,7 @@ func startMDSNode(t *testing.T, name string, gid uint64, addresses []ceph.Addres
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { m.Close() })
+	t.Cleanup(func() { _ = m.Close() })
 	n.messenger = m
 	return n
 }
@@ -425,7 +426,7 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextPeer(t, server)
-	p.b.messenger.Close()
+	_ = p.b.messenger.Close()
 	if _, err := client.Send(daemontest.Bounded(t), 1, findIno(2, 2)); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("send on a closed messenger", err)
 	}
@@ -521,7 +522,7 @@ func TestMDSPeerMessageKeepsItsArrivalIdentity(t *testing.T) {
 	if state, cause := sent.State(); state != SendAcknowledged {
 		t.Fatal("first send", state, cause)
 	}
-	p.b.messenger.Close()
+	_ = p.b.messenger.Close()
 	// mds.a queues for mds.b while it is down, so its session is
 	// reconnecting rather than live when the new instance connects.
 	if _, err := server.Send(daemontest.Bounded(t), 1, findIno(9, 9)); err != nil {
@@ -628,7 +629,7 @@ func TestMDSPeerMarkDown(t *testing.T) {
 	// mds.a.
 	var fresh *Peer
 	for fresh == nil {
-		client.Send(daemontest.Bounded(t), client.Identity().Generation, findIno(2, 2))
+		_, _ = client.Send(daemontest.Bounded(t), client.Identity().Generation, findIno(2, 2))
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		fresh, _ = p.a.messenger.AcceptPeer(ctx)
 		cancel()
@@ -676,7 +677,7 @@ func TestMDSMessengerRenameClosesPeers(t *testing.T) {
 func TestMDSPeerQueueIsBounded(t *testing.T) {
 	p := newMDSPair(t, func(o *MessengerOptions) { o.MaxQueuedMessages = 2 })
 	_, server := p.connect(t)
-	p.b.messenger.Close()
+	_ = p.b.messenger.Close()
 	for i := range uint64(2) {
 		if _, err := server.Send(daemontest.Bounded(t), 1, findIno(i, i)); err != nil {
 			t.Fatal(err)
@@ -698,7 +699,7 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *control.Client {
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if endpoint == daemontest.FakeMonEndpoint {
 			client, server := net.Pipe()
-			go clienttest.MDSMonitor(server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
+			go clienttest.MDSMonitorUntilDisconnect(server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
 			return client, nil
 		}
 		var dialer net.Dialer
@@ -708,7 +709,7 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *control.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
@@ -844,7 +845,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 
 	// Closing the session resets it: the client's resumption is answered
 	// with a full SESSION_RESET and its handle ends.
-	s.Close()
+	_ = s.Close()
 	if _, err := s.Next(ctx); !errors.Is(err, ErrPeerExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("next after Close", err)
 	}
@@ -975,7 +976,7 @@ func TestMDSMessengerValidatesItsOptions(t *testing.T) {
 	bound, addresses := listenMDS(t, 31)
 	n := startMDSNode(t, "a", 50, addresses, bound, nil)
 	d := n.daemon
-	n.messenger.Close()
+	_ = n.messenger.Close()
 	if _, err := n.messenger.DialPeer(daemontest.Bounded(t), addresses); err == nil {
 		t.Fatal("DialPeer on a closed messenger")
 	}
@@ -1022,7 +1023,7 @@ func TestMDSMessengerValidatesItsOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal("Serve after Close", err)
 	}
-	defer again.Close()
+	defer cleanuptest.Close(again)
 	second, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -1068,7 +1069,9 @@ func TestMDSMessengerAdmission(t *testing.T) {
 	// No AuthorizeClient: every CLIENT is refused.
 	bound, addresses := listenMDS(t, 32)
 	closed := startMDSNode(t, "d", 53, addresses, bound, func(o *MessengerOptions) { o.AuthorizeClient = nil })
-	closed.daemon.SetMessengerName(0)
+	if err := closed.daemon.SetMessengerName(0); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := mdsclient.Open(daemontest.Bounded(t), mdsMessengerClient(t, true), mdsclient.Target{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/32", addresses[0].Endpoint)}); err == nil {
 		t.Fatal("client admitted without AuthorizeClient")
 	}
@@ -1080,7 +1083,9 @@ func TestMDSMessengerAdmission(t *testing.T) {
 	// is pending, and while two are open.
 	bound, addresses = listenMDS(t, 33)
 	limited := startMDSNode(t, "e", 54, addresses, bound, func(o *MessengerOptions) { o.MaxClients, o.MaxPendingClients = 2, 1 })
-	limited.daemon.SetMessengerName(0)
+	if err := limited.daemon.SetMessengerName(0); err != nil {
+		t.Fatal(err)
+	}
 	target = mdsclient.Target{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/33", addresses[0].Endpoint)}
 	var after uint64
 	admit := func(want bool) {

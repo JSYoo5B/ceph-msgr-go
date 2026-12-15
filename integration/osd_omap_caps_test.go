@@ -7,6 +7,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"io"
 	"os"
@@ -93,7 +94,7 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 		t.Fatal("caller native UUID placement differs")
 	}
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	page := func(code osd.Opcode, start, prefix string, count uint64) osd.Operation {
 		return osd.Operation{Code: code, Omap: cephosd.OmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
 	}
@@ -216,7 +217,7 @@ func TestCephOSDOmapServerCapsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer f.Close()
+		defer cleanuptest.Close(f)
 		data, err := io.ReadAll(io.LimitReader(f, 16385))
 		if err != nil || len(data) > 16384 {
 			t.Fatal("OMAP cap receipt exceeds bound", err)

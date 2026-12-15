@@ -447,7 +447,7 @@ func TestCompressionExchangeReadsOneConnection(t *testing.T) {
 			}
 			got = append(got, buffer[:n]...)
 		}
-		conn.Close()
+		_ = conn.Close()
 		for i := 0; i < 2; i++ {
 			if err := <-done; err != nil {
 				t.Fatal(err)

@@ -61,7 +61,7 @@ func (f *acceptFixture) accept(server net.Conn) chan acceptResult {
 func acceptRefusal(t *testing.T, result acceptResult, stage messenger.AcceptStage, refused bool, cause error) {
 	t.Helper()
 	if result.transport != nil {
-		result.transport.Conn.Close()
+		_ = result.transport.Conn.Close()
 		t.Fatal("refused peer was published")
 	}
 	var accept *messenger.AcceptError
@@ -83,12 +83,12 @@ func daemonSelf(id uint64) DaemonIdentity {
 	}
 }
 
-func dialDaemon(t *testing.T, f *acceptFixture, self DaemonIdentity) (*messenger.Transport, error, acceptResult) {
+func dialDaemon(t *testing.T, f *acceptFixture, self DaemonIdentity) (*messenger.Transport, acceptResult, error) {
 	t.Helper()
 	client, server := messengertest.TCPPair(t)
 	done := f.accept(server)
 	transport, err := HandshakeDaemon(context.Background(), client, f.address, 0x10, 9001, ServiceAuth{Authorizer: f.Authorizer()}, self, messenger.CRCMode, 1<<20, 3*time.Second)
-	return transport, err, <-done
+	return transport, <-done, err
 }
 
 // A daemon connector presents exactly its HELLO type, numeric name, address
@@ -97,7 +97,7 @@ func TestHandshakeDaemonPresentsItsIdentity(t *testing.T) {
 	for _, kind := range []uint16{cephx.AES, cephx.AES256K} {
 		f := newAcceptFixture(t, kind, messenger.CRCMode)
 		self := daemonSelf(3)
-		transport, err, result := dialDaemon(t, f, self)
+		transport, result, err := dialDaemon(t, f, self)
 		if err != nil || result.err != nil {
 			t.Fatal(err, result.err)
 		}
@@ -109,8 +109,8 @@ func TestHandshakeDaemonPresentsItsIdentity(t *testing.T) {
 		if transport.GlobalID != f.GlobalID || transport.Features != MgrOSDPeerFeatures {
 			t.Fatalf("transport global ID %d features %#x", transport.GlobalID, transport.Features)
 		}
-		transport.Conn.Close()
-		result.transport.Conn.Close()
+		_ = transport.Conn.Close()
+		_ = result.transport.Conn.Close()
 	}
 }
 
@@ -119,27 +119,27 @@ func TestHandshakeDaemonPresentsItsIdentity(t *testing.T) {
 func TestAcceptReportsUnboundOSDIdentity(t *testing.T) {
 	f := newAcceptFixture(t, cephx.AES, messenger.CRCMode)
 	f.policy.CheckIdentity = CheckIdentity(true)
-	transport, err, result := dialDaemon(t, f, daemonSelf(4))
+	transport, result, err := dialDaemon(t, f, daemonSelf(4))
 	if err != nil || result.err != nil {
 		t.Fatal(err, result.err)
 	}
 	if result.peer.PeerID != 4 || PeerTicket(result.peer.Auth).EntityID != "3" || IdentityBound(result.peer) {
 		t.Fatalf("reported peer %+v", result.peer)
 	}
-	transport.Conn.Close()
-	result.transport.Conn.Close()
+	_ = transport.Conn.Close()
+	_ = result.transport.Conn.Close()
 
 	f = newAcceptFixture(t, cephx.AES, messenger.CRCMode)
 	f.policy.CheckIdentity = CheckIdentity(true)
 	f.EntityID = "03"
-	if transport, _, result = dialDaemon(t, f, daemonSelf(3)); transport != nil {
-		transport.Conn.Close()
+	if transport, result, _ = dialDaemon(t, f, daemonSelf(3)); transport != nil {
+		_ = transport.Conn.Close()
 	}
 	acceptRefusal(t, result, messenger.AcceptIdentification, true, messenger.ErrPeerIdentity)
 
 	f = newAcceptFixture(t, cephx.AES, messenger.CRCMode)
-	if transport, _, result = dialDaemon(t, f, daemonSelf(4)); transport != nil {
-		transport.Conn.Close()
+	if transport, result, _ = dialDaemon(t, f, daemonSelf(4)); transport != nil {
+		_ = transport.Conn.Close()
 	}
 	acceptRefusal(t, result, messenger.AcceptIdentification, true, messenger.ErrPeerIdentity)
 }
@@ -162,7 +162,7 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 		if _, readErr := server.Read(make([]byte, 1)); !errors.Is(readErr, net.ErrClosed) && readErr == nil {
 			t.Fatalf("%s: connection left open", name)
 		}
-		server.Close()
+		_ = server.Close()
 	}
 }
 
@@ -179,16 +179,16 @@ func TestAcceptBindsAMgrPeerToItsTicketGlobalID(t *testing.T) {
 		f.PeerType, f.EntityID = uint8(ceph.EntityTypeMgr), "x"
 		f.policy.Peers = map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeMgr): {Supported: MDSCommandMgrFeatures, Required: MDSCommandMgrRequiredFeatures}}
 		self := DaemonIdentity{EntityType: uint8(ceph.EntityTypeMgr), ID: c.id, Addresses: daemonSelf(0).Addresses, Supported: ^uint64(0), Required: messenger.RequiredFeatures}
-		transport, err, result := dialDaemon(t, f, self)
+		transport, result, err := dialDaemon(t, f, self)
 		if c.ok {
 			if err != nil || result.err != nil || result.peer.PeerType != uint8(ceph.EntityTypeMgr) || result.peer.PeerID != 4242 {
 				t.Fatalf("%s: %+v %v %v", c.name, result.peer, err, result.err)
 			}
-			transport.Conn.Close()
-			result.transport.Conn.Close()
+			_ = transport.Conn.Close()
+			_ = result.transport.Conn.Close()
 		} else {
 			if err == nil {
-				transport.Conn.Close()
+				_ = transport.Conn.Close()
 				t.Fatalf("%s: admitted", c.name)
 			}
 			acceptRefusal(t, result, messenger.AcceptIdentification, true, messenger.ErrPeerIdentity)

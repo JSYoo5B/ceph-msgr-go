@@ -355,7 +355,7 @@ func (m *soakMonitor) finish(ctx context.Context, duration time.Duration) []stri
 			m.sample(ctx)
 		}
 		if m.sampler != nil {
-			m.sampler.Close()
+			_ = m.sampler.Close()
 		}
 		m.ticketMu.Lock()
 		renewals := make([]soakRenewal, 0, len(m.renewals))

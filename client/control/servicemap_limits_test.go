@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
@@ -74,7 +75,7 @@ func TestServiceMapWatchBudgetOverflowIsIsolated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer watch.Close()
+	defer cleanuptest.Close(watch)
 	serviceMapTestRegistration(t, ctx, p)
 	source := serviceMapLimitsSession(c)
 	p.send(t, ctx, serviceMapLimitsMessage(1, 0, 0))
@@ -110,7 +111,7 @@ func TestServiceMapWatchBudgetOverflowIsIsolated(t *testing.T) {
 	if err != nil {
 		t.Fatal("overflowed watch kept the client's slot", err)
 	}
-	defer replacement.Close()
+	defer cleanuptest.Close(replacement)
 	serviceMapTestRegistration(t, ctx, p)
 	p.send(t, ctx, overBudget)
 	logTestBarrier(t, ctx, c)
@@ -152,7 +153,7 @@ func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer watch.Close()
+			defer cleanuptest.Close(watch)
 			serviceMapTestRegistration(t, ctx, p)
 			source := serviceMapLimitsSession(c)
 			p.send(t, ctx, serviceMapLimitsMessage(1, 3, 0))
@@ -199,7 +200,7 @@ func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
 			if err != nil {
 				t.Fatal("ended watch kept the client's slot", err)
 			}
-			defer replacement.Close()
+			defer cleanuptest.Close(replacement)
 			serviceMapTestRegistration(t, ctx, recovered)
 			recovered.send(t, ctx, serviceMapLimitsMessage(5, 1, 0))
 			if m, err := replacement.Next(ctx); err != nil || m.Epoch != 5 {
@@ -218,7 +219,7 @@ func TestServiceMapOverflowKeepsAcceptedMapForLiveNext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer watch.Close()
+	defer cleanuptest.Close(watch)
 	serviceMapTestRegistration(t, ctx, p)
 	p.send(t, ctx, serviceMapLimitsMessage(1, 1, 0))
 	p.send(t, ctx, serviceMapLimitsMessage(2, 1<<10, 0))

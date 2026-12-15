@@ -31,7 +31,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate independent config administrator", err)
 	}
-	t.Cleanup(func() { admin.Close() })
+	t.Cleanup(func() { _ = admin.Close() })
 	saved := captureConfigFixtureSettings(t, ctx, admin)
 	t.Cleanup(func() { restoreConfigFixtureSettings(t, saved) })
 	options := integrationOptions(t)
@@ -58,7 +58,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate effective-config subject", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	seedFault.cleanupAfterClientClose(t, c)
 	initial := c.Snapshot()
 	checkIdentity := func(state control.State) {
@@ -97,12 +97,12 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("register config watch while the command slot is held", err)
 	}
-	t.Cleanup(func() { stream.Close() })
+	t.Cleanup(func() { _ = stream.Close() })
 	logs, err := c.WatchLogs(ctx, control.LogOptions{StartVersion: 1})
 	if err != nil {
 		t.Fatal("register log watch alongside config", err)
 	}
-	t.Cleanup(func() { logs.Close() })
+	t.Cleanup(func() { _ = logs.Close() })
 	baseline, err := stream.Next(ctx)
 	if err != nil {
 		t.Fatal("receive native full config while the command slot is held", err)
@@ -199,12 +199,12 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate client with one exact MON command capability", err)
 	}
-	t.Cleanup(func() { restricted.Close() })
+	t.Cleanup(func() { _ = restricted.Close() })
 	viewer, err := restricted.WatchConfig(ctx, control.ConfigOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { viewer.Close() })
+	t.Cleanup(func() { _ = viewer.Close() })
 	view := waitEffectiveConfig(t, ctx, viewer, map[string]string{configFixtureOption: "32"})
 	verifyNativeConfig(t, ctx, controlDir, "client.configwatch", "no-read", view)
 	result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
@@ -224,8 +224,8 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	set("client", configFixtureOption, "34", false)
 	view = waitEffectiveConfig(t, ctx, viewer, map[string]string{configFixtureOption: "34"})
 	verifyNativeConfig(t, ctx, controlDir, "client.configwatch", "no-read-update", view)
-	viewer.Close()
-	restricted.Close()
+	_ = viewer.Close()
+	_ = restricted.Close()
 	remove("client.test", configFixtureOption)
 	observe("fallback-client", map[string]string{configFixtureOption: "34"})
 	remove("client", configFixtureOption)
@@ -247,12 +247,12 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if batch.FSID != initial.FSID || entry.NameID != "test" {
 		t.Fatal("config watch disrupted cluster log delivery")
 	}
-	stream.Close()
+	_ = stream.Close()
 	overflow, err := c.WatchConfig(ctx, control.ConfigOptions{MaxBufferedBytes: 1024})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { overflow.Close() })
+	t.Cleanup(func() { _ = overflow.Close() })
 	waitEffectiveConfig(t, ctx, overflow, map[string]string{configFixtureOption: "42", configFixtureRaw: raw})
 	set("client.test", configFixtureRaw, strings.Repeat("x", 8<<10), true)
 	for {
@@ -267,7 +267,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrConfigOverflow) {
 		t.Fatal("config overflow cause was unstable", err)
 	}
-	overflow.Close()
+	_ = overflow.Close()
 	if err := fixtureRecoveryRead(ctx, c, false); err != nil {
 		t.Fatal("config overflow damaged the shared MON", err)
 	}
@@ -324,7 +324,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 			t.Fatal("Close did not drain at most one accepted full config", err)
 		}
 	}
-	stream.Close()
+	_ = stream.Close()
 	for range 2 {
 		if _, err := stream.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("Client.Close config cause was overwritten", err)

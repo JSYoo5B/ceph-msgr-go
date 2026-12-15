@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -48,7 +49,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 		}
 		client, server := net.Pipe()
 		if endpoint != "192.0.2.1:6804" {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte {
+			go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte {
 				features := uint64(0)
 				if profile.ReplicatedPG() {
 					features |= 1 << 30
@@ -65,7 +66,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 		peers <- peer
 		go func() {
 			defer close(peer.done)
-			defer server.Close()
+			defer cleanuptest.Close(server)
 			r, w, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, Payload: func(tag transport.Tag, p []byte) []byte {
 				features := uint64(1<<8 | 1<<9 | 1<<21 | 1<<30 | 1<<56 | 1<<57 | 1<<58)
 				if !profile.ReplicatedPG() {
@@ -107,7 +108,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	o, err := Open(ctx, c, Target{Address: "192.0.2.1:6804"})
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +263,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 				t.Fatal("v8 request feature tail omitted reply encoding", tail)
 			}
 			if kind == "disconnect" {
-				peer.conn.Close()
+				_ = peer.conn.Close()
 			} else {
 				m := replyV8ProfileMessage(input, outputs, results, aggregate, flags, kind == "redirect")
 				m.Transaction = sent.Transaction
@@ -319,7 +320,7 @@ func testReplicatedReplyV8RequestResults(t *testing.T, profile control.OSDProfil
 			if kind == "read" && !bytes.Equal(got.reply.Operations[0].Data, []byte{42}) {
 				t.Fatal(got.reply)
 			}
-			o.Close()
+			_ = o.Close()
 			if dials.Load() != 1 {
 				t.Fatal("reply caused automatic reroute", dials.Load())
 			}
@@ -382,7 +383,7 @@ func testReplicatedReplyV8PGListResults(t *testing.T, profile control.OSDProfile
 					t.Fatal(got.reply, got.err)
 				}
 			}
-			o.Close()
+			_ = o.Close()
 			if dials.Load() != 1 {
 				t.Fatal(dials.Load())
 			}

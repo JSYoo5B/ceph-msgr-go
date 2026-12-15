@@ -165,12 +165,13 @@ func fakeCopyChunkReceiptControl(t *testing.T, ctx context.Context, dir, outcome
 				value = multiChunkLimit
 				setting.Lowered, setting.Claimed = outcome != "lower-fatal", true
 			case "restore":
-				if outcome == "restore-refused" {
+				switch outcome {
+				case "restore-refused":
 					setting.Claimed = true
 					setting.Failures = []string{"injected config set refusal"}
-				} else if outcome == "readback-mismatch" {
+				case "readback-mismatch":
 					setting.Restored = true
-				} else {
+				default:
 					value = prior
 					setting.Restored = true
 				}

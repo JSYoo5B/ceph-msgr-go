@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
@@ -37,7 +38,7 @@ func TestCephRejectedKeyIntegration(t *testing.T) {
 	defer cancel()
 	c, err := control.Dial(ctx, options)
 	if c != nil {
-		c.Close()
+		_ = c.Close()
 		t.Fatal("incorrect credential authenticated")
 	}
 	var rejected *ceph.AuthenticationError
@@ -57,7 +58,7 @@ func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	for _, call := range []func(context.Context, ceph.Command) (ceph.Result, error){c.MonCommand, c.MgrCommand} {
 		result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"__ceph_msgr_missing_command__"}`)})
 		var serverError *ceph.CommandError
@@ -95,7 +96,7 @@ func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	for _, tc := range []struct {
 		call  func(context.Context, ceph.Command) (ceph.Result, error)
 		read  string
@@ -128,7 +129,7 @@ func TestCephBinaryBulkInputIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	input := bytes.Repeat([]byte{0, 255, 13, 10, 1}, 8192)
 	if _, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"config-key set","key":"ceph-msgr-go-integration"}`), Input: input}); err != nil {
 		t.Fatal("binary bulk input", err)

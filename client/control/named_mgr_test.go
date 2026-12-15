@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"io"
 	"net"
 	"strings"
@@ -40,7 +41,7 @@ func TestNamedMgrExactActiveUsesSharedSessionAndRawResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if _, err := c.WaitMgrMap(ctx, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +119,7 @@ func TestNamedMgrSelectedBindingSurvivesNoChangesAndRejectsEveryIdentityChange(t
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			if err := c.WaitMgrReady(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -173,7 +174,7 @@ func TestNamedMgrNameOnlyMapSwitchRetiresStartedCallsWithoutReplay(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +268,7 @@ func TestNamedMgrWriterQueueMapSwitchSeparatesUnstartedAndUnknown(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +319,7 @@ func TestNamedMgrBeforeWriteRefusesQueuedCallAfterMONAdmissionLoss(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if err := c.WaitMgrReady(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +398,7 @@ func TestNamedMgrSetupSwitchNeverDialsReplacement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			finished := make(chan error, 1)
 			go func() { _, err := c.MgrTellTo(ctx, "a", namedMgrVersion); finished <- err }()
 			select {
@@ -424,7 +425,7 @@ func TestNamedMgrCancellationCloseAndUnavailableAreKnownBeforeSend(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	before, stop := context.WithCancel(ctx)
 	stop()
 	if _, err := c.MgrTellTo(before, "", ceph.Command{}); !errors.Is(err, context.Canceled) {
@@ -459,7 +460,7 @@ func TestNamedMgrStartedCancellationAndCloseDoNotReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	active, stop := context.WithCancel(ctx)
 	first := make(chan error, 1)
 	go func() {

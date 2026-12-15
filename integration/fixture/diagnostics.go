@@ -72,7 +72,7 @@ func saveMetadata(out, diagnostics string) error {
 		} else {
 			err = saveBounded(file, filepath.Join(diagnostics, name))
 		}
-		file.Close()
+		_ = file.Close()
 		if err != nil {
 			return err
 		}

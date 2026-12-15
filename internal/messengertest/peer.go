@@ -13,6 +13,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -120,8 +121,8 @@ type PeerConfig struct {
 // AUTH_DONE (FixtureAuth), the transcript signatures, compression and
 // SERVER_IDENT, with the faults PeerConfig selects. It owns and closes conn.
 func Peer(conn net.Conn, a FixtureAuth, cfg PeerConfig) error {
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(2 * time.Second))
+	defer cleanuptest.Close(conn)
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	rx := &recordingReader{Reader: conn, active: true}
 	tx := &recordingWriter{Writer: conn, active: true}
 	banner := transport.Banner{Supported: 3, Required: 1}
@@ -231,8 +232,12 @@ func Peer(conn net.Conn, a FixtureAuth, cfg PeerConfig) error {
 	expected := a.Key.Signature(tx.data.Bytes())
 	rx.active, tx.active = false, false
 	if wanted == secureMode {
-		r.EnableSecure(a.Secret[:16], a.Secret[28:40])
-		w.EnableSecure(a.Secret[:16], a.Secret[16:28])
+		if err := r.EnableSecure(a.Secret[:16], a.Secret[28:40]); err != nil {
+			return err
+		}
+		if err := w.EnableSecure(a.Secret[:16], a.Secret[16:28]); err != nil {
+			return err
+		}
 	}
 	f, err = r.Read()
 	if err != nil {
@@ -487,7 +492,7 @@ func freshMDSProof(key cephx.Key, payload []byte, challenge bool, nonce uint64) 
 // it opens the authorizer proofs, challenges once and answers SERVER_IDENT
 // as cfg selects. It owns and closes conn.
 func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSPeerConfig) error {
-	defer conn.Close()
+	defer cleanuptest.Close(conn)
 	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		return err
 	}
@@ -700,3 +705,6 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 	}
 	return FreshMDSNoTraffic(r)
 }
+
+// PeerUntilDisconnect serves a test that expects the client to end the handshake.
+func PeerUntilDisconnect(conn net.Conn, a FixtureAuth, cfg PeerConfig) { _ = Peer(conn, a, cfg) }

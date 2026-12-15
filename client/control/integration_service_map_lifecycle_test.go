@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"net"
@@ -103,13 +104,13 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	initial := c.Snapshot()
 	watch, err := c.WatchServiceMap(ctx, control.ServiceMapOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer watch.Close()
+	defer cleanuptest.Close(watch)
 	cell := &serviceLifecycleCell{client: c, watch: watch, control: controlDir, since: time.Now()}
 
 	tokenA := serviceLifecycleToken(t)

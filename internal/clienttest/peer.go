@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -383,8 +384,12 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 	expected := key.Signature(tx.Data.Bytes())
 	rx.Active, tx.Active = false, false
 	if cfg.Mode == 2 {
-		r.EnableSecure(secret[:16], secret[28:40])
-		w.EnableSecure(secret[:16], secret[16:28])
+		if err := r.EnableSecure(secret[:16], secret[28:40]); err != nil {
+			return nil, nil, err
+		}
+		if err := w.EnableSecure(secret[:16], secret[16:28]); err != nil {
+			return nil, nil, err
+		}
 	}
 	p, err = read(transport.AuthSignature)
 	if err != nil {
@@ -453,13 +458,13 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 	if err := write(transport.ServerIdent, ident.Data); err != nil {
 		return nil, nil, err
 	}
-	conn.SetDeadline(time.Time{})
+	_ = conn.SetDeadline(time.Time{})
 	return r, w, nil
 }
 
 func Daemon(conn net.Conn, cfg Peer) error {
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(3 * time.Second))
+	defer cleanuptest.Close(conn)
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	r, w, err := Authenticate(conn, cfg)
 	if err != nil {
 		return err
@@ -648,7 +653,7 @@ func Dialer(release byte, fsid [16]byte) func(context.Context, string, string) (
 		if strings.HasSuffix(endpoint, ":6801") {
 			role, id = 16, 100
 		}
-		go func() { Daemon(peer, Peer{FSID: fsid, Release: release, Role: role, ID: id}) }()
+		go func() { _ = Daemon(peer, Peer{FSID: fsid, Release: release, Role: role, ID: id}) }()
 		return client, nil
 	}
 }
@@ -697,3 +702,7 @@ func PoolOpReply(fsid [16]byte, request message.Message) message.Message {
 	}
 	return message.Message{Type: ceph.PoolOpReplyMessage, Version: 1, Transaction: request.Transaction, Front: e.Data}
 }
+
+// DaemonUntilDisconnect serves a test that observes the client side only.
+// The client may deliberately terminate the connection at any protocol step.
+func DaemonUntilDisconnect(conn net.Conn, cfg Peer) { _ = Daemon(conn, cfg) }

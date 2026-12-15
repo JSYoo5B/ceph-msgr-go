@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"slices"
 	"testing"
@@ -140,7 +141,7 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 		if _, err := o.Request(ctx, r); err != nil {
 			t.Fatal("seed", name, err)
 		}
-		o.Close()
+		_ = o.Close()
 		payloads[name], routes[name] = data, route
 	}
 	subject := "ec-object-0"
@@ -164,14 +165,14 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 		if _, err := o.Request(ctx, r); err != nil {
 			t.Fatal("seed", name, err)
 		}
-		o.Close()
+		_ = o.Close()
 		routes[name] = mate
 		mates++
 	}
 
 	t.Run("PG listing of the primary shard", func(t *testing.T) {
 		o := mutationConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		target := osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
 		if !hash {
 			target.Seed = route.Hash
@@ -225,7 +226,7 @@ func erasureFailoverScenario(t *testing.T, width erasureWidth, optimized bool, p
 	read := func(t *testing.T, r osdFixtureOracle, edit func(*osd.Request), timeout time.Duration) ([]byte, error) {
 		t.Helper()
 		o := mutationConnection(t, c, ctx, r)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		req := request(r, osd.Operation{Code: osd.Read, Length: uint64(len(payloads[subject]) + 64)})
 		if edit != nil {
 			edit(&req)

@@ -110,7 +110,7 @@ func TestCephOSDOmapCompareIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	placements := map[string]osdFixtureOracle{}

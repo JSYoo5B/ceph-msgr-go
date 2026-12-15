@@ -20,6 +20,7 @@ import (
 	"time"
 
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -688,7 +689,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 	before := osdRoleDump(t, ctx, admin)
 	fsid := parseUUID(t, before.FSID)
@@ -789,7 +790,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("reach a MON", err)
 	}
-	probe.Close()
+	_ = probe.Close()
 	localMu.Lock()
 	address := hostAddress
 	localMu.Unlock()
@@ -806,13 +807,13 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		return l, osd.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
 	}
 	publicListener, public := bind("public")
-	defer publicListener.Close()
+	defer cleanuptest.Close(publicListener)
 	clusterListener, cluster := bind("cluster")
-	defer clusterListener.Close()
+	defer cleanuptest.Close(clusterListener)
 	backListener, back := bind("heartbeat back")
-	defer backListener.Close()
+	defer cleanuptest.Close(backListener)
 	frontListener, front := bind("heartbeat front")
-	defer frontListener.Close()
+	defer cleanuptest.Close(frontListener)
 	t.Logf("Go endpoints: public %v cluster %v back %v front %v", public, cluster, back, front)
 
 	daemon, err := osd.Dial(ctx, osd.Options{
@@ -823,7 +824,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal("rotating OSD secrets", err)
 	}
@@ -888,7 +889,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer clusterPeers.Close()
+	defer cleanuptest.Close(clusterPeers)
 
 	// Boot.
 	held := store.newest()

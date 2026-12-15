@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -22,7 +23,7 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 			f.client.core.WG.Add(1)
 			f.client.core.Mu.Unlock()
 			go stream.watch.run()
-			t.Cleanup(func() { gate.Unblock(); stream.Close() })
+			t.Cleanup(func() { gate.Unblock(); _ = stream.Close() })
 			clienttest.AwaitCleanup(t, f.ctx, gate.Entered)
 			var cause error = &streamCloseCause{client: f.client, cause: ErrMalformedMessage}
 			failed := make(chan struct{})
@@ -49,7 +50,10 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 				t.Fatal("Close replaced the source/auth cause or retained the watch slot", terminal, active)
 			}
 			select {
-			case <-closed:
+			case err := <-closed:
+				if err != nil {
+					t.Logf("worker exited with %v", err)
+				}
 				t.Fatal("Close returned before the digest worker joined")
 			default:
 			}
@@ -81,7 +85,7 @@ func TestDigestWatchConcurrentNextTransfersPairOnceAndCloseReleasesWaiters(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	digestTestRegistration(t, ctx, p)
 	p.send(t, ctx, digestTestMessage("single", "ownership"))
 	logTestBarrier(t, ctx, c)
@@ -101,7 +105,7 @@ func TestDigestWatchConcurrentNextTransfersPairOnceAndCloseReleasesWaiters(t *te
 	case <-ctx.Done():
 		t.Fatal("concurrent Next did not get the accepted pair", ctx.Err())
 	}
-	c.Close()
+	_ = c.Close()
 	clienttest.AwaitCleanup(t, ctx, stream.watch.done)
 	for range 3 {
 		select {

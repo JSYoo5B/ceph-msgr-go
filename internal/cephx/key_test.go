@@ -151,8 +151,8 @@ func FuzzDecrypt(f *testing.F) {
 	f.Add([]byte{0})
 	f.Fuzz(func(t *testing.T, p []byte) {
 		for _, k := range []Key{{kind: AES, secret: make([]byte, 16)}, {kind: AES256K, secret: make([]byte, 32)}} {
-			k.Decrypt(4, p)
-			k.Open(4, p)
+			_, _ = k.Decrypt(4, p)
+			_, _ = k.Open(4, p)
 		}
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -33,7 +34,7 @@ func TestMalformedCommandReplyPreservesOutputAndUnknownOutcome(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Reply: func(m *message.Message) {
+				go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Reply: func(m *message.Message) {
 					commands.Add(1)
 					if corrupt.Swap(false) {
 						m.Front = m.Front[:len(m.Front)-1]
@@ -47,7 +48,7 @@ func TestMalformedCommandReplyPreservesOutputAndUnknownOutcome(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer c.Close()
+			defer cleanuptest.Close(c)
 			call := c.MonCommand
 			if mgr {
 				call = c.MgrCommand

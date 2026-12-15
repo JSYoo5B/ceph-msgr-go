@@ -119,6 +119,6 @@ func FuzzDecodeWatchers(f *testing.F) {
 		if len(p) > 65536 {
 			t.Skip()
 		}
-		DecodeWatchers(p)
+		_, _ = DecodeWatchers(p)
 	})
 }

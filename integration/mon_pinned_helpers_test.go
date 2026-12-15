@@ -83,7 +83,7 @@ func pinnedMonitorClients(t *testing.T, ctx context.Context, admin *control.Clie
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { c.Close() })
+		t.Cleanup(func() { _ = c.Close() })
 		clients = append(clients, pinnedMonitorClient{c, seed, strings.Contains(c.Snapshot().Monitor.Endpoint, leaderAddr)})
 	}
 	return clients

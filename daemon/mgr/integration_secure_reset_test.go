@@ -25,6 +25,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -522,7 +523,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	wipeCommand(t, ctx, admin, map[string]any{"prefix": "config set", "who": "osd.0", "name": "debug_ms", "value": "5/5"})
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
@@ -568,7 +569,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	gid := daemon.Identity().GlobalID
 	if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
 		t.Fatal("rotating MGR secrets", err)
@@ -601,7 +602,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer cleanuptest.Close(listener)
 
 	// Become the active MGR.
 	var beaconMu sync.Mutex
@@ -643,7 +644,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 		defer beaconMu.Unlock()
 		return beaconErr
 	}
-	defer endBeacons()
+	defer func() { _ = endBeacons() }()
 	stock := wipeDumpUntil(t, ctx, controlDir, "secure-specimen-standby", func(d wipeMgrDump) bool {
 		return d.Available && len(d.Standbys) == 2 && slices.ContainsFunc(d.Standbys, func(s struct {
 			GID  uint64 `json:"gid"`
@@ -727,7 +728,7 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	}
 	t.Logf("osd.0 connection %s holds a stateful secure session: %v", claimed.Conn, claimed)
 	cut := time.Now().Add(-time.Second)
-	peer.Close()
+	_ = peer.Close()
 
 	resumed := accept("after-reset")
 	id := resumed.Identity()
@@ -745,12 +746,12 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 	}
 	t.Logf("secure reset specimen: osd.0 connection %s resumed with the claimed server cookie, decoded SESSION_RESET full=1 from the Go acceptor in a secure frame, reset its session and identified afresh", claimed.Conn)
 
-	resumed.Close()
-	listener.Close()
+	_ = resumed.Close()
+	_ = listener.Close()
 	if err := endBeacons(); err != nil {
 		t.Fatal("beacon loop", err)
 	}
-	daemon.Close()
+	_ = daemon.Close()
 	for _, n := range stockNames {
 		if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mgr", n); err != nil {
 			t.Fatal("restart stock MGR", n, err)

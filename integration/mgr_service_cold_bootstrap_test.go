@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -139,7 +140,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	initial := waitClientState(t, client, ctx, func(s control.State) bool {
 		return s.Monitor.Ready && s.Manager.MapEpoch >= initialNative.Epoch && !s.Manager.Available
 	})
@@ -188,7 +189,7 @@ func TestCephMgrServiceColdBootstrapIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closing.Close()
+	defer cleanuptest.Close(closing)
 	closed := start(closing, ctx, "client-close")
 	if err := closing.Close(); err != nil {
 		t.Fatal(err)

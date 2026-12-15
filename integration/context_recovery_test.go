@@ -86,7 +86,7 @@ func TestCephContextRecoveryIntegration(t *testing.T) {
 	var workers sync.WaitGroup
 	var closing atomic.Bool
 	var closedCalls [2]atomic.Uint32
-	t.Cleanup(func() { closing.Store(true); stop(); holdMonitor.Store(false); c.Close(); workers.Wait() })
+	t.Cleanup(func() { closing.Store(true); stop(); holdMonitor.Store(false); _ = c.Close(); workers.Wait() })
 	initial := waitClientState(t, c, ctx, func(s control.State) bool { return s.Manager.Available })
 	if initial.Manager.Ready || initial.GlobalID == 0 {
 		t.Fatal("context recovery must begin before cold MGR setup")

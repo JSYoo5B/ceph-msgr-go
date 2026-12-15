@@ -8,6 +8,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -74,17 +75,17 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer watcher.Close()
+	defer cleanuptest.Close(watcher)
 	o, err := osd.Open(ctx, watcher, osd.Target{ID: route.ID, Address: route.Address})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	w, _, err := o.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: 30})
 	if err != nil {
 		t.Fatal("watch", err)
 	}
-	defer w.Close()
+	defer cleanuptest.Close(w)
 	listed, err := watchReconnectList(ctx, name)
 	if err != nil || len(listed.Entries) != 1 || listed.Entries[0].GlobalID != watcher.Snapshot().GlobalID || listed.Entries[0].Cookie != w.Cookie() || listed.Entries[0].Address == "" {
 		t.Fatal("native watcher list before the blocklist differs", listed, err)

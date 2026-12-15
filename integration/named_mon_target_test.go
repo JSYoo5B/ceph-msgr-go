@@ -189,7 +189,7 @@ func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	if err := fixtureRecoveryRead(ctx, c, true); err != nil {
 		t.Fatal("prepare primary MGR", err)
 	}

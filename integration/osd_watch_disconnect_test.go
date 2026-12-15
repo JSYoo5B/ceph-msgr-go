@@ -6,6 +6,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 	"time"
 )
@@ -86,13 +87,13 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		const timeout = 5
 		w, _, err := o.WatchObject(ctx, requestFor(route), osd.WatchOptions{TimeoutSeconds: timeout})
 		if err != nil {
 			t.Fatal("watch", err)
 		}
-		defer w.Close()
+		defer cleanuptest.Close(w)
 		listed, err := watchReconnectList(ctx, name)
 		if err != nil || len(listed.Entries) != 1 || listed.Entries[0].GlobalID != globalID || listed.Entries[0].Cookie != w.Cookie() {
 			t.Fatal("native watcher list before the timeout differs", listed, err)
@@ -120,7 +121,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		create := requestFor(route, osd.Operation{Code: osd.WriteFull, Length: 4, Data: []byte("gone")})
 		create.ModificationTime = osd.Time{Seconds: 1700003300}
 		if _, err := o.Request(ctx, create); err != nil {
@@ -130,7 +131,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("watch", err)
 		}
-		defer w.Close()
+		defer cleanuptest.Close(w)
 		options := integrationOptions(t)
 		options.EnableOSD = true
 		if modern {
@@ -140,7 +141,7 @@ func TestCephOSDWatchDisconnectIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer deleter.Close()
+		defer cleanuptest.Close(deleter)
 		d, err := osd.Open(ctx, deleter, osd.Target{ID: route.ID, Address: route.Address})
 		if err != nil {
 			t.Fatal(err)

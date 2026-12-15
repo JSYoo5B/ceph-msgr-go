@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net/netip"
 	"os"
@@ -646,7 +647,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate the RBD-profile Go client", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if c.Snapshot().OSDTicket.Expires.IsZero() {
 		t.Fatal("OSD service ticket missing")
 	}
@@ -734,7 +735,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, o := range connections {
-			o.Close()
+			_ = o.Close()
 		}
 	}()
 	route := func(t *testing.T, object string) (rbdRoute, *osd.Connection) {
@@ -1311,7 +1312,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("Go header-update notify", err)
 		}
-		defer n.Close()
+		defer cleanuptest.Close(n)
 		checkReply(t, r, reply, 0, false)
 		notifyID := binary.LittleEndian.Uint64(reply.Operations[0].Data)
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)

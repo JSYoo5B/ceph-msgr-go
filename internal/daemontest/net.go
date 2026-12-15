@@ -29,7 +29,7 @@ func UnusedAddress(t *testing.T, nonce uint32) ceph.Address {
 		t.Fatal(err)
 	}
 	a := ceph.Address{Type: 2, Nonce: nonce, Endpoint: l.Addr().(*net.TCPAddr).AddrPort()}
-	l.Close()
+	_ = l.Close()
 	return a
 }
 

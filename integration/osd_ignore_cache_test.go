@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -155,7 +156,7 @@ func cachePoolCompare(t *testing.T, which string, r osd.Reply, baseline cachePoo
 	if r.Code != want || p.NativeResult.Code != want || !p.Complete || len(r.Operations) != 1 {
 		t.Fatal("Go/native standalone result differs", which, r.Code, p.NativeResult.Code)
 	}
-	if r.Operations[0].Result != want && !(want < 0 && r.Operations[0].Result == 0) {
+	if r.Operations[0].Result != want && (want >= 0 || r.Operations[0].Result != 0) {
 		t.Fatal("signed per-op result differs", which, r.Operations[0].Result, want)
 	}
 	if !cachePoolStateEqual(p.GoCompared.Base, p.NativeAfter.Base) || !cachePoolStateEqual(p.GoCompared.Tier, p.NativeAfter.Tier) {
@@ -280,7 +281,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	var clients []*control.Client
 	t.Cleanup(func() {
 		for _, c := range clients {
-			c.Close()
+			_ = c.Close()
 		}
 		clean, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()
@@ -308,7 +309,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 		defer stop()
 		c, err := control.Dial(local, options)
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 		}
 		if !errors.Is(err, ceph.ErrFeatures) || !strings.Contains(err.Error(), fmt.Sprintf("peer requires 0x%016x", uint64(1)<<35)) {
 			t.Fatal("default MON admission was not explicitly refused", err)
@@ -348,7 +349,7 @@ func TestCephOSDIgnoreCacheIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer logs.Close()
+	defer cleanuptest.Close(logs)
 	adminOptions := integrationOptions(t)
 	adminOptions.EnableOSD = true
 	adminOptions.EnableOSDCachePools = true

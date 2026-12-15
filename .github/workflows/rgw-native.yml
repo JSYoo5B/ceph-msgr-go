@@ -41,7 +41,7 @@ env:
 jobs:
   checkpoints:
     name: List the checkpoints the result gate verifies
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       tests: ${{ steps.list.outputs.tests }}
@@ -62,9 +62,10 @@ jobs:
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
 
   native:
+    cache-mode: read
     name: ${{ matrix.test }}
     needs: checkpoints
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false

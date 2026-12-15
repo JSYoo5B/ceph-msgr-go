@@ -112,7 +112,15 @@ func StreamNextLifetimeStop(t *testing.T, fixtures map[string]StreamFactory) {
 				defer cancelWatch()
 				var lock sync.Locker
 				// Reentrant cancellation must not deadlock on the core lock.
-				s := makeStream(lifetime, watch, func() { lock.Lock(); lock.Unlock(); cancelWatch() })
+				s := makeStream(lifetime, watch, func() {
+					lock.Lock()
+					stopped := lifetime.Err() != nil || watch.Err() != nil
+					lock.Unlock()
+					if !stopped {
+						t.Error("stream stopped while both lifetimes were active")
+					}
+					cancelWatch()
+				})
 				lock = s.Lock
 				want := error(context.Canceled)
 				if clientStop {

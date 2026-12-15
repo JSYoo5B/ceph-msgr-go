@@ -256,7 +256,8 @@ func (h *monSession) release() {
 	if h.buffered != nil {
 		m := *h.buffered
 		h.buffered = nil
-		h.daemon.acceptMgrMapLocked(m, h.admission.Generation)
+		// Overflow already records the terminal cause and fails the core.
+		_ = h.daemon.acceptMgrMapLocked(m, h.admission.Generation)
 	}
 }
 

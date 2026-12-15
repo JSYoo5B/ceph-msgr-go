@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -50,13 +51,13 @@ func TestCephMapWaitRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	fault.cleanupAfterClientClose(t, c)
 	admin, err := control.Dial(ctx, integrationOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	original := nativeManagerSnapshot(t, ctx, c, controlDir, "initial")
 	armed.Store(true)
 	if err := fault.interrupt(); err != nil {

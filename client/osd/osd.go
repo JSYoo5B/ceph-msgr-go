@@ -212,7 +212,7 @@ func (o *Connection) open(ctx context.Context) error {
 			return err
 		}
 		if tr.GlobalID != auth.GlobalID {
-			tr.Conn.Close()
+			_ = tr.Conn.Close()
 			return fmt.Errorf("%w: OSD authenticated a different client identity", transport.ErrAuthentication)
 		}
 		config := c.core.SessionConfig()

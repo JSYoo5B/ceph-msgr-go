@@ -7,6 +7,7 @@ import (
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -150,7 +151,7 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	}
 	sourceRoute, target := place(src), place(dst)
 	o := mutationConnection(t, c, ctx, target)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	setup := osdObjectRequest(sourceRoute, osd.Operation{Code: osd.SetOmapHeader, Omap: cephosd.OmapInput{Header: []byte{0, 'm', 255}}})
 	setup.ModificationTime = osd.Time{Seconds: 1700012000, Nanoseconds: 123456789}
 	if _, err := o.Request(ctx, setup); err != nil {

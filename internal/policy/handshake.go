@@ -61,7 +61,7 @@ func Handshake(ctx context.Context, conn net.Conn, target ceph.Address, role uin
 // next global sequence. instance must not be nil.
 func HandshakeInstance(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance) (*messenger.Transport, error) {
 	if instance == nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, errors.New("ceph messenger: client instance required")
 	}
 	config := lossyConfig(target, role, expectedID, auth, mode, limit, timeout)
@@ -87,7 +87,7 @@ func HandshakeInstance(ctx context.Context, conn net.Conn, target ceph.Address, 
 // samples a nonce for this transport alone.
 func HandshakeFreshMDS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance) (*messenger.Transport, error) {
 	if rank < 0 {
-		conn.Close()
+		_ = conn.Close()
 		return nil, errors.New("ceph messenger: fresh MDS connection requires a nonnegative active rank")
 	}
 	// Never offer MON/OSD policy extensions, even if an authentication
@@ -100,7 +100,7 @@ func HandshakeFreshMDS(ctx context.Context, conn net.Conn, target ceph.Address, 
 // before any CephFS message, instead of falling back to older encodings.
 func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance) (*messenger.Transport, error) {
 	if rank < 0 {
-		conn.Close()
+		_ = conn.Close()
 		return nil, errors.New("ceph messenger: fresh MDS connection requires a nonnegative active rank")
 	}
 	return messenger.Dial(ctx, conn, freshMDSConfig(target, rank, auth, mode, limit, timeout, instance, CephFSFeatures, CephFSFeatures&^Features|messenger.RequiredFeatures))
@@ -120,7 +120,7 @@ func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target ceph.Addres
 // (ProtocolV2::handle_reconnect).
 func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, state messenger.ResumeState) (*messenger.Transport, error) {
 	if rank < 0 {
-		conn.Close()
+		_ = conn.Close()
 		return nil, errors.New("ceph messenger: incomplete stateful MDS resume state")
 	}
 	config := freshMDSConfig(target, rank, auth, mode, limit, timeout, nil, CephFSFeatures, CephFSFeatures&^Features|messenger.RequiredFeatures)
@@ -157,7 +157,7 @@ type DaemonIdentity struct {
 // exchange or the socket.
 func HandshakeDaemon(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth messenger.Authenticator, self DaemonIdentity, mode messenger.ConnectionMode, limit uint32, timeout time.Duration) (*messenger.Transport, error) {
 	if self.EntityType == 0 || len(self.Addresses) == 0 || self.Required&messenger.RequiredFeatures != messenger.RequiredFeatures || self.Required&^self.Supported != 0 {
-		conn.Close()
+		_ = conn.Close()
 		return nil, errors.New("ceph messenger: invalid daemon identity")
 	}
 	config := lossyConfig(target, role, expectedID, auth, mode, limit, timeout)

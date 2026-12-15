@@ -48,7 +48,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 			return nil, errors.New("unexpected auth-epoch fixture endpoint")
 		}
 		client, peer := net.Pipe()
-		go clienttest.Daemon(peer, cfg)
+		go clienttest.DaemonUntilDisconnect(peer, cfg)
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -57,7 +57,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c, ctx, fixture
 }
 

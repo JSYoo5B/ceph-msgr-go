@@ -28,6 +28,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -405,7 +406,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
 	started, err := mgrPeerMDS(ctx, controlDir, "mds-role-start", "start")
@@ -464,7 +465,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer bound.Close()
+	defer cleanuptest.Close(bound)
 	var nonce [4]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		t.Fatal(err)
@@ -500,7 +501,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d, err := mds.Dial(ctx, wrongOptions); err == nil {
-		d.Close()
+		_ = d.Close()
 		t.Fatal("wrong MDS key admitted")
 	} else if rejection := (*ceph.AuthenticationError)(nil); !errors.As(err, &rejection) {
 		t.Fatal("wrong MDS key was not an explicit MON refusal", err)
@@ -538,7 +539,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 		replies, maps := len(c.replies), slices.ContainsFunc(c.maps, func(m mds.RoleMap) bool { return m.Self != nil })
 		c.mu.Unlock()
 		stop()
-		d.Close()
+		_ = d.Close()
 		dump := fsDump(t, ctx, controlDir, "mds-role-capless")
 		if _, _, present := dump.find(d.Identity().GlobalID); replies != 0 || maps || present {
 			t.Fatalf("a beacon without mds caps was not ignored: %d replies, own map entry %t, in fs dump %t", replies, maps, present)
@@ -550,7 +551,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer daemon.Close()
+	defer cleanuptest.Close(daemon)
 	identity := daemon.Identity()
 	if identity.Entity != "mds."+name || identity.Name != name || identity.GlobalID == 0 || identity.FSID != fsid {
 		t.Fatal("daemon identity", identity, fsid)
@@ -584,7 +585,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer messenger.Close()
+	defer cleanuptest.Close(messenger)
 	go func() {
 		for {
 			client, err := messenger.AcceptClient(ctx)
@@ -601,7 +602,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 						tellsMu.Lock()
 						tells = append(tells, fmt.Sprintf("%s %d %v", in.Identity.Entity, in.Generation, in.Command.Command))
 						tellsMu.Unlock()
-						in.Command.Reply(ctx, 0, "", []byte("[]"))
+						_, _ = in.Command.Reply(ctx, 0, "", []byte("[]"))
 					}
 				}
 			}()
@@ -692,13 +693,13 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 			mgr = s
 		case attempt < 10:
 			t.Logf("MGR session %d attempt %d ended before MMgrConfigure (%v); a stock MGR closes a daemon whose metadata it has not loaded", s.Generation(), attempt, err)
-			s.Close()
+			_ = s.Close()
 			time.Sleep(2 * time.Second)
 		default:
 			t.Fatal("the MGR never configured the MDS session", m.Type, err)
 		}
 	}
-	defer mgr.Close()
+	defer cleanuptest.Close(mgr)
 	packed := func(values ...uint64) []byte {
 		e, p := wire.Encoder{}, wire.Encoder{}
 		for _, v := range values {
@@ -767,7 +768,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	firstSession := daemon.State().Monitor.Generation
 	connsMu.Lock()
 	for _, conn := range conns {
-		conn.Close()
+		_ = conn.Close()
 	}
 	connsMu.Unlock()
 	consumer.until(t, ctx, "a reply on the replacement MON session", func() bool {
@@ -840,7 +841,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	if s := daemon.State(); s.Err != nil {
 		t.Fatal("daemon ended", s.Err)
 	}
-	daemon.Close()
+	_ = daemon.Close()
 
 	finish, err := mgrPeerMDS(ctx, controlDir, "mds-role-finish", "finish")
 	finished = true

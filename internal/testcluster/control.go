@@ -99,7 +99,7 @@ func requestControl(ctx context.Context, control, request, response string, inpu
 		return err
 	}
 	ack := filepath.Join(control, fmt.Sprintf("%s.%d", response, id))
-	defer os.Remove(ack)
+	defer func(name string) { _ = os.Remove(name) }(ack)
 	_, err = waitControl(ctx, control, ack)
 	return err
 }
@@ -140,13 +140,13 @@ func publishRequest(control, request string, inputs []ControlInput, args []strin
 	if err != nil {
 		return 0, err
 	}
-	defer os.Remove(file.Name())
+	defer func(name string) { _ = os.Remove(name) }(file.Name())
 	if _, err := file.WriteString(content); err != nil {
-		file.Close()
+		_ = file.Close()
 		return 0, err
 	}
 	if err := file.Chmod(0644); err != nil {
-		file.Close()
+		_ = file.Close()
 		return 0, err
 	}
 	if err := file.Close(); err != nil {

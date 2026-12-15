@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
@@ -40,7 +41,7 @@ func TestManagerWaitsForDelayedTicketRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	defer close(release)
 	updated := c.core.SnapshotAuth()
 	ticket := updated.Tickets[ceph.EntityTypeMgr]

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -47,7 +48,7 @@ func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listene
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
+	t.Cleanup(func() { _ = d.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
@@ -70,7 +71,7 @@ func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listene
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	f.listener = l
 	return f
 }
@@ -173,7 +174,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		}
 		// The peer's loss ends the session, after which a reconnection is a
 		// new session with a new generation.
-		osd.Conn.Close()
+		_ = osd.Conn.Close()
 		select {
 		case <-peer.Done():
 		case <-ctx.Done():
@@ -190,7 +191,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 		if err != nil || second.Identity().Generation != 2 || second == peer {
 			t.Fatal("reconnection", err)
 		}
-		again.Conn.Close()
+		_ = again.Conn.Close()
 		cancel()
 	}
 }
@@ -244,17 +245,17 @@ func TestMgrListenerBoundsHandshakesAndIsolatesSlowPeers(t *testing.T) {
 		t.Fatal("handshake limit refusal", s.Recent)
 	}
 	for _, o := range stalled {
-		o.Conn.Close()
+		_ = o.Conn.Close()
 	}
 	// One stalled peer does not delay another peer's admission.
 	slow, _ := f.osd(t, daemontest.OSDPeerConfig{StopAfter: "connect"})
-	defer slow.Conn.Close()
+	defer cleanuptest.Close(slow.Conn)
 	start := time.Now()
 	osd, err := f.osd(t, daemontest.OSDPeerConfig{Osd: 1})
 	if err != nil || time.Since(start) > 400*time.Millisecond {
 		t.Fatal("admission waited for a slow peer", err, time.Since(start))
 	}
-	osd.Conn.Close()
+	_ = osd.Conn.Close()
 }
 
 func waitListener(t *testing.T, l *presence.Listener, ok func(presence.ListenerState) bool) presence.ListenerState {
@@ -278,7 +279,7 @@ func TestMgrPeerOverflowFailsAfterDraining(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer osd.Conn.Close()
+	defer cleanuptest.Close(osd.Conn)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	peer, err := f.listener.Accept(ctx)
@@ -318,7 +319,7 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 	go func() { _, err := peer.Next(ctx); waits <- err }()
 	go func() {
 		time.Sleep(50 * time.Millisecond)
-		f.listener.Accept(ctx)
+		_, _ = f.listener.Accept(ctx)
 		_, err := f.listener.Accept(ctx)
 		waits <- err
 	}()
@@ -326,7 +327,7 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Add(1)
-		go func() { defer wg.Done(); f.listener.Close() }()
+		go func() { defer wg.Done(); _ = f.listener.Close() }()
 	}
 	wg.Wait()
 	for range 2 {
@@ -340,16 +341,16 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 		}
 	}
 	for _, c := range []*daemontest.OSDPeer{osd, stalled, pending} {
-		c.Conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_ = c.Conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 		if _, err := io.ReadAll(c.Conn); err != nil {
 			t.Fatal("peer socket not closed by Close", err)
 		}
-		c.Conn.Close()
+		_ = c.Conn.Close()
 	}
 	if _, err := net.Dial("tcp", f.listener.State().Bound.String()); err == nil {
 		t.Fatal("listener socket still accepts")
 	}
-	f.daemon.Close()
+	_ = f.daemon.Close()
 	deadline := time.Now().Add(5 * time.Second)
 	for runtime.NumGoroutine() > before+2 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
@@ -361,7 +362,7 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 
 func TestMgrDaemonCloseClosesItsListeners(t *testing.T) {
 	f := newListenerFixture(t, presence.ListenerOptions{Authorize: allowAll})
-	f.daemon.Close()
+	_ = f.daemon.Close()
 	if s := f.listener.State(); !s.Closed {
 		t.Fatal("listener survived its daemon", s)
 	}
@@ -421,7 +422,7 @@ func TestMgrListenerValidatesItsOptions(t *testing.T) {
 		options := presence.ListenerOptions{Listener: bound, Addresses: []ceph.Address{{Type: 2, Endpoint: endpoint}}}
 		change(&options)
 		if l, err := f.daemon.Listen(options); err == nil {
-			l.Close()
+			_ = l.Close()
 			t.Fatal(name, "accepted")
 		}
 		if _, err := net.Dial("tcp", bound.Addr().String()); err == nil {
@@ -439,7 +440,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer first.Conn.Close()
+	defer cleanuptest.Close(first.Conn)
 	if _, err := f.osd(t, daemontest.OSDPeerConfig{Osd: 2}); err == nil {
 		t.Fatal("a peer beyond MaxPendingPeers got SERVER_IDENT")
 	}
@@ -456,7 +457,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	if err != nil {
 		t.Fatal("a slot freed by Accept", err)
 	}
-	defer second.Conn.Close()
+	defer cleanuptest.Close(second.Conn)
 	if _, err := f.listener.Accept(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -498,10 +499,10 @@ func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	defer cleanuptest.Close(d)
 	var closeReturned atomic.Bool
 	hooks.AfterListenerPublished = func(any) {
-		d.Close()
+		_ = d.Close()
 		closeReturned.Store(true)
 	}
 	bound, err := net.Listen("tcp", "127.0.0.1:0")

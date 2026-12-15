@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -53,9 +54,10 @@ func featureAdmissionProfiles() []featureAdmissionProfile {
 	for i := range profiles {
 		profile := &profiles[i]
 		var auth messenger.Authenticator
-		if profile.role == 1 {
+		switch profile.role {
+		case 1:
 			auth = profile.mon
-		} else if profile.role == 4 {
+		case 4:
 			auth = profile.service
 		}
 		profile.supported, profile.required = handshakeFeatures(profile.role, auth)
@@ -74,16 +76,17 @@ func featureAdmissionProfiles() []featureAdmissionProfile {
 func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode messenger.ConnectionMode, supported, required uint64, accept bool) {
 	t.Helper()
 	client, peer := net.Pipe()
-	defer client.Close()
-	defer peer.Close()
+	defer cleanuptest.Close(client)
+	defer cleanuptest.Close(peer)
 	fixture := fixtureAuthData()
 	if mode == messenger.CRCMode {
 		fixture.Secret = nil
 	}
 	var auth messenger.Authenticator = fixture
-	if profile.role == 1 {
+	switch profile.role {
+	case 1:
 		auth = replicatedPGV8MONHandshakeAuth{MonAuth: profile.mon, fixture: fixture}
-	} else if profile.role == 4 {
+	case 4:
 		auth = replicatedPGV8HandshakeAuth{ServiceAuth: profile.service, fixture: fixture}
 	}
 	var flags uint64
@@ -121,7 +124,7 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode m
 	}
 	peerTransport, err := messenger.Dial(ctx, client, config)
 	if peerTransport != nil {
-		peerTransport.Conn.Close()
+		_ = peerTransport.Conn.Close()
 	}
 	if accept {
 		if err != nil || peerTransport == nil {

@@ -127,7 +127,7 @@ func freshNativeFixture() freshNativeTest {
 	return freshNativeTest{
 		p:     profile{mdsFresh: "1", fsid: "00112233-4455-6677-8899-aabbccddeeff", ipFamily: "4"},
 		token: token, name: name, owned: map[string]bool{name + ".a": true}, info: info, mds: mds,
-		status: &cephfs.FilesystemStatus{FilesystemName: name, FilesystemID: 1, MaxMDS: 1, Active: []cephfs.MDSStatus{{Name: name + ".a", GID: 51, Rank: 0, State: "up:active", Owned: true}}},
+		status: &cephfs.FilesystemStatus{FilesystemName: name, FilesystemID: 1, MaxMDS: 1, Active: []cephfs.MDSDaemonStatus{{Name: name + ".a", GID: 51, Rank: 0, State: "up:active", Owned: true}}},
 		fs:     map[string]any{"id": 1, "mdsmap": mds},
 		osd:    map[string]any{"fsid": "00112233-4455-6677-8899-aabbccddeeff", "pools": []any{map[string]any{"pool": 3, "pool_name": name + "-meta"}, map[string]any{"pool": 4, "pool_name": name + "-data"}}},
 	}

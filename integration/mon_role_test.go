@@ -20,6 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -189,7 +190,7 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 	if err != nil {
 		t.Fatal("scoped MGR authentication", err)
 	}
-	defer tr.Conn.Close()
+	defer cleanuptest.Close(tr.Conn)
 	request := monproto.AuthMessageRequest(cephx.RotatingRequest(), 0)
 	request.Sequence = 1
 	if err := framelink.Writer(tr).Write(transport.MessageFrame(request)); err != nil {
@@ -300,7 +301,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	keyType := cephx.AES256K
 	if os.Getenv("CEPH_MSGR_TEST_KEY_TYPE") == "aes" {
 		keyType = cephx.AES
@@ -330,7 +331,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := probe.LocalAddr().(*net.TCPAddr).AddrPort().Addr().Unmap()
-	probe.Close()
+	_ = probe.Close()
 	// Listen in the family of the address advertised to the stock peers.
 	network := "tcp6"
 	if host.Is4() {
@@ -390,7 +391,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer endpoint.Close()
+	defer cleanuptest.Close(endpoint)
 	listener, err := endpoint.Listen(bound)
 	if err != nil {
 		t.Fatal(err)
@@ -423,7 +424,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		}
 		t.Logf("mon.%s: MON-peer session generation %d, features %#x, mode %d; MPing answered by %s rank %d", entry.Name, id.Generation, id.Features, id.ConnectionMode, pong.Status.Name, *pong.Status.Rank)
 		if entry.Name != "a" {
-			peer.Close()
+			_ = peer.Close()
 			continue
 		}
 		peer.Break()
@@ -437,7 +438,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		monQuorumExchanges(t, ctx, peer, fsid, peerID)
 		quorumPeer = peer
 	}
-	defer quorumPeer.Close()
+	defer cleanuptest.Close(quorumPeer)
 	// Every dialed session was admitted by Authorize before publication.
 	authorizedMu.Lock()
 	for _, entry := range monMap.Mons {
@@ -459,7 +460,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = wrongEndpoint.DialMon(ctx, []ceph.Address{monA})
-	wrongEndpoint.Close()
+	_ = wrongEndpoint.Close()
 	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) {
 		t.Fatalf("mon.a with another mon. secret: %v", err)
@@ -471,7 +472,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	var monPeers []monSession
 	defer func() {
 		for _, s := range monPeers {
-			s.peer.Close()
+			_ = s.peer.Close()
 		}
 	}()
 	monServiceExchanges(t, ctx, controlDir, admin, listener, map[string]string{
@@ -515,7 +516,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	case <-time.After(3 * time.Second):
 	}
 	t.Logf("mon-mgrc: mgr.%s (gid %d) accepted the MON-to-MGR authorizer under MGR secret ID %d, features %#x", mgrMap.ActiveName, mgrMap.ActiveGID, rotating.ID, mgrc.Features())
-	mgrc.Close()
+	_ = mgrc.Close()
 
 	// MMonJoin last: it changes the stock MonMap until monJoin removes the
 	// member again.

@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"slices"
 	"strconv"
 	"testing"
@@ -42,7 +43,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	route, since := r.healthy(object)
 
 	watcher := dialErasureFaultClient(t, r.ctx, r.hash, "")
-	defer watcher.Close()
+	defer cleanuptest.Close(watcher)
 	gid := watcher.Snapshot().GlobalID
 	o := mutationConnection(t, watcher.Client, r.ctx, route)
 	request := r.request(route)
@@ -56,10 +57,10 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	r.heldThrough("the watch and the listing at the original primary", object, route)
 
 	fresh, outage := r.replacePrimary(object, route, since)
-	o.Close()
+	_ = o.Close()
 	r.watchers("under the replacement, disconnected", object, 1, gid, cookie)
 	n := mutationConnection(t, r.c, r.ctx, fresh)
-	defer n.Close()
+	defer cleanuptest.Close(n)
 
 	// A notify that times out while the registration is disconnected.
 	missedPayload := []byte{0, 0xff, 'm'}
@@ -70,7 +71,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	waited, stop := context.WithTimeout(r.ctx, 60*time.Second)
 	timedOut, err := missed.Next(waited)
 	stop()
-	missed.Close()
+	_ = missed.Close()
 	if err != nil || timedOut.Opcode != cephosd.WatchEventComplete || timedOut.ReturnCode != -110 || len(timedOut.Replies) != 0 ||
 		len(timedOut.Missed) != 1 || timedOut.Missed[0].GlobalID != gid || timedOut.Missed[0].Cookie != cookie {
 		t.Fatal("the notify to the disconnected registration did not time out naming it as missed", timedOut, err)
@@ -83,7 +84,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	if err != nil {
 		t.Fatal("second notify through the replacement", err)
 	}
-	defer pending.Close()
+	defer cleanuptest.Close(pending)
 	ro := mutationConnection(t, watcher.Client, r.ctx, fresh)
 	again := r.request(fresh)
 	again.ClientIncarnation = incarnation
@@ -122,7 +123,7 @@ func erasureDisconnectedNotifyScenario(t *testing.T, width erasureWidth) {
 	if _, err := moved.Unwatch(r.ctx, fresh.Epoch); err != nil {
 		t.Fatal("unwatch", err)
 	}
-	ro.Close()
+	_ = ro.Close()
 	r.watchers("after the UNWATCH at the replacement", object, 0, gid, cookie)
 	replaced := r.heldThrough("the notifies, the RECONNECT and the UNWATCH through the replacement", object, fresh).Query
 	back, _ := r.primaryBack(object, route, outage, replaced.SameIntervalSince)

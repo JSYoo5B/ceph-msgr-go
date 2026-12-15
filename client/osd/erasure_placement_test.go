@@ -15,7 +15,7 @@ func TestOSDErasurePlacementSendsTheShard(t *testing.T) {
 		input := backoffTransportRequest()
 		input.Placement = &p
 		input.Operations = []Operation{{Code: Stat}}
-		go o.Request(ctx, input)
+		go func() { _, _ = o.Request(ctx, input) }()
 		m := peer.next(t)
 		// spg_t opens the v8 front: 6-byte struct header, pg_t (17), then shard.
 		return m.Front[23]

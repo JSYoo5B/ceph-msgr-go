@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -124,7 +125,7 @@ func TestMDSTargetCacheLimitsAndExplicitNewHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	peer2 := mdsNextPeer(t, ctx, peers)
-	defer second.Close()
+	defer cleanuptest.Close(second)
 	pending := mdsStartCommand(second, ctx)
 	sent2 := peer2.next(t)
 	peer2.reply(t, sent2, 0, "second", nil)
@@ -210,7 +211,7 @@ func TestMDSTerminalLossNeverReconnectsOrReplays(t *testing.T) {
 	c, m, peer, ctx, dials := mdsTestOpen(t)
 	done := mdsStartCommand(m, ctx)
 	sent := peer.next(t)
-	peer.conn.Close()
+	_ = peer.conn.Close()
 	got := mdsAwaitOutcome(t, ctx, done)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) {
@@ -280,7 +281,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 					return nil, err
 				}
 				client, server := net.Pipe()
-				go mdsMockMonitorID(server, id)
+				go func() { _ = mdsMockMonitorID(server, id) }()
 				return client, nil
 			}
 			// Send the command before any renewal is due: once due, the
@@ -422,7 +423,7 @@ func TestMDSSetupContextAndConcurrentSlotOwnership(t *testing.T) {
 				t.Fatal(err)
 			}
 			if closing {
-				c.Close()
+				_ = c.Close()
 			} else {
 				cancel()
 			}
@@ -496,7 +497,7 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 						return p
 					}
 				}
-				go func() { defer server.Close(); _, _, _ = clienttest.AuthenticateMDS(server, cfg) }()
+				go func() { defer cleanuptest.Close(server); _, _, _ = clienttest.AuthenticateMDS(server, cfg) }()
 				return client, nil
 			}
 			if m, err := Open(ctx, c, Target{7, 0, "192.0.2.1:6805/17"}); err == nil || m != nil || attempts != 1 {

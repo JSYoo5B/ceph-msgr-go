@@ -167,7 +167,7 @@ func TestOSDPublicSessionCarriesClientOperations(t *testing.T) {
 		t.Fatal("ping", in, err)
 	}
 	// After the session ended a reply is not sent.
-	server.Close()
+	_ = server.Close()
 	if err := op.Reply(context.Background(), reply); !errors.Is(err, ErrReplyDone) {
 		t.Fatal("reply after a written reply", err)
 	}

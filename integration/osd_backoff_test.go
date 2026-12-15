@@ -7,6 +7,7 @@ import (
 	"errors"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -77,7 +78,7 @@ func backoffControl(ctx context.Context, action, name string, inputs ...testclus
 	if err != nil {
 		return result, err
 	}
-	defer file.Close()
+	defer cleanuptest.Close(file)
 	data, err = io.ReadAll(io.LimitReader(file, (512<<10)+1))
 	if err != nil {
 		return result, err

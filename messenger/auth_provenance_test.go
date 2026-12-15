@@ -56,13 +56,13 @@ func TestAuthProvenanceReportsActualCompletePartialAndZeroWrites(t *testing.T) {
 	for _, mode := range []string{"complete", "partial", "zero"} {
 		t.Run(mode, func(t *testing.T) {
 			client, peer := net.Pipe()
-			t.Cleanup(func() { client.Close(); peer.Close() })
+			t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 			auth := &observedFixtureAuth{fixtureAuth: fixtureAuthData()}
 			peerDone := make(chan error, 1)
 			go func() {
 				peerDone <- handshakePeer(peer, auth.fixtureAuth, messengertest.PeerConfig{Mode: 2, PeerRole: 16, ServerID: 77, ServerFlags: 1})
 			}()
-			var conn net.Conn = client
+			var conn = client
 			if mode != "complete" {
 				conn = &authWriteFaultConn{Conn: client, partial: mode == "partial"}
 			}
@@ -71,7 +71,7 @@ func TestAuthProvenanceReportsActualCompletePartialAndZeroWrites(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				tr.Conn.Close()
+				_ = tr.Conn.Close()
 			} else if !errors.Is(err, io.ErrClosedPipe) {
 				t.Fatal("lost actual transport-write error", err)
 			}
@@ -90,7 +90,10 @@ func TestAuthProvenanceReportsActualCompletePartialAndZeroWrites(t *testing.T) {
 				t.Fatal("observer did not report actual local protocol write", got)
 			}
 			select {
-			case <-peerDone:
+			case err := <-peerDone:
+				if err != nil {
+					t.Logf("worker exited with %v", err)
+				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("synthetic peer did not terminate")
 			}
@@ -104,7 +107,7 @@ func TestAuthProvenanceCompletedWriteDoesNotImplyCanceledHandshakeAcceptance(t *
 	var once sync.Once
 	finish := func() { once.Do(func() { close(release) }) }
 	held := clearingDeadlineConn{Conn: client, clearing: make(chan struct{}), release: release}
-	t.Cleanup(func() { finish(); client.Close(); peer.Close() })
+	t.Cleanup(func() { finish(); _ = client.Close(); _ = peer.Close() })
 	auth := &observedFixtureAuth{fixtureAuth: fixtureAuthData()}
 	peerDone := make(chan error, 1)
 	go func() {
@@ -136,7 +139,10 @@ func TestAuthProvenanceCompletedWriteDoesNotImplyCanceledHandshakeAcceptance(t *
 		t.Fatal("cancel race lost prior complete auth write")
 	}
 	select {
-	case <-peerDone:
+	case err := <-peerDone:
+		if err != nil {
+			t.Logf("worker exited with %v", err)
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("synthetic peer did not terminate")
 	}

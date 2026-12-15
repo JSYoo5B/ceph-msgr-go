@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -66,7 +67,7 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	route := func(c *control.Client, name string, want int32) (osdFixtureOracle, *osd.Connection) {
@@ -132,9 +133,7 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 				input := omapWriteInput{Operations: []omapWriteAction{action(tc.op)}}
 				if exists[tc.object] {
 					var attrs []nativeXattrEntry
-					for _, entry := range before.Attributes {
-						attrs = append(attrs, entry)
-					}
+					attrs = append(attrs, before.Attributes...)
 					input.Seed = &omapWriteSeed{Baseline: before.Data, Attributes: attrs}
 				}
 				native = nativeOmapWrite(t, ctx, base, "exec", input)
@@ -264,10 +263,10 @@ func TestCephOSDClassCallIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("authenticate explicit readonly identity", err)
 		}
-		defer reader.Close()
+		defer cleanuptest.Close(reader)
 		routing := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": main, "namespace": ""})
 		restricted := mutationConnection(t, reader, ctx, routing.Placement)
-		defer restricted.Close()
+		defer cleanuptest.Close(restricted)
 		op := call(osd.CallRead, "hello", "say_hello", nil)
 		native := nativeOmapWrite(t, ctx, base, "exec", omapWriteInput{Object: main, Role: "readonly", Operations: []omapWriteAction{action(op)}})
 		reply, err := restricted.Request(ctx, osdObjectRequest(routing.Placement, op))

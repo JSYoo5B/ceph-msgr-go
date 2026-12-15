@@ -10,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"io"
 	"math"
 	"net"
@@ -70,7 +71,7 @@ func mdsMapsControl(ctx context.Context, dir, action string) (nativeMDSMaps, err
 	if err != nil {
 		return result, err
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
 	if err != nil {
 		return result, err
@@ -195,7 +196,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	initial := c.Snapshot()
 	evidence := struct {
 		NativeStart, NativeObserve, NativeFinish nativeMDSMaps
@@ -243,7 +244,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer fs.Close()
+	defer cleanuptest.Close(fs)
 	local, stopLocal := context.WithCancel(ctx)
 	stopLocal()
 	if _, err := fs.Next(local); !errors.Is(err, context.Canceled) {
@@ -279,7 +280,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer mdsStream.Close()
+	defer cleanuptest.Close(mdsStream)
 	evidence.MDSMap, err = mdsStream.Next(ctx)
 	if err != nil {
 		t.Fatal("receive explicitly selected native MDSMap", err)
@@ -322,7 +323,7 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 		wait, stop := context.WithTimeout(ctx, 3*time.Second)
 		update, receiveErr := probe.Next(wait)
 		stop()
-		probe.Close()
+		_ = probe.Close()
 		if receiveErr != nil || update.SourceGeneration <= lastSource || update.FSID.String() != native.FSID || update.FilesystemID != native.FSCID || update.Map.Name != native.FSName {
 			t.Fatalf("new MDS watch lacks a confirmed new MON source: error=%v previous_source=%d new_source=%d fsid=%s fscid=%d name=%s", receiveErr, lastSource, update.SourceGeneration, update.FSID, update.FilesystemID, update.Map.Name)
 		}
@@ -337,13 +338,13 @@ func TestCephMDSMapsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer negative.Close()
+	defer cleanuptest.Close(negative)
 	evidence.UnknownFSCID = native.FSCID + 1
 	missing, err := mds.WatchMaps(ctx, negative, evidence.UnknownFSCID, mds.MapOptions{})
 	if err != nil {
 		t.Fatal("unknown FSCID subscription setup", err)
 	}
-	defer missing.Close()
+	defer cleanuptest.Close(missing)
 	short, stopShort := context.WithTimeout(ctx, time.Second)
 	_, err = missing.Next(short)
 	stopShort()

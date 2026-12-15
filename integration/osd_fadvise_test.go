@@ -5,6 +5,7 @@ import (
 	"context"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"slices"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func TestCephOSDFadviseIntegration(t *testing.T) {
 	poolSeed(t, ctx, 1, object, "", []byte("seed"), nil)
 	route := poolPlace(t, ctx, 1, object, "")
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	send := func(ops ...osd.Operation) (osd.Reply, error) {
 		r := pools.request(route, ops...)
 		r.ModificationTime = osd.Time{Seconds: 1700008000}
@@ -63,7 +64,7 @@ func TestCephOSDFadviseIntegration(t *testing.T) {
 	// COPY_FROM2 carries hints for the OSD's own read of the source.
 	copyRoute := poolPlace(t, ctx, 1, "fadvise-copy", "")
 	co := mutationConnection(t, c, ctx, copyRoute)
-	defer co.Close()
+	defer cleanuptest.Close(co)
 	cp := pools.request(copyRoute, osd.Operation{Code: osd.CopyFrom2, CopyFrom: osd.CopyFromInput{SourcePool: pools.ids[1], SourceName: object, SourceFadvise: osd.FadviseDontNeed | osd.FadviseNoCache}})
 	cp.ModificationTime = osd.Time{Seconds: 1700008001}
 	if _, err := co.Request(ctx, cp); err != nil {

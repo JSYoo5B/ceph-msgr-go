@@ -103,7 +103,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	connect := func(route osdFixtureOracle) *osd.Connection {
@@ -175,7 +175,7 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 		restore, stop := context.WithTimeout(context.Background(), 200*time.Second)
 		defer stop()
 		if !started {
-			testcluster.ControlDaemon(restore, dir, "start", "osd", name)
+			_ = testcluster.ControlDaemon(restore, dir, "start", "osd", name)
 		}
 		recovery.release(restore)
 		waitOSDFixtureClean(t, restore, base)

@@ -21,8 +21,8 @@ func fakeCIForwarder(timeout time.Duration, in func(io.WriteCloser) io.WriteClos
 	stops := new(atomic.Int32)
 	stop := func() {
 		stops.Add(1)
-		requestsIn.Close()
-		answersIn.Close()
+		_ = requestsIn.Close()
+		_ = answersIn.Close()
 	}
 	go func() {
 		serve(bufio.NewScanner(requestsOut), answersIn)
@@ -137,13 +137,13 @@ func TestCIForwarderRetiresAfterAnExchangeLosesItsFraming(t *testing.T) {
 		{"undecodable answer", time.Minute, nil, answering("not json", `{"environment": {"STALE": "1"}}`, `{"environment": {"STALE": "2"}}`), "answer 1 of 2"},
 		{"short read", time.Minute, nil, func(requests *bufio.Scanner, answers io.Writer) {
 			requests.Scan()
-			io.WriteString(answers, `{"environment": {"A": "1"}}`+"\n")
-			answers.(io.Closer).Close()
+			_, _ = io.WriteString(answers, `{"environment": {"A": "1"}}`+"\n")
+			_ = answers.(io.Closer).Close()
 		}, "helper ended after 1 of 2 answers"},
 		// The helper ends without reading, so the write stays blocked until
 		// the forwarder stops the helper.
 		{"helper exit with a blocked writer", time.Minute, nil, func(_ *bufio.Scanner, answers io.Writer) {
-			answers.(io.Closer).Close()
+			_ = answers.(io.Closer).Close()
 		}, "helper ended after 0 of 2 answers"},
 		{"write error", time.Minute, failing, silent, "helper ended after 0 of 2 answers"},
 		{"deadline", 100 * time.Millisecond, nil, silent, "no complete answer within 100ms"},

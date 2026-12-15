@@ -222,7 +222,7 @@ func (c *fixtureCluster) mgrPeerMDSStart(ctx context.Context, s *mgrPeerMDSScope
 		return err
 	}
 	s.receipt.FSCID = status.FilesystemID
-	for _, d := range append(append([]cephfs.MDSStatus{}, status.Active...), status.Standby...) {
+	for _, d := range append(append([]cephfs.MDSDaemonStatus{}, status.Active...), status.Standby...) {
 		s.receipt.MDS = append(s.receipt.MDS, mgrPeerMDSDaemon{Name: d.Name, GID: d.GID, Rank: d.Rank, State: d.State})
 	}
 	if len(status.Active) != 1 || len(status.Standby) != 0 || len(s.fs.MDSs()) != 1 || s.fs.MDSs()[0].ID != status.Active[0].Name {

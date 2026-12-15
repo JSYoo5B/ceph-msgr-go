@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -77,7 +78,7 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 			osd.Operation{Code: osd.SetXattr, Xattr: osd.XattrInput{Name: "durable"}, Data: []byte("yes")})
 		r.ModificationTime = osd.Time{Seconds: 1700005000}
 		reply, err := o.Request(ctx, r)
-		o.Close()
+		_ = o.Close()
 		if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
 			t.Fatal("ONDISK OMAP vector", err)
 		}
@@ -122,7 +123,7 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer client.Close()
+		defer cleanuptest.Close(client)
 		o := mutationConnection(t, client, ctx, target)
 		armed.Store(true)
 		// Re-executing this vector would fail its compare (k1 is no longer "one").
@@ -166,10 +167,10 @@ func TestCephOSDOmapDurabilityIntegration(t *testing.T) {
 		if !errors.As(got.e, &unknown) || got.r.Submission.Transaction == 0 {
 			t.Fatal("expected an unknown outcome with identity", got.e)
 		}
-		o.Close()
+		_ = o.Close()
 		armed.Store(false)
 		o = mutationConnection(t, client, ctx, target)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		again := vector
 		again.Resubmit, again.RetryAttempt = &got.r.Submission, 1
 		resolved, err := o.Request(ctx, again)

@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -973,7 +974,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	if err != nil {
 		t.Fatal("authenticate the observer Go client", err)
 	}
-	defer observer.Close()
+	defer cleanuptest.Close(observer)
 	// The subject: every OSD connection it dials goes through the gate.
 	mode := "secure"
 	if options.ConnectionMode == messenger.CRCMode {
@@ -999,7 +1000,7 @@ func runRBDJournalLostAppend(t *testing.T, variant string) {
 	if err != nil {
 		t.Fatal("authenticate the subject Go client", err)
 	}
-	defer subject.Close()
+	defer cleanuptest.Close(subject)
 	gid := subject.Snapshot().GlobalID
 	if subject.Snapshot().OSDTicket.Expires.IsZero() || gid == 0 || gid == observer.Snapshot().GlobalID {
 		t.Fatal("subject client identity or OSD ticket missing")

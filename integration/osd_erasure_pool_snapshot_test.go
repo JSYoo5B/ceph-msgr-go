@@ -5,6 +5,7 @@ import (
 	"context"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
 		t.Fatalf("native EC placement differs: %+v", route)
 	}
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	send := func(configure func(*osd.Request), ops ...osd.Operation) (osd.Reply, error) {
 		r := request(route, ops...)
 		if ops[0].Code != osd.Read && ops[0].Code != osd.ListSnapshots {

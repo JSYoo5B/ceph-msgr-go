@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -36,10 +37,10 @@ func versionRelayReply(tid, handle uint64) message.Message {
 
 func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
 	local, peer := net.Pipe()
-	t.Cleanup(func() { local.Close(); peer.Close() })
+	t.Cleanup(func() { _ = local.Close(); _ = peer.Close() })
 	deadline := time.Now().Add(5 * time.Second)
-	local.SetDeadline(deadline)
-	peer.SetDeadline(deadline)
+	_ = local.SetDeadline(deadline)
+	_ = peer.SetDeadline(deadline)
 	relay := newMapVersionRelay()
 	conn := relay.wrap(local, "synthetic-mon:3300")
 	relay.arm()
@@ -50,7 +51,7 @@ func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
 	wrongTID, wrongHandle := versionRelayReply(38, 41), versionRelayReply(37, 42)
 	server := make(chan error, 1)
 	go func() {
-		defer peer.Close()
+		defer cleanuptest.Close(peer)
 		var received bytes.Buffer
 		input := io.TeeReader(peer, &received)
 		if _, err := transport.ReadBanner(input, banner); err != nil {
@@ -104,8 +105,12 @@ func TestMonMapVersionRelayFragmentationCorrelationAndEOF(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got, want bytes.Buffer
-		transport.NewWriter(&got, mapVersionRelayLimit).Write(frame)
-		transport.NewWriter(&want, mapVersionRelayLimit).Write(expected)
+		if err := transport.NewWriter(&got, mapVersionRelayLimit).Write(frame); err != nil {
+			t.Fatal(err)
+		}
+		if err := transport.NewWriter(&want, mapVersionRelayLimit).Write(expected); err != nil {
+			t.Fatal(err)
+		}
 		if !bytes.Equal(got.Bytes(), want.Bytes()) {
 			t.Fatal("unrelated receive frame changed or was withheld")
 		}
@@ -145,8 +150,8 @@ func TestMonMapVersionRelayFreshConnectionPassesNewIdentity(t *testing.T) {
 		local, peer := net.Pipe()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		deadline, _ := ctx.Deadline()
-		local.SetDeadline(deadline)
-		peer.SetDeadline(deadline)
+		_ = local.SetDeadline(deadline)
+		_ = peer.SetDeadline(deadline)
 		conn := relay.wrap(local, "synthetic-mon:3300")
 		if tc.hold {
 			relay.arm()
@@ -156,7 +161,7 @@ func TestMonMapVersionRelayFreshConnectionPassesNewIdentity(t *testing.T) {
 		banner := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}
 		server := make(chan error, 1)
 		go func() {
-			defer peer.Close()
+			defer cleanuptest.Close(peer)
 			if _, err := transport.ReadBanner(peer, banner); err != nil {
 				server <- err
 				return
@@ -194,7 +199,7 @@ func TestMonMapVersionRelayFreshConnectionPassesNewIdentity(t *testing.T) {
 		if err := <-server; err != nil {
 			t.Fatal(err)
 		}
-		conn.Close()
+		_ = conn.Close()
 		cancel()
 	}
 	requests, replies := relay.snapshot()
@@ -218,11 +223,11 @@ func TestMonMapVersionRelayOrdersAnsweredTellAfterUnansweredRequest(t *testing.T
 	exchange := func(arm bool, outgoing []message.Message, answered []uint64) uint64 {
 		t.Helper()
 		local, peer := net.Pipe()
-		defer local.Close()
-		defer peer.Close()
+		defer cleanuptest.Close(local)
+		defer cleanuptest.Close(peer)
 		deadline := time.Now().Add(5 * time.Second)
-		local.SetDeadline(deadline)
-		peer.SetDeadline(deadline)
+		_ = local.SetDeadline(deadline)
+		_ = peer.SetDeadline(deadline)
 		conn := relay.wrap(local, "synthetic-mon:3300")
 		if arm {
 			relay.arm()

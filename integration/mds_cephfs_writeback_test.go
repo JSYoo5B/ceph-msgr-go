@@ -254,7 +254,7 @@ func (a *cephfsCapAgent) finishBufferedWritebackLocked(ino uint64, d *cephfsDirt
 	d.Events = append(d.Events, ev)
 	d.Buffered = false
 	if c := a.caps[ino]; c != nil && c.CapID != 0 && !c.Released {
-		a.checkCapsLocked(c, completed)
+		_, _, _ = a.checkCapsLocked(c, completed)
 	}
 }
 

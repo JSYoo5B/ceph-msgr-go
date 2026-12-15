@@ -64,7 +64,7 @@ func beginOSDLimits(ctx context.Context, cluster *ceph.Container, limits []osdLi
 	}
 	for _, osd := range osds {
 		backend.ids = append(backend.ids, osd.ID)
-		backend.owned["osd."+strconv.Itoa(osd.ID)] = osd.Container.GetContainerID()
+		backend.owned["osd."+strconv.Itoa(osd.ID)] = osd.GetContainerID()
 	}
 	backend.temporary = func(ctx context.Context, setting ceph.ConfigSetting) (osdLimitRestorer, error) {
 		handle, err := override.SetConfig(ctx, cluster, setting)

@@ -91,7 +91,7 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 				defer cancel()
 				tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
 				if tr != nil {
-					tr.Conn.Close()
+					_ = tr.Conn.Close()
 				}
 				if tc.accept {
 					if err != nil || tr == nil || tr.Features != advertised&tc.supported {

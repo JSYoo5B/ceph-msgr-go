@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - "/"
+      - "/integration/fixture"
+      - "/tools/msgrcap"
+      - "/tools/msgrcap/providercap"
+      - "/tools/quality"
+    schedule:
+      interval: daily
+    groups:
+      testcontainers-go:
+        patterns:
+          - "github.com/JSYoo5B/ceph-testcontainers-go"
+          - "github.com/testcontainers/testcontainers-go"
+          - "github.com/testcontainers/testcontainers-go/modules/*"
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"

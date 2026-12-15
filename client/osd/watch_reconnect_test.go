@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -50,7 +51,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 			peers <- p
 			go func() {
 				defer close(p.done)
-				defer p.conn.Close()
+				defer cleanuptest.Close(p.conn)
 				reader, writer, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, Payload: func(tag transport.Tag, p []byte) []byte {
 					if profile.RequestV9() {
 						return clienttest.TransportFeatures(tag, p, 1<<8|1<<9|1<<21|1<<30|1<<49|1<<56|1<<57|1<<58)
@@ -77,7 +78,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 				}
 			}()
 		} else {
-			go clienttest.Daemon(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
+			go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
 				if profile.ReplicatedPG() {
 					return clienttest.TransportFeatures(tag, p, 1<<30)
 				}
@@ -92,7 +93,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c, peers, dials
 }
 
@@ -351,7 +352,7 @@ func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T
 	if err := old.handleWatch(old.session, watchSyntheticEvent(cephosd.WatchEventNotify, watch.Cookie(), 90, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
-	old.Close()
+	_ = old.Close()
 	next, np := reconnectOpen(t, c, peers, 0)
 	operation, stop := context.WithCancel(ctx)
 	done := startReconnect(operation, next, watch, watchTestRoute())
@@ -386,7 +387,7 @@ func TestOSDWatchReconnectUnknownOutcomeRetainsNewOwnerWithoutRetry(t *testing.T
 		t.Fatal("uncertain reconnect replayed or fell back to WATCH")
 	default:
 	}
-	next.Close()
+	_ = next.Close()
 	third, tp := reconnectOpen(t, c, peers, 0)
 	retry := startReconnect(ctx, third, got.watch, watchTestRoute())
 	req := tp.next(t)

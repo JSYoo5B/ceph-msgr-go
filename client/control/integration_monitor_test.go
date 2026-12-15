@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -35,7 +36,7 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	var calls, unknown atomic.Int64
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {
@@ -110,7 +111,7 @@ func TestCephRepeatedMonitorRecoveryIntegration(t *testing.T) {
 	}
 	cancel()
 	wg.Wait()
-	c.Close()
+	_ = c.Close()
 	if calls.Load() == 0 {
 		t.Error("no concurrent MON requests completed")
 	}

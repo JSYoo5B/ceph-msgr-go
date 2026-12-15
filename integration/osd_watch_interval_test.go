@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -78,7 +79,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	restarted := false
 	defer func() {
 		if !restarted {
-			o.Close()
+			_ = o.Close()
 			recoverMutationFixture(t, c, base, original, victim, true)
 		}
 	}()
@@ -116,15 +117,15 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 		t.Fatal("native watcher list after the interval change differs", listed, err)
 	}
 
-	o.Close()
+	_ = o.Close()
 	n, err := osd.Open(ctx, c, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer n.Close()
+	defer cleanuptest.Close(n)
 	current, reply, err := n.ReconnectWatch(ctx, watch, osdObjectRequest(moved))
 	if current != nil {
-		defer current.Close()
+		defer cleanuptest.Close(current)
 	}
 	if err != nil || reply.Code != 0 {
 		t.Fatal("RECONNECT on a newer connection after the interval change", reply.Code, err)
@@ -138,7 +139,7 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	if _, err := current.Unwatch(ctx, moved.Epoch); err != nil {
 		t.Fatal("unwatch", err)
 	}
-	n.Close()
+	_ = n.Close()
 	recoverMutationFixture(t, c, base, original, victim, true)
 	restarted = true
 }

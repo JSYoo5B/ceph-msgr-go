@@ -265,7 +265,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		return nil, errors.New("ceph: the MDS messenger requires a bound listener")
 	}
 	fail := func(err error) (*Messenger, error) {
-		options.Listener.Close()
+		_ = options.Listener.Close()
 		return nil, err
 	}
 	mode := connect.Mode(options.ConnectionMode)
@@ -470,7 +470,7 @@ func (n *Messenger) shutdown(cause error) {
 	n.signal()
 	n.mu.Unlock()
 	n.cancel()
-	n.options.Listener.Close()
+	_ = n.options.Listener.Close()
 	n.commands.Shutdown(cause)
 	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
 	n.wg.Add(1)
@@ -510,13 +510,13 @@ func (n *Messenger) serve() {
 		n.mu.Lock()
 		if n.closed {
 			n.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			return
 		}
 		if n.handshakes >= n.options.MaxHandshakes {
 			n.record(MessengerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
 			n.mu.Unlock()
-			conn.Close()
+			_ = conn.Close()
 			continue
 		}
 		n.handshakes++

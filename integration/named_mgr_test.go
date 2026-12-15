@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -90,7 +91,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	var observations []namedMgrGoObservation
 	record := func(action, target string, result ceph.Result, err error, s control.State) {
 		item := namedMgrGoObservation{Action: action, Target: target, Result: result, ClientID: s.GlobalID, FSID: s.FSID.String(), Manager: namedMgrNativeMap{s.Manager.MapEpoch, s.Manager.Name, s.Manager.GlobalID, s.Manager.Available}, Endpoint: s.Manager.Endpoint, AuthExpires: s.AuthTicket.Expires, MgrExpires: s.MgrTicket.Expires, Closed: s.Closed}
@@ -169,7 +170,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer readonly.Close()
+		defer cleanuptest.Close(readonly)
 		result, err = readonly.MgrTellTo(ctx, name, version)
 		record("readonly-command-denial", name, result, err, readonly.Snapshot())
 		var auth *ceph.AuthenticationError
@@ -279,7 +280,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer unsent.Close()
+		defer cleanuptest.Close(unsent)
 		hold := newCommandHold(4096, isManager)
 		sentOptions := integrationOptions(t)
 		sentOptions.DialContext = observed(hold.dialer(sentOptions.DialContext))
@@ -287,7 +288,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer sent.Close()
+		defer cleanuptest.Close(sent)
 		// current: MgrTell takes its target from the client's own MgrMap.
 		// Its padded command is written to the same manager and everything
 		// received on that connection afterwards is withheld. Its hold
@@ -303,7 +304,7 @@ func TestCephNamedManagerTellIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer current.Close()
+		defer cleanuptest.Close(current)
 		if result, err := current.MgrTell(ctx, version); err != nil || result.Code != 0 || current.Snapshot().Manager.Name != name {
 			t.Fatal("control current Tell of the current client", result.Code, err, current.Snapshot().Manager.Name)
 		}

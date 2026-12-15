@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -115,7 +116,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 			t.Error("open MON-only restoration client", err)
 			return
 		}
-		defer client.Close()
+		defer cleanuptest.Close(client)
 		if err := setDown(stop, client, "false"); err != nil {
 			t.Error("restore MGR activation", err)
 			return
@@ -145,7 +146,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	waitDown := func(c *control.Client) {
 		t.Helper()
 		waitClientState(t, c, ctx, func(s control.State) bool {
@@ -201,7 +202,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closing.Close()
+	defer cleanuptest.Close(closing)
 	waitDown(closing)
 	closed := start(closing, ctx, "client-close")
 	if err := closing.Close(); err != nil {
@@ -239,7 +240,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 	cleanupService := func(s *mgrservice.Service) {
 		stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		s.Close(stop)
+		_ = s.Close(stop)
 	}
 	defer cleanupService(svc)
 	visible := serviceWatch(t, ctx, service, "waiting", "present", map[string]string{"phase": "waiting"}, nil, nil)

@@ -422,11 +422,11 @@ func dialRecoveryClient(ctx context.Context, options control.Options, identity, 
 		return nil, nil, fmt.Errorf("authenticate recovery client: %w", err)
 	}
 	return c, func() {
-		c.Close()
+		_ = c.Close()
 		dials.mu.Lock()
 		defer dials.mu.Unlock()
 		for _, relay := range dials.relays {
-			relay.Close()
+			_ = relay.Close()
 			relay.Wait()
 		}
 	}, nil
@@ -1087,9 +1087,9 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
 			if sessionS2 != nil {
-				sessionS2.Close(closing)
+				_ = sessionS2.Close(closing)
 			} else {
-				sessionS.Close(closing)
+				_ = sessionS.Close(closing)
 			}
 		})
 		agentS = startCephFSCapAgent(ctx, sessionS)
@@ -1218,7 +1218,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
 		if active != nil {
-			active.Close(closing)
+			_ = active.Close(closing)
 		}
 	})
 
@@ -1539,7 +1539,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		case restart.FireState == "applied" || restart.FireState == "uncertain":
 			// Stop resuming toward the failed incarnation, then confirm the
 			// active new incarnation before any other action.
-			connR.Close()
+			_ = connR.Close()
 			for {
 				status, err := nativeControl.request(rc, "restart-status", "")
 				if err != nil {

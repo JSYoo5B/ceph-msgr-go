@@ -9,6 +9,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -151,7 +152,7 @@ func nativeOmapRead(t *testing.T, ctx context.Context, base osdFixtureOracle, mo
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err = io.ReadAll(io.LimitReader(f, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
 		t.Fatal("OMAP native receipt exceeds bound", err)
@@ -176,15 +177,16 @@ func nativeOmapRead(t *testing.T, ctx context.Context, base osdFixtureOracle, mo
 	} else if result.Object != input.Object {
 		t.Fatal("native read receipt object changed")
 	}
-	if mode == "prepare" {
+	switch mode {
+	case "prepare":
 		if result.SeedCode == nil || *result.SeedCode != 0 || !result.Cleanup.Prepared || result.Cleanup.Removed {
 			t.Fatal("exclusive native preparation lacks ownership")
 		}
-	} else if mode == "cleanup" {
+	case "cleanup":
 		if !result.Cleanup.Removed || result.Cleanup.Code == nil || *result.Cleanup.Code != 0 && *result.Cleanup.Code != -2 {
 			t.Fatal("owned native OMAP cleanup failed")
 		}
-	} else {
+	default:
 		if result.Cleanup.Removed || result.Cleanup.Touched || !reflect.DeepEqual(result.Before, result.After) {
 			t.Fatal("native read changed object state or touched owned mirror")
 		}
@@ -288,7 +290,7 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 	}
 	t.Logf("caller placement object=%s rawPG=%s mappedPG=%s epoch=%d primary=%d endpoint=%s", oracle.Name, oracle.RawPGID, oracle.PGID, oracle.Epoch, oracle.ID, oracle.Address)
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	page := func(code osd.Opcode, start, prefix string, count uint64) osd.Operation {
 		return osd.Operation{Code: code, Omap: cephosd.OmapInput{StartAfter: start, Prefix: prefix, MaxEntries: count, MaxOutputBytes: 64 << 10}}
 	}
@@ -371,7 +373,7 @@ func TestCephOSDOmapReadsIntegration(t *testing.T) {
 					t.Fatal("caller-owned missing-object placement/absence differs")
 				}
 				connection = mutationConnection(t, c, ctx, selected)
-				defer connection.Close()
+				defer cleanuptest.Close(connection)
 			}
 			request := osdObjectRequest(selected, tc.ops...)
 			native := nativeOmapRead(t, ctx, base, "observe", input)

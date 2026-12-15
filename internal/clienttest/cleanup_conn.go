@@ -16,7 +16,7 @@ type CleanupConn struct {
 
 func (c *CleanupConn) Close() error {
 	c.once.Do(func() {
-		c.Conn.Close() // Unblock I/O before finishing the connection's cleanup.
+		_ = c.Conn.Close() // Unblock I/O before finishing the connection's cleanup.
 		close(c.Closing)
 		<-c.Release
 		close(c.Cleaned)

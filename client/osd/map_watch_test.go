@@ -16,6 +16,7 @@ import (
 	"time"
 
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -52,7 +53,7 @@ type monOSDMapsTestPeer struct {
 // and framing share the synthetic peer; real Ceph remains the wire oracle.
 func (p *monOSDMapsTestPeer) serve(early bool) {
 	defer close(p.done)
-	defer p.conn.Close()
+	defer cleanuptest.Close(p.conn)
 	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
 	if err != nil {
 		p.errors <- err
@@ -79,7 +80,7 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 			}
 		}
 	}()
-	defer func() { close(abort); p.conn.Close(); <-drained }()
+	defer func() { close(abort); _ = p.conn.Close(); <-drained }()
 	var sequence uint64
 	send := func(m message.Message) error {
 		sequence++
@@ -266,11 +267,11 @@ func monOSDMapsTestFixture(t *testing.T, wrap ...func(int, net.Conn) net.Conn) (
 	}
 	t.Cleanup(func() {
 		cancel()
-		c.Close()
+		_ = c.Close()
 		mu.Lock()
 		defer mu.Unlock()
 		for _, p := range all {
-			p.conn.Close()
+			_ = p.conn.Close()
 			select {
 			case <-p.done:
 			case <-time.After(time.Second):
@@ -326,7 +327,7 @@ func TestMonOSDMapWatchRawFIFOOwnershipAndLocalCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, 5)
 	if refOf(c).options.EnableOSD {
 		t.Fatal("MON-only map fixture unexpectedly requested OSD service tickets")
@@ -374,7 +375,7 @@ func TestMonOSDMapWatchRecoveryUsesAcceptedBlobCursor(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			first.subscription(t, ctx, uint64(profile.start))
 			accepted := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: profile.epoch, Data: []byte{255}}})
 			empty := osdMapsMessage(4, [16]byte{1}, nil, nil) // NewestMap=99 alone is not a resume cursor.
@@ -384,7 +385,7 @@ func TestMonOSDMapWatchRecoveryUsesAcceptedBlobCursor(t *testing.T) {
 			client.Of(c).Mu.Lock()
 			previous := client.Of(c).Mon
 			client.Of(c).Mu.Unlock()
-			first.conn.Close()
+			_ = first.conn.Close()
 			second := monOSDMapsTestNextPeer(t, ctx, peers)
 			second.subscription(t, ctx, profile.next) // queued, not consumed; never below StartEpoch.
 			if err := refOf(c).handleMonOSDMap(previous, message.Message{Type: 41, Version: 1, CompatVersion: 1, Front: []byte{0}}); err != nil {
@@ -408,12 +409,12 @@ func TestMonOSDMapWatchEmptyPublicationDoesNotAdvanceInitialCursor(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	first.subscription(t, ctx, 17)
 	empty := osdMapsMessage(4, [16]byte{1}, nil, nil)
 	first.send(t, ctx, empty)
 	monOSDMapsTestBarrier(t, ctx, c)
-	first.conn.Close()
+	_ = first.conn.Close()
 	second := monOSDMapsTestNextPeer(t, ctx, peers)
 	second.subscription(t, ctx, 17)
 	monOSDMapsTestBatch(t, ctx, stream, empty)
@@ -433,7 +434,7 @@ func TestMonOSDMapWatchOverflowDrainsFIFOAndPreservesSharedCommands(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			p.subscription(t, ctx, 0)
 			for i := uint32(1); i <= profile.accepted+1; i++ {
 				p.send(t, ctx, osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: i, Data: bytes.Repeat([]byte{byte(i)}, profile.blobSize)}}))
@@ -443,13 +444,13 @@ func TestMonOSDMapWatchOverflowDrainsFIFOAndPreservesSharedCommands(t *testing.T
 				monOSDMapsTestBatch(t, ctx, stream, osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: i, Data: bytes.Repeat([]byte{byte(i)}, profile.blobSize)}}))
 			}
 			monOSDMapsTestTerminal(t, ctx, stream, ErrMapWatchOverflow)
-			stream.Close()
+			_ = stream.Close()
 			monOSDMapsTestTerminal(t, ctx, stream, ErrMapWatchOverflow)
 			replacement, err := WatchMaps(ctx, c, MapOptions{})
 			if err != nil {
 				t.Fatal("overflow did not release the map watch slot", err)
 			}
-			defer replacement.Close()
+			defer cleanuptest.Close(replacement)
 			p.subscription(t, ctx, 0)
 			monOSDMapsTestBarrier(t, ctx, c)
 		})
@@ -465,7 +466,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			p.subscription(t, ctx, 0)
 			accepted := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 5, Data: []byte{9}}})
 			p.send(t, ctx, accepted)
@@ -514,7 +515,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			if !errors.Is(cause, control.ErrMalformedMessage) {
 				t.Fatal("session did not arbitrate malformed-map failure", cause)
 			}
-			stream.Close()
+			_ = stream.Close()
 			for range 2 {
 				if _, err := stream.Next(ctx); err != cause {
 					t.Fatal("watch close replaced the winning session error", err, cause)
@@ -541,7 +542,7 @@ func TestMonOSDMapWatchConcurrentNextTransfersEachBatchOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, 0)
 	type result struct {
 		batch MapBatch
@@ -583,7 +584,7 @@ func TestMonOSDMapWatchCloseAndLifetimeDrainAcceptedFIFO(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			p.subscription(t, ctx, 0)
 			accepted := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{5}}})
 			p.send(t, ctx, accepted)
@@ -591,12 +592,12 @@ func TestMonOSDMapWatchCloseAndLifetimeDrainAcceptedFIFO(t *testing.T) {
 			want := ErrMapStreamClosed
 			switch closer {
 			case "watch":
-				stream.Close()
+				_ = stream.Close()
 			case "lifetime":
 				cancel()
 				want = context.Canceled
 			case "client":
-				c.Close()
+				_ = c.Close()
 				want = messenger.ErrClosed
 			}
 			select {
@@ -612,7 +613,7 @@ func TestMonOSDMapWatchCloseAndLifetimeDrainAcceptedFIFO(t *testing.T) {
 				if err != nil {
 					t.Fatal("terminated watch did not release its slot", err)
 				}
-				defer replacement.Close()
+				defer cleanuptest.Close(replacement)
 				p.subscription(t, ctx, 0)
 			}
 		})
@@ -626,7 +627,7 @@ func TestMonOSDMapWatchIgnoresUnadmittedAndUnregisteredSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, 0)
 	client.Of(c).Mu.Lock()
 	source := client.Of(c).Mon
@@ -675,7 +676,7 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer stream.Close()
+			defer cleanuptest.Close(stream)
 			primary.subscription(t, ctx, 11)
 			// Admission's MgrMap follows MonMap on the same reader. Wait for
 			// that ordinary greeting before comparing the private operation's
@@ -723,9 +724,10 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 				}
 			}
 			reply := osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 19, Data: []byte{0, 255, 9}}})
-			if profile == "partial-ranges" {
+			switch profile {
+			case "partial-ranges":
 				reply = osdMapsMessage(4, [16]byte{1}, []cephmaps.OSDBlob{{Epoch: 12, Data: []byte{8}}}, []cephmaps.OSDBlob{{Epoch: 8, Data: []byte{7}}})
-			} else if profile == "empty-ranges" {
+			case "empty-ranges":
 				reply = osdMapsMessage(4, [16]byte{1}, nil, nil)
 			}
 			private.send(t, ctx, reply)
@@ -781,7 +783,7 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer stream.Close()
+				defer cleanuptest.Close(stream)
 				primary.subscription(t, ctx, 0)
 				message := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{8}}})
 				primary.send(t, ctx, message)
@@ -793,7 +795,7 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 				}
 				cancelOperation()
 			} else {
-				c.Close()
+				_ = c.Close()
 			}
 			want := context.Canceled
 			if closer == "client" {
@@ -843,7 +845,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			c.core.WG.Add(2)
 			go func() { source.Wait(); c.core.WG.Done() }()
 			go stream.run()
-			t.Cleanup(func() { gate.Unblock(); finish(); c.core.Close(); peer.Close(); watchCancel() })
+			t.Cleanup(func() { gate.Unblock(); finish(); c.core.Close(); _ = peer.Close(); watchCancel() })
 			clienttest.AwaitCleanup(t, ctx, gate.Entered)
 			accepted := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 5, Data: []byte{9}}})
 			if err := c.handleMonOSDMap(source, accepted); err != nil {
@@ -853,16 +855,17 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			go source.Fail(cause)
 			clienttest.AwaitCleanup(t, ctx, held.Closing)
 			closed := make(chan error, 1)
-			if late == "watch-close" {
+			switch late {
+			case "watch-close":
 				go func() { closed <- stream.Close() }()
-			} else if late == "client-close" {
+			case "client-close":
 				go func() { c.core.Close(); closed <- nil }()
-			} else if late == "lifetime-cancel" {
+			case "lifetime-cancel":
 				// The watch lifetime is independent of the live Next context.
 				// Neither the paused worker nor onClose can publish the earlier
 				// fatal cause before this cancellation reaches stop.
 				watchCancel()
-			} else if late == "auth-rejection" {
+			case "auth-rejection":
 				rejection := &ceph.AuthenticationError{Code: -13}
 				c.core.RejectAuthentication(rejection)
 				c.core.Mu.Lock()
@@ -871,7 +874,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				if !refused {
 					t.Fatal("preserving the map cause suppressed client authentication refusal")
 				}
-			} else {
+			default:
 				message := osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 6, Data: []byte{8}}})
 				if late == "malformed" {
 					message.Front = message.Front[:len(message.Front)-1]
@@ -1010,7 +1013,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				release := make(chan struct{})
 				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 				source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, nil)
-				t.Cleanup(func() { close(release); source.Fail(messenger.ErrClosed); source.Wait(); peer.Close() })
+				t.Cleanup(func() { close(release); source.Fail(messenger.ErrClosed); source.Wait(); _ = peer.Close() })
 				var cause error
 				switch failure {
 				case "transport":

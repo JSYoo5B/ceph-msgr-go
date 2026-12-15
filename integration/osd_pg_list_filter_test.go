@@ -6,6 +6,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"sort"
 	"testing"
@@ -73,7 +74,7 @@ func TestCephOSDPGListFilterIntegration(t *testing.T) {
 	}
 	list := func(route osdFixtureOracle, filter *cephosd.PGListFilter) ([]string, error) {
 		o := mutationConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		target := osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.Hash, Primary: route.ID}
 		if modern {
 			target.Seed = route.PG

@@ -15,9 +15,9 @@ import (
 
 func TestCancellationDuringPartialWriteFinishesFrameAndPreservesOtherCall(t *testing.T) {
 	client, peer := net.Pipe()
-	peer.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = peer.SetDeadline(time.Now().Add(3 * time.Second))
 	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 2 * time.Second}, nil, nil)
-	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
+	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	s.Start()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -56,9 +56,9 @@ func TestCancellationDuringPartialWriteFinishesFrameAndPreservesOtherCall(t *tes
 
 func TestTruncatedResponseCannotEstablishCommandOutcome(t *testing.T) {
 	client, peer := net.Pipe()
-	peer.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = peer.SetDeadline(time.Now().Add(3 * time.Second))
 	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second}, nil, nil)
-	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
+	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	s.Start()
 	done := make(chan error, 1)
 	go func() {
@@ -74,7 +74,7 @@ func TestTruncatedResponseCannotEstablishCommandOutcome(t *testing.T) {
 	if err := transport.WriteFull(peer, encoded.Bytes()[:encoded.Len()-1]); err != nil {
 		t.Fatal(err)
 	}
-	peer.Close()
+	_ = peer.Close()
 	var unknown *OutcomeUnknownError
 	if err := <-done; !errors.As(err, &unknown) || !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal("partial response classified as completion", err)

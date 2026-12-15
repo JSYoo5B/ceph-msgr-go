@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("watch", err)
 	}
-	old.Close()
+	_ = old.Close()
 	closed := time.Now()
 	if listed, err := watchReconnectList(ctx, name); err != nil || len(listed.Entries) != 1 || listed.Entries[0].Cookie != watch.Cookie() {
 		t.Fatal("a closed connection's watch should stay registered until its timeout", listed, err)
@@ -95,13 +96,13 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	again, reply, err := o.ReconnectWatch(ctx, watch, requestFor(route))
 	var server *osd.Error
 	var unknown *messenger.OutcomeUnknownError
 	// A handle returned with an operation error only owns the receipt.
 	if again != nil {
-		defer again.Close()
+		defer cleanuptest.Close(again)
 	}
 	if !errors.As(err, &server) || errors.As(err, &unknown) || server.Code != -107 || reply.Code != -107 {
 		t.Fatal("RECONNECT after the timeout must be a known -107 (ENOTCONN)", reply.Code, err)

@@ -15,6 +15,7 @@ import (
 
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -368,10 +369,10 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	t.Logf("replacement osd.%d on actual shard %d, wire shard %d under %+v, epoch %d, interval since %d", fresh.ID, fresh.Shard, wire, routePrimaryFirst(fresh), fresh.Epoch, replacedSince)
 
 	client := dialErasureFaultClient(t, r.ctx, r.hash, "")
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	gid := client.Snapshot().GlobalID
 	o := mutationConnection(t, client.Client, r.ctx, fresh)
-	defer func() { o.Close() }()
+	defer func() { _ = o.Close() }()
 	probe := r.request(fresh, osd.Operation{Code: osd.Stat})
 	probe.ClientIncarnation = readIncarnation
 	if reply, err := o.Request(r.ctx, probe); err != nil || reply.Code != 0 {
@@ -484,7 +485,7 @@ func erasureReplacementPGBackoffScenario(t *testing.T, width erasureWidth) {
 	// OSD's session and its backoffs (OSD::ms_handle_reset ->
 	// Session::clear_backoffs), and resubmit the same operations once under
 	// the original identity on a new one, routed by the current placement.
-	o.Close()
+	_ = o.Close()
 	o = mutationConnection(t, client.Client, r.ctx, current)
 	retry := r.request(current, ops...)
 	retry.ClientIncarnation = heldIncarnation
@@ -613,10 +614,10 @@ func erasureObjectBackoffScenario(t *testing.T, width erasureWidth) {
 	}
 
 	client := dialErasureFaultClient(t, r.ctx, r.hash, "")
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	gid := client.Snapshot().GlobalID
 	o := mutationConnection(t, client.Client, r.ctx, now)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	tail := []byte("object-backoff\x00\xff" + object)
 	value := []byte{0, 0xff, 'o'}
 	ops := []osd.Operation{

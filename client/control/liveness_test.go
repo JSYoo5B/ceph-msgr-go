@@ -28,7 +28,7 @@ func TestInvalidKeepaliveConfigurationDoesNotDial(t *testing.T) {
 			c, err := Dial(context.Background(), options)
 			if c != nil || err == nil {
 				if c != nil {
-					c.Close()
+					_ = c.Close()
 				}
 				t.Fatal("invalid keepalive configuration accepted", err)
 			}

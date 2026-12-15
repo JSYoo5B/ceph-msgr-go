@@ -273,13 +273,14 @@ func TestCephFSWritebackFaultArmsOneEndpoint(t *testing.T) {
 	if cephfsAwaitFault(f.dropped, time.Second) != armed {
 		t.Fatal("the dropped write was not signalled")
 	}
-	go peers[other].Write([]byte("x"))
+	write := func(peer net.Conn, data string) { _, _ = peer.Write([]byte(data)) }
+	go write(peers[other], "x")
 	buf := make([]byte, 1)
 	if n, err := b.Read(buf); n != 1 || err != nil {
 		t.Fatal("the other endpoint was affected", n, err)
 	}
 	f.arm(armed, true, false)
-	go peers[armed].Write([]byte("reply"))
+	go write(peers[armed], "reply")
 	done := make(chan error, 1)
 	go func() {
 		_, err := a.Read(make([]byte, 8))
@@ -293,16 +294,16 @@ func TestCephFSWritebackFaultArmsOneEndpoint(t *testing.T) {
 		t.Fatal("a withheld read returned before close", err)
 	case <-time.After(50 * time.Millisecond):
 	}
-	a.Close()
+	_ = a.Close()
 	if err := <-done; !errors.Is(err, net.ErrClosed) {
 		t.Fatal("the withheld read did not end with the close", err)
 	}
 	f.disarm(armed)
 	c, _ := o.DialContext(context.Background(), "tcp", armed)
-	go peers[armed].Write([]byte("y"))
+	go write(peers[armed], "y")
 	if _, err := io.ReadFull(c, buf); err != nil || f.dialsTo(armed) != 2 {
 		t.Fatal("a disarmed endpoint still withholds", err)
 	}
-	b.Close()
-	c.Close()
+	_ = b.Close()
+	_ = c.Close()
 }

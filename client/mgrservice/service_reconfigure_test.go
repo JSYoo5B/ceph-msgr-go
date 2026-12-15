@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
@@ -58,7 +59,7 @@ func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "reconfigure"})
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +79,7 @@ func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
 			}
 		}
 	}()
-	defer svc.Close(ctx)
+	defer func() { _ = svc.Close(ctx) }()
 	clienttest.WaitFor(t, ctx, "initial automatic report", func() bool { return serviceAutomaticReports(peerMGR) > 0 })
 	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 7))
 	// A report can already have passed local admission when the push arrives.
@@ -115,7 +116,7 @@ func TestMgrServiceReconfigurationCannotEnableDisabledBeacons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer svc.Close(ctx)
+	defer func() { _ = svc.Close(ctx) }()
 	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 6))
 	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 6))
 	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 8))

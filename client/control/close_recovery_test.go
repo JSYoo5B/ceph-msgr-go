@@ -60,9 +60,9 @@ func TestCloseDuringMonitorRecoveryReleasesWaiterAndJoinsSetup(t *testing.T) {
 				go func() {
 					// A peer that accepts the connection and never answers
 					// the banner holds the handshake.
-					go func() { <-release; peer.Close() }()
+					go func() { <-release; _ = peer.Close() }()
 					_, err := io.Copy(io.Discard, peer)
-					peer.Close()
+					_ = peer.Close()
 					ended <- err
 				}()
 				recoveringOnce.Do(func() { close(recovering) })
@@ -76,7 +76,7 @@ func TestCloseDuringMonitorRecoveryReleasesWaiterAndJoinsSetup(t *testing.T) {
 			}
 			// Cleanups run last in first out: a failed run releases the held
 			// setup before its final Close, so a regression fails, not hangs.
-			t.Cleanup(func() { c.Close() })
+			t.Cleanup(func() { _ = c.Close() })
 			t.Cleanup(func() { close(release) })
 			c.core.Mu.Lock()
 			mon := c.core.Mon

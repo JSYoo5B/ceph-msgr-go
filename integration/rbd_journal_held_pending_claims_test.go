@@ -236,7 +236,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 				fail("%s: peer shard differs from placement: %s", name, text(peer))
 			}
 			peers = append(peers, peer.Peer)
-			if !(name == "observe-held" && readingA) && state == "active+clean" && peer.LastUpdate != q.LastUpdate {
+			if (name != "observe-held" || !readingA) && state == "active+clean" && peer.LastUpdate != q.LastUpdate {
 				fail("%s: peer osd.%d is at %s, the primary at %s", name, peer.Peer, peer.LastUpdate, q.LastUpdate)
 			}
 		}
@@ -266,7 +266,7 @@ func rbdJournalHeldPendingClaims(r *rbdJournalLostAppendRecord, stage string) []
 		return problems
 	}
 	acting := pl.Objects[0].Acting
-	if len(acting) != 3 || len(slices.Compact(members(acting))) != 3 || h.Primary < 0 || !slices.Contains(acting, h.Primary) || !(fenced && erasure) && !multi && h.Primary != acting[0] ||
+	if len(acting) != 3 || len(slices.Compact(members(acting))) != 3 || h.Primary < 0 || !slices.Contains(acting, h.Primary) || (!fenced || !erasure) && !multi && h.Primary != acting[0] ||
 		!slices.Equal(h.GoActing, acting) {
 		fail("observe-placed: the PG is not on three distinct members led by osd.%d as the subject placed it (%v): %v", h.Primary, h.GoActing, acting)
 		return problems

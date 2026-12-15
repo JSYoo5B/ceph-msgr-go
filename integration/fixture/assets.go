@@ -19,9 +19,7 @@ func stageAssets(project, out string, p profile) error {
 	if err != nil {
 		return err
 	}
-	for _, path := range oracles {
-		files = append(files, path)
-	}
+	files = append(files, oracles...)
 	for _, path := range files {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(project, path)
@@ -46,7 +44,7 @@ func stageAssets(project, out string, p profile) error {
 			return err
 		}
 		data, err := io.ReadAll(io.LimitReader(file, (32<<20)+1))
-		file.Close()
+		_ = file.Close()
 		if err != nil {
 			return err
 		}
@@ -58,7 +56,7 @@ func stageAssets(project, out string, p profile) error {
 			return fmt.Errorf("native read oracle lacks its build proof: %w", err)
 		}
 		proof, err := io.ReadAll(io.LimitReader(proofFile, (128<<10)+1))
-		proofFile.Close()
+		_ = proofFile.Close()
 		if err != nil {
 			return fmt.Errorf("read native read oracle build proof: %w", err)
 		}

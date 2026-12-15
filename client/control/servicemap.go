@@ -169,13 +169,13 @@ func (s *ServiceMapStream) Close() error {
 // context drains accepted data before returning the stable terminal cause.
 // Cancellation affects only this call; an already canceled context consumes nothing.
 func (s *ServiceMapStream) Next(ctx context.Context) (ServiceMap, error) {
-	return client.NextStreamItem(ctx, s.watch.client.core, s.watch.ctx, func() (ServiceMap, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.watch.client.core, s.watch.ctx, func() (ServiceMap, bool, <-chan struct{}, error) {
 		if s.pending != nil {
 			next := *s.pending
 			s.pending = nil
 			return next, true, nil, nil
 		}
-		return ServiceMap{}, false, s.watch.terminal, s.watch.changed
+		return ServiceMap{}, false, s.watch.changed, s.watch.terminal
 	}, s.watch.stop)
 }
 

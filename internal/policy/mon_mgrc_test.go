@@ -80,7 +80,7 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 		if tr.Features != MonMgrcFeatures&MgrClientPeerFeatures {
 			t.Fatalf("features %#x", tr.Features)
 		}
-		tr.Conn.Close()
-		result.transport.Conn.Close()
+		_ = tr.Conn.Close()
+		_ = result.transport.Conn.Close()
 	}
 }

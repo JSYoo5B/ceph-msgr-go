@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
@@ -39,7 +40,7 @@ func TestCephOSDMutationCrashIntegration(t *testing.T) {
 	}()
 
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	want := bytes.Repeat([]byte{0, 255, 128, 10, 1, 0, 254, 127}, 1024)
 	request := osdObjectRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(want)), Data: want})
 	request.ModificationTime = osd.Time{Seconds: 1700000002, Nanoseconds: 314159265}
@@ -86,7 +87,7 @@ func TestCephOSDMutationCrashIntegration(t *testing.T) {
 	oracle = adoptMutationPlacement(t, oracle, fresh)
 	publishReplicaOSDRouting(t, dir, oracle)
 	o = mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: uint64(len(want))}))
 	if err != nil {
 		t.Fatal("Go readback after forced termination", err)

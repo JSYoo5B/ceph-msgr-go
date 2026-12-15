@@ -120,7 +120,7 @@ func TestOSDWatcherPublicResultAndMalformedResponse(t *testing.T) {
 					t.Fatal("invalid listing completed", got.err)
 				}
 			}
-			o.Close()
+			_ = o.Close()
 			if dials.Load() != 1 {
 				t.Fatal("listing reconnected")
 			}
@@ -211,7 +211,7 @@ func TestOSDWatcherPendingCancellationAndCloseDoNotReplay(t *testing.T) {
 			go func() { r, e := o.Request(ctx, input); done <- response{r, e} }()
 			sent := peer.next(t)
 			if closeConnection {
-				o.Close()
+				_ = o.Close()
 			} else {
 				cancel()
 			}
@@ -224,7 +224,7 @@ func TestOSDWatcherPendingCancellationAndCloseDoNotReplay(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("listing remained pending")
 			}
-			o.Close()
+			_ = o.Close()
 			if dials.Load() != 1 {
 				t.Fatal("listing reconnected")
 			}

@@ -38,10 +38,10 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 			c, err := control.Dial(ctx, options)
 			t.Cleanup(func() {
 				finishCleanup()
-				peer.Close()
-				held.Close()
+				_ = peer.Close()
+				_ = held.Close()
 				if c != nil {
-					c.Close()
+					_ = c.Close()
 				}
 			})
 			if err != nil {

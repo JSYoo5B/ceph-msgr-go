@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"strings"
 	"testing"
@@ -90,12 +91,12 @@ func serviceLifecycleMonMap(t *testing.T, ctx context.Context, bound time.Durati
 	if err != nil {
 		return control.ServiceMap{}, false, fmt.Errorf("fresh dial: %w", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	watch, err := c.WatchServiceMap(read, control.ServiceMapOptions{})
 	if err != nil {
 		return control.ServiceMap{}, false, fmt.Errorf("fresh subscription: %w", err)
 	}
-	defer watch.Close()
+	defer cleanuptest.Close(watch)
 	var last control.ServiceMap
 	for {
 		m, err := watch.Next(read)
@@ -180,9 +181,7 @@ func TestServiceLifecycleSamplesReport(t *testing.T) {
 		c.edit(&s)
 		got := s.String()
 		// No report names a cause from samples taken after the read.
-		for _, cause := range []string{"missed", "stall", "behind", "not advancing"} {
-			c.never = append(c.never, cause)
-		}
+		c.never = append(c.never, []string{"missed", "stall", "behind", "not advancing"}...)
 		for _, want := range append(c.want, "watch last delivered epoch 7", "no cause is classified") {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: %q lacks %q", c.name, got, want)

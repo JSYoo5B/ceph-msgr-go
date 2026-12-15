@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -99,7 +100,7 @@ func readMDSFreshJSON(path string, target any) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err := io.ReadAll(io.LimitReader(f, int64(mdsFreshLimit)+1))
 	if err != nil {
 		return err
@@ -178,7 +179,7 @@ func mdsFreshKeepalive(ctx context.Context, tr *messenger.Transport, evidence *m
 	if err := tr.Conn.SetDeadline(deadline); err != nil {
 		return err
 	}
-	stop := context.AfterFunc(ctx, func() { tr.Conn.Close() })
+	stop := context.AfterFunc(ctx, func() { _ = tr.Conn.Close() })
 	defer stop()
 	stamp := make([]byte, 8)
 	now := time.Now()
@@ -319,7 +320,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate dedicated MDS fresh identity with MON", err)
 	}
-	defer mon.Conn.Close() // Keep this authenticated identity alive through MDS acceptance.
+	defer cleanuptest.Close(mon.Conn) // Keep this authenticated identity alive through MDS acceptance.
 	evidence.GlobalID, evidence.MONFeatures = auth.GlobalID, mon.Features
 	if auth.GlobalID == 0 || mon.GlobalID != auth.GlobalID || auth.Services() != services {
 		t.Fatal("dedicated CephX service or GlobalID receipt differs")
@@ -345,7 +346,7 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("authenticate fresh MDS Messenger connection", err)
 	}
-	defer func() { mds.Conn.Close(); evidence.TransportClosed = true }()
+	defer func() { _ = mds.Conn.Close(); evidence.TransportClosed = true }()
 	evidence.MDSFeatures = mds.Features
 	if mds.GlobalID != auth.GlobalID || mds.Features&^policy.Features != 0 || mds.Features&messenger.RequiredFeatures != messenger.RequiredFeatures {
 		t.Fatal("fresh MDS identity or fixed feature contract differs")

@@ -160,7 +160,7 @@ func (s *MapStream) Close() error {
 // leaves the watch active. An already canceled ctx consumes no queued batch.
 // With a live ctx, accepted batches drain before the stable terminal error.
 func (s *MapStream) Next(ctx context.Context) (MapBatch, error) {
-	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (MapBatch, bool, error, <-chan struct{}) {
+	return client.NextStreamItem(ctx, s.client.core, s.ctx, func() (MapBatch, bool, <-chan struct{}, error) {
 		if len(s.queue) != 0 {
 			next := s.queue[0]
 			s.queue[0] = queuedOSDMap{}
@@ -168,7 +168,7 @@ func (s *MapStream) Next(ctx context.Context) (MapBatch, error) {
 			s.bufferedBytes -= next.bytes
 			return next.batch, true, nil, nil
 		}
-		return MapBatch{}, false, s.terminal, s.changed
+		return MapBatch{}, false, s.changed, s.terminal
 	}, s.stop)
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -63,7 +64,7 @@ func nativeOSDCommand(t *testing.T, ctx context.Context, input osdCommandNativeI
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err = io.ReadAll(io.LimitReader(f, (6<<20)+1))
 	if err != nil || len(data) > 6<<20 {
 		t.Fatal("native OSD command receipt exceeds bound", err)
@@ -73,7 +74,7 @@ func nativeOSDCommand(t *testing.T, ctx context.Context, input osdCommandNativeI
 		t.Fatal(err)
 	}
 	const source = "7f793731f1b39eb4f465e960113d2363c311b964"
-	if result.Schema != 1 || result.Commit != source || !strings.Contains(result.DaemonVersion, "20.2.4") || !result.Scope.Independent || result.Role != input.Role && !(input.Role == "" && result.Role == "test") {
+	if result.Schema != 1 || result.Commit != source || !strings.Contains(result.DaemonVersion, "20.2.4") || !result.Scope.Independent || result.Role != input.Role && (input.Role != "" || result.Role != "test") {
 		t.Fatal("native OSD command receipt provenance differs")
 	}
 	return result
@@ -139,7 +140,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	primary := base.ID
 	o := mutationConnection(t, c, ctx, base)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	type caseEvidence struct {
 		Name   string            `json:"name"`
 		Native osdCommandReceipt `json:"native"`
@@ -220,9 +221,9 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("authenticate explicit readonly identity", err)
 		}
-		defer reader.Close()
+		defer cleanuptest.Close(reader)
 		restricted := mutationConnection(t, reader, ctx, base)
-		defer restricted.Close()
+		defer cleanuptest.Close(restricted)
 		exact(t, "readonly capability refusal", restricted, "readonly", primary, `{"prefix":"version"}`, nil)
 		if reply, err := restricted.Request(ctx, osdObjectRequest(base, osd.Operation{Code: osd.Stat})); err != nil || reply.Code != 0 {
 			t.Fatal("readonly OSD session did not remain usable for object reads after the command refusal", err)
@@ -246,7 +247,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer probe.Close()
+		defer cleanuptest.Close(probe)
 		for _, tc := range []struct {
 			name    string
 			target  osd.Target
@@ -259,7 +260,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		} {
 			connection, err := osd.Open(ctx, probe, tc.target)
 			if err == nil {
-				connection.Close()
+				_ = connection.Close()
 				t.Fatalf("%s at the primary's endpoint was admitted as %+v", tc.name, tc.target)
 			}
 			if !refusedBeforeSubmission(err) || !tc.refused(err) {
@@ -273,7 +274,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		// The refusals reserved no handle: the exact target opens on the
 		// same client and answers.
 		exact := mutationConnection(t, probe, ctx, base)
-		defer exact.Close()
+		defer cleanuptest.Close(exact)
 		if result, err := exact.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || !bytes.Contains(result.Data, []byte("20.2.4")) || result.Submission.OSD != primary {
 			t.Fatal("the exact target did not answer after the refusals", err)
 		}
@@ -324,7 +325,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 				t.Fatal("native osd dump lacks the replica v2 address", replica)
 			}
 			connection := mutationConnection(t, c, ctx, target)
-			defer connection.Close()
+			defer cleanuptest.Close(connection)
 			// Native Objecter resends an EAGAIN command immediately until its
 			// operation timeout (pinned Objecter.cc:5058-5067); Go returns the
 			// server's -11 once and never resends.
@@ -419,9 +420,9 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					defer subject.Close()
+					defer cleanuptest.Close(subject)
 					handle := mutationConnection(t, subject, ctx, base)
-					defer handle.Close()
+					defer cleanuptest.Close(handle)
 					call := func(ctx context.Context, connection *osd.Connection, padding int) (osd.CommandResult, error) {
 						if form == "PGCommand" {
 							return connection.PGCommand(ctx, pg, ceph.Command{JSON: []byte(query + strings.Repeat(" ", padding))})
@@ -498,7 +499,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 					// A canceled call leaves the handle on a connection that can
 					// deliver nothing; its owner ends it. The closed handle then
 					// refuses both forms before anything is submitted.
-					handle.Close()
+					_ = handle.Close()
 					if result, err := call(ctx, handle, 0); !errors.Is(err, messenger.ErrClosed) || !knownUnsent(result.Result, err) || result.Submission != (osd.CommandSubmission{}) {
 						t.Fatalf("%s on the closed handle was not a known-unsent refusal: %+v %v", form, result.Submission, err)
 					}
@@ -511,7 +512,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 						// Only an explicit new handle reaches the OSD again.
 						redials = 2
 						fresh := mutationConnection(t, subject, ctx, base)
-						defer fresh.Close()
+						defer cleanuptest.Close(fresh)
 						if result, err := call(ctx, fresh, 0); err != nil || result.Code != 0 || len(result.Data) == 0 {
 							t.Fatal("an explicitly reopened handle did not serve the command", err, result.Code)
 						}
@@ -535,9 +536,9 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer subject.Close()
+		defer cleanuptest.Close(subject)
 		o := mutationConnection(t, subject, ctx, base)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		if result, err := o.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || result.Code != 0 {
 			t.Fatal("command before the pause", err)
 		}
@@ -618,7 +619,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			t.Fatal("a command to the paused OSD was written again, or the OSD was dialed without the caller", dials, large)
 		}
 		fresh := mutationConnection(t, subject, ctx, base)
-		defer fresh.Close()
+		defer cleanuptest.Close(fresh)
 		result, err = fresh.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)})
 		if err != nil || !bytes.Contains(result.Data, []byte("20.2.4")) {
 			t.Fatal("fresh explicit OSD handle did not serve a command after resume", err)

@@ -404,7 +404,7 @@ func (r *partialWriteRun) changeInterval() pgIntervalReceipt {
 		r.t.Fatalf("placement moved after the PG settled: %+v vs %+v", fresh, *changed.Observation.After)
 	}
 	r.facts.checkPlacement(r.t, fresh)
-	r.connection.Close()
+	_ = r.connection.Close()
 	r.route = fresh
 	r.connection = mutationConnection(r.t, r.client, r.ctx, fresh)
 	return changed

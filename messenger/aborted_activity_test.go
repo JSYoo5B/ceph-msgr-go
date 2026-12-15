@@ -85,7 +85,7 @@ func TestAbortedFrameCountsAsActivityWithoutDispatch(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client, peer := net.Pipe()
-			peer.SetWriteDeadline(time.Now().Add(3 * time.Second))
+			_ = peer.SetWriteDeadline(time.Now().Add(3 * time.Second))
 			key, nonce := make([]byte, 16), make([]byte, 12)
 			frame := abortedActivityFrame(t, test.secure, key, nonce)
 			if test.corrupt {
@@ -107,7 +107,7 @@ func TestAbortedFrameCountsAsActivityWithoutDispatch(t *testing.T) {
 				dispatched.Add(1)
 				return nil
 			}, nil)
-			t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
+			t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 			s.Start()
 			previous := time.Now().Add(-time.Minute)
 			s.lastReceive.Store(&previous)

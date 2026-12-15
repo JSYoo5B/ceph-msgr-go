@@ -36,7 +36,7 @@ func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 64<<10), 2<<20)
 	var proof map[string]any

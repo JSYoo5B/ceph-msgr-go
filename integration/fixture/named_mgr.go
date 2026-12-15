@@ -82,13 +82,13 @@ func (c *fixtureCluster) namedManagerOracle(ctx context.Context, out string, fie
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func(name string) { _ = os.Remove(name) }(file.Name())
 	if _, err = file.Write(append(data, '\n')); err != nil {
-		file.Close()
+		_ = file.Close()
 		return err
 	}
 	if err = file.Chmod(0644); err != nil {
-		file.Close()
+		_ = file.Close()
 		return err
 	}
 	if err = file.Close(); err != nil {

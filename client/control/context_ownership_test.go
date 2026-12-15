@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"strings"
 	"sync"
@@ -122,7 +123,7 @@ func TestDialAndCallContextsDoNotOwnSharedConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	c.core.Mu.Lock()
 	mon := c.core.Mon
 	c.core.Mu.Unlock()

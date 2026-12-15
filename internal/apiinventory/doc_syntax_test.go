@@ -39,8 +39,8 @@ func TestDocCommentsUseGoDocSyntax(t *testing.T) {
 }
 
 var (
-	listItem        = regexp.MustCompile("^([-*+•]|[0-9]+[.)])\\s")
-	markdownHeading = regexp.MustCompile("^#{2,6}(\\s|$)")
+	listItem        = regexp.MustCompile(`^([-*+•]|[0-9]+[.)])\s`)
+	markdownHeading = regexp.MustCompile(`^#{2,6}(\s|$)`)
 )
 
 // Judge the blocks that go doc sees. The parser flattens nested lists,

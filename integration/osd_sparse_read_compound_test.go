@@ -7,6 +7,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"testing"
@@ -92,7 +93,7 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 	connections := map[string]*osd.Connection{}
 	defer func() {
 		for _, connection := range connections {
-			connection.Close()
+			_ = connection.Close()
 		}
 	}()
 	request := func(name string, ops ...osd.Operation) osd.Request {
@@ -237,9 +238,9 @@ func TestCephOSDSparseReadCompoundIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer independent.Close()
+		defer cleanuptest.Close(independent)
 		limited := mutationConnection(t, independent, ctx, routes[sparse])
-		defer limited.Close()
+		defer cleanuptest.Close(limited)
 		small := sr(8190, 10)
 		small.SparseRead.MaxOutputBytes = 8
 		reply, err := limited.Request(ctx, request(sparse, rd(0, 4), small))

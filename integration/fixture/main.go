@@ -348,7 +348,7 @@ func suiteRunner(c *fixtureCluster, out, proxy string, p profile, budget jobBudg
 				return fmt.Errorf("%s native suite: %w", suite, err)
 			}
 			budget.report(os.Stderr, suite, timeout)
-			fmt.Fprintf(w, "Running Ceph test suite: %s\n", suite)
+			_, _ = fmt.Fprintf(w, "Running Ceph test suite: %s\n", suite)
 			return c.runSuite(ctx, out, proxy, p, suite, []string{"-test.run", selector, "-test.v", "-test.timeout", timeout}, w)
 		},
 		stdout: os.Stdout,
@@ -373,7 +373,7 @@ func (c *fixtureCluster) runSuite(ctx context.Context, out, proxy string, p prof
 		err = errors.Join(err, copyErr)
 	}
 	if err != nil || code != 0 {
-		return fmt.Errorf("%s container suite exit=%d: %w", name, code, errors.Join(err, errors.New("Ceph suite failed")))
+		return fmt.Errorf("%s container suite exit=%d: %w", name, code, errors.Join(err, errors.New("native Ceph suite failed")))
 	}
 	return nil
 }
@@ -689,7 +689,7 @@ func addManagerOwnership(owned map[string]string, managers ...*ceph.ManagerConta
 		if value := reflect.ValueOf(mgr.Container); value.Kind() == reflect.Pointer && value.IsNil() {
 			continue
 		}
-		if id := mgr.Container.GetContainerID(); id != "" {
+		if id := mgr.GetContainerID(); id != "" {
 			owned["mgr."+mgr.DaemonName] = id
 		}
 	}

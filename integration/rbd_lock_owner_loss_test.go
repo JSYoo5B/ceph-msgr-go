@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -1223,7 +1224,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 		if err != nil {
 			t.Fatal("authenticate the", role, "Go client", err)
 		}
-		t.Cleanup(func() { c.Close() })
+		t.Cleanup(func() { _ = c.Close() })
 		p := &party{role: role, client: c, gid: c.Snapshot().GlobalID}
 		if c.Snapshot().OSDTicket.Expires.IsZero() || p.gid == 0 {
 			t.Fatal(role, "client identity or OSD ticket missing")
@@ -1558,7 +1559,7 @@ func runRBDLockOwnerLoss(t *testing.T, pendingVariant bool) {
 	// acknowledgement from each of the given watches and nobody missed.
 	completed := func(t *testing.T, p *party, label string, n *osd.Notify, payload []byte, begun time.Time, from ...rbdLockOwnerLossParty) {
 		t.Helper()
-		defer n.Close()
+		defer cleanuptest.Close(n)
 		wait, stop := context.WithTimeout(ctx, 20*time.Second)
 		defer stop()
 		completion, err := n.Next(wait)

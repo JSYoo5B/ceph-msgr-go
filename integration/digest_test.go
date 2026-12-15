@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
@@ -117,7 +118,7 @@ func TestCephDigestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	seedFault.cleanupAfterClientClose(t, c)
 	initial := c.Snapshot()
 	initialName := digestFixtureMonitorName(t, initial.Monitor.Endpoint)
@@ -138,7 +139,7 @@ func TestCephDigestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { stream.Close() })
+	t.Cleanup(func() { _ = stream.Close() })
 	baseline := waitDigest(t, ctx, stream, func(status, health map[string]any) bool { return status["name"] == initialName })
 	verifyNativeDigest(t, ctx, controlDir, "initial", baseline)
 	if _, err := c.WatchDigest(ctx, control.DigestOptions{}); !errors.Is(err, control.ErrDigestWatchActive) {
@@ -186,7 +187,7 @@ func TestCephDigestIntegration(t *testing.T) {
 			t.Error("cleanup digest fixture mute", err)
 			return
 		}
-		defer admin.Close()
+		defer cleanuptest.Close(admin)
 		cmd, _ := newCommand("health unmute", map[string]any{"code": sentinel})
 		if _, err := admin.MonCommand(cleanup, cmd); err != nil {
 			t.Error("cleanup digest fixture mute", err)
@@ -242,7 +243,7 @@ func TestCephDigestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { reopened.Close() })
+	t.Cleanup(func() { _ = reopened.Close() })
 	verifyNativeDigest(t, ctx, controlDir, "reopen", waitDigest(t, ctx, reopened, func(status, health map[string]any) bool { return status["name"] == recoveredName }))
 	if err := fixtureRecoveryRead(ctx, c, false); err != nil {
 		t.Fatal("ordinary command after digest reopen", err)

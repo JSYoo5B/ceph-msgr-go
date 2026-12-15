@@ -25,6 +25,6 @@ func Dial(t testing.TB, ctx context.Context, options control.Options) *control.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }

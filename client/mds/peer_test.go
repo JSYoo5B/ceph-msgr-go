@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -102,8 +103,8 @@ func (p *mdsTestPeer) waitForACK(ctx context.Context, sequence uint64) error {
 
 func (p *mdsTestPeer) serve() {
 	defer close(p.done)
-	defer p.conn.Close()
-	p.conn.SetDeadline(time.Now().Add(3 * time.Second))
+	defer cleanuptest.Close(p.conn)
+	_ = p.conn.SetDeadline(time.Now().Add(3 * time.Second))
 	r, w, err := clienttest.AuthenticateMDS(p.conn, clienttest.Peer{Role: 2, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq})
 	if err != nil {
 		p.errors <- err
@@ -149,7 +150,7 @@ func (p *mdsTestPeer) serve() {
 		// D2 opens no filesystem client session. Session OPEN, map selection
 		// or any other MDS message would violate the command-only contract.
 		cephfsType := m.Type == 23 || m.Type == 24 || m.Type == 0x310 || m.Type == 0x311 || m.Type == 0x313
-		if m.Type != ceph.TellCommandMessage && !((m.Type == 22 || m.Type == 27) && p.sessions.Load()) && !(cephfsType && p.cephfs) {
+		if m.Type != ceph.TellCommandMessage && (m.Type != 22 && m.Type != 27 || !p.sessions.Load()) && (!cephfsType || !p.cephfs) {
 			p.errors <- fmt.Errorf("MDS command transport unexpectedly sent message %d", m.Type)
 			return
 		}
@@ -263,7 +264,7 @@ func mdsTestClient(t *testing.T, mode messenger.ConnectionMode) (*control.Client
 			peers <- peer
 			go peer.serve()
 		} else {
-			go mdsMockMonitor(server)
+			go func() { _ = mdsMockMonitor(server) }()
 		}
 		return client, nil
 	}
@@ -271,6 +272,6 @@ func mdsTestClient(t *testing.T, mode messenger.ConnectionMode) (*control.Client
 	if err != nil {
 		t.Fatal("public Dial with MDS service selection failed", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c, peers, ctx, &dials
 }

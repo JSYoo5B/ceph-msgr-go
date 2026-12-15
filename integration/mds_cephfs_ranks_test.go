@@ -11,6 +11,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"maps"
 	"os"
 	"path/filepath"
@@ -1062,7 +1063,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		defer stop()
 		for _, s := range sessions {
 			if s != nil {
-				s.Close(closing)
+				_ = s.Close(closing)
 			}
 		}
 	})
@@ -1616,7 +1617,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer monAdmin.Close()
+		defer cleanuptest.Close(monAdmin)
 		const entity = "client.ceph-msgr-ranks-commands"
 		mon := func(call context.Context, fields map[string]any) ceph.Result {
 			encoded, _ := json.Marshal(fields)
@@ -1646,7 +1647,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer admin.Close()
+		defer cleanuptest.Close(admin)
 		for _, tc := range []struct {
 			rank   int32
 			target mds.Target

@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
@@ -72,7 +73,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	if err != nil || first.Code != 0 || len(first.Data) == 0 {
 		t.Fatal("command before the crash", err)
 	}
-	o.Close()
+	_ = o.Close()
 	// One client per side. ended only reports the close of its OSD
 	// connection; unaware (one per command form, since its session serves a
 	// single command) parks every read from before the kill.
@@ -91,7 +92,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { client.Close() })
+		t.Cleanup(func() { _ = client.Close() })
 		handle := mutationConnection(t, client, ctx, base)
 		for _, form := range forms {
 			if result, err := call(ctx, handle, form); err != nil || result.Code != 0 || len(result.Data) == 0 {
@@ -218,9 +219,9 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer probe.Close()
+	defer cleanuptest.Close(probe)
 	if handle, err := osd.Open(ctx, probe, osd.Target{ID: base.ID, Address: base.Address}); err == nil {
-		handle.Close()
+		_ = handle.Close()
 		t.Fatal("the target of the killed incarnation was admitted by the restarted OSD")
 	} else if !refusedBeforeSubmission(err) {
 		t.Fatal("the target of the killed incarnation was not refused before submission", err)
@@ -241,7 +242,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 		}
 	}
 	n := mutationConnection(t, c, ctx, fresh)
-	defer n.Close()
+	defer cleanuptest.Close(n)
 	again, err := n.Command(ctx, version)
 	if err != nil || again.Code != 0 || string(again.Data) != string(first.Data) || again.Submission.Transaction <= first.Submission.Transaction {
 		t.Fatal("command on a new connection after restart", err)
@@ -299,7 +300,7 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		}
 		restarted := false
 		restore := func() {
-			o.Close()
+			_ = o.Close()
 			recoverMutationFixture(t, c, current, original, name, true)
 			restarted = true
 		}
@@ -326,6 +327,6 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		if again, err := n.Command(ctx, ceph.Command{JSON: []byte(`{"prefix":"version"}`)}); err != nil || again.Code != 0 {
 			t.Fatal(action, "command on a new connection after restart", err)
 		}
-		n.Close()
+		_ = n.Close()
 	}
 }

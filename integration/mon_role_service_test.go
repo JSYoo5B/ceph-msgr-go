@@ -21,6 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -318,7 +319,7 @@ func monServiceExchanges(t *testing.T, ctx context.Context, control string, admi
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					defer p.Close()
+					defer cleanuptest.Close(p)
 					fake.serve(serving, t, p)
 				}()
 			}
@@ -493,7 +494,7 @@ func monJoin(t *testing.T, ctx context.Context, admin *control.Client, peer *mon
 				return
 			}
 			if p.Identity().Entity != "mon." {
-				p.Close()
+				_ = p.Close()
 				continue
 			}
 			accepted = append(accepted, p)
@@ -506,7 +507,7 @@ func monJoin(t *testing.T, ctx context.Context, admin *control.Client, peer *mon
 		observers.Wait()
 		counts("at the end")
 		for _, p := range accepted {
-			p.Close()
+			_ = p.Close()
 		}
 		mu.Lock()
 		for _, line := range timeline {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
@@ -96,7 +97,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	if err := fixtureRecoveryRead(ctx, c, true); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { stream.Close() })
+	t.Cleanup(func() { _ = stream.Close() })
 	oracles := make(map[string]monPingObservation)
 	decode := func(raw []byte) (monPingObservation, error) {
 		var value monPingObservation
@@ -238,7 +239,7 @@ func TestCephMonPingIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer other.Close()
+		defer cleanuptest.Close(other)
 		raw, err := other.PingMonitor(ctx, "b")
 		if err != nil {
 			t.Fatal("ping unnecessarily required command capabilities", err)

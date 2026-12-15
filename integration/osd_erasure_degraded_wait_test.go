@@ -7,6 +7,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"os"
@@ -355,10 +356,10 @@ func erasureDegradedWriteWaitScenario(t *testing.T, width erasureWidth) {
 	d := r.degradedObject(object, seeded, degradedAt)
 
 	client := dialErasureFaultClient(t, r.ctx, r.hash, "")
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	gid := client.Snapshot().GlobalID
 	o := mutationConnection(t, client.Client, r.ctx, d.now)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	tail := []byte("degraded-wait\x00\xff" + object)
 	value := []byte{0, 0xff, 'w'}
 	held := r.request(d.now, degradedWaitOps(tail, value, attr)...)
@@ -485,10 +486,10 @@ func erasureDegradedWaitAtDyingPrimaryScenario(t *testing.T, width erasureWidth)
 
 	endpoint := osdEndpoint(t, d.now.Address)
 	fc := dialErasureFaultClient(t, r.ctx, r.hash, "")
-	defer fc.Close()
+	defer cleanuptest.Close(fc)
 	gid := fc.Snapshot().GlobalID
 	o := mutationConnection(t, fc.Client, r.ctx, d.now)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	dialed := fc.dialSnapshot()
 	if dialed[endpoint] != 1 {
 		t.Fatal("the held write's connection was not dialed exactly once", dialed)
@@ -526,7 +527,7 @@ func erasureDegradedWaitAtDyingPrimaryScenario(t *testing.T, width erasureWidth)
 		sub.Attempt != 0 || sub.Placement == nil || sub.Placement.Primary != d.now.ID || int8(sub.Placement.Shard) != d.now.Shard {
 		t.Fatal("the unknown outcome lost the identity the primary held", sub, op.TID)
 	}
-	o.Close()
+	_ = o.Close()
 	// The map marks the killed OSD down a moment after its socket closed.
 	away := r.place(object)
 	for attempt := 1; attempt < 30 && (away.Epoch <= d.now.Epoch || slices.Contains(away.Acting, d.now.ID)); attempt++ {
@@ -569,7 +570,7 @@ func erasureDegradedWaitAtDyingPrimaryScenario(t *testing.T, width erasureWidth)
 	// The caller's explicit decision: resubmit the same operations once
 	// under the original identity to the returned primary.
 	ro := mutationConnection(t, fc.Client, r.ctx, back)
-	defer ro.Close()
+	defer cleanuptest.Close(ro)
 	retry := r.request(back, ops...)
 	retry.ClientIncarnation = heldIncarnation
 	retry.ModificationTime = held.ModificationTime

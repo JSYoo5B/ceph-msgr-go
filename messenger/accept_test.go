@@ -65,7 +65,7 @@ type osdIdent struct {
 // osdPeer authenticates as an OSD with this repository's initiating code,
 // then sends a CLIENT_IDENT shaped like a stock OSD's MgrClient one.
 func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIdent) (*authenticatedChannel, transport.Frame, error) {
-	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	stage := ""
 	channel, err := authenticateChannel(conn, &stage, f.address, 0x10, cephxAuth{f.Authorizer()}, mode, 1<<20, f.Entity())
 	if err != nil {
@@ -177,8 +177,8 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 			if back, err := channel.r.Read(); err != nil || back.Tag != transport.Message {
 				t.Fatal("outbound message", err)
 			}
-			client.Close()
-			result.transport.Conn.Close()
+			_ = client.Close()
+			_ = result.transport.Conn.Close()
 		}
 	}
 }
@@ -186,7 +186,7 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 func acceptRefusal(t *testing.T, result acceptResult, stage AcceptStage, refused bool, cause error) {
 	t.Helper()
 	if result.transport != nil {
-		result.transport.Conn.Close()
+		_ = result.transport.Conn.Close()
 		t.Fatal("refused peer was published")
 	}
 	var accept *AcceptError
@@ -205,7 +205,7 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 	if !errors.As(err, &rejection) || rejection.Code != -95 || rejection.Method != 2 {
 		t.Fatal("mode refusal seen by the peer", err)
 	}
-	client.Close()
+	_ = client.Close()
 	acceptRefusal(t, <-done, AcceptAuthentication, true, ErrModeRefused)
 
 	// Unknown secret ID, foreign service key and a wrong ticket key all end
@@ -227,7 +227,7 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 		if !errors.As(err, &rejection) || rejection.Code != -13 {
 			t.Fatal(name, "peer saw", err)
 		}
-		client.Close()
+		_ = client.Close()
 		result := <-done
 		var refusal *cephx.AuthorizerError
 		if !errors.As(result.err, &refusal) {
@@ -276,7 +276,7 @@ func TestAcceptBindsIdentityTargetAndFeatures(t *testing.T) {
 		} else if err == nil {
 			t.Fatalf("%s: got frame %d instead of a close", c.name, reply.Tag)
 		}
-		client.Close()
+		_ = client.Close()
 		acceptRefusal(t, <-done, c.stage, c.refused, c.cause)
 		if f.seq != 0 {
 			t.Fatalf("%s consumed a global sequence", c.name)
@@ -297,8 +297,8 @@ func TestAcceptAnswersReconnectWithResetAndRunsAuthorizationLast(t *testing.T) {
 	if result.err != nil || seen.PeerID != 3 || ticketOf(seen.Auth).EntityID != "3" || seen.ServerGlobalSeq != 0 {
 		t.Fatal("authorization input", seen, result.err)
 	}
-	result.transport.Conn.Close()
-	client.Close()
+	_ = result.transport.Conn.Close()
+	_ = client.Close()
 
 	denied := errors.New("not this OSD")
 	f.policy.Authorize = func(context.Context, AcceptedPeer) error { return denied }
@@ -307,7 +307,7 @@ func TestAcceptAnswersReconnectWithResetAndRunsAuthorizationLast(t *testing.T) {
 	if _, _, err := f.osdPeer(client, SecureMode, osdIdent{id: 3}); err == nil {
 		t.Fatal("denied peer got SERVER_IDENT")
 	}
-	client.Close()
+	_ = client.Close()
 	acceptRefusal(t, <-done, AcceptAuthorization, true, denied)
 	if f.seq != 1 {
 		t.Fatal("a denied peer consumed a global sequence", f.seq)
@@ -341,8 +341,8 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 		}
 		client, server := messengertest.TCPPair(t)
 		done := f.accept(server)
-		f.osdPeer(client, mode, osdIdent{id: 3})
-		client.Close()
+		_, _, _ = f.osdPeer(client, mode, osdIdent{id: 3})
+		_ = client.Close()
 		acceptRefusal(t, <-done, AcceptSignature, false, transport.ErrAuthentication)
 	}
 	// A peer signature corrupted on the wire fails the frame check: GCM in
@@ -351,8 +351,8 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 		f := newAcceptFixture(t, cephx.AES256K, mode)
 		client, server := messengertest.TCPPair(t)
 		done := f.accept(server)
-		f.osdPeer(&tamperingWriter{Conn: client, at: 5}, mode, osdIdent{id: 3})
-		client.Close()
+		_, _, _ = f.osdPeer(&tamperingWriter{Conn: client, at: 5}, mode, osdIdent{id: 3})
+		_ = client.Close()
 		acceptRefusal(t, <-done, AcceptSignature, false, cause)
 	}
 	// A stalled peer ends at the handshake deadline, and a context end
@@ -364,20 +364,20 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) && !isTimeout(err) || time.Since(start) > 2*time.Second {
 		t.Fatal("stalled handshake", err)
 	}
-	client.Close()
+	_ = client.Close()
 	client, server = messengertest.TCPPair(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
 	if _, _, err := Accept(ctx, server, f.policy, time.Minute); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled handshake", err)
 	}
-	client.Close()
+	_ = client.Close()
 	// A partial write of the acceptor's frame ends the handshake; nothing is
 	// published from a connection whose framing broke.
 	client, server = messengertest.TCPPair(t)
 	done := f.accept(&tamperingWriter{Conn: server, at: 2})
-	f.osdPeer(client, CRCMode, osdIdent{id: 3})
-	client.Close()
+	_, _, _ = f.osdPeer(client, CRCMode, osdIdent{id: 3})
+	_ = client.Close()
 	if result := <-done; result.transport != nil || result.err == nil {
 		t.Fatal("published after a corrupted hello", result.err)
 	}
@@ -418,6 +418,6 @@ func TestAcceptPolicyIsComplete(t *testing.T) {
 		if _, err := server.Write([]byte{0}); err == nil {
 			t.Fatal(name, "left the connection open")
 		}
-		client.Close()
+		_ = client.Close()
 	}
 }

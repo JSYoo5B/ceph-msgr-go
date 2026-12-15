@@ -3,6 +3,7 @@ package integration_test
 import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"reflect"
 	"slices"
@@ -33,7 +34,7 @@ func TestCephManagerModulePolicyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { client.Close() })
+	t.Cleanup(func() { _ = client.Close() })
 	initial := nativeManagerSnapshot(t, ctx, client, controlDir, "initial")
 	if len(initial.Manager.AlwaysOnModules) != 6 || len(initial.Manager.ForceDisabledModules) != 0 {
 		t.Fatal("unexpected disposable fixture policy", initial.Manager)
@@ -65,7 +66,7 @@ func TestCephManagerModulePolicyIntegration(t *testing.T) {
 			t.Error("restore always-on fixture modules", err)
 			return
 		}
-		defer admin.Close()
+		defer cleanuptest.Close(admin)
 		for module := range remaining {
 			cmd, _ := newCommand("mgr module enable", map[string]any{"module": module})
 			if _, err := admin.MonCommand(cleanup, cmd); err != nil {

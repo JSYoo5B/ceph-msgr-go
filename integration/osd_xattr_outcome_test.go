@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -46,7 +47,7 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 			t.Error("open explicitly targeted metadata outcome cleanup", err)
 			return
 		}
-		defer cleanup.Close()
+		defer cleanuptest.Close(cleanup)
 		request := osdObjectRequest(oracle,
 			osd.Operation{Code: osd.RemoveXattr, Xattr: osd.XattrInput{Name: name}},
 			osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
@@ -86,9 +87,9 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	armed.Store(true)
 	tail := []byte{0, 0xff, 0x80, 10, 'x', 'a', 't', 't', 'r', '-', 'o', 'n', 'c', 'e', 0}
 	request := osdObjectRequest(oracle,
@@ -158,7 +159,7 @@ func TestCephOSDXattrOutcomeIntegration(t *testing.T) {
 	}
 	armed.Store(false)
 	fresh := mutationConnection(t, c, ctx, oracle)
-	defer fresh.Close()
+	defer cleanuptest.Close(fresh)
 	read, err := fresh.Request(ctx, osdObjectRequest(oracle,
 		osd.Operation{Code: osd.GetXattr, Xattr: osd.XattrInput{Name: name, MaxOutputBytes: uint32(len(value))}},
 		osd.Operation{Code: osd.Read, Length: uint64(len(want) + 32)},

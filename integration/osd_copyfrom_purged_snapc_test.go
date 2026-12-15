@@ -10,6 +10,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
@@ -226,12 +227,6 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	receipt.Source = source
 	codes := []osd.Opcode{osd.CopyFrom, osd.CopyFrom2}
 	destination := func(code osd.Opcode, name string) string { return fmt.Sprintf("copy-purged-%x-%s", code, name) }
-	var watched []string
-	for _, code := range codes {
-		for _, name := range []string{"purged-only", "purged-newest", "pruned-only", "pruned-newest"} {
-			watched = append(watched, destination(code, name))
-		}
-	}
 	observe := func(t *testing.T, label string, objects []string) copyPurgedTrimState {
 		t.Helper()
 		var result struct {
@@ -350,7 +345,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 		dst := destination(code, name)
 		route := poolPlace(t, ctx, 1, dst, "")
 		o := mutationConnection(t, c, ctx, route)
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		label := []byte("seed-" + dst)
 		seq++
 		seedReq := request(route,

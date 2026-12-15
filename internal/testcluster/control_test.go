@@ -86,7 +86,7 @@ func TestControllerFailureReachesWaitingTest(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("fixture %s: control permission denied", name)) {
 			t.Fatal("worker failure became an unbounded wait", err)
 		}
-		os.Remove(filepath.Join(dir, name))
+		_ = os.Remove(filepath.Join(dir, name))
 	}
 }
 

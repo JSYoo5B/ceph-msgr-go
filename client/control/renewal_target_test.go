@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"net/netip"
 	"slices"
@@ -74,7 +75,7 @@ func (f *renewalTargetFixture) dial(ctx context.Context, _, endpoint string) (ne
 			f.proofs = append(f.proofs, renewalProof{endpoint: endpoint, previousGlobalID: previous, oldSecretID: secretID, oldTicket: len(ticket) > 0})
 			f.mu.Unlock()
 		}}
-	go func() { clienttest.Daemon(peer, cfg) }()
+	go func() { _ = clienttest.Daemon(peer, cfg) }()
 	return client, nil
 }
 
@@ -109,7 +110,7 @@ func TestRoutineRenewalPrefersAdmittedMonitor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	initial := c.Snapshot()
 	next := func(phase string) client.AuthIssuerObservation {
 		t.Helper()
@@ -150,7 +151,7 @@ func TestRoutineRenewalPrefersAdmittedMonitor(t *testing.T) {
 	peers := fixture.seedPeers
 	fixture.mu.Unlock()
 	for _, peer := range peers {
-		peer.Close()
+		_ = peer.Close()
 	}
 	if o := next("recovery"); o.Endpoint != renewalOtherMON {
 		t.Fatal("recovery admitted", o.Endpoint)

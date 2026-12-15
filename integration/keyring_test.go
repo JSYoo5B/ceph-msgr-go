@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -56,7 +57,7 @@ func TestCephKeyringIntegration(t *testing.T) {
 			t.Fatal("authenticate from native text keyring", credential.identity, err)
 		}
 		func() {
-			defer client.Close()
+			defer cleanuptest.Close(client)
 			state := client.Snapshot()
 			if state.GlobalID == 0 || state.GlobalID == previousID || state.FSID.String() != options.ExpectedFSID {
 				t.Fatal("keyring identity did not establish a distinct admitted client", state)

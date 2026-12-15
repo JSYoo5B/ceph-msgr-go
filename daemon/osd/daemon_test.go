@@ -15,6 +15,7 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -102,7 +103,7 @@ func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string) *Daemon {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { o.Close() })
+	t.Cleanup(func() { _ = o.Close() })
 	return o
 }
 
@@ -242,7 +243,7 @@ func testManager(t *testing.T) (*mgr.Daemon, *presence.Listener) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
+	t.Cleanup(func() { _ = d.Close() })
 	if _, err := d.WaitRotatingKeys(daemontest.Bounded(t), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +257,7 @@ func testManager(t *testing.T) (*mgr.Daemon, *presence.Listener) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	return d, l
 }
 
@@ -352,7 +353,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 		}
 	}
 	// Closing the daemon ends the MGR session and joins it.
-	o.Close()
+	_ = o.Close()
 	select {
 	case <-s.Done():
 	default:
@@ -387,7 +388,7 @@ func newHeartbeatPair(t *testing.T, clientTicket string, authorize func(context.
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { p.listener.Close() })
+	t.Cleanup(func() { _ = p.listener.Close() })
 	return p
 }
 
@@ -446,7 +447,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 	}
 	// The dialer's end is observed, never judged: the accepted session
 	// reports its end and refuses sends without writing.
-	client.Close()
+	_ = client.Close()
 	if _, err := server.Next(daemontest.Bounded(t)); !errors.Is(err, ErrPeerExpired) {
 		t.Fatal("after the peer closed", err)
 	}
@@ -454,7 +455,7 @@ func TestOSDHeartbeatSessionsExchangePingsAndReportIdentity(t *testing.T) {
 		t.Fatal("send after the peer closed", err)
 	}
 	// The server daemon's Close ends its listener.
-	p.server.Close()
+	_ = p.server.Close()
 	if _, err := p.listener.Accept(daemontest.Bounded(t)); !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("accept after the daemon's Close", err)
 	}
@@ -471,7 +472,7 @@ func TestOSDHeartbeatListenerReportsAnUnboundIdentityAndRecordsRefusals(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close()
+	defer cleanuptest.Close(client)
 	server, err := p.listener.Accept(daemontest.Bounded(t))
 	if err != nil {
 		t.Fatal(err)
@@ -574,7 +575,7 @@ func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { o.Close() })
+	t.Cleanup(func() { _ = o.Close() })
 	if _, err := o.DialManager(daemontest.Bounded(t), 4243, addresses); err == nil {
 		t.Fatal("MGR session over refused addresses")
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -76,7 +77,7 @@ func TestCephOSDMapDeliveryIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer o.Close()
+		defer cleanuptest.Close(o)
 		request := osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: 127})
 		request.MapEpoch = epoch
 		call, cancel := context.WithTimeout(ctx, 3*time.Second)

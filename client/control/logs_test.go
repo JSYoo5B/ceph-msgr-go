@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"testing"
 )
 
@@ -15,7 +16,7 @@ func TestLogWatchRawFieldsMixedCommandsAndLocalWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stream.Close()
+	defer cleanuptest.Close(stream)
 	p.subscription(t, ctx, "log-info", 0)
 	if _, err := c.WatchLogs(ctx, LogOptions{Level: LogDebug}); !errors.Is(err, ErrLogWatchActive) {
 		t.Fatal("second log watch was admitted", err)
@@ -40,6 +41,6 @@ func TestLogWatchRawFieldsMixedCommandsAndLocalWait(t *testing.T) {
 	if err != nil {
 		t.Fatal("closing watch did not release its slot", err)
 	}
-	defer replacement.Close()
+	defer cleanuptest.Close(replacement)
 	p.subscription(t, ctx, "log-sec", 0)
 }

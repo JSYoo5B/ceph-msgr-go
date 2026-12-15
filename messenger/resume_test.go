@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -85,7 +86,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 				t.Fatal(err)
 			}
 			client, peer := net.Pipe()
-			t.Cleanup(func() { client.Close(); peer.Close() })
+			t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 			cfg := freshMDSPeerDefaults()
 			var seen []reconnectFields
 			cfg.Reconnect = func(f transport.Frame, r *transport.Reader, w *transport.Writer) error {
@@ -108,7 +109,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 				}
 				// Like a real server, keep the stream open until the client
 				// finishes admission and closes it.
-				r.Read()
+				_, _ = r.Read()
 				return nil
 			}
 			done := make(chan error, 1)
@@ -118,14 +119,16 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 				if !errors.Is(err, tc.err) {
 					t.Fatal("resume error", err)
 				}
-				client.Close()
-				<-done
+				_ = client.Close()
+				if err := <-done; err != nil {
+					t.Logf("worker exited with %v", err)
+				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			client.Close()
+			_ = client.Close()
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
@@ -146,7 +149,7 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 	// A state without the identifying instance could not advance its
 	// sequence, so it is refused before any frame.
 	client, server := net.Pipe()
-	defer server.Close()
+	defer cleanuptest.Close(server)
 	if _, err := testResume(context.Background(), client, ceph.Address{Type: 2}, nil, SecureMode, 4096, time.Second, state); err == nil {
 		t.Fatal("resume state without a client instance accepted")
 	}
@@ -163,7 +166,7 @@ func newResumableSession(t *testing.T, resume func(context.Context, ResumeState)
 	client, peer := net.Pipe()
 	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 1}}, ClientCookie: 1, ServerCookie: 2, GlobalSeq: 3, GlobalID: 42}
 	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0), Resume: state}, Config{Replies: testReplies, WriteTimeout: time.Second, Resume: resume, ResumeTimeout: 2 * time.Second, MaxUnacked: maxUnacked}, nil, nil)
-	t.Cleanup(func() { s.Fail(ErrClosed); peer.Close(); s.Wait() })
+	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	return s, resumablePeer{r: transport.NewReader(peer, 0), w: transport.NewWriter(peer, 0), c: peer}
 }
 
@@ -203,7 +206,7 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
-	first.c.Close()
+	_ = first.c.Close()
 	second := <-next
 	// PeerSequence 1: the call frame arrived; the Send frame is retransmitted
 	// with its original sequence before anything new.
@@ -260,7 +263,7 @@ func TestStatefulSessionTerminalResumeOutcomes(t *testing.T) {
 		result <- err
 	}()
 	readRequest(t, peer.r)
-	peer.c.Close()
+	_ = peer.c.Close()
 	var unknown *OutcomeUnknownError
 	if err := <-result; !errors.As(err, &unknown) || !errors.Is(err, ErrSessionReset) {
 		t.Fatal("reset must end the session with an unknown outcome", err)
@@ -278,7 +281,7 @@ func TestStatefulSessionTerminalResumeOutcomes(t *testing.T) {
 	s2, peer2 := newResumableSession(t, refused, 0)
 	s2.config.ResumeTimeout = 300 * time.Millisecond
 	s2.Start()
-	peer2.c.Close()
+	_ = peer2.c.Close()
 	<-s2.Done()
 	if dials.Load() < 2 || !errors.Is(s2.Err(), context.DeadlineExceeded) {
 		t.Fatal("bounded retries", dials.Load(), s2.Err())
@@ -323,7 +326,7 @@ func TestStatefulSessionTerminalResumeOutcomes(t *testing.T) {
 	}
 	s5, peer5 := newResumableSession(t, slow, 0)
 	s5.Start()
-	peer5.c.Close()
+	_ = peer5.c.Close()
 	<-block
 	s5.Fail(ErrClosed)
 	s5.Wait()

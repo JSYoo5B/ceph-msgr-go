@@ -214,7 +214,7 @@ func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 		t.Fatalf("populated MgrMap differs from the native decoder's fields:\n got  %+v\n want %+v", got, want)
 	}
 	empty, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-empty"], ceph.MgrMapMessage, 1, 1).Front)
-	if err != nil || empty.Epoch != 1 || empty.ActiveAddresses != nil && len(empty.ActiveAddresses) != 0 || empty.Available || empty.Standbys != nil || empty.Clients != nil {
+	if err != nil || empty.Epoch != 1 || len(empty.ActiveAddresses) != 0 || empty.Available || empty.Standbys != nil || empty.Clients != nil {
 		t.Fatal("empty MgrMap", empty, err)
 	}
 	null, err := DecodeMgr(nativeMessage(t, vectors["mgrmap-null"], ceph.MgrMapMessage, 1, 1).Front)

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -139,7 +140,7 @@ func TestCephSentTellCancellationIntegration(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer c.Close()
+				defer cleanuptest.Close(c)
 				// Control: the unpadded command through the same API is answered,
 				// and no write so far reached the padded size.
 				if result, err := api.call(ctx, c, api.command(0)); err != nil || result.Code != 0 || !strings.Contains(string(result.Data), api.marker) {

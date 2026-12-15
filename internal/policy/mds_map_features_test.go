@@ -70,7 +70,7 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("mode%d/%s", mode, tc.name), func(t *testing.T) {
 				client, peer := net.Pipe()
-				t.Cleanup(func() { client.Close(); peer.Close() })
+				t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 				fixture := fixtureAuthData()
 				if mode == messenger.CRCMode {
 					fixture.Secret = nil
@@ -111,7 +111,7 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 				}
 				if tc.reject {
 					if peerTransport != nil {
-						peerTransport.Conn.Close()
+						_ = peerTransport.Conn.Close()
 						t.Fatal("unsupported MDS encoding produced a transport")
 					}
 					if !errors.Is(err, ceph.ErrFeatures) {
@@ -122,10 +122,10 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 						t.Fatal("supported MDS map feature policy rejected", err)
 					}
 					if peerTransport.Features != want {
-						peerTransport.Conn.Close()
+						_ = peerTransport.Conn.Close()
 						t.Fatal("negotiated MDS map features differ", peerTransport.Features, want)
 					}
-					peerTransport.Conn.Close()
+					_ = peerTransport.Conn.Close()
 				}
 				select {
 				case bits := <-advertised:

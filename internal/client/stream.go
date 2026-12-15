@@ -26,14 +26,14 @@ func FatalSessionError(err error) bool {
 // accounting, admission and stop semantics. In particular, stop runs outside
 // c.Mu because cancellation and session-error inspection may invoke caller
 // code. No registration or network work occurs here.
-func NextStreamItem[T any](ctx context.Context, c *Core, watch context.Context, pollLocked func() (T, bool, error, <-chan struct{}), stop func(error)) (T, error) {
+func NextStreamItem[T any](ctx context.Context, c *Core, watch context.Context, pollLocked func() (T, bool, <-chan struct{}, error), stop func(error)) (T, error) {
 	var zero T
 	for {
 		if err := ctx.Err(); err != nil {
 			return zero, err
 		}
 		c.Mu.Lock()
-		next, available, err, changed := pollLocked()
+		next, available, changed, err := pollLocked()
 		c.Mu.Unlock()
 		if available {
 			return next, nil

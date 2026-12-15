@@ -156,7 +156,7 @@ release candidate is compared with it separately.
 
 ## Development
 
-See `CONTRIBUTING.md` for the check procedure, the [project rules](AGENTS.md), [native scenarios](.github/scenarios/README.md)
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the check procedure, the [project rules](AGENTS.md), [native scenarios](.github/scenarios/README.md)
 and [release procedure](docs/contributing/releasing.md).
 The [verification requirements](SPEC.md#verification-and-completion) distinguish
 unit checks, native codec parity, live interoperability and CI.

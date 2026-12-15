@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -105,7 +106,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("initial revocable client authentication: %q", fmt.Sprint(err))
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if _, err := c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"pg stat"}`)}); err != nil {
 		t.Fatalf("MGR before key revocation: %q", fmt.Sprint(err))
 	}
@@ -131,7 +132,7 @@ func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {
 	for {
 		fresh, rejected := control.Dial(ctx, options)
 		if fresh != nil {
-			fresh.Close()
+			_ = fresh.Close()
 		} else {
 			if !errors.As(rejected, &server) || server.Method != 2 || server.Code >= 0 || !matchesAuthenticationRejection(rejected, server.Method, server.Code) {
 				t.Fatalf("fresh connection did not report explicit server rejection: %q", fmt.Sprint(rejected))

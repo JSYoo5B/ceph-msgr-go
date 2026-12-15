@@ -46,7 +46,7 @@ func requireUnpublishedFailure(t *testing.T, conn *closeRecordingConn, transport
 		t.Error("failed setup left the caller's socket open")
 	}
 	if transport != nil {
-		transport.Conn.Close()
+		_ = transport.Conn.Close()
 		t.Fatal("failed setup phase published a transport")
 	}
 	if err == nil {
@@ -92,7 +92,7 @@ func TestHandshakeAuthenticatedChannelPhaseFailuresPublishNothing(t *testing.T) 
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client, peer := net.Pipe()
-			t.Cleanup(func() { client.Close(); peer.Close() })
+			t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 			fixture := fixtureAuthData()
 			auth := fixture
 			if test.shortSecret {
@@ -111,7 +111,9 @@ func TestHandshakeAuthenticatedChannelPhaseFailuresPublishNothing(t *testing.T) 
 			if test.cfg.Mode == 0 && !errors.As(err, &rejected) {
 				t.Fatal("AUTH_BAD_METHOD lost its rejection", err)
 			}
-			<-done
+			if err := <-done; err != nil {
+				t.Logf("worker exited with %v", err)
+			}
 		})
 	}
 }
@@ -129,7 +131,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 					t.Fatal(err)
 				}
 				client, peer := net.Pipe()
-				t.Cleanup(func() { client.Close(); peer.Close() })
+				t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, freshMDSPeerDefaults()) }()
 				tr, err := testFreshMDS(context.Background(), client, ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
@@ -139,7 +141,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				if tr.Conn != client || tr.GlobalID != 42 || tr.Features != testFeatures || tr.Resume.GlobalID != 42 || tr.Resume.ServerCookie != 17 || tr.Resume.ClientCookie == 0 {
 					t.Fatal("fresh identification published inconsistent state", tr)
 				}
-				tr.Conn.Close()
+				_ = tr.Conn.Close()
 				if err := <-done; err != nil {
 					t.Fatal(err)
 				}
@@ -150,7 +152,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 					t.Fatal(err)
 				}
 				client, peer := net.Pipe()
-				t.Cleanup(func() { client.Close(); peer.Close() })
+				t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 				cfg := freshMDSPeerDefaults()
 				cfg.BadSignature = true
 				done := make(chan error, 1)
@@ -168,7 +170,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 					t.Fatal(err)
 				}
 				client, peer := net.Pipe()
-				t.Cleanup(func() { client.Close(); peer.Close() })
+				t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 				cfg := freshMDSPeerDefaults()
 				cfg.Reconnect = func(f transport.Frame, r *transport.Reader, w *transport.Writer) error {
 					got, err := decodeReconnect(f)
@@ -183,7 +185,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 					if err := w.Write(transport.Frame{Tag: transport.SessionReconnectOK, Segments: [][]byte{e.Data}}); err != nil {
 						return err
 					}
-					r.Read()
+					_, _ = r.Read()
 					return nil
 				}
 				state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, InSeq: 9, Features: testFeatures, GlobalID: 42, instance: testInstance(77, 100)}
@@ -196,7 +198,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				if tr.Conn != client || tr.GlobalID != 42 || tr.Features != testFeatures || tr.PeerSequence != 4 || tr.Resume.GlobalSeq != 101 || tr.Resume.ConnectSeq != 1 || tr.Resume.ServerCookie != 17 {
 					t.Fatal("resume published inconsistent state", tr)
 				}
-				tr.Conn.Close()
+				_ = tr.Conn.Close()
 				if err := <-done; err != nil {
 					t.Fatal(err)
 				}
@@ -218,7 +220,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 						t.Fatal(err)
 					}
 					client, peer := net.Pipe()
-					t.Cleanup(func() { client.Close(); peer.Close() })
+					t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 					cfg := freshMDSPeerDefaults()
 					reconnected := false
 					cfg.Reconnect = func(f transport.Frame, r *transport.Reader, w *transport.Writer) error {

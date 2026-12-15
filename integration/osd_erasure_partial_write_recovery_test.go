@@ -134,7 +134,7 @@ type shardOutage struct {
 // primary.
 func (r *partialWriteRun) adopt(fresh osdFixtureOracle) {
 	r.t.Helper()
-	r.connection.Close()
+	_ = r.connection.Close()
 	r.route = fresh
 	r.connection = mutationConnection(r.t, r.client, r.ctx, fresh)
 }

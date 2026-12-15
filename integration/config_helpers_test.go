@@ -9,6 +9,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -154,7 +155,7 @@ func restoreConfigFixtureSettings(t *testing.T, saved []configFixtureSetting) {
 		t.Error("authenticate fresh controlled-config cleanup", err)
 		return
 	}
-	defer admin.Close()
+	defer cleanuptest.Close(admin)
 	for _, entry := range saved {
 		command := map[string]any{"prefix": "config rm", "who": entry.who, "name": entry.key}
 		if entry.present {

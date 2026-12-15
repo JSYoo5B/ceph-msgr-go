@@ -7,6 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
@@ -40,8 +41,8 @@ type fakeMDSOSD struct {
 }
 
 func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	defer cleanuptest.Close(conn)
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	var ident daemontest.ClientIdent
 	cfg := clienttest.Peer{Role: uint8(ceph.EntityTypeOSD), ClientID: 50, ID: osdID, ServerFeatures: policy.MDSOSDFeatures,
 		HelloEntity:     func(e uint8) { o.mu.Lock(); o.hello = append(o.hello, e); o.mu.Unlock() },
@@ -200,7 +201,7 @@ func TestMDSObjectSessionPresentsTheRankAndCarriesNativeReplies(t *testing.T) {
 	}
 	// The connection breaks after the request was written: the outcome is
 	// unknown and nothing is repeated.
-	peer2.Conn.Close()
+	_ = peer2.Conn.Close()
 	got = <-finished
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || got.reply.Submission.Transaction != 2 {
@@ -368,7 +369,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s2.Close()
+	defer cleanuptest.Close(s2)
 	<-fake.conns
 	for range 2 {
 		go func() { _, _ = s2.Request(ctx, mdsObjectCallRequest()) }()

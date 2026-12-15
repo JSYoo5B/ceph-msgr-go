@@ -829,7 +829,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
 		if s := activeA(); s != nil {
-			s.Close(closing)
+			_ = s.Close(closing)
 		}
 	})
 
@@ -946,7 +946,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 			if s.Status().State == mds.SessionOpen {
 				closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 				defer stop()
-				s.Close(closing)
+				_ = s.Close(closing)
 			}
 		})
 		if !mds.FeatureBitsetHas(s.Status().Open.SupportedFeatures, ceph.CephFSFeatureDelegIno) {
@@ -1372,14 +1372,14 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				e.SameClientReject = reject
 			}
 			if err == nil {
-				s3.Close(ctx)
+				_ = s3.Close(ctx)
 				if e.Blocklisted != nil {
 					t.Error("a blocklisted address instance opened a fresh session")
 				}
 			} else if e.Blocklisted == nil || reject == nil || !reject.Blocklisted && !strings.Contains(reject.Reason, "blocklisted") {
 				t.Errorf("fresh session on the same client failed unexpectedly: %v", err)
 			}
-			conn3.Close()
+			_ = conn3.Close()
 			// A new Client (new address nonce) opens normally.
 			clientB2, _ := client(t, "deny-new", false, nativeControl.mds.Endpoint)
 			e.NewClientGlobalID = clientB2.Snapshot().GlobalID
@@ -1481,7 +1481,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 				t.Fatal("a reconnect after the window was not denied with CLOSE", err)
 			}
 			delete(agents, "window")
-			conn2.Close()
+			_ = conn2.Close()
 			if e.PlacementAfter, err = recoveryObjectPlacement(ctx, clientC, oracle.DataPoolName, e.Object); err != nil {
 				t.Fatal(err)
 			}
@@ -1516,7 +1516,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
 		if sessionE != nil {
-			sessionE.Close(closing)
+			_ = sessionE.Close(closing)
 		}
 	})
 	// The delegation percentage is read when the MDS starts (it is not a
@@ -1767,7 +1767,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		s, a, gid := sessionE, agentE, gidE
 		if s == nil || s.Status().State != mds.SessionOpen {
 			if connE != nil {
-				connE.Close()
+				_ = connE.Close()
 			}
 			connE, s, a, _ = open(t, clientE, "cleanup")
 			sessionE, agentE = s, a

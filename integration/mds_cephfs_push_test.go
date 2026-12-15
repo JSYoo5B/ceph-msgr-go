@@ -488,7 +488,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 			parent.Cleanup(func() {
 				closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 				defer stop()
-				s.Close(closing)
+				_ = s.Close(closing)
 			})
 			*side.agent = startCephFSCapAgent(ctx, s)
 			e := describeMDSSession(side.role, identity, s)

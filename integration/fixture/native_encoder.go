@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/testcontainers/testcontainers-go"
 	containerexec "github.com/testcontainers/testcontainers-go/exec"
 )
@@ -78,7 +80,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	if err != nil {
 		return err
 	}
-	defer log.Close()
+	defer func() { _ = log.Close() }()
 	fmt.Println("Native encoder cache:", *cache)
 	build, stop := context.WithTimeout(ctx, 28*time.Minute)
 	defer stop()
@@ -86,7 +88,9 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image: profileDefaultImage, Entrypoint: []string{"/usr/bin/sleep"}, Cmd: []string{"infinity"},
 			Labels: map[string]string{"ceph-msgr-go.native-encoder": "true"},
-			Mounts: testcontainers.ContainerMounts{testcontainers.BindMount(*cache, "/native-cache")},
+			HostConfigModifier: func(host *container.HostConfig) {
+				host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeBind, Source: *cache, Target: "/native-cache"})
+			},
 		}, Started: true,
 	})
 	terminated := false

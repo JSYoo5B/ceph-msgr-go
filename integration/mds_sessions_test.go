@@ -24,6 +24,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -395,7 +396,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		t.Cleanup(func() {
 			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			s.Close(closing)
+			_ = s.Close(closing)
 		})
 	}
 	// Each case has its own context, so a slow case that passes does not
@@ -422,12 +423,12 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 	// and its msgr2 address is exactly the target every session below uses.
 	if !leaf("mdsmap_selects_active_rank", func(t *testing.T, ctx context.Context) {
 		watcher, _ := mdsCommandClient(t, ctx, identity, freshKey, fresh.MDS.Endpoint, false, func(o *control.Options) { o.EnableMDSMaps = true })
-		defer watcher.Close()
+		defer cleanuptest.Close(watcher)
 		stream, err := mds.WatchMaps(ctx, watcher, fresh.FSCID, mds.MapOptions{})
 		if err != nil {
 			t.Fatal("watch the owned filesystem's MDSMap", err)
 		}
-		defer stream.Close()
+		defer cleanuptest.Close(stream)
 		next, stop := context.WithTimeout(ctx, 30*time.Second)
 		defer stop()
 		u, err := stream.Next(next)
@@ -1373,15 +1374,14 @@ type silencedConn struct {
 	release chan struct{}
 }
 
-func (c *silencedConn) hold() error {
+func (c *silencedConn) hold() {
 	for c.armed.Load() {
 		select {
 		case <-c.release:
-			return nil
+			return
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	return nil
 }
 
 func (c *silencedConn) Read(p []byte) (int, error) {

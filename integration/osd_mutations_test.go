@@ -8,6 +8,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
@@ -69,7 +70,7 @@ func restoreMutationObject(t *testing.T, c *control.Client, oracle osdFixtureOra
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	r := osdObjectRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(original)), Data: original})
 	r.ModificationTime = osd.Time{Seconds: oracle.Seconds, Nanoseconds: oracle.Nanoseconds}
 	if _, err := o.Request(ctx, r); err != nil {
@@ -172,7 +173,7 @@ func TestCephOSDMutationsIntegration(t *testing.T) {
 			for _, op := range tc.ops {
 				ignoredComparison = ignoredComparison || op.Code == osd.CompareExtent && op.Flags&osd.FailOK != 0
 			}
-			if (native.Code != reply.Code && !(ignoredComparison && native.Code == -5 && reply.Code == 0)) || native.Actual.Code != native.Native.Code || !bytes.Equal(native.Actual.Data, native.Native.Data) || native.Actual.Code == 0 && (native.Actual.Seconds != native.Native.Seconds || native.Actual.Nanos != native.Native.Nanos) {
+			if (native.Code != reply.Code && (!ignoredComparison || native.Code != -5 || reply.Code != 0)) || native.Actual.Code != native.Native.Code || !bytes.Equal(native.Actual.Data, native.Native.Data) || native.Actual.Code == 0 && (native.Actual.Seconds != native.Native.Seconds || native.Actual.Nanos != native.Native.Nanos) {
 				t.Fatalf("Go/native code or object differs: Go=%d native=%+v", reply.Code, native)
 			}
 			j := 0
@@ -230,7 +231,7 @@ func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	o := mutationConnection(t, c, ctx, oracle)
 	armed.Store(true)
 	tail := []byte("one explicit append\x00\xff")
@@ -303,7 +304,7 @@ func TestCephOSDMutationRestartIntegration(t *testing.T) {
 	stopped := false
 	defer func() { recoverMutationFixture(t, c, oracle, original, name, stopped) }()
 	o := mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	want := append([]byte{0, 255, 128}, bytes.Repeat([]byte("persisted-by-bluestore"), 512)...)
 	reply, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.WriteFull, Length: uint64(len(want)), Data: want}))
 	if err != nil || reply.Flags&cephosd.FlagOnDisk == 0 {
@@ -331,7 +332,7 @@ func TestCephOSDMutationRestartIntegration(t *testing.T) {
 	oracle = adoptMutationPlacement(t, oracle, native.Placement)
 	publishReplicaOSDRouting(t, dir, oracle)
 	o = mutationConnection(t, c, ctx, oracle)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	read, err := o.Request(ctx, osdObjectRequest(oracle, osd.Operation{Code: osd.Read, Length: uint64(len(want))}))
 	if err != nil || read.Transaction <= reply.Transaction || read.UserVersion != native.Actual.Version || !bytes.Equal(read.Operations[0].Data, want) {
 		t.Fatal("Go readback after restart", err)

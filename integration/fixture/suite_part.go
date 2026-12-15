@@ -192,7 +192,7 @@ func runSuites(ctx context.Context, p profile, steps suiteSteps) error {
 	// Every suite's selection is announced before any suite runs, so a suite
 	// that exits early still leaves the tests of the later suites required.
 	for i, suite := range suiteNames {
-		fmt.Fprintln(steps.stdout, suiteSelectionLine(suite, selected[i]))
+		_, _ = fmt.Fprintln(steps.stdout, suiteSelectionLine(suite, selected[i]))
 	}
 	for i, suite := range suiteNames {
 		selector := p.testRun

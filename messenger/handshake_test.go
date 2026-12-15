@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
@@ -23,7 +24,7 @@ func TestAuthenticatedHandshakeAndContextLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tr.Conn.Close()
+	defer cleanuptest.Close(tr.Conn)
 	cancel()
 	if err := tr.writer.Write(transport.Frame{Tag: transport.Ack, Segments: [][]byte{make([]byte, 8)}}); err != nil {
 		t.Fatal("Dial context closed established connection", err)
@@ -51,13 +52,15 @@ func TestHandshakeRejectsTamperingAndDowngrade(t *testing.T) {
 		if tc.bad && !errors.Is(err, transport.ErrAuthentication) {
 			t.Fatal(err)
 		}
-		<-done
+		if err := <-done; err != nil {
+			t.Logf("worker exited with %v", err)
+		}
 	}
 }
 
 func TestHandshakeCancellation(t *testing.T) {
 	client, server := net.Pipe()
-	defer server.Close()
+	defer cleanuptest.Close(server)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := testHandshake(ctx, client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), SecureMode, 4096, time.Second)
@@ -95,9 +98,11 @@ func TestHandshakeRejectsUnsupportedSessionFlags(t *testing.T) {
 		go func() { done <- handshakePeer(server, auth, messengertest.PeerConfig{Mode: 2, ServerFlags: flags}) }()
 		peerTransport, err := testHandshake(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, auth, SecureMode, 4096, time.Second)
 		if peerTransport != nil {
-			peerTransport.Conn.Close()
+			_ = peerTransport.Conn.Close()
 		}
-		<-done
+		if err := <-done; err != nil {
+			t.Logf("worker exited with %v", err)
+		}
 		if !errors.Is(err, ceph.ErrFeatures) {
 			t.Fatalf("unimplemented session flags %#x were not rejected: %v", flags, err)
 		}
@@ -135,9 +140,11 @@ func TestHandshakeValidatesServerAddressIdentity(t *testing.T) {
 			}()
 			peerTransport, err := testHandshake(context.Background(), client, target, 1, 0, auth, SecureMode, 4096, time.Second)
 			if peerTransport != nil {
-				peerTransport.Conn.Close()
+				_ = peerTransport.Conn.Close()
 			}
-			<-done
+			if err := <-done; err != nil {
+				t.Logf("worker exited with %v", err)
+			}
 			if tc.accepted {
 				if err != nil {
 					t.Fatal("matching target was rejected", err)

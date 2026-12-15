@@ -46,7 +46,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { admin.Close() })
+	t.Cleanup(func() { _ = admin.Close() })
 	saved := captureConfigFixtureSettings(t, ctx, admin)
 	// Empty topology buckets are server-side config-selector fixtures only.
 	// No OSD daemon, OSDMap subscription or Go CRUSH placement is introduced.
@@ -113,7 +113,7 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal("authenticate hostname viewer", hostname, err)
 		}
-		t.Cleanup(func() { c.Close() })
+		t.Cleanup(func() { _ = c.Close() })
 		if hostname == "fixture-host-a" {
 			subject = c
 			fault.cleanupAfterClientClose(t, c)
@@ -162,12 +162,12 @@ func TestCephHostnameConfigIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { logs.Close() })
+	t.Cleanup(func() { _ = logs.Close() })
 	digest, err := subject.WatchDigest(ctx, control.DigestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { digest.Close() })
+	t.Cleanup(func() { _ = digest.Close() })
 	if _, err := digest.Next(ctx); err != nil {
 		t.Fatal("digest did not coexist with hostname-scoped config", err)
 	}

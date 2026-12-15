@@ -59,7 +59,7 @@ func fixtureClient(t *testing.T, timeout time.Duration) (*control.Client, contex
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c, ctx
 }
 

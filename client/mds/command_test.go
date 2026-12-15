@@ -224,7 +224,7 @@ func TestMDSCommandSentDisconnectIsUnknownAndTerminal(t *testing.T) {
 	_, m, peer, ctx, dials := mdsTestOpen(t)
 	done := mdsCommandAsync(m, ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`)})
 	request := peer.next(t)
-	peer.conn.Close()
+	_ = peer.conn.Close()
 	got := mdsCommandReceive(t, ctx, done)
 	var unknown *messenger.OutcomeUnknownError
 	if !errors.As(got.err, &unknown) || got.result.Submission.Transaction != request.Transaction || got.result.Submission.GlobalID != 42 || got.result.Code != 0 || got.result.Data != nil {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
@@ -57,7 +58,7 @@ func TestOSDPGListLocalRejectionNeverSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	peer := <-peers
 	for _, edit := range []func(*PGListRequest){func(r *PGListRequest) { r.PG.Primary = 99 }, func(r *PGListRequest) { r.MapEpoch = 0 }, func(r *PGListRequest) { r.Count = 0 }, func(r *PGListRequest) { r.Cursor = []byte{0} }, func(r *PGListRequest) { r.MaxOutputBytes = 48 }} {
 		r := pgListRequest()
@@ -84,7 +85,7 @@ func TestOSDPGListDecodedResultAndMalformedReply(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer o.Close()
+			defer cleanuptest.Close(o)
 			peer := <-peers
 			r := pgListRequest()
 			if kind == "budget" {
@@ -159,7 +160,7 @@ func TestOSDPGListCancellationAndCloseNeverReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer o.Close()
+			defer cleanuptest.Close(o)
 			peer := <-peers
 			type outcome struct {
 				r PGListReply
@@ -169,7 +170,7 @@ func TestOSDPGListCancellationAndCloseNeverReplay(t *testing.T) {
 			go func() { r, e := o.ListPG(ctx, pgListRequest()); done <- outcome{r, e} }()
 			sent := peer.next(t)
 			if closeConnection {
-				o.Close()
+				_ = o.Close()
 			} else {
 				cancel()
 			}

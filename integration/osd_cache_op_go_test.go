@@ -134,7 +134,7 @@ func cacheOpGoTryFlushOutcome(code int32, o cacheOpGoObservation) error {
 			return errors.New("successful try-flush left the head dirty or unobserved")
 		}
 	case -16:
-		if !tierOpsHolds(o.Snapshot.Tier, cachePoolChanged) || !(tierOpsHolds(o.Snapshot.Base, cachePoolOriginal) || tierOpsHolds(o.Snapshot.Base, cachePoolChanged)) {
+		if !tierOpsHolds(o.Snapshot.Tier, cachePoolChanged) || (!tierOpsHolds(o.Snapshot.Base, cachePoolOriginal) && !tierOpsHolds(o.Snapshot.Base, cachePoolChanged)) {
 			return fmt.Errorf("try-flush %d changed the tier bytes or left a foreign base", code)
 		}
 	default:
@@ -276,7 +276,7 @@ func TestCephOSDCacheOpGoIntegration(t *testing.T) {
 	prepared := false
 	t.Cleanup(func() {
 		for _, c := range clients {
-			c.Close()
+			_ = c.Close()
 		}
 		if prepared {
 			clean, stop := context.WithTimeout(context.Background(), 3*time.Minute)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -47,7 +48,7 @@ func replyV8Watchers(t *testing.T, ctx context.Context, name string) replyV8Watc
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Close()
+	defer cleanuptest.Close(file)
 	data, err := io.ReadAll(io.LimitReader(file, (64<<10)+1))
 	if err != nil || len(data) > 64<<10 {
 		t.Fatal("bounded native watcher inventory", err)

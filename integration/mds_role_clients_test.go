@@ -299,7 +299,7 @@ func (c *stockClientConsumer) session(ctx context.Context, s *mds.ClientSession)
 				if err := sent.Result(bound); err != nil {
 					c.t.Logf("%s CLOSE to %s not acknowledged: %v", c.daemon, e.Entity, err)
 				}
-				s.Close()
+				_ = s.Close()
 			}()
 		}
 	}
@@ -754,7 +754,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	}
 	// Closed by the last cleanup, after the cleanups that remove the Go
 	// daemons' credentials through it.
-	t.Cleanup(func() { admin.Close() })
+	t.Cleanup(func() { _ = admin.Close() })
 	ttl := runningServiceTicketTTL(t, ctx, admin)
 
 	started, err := mgrPeerMDS(ctx, controlDir, "stock-client-start", "start")
@@ -837,7 +837,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		daemon, err := mds.Dial(ctx, mds.Options{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
 			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
 		if err != nil {
-			bound.Close()
+			_ = bound.Close()
 			t.Fatal("Go MDS daemon", entity, err)
 		}
 		if _, err := daemon.WaitRotatingKeys(ctx, 0); err != nil {
@@ -864,7 +864,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		go g.rank.run(run)
 		go g.rank.beacons(run)
 		go g.clients.serve(run, g.messenger)
-		t.Cleanup(func() { stop(); daemon.Close() })
+		t.Cleanup(func() { stop(); _ = daemon.Close() })
 		// The MON may promote it in the epoch after its standby entry, so
 		// a later state counts too.
 		self := g.rank.await(t, ctx, "standby", func(self *cephmds.Daemon, null bool) bool {

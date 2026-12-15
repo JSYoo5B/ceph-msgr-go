@@ -11,6 +11,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -178,9 +179,10 @@ func AuthenticateMDS(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Wri
 		final = response.Data
 	} else {
 		service := ceph.EntityTypeMgr
-		if cfg.Role == 4 {
+		switch cfg.Role {
+		case 4:
 			service = ceph.EntityTypeOSD
-		} else if cfg.Role == 2 {
+		case 2:
 			service = ceph.EntityTypeMDS
 		}
 		parse := func(p []byte) (uint64, bool, uint64, error) {
@@ -250,8 +252,12 @@ func AuthenticateMDS(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Wri
 	expected := cephx.FromKey(key).Signature(tx.Data.Bytes())
 	rx.Active, tx.Active = false, false
 	if mode == 2 {
-		r.EnableSecure(secret[:16], secret[28:40])
-		w.EnableSecure(secret[:16], secret[16:28])
+		if err := r.EnableSecure(secret[:16], secret[28:40]); err != nil {
+			return nil, nil, err
+		}
+		if err := w.EnableSecure(secret[:16], secret[16:28]); err != nil {
+			return nil, nil, err
+		}
 	}
 	p, err = read(transport.AuthSignature)
 	if err != nil {
@@ -282,7 +288,7 @@ func AuthenticateMDS(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Wri
 			return nil, nil, err
 		}
 		if tag == transport.SessionReconnectOK {
-			conn.SetDeadline(time.Time{})
+			_ = conn.SetDeadline(time.Time{})
 			return r, w, nil
 		}
 		if tag != transport.SessionRetry && tag != transport.SessionRetryGlobal {
@@ -355,7 +361,7 @@ func AuthenticateMDS(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Wri
 	if err := write(transport.ServerIdent, ident.Data); err != nil {
 		return nil, nil, err
 	}
-	conn.SetDeadline(time.Time{})
+	_ = conn.SetDeadline(time.Time{})
 	return r, w, nil
 }
 
@@ -363,8 +369,8 @@ func AuthenticateMDS(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Wri
 // client with cfg: it sends a MonMap and an MgrMap, answers keepalives and
 // answers every MON command with an empty success.
 func MDSMonitor(conn net.Conn, cfg Peer) error {
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(3 * time.Second))
+	defer cleanuptest.Close(conn)
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	r, w, err := AuthenticateMDS(conn, cfg)
 	if err != nil {
 		return err
@@ -415,3 +421,6 @@ func MDSMonitor(conn net.Conn, cfg Peer) error {
 		}
 	}
 }
+
+// MDSMonitorUntilDisconnect serves a test that observes only the client's result.
+func MDSMonitorUntilDisconnect(conn net.Conn, cfg Peer) { _ = MDSMonitor(conn, cfg) }

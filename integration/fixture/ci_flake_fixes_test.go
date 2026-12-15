@@ -181,7 +181,9 @@ func TestRelayListensBelowEphemeralRangeAndFailsFastOnBind(t *testing.T) {
 }
 
 func TestCIPrePullsTheTestcontainersReaperWithRetry(t *testing.T) {
-	pull := "docker pull " + testcontainers.ReaperDefaultImage
+	// The replacement lives in an internal package. Keep checking the actual SDK pin until it exposes a public accessor.
+	image := testcontainers.ReaperDefaultImage //nolint:staticcheck // SA1019: see above.
+	pull := "docker pull " + image
 	// Both jobs that start Testcontainers clusters pre-pull the exact reaper
 	// image this module's Testcontainers version runs. Both jobs are reusable.
 	for _, name := range []string{"platform-checks.yml", "native-scenarios.yml"} {
@@ -191,7 +193,7 @@ func TestCIPrePullsTheTestcontainersReaperWithRetry(t *testing.T) {
 		}
 		workflow := string(data)
 		if strings.Count(workflow, pull) != 1 || strings.Count(workflow, "name: Pre-pull the Testcontainers reaper image") != 1 {
-			t.Fatal(name, "must pre-pull the Testcontainers reaper", testcontainers.ReaperDefaultImage)
+			t.Fatal(name, "must pre-pull the Testcontainers reaper", image)
 		}
 	}
 }

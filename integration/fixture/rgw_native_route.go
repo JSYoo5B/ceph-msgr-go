@@ -153,7 +153,7 @@ func runRGWNative(ctx context.Context, project string, p profile, stdout io.Writ
 	if err != nil {
 		return fmt.Errorf("RGW native stream: %w", err)
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 	dir := filepath.Join(project, "integration", "fixture")
 	if err := rgwNativeListed(ctx, dir, name); err != nil {
 		return err

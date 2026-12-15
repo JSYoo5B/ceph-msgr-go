@@ -75,6 +75,8 @@ names the module or build cache) are refused.
 """
 import re
 import unittest
+
+import check_steps
 from pathlib import Path
 
 import go_cache
@@ -260,8 +262,8 @@ def job_problems(name, job_name, job):
     elif locates:
         result.append("%s: locates Go caches it never restores" % where)
     if restored in go_cache.REVISION_FAMILIES:
-        for line in job.splitlines():
-            command = GO_TEST.search(re.sub(r"^(?:- )?run: ?", "", line.strip()))
+        for line in check_steps.expand(job).splitlines():
+            command = GO_TEST.search(re.sub(r'^(?:(?:- )?run: ?|events [^ ]+ )', "", line.strip()))
             if command and not line.strip().startswith("#") and not re.search(r"\s-(?:list|c)\b", command.group(1)) \
                     and not re.search(r"\s-count=1\b", command.group(1)):
                 result.append("%s: runs go test without -count=1 on the restored %s family: %s"

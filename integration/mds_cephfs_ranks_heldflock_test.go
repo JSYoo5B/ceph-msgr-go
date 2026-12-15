@@ -142,7 +142,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		if session != nil {
 			closing, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			session.Close(closing)
+			_ = session.Close(closing)
 		}
 	})
 	native := func(t *testing.T, action string, args ...string) nativeMDSCephFSRanksReceipt {

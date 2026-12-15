@@ -29,7 +29,9 @@ env:
 jobs:
   plan:
     name: Plan the full catalog
-    runs-on: ubuntu-latest
+    # Only this controller's own default-branch revision may refresh caches.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -41,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: main
+          ref: ${{ github.workflow_sha }}
       # The cache locator comes from this workflow's own revision: the tested
       # revision may predate it (tools/go_cache.py). It keys the entry by the
       # tested checkout's go.mod/go.sum files and is removed after use.
@@ -76,6 +78,7 @@ jobs:
       - name: Validate the catalog and select everything
         id: plan
         run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 tools/scenario_plan.py validate
           python3 tools/scenario_plan.py plan --select all > "$RUNNER_TEMP/native-plan.json"
           echo "matrix=$(cat "$RUNNER_TEMP/native-plan.json")" >> "$GITHUB_OUTPUT"
@@ -109,7 +112,7 @@ jobs:
       matrix: ${{ toJSON(fromJSON(needs.plan.outputs.matrix).batches[matrix.batch]) }}
       retention_days: '7'
       diagnostic_retention_days: '14'
-      ref: ${{ needs.plan.outputs.sha }}
+      ref: ${{ github.workflow_sha }}
 
   checks:
     name: Platform checks
@@ -117,13 +120,13 @@ jobs:
     uses: ./.github/workflows/platform-checks.yml
     with:
       matrix: ${{ needs.plan.outputs.checks }}
-      ref: ${{ needs.plan.outputs.sha }}
+      ref: ${{ github.workflow_sha }}
 
   summary:
     name: Full coverage verdict
     needs: [plan, ceph, checks]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Report the batch and platform results

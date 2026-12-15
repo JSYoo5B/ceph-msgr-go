@@ -85,7 +85,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	if err := fixtureRecoveryRead(ctx, c, true); err != nil {
 		t.Fatal("prepare primary MGR", err)
 	}
@@ -104,7 +104,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { stream.Close() })
+	t.Cleanup(func() { _ = stream.Close() })
 	probe := context.WithValue(ctx, namedMonProbeKey{}, true)
 	command := ceph.Command{JSON: []byte(`{"prefix":"mon_status","format":"json"}`)}
 	for _, target := range []struct {
@@ -210,7 +210,7 @@ func TestCephNamedMonitorTellIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { readonly.Close() })
+	t.Cleanup(func() { _ = readonly.Close() })
 	readonlyID := readonly.Snapshot().GlobalID
 	result, err = readonly.MonTellTo(ctx, "b", command)
 	if !errors.As(err, &server) || errors.As(err, &unknown) || errors.As(err, &authentication) || result.Code != -13 || result.Message == "" || server.Code != result.Code || server.Message != result.Message || readonly.Snapshot().GlobalID != readonlyID || readonly.Snapshot().AuthRejection != nil {

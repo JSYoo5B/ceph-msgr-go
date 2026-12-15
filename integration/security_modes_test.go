@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -192,7 +193,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	c, err := control.Dial(ctx, options)
 	if mode == "mon" {
 		if c != nil {
-			c.Close()
+			_ = c.Close()
 			t.Fatal("CRC-only MON accepted the secure-only client")
 		}
 		assertRejection(err)
@@ -202,7 +203,7 @@ func TestCephConnectionModeRejectionIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("secure MON authentication", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
 	if controlDir == "" {
 		t.Fatal("MGR mode recovery requires the disposable fixture control directory")

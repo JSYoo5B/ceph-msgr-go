@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
@@ -116,7 +117,7 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 	started := time.Now()
 	c, err := control.Dial(ctx, options)
 	if c != nil {
-		c.Close()
+		_ = c.Close()
 		t.Fatal("a MON of another cluster was admitted")
 	}
 	mismatches, others := countFSIDMismatches(err)
@@ -130,7 +131,7 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("the fixture FSID was refused", err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	if state := c.Snapshot(); state.FSID.String() != fsid || state.GlobalID == 0 || !state.Monitor.Ready || state.Monitor.MinimumRelease < 20 || state.AuthRejection != nil {
 		t.Fatalf("fixture FSID admission: fsid=%s global_id=%d ready=%t min_mon_release=%d rejection=%v", state.FSID, state.GlobalID, state.Monitor.Ready, state.Monitor.MinimumRelease, state.AuthRejection)
 	}

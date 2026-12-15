@@ -133,7 +133,7 @@ func (e *monEndpoint) serve() {
 }
 
 func (e *monEndpoint) close() {
-	e.listener.Close()
+	_ = e.listener.Close()
 	e.registry().Close()
 	e.wg.Wait()
 }

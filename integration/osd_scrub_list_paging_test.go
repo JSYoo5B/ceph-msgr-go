@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"slices"
 	"testing"
@@ -63,7 +64,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	defer cleanuptest.Close(r)
 	mon := func(call context.Context, fields map[string]string) error {
 		encoded, _ := json.Marshal(fields)
 		_, err := c.MonCommand(call, ceph.Command{JSON: encoded})
@@ -92,7 +93,7 @@ func TestCephOSDScrubListPagingIntegration(t *testing.T) {
 	}
 
 	o := mutationConnection(t, c, ctx, route)
-	defer o.Close()
+	defer cleanuptest.Close(o)
 	target := osd.PGListTarget{Pool: uint64(route.Pool), Seed: route.PG, Primary: route.ID}
 	list := func(interval uint32, after cephosd.ScrubObject, max uint64) (osd.InconsistentReply, error) {
 		return o.ListInconsistent(ctx, osd.InconsistentRequest{MapEpoch: route.Epoch, PG: target, Interval: interval, StartAfter: after, MaxReturn: max, MaxOutputBytes: 64 << 10})

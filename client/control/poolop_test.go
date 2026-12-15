@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -24,7 +25,7 @@ func TestPoolOpSelfManagedAndPoolSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	_ = seen
 	created, err := c.PoolOp(ctx, PoolOpRequest{Pool: 4, Op: SelfManagedSnapshotCreate})
 	if err != nil {
@@ -66,7 +67,7 @@ func TestPoolOpWireAndRefusalsAndUnknownOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
+	defer cleanuptest.Close(c)
 	for name, request := range map[string]PoolOpRequest{
 		"unknown op":            {Pool: 1, Op: 0x01},
 		"snapshot without name": {Pool: 1, Op: PoolSnapshotCreate},

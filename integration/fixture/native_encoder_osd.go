@@ -9,18 +9,6 @@ import (
 	"strconv"
 )
 
-func validateNativeEncoderHeader(name string, fixture map[string]any, segments map[string][]byte, request, event bool) error {
-	return validateNativeEncoderHeaderFor(name, fixture, segments, request, event, false)
-}
-
-func validateNativeEncoderHeaderFor(name string, fixture map[string]any, segments map[string][]byte, request, event, control bool) error {
-	return validateNativeEncoderHeaderClass(name, fixture, segments, request, event, control, 0)
-}
-
-func validateNativeEncoderHeaderClass(name string, fixture map[string]any, segments map[string][]byte, request, event, control bool, requestVersion uint16) error {
-	return validateNativeEncoderHeaderVersions(name, fixture, segments, request, event, control, requestVersion, 0)
-}
-
 func validateNativeEncoderHeaderVersions(name string, fixture map[string]any, segments map[string][]byte, request, event, control bool, requestVersion, replyVersion uint16) error {
 	metadata, ok := fixture["native_header"].(map[string]any)
 	if !ok {

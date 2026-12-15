@@ -10,6 +10,7 @@ import (
 	"fmt"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
@@ -167,7 +168,7 @@ func tierGoOracle(t *testing.T, ctx context.Context, input map[string]any) json.
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer cleanuptest.Close(f)
 	data, err := io.ReadAll(io.LimitReader(f, (512<<10)+1))
 	if err != nil || len(data) > 512<<10 {
 		t.Fatal("tier observer result exceeds bound", err)
@@ -283,7 +284,7 @@ func TestCephOSDTierOpGoIntegration(t *testing.T) {
 	connections := map[int32]*osd.Connection{}
 	defer func() {
 		for _, c := range connections {
-			c.Close()
+			_ = c.Close()
 		}
 	}()
 	seedOf := func(route osdFixtureOracle) uint32 {
