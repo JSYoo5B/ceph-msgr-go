@@ -293,7 +293,9 @@ func (s *ClientSession) send(ctx context.Context, generation, features uint64, o
 	out, err := sendLink(ctx, l, generation, data)
 	if err != nil {
 		n.recordMu.Lock()
-		if had {
+		// OPENs are serialized. Only the Done watcher can remove our
+		// selector during Send. Its deletion must remain final.
+		if _, present := n.reconnect[l]; had && present {
 			n.reconnect[l] = previous
 		} else {
 			delete(n.reconnect, l)

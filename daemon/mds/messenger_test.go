@@ -1120,3 +1120,95 @@ func TestMDSMessengerAdmission(t *testing.T) {
 		t.Fatalf("limited state %+v", st)
 	}
 }
+
+// Link.Send checks Err after the OPEN has published its selector.
+type openAdmissionContext struct {
+	context.Context
+	once            sync.Once
+	arrived, resume chan struct{}
+}
+
+func (c *openAdmissionContext) Err() error {
+	c.once.Do(func() {
+		close(c.arrived)
+		select {
+		case <-c.resume:
+		case <-c.Done():
+		}
+	})
+	return c.Context.Err()
+}
+
+//spec:unit MDS daemon peer and client sessions
+func TestMDSOpenRollbackAfterCleanup(t *testing.T) {
+	for _, prior := range []bool{false, true} {
+		t.Run(fmt.Sprintf("prior=%t", prior), func(t *testing.T) {
+			node, target := startMDSServer(t)
+			n := node.messenger
+			client := mdsMessengerClient(t, true)
+			ctx := daemontest.Bounded(t)
+			if _, err := mdsclient.Open(ctx, client, target); err != nil {
+				t.Fatal(err)
+			}
+			s, err := n.AcceptClient(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l := s.link
+			gen := l.Identity().Generation
+			if prior {
+				n.recordMu.Lock()
+				n.reconnect[l] = mdsReconnectRecord{generation: gen}
+				n.recordMu.Unlock()
+			}
+			gate := &openAdmissionContext{Context: ctx, arrived: make(chan struct{}), resume: make(chan struct{})}
+			release := sync.OnceFunc(func() { close(gate.resume) })
+			defer release()
+			result := clienttest.Go(func() (*Send, error) {
+				return s.Send(gate, gen, cephmds.ClientOutbound{Session: &cephmds.ClientSession{
+					Op: cephmds.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID,
+				}})
+			})
+			select {
+			case <-gate.arrived:
+			case <-ctx.Done():
+				t.Fatal("OPEN never reached admission")
+			}
+			n.recordMu.Lock()
+			record := n.reconnect[l]
+			n.recordMu.Unlock()
+			if !slices.Equal(record.features, mdsTestOpenFeatures) {
+				t.Fatal("missing provisional selector")
+			}
+			l.Close()
+			for {
+				n.mu.Lock()
+				session, changed := n.sessions[l], n.changed
+				n.mu.Unlock()
+				if session == nil {
+					break
+				}
+				select {
+				case <-changed:
+				case <-ctx.Done():
+					t.Fatal("session cleanup stalled")
+				}
+			}
+			release()
+			select {
+			case r := <-result:
+				if !errors.Is(r.Err, messenger.ErrNotSent) || !errors.Is(r.Err, messenger.ErrClosed) {
+					t.Fatal("closed OPEN", r.Err)
+				}
+			case <-ctx.Done():
+				t.Fatal("OPEN rollback stalled")
+			}
+			n.recordMu.Lock()
+			_, retained := n.reconnect[l]
+			n.recordMu.Unlock()
+			if retained {
+				t.Fatal("rollback restored a closed link after cleanup")
+			}
+		})
+	}
+}
