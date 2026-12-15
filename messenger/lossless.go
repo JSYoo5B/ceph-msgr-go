@@ -204,6 +204,8 @@ type LosslessConfig struct {
 	// before it is acknowledged; its value is LinkMessage.Decoded and an
 	// error closes the link with ErrLinkMessageRefused. It runs on the
 	// link's reader with the link locked and must not call the link.
+	// Keep decoding bounded. Send admission, dequeue, state snapshots
+	// and close wait for it. Never wait for work that needs this lock.
 	// DecodeSession is the same with the link and the identity of the
 	// session the message arrived in (whose Addresses must not be
 	// modified), for decoders that depend on the negotiated features or on
@@ -1610,6 +1612,9 @@ func (l *Link) received(attempt uint64, m message.Message) bool {
 	}
 	m.Front, m.Middle, m.Data = slices.Clone(m.Front), slices.Clone(m.Middle), slices.Clone(m.Data)
 	var decoded any
+	// Keep admission, decoding and publication in one critical section.
+	// A reset or transport replacement must not separate the identity
+	// used for decoding from the sequence we acknowledge and deliver.
 	if cfg.Decode != nil || cfg.DecodeSession != nil {
 		var err error
 		if cfg.Decode != nil {
