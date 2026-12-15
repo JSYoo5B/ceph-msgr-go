@@ -38,7 +38,7 @@ import (
 // The membership ends as it began, at a later monmap epoch.
 var capNamedMonTarget = defineCapability("named-mon-target-change",
 	"rename MON c's address to d with c frozen, then let the thawed c rename it back, while one test holds a MonTellTo dial",
-	"OSD=0 MGR_COUNT=2 RUNTIME=container IP_FAMILY=4", nil)
+	"OSD=0 MGR_COUNT=2 RUNTIME=container MAPPED_IPV6=0", nil)
 
 const (
 	namedMonTargetFrom = "c"
@@ -94,20 +94,21 @@ func (m namedMonMap) names() []string {
 }
 
 // namedMonAddArgument returns the "mon add" address that reproduces addrvec
-// exactly: the bare IPv4 address for the default pair v2 3300 and v1 6789,
-// or "<ip>:3300" for a lone default v2 address (MonmapMonitor "mon add" in
+// exactly: the bare IP address for the default pair v2 3300 and v1 6789,
+// or an endpoint on port 3300 for a lone default v2 address (MonmapMonitor "mon add" in
 // ceph/ceph/blob/v20.2.4/src/mon/MonmapMonitor.cc expands the bare address
-// to that pair and gives port 3300 alone the msgr2 type). The CLI accepts
-// no "v2:" prefix there.
+// to that pair and gives port 3300 alone the msgr2 type). Bracket IPv6
+// only for the endpoint, as parsed by CephIPAddr in src/pybind/ceph_argparse.py.
 func namedMonAddArgument(addrvec []namedMonAddress) (string, error) {
 	parse := func(a namedMonAddress, kind string, port uint16) (netip.Addr, bool) {
 		ap, err := netip.ParseAddrPort(a.Addr)
-		return ap.Addr(), err == nil && a.Type == kind && a.Nonce == 0 && ap.Port() == port && ap.Addr().Is4()
+		return ap.Addr(), err == nil && a.Type == kind && a.Nonce == 0 && ap.Port() == port &&
+			ap.Addr().Zone() == "" && !ap.Addr().Is4In6()
 	}
 	switch len(addrvec) {
 	case 1:
 		if ip, ok := parse(addrvec[0], "v2", 3300); ok {
-			return ip.String() + ":3300", nil
+			return netip.AddrPortFrom(ip, 3300).String(), nil
 		}
 	case 2:
 		v2, ok2 := parse(addrvec[0], "v2", 3300)
@@ -116,7 +117,7 @@ func namedMonAddArgument(addrvec []namedMonAddress) (string, error) {
 			return v2.String(), nil
 		}
 	}
-	return "", fmt.Errorf("MON address vector %v is not a default IPv4 MON address", addrvec)
+	return "", fmt.Errorf("MON address vector %v is not a default MON address", addrvec)
 }
 
 // namedMonRenamed checks a later native map against an earlier one: name
