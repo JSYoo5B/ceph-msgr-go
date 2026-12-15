@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import native_terminal
+import periodic
 import scenario_history as history
 import windows_interop
 
@@ -28,7 +29,7 @@ def row(attempt, status="FAIL", **changes):
     report.update(changes)
     return history.normalize((17, attempt, "native"), SOURCE, report, JOB, {
         "result": "failure" if status == "FAIL" else "success",
-        "test_result": "failed" if status == "FAIL" else "passed"})
+        "test_evidence": "completed", "test_result": "failed" if status == "FAIL" else "passed"})
 
 
 class HistoryTests(unittest.TestCase):
@@ -134,6 +135,13 @@ class HistoryTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "platform artifact"):
                 list(history.incoming(self.root, SOURCE, 17, 1, PLAN))
 
+    def test_scheduling_counts_require_a_completed_native_observation(self):
+        partial, cancelled = row(1), row(2)
+        partial["phases"]["test_evidence"] = "partial"
+        cancelled["phases"]["result"] = "cancelled"
+        rows = [partial, cancelled, row(3, "SKIP"), dict(row(4), job="race"), row(5), row(6, "PASS")]
+        self.assertEqual(history.classify(rows)["periodic_counts"], {"suite.a": 2, "suite.b": 2})
+
     def test_writer_retry_annotates_recovered_failure_only_once(self):
         with redirect_stdout(io.StringIO()) as out:
             history.ingest(self.root, [row(1, "PASS"), row(2)], (17, 3))
@@ -144,6 +152,8 @@ class HistoryTests(unittest.TestCase):
     def test_orphan_publication_and_replay_against_real_git(self):
         remote = str(self.root / "bare.git")
         subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+
+        self.assertEqual(periodic.counters(remote), {})
 
         def git(*args):
             return subprocess.check_output(["git", "-C", remote, *args], text=True).strip()
@@ -156,6 +166,7 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(git("rev-parse", history.REF), first)
             history.publish(remote, [row(1), row(2, "PASS")], (17, 3))
             self.assertEqual(git("rev-parse", history.REF + "^"), first)
+            self.assertEqual(periodic.counters(remote), {"suite.a": 2, "suite.b": 2})
             before = git("rev-parse", history.REF)
             with self.assertRaisesRegex(ValueError, "conflicting"):
                 history.publish(remote, [row(1, "PASS")], (17, 3))

@@ -13,6 +13,10 @@ name: Native interoperability scenarios
 on:
   workflow_call:
     inputs:
+      yield_to_release:
+        description: Recheck release activity after the scheduled job leaves the queue
+        type: boolean
+        default: false
       diagnostics_probe:
         description: Verify the archive of one controlled test failure on the workflow revision
         type: boolean
@@ -52,8 +56,8 @@ concurrency:
   cancel-in-progress: false
   queue: max
 
-permissions:
-  contents: read
+# Callers supply contents: read. Periodic also grants actions: read
+# for the release check after leaving the concurrency queue.
 
 defaults:
   run:
@@ -154,6 +158,12 @@ jobs:
         env:
           TESTED_SHA: ${{ inputs.ref || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+      - name: Recheck the release queue before preparing native dependencies
+        id: release_queue
+        if: inputs.yield_to_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/periodic.py guard
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: toolchain
         with:
@@ -365,6 +375,12 @@ jobs:
           test ! -e integration/diagnostics_probe_test.go
           cp tools/testdata/diagnostics_probe.go.txt integration/diagnostics_probe_test.go
           go test -c -o "$RUNNER_TEMP/probe.test" ./integration
+      - name: Stop before starting a fixture during release coverage
+        id: release_launch
+        if: inputs.yield_to_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/periodic.py guard
       # The cleanup inventory's baseline: what the engine held before the
       # runner, and the runner's private TMPDIR and process token
       # (tools/native_inventory.py). Without it the record is inconclusive.
@@ -572,6 +588,7 @@ jobs:
             evidence_family ${{ steps.evidence_family.outcome }} ${{ steps.evidence_family.conclusion }}
             checkout ${{ steps.checkout.outcome }} ${{ steps.checkout.conclusion }}
             bind_commit ${{ steps.bind_commit.outcome }} ${{ steps.bind_commit.conclusion }}
+            release_queue ${{ steps.release_queue.outcome }} ${{ steps.release_queue.conclusion }}
             toolchain ${{ steps.toolchain.outcome }} ${{ steps.toolchain.conclusion }}
             go_cache ${{ steps.go_cache.outcome }} ${{ steps.go_cache.conclusion }}
             go_cache_restore ${{ steps.go_cache_restore.outcome }} ${{ steps.go_cache_restore.conclusion }}
@@ -591,6 +608,7 @@ jobs:
             osd_native_clients ${{ steps.osd_native_clients.outcome }} ${{ steps.osd_native_clients.conclusion }}
             reaper_pull ${{ steps.reaper_pull.outcome }} ${{ steps.reaper_pull.conclusion }}
             probe_build ${{ steps.probe_build.outcome }} ${{ steps.probe_build.conclusion }}
+            release_launch ${{ steps.release_launch.outcome }} ${{ steps.release_launch.conclusion }}
             inventory_before ${{ steps.inventory_before.outcome }} ${{ steps.inventory_before.conclusion }}
           DISCOVERY_PATCH: ${{ inputs.campaign == 'discovery' && matrix.release || '' }}
           DIAGNOSTICS_PROBE: ${{ inputs.diagnostics_probe }}
