@@ -323,14 +323,14 @@ view does not decode.
 A protocol data type the public API exposes is declared in a public package,
 never re-exported from an internal one. No exported identifier outside
 `internal/` is a type alias of an internal type, or a const or var whose
-value is an internal identifier (`ceph/public_api_test.go` refuses one). A
+value is an internal identifier (`internal/apiinventory/public_api_test.go` refuses one). A
 public constant of a public type converted from an internal value is its own
 declaration. Encode and decode logic is never public.
 
 No exported function, method, field, variable, constant or type outside
 `internal/` has a type from an internal package in its signature, its type or
 its fields, including fields and methods promoted from unexported types
-(`ceph/public_types_test.go` refuses one). The frame reader and writer of a
+(`internal/apiinventory/public_types_test.go` refuses one). The frame reader and writer of a
 `messenger.Transport` are unexported; the packages of this module reach them
 through `internal/framelink`, which `messenger` installs at initialization,
 and the negotiated compression is reported as `messenger.Compression`.
@@ -349,7 +349,7 @@ aborted frames, compression, session faults) are declared in `messenger`;
 `internal/transport` cannot import `messenger`, so `messenger` installs the
 kinds its frame-layer sentinels wrap at initialization. Entry-point errors
 specific to one API are declared with it (`client/*`, `daemon/*`).
-`ceph/public_errors_test.go` lists every exported sentinel of the internal
+`internal/apiinventory/public_errors_test.go` lists every exported sentinel of the internal
 packages and refuses one without a public counterpart; an unexported
 sentinel that reaches a caller is pinned by a test in its own package
 (`internal/client` `errAuthRefreshBarrier`).

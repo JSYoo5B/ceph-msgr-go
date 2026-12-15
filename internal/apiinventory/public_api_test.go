@@ -1,4 +1,4 @@
-package ceph
+package apiinventory
 
 import (
 	"go/ast"
@@ -128,7 +128,7 @@ func TestProductModuleFileAcceptsEitherLineEnding(t *testing.T) {
 // internal package. Protocol data types are declared in the public ceph/*
 // packages instead, and internal code uses them.
 func TestPublicPackagesReexportNoInternalIdentifier(t *testing.T) {
-	root, err := filepath.Abs("..")
+	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
