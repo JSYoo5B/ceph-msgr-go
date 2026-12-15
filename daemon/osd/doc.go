@@ -498,8 +498,8 @@
 // deep; OSD::handle_fast_scrub requires a MON or MGR peer and the fsid) and
 // MOSDForceRecovery 151 (versions above: fsid, forced_pgs, options;
 // OSD::handle_fast_force_recovery requires a MON or MGR peer). A client or MGR
-// MCommand 97 to the OSD is answered -EACCES unless the session caps are allow
-// * (OSD::handle_command); it belongs to part 4.
+// MCommand 97 to the OSD is answered -EACCES unless the session caps are
+// allow * (OSD::handle_command). This exchange belongs to part 4.
 //
 // OSD to MGR (MgrClient in mgr/MgrClient.cc):
 //
