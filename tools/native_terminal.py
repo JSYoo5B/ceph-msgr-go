@@ -224,6 +224,7 @@ def record(env, directory):
         "run_attempt": attempt,
         "result": "failure" if env["RESULT"] == "success" and not accepted else env["RESULT"],
         "job_result_before_record": env["RESULT"],
+        "go_version": env.get("GO_VERSION") or UNOBSERVED,
         "image": env["IMAGE"],
         "image_id": env.get("PULLED_IMAGE_ID") or UNOBSERVED,
         **phases,

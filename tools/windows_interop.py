@@ -476,6 +476,9 @@ def verify_fixture(row, suites, record, *, evidence, build, env, project, wsl, f
         record["fixture_provider"] = fixture_provider(manifest)
         record["daemon_version"] = daemon_version
         record["profile"] = fixture_profile(manifest)
+        # Keep the resolved image beside the pinned multi-platform reference.
+        # The live manifest itself disappears at fixture cleanup.
+        record["image_id"] = manifest.get("image_id")
         check_relay(proxy, peers["mon.a"])
         require_provider_running(provider)
         record["windows_relay_admission"] = True

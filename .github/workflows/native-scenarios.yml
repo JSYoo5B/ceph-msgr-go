@@ -592,6 +592,7 @@ jobs:
           QUALIFICATION: ${{ inputs.release_retry }}
           CLEANUP_OUTCOME: ${{ steps.inventory_after.outcome }}
           PULLED_IMAGE_ID: ${{ steps.image_pull.outputs.image_id }}
+          GO_VERSION: ${{ steps.toolchain.outputs.go-version }}
           TEST_OUTCOME: ${{ steps.ceph.outcome }}
           EVIDENCE_PILOT: ${{ steps.evidence_family.outputs.family != '' }}
           EVIDENCE_COLLECTION: ${{ steps.evidence.outcome }}
