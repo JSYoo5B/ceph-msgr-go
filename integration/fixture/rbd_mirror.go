@@ -559,7 +559,7 @@ func (c *fixtureCluster) rbdMirrorStart(ctx context.Context, s *rbdMirrorScope) 
 
 	before := rbdMirrorPayload(rbdMirrorImageSize, rbdMirrorSeedBefore)
 	r.Initial.Bytes = len(before)
-	if err := c.Container.CopyToContainer(ctx, before, "/tmp/rbd-mirror-seed", 0o600); err != nil {
+	if err := c.CopyToContainer(ctx, before, "/tmp/rbd-mirror-seed", 0o600); err != nil {
 		return err
 	}
 	spec := rbdMirrorPool + "/" + rbdMirrorImage
@@ -639,7 +639,7 @@ func (c *fixtureCluster) rbdMirrorCut(ctx context.Context, s *rbdMirrorScope) er
 	after := rbdMirrorPayload(rbdMirrorImageSize, rbdMirrorSeedBefore)
 	copy(after[rbdMirrorPatchAt:], patch)
 	r.Cut.PatchOffset, r.Cut.PatchBytes = rbdMirrorPatchAt, len(patch)
-	if err := c.Container.CopyToContainer(ctx, rbdMirrorDiff(rbdMirrorImageSize, rbdMirrorPatchAt, patch), "/tmp/rbd-mirror-patch.diff", 0o600); err != nil {
+	if err := c.CopyToContainer(ctx, rbdMirrorDiff(rbdMirrorImageSize, rbdMirrorPatchAt, patch), "/tmp/rbd-mirror-patch.diff", 0o600); err != nil {
 		return err
 	}
 	spec := rbdMirrorPool + "/" + rbdMirrorImage

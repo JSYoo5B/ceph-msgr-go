@@ -412,7 +412,7 @@ func mgrTellPublish(out, name string, value any) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func(name string) { _ = os.Remove(name) }(file.Name())
 	_, writeErr := file.Write(append(data, '\n'))
 	if err = errors.Join(writeErr, file.Chmod(0644), file.Close()); err != nil {
 		return err

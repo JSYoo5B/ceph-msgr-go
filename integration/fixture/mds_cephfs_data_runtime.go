@@ -327,7 +327,7 @@ func (c *fixtureCluster) mdsCephFSDataLogLines(ctx context.Context) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	data, err := io.ReadAll(io.LimitReader(reader, mdsCephFSDataCapLogBytes+1))
 	if err != nil {
 		return nil, err

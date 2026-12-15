@@ -35,7 +35,7 @@ func main() {
 
 func run(dirs []string, out io.Writer) error {
 	if len(dirs) == 0 {
-		return errors.New("usage: testdecls DIR...")
+		return errors.New("usage: testdecls DIR [DIR ...]")
 	}
 	encoder := json.NewEncoder(out)
 	for _, dir := range dirs {

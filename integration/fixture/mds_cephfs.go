@@ -53,7 +53,7 @@ const mdsCephFSFlockOwner uint64 = 0x8000000063657068
 // place of its default suite: the shared held-FLOCK variant of the recovery
 // acceptance, because the recovery recipe performs the fixture's only owned
 // MDS restart. It uses only actions the metadata fixture already admits.
-var capExclusiveMDSCephFS = defineExclusiveCapability(fixtureMDSCephFS, "exclusive-mds-cephfs",
+var _ = defineExclusiveCapability(fixtureMDSCephFS, "exclusive-mds-cephfs",
 	"run one test alone on a fresh MDS CephFS metadata fixture",
 	"MDS_FRESH=1 MDS_CEPHFS=1", nil)
 
@@ -533,12 +533,12 @@ func validFcntlProbes(results []mdsCephFSFcntlResult, set []mdsCephFSFcntlProbe)
 		if r.Type != want.Type || r.Start != want.Start || r.Length != want.Length {
 			return false
 		}
-		switch {
-		case r.Errno == 0:
+		switch r.Errno {
+		case 0:
 			if !r.Acquired || !r.Unlocked || g != (mdsCephFSFcntlGetlk{Type: "u", Start: r.Start, Length: r.Length}) {
 				return false
 			}
-		case r.Errno == 11:
+		case 11:
 			if r.Acquired || r.Unlocked || g.Type != "w" && g.Type != "r" || g.Type == "r" && r.Type == "r" || g.Start < 0 || g.Length < 0 || !overlaps(r.Start, r.Length, g.Start, g.Length) {
 				return false
 			}
@@ -1179,7 +1179,7 @@ func (c *fixtureCluster) finishMDSCephFS(ctx context.Context) error {
 			}
 			return true
 		}
-		err := config.Delete(ctx)
+		err := config.Remove(ctx)
 		fail(err)
 		return err == nil
 	}

@@ -105,7 +105,7 @@ var mdsCephFSCompletionRuntimeKinds = map[string]struct {
 // capExclusiveMDSCephFSCompletion admits one test alone on a fresh
 // completion fixture in place of its default suite (the split reconnect),
 // with only the actions the completion fixture already admits.
-var capExclusiveMDSCephFSCompletion = defineExclusiveCapability(fixtureMDSCephFSCompletion, "exclusive-mds-cephfs-completion",
+var _ = defineExclusiveCapability(fixtureMDSCephFSCompletion, "exclusive-mds-cephfs-completion",
 	"run one test alone on a fresh MDS CephFS completion fixture",
 	"MDS_FRESH=1 MDS_CEPHFS_COMPLETION=1", nil)
 
@@ -1010,7 +1010,7 @@ func (c *fixtureCluster) mdsCephFSCompletionLogLines(ctx context.Context) ([]str
 	if err != nil {
 		return nil, err
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	buffered := bufio.NewReaderSize(io.LimitReader(reader, mdsCephFSCompletionLogBytes), 64<<10)
 	var lines []string
 	for {
@@ -2099,7 +2099,7 @@ func (c *fixtureCluster) finishMDSCephFSCompletion(ctx context.Context) error {
 			}
 			return true
 		}
-		err := config.Delete(ctx)
+		err := config.Remove(ctx)
 		fail(err)
 		return err == nil
 	}

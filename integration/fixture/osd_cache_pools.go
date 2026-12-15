@@ -148,7 +148,7 @@ func finishIgnoreCacheResources(ctx context.Context, c *fixtureCluster, out stri
 	}
 	for _, role := range []string{"rw", "ro", "base"} {
 		role := role
-		if err = mutate("remove-client-"+role, func() error { return resources.Clients[role].Delete(ctx) }); err != nil {
+		if err = mutate("remove-client-"+role, func() error { return resources.Clients[role].Remove(ctx) }); err != nil {
 			return err
 		}
 		_, e := c.cluster.Ceph(ctx, "auth", "get", plan.Clients[role])

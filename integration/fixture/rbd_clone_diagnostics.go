@@ -46,7 +46,7 @@ func readRBDClonePhase(out, token, action string, id int64) rbdClonePhase {
 	if err != nil {
 		return invalid
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(info, opened) {
 		return invalid

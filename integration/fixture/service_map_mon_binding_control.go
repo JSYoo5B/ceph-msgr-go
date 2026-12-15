@@ -115,9 +115,9 @@ func (c *fixtureCluster) serviceMapMonBindingRun(ctx context.Context, out string
 		return
 	}
 	marker := filepath.Join(out, "service-map-mon-binding."+r.Token+".ready")
-	defer os.Remove(marker)
+	defer func(name string) { _ = os.Remove(name) }(marker)
 	input := ceph.NewNativeInput()
-	defer input.Close()
+	defer func() { _ = input.Close() }()
 	type result struct {
 		data []byte
 		err  error
@@ -149,7 +149,7 @@ func (c *fixtureCluster) serviceMapMonBindingRun(ctx context.Context, out string
 		case <-ctx.Done():
 			r.Error = ctx.Err().Error()
 		}
-		input.Close()
+		_ = input.Close()
 		res := <-done
 		decodeServiceMapMonInterrupt(r, res.data, res.err)
 		return
@@ -161,11 +161,11 @@ func (c *fixtureCluster) serviceMapMonBindingRun(ctx context.Context, out string
 	if err != nil {
 		// Without a stop the second reads would show nothing: end the oracle.
 		r.StopError = err.Error()
-		input.Close()
+		_ = input.Close()
 	} else if err = input.Write(ctx, []byte("resume\n")); err != nil {
 		r.StopError = "resume not delivered: " + err.Error()
 	}
-	input.Close()
+	_ = input.Close()
 	res := <-done
 	decodeServiceMapMonInterrupt(r, res.data, res.err)
 }

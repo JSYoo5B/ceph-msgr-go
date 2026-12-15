@@ -188,7 +188,7 @@ func writeCopyReceipt(out, name string, receipt any) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func(name string) { _ = os.Remove(name) }(file.Name())
 	if _, err = file.Write(raw); err == nil {
 		err = file.Chmod(0644)
 	}

@@ -74,10 +74,10 @@ func (f *fakeShardHistory) copyStore(context.Context, int, shardHistoryReader) (
 }
 
 func (f *fakeShardHistory) run(_ context.Context, argv []string, _ int) (int, []byte, []byte, error) {
-	switch {
-	case argv[0] == "cat":
+	switch argv[0] {
+	case "cat":
 		return 0, []byte(f.whoami), nil, f.step("whoami " + argv[1])
-	case argv[0] == "sh":
+	case "sh":
 		return 0, []byte(f.layout), nil, f.step("layout " + argv[len(argv)-1])
 	}
 	op := argv[len(argv)-1]
@@ -452,7 +452,7 @@ func TestShardHistoryCommandRequiresItsDiagnostics(t *testing.T) {
 		out  []byte
 		err  error
 	}
-	run := func(steps ...step) (int, []byte, []byte, error, [][]string) {
+	run := func(steps ...step) (int, []byte, []byte, [][]string, error) {
 		var calls [][]string
 		code, stdout, stderr, err := runShardHistoryCommand(func(argv []string, limit int) (int, []byte, error) {
 			calls = append(calls, argv)
@@ -462,9 +462,9 @@ func TestShardHistoryCommandRequiresItsDiagnostics(t *testing.T) {
 			s := steps[len(calls)-1]
 			return s.code, s.out, s.err
 		}, []string{"tool", "--op", "log"}, 64)
-		return code, stdout, stderr, err, calls
+		return code, stdout, stderr, calls, err
 	}
-	code, stdout, stderr, err, calls := run(step{0, []byte("{}"), nil}, step{0, []byte("warning"), nil})
+	code, stdout, stderr, calls, err := run(step{0, []byte("{}"), nil}, step{0, []byte("warning"), nil})
 	if err != nil || code != 0 || string(stdout) != "{}" || string(stderr) != "warning" || len(calls) != 2 {
 		t.Fatal("a read command with diagnostics:", code, stdout, stderr, err)
 	}
@@ -475,7 +475,7 @@ func TestShardHistoryCommandRequiresItsDiagnostics(t *testing.T) {
 		t.Fatal("collection command:", got)
 	}
 	// The tool's own exit code is the caller's to judge, with its diagnostics.
-	if code, _, stderr, err, _ := run(step{1, nil, nil}, step{0, []byte("PG not found"), nil}); err != nil || code != 1 || string(stderr) != "PG not found" {
+	if code, _, stderr, _, err := run(step{1, nil, nil}, step{0, []byte("PG not found"), nil}); err != nil || code != 1 || string(stderr) != "PG not found" {
 		t.Fatal("a refused tool run:", code, stderr, err)
 	}
 	// A collection that fails without a transport error returned no usable
@@ -488,13 +488,13 @@ func TestShardHistoryCommandRequiresItsDiagnostics(t *testing.T) {
 		"negative code":          {-1, nil, nil},
 		"transport error":        {0, nil, errors.New("exec stream closed")},
 	} {
-		code, stdout, stderr, err, calls := run(step{0, []byte("{}"), nil}, collection)
+		code, stdout, stderr, calls, err := run(step{0, []byte("{}"), nil}, collection)
 		if err == nil || stdout != nil || stderr != nil || len(calls) != 2 {
 			t.Errorf("%s: code %d stdout %q stderr %q err %v", name, code, stdout, stderr, err)
 		}
 	}
 	// A failed command is not followed by a collection.
-	if _, stdout, stderr, err, calls := run(step{0, nil, errors.New("exec failed")}); err == nil || stdout != nil || stderr != nil || len(calls) != 1 {
+	if _, stdout, stderr, calls, err := run(step{0, nil, errors.New("exec failed")}); err == nil || stdout != nil || stderr != nil || len(calls) != 1 {
 		t.Fatal("a command that did not run:", err, len(calls))
 	}
 }

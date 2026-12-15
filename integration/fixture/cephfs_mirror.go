@@ -219,7 +219,7 @@ type cephFSMirrorStatus struct {
 func projectCephFSMirrorStatus(status cephfsmirror.DirectoryStatus, err error, at float64) cephFSMirrorStatus {
 	p := cephFSMirrorStatus{At: at, Ready: status.Ready, MappingState: status.MappingState, InstanceID: status.InstanceID, Daemon: status.DaemonName,
 		PeerID: status.PeerID, State: status.State, FailureReason: status.FailureReason, SnapsSynced: status.SnapshotsSynced, SnapsDeleted: status.SnapshotsDeleted,
-		SnapsRenamed: status.SnapsRenamed, DaemonProblems: status.DaemonProblems}
+		SnapsRenamed: status.SnapshotsRenamed, DaemonProblems: status.DaemonProblems}
 	if err != nil {
 		p.Error = err.Error()
 	}

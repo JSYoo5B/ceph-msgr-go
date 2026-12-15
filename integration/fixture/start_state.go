@@ -954,7 +954,7 @@ func writeStartStateFile(out, name string, data []byte, mode os.FileMode) error 
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func(name string) { _ = os.Remove(name) }(tmp.Name())
 	_, err = tmp.Write(append(data, '\n'))
 	err = errors.Join(err, tmp.Chmod(mode), tmp.Close())
 	if err != nil {

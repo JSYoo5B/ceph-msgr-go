@@ -647,7 +647,7 @@ func checkRBDBaseBlobs(out string, blobs map[string]rbdBaseBlob) error {
 			return err
 		}
 		data, err := io.ReadAll(io.LimitReader(file, rbdBaseBlobLimit+1))
-		file.Close()
+		_ = file.Close()
 		if err != nil {
 			return err
 		}
@@ -1142,7 +1142,7 @@ func (c *fixtureCluster) finishRBDBase(ctx context.Context) error {
 			}
 			return true
 		}
-		err := config.Delete(ctx)
+		err := config.Remove(ctx)
 		fail(err)
 		return err == nil
 	}

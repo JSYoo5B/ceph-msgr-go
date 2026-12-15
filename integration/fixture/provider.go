@@ -692,7 +692,7 @@ func (c *fixtureCluster) waitReady(ctx context.Context, managers bool) error {
 // RunNativeCommand deliberately kills descendants at completion, so it cannot
 // launch the oracle worker or relay. Container termination bounds their life.
 func (c *fixtureCluster) launch(ctx context.Context, args ...string) error {
-	code, output, err := c.Container.Exec(ctx, args)
+	code, output, err := c.Exec(ctx, args)
 	if output != nil {
 		_, readErr := io.Copy(io.Discard, output)
 		err = errors.Join(err, readErr)

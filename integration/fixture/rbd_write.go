@@ -493,7 +493,7 @@ func checkRBDWriteBlobs(out, action string, blobs map[string]rbdBaseBlob) error 
 			return err
 		}
 		data, err := io.ReadAll(io.LimitReader(file, rbdBaseBlobLimit+1))
-		file.Close()
+		_ = file.Close()
 		if err != nil {
 			return err
 		}

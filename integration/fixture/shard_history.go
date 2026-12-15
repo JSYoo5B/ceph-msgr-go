@@ -599,7 +599,7 @@ func (e *dockerShardHistory) copyStore(ctx context.Context, osd int, to shardHis
 	if err != nil {
 		return 0, err
 	}
-	defer source.Content.Close()
+	defer func() { _ = source.Content.Close() }()
 	if !source.Stat.Mode.IsDir() {
 		return 0, errors.New("the OSD data path is not a directory")
 	}

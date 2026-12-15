@@ -418,8 +418,8 @@ func TestMDSFreshOracleAcceptsTheMultiRankTopology(t *testing.T) {
 	x.mds["info"] = map[string]any{"gid_51": x.info, "gid_52": second}
 	x.owned = map[string]bool{x.name + ".a": true, x.name + ".b": true, x.name + ".c": true}
 	x.status.MaxMDS = 2
-	x.status.Active = append(x.status.Active, cephfs.MDSStatus{Name: x.name + ".b", GID: 52, Rank: 1, State: "up:active", Owned: true})
-	x.status.Standby = []cephfs.MDSStatus{{Name: x.name + ".c", GID: 53, Rank: -1, State: "up:standby", Owned: true}}
+	x.status.Active = append(x.status.Active, cephfs.MDSDaemonStatus{Name: x.name + ".b", GID: 52, Rank: 1, State: "up:active", Owned: true})
+	x.status.Standby = []cephfs.MDSDaemonStatus{{Name: x.name + ".c", GID: 53, Rank: -1, State: "up:standby", Owned: true}}
 	x.dumpEdit = func(d map[string]any) { d["standbys"] = []any{map[string]any{"name": x.name + ".c", "gid": 53}} }
 	got, err := x.parse()
 	if err != nil || got.MDS.Rank != 0 || got.MDS.GID != 51 {

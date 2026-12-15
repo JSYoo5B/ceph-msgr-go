@@ -25,5 +25,5 @@ const sessionMarkerPrefix = "Testcontainers session: "
 // announceSession writes the marker line before the runner creates any
 // Docker resource.
 func announceSession(w io.Writer) {
-	fmt.Fprintf(w, "%s%s\n", sessionMarkerPrefix, testcontainers.SessionID())
+	_, _ = fmt.Fprintf(w, "%s%s\n", sessionMarkerPrefix, testcontainers.SessionID())
 }

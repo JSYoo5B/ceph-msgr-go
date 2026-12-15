@@ -73,7 +73,7 @@ var capMDSWritebackMixed = defineCapability("mds-writeback-mixed",
 // capExclusiveMDSCephFSData admits one test alone on the owned data fixture
 // in place of its default suite (the cap-send recovery), with only the
 // actions the data fixture already admits.
-var capExclusiveMDSCephFSData = defineExclusiveCapability(fixtureMDSCephFSData, "exclusive-mds-cephfs-data",
+var _ = defineExclusiveCapability(fixtureMDSCephFSData, "exclusive-mds-cephfs-data",
 	"run one test alone on the owned MDS CephFS data fixture",
 	"MDS_FRESH=1 MDS_CEPHFS_DATA=1", nil)
 
@@ -192,7 +192,7 @@ func (c *fixtureCluster) mdsCephFSDataOSDLogLines(ctx context.Context) ([]string
 	if err != nil {
 		return nil, err
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	data, err := io.ReadAll(io.LimitReader(reader, mdsCephFSDataCapLogBytes+1))
 	if err != nil {
 		return nil, err

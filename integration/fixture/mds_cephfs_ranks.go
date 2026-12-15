@@ -2066,7 +2066,7 @@ func (c *fixtureCluster) finishMDSCephFSRanks(ctx context.Context) error {
 			}
 			return true
 		}
-		err := config.Delete(ctx)
+		err := config.Remove(ctx)
 		fail(err)
 		return err == nil
 	}
