@@ -23,8 +23,11 @@ QUEUE_KEY = re.compile(r"^\s*-?\s*['\"]?queue['\"]?\s*:")
 # None means the workflow as a whole. Keeping one queue per batch avoids
 # putting hundreds of matrix jobs in the same 100-entry pending queue.
 STANDALONE = "ceph-native-standalone"
+PUBLISH = "required-requested-ci"
 QUEUES = {
     "ci-command.yml": {"serve": GROUP},
+    "ci-command-request.yml": {"request": PUBLISH, "report": PUBLISH},
+    "requested-ci-gate.yml": {"evaluate": PUBLISH},
     "native-scenarios.yml": {None: "ceph-native-batch"},
     "platform-checks.yml": {"race": STANDALONE, "windows-ceph": STANDALONE},
     "msgr-capture-poc.yml": {"live": STANDALONE},

@@ -129,9 +129,16 @@ class QueueWorkflowTest(unittest.TestCase):
         source = (root / ".github/workflows/ci-command.yml").read_text()
         lint.command_queue_source(source)
         pipeline = (root / ".github/workflows/ci-command-request.yml").read_text()
-        # The called pipeline holds no group of its own and no queue key.
-        self.assertNotIn("concurrency", pipeline)
-        self.assertNotRegex(pipeline, lint.QUEUE_KEY.pattern[1:].join(["(?m)^", ""]))
+        # Only publishers share the status queue. Holding it across the native
+        # run would block all other pull requests from updating their status.
+        for name, owners in (("ci-command-request.yml", ("request", "report")),
+                             ("requested-ci-gate.yml", ("evaluate",))):
+            text = (root / ".github/workflows" / name).read_text()
+            self.assertEqual(lint.QUEUES[name], dict.fromkeys(owners, "required-requested-ci"))
+            self.assertEqual(text.count("concurrency:"), len(owners))
+            lint.queue_source(name, text)
+            with self.assertRaises(ValueError):
+                lint.queue_source(name, text.replace("group: required-requested-ci", "group: other", 1))
         self.assertIn('context="ci-command/run-$GITHUB_RUN_ID/attempt-$GITHUB_RUN_ATTEMPT"', pipeline)
         self.assertEqual(pipeline.count("actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}"), 2)
         self.assertIn("needs.request.outputs.sha", pipeline)
