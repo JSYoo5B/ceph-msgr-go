@@ -1,0 +1,20 @@
+name: Install verified golangci-lint
+description: Install the pinned Linux amd64 archive after checking its SHA-256 and binary version.
+runs:
+  using: composite
+  steps:
+    - name: Restore the linter archive
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      id: archive
+      with:
+        path: ${{ runner.temp }}/golangci-lint.tar.gz
+        key: golangci-lint-linux-amd64-${{ hashFiles('tools/quality/lintcalibration/golangci-lint.json') }}
+    - name: Verify and install
+      shell: bash
+      run: python3 .github/scripts/golangci_lint_install.py
+    - name: Save a verified download from the default branch
+      if: steps.archive.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ runner.temp }}/golangci-lint.tar.gz
+        key: ${{ steps.archive.outputs.cache-primary-key }}
