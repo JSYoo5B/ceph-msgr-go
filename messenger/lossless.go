@@ -1364,6 +1364,9 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	l.inSeq = 0
 	l.serverCookie = cookie
 	l.signal()
+	// During simultaneous first dials the competing cookies belong to
+	// independent connectors. Generation one replaces no peer session.
+	restarted = restarted && l.identity.Generation > 1
 	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, restarted: restarted, serverCookie: cookie, globalSeq: r.nextGlobalSeq(0)}, answerFrame{}, nil
 }
 
