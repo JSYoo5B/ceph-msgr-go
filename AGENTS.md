@@ -72,3 +72,10 @@ pull request and issue descriptions, reviews and comments.
 - Record protocol references, licensing, test selectors, image versions and relevant observations. Keep private execution details and incidental diagnostic metadata out of examples.
 - Match verification claims to the tested source and configuration. Unit tests, native codec parity, live daemon interoperability and CI are distinct evidence. Do not treat a later pass as the explanation of an earlier failure.
 - Run substantial checks and Docker integration on an authorized Linux runner.
+
+## Issues and pull requests
+
+- Use Bug for defects and suspected failures, Feature for new capabilities and Task for maintenance or research without a suspected defect. Add relevant area labels. Reserve `bugfix` for pull requests.
+- GitHub applies the forms in `.github/ISSUE_TEMPLATE/` to web submissions. For CLI and API submissions use the selected form's field labels as headings in order. Write "unknown" or "not applicable" for missing information. Keep the field list in the forms alone. Blank research issues remain available and a maintainer assigns the type.
+- Verify the saved type. REST may silently ignore `type` without push permission. `gh issue create --type` creates the issue before setting its type in another request. If that request fails, find the existing issue and set its type before considering another submission.
+- Follow `.github/pull_request_template.md` for all pull requests. Check GitHub dependencies, the issue description and recent comments. Only a closed prerequisite clears a blocker. Use closing keywords in titles, descriptions and commits only when all prerequisites are closed and the issue is complete. Use `Refs` or `Part of` otherwise.
