@@ -137,6 +137,8 @@ func allBytes() []byte {
 // a message a MGR receives and checks each field against the values the
 // native producer set (tools/mgr_messages_native_encoder.cc), and refuses
 // the fronts the native decoder refused.
+//
+//spec:vector MGR daemon messages
 func TestMgrDaemonMessagesDecodeNativeEncodings(t *testing.T) {
 	vectors := mgrMessageVectors(t)
 	binary := "\x00\xff"
@@ -249,6 +251,8 @@ func TestMgrDaemonMessagesDecodeNativeEncodings(t *testing.T) {
 // families, MMgrConfigure (plain, with an OSD perf-metric query, with an MDS
 // metric configuration and without it for a peer lacking SERVER_PACIFIC)
 // and the close echo.
+//
+//spec:vector MGR daemon messages
 func TestMgrDaemonMessagesEncodeNativeBytes(t *testing.T) {
 	vectors := mgrMessageVectors(t)
 	for name, c := range map[string]struct {
@@ -379,6 +383,8 @@ type nativePGStatsDump struct {
 // mask; under both a Tentacle OSD encodes objectstore_perf_stat_t version 1
 // in milliseconds, as CEPH_FEATURES_ALL lacks OS_PERF_STAT_NS) and compares the decoded fields with the native formatter's own dump of
 // the natively decoded message.
+//
+//spec:vector MGR daemon messages
 func TestPGStatsDecodeNativeEncodings(t *testing.T) {
 	vectors := mgrMessageVectors(t)
 	sumFields := map[string]func(cephmgr.ObjectStatSum) int64{

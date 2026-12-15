@@ -132,6 +132,8 @@ func sameMDSRoleMessage(t *testing.T, name string, got, native message.Message) 
 // opaque incompat feature and fs; MMDSLoadTargets 1/1 and MRemoveSnaps 1/1.
 // It decodes the MON's beacon reply, its MRemoveSnaps reply and the null and
 // own-standby MDSMaps.
+//
+//spec:vector MDS daemon MON/MGR control
 func TestMDSRoleControlMatchesNativeEncoder(t *testing.T) {
 	vectors := mdsRoleVectors(t)
 	fsid := [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}

@@ -239,6 +239,7 @@ func vipTrigger(lines []vipClientLine, since time.Time, endpoint string) (string
 // remains; then both MGRs restart with their default address and a stock
 // MGR is active outside the VIP. The cluster's teardown follows.
 //
+//spec:reference MGR acceptor
 //scenario:row mgr-vip.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrvip key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control,mgr-vip
 //scenario:covers Daemon-to-daemon
 //fixture:isolated moves a VIP between the stock MGR namespaces, overrides their public_addr and restarts the MGRs

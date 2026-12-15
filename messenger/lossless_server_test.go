@@ -41,6 +41,7 @@ func standbyOf(t *testing.T, l *Link) {
 	}
 }
 
+//spec:unit MDS daemon peer and client sessions
 func TestLosslessServerOnlyWaitsForThePeerToResume(t *testing.T) {
 	key := messengertest.Key(cephx.AES256K, 0x61)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, serverOnly)
@@ -115,6 +116,7 @@ func TestLosslessServerOnlyWaitsForThePeerToResume(t *testing.T) {
 	}
 }
 
+//spec:unit MDS daemon peer and client sessions
 func TestLosslessServerOnlyDecisions(t *testing.T) {
 	low := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
 	high := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}
@@ -192,6 +194,7 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 	}
 }
 
+//spec:unit MDS daemon peer and client sessions
 func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 	high := ceph.Address{Type: 0, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}
 	other := high
@@ -245,6 +248,7 @@ func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 	}
 }
 
+//spec:unit MDS daemon peer and client sessions
 func TestLosslessNameOfAndSessionDecoder(t *testing.T) {
 	key := messengertest.Key(cephx.AES256K, 0x62)
 	name := uint64(5)

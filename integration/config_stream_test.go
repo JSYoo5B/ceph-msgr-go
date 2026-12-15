@@ -20,6 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+//spec:live MON subscriptions
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated appends a cluster log entry and reads log history from version 1; the start-state check omits the log
 func TestCephConfigStreamIntegration(t *testing.T) {

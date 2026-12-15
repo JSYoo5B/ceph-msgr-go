@@ -663,6 +663,7 @@ type osdClientResult struct {
 // ceph/ceph/blob/v20.2.4/src/osdc/Objecter.cc (handle_osd_backoff,
 // handle_osd_map, handle_watch_notify).
 //
+//spec:live OSD daemon client operation traffic
 //scenario:row osd-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdroleclienttraffic key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-client-traffic
 //scenario:row osd-role.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-osdroleclienttraffic key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=osd-role-client-traffic
 //scenario:covers Messenger/CephX

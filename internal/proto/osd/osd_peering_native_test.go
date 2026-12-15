@@ -384,6 +384,8 @@ func peeringNativeCases(t *testing.T, p peeringProof) map[string]peeringCase {
 // TestOSDPeeringMatchesNative decodes every native vector to the producer's
 // values and encodes those values back to the native bytes: header type,
 // version, compat, priority and TID, front, middle and data.
+//
+//spec:vector OSD daemon peering and replication messages
 func TestOSDPeeringMatchesNative(t *testing.T) {
 	p := loadPeeringProof(t)
 	cases := peeringNativeCases(t, p)
@@ -427,6 +429,8 @@ func TestOSDPeeringMatchesNative(t *testing.T) {
 // TestOSDPeeringNativeRefusals refuses the native vectors with a header
 // version inside the compat range that no pinned encoder writes (MOSDRepOp 1
 // and 2 among them), truncated, with trailing bytes and over the limit.
+//
+//spec:vector OSD daemon peering and replication messages
 func TestOSDPeeringNativeRefusals(t *testing.T) {
 	p := loadPeeringProof(t)
 	cases := peeringNativeCases(t, p)

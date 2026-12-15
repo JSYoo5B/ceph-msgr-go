@@ -270,6 +270,8 @@ func plannedJobAdmissionProblems(jobs []map[string]string) []string {
 // fixture mode, which osd-erasure-width's terms (OSD=1 OSD_REPLICAS=4) do not
 // repeat. The admission is the fixture's, so each such row is refused, while
 // the row as the catalog declares it is admitted.
+//
+//spec:unit Native development tools
 func TestCatalogAdmissionRefusesCapabilityOnRefusedTopology(t *testing.T) {
 	const failover = "^TestCephOSDErasureOptimizedK2M2FailoverIntegration$"
 	var row ciScenario

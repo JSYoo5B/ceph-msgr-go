@@ -254,6 +254,7 @@ func nextClient(t *testing.T, s *ClientSession) *ClientMessage {
 	return m
 }
 
+//spec:unit MDS daemon peer and client sessions
 func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	p := newMDSPair(t, nil)
 	client, server := p.connect(t)
@@ -369,6 +370,8 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 
 // A transport break resumes the session: the messages queued across it are
 // delivered once and the generation is kept.
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSPeerSessionResumesWithoutDuplicates(t *testing.T) {
 	p := newMDSPair(t, nil)
 	client, server := p.connect(t)
@@ -413,6 +416,8 @@ func TestMDSPeerSessionResumesWithoutDuplicates(t *testing.T) {
 // message queued for the old instance is carried when the new instance's
 // global sequence is above the session's and dropped otherwise
 // (messenger covers each branch with a fixed one).
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 	p := newMDSPair(t, nil)
 	client, server := p.connect(t)
@@ -499,6 +504,8 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 // A message buffered from an earlier session reports the identity it
 // arrived with, even after a new instance of the peer, under another
 // messenger name, replaced that session.
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSPeerMessageKeepsItsArrivalIdentity(t *testing.T) {
 	p := newMDSPair(t, nil)
 	client, server := p.connect(t)
@@ -562,6 +569,8 @@ func TestMDSPeerMessageKeepsItsArrivalIdentity(t *testing.T) {
 // A cache message the pinned encoder would not write is refused on
 // receipt: not acknowledged, and the peer ends wrapping
 // ErrMalformedMessage. The sender's handle is uncertain.
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSPeerRefusesMalformedMessages(t *testing.T) {
 	p := newMDSPair(t, nil)
 	client, server := p.connect(t)
@@ -590,6 +599,8 @@ func TestMDSPeerRefusesMalformedMessages(t *testing.T) {
 
 // MarkDown ends the session with an address vector at once; a later
 // connection from it begins a new session.
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSPeerMarkDown(t *testing.T) {
 	p := newMDSPair(t, nil)
 	client, server := p.connect(t)
@@ -635,6 +646,8 @@ func TestMDSPeerMarkDown(t *testing.T) {
 
 // A messenger-name change closes every MDS-peer session; setting the
 // current name closes nothing.
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSMessengerRenameClosesPeers(t *testing.T) {
 	p := newMDSPair(t, nil)
 	_, server := p.connect(t)
@@ -658,6 +671,8 @@ func TestMDSMessengerRenameClosesPeers(t *testing.T) {
 }
 
 // The send queue of a peer that is down is bounded.
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSPeerQueueIsBounded(t *testing.T) {
 	p := newMDSPair(t, func(o *MessengerOptions) { o.MaxQueuedMessages = 2 })
 	_, server := p.connect(t)
@@ -711,6 +726,7 @@ func startMDSServer(t *testing.T) (*mdsNode, mdsclient.Target) {
 
 var mdsTestOpenFeatures = []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0}
 
+//spec:unit MDS daemon peer and client sessions
 func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	n, target := startMDSServer(t)
 	c := mdsMessengerClient(t, true)
@@ -842,6 +858,8 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 // The reconnect version check: a reconnect of the generation an OPEN was
 // sent in must have the header version that OPEN's CephFS features select;
 // a refused OPEN leaves the previous record.
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	n, target := startMDSServer(t)
 	c := mdsMessengerClient(t, true)
@@ -919,6 +937,8 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 // type is HELLO's, and a CLIENT's (or MGR's) CLIENT_IDENT name is its
 // ticket's global ID; a SESSION_RECONNECT (no target) and an MDS peer's
 // name are not bound.
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSMessengerChecksPeerIdentity(t *testing.T) {
 	if err := mdsCheckIdentity(messenger.AcceptedPeer{PeerType: uint8(ceph.EntityTypeClient), Auth: policy.TicketAuth(cephx.PeerTicket{EntityType: uint32(uint8(ceph.EntityTypeMDS))})}); !errors.Is(err, messenger.ErrPeerIdentity) {
 		t.Fatal("ticket of another entity type", err)
@@ -950,6 +970,7 @@ func TestMDSMessengerChecksPeerIdentity(t *testing.T) {
 	}
 }
 
+//spec:unit MDS daemon peer and client sessions
 func TestMDSMessengerValidatesItsOptions(t *testing.T) {
 	bound, addresses := listenMDS(t, 31)
 	n := startMDSNode(t, "a", 50, addresses, bound, nil)
@@ -1024,6 +1045,8 @@ func TestMDSMessengerValidatesItsOptions(t *testing.T) {
 
 // Admission: a hook's refusal ends a dialed peer and refuses an accepted
 // CLIENT before SERVER_IDENT, and sessions beyond MaxClients are refused.
+//
+//spec:unit MDS daemon peer and client sessions
 func TestMDSMessengerAdmission(t *testing.T) {
 	n, target := startMDSServer(t)
 	refused := errors.New("not this one")
