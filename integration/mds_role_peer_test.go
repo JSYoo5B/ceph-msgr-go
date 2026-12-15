@@ -789,6 +789,7 @@ func (r *mdsRoleRank) close() {
 // ceph/ceph/blob/v20.2.4/src/mds/MDBalancer.cc (handle_export_pins),
 // ceph/ceph/blob/v20.2.4/src/mds/MDSMap.cc (state_transition_valid).
 //
+//spec:live MDS daemon peer and client sessions
 //scenario:row mds-role.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdsrolepeer key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mds-role-control,mds-role-peer,mgr-daemon-control,mgr-peer-mds
 //scenario:covers Messenger/CephX
 //scenario:covers Daemon-to-daemon

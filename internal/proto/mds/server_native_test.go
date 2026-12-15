@@ -130,6 +130,8 @@ func utimes(pairs ...uint32) []byte {
 // messages with DecodeClientInbound at the features they were encoded with,
 // compares the fields with the wrapper's inputs and the native decoder's
 // receipt, and re-encodes them to the native bytes.
+//
+//spec:vector MDS daemon peer and client sessions
 func TestDecodeClientInboundMatchesFreshNative(t *testing.T) {
 	vectors := mdsServerVectors(t)
 	release := cephmds.RequestRelease{Ino: 0x10000000000, CapID: 0x7777, Caps: 0x101, Wanted: 1, Seq: 4, IssueSeq: 3, MSeq: 1, DentrySeq: 2, DentryName: "newdir"}
@@ -226,6 +228,8 @@ func jsonEqual(t *testing.T, raw json.RawMessage, want string) bool {
 
 // TestEncodeClientOutboundMatchesFreshNative builds the stock MDS's messages
 // from the wrapper's inputs and requires the native envelope and bytes.
+//
+//spec:vector MDS daemon peer and client sessions
 func TestEncodeClientOutboundMatchesFreshNative(t *testing.T) {
 	vectors := mdsServerVectors(t)
 	grant := cephmds.Caps{Op: cephmds.CapOpGrant, Ino: 0x10000000001, Realm: 0x10000000000, CapID: 0x7777, Seq: 11, IssueSeq: 2, MigrateSeq: 1,

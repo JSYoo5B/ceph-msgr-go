@@ -24,6 +24,7 @@ import (
 // different client cookie (a partial reset) and a restarted peer that keeps
 // the existing session's messages.
 
+//spec:unit OSD daemon peering and replication messages
 func TestLosslessNoResetCheckDecisions(t *testing.T) {
 	low := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
 	high := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}
@@ -134,6 +135,7 @@ func notReady(t *testing.T, l *Link) {
 	linkUntil(t, l, func(s LinkState) bool { return !s.Ready })
 }
 
+//spec:unit OSD daemon peering and replication messages
 func TestLosslessPeerRestartCarriesQueuedMessages(t *testing.T) {
 	a, b, down := osdPeerPair(t, 0x51)
 	a.dial(t, b)
@@ -182,6 +184,8 @@ func TestLosslessPeerRestartCarriesQueuedMessages(t *testing.T) {
 // With the restarted peer's global sequence below the session's (a fresh
 // process), the session this side is reconnecting is dropped: the queued
 // message finishes as not sent and the session begins a new generation.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestLosslessPeerClearlyRestartedDropsTheQueue(t *testing.T) {
 	a, b, down := osdPeerPair(t, 0x52)
 	a.dial(t, b)
@@ -216,6 +220,8 @@ func TestLosslessPeerClearlyRestartedDropsTheQueue(t *testing.T) {
 
 // A message Decode refuses is neither acknowledged nor delivered, and the
 // link ends wrapping ErrLinkMessageRefused and the decoder's error.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestLosslessDecodeRefusalEndsTheLink(t *testing.T) {
 	refused := errors.New("refused by the decoder")
 	decode := func(c *LosslessConfig) {
@@ -256,6 +262,8 @@ func TestLosslessDecodeRefusalEndsTheLink(t *testing.T) {
 // WrittenIn counts later distinct generations only: once the bounded list
 // is full, a rewrite in the latest generation (a resumption within it) is
 // not counted as another one.
+//
+//spec:unit OSD daemon peering and replication messages
 func TestOutboundWrittenInCountsDistinctGenerations(t *testing.T) {
 	o := &Outbound{}
 	for g := uint64(1); g <= maxWrittenGenerations+1; g++ {

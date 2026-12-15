@@ -48,6 +48,7 @@ func TestCephRejectedKeyIntegration(t *testing.T) {
 	}
 }
 
+//spec:live MON/MGR commands
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable unknown-command refusals and pg getmap reads only
 func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {

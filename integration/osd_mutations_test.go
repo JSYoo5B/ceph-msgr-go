@@ -87,6 +87,7 @@ func restoreMutationObject(t *testing.T, c *control.Client, oracle osdFixtureOra
 // (src/osdc/Objecter.h, v20.2.4); the test compares the two separately. Not
 // verified: EC pools.
 //
+//spec:live OSD operations
 //scenario:covers CLIENT to OSD
 //fixture:isolated deletes and rewrites the shared fixture object; the native compare leaves a -native-mutation mirror object
 func TestCephOSDMutationsIntegration(t *testing.T) {
@@ -199,6 +200,7 @@ func TestCephOSDMutationsIntegration(t *testing.T) {
 // OutcomeUnknownError with its submission, and a fresh caller session reads
 // the bytes with a larger TID without repeating the append.
 //
+//spec:live OSD operations
 //scenario:covers Messenger/CephX
 //fixture:isolated appends to the shared fixture object; cleanup rewrites bytes and mtime with no native readback proof
 func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
@@ -288,6 +290,7 @@ func TestCephOSDMutationLostReplyIntegration(t *testing.T) {
 // host or device power loss, and MemStore ONDISK is not treated as restart
 // persistence.
 //
+//spec:live OSD operations
 //scenario:covers CLIENT to OSD
 //fixture:isolated stops and restarts an OSD; clean wait only on 3 replicas, no pg_temp check; rewrites the fixture object
 func TestCephOSDMutationRestartIntegration(t *testing.T) {

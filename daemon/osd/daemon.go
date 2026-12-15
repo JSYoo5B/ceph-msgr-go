@@ -34,11 +34,11 @@ import (
 
 // OSD daemon role, part 1 (daemon/osd states the source facts it rests
 // on; these doc comments are its contract): an OSD identity's MON control
-// channel, its MGR session (manager.go) and its heartbeat sessions
-// (heartbeat.go). The library is the protocol layer
+// channel, its MGR session (ManagerSession) and its heartbeat sessions
+// (HeartbeatSession). The library is the protocol layer
 // only: it decides nothing about failure, placement or map application.
 //
-// Identity. An Daemon authenticates osd.<id> to a MON with the native
+// A Daemon authenticates osd.<id> to a MON with the native
 // OSD want_keys (MON, OSD, MGR and AUTH) and presents, on every MON session,
 // HELLO entity type OSD, CLIENT_IDENT numeric name <id> and the consumer's
 // public address vector, as a stock OSD's ms_public does. A stock MON takes
@@ -49,7 +49,7 @@ import (
 // construction: the identity and the presented name come from the same
 // Identity option.
 //
-// MON control channel. The authentication, in-session ticket renewal,
+// The authentication, in-session ticket renewal,
 // rotating-secret refresh (the OSD service's rotating secrets, which verify
 // heartbeat authorizers) and MON reconnection are those of the daemon core
 // (internal/daemoncore), including which causes end the daemon. The daemon
@@ -59,7 +59,7 @@ import (
 // also not after reconnection (a stock OSD resends its state on a new MON
 // session, OSD::ms_handle_connect; that is the consumer's schedule).
 //
-// Inbound messages. Every message of a MON session other than MonMap and
+// Every message of a MON session other than MonMap and
 // MAuth replies is queued for that session's handle in arrival order, with
 // its owned raw segments and, for MOSDMap 4/3, MMgrMap, MOSDPGCreate2,
 // MMonGetPurgedSnapsReply, the MOSDMarkMeDown echo, MOSDScrub2 and
@@ -301,7 +301,7 @@ type ControlMessage struct {
 	MgrConfigure  *mgrservice.Configure
 	MgrClose      bool
 	Ping          *cephosd.OSDPing
-	// Public sessions (client_traffic.go).
+	// Public sessions.
 	ClientOp *ClientOp
 	Backoff  *ClientBackoff
 	Command  *ClientCommand
@@ -406,11 +406,11 @@ func pushOSD(queue *daemon.Queue[ControlMessage], out ControlMessage, m message.
 	return nil
 }
 
-// MonitorSession is a handle bound to one admitted MON session of an
+// MonitorSession is a handle bound to one admitted MON session of a
 // Daemon. Sends through it follow mgr.MonitorSession.SendReport: refused
 // with ErrMonitorExpired once the session has ended, nil once the frame
 // was written (never MON acceptance: most OSD control messages have no
-// reply), an messenger.OutcomeUnknownError when the write started and then failed.
+// reply), a messenger.OutcomeUnknownError when the write started and then failed.
 // Nothing is resent on a replacement session.
 type MonitorSession struct {
 	// monitor is the role-neutral part every daemon role's handle shares.
@@ -464,7 +464,7 @@ func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.Subscrib
 }
 
 // osdContent marks a refusal of a daemon encoder the OSD role shares with
-// the MDS role (internal/proto/mgr mgr_daemon_client.go) as cephosd.ErrOSDControlContent.
+// the MDS role (internal/proto/mgr) as cephosd.ErrOSDControlContent.
 func osdContent(err error) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, err)

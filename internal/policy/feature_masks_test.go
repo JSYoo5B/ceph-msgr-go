@@ -15,6 +15,8 @@ import (
 // additions to the selected role or profile, made to both masks only when
 // the caller selects that profile. The meaning of each advertised bit is in
 // tentacleFeatureBits.
+//
+//spec:unit Messenger/CephX
 func TestFeatureMasksByRole(t *testing.T) {
 	delta := func(role uint8, auth messenger.Authenticator) [2]uint64 {
 		baseS, baseR := handshakeFeatures(role, nil)

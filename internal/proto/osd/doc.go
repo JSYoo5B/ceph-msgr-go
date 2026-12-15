@@ -33,8 +33,7 @@
 // segment. Vectors hold 1 to 64 operations, and request input plus expected
 // reply output are bounded by the frame limit before allocation. The vector
 // layout, input order, per-operation output budget and reply split are the
-// same in request v6/v8/v9 and reply v6/v8, so operation_codec.go owns them;
-// envelopes, identity and feature checks stay in each version's entry point.
+// same in request v6/v8/v9 and reply v6/v8. Envelopes, identity and feature checks stay in each version's entry point.
 // Unknown opcodes and flags are never sent. EXCL is admitted only on CREATE;
 // FAILOK keeps an operation's negative result and lets later operations run.
 // Mutations set WRITE, reads and guards READ, and every request asks for

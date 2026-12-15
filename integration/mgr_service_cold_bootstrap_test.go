@@ -96,6 +96,7 @@ func TestColdBootstrapDialAttributionIncludesLaterManager(t *testing.T) {
 // startup-only target allowlist lacks the later MGR endpoints. Other platforms,
 // modes, topologies and service failover after registration are not covered.
 //
+//spec:live MGR service registration
 //scenario:row mgr-service.aes256k.ip4.container.managers-0.t-mgrservicecoldbootstrap key=aes256k service=aes256k family=4 runtime=container managers=0 mgr_service=1
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated starts MGRs on a zero-MGR fixture through start-mgrs; never returns to no MGR

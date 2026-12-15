@@ -16,10 +16,31 @@ import (
 
 const chunkReceiptChild = "CEPH_MSGR_CHUNK_RECEIPT_CHILD"
 
-// Exercise JSON publication of each replicated receipt shape after actual Go
-// subtest cleanups, including Fatal in the body and a failed restore/readback.
-// The controller substitute keeps its effective setting separately from the
-// advertised restoration flag, so that a stale or false flag cannot pass.
+// TestCopyChunkCleanupPublication checks the replicated multi-chunk receipts
+// after real testing.T cleanups. The controller substitute tracks the effective
+// setting independently of the summary and exercises normal completion, fatal
+// body and lower acknowledgement failures, restore refusal, inconsistent
+// readback and malformed JSON.
+//
+// The primary-loss, three-chunk-loss, source-change, OMAP-edit and source-removal
+// runners register publishAfterCleanups first for each cell. This covers both
+// copy opcodes, heads and clones, and pinned and unversioned requests where
+// present. A function defer would publish before the cleanups.
+//
+// chunk_restore_readback records the native copychunk restore observation.
+// For chunk_restored to be true, the OSD and action must match, the original
+// value must be positive and above the lowered limit, and the effective value
+// must equal the original. Restoration requires an acknowledgement, a released
+// claim and no failures. The oracle reads the setting back after restoring it
+// (or observes that an OSD restart restored it) before releasing the claim.
+// Failed or aborted reads cannot establish restoration. An absent readback
+// stays absent.
+//
+// A fatal body failure still publishes the actual cleanup outcome. A restore
+// failure fails the test and publishes false. A skipped cell publishes nothing.
+// This summary covers only the chunk setting. It cannot establish the copy
+// result or the outcome of other cleanups. A false summary captured before
+// cleanup in older records leaves the restoration outcome unknown.
 func TestCopyChunkCleanupPublication(t *testing.T) {
 	if name := os.Getenv(chunkReceiptChild); name != "" {
 		copyChunkReceiptChild(t, name)

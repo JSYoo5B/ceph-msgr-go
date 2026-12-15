@@ -173,12 +173,13 @@ type MonTimeCheck2 struct {
 	Skews, Latencies []MonTimeValue
 }
 
-// MonScrubCRC and MonScrubKeys are one ScrubResult prefix entry.
+// MonScrubCRC records the checksum for one prefix in a scrub result.
 type MonScrubCRC struct {
 	Prefix string
 	CRC    uint32
 }
 
+// MonScrubKeys records the number of keys under one prefix in a scrub result.
 type MonScrubKeys struct {
 	Prefix string
 	Keys   uint64

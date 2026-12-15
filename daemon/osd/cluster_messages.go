@@ -335,8 +335,9 @@ const (
 	ClusterSendUncertain = ClusterSendState(messenger.SendUncertain)
 )
 
-// ClusterSend is one queued message's handle (see "Send outcomes" in
-// cluster.go).
+// ClusterSend tracks one queued message. WrittenIn reports the generations
+// in which it was written. AcknowledgedIn reports the generation that
+// acknowledged it, which does not establish processing or persistence.
 type ClusterSend struct {
 	outbound *messenger.Outbound
 }

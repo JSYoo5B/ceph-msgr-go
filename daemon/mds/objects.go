@@ -30,7 +30,7 @@ import (
 // osdc/Objecter.cc, osdc/Journaler.cc, osdc/Filer.cc, messages/MOSDOp.h and
 // osd/PrimaryLogPG.cc.
 //
-// Identity. The OSD names an operation by the message source and the
+// The OSD names an operation by the message source and the
 // client incarnation when the request carries no explicit reqid
 // (MOSDOp::get_reqid), which the v6 request of package internal/proto/osd never
 // does; so an operation's osd_reqid_t is mds.<messenger name> with the
@@ -51,8 +51,9 @@ import (
 // (ProtocolV2::handle_existing_connection), so the daemon's OSD sessions
 // present one increasing global sequence, as a stock messenger does.
 //
-// Operations. Exactly the subset the pinned MDS issues on journal, table,
-// session, open-file, dirfrag and backtrace objects (mds/, osdc/Journaler.cc
+// The library supports the operations the pinned MDS issues on journal,
+// table, session, open-file, dirfrag and backtrace objects (mds/,
+// osdc/Journaler.cc
 // and osdc/Filer.cc): Read, Write, WriteFull, Zero, Truncate, Stat, Create
 // and Delete; OmapGetValues, OmapGetValuesByKeys, OmapGetHeader,
 // OmapSetValues, OmapSetHeader, OmapRemoveKeys and OmapClear; GetXattr and
@@ -67,17 +68,17 @@ import (
 // placement is computed, no redirect followed, no request repeated: the
 // consumer owns journal formats, replay and routing.
 //
-// Admission. At most Options.MaxInFlight requests are outstanding
+// At most Options.MaxInFlight requests are outstanding
 // across the daemon's OSD sessions; a request beyond it waits for a slot,
 // before anything is encoded or sent, until ctx ends (its error is
 // returned) or the session ends (ErrPeerExpired). A slot is released
 // when its request returns, whatever the outcome.
 //
-// Outcomes. As for osd.Connection.Request: an OSD result code below zero is
+// As in osd.Connection.Request, an OSD result code below zero is
 // an osd.Error with the reply (osd.Blocklisted, -108, once the MON
 // blocklisted the daemon's address vector, as MDSMonitor::fail_mds_gid
 // does), a failure before the request's frame was written wraps messenger.ErrNotSent,
-// and a loss after its write started is an messenger.OutcomeUnknownError: the OSD
+// and a loss after its write started is a messenger.OutcomeUnknownError: the OSD
 // may have executed it. Inbound messages that answer no request (MOSDMap
 // the OSD shares, MOSDBackoff) are delivered raw in arrival order through
 // Next, bounded by MaxInboundBytes; overflow ends the session with
@@ -199,7 +200,9 @@ func (s *ObjectSession) Features() uint64 { return s.features }
 
 // Done is closed once the session has ended; Err is then its cause.
 func (s *ObjectSession) Done() <-chan struct{} { return s.session.Done() }
-func (s *ObjectSession) Err() error            { return s.session.Err() }
+
+// Err returns the session's terminal cause, or nil while it is live.
+func (s *ObjectSession) Err() error { return s.session.Err() }
 
 // Next returns the oldest undelivered inbound message that answered no
 // request (Peer is OSD; its segments are raw). After the session ended
@@ -210,7 +213,7 @@ func (s *ObjectSession) Next(ctx context.Context) (ControlMessage, error) {
 }
 
 // Close ends the session and joins its workers. A request whose frame
-// write had started ends with an messenger.OutcomeUnknownError.
+// write had started ends with a messenger.OutcomeUnknownError.
 func (s *ObjectSession) Close() error {
 	s.session.Fail(messenger.ErrClosed)
 	s.session.Wait()
@@ -219,7 +222,7 @@ func (s *ObjectSession) Close() error {
 
 // Request sends one object operation vector of the part-3 subset (see the
 // section above) and returns the OSD's reply. ctx governs the local wait;
-// its cancellation after the write started yields an messenger.OutcomeUnknownError,
+// its cancellation after the write started yields a messenger.OutcomeUnknownError,
 // never a remote cancellation.
 func (s *ObjectSession) Request(ctx context.Context, request osd.Request) (osd.Reply, error) {
 	var result osd.Reply

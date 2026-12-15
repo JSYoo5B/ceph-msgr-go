@@ -18,7 +18,7 @@ import (
 //
 // Inbound, a peer's MMgrOpen, MMgrUpdate, MMgrReport, MPGStats, MMgrClose,
 // MMgrCommand and MCommand are decoded in arrival order by internal/proto/mgr
-// (mgr_daemon_messages.go, pgstats.go) and internal/proto/command and delivered beside their raw
+// and internal/proto/command and delivered beside their raw
 // segments; a malformed one ends the session. A report's packed counters
 // are read against the declarations of the same connection
 // (mgr.MgrCounterSchema): a new session, also of the same stock daemon
@@ -47,7 +47,7 @@ import (
 // nil means the frame was written to the socket (not that the peer
 // processed it); an error wrapping messenger.ErrNotSent means nothing was sent, and
 // the handle stays usable when the connection is still live (its ctx ended
-// first); an messenger.OutcomeUnknownError means the write started and then failed,
+// first); a messenger.OutcomeUnknownError means the write started and then failed,
 // and the handle is spent. Nothing is ever resent on another connection: a
 // stock client resends its own pending commands, with the same TID, on its
 // new connection, which delivers them as new commands with new handles.

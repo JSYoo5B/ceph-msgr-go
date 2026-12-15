@@ -37,6 +37,8 @@ import (
 // headers are an offline message.Message.Segments projection (sequence 1, ACK 3), not a
 // ProtocolV2 capture. Configure versions 1 to 3 and daemon extensions have
 // only synthetic coverage, and no daemon behaviour follows from these bytes.
+//
+//spec:vector MGR service registration
 func TestMgrServiceNativeVectors(t *testing.T) {
 	type vector struct {
 		Type       uint16         `json:"type"`

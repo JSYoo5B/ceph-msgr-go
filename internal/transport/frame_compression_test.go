@@ -10,6 +10,8 @@ import (
 // A frame written with compression enabled round-trips through the real
 // preamble/CRC path and comes back byte-identical after decompression, and a
 // large compressible frame actually goes onwire compressed (flag set, smaller).
+//
+//spec:unit Compression
 func TestFrameCompressionRoundTrip(t *testing.T) {
 	big := bytes.Repeat([]byte("ceph messenger compression payload\x00\xff"), 400)
 	small := []byte("tiny")

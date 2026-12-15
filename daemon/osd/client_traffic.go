@@ -45,8 +45,7 @@ import (
 //     backoff state, routes nothing by PG and checks no caps; it never
 //     replies, acknowledges or shares a map on its own.
 //
-// Versions (daemon/osd, "Admitted header versions"). The acceptor
-// advertises the MOSDOp and MOSDOpReply selectors (OSDPublicFeatures), so a
+// The acceptor advertises the MOSDOp and MOSDOpReply selectors (OSDPublicFeatures), so a
 // Tentacle peer writes MOSDOp 9/3; a session without the full SERVER_SQUID
 // mask is admitted MOSDOp 8/3 only, and any other version ends the
 // session with ceph/osd ErrRequestVersion. Replies are written 8/2 and MOSDMap
@@ -57,7 +56,7 @@ import (
 // written, an error wrapping messenger.ErrNotSent when nothing was written (the
 // session had ended, the context ended first, the message exceeded the
 // session's frame limit, a selecting feature was missing or the content
-// was malformed), and an messenger.OutcomeUnknownError when the write started and
+// was malformed), and a messenger.OutcomeUnknownError when the write started and
 // failed. A written reply does not mean the peer processed it.
 
 // ErrPeerFeature refuses a send whose encoding needs a feature the

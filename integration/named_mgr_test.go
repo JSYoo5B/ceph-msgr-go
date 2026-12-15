@@ -78,6 +78,7 @@ func namedMgrNativeObserve(t *testing.T, ctx context.Context, controlDir, phase 
 // The race between a queued unstarted call and a binding change, and MON
 // admission loss, are covered by synthetic peers only.
 //
+//spec:live MON/MGR commands
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail on the named MGR; the active MGR is not restored
 func TestCephNamedManagerTellIntegration(t *testing.T) {

@@ -496,6 +496,7 @@ func secureSpecimenSteps(events []secureSpecimenEvent, claimed secureSpecimenEve
 // (handle_server_ident adopts the lossy bit; start_session_connect,
 // handle_session_reset, reset_session).
 //
+//spec:live MGR acceptor
 //scenario:row mgr-daemon.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrsecureresetspecimen key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:row mgr-daemon.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrsecureresetspecimen key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX

@@ -502,6 +502,7 @@ func fsidString(f [16]byte) string {
 // ceph/ceph/blob/v20.2.4/src/messages/MPGStats.h,
 // ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc (mgr_command).
 //
+//spec:live MGR daemon messages
 //scenario:row mgr-messages.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrdaemonmessages key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:covers Daemon-to-daemon
 //scenario:covers CLIENT to MON/MGR

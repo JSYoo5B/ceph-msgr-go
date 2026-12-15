@@ -14,7 +14,9 @@ import (
 )
 
 var (
-	ErrWatchReconnect  = errors.New("ceph: watch has no usable confirmed registration for reconnect")
+	// ErrWatchReconnect means there is no confirmed registration usable for reconnect.
+	ErrWatchReconnect = errors.New("ceph: watch has no usable confirmed registration for reconnect")
+	// ErrWatchSuperseded means a newer connection took over delivery.
 	ErrWatchSuperseded = errors.New("ceph: watch delivery moved to a newer connection")
 )
 

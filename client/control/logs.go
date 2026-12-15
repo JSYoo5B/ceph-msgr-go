@@ -31,6 +31,7 @@ var ErrLogCursorOverflow = errors.New("ceph: log service version cannot be resum
 // lower-priority warning when history was skipped.
 type LogLevel uint8
 
+// The log priorities select the corresponding MON log subscriptions.
 const (
 	LogInfo LogLevel = iota
 	LogDebug
@@ -39,6 +40,7 @@ const (
 	LogError
 )
 
+// LogOptions selects the priority, initial cursor and queue budget for WatchLogs.
 type LogOptions struct {
 	Level LogLevel
 	// StartVersion is an inclusive log-service cursor. Zero requests Ceph's

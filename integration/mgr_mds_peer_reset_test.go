@@ -175,6 +175,7 @@ func mdsPairSpec(name string) pairSpec { return pairSpec{Who: "mds." + name, Cli
 // ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc and
 // ceph/ceph/blob/v20.2.4/src/msg/async/AsyncConnection.cc.
 //
+//spec:reference MGR acceptor
 //scenario:row mgr-peer-reset.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrmdspeerreset key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control,mgr-peer-mds
 //scenario:row mgr-peer-reset.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrmdspeerreset key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control,mgr-peer-mds
 //scenario:row mgr-peer-reset.aes.ip6.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgrmdspeerreset key=aes service=aes mode=crc family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control,mgr-peer-mds

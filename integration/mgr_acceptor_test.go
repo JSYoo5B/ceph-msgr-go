@@ -201,6 +201,7 @@ func identExchange(l handshakeLog, clientSeq, serverSeq string) (handshakeEvent,
 // ceph/ceph/blob/v20.2.4/src/auth/AuthRegistry.cc (a daemon's modes toward
 // a MGR follow ms_mon_cluster_mode), ceph/ceph/blob/v20.2.4/src/messages/MMgrOpen.h.
 //
+//spec:live MGR acceptor
 //scenario:row mgr-acceptor.aes256k.ip4.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgracceptor key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:row mgr-acceptor.aes.ip4.crc.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mgracceptor key=aes service=aes mode=crc family=4 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 capabilities=mgr-daemon-control
 //scenario:covers Messenger/CephX

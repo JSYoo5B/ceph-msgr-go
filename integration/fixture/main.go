@@ -1,5 +1,3 @@
-// Development-only fixture runner. This nested module keeps Testcontainers and
-// the native Ceph oracle tooling outside the product module's dependency graph.
 package main
 
 import (

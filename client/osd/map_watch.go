@@ -16,13 +16,17 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// ErrMapWatchActive means another watch owns the client's OSD map subscription.
 var ErrMapWatchActive = errors.New("ceph: an OSD map watch is already active")
 
 // ErrMapWatchOverflow ends only the watch, preserving queued batches and
 // other operations on the shared MON connection.
 var ErrMapWatchOverflow = errors.New("ceph: MON OSD map watch buffer exceeded")
+
+// ErrMapStreamClosed is the terminal cause of an explicitly closed map watch.
 var ErrMapStreamClosed = errors.New("ceph: OSD map stream closed")
 
+// MapOptions sets the initial epoch and queue budget for WatchMaps.
 type MapOptions struct {
 	// StartEpoch is inclusive. Zero requests a latest full baseline. A positive
 	// epoch requests available history, with a full fallback when it was trimmed.

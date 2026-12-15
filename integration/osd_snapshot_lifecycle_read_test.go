@@ -100,12 +100,41 @@ func TestSnapLifecycleClones(t *testing.T) {
 // and the removed_snaps_queue; trimmed, after nosnaptrim is cleared, reached
 // when s1 is in the PG's purged_snaps while still queued; and pruned, after
 // fresh MGR processes start, reached when s1 is in neither set and no longer
-// queued (osd_snapshot_prune_timeline.md). The waits end on these native
+// queued. The waits end on these native
 // observations, never on elapsed time alone. At s1 only the unchanged object
 // reads, and it reads its head; s2 reads the same in every phase. Refused
 // shapes at a self-managed snap are not sent and
 // leave the transaction IDs consecutive; a fresh session reads the same bytes
 // and the native heads and clones are unchanged at the end.
+//
+// The MON prunes removed_snaps_queue only after its committed MgrStat
+// digest reports the snapshot purged in every PG of the pool. As in
+// TestCephOSDCopyFromPurgedSnapContextIntegration, stopping the MGRs
+// (standbys first) holds that digest. A process paused past the fixture's
+// 12-second AUTH ticket lifetime can resume with a ticket whose rotating
+// secret the MON has dropped. Repeated authentication refusals can leave
+// running MGRs unable to renew OSD authorizers and the MgrMap unavailable.
+// A fresh process authenticates from its keyring.
+//
+// On success and failure, osd-snapshot-lifecycle-read-results.json records
+// the pruneTimeline. Its 180-second budget includes both MGR starts, each
+// limited to 30 seconds. An independent MON mgr dump sampler starts before
+// the MGRs restart, with two seconds per read and one second between reads.
+// Another read follows each start. PG and OSDMap observations wait up to
+// ten seconds each with 250 milliseconds between reads. A stalled PG oracle
+// cannot block the manager sampler. Cleanup restarts any MGR left stopped
+// and removes the pool under separate bounds even after a local timeout.
+//
+// The active MGR's bracketed pg dump (prunePGMapSample) runs every five
+// seconds during pruning. The prune wait takes an extra terminal sample
+// with its own 15-second bound on success or a failed observation, unexpected
+// phase or timeout. A failure to start the MGRs can end the test earlier.
+// Keep every attempt's diagnostics and result gate. A later pass or temporal
+// overlap cannot explain an earlier timeout.
+//
+// See Ceph v20.2.4 src/mon/OSDMonitor.cc (try_prune_purged_snaps),
+// src/mon/PGMap.cc (calc_purged_snaps), src/mon/MgrMonitor.cc (mgr dump)
+// and src/mon/MgrStatMonitor.cc (digest handling).
 //
 // Not verified: EC, replica reads, more than one PG, a removal while the PG
 // is inactive, faults, and a native client executing the compound or ISDIRTY
@@ -520,12 +549,6 @@ func TestCephOSDSnapshotLifecycleReadIntegration(t *testing.T) {
 	for _, s := range dump.Standbys {
 		managers = append(managers, s.Name)
 	}
-	// Both MGRs are stopped, not paused: a process paused past the
-	// fixture's 12 s AUTH ticket can resume with a ticket whose rotating
-	// secret the MON dropped and is refused at every reconnection for its
-	// whole life (integration/fixture/osd_frozen_tickets.go), which left both
-	// MGRs running but unauthenticated, the snapshot unpruned and the MgrMap
-	// unavailable (#267). A started process authenticates from its keyring.
 	// The cleanup starts an MGR this test left stopped.
 	stopped := map[string]bool{}
 	start := func(ctx context.Context) error {

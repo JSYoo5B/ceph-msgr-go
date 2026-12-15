@@ -17,6 +17,8 @@ import (
 // internal/cephx/testdata/mgr-acceptor-native-provenance.json, whose
 // producer hashes the cephx package test binds. Secure-mode frames are
 // covered by the frame codec's own tests, not here.
+//
+//spec:vector MGR acceptor
 func TestAcceptFramesMatchNativeAssembly(t *testing.T) {
 	frames := messengertest.NativeFrames(t)
 	a := &acceptor{

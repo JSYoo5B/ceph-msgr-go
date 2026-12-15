@@ -84,6 +84,8 @@ func osdServiceVectors(t *testing.T) map[string]osdServiceExchange {
 // authorizer is challenged, the native client's response admitted with the
 // native reply's plaintext and connection secret, and the ticket names
 // osd.3 with its caps.
+//
+//spec:vector OSD daemon control and heartbeat
 func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 	for name, e := range osdServiceVectors(t) {
 		service, session := nativeKey(t, e.ServiceKey), nativeKey(t, e.SessionKey)
@@ -152,6 +154,8 @@ func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 // ms_handle_fast_authentication refuses such a peer). Caps that are present
 // but do not decode as one string, which native admits and the stock OSD
 // then refuses, are refused here already.
+//
+//spec:vector OSD daemon control and heartbeat
 func TestOSDServiceVerifierRefusalsAndAdmissionsFollowNative(t *testing.T) {
 	refused := map[string]AuthorizerRefusal{"service_mgr": RefusedService, "unknown_secret": RefusedUnknownSecret, "other_rotating_secret": RefusedTicket}
 	for name, e := range osdServiceVectors(t) {

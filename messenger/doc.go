@@ -3,7 +3,7 @@
 // lossless sessions (Lossless), with the frame transport of
 // internal/transport beneath them.
 //
-// Scope. The package is public and supported for Ceph communication only.
+// The package is public and supported for Ceph communication only.
 // Its shape is protocol-neutral: authentication is a plugin (Authenticator
 // on the connecting side, Verifier on the accepting side), and the feature
 // masks, identity checks and session policies of the Ceph roles are

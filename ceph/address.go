@@ -17,6 +17,7 @@ type Address struct {
 	FlowInfo, ScopeID uint32
 }
 
+// Encode appends a versioned address. An invalid Endpoint encodes no socket address.
 func (a Address) Encode(e *wire.Encoder) {
 	p := wire.Encoder{}
 	p.U32(a.Type)
@@ -45,6 +46,8 @@ func (a Address) Encode(e *wire.Encoder) {
 	e.U8(1)
 	e.Struct(1, 1, p.Data)
 }
+
+// DecodeAddress reads a single versioned address. Check d.Err before using it.
 func DecodeAddress(d *wire.Decoder) Address {
 	if d.U8() != 1 {
 		d.Fail(wire.ErrVersion)
@@ -103,6 +106,8 @@ func decodeAddressBody(d *wire.Decoder) Address {
 	a.Endpoint = netip.AddrPortFrom(ip, port)
 	return a
 }
+
+// EncodeAddresses appends an address vector with a uint32 count.
 func EncodeAddresses(e *wire.Encoder, addrs []Address) {
 	e.U8(2)
 	e.U32(uint32(len(addrs)))
@@ -110,6 +115,9 @@ func EncodeAddresses(e *wire.Encoder, addrs []Address) {
 		a.Encode(e)
 	}
 }
+
+// DecodeAddresses accepts a single address or a vector of up to 64 addresses.
+// Discard the result if d.Err reports a decoding failure.
 func DecodeAddresses(d *wire.Decoder) []Address {
 	marker := d.U8()
 	if marker == 1 {
