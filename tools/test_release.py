@@ -1,6 +1,7 @@
 """Offline qualification rehearsal and rejection cases."""
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -54,10 +55,12 @@ class Planning(unittest.TestCase):
             sha = git("rev-parse", "HEAD")
             args = [sys.executable, release.__file__, "plan", "--mode", "rehearse",
                     "--sha", sha, "--output", "plan.json"]
-            done = subprocess.run(args, cwd=temp, capture_output=True, text=True)
+            done = subprocess.run(args, cwd=temp, capture_output=True, text=True,
+                                  env=dict(os.environ, GITHUB_RUN_ATTEMPT="3"))
             self.assertEqual(done.returncode, 0, done.stderr)
             plan = json.loads((root / "plan.json").read_text())
             self.assertEqual(plan["sha"], sha)
+            self.assertEqual(plan["plan_attempt"], 3)
             self.assertEqual([(job.get("arch", "amd64"), job["scenario"])
                               for job in release.planner.dispatched_jobs(plan)],
                              [("amd64", "mon-mgr.aes256k.ip4"), ("arm64", "mon-mgr.aes256k.ip4")])
@@ -134,6 +137,11 @@ class Planning(unittest.TestCase):
             release.evaluate(plan, root, SHA, "replay", 7, 2)
             with self.assertRaises(ValueError):
                 release.evaluate(plan, root, SHA, "qualify", 7, 2)
+            fresh = release.build(SHA, self.catalog, "replay", [row], 2, plan_attempt=2)
+            with self.assertRaisesRegex(ValueError, "no result"):
+                release.evaluate(fresh, root, SHA, "replay", 7, 2)
+            write(root, 0, result(row, 2))
+            release.evaluate(fresh, root, SHA, "replay", 7, 2)
 
     def test_only_qualification_can_retry(self):
         workflow = (release.planner.ROOT / release.WORKFLOW).read_text()
@@ -173,6 +181,22 @@ class Evidence(unittest.TestCase):
     def test_failed_jobs_only_rerun_and_5xx_page_fallback(self):
         self.assertEqual(release.verify(self.get, 7, 2, SHA, self.names), CONTROLLER)
         self.assertTrue(any("per_page=30" in path for path in self.calls))
+
+    def test_new_plan_cannot_inherit_missing_jobs_from_an_older_plan(self):
+        # A full rerun can list its new plan after a dependent job.
+        self.jobs[2].append(self.job("Plan " + SHA, 2))
+        with self.assertRaisesRegex(ValueError, "missing jobs.*Platform / race"):
+            release.verify(self.get, 7, 2, SHA, self.names)
+        self.jobs[2].append(self.job("Platform / race", 2))
+        self.assertEqual(release.verify(self.get, 7, 2, SHA, self.names), CONTROLLER)
+
+    def test_run_must_still_be_successful_after_pagination(self):
+        def changed(path):
+            if path == "actions/runs/7" and path in self.calls:
+                return dict(self.info, conclusion="cancelled")
+            return self.get(path)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            release.verify(changed, 7, 2, SHA, self.names)
 
     def test_missing_failed_skipped_cancelled_and_duplicates_fail(self):
         for state in ("failure", "cancelled", "skipped"):
