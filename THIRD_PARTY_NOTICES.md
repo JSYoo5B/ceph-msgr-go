@@ -6,7 +6,7 @@ source form via the Go module system; its source is not copied into this repo.
 
 ---
 
-## github.com/klauspost/compress v1.20.3
+## github.com/klauspost/compress v1.20.5
 
 Primary license: BSD-3-Clause. Its LICENSE file (reproduced verbatim below)
 also bundles Apache-2.0, MIT and Snappy-Go BSD texts covering vendored
