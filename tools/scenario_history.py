@@ -201,6 +201,7 @@ def order(row):
 
 def classify(rows, notify=()):
     """Fold in execution order. Only observed terminal PASS and FAIL count."""
+    counts = defaultdict(int)
     groups = {}
     signatures = defaultdict(set)
     for row in sorted(rows, key=order):
@@ -210,6 +211,11 @@ def classify(rows, notify=()):
         failed = tuple(sorted(k for k, v in row["tests"].items() if v == "FAIL"))
         excluded = row["phases"]["result"] == "cancelled" or row["phases"]["test_result"] in (
             "skipped", "cancelled", "unknown", UNKNOWN)
+        # A partial sequence may never have started its last profile.
+        if (row["job"] == "native" and not excluded and row["phases"].get("test_evidence") == "completed"
+                and any(value in ("PASS", "FAIL") for value in row["tests"].values())):
+            for profile in row["profiles"]:
+                counts[profile] += 1
         for name, outcome in row["tests"].items():
             if outcome == "SKIP":
                 continue
@@ -230,7 +236,7 @@ def classify(rows, notify=()):
             else:
                 stats["passed"] += 1
             stats["classification"] = classification(stats["passed"], stats["failed"], signatures[config, name])
-    return {"schema": SCHEMA, "configs": groups}
+    return {"schema": SCHEMA, "configs": groups, "periodic_counts": counts}
 
 
 def ingest(directory, rows, current):
