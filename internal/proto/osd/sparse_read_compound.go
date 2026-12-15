@@ -17,7 +17,8 @@ import (
 // or at a snapshot under rbd_balance_snap_reads or rbd_localize_snap_reads.
 // Standalone SPARSE_READ and every other vector retain their own policy.
 //
-// Pinned Ceph 20.2.4 7f793731f1b39eb4f465e960113d2363c311b964,
+// Protocol behaviour was determined from Ceph v20.2.4
+// 7f793731f1b39eb4f465e960113d2363c311b964,
 // PrimaryLogPG.cc:5835-6024: both handlers read ctx->new_obs.oi, which equals
 // the committed object state while no operation in the vector stages a write.
 // At a read snap that is the object find_object_context resolved (:12067-12264):
@@ -34,7 +35,7 @@ import (
 // before the committed-point check), at the head and at any read snap; it
 // serves the objects of the same PG that it holds. Each operation then reads the
 // replica's own committed object as on the primary.
-// LGPL-2.1; independently translated, no source copied.
+// The upstream sources are LGPL-2.1. The Go implementation is independent.
 //
 // The subset admits SPARSE_READ and READ with fadvise hints only, at the head
 // or a read snap from 1 through MaxSnap, on the replicated primary or, with

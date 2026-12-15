@@ -13,7 +13,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// The CephX server of an accepting MON (AUTH_MODE_MON), translated from
+// The Go implementation of CephX for an accepting MON (AUTH_MODE_MON)
+// is independent.
+// Protocol behaviour was determined from Ceph v20.2.4
+// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
 // Monitor::handle_auth_request in ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc
 // and CephxServiceHandler::start_session, handle_request and
 // verify_old_ticket in

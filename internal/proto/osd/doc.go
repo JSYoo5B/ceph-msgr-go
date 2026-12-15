@@ -1,7 +1,9 @@
 // Package osd implements the bounded Tentacle wire codecs for explicitly
 // targeted object requests. It does not discover or route objects.
 //
-// The codecs are independently translated from Ceph v20.2.4
+// The codecs are implemented independently in Go.
+// Wire format and semantics were determined from Ceph v20.2.4
+// commit 7f793731f1b39eb4f465e960113d2363c311b964
 // (ceph/ceph/blob/v20.2.4/src/include/rados.h, src/messages/MOSDOp.h,
 // src/messages/MOSDOpReply.h, src/osd/PrimaryLogPG.cc). Those sources carry
 // LGPL-2.1 notices; no native implementation is copied.

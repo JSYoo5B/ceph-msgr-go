@@ -11,7 +11,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// COPY_FROM and COPY_FROM2 are independently translated from Ceph 20.2.4,
+// COPY_FROM and COPY_FROM2 are implemented independently in Go.
+// Wire format and semantics were determined from Ceph v20.2.4,
 // commit 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h:307-308,
 // 518-533 and 631-644, osdc/Objecter.h:1520-1544 and
 // osd/PrimaryLogPG.cc:8106-8197. Those sources carry LGPL-2.1 notices; no
@@ -163,8 +164,10 @@ type CopyFromResult struct {
 	Fadvise       uint32
 }
 
-// SET_REDIRECT (rados.h 0x2227) and UNSET_MANIFEST (0x222a) are translated
-// from the same pinned sources: osdc/Objecter.h set_redirect/unset_manifest
+// SET_REDIRECT (rados.h 0x2227) and UNSET_MANIFEST (0x222a) are
+// implemented independently in Go. Wire semantics were determined from
+// Ceph v20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964), LGPL-2.1:
+// osdc/Objecter.h set_redirect/unset_manifest
 // and osd/PrimaryLogPG.cc do_osd_ops. SET_REDIRECT carries the COPY_FROM
 // union (target snap and version) and indata (target object and locator),
 // without WITH_REFERENCE; reference-counted redirects are not implemented.

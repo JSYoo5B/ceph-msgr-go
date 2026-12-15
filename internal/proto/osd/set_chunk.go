@@ -8,7 +8,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// SET_CHUNK is independently translated from Ceph v20.2.4, commit
+// SET_CHUNK is implemented independently in Go.
+// Wire format and semantics were determined from Ceph v20.2.4, commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h (opcode 0x8228,
 // mode CACHE, and CEPH_OSD_OP_FLAG_WITH_REFERENCE 0x80), osdc/Objecter.h
 // set_chunk (the indata), tools/rados/rados.cc set-chunk (the native request

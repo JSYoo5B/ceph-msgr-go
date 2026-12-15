@@ -63,8 +63,11 @@ type serviceKey struct{ service, daemon string }
 // address. If the connection fails or the active MGR changes, the handle
 // fails; registering again is an explicit new Open call.
 //
-// This is a communication primitive, not an RGW or daemon implementation,
-// translated from Ceph v20.2.4 src/mgr/MgrClient.cc and src/mgr/DaemonServer.cc
+// This is a communication primitive, not an RGW or daemon implementation.
+// Registration was implemented independently in Go. Its protocol behaviour
+// was determined from Ceph v20.2.4
+// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
+// src/mgr/MgrClient.cc and src/mgr/DaemonServer.cc
 // (ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc). The ordinary MGR command
 // session sends no MMgrOpen (MgrClient::reconnect opens only for a service
 // daemon or a non-CLIENT entity), and enabling registration adds no feature bit.

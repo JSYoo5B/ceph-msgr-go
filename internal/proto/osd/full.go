@@ -6,7 +6,8 @@ import (
 )
 
 // requestFullFlags validates and returns the full-pool request flags.
-// Independently translated from Ceph 20.2.4, commit
+// Implemented independently in Go. Wire format and semantics were
+// determined from Ceph v20.2.4, commit
 // 7f793731f1b39eb4f465e960113d2363c311b964: include/rados.h:479-480 and
 // osd/PrimaryLogPG.cc:2138-2159,9014-9030 (LGPL-2.1; no code copied).
 // Without either flag a write to a full pool is discarded or dropped by the

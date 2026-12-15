@@ -1,6 +1,8 @@
-// msgr2.1 on-wire compression, translated from Ceph v20.2.4
-// (ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc, frames_v2.h,
-// frames_v2.cc, compression_onwire.cc and the Compressor plugins).
+// The Go implementation of msgr2.1 compression is independent.
+// Wire behaviour was determined from Ceph v20.2.4
+// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
+// ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc, frames_v2.h,
+// frames_v2.cc, compression_onwire.cc and the Compressor plugins.
 //
 // The client offers SupportedCompressionMethods in CompressionRequest only on
 // CRC connections whose peer banner advertises compression; secure connections

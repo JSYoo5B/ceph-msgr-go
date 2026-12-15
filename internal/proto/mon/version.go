@@ -6,8 +6,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MMonGetVersion and MMonGetVersionReply, independently translated from Ceph
-// 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964:
+// MMonGetVersion and MMonGetVersionReply are implemented independently in Go.
+// Wire format and semantics were determined from Ceph v20.2.4 commit
+// 7f793731f1b39eb4f465e960113d2363c311b964:
 // messages/MMonGetVersion.h, messages/MMonGetVersionReply.h and
 // mon/Monitor.cc handle_get_version (LGPL-2.1; no code copied). The MON copies
 // the request's header TID and payload handle into the reply.

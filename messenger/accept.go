@@ -18,8 +18,10 @@ import (
 
 // Accepting msgr2.1 handshake of a daemon role (protocol stage 3).
 //
-// Accept is the server half of handshake, translated from the accepting
-// path of ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
+// Accept implements the server handshake independently in Go.
+// Protocol behaviour was determined from Ceph v20.2.4
+// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
+// the accepting path of ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
 // (_handle_peer_banner_payload, handle_hello, handle_auth_request,
 // _handle_auth_request, finish_auth, handle_auth_signature,
 // handle_compression_request, handle_client_ident, handle_reconnect and

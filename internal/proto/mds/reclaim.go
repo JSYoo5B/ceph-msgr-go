@@ -7,10 +7,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MClientReclaim and MClientReclaimReply, independently translated from Ceph
-// 20.2.4 commit 7f793731f1b39eb4f465e960113d2363c311b964: messages/
-// MClientReclaim.h, messages/MClientReclaimReply.h, include/ceph_fs.h:161-162
-// and 377, mds/Server.cc handle_client_reclaim/reclaim_session/
+// MClientReclaim and MClientReclaimReply are implemented independently in Go.
+// Wire format and semantics were determined from Ceph v20.2.4 commit
+// 7f793731f1b39eb4f465e960113d2363c311b964:
+// messages/MClientReclaim.h, messages/MClientReclaimReply.h,
+// include/ceph_fs.h:161-162 and 377, mds/Server.cc handle_client_reclaim/reclaim_session/
 // finish_reclaim_session and client/Client.cc start_reclaim/finish_reclaim
 // (LGPL-2.1; no code copied).
 const (
