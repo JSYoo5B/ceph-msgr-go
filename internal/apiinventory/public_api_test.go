@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -128,48 +127,13 @@ func TestProductModuleFileAcceptsEitherLineEnding(t *testing.T) {
 // internal package. Protocol data types are declared in the public ceph/*
 // packages instead, and internal code uses them.
 func TestPublicPackagesReexportNoInternalIdentifier(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil || !productModuleFile(mod) {
-		t.Fatalf("module root not found at %s: %v", root, err)
-	}
-	fset := token.NewFileSet()
 	files := 0
-	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if path != root && (name == "internal" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
-				return filepath.SkipDir
-			}
-			if path != root {
-				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
-					return filepath.SkipDir
-				}
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
-		}
+	walkProductFiles(t, false, func(fset *token.FileSet, _ string, f *ast.File) {
 		files++
 		for _, r := range internalReexports(fset, f) {
-			t.Error(strings.TrimPrefix(r, root+string(filepath.Separator)))
+			t.Error(r)
 		}
-		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if files < 100 {
 		t.Fatalf("walked only %d public files", files)
 	}

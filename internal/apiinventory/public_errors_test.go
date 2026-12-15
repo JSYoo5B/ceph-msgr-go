@@ -70,7 +70,7 @@ func internalSentinels(t *testing.T, root string) []string {
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if name == "testdata" || name == "testcluster" || strings.HasSuffix(name, "test") {
+			if name == "testdata" || testHelperName(name) {
 				return filepath.SkipDir
 			}
 			return nil
