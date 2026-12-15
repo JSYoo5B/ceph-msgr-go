@@ -185,10 +185,14 @@ Only `qualify` accepts a release candidate, which must be reachable from
 the dispatch commit on main. Run `evidence` with authenticated GitHub CLI,
 the controller checkout and the candidate Git objects available locally.
 It compares the workflow, event, run, latest attempt, candidate and complete
-job set with the API. A failed-jobs-only re-run keeps earlier successful
-jobs and their artifacts while it reuses the same plan. Rerunning the plan
-starts a new dispatch. Every required job must succeed from that attempt
-onward, even when the candidate is unchanged. A changed candidate, including a
+job set with the API. GitHub lists carried successes in the latest attempt
+when only failed jobs run again. The verifier requires that listing to be
+complete. It never fills gaps from earlier attempts.
+
+The native verdict uses the planning attempt recorded in the frozen plan.
+Retries can reuse earlier results under that plan. Rerunning the plan
+excludes artifacts from before the new planning attempt, even when the
+candidate is unchanged. A changed candidate, including a
 documentation edit, needs a new qualification.
 The rehearsal and replay modes only record observations.
 

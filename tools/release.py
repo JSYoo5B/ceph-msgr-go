@@ -265,26 +265,16 @@ def verify(get, run, attempt, sha, names):
             info["status"] == "completed" and info["conclusion"] == "success", "wrong or incomplete qualification")
     # head_sha identifies the trusted dispatcher. The checked-out candidate
     # is bound by the input in the run title, plan and aggregate job names.
-    effective = {}
-    for number in range(1, attempt + 1):
-        seen = set()
-        attempt_jobs = jobs(get, path + "/attempts/%d" % number)
-        # A fresh plan replaces the dispatch. Only retries that reuse the
-        # previous plan may inherit successes from that dispatch.
-        if any(job["name"] == "Plan " + sha for job in attempt_jobs):
-            effective.clear()
-        for job in attempt_jobs:
-            name = job["name"]
-            require(job["run_id"] == run and job["run_attempt"] == number and
-                    job["head_sha"] == info["head_sha"] and name not in seen, "ambiguous job " + name)
-            seen.add(name)
-            if name.startswith("Qualification ") and number != attempt:
-                continue
-            effective[name] = job
-    require(set(effective) == names, "missing jobs %s, extra jobs %s" %
-            (names - effective.keys(), effective.keys() - names))
-    for name, job in effective.items():
+    # GitHub lists carried successes under the latest attempt too. A Plan
+    # entry alone cannot tell us whether the workflow rebuilt the plan.
+    seen = set()
+    for job in jobs(get, path + "/attempts/%d" % attempt):
+        name = job["name"]
+        require(job["run_id"] == run and job["run_attempt"] == attempt and
+                job["head_sha"] == info["head_sha"] and name not in seen, "ambiguous job " + name)
         require(job["status"] == "completed" and job["conclusion"] == "success", "unaccepted job " + name)
+        seen.add(name)
+    require(seen == names, "missing jobs %s, extra jobs %s" % (names - seen, seen - names))
     latest = get(path)
     identity = ("id", "run_attempt", "head_sha", "path", "event", "head_branch",
                 "display_title", "status", "conclusion")
