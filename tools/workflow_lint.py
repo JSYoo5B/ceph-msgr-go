@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
-"""Validate the CI request queue before running the pinned actionlint.
+"""Validate the repository's concurrency queues before running actionlint.
 
-GitHub supports concurrency.queue, while actionlint v1.7.12 rejects that key. Only the concurrency mapping of
-ci-command.yml's serve job is adapted. Its three scalar entries must be
-explicit, unique and match this repository's queue policy: the per-PR group,
-cancel-in-progress: false (queue: max with cancel-in-progress: true is a
-GitHub validation error) and queue: max. A workflow-level concurrency mapping
-and any other queue key are refused. The remaining workflow is passed
-byte-for-byte to actionlint, with the queue line replaced by an empty line to
-preserve diagnostic line numbers.
+The pinned tool rejects GitHub's concurrency.queue key. Check each allowed
+mapping and replace just its queue line with a blank line so all other
+checks and diagnostic line numbers stay intact.
 """
 import argparse
 from pathlib import Path
