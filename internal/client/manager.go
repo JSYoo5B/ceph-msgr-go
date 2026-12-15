@@ -8,6 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
+	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -29,6 +30,7 @@ func (c *Core) ManagerFor(ctx context.Context, binding *ManagerBinding) (*messen
 		return nil, err
 	}
 	defer release()
+	var refusalBackoff time.Duration
 retryManager:
 	for {
 		if err := ctx.Err(); err != nil {
@@ -140,10 +142,56 @@ retryManager:
 			return s, nil
 		}
 		if len(failures) > 0 {
-			return nil, errors.Join(failures...)
+			if refusalBackoff, err = c.AwaitManagerRefusal(ctx, changed, refusalBackoff, errors.Join(failures...)); err != nil {
+				return nil, err
+			}
 		}
 	}
 }
+
+// AwaitManagerRefusal decides what an MGR setup does after every address of
+// one MgrMap snapshot failed without writing a command. Only an MGR refusal
+// of the authorizer is waited out: a stock MGR verifies authorizers with
+// rotating service secrets it fetches from the MON, so right after a MON
+// election it refuses a ticket sealed under a secret it has not fetched yet,
+// and a stock client's messenger presents the authorizer again. The setup
+// keeps that session-establishment behavior: it pauses for backoff (or until
+// a client change) and returns the next backoff, so the caller resolves MON
+// admission, the MgrMap and tickets again; a genuine MON rejection then ends
+// the setup through Monitor. Any other failure is returned unchanged, and the
+// end of ctx is returned joined with the refusal.
+func (c *Core) AwaitManagerRefusal(ctx context.Context, changed <-chan struct{}, backoff time.Duration, failed error) (time.Duration, error) {
+	var refused *ceph.AuthenticationError
+	if !errors.As(failed, &refused) {
+		return backoff, failed
+	}
+	if backoff <= 0 {
+		backoff = managerRefusalInitialBackoff
+	}
+	timer := time.NewTimer(backoff)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-changed:
+	case <-ctx.Done():
+		return backoff, errors.Join(ctx.Err(), failed)
+	case <-c.Ctx.Done():
+		return backoff, messenger.ErrClosed
+	}
+	return min(2*backoff, managerRefusalMaxBackoff), nil
+}
+
+// A stock client's messenger retries a connection whose authentication the
+// MGR refused, from ms_initial_backoff (0.2 s) doubling to ms_max_backoff
+// (15 s): ProtocolV2::handle_auth_bad_method faults the connection while it is
+// still connecting, and ProtocolV2::_fault reconnects a connecting lossy
+// connection with that backoff instead of resetting it
+// (ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc,
+// ceph/ceph/blob/v20.2.4/src/common/options/global.yaml.in).
+const (
+	managerRefusalInitialBackoff = 200 * time.Millisecond
+	managerRefusalMaxBackoff     = 15 * time.Second
+)
 
 // BeginManagerSetup serializes command and service connection setup. An
 // admitted setup belongs to the client before its session is attached, so

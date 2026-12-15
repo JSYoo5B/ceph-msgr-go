@@ -241,7 +241,7 @@ func TestManagerSetupFailureUsesTheCurrentMapBeforeSubmittingMutation(t *testing
 	}
 }
 
-func TestManagerCurrentSetupFailureIsNotRetried(t *testing.T) {
+func TestManagerCurrentSetupFailureIsRetriedWithinContext(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	dial := options.DialContext
 	rejection := &ceph.AuthenticationError{Method: 2, Code: -13}
@@ -258,10 +258,15 @@ func TestManagerCurrentSetupFailureIsNotRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_, err = c.MgrCommand(context.Background(), ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
+	// A stock client's messenger presents a refused MGR authorizer again
+	// while the MON admits the identity; the caller's context bounds the
+	// wait, and nothing is written to the MGR in between.
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_, err = c.MgrCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"test mutation"}`)})
 	var unknown *messenger.OutcomeUnknownError
-	if !errors.Is(err, rejection) || errors.As(err, &unknown) || attempts.Load() != 1 {
-		t.Fatal("current authentication rejection was retried or lost its known outcome", err, attempts.Load())
+	if !errors.Is(err, rejection) || !errors.Is(err, context.DeadlineExceeded) || errors.As(err, &unknown) || attempts.Load() < 2 {
+		t.Fatal("current MGR refusal was not retried within the context or lost its known outcome", err, attempts.Load())
 	}
 }
 
