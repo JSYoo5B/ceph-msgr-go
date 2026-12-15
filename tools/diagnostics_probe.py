@@ -35,7 +35,16 @@ def check(directory, binary, source, image, image_id):
             raise ValueError("empty " + name)
     if json.loads((diagnostics / "cleanup-inventory.json").read_bytes())["verdict"] != "verified":
         raise ValueError("cleanup was not verified")
-    files = [log] + [p for p in diagnostics.rglob("*") if p.is_file()]
+
+
+def hashes(directory, mode):
+    # The upload selects two paths from a shared runner directory. The
+    # download directory belongs entirely to this one artifact.
+    if mode == "write":
+        files = [directory / "ceph-tests.log"]
+        files.extend(p for p in (directory / "ceph-diagnostics").rglob("*") if p.is_file())
+    else:
+        files = (p for p in directory.rglob("*") if p.is_file())
     return {p.relative_to(directory).as_posix(): digest(p) for p in files}
 
 
@@ -44,8 +53,8 @@ def audit(root, mode, image, image_id):
     directory = root if mode == "write" else root / "download"
     if mode == "write":
         shutil.copyfile(root / "cleanup-inventory.json", root / "ceph-diagnostics/cleanup-inventory.json")
-    entries = check(directory, root / "probe.test", SOURCE,
-                    image, image_id)
+    check(directory, root / "probe.test", SOURCE, image, image_id)
+    entries = hashes(directory, mode)
     if mode == "write":
         receipt.write_text(json.dumps(entries, indent=2))
     elif entries != json.loads(receipt.read_text()):

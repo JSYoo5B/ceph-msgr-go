@@ -34,12 +34,27 @@ class ProbeTests(unittest.TestCase):
     def audit(self, mode):
         probe.audit(self.root, mode, native_env.IMAGE, IMAGE_ID)
 
-    def test_original_and_download(self):
+    def download(self):
         self.audit("write")
         target = self.root / "download"
         target.mkdir()
         shutil.copyfile(self.root / "ceph-tests.log", target / "ceph-tests.log")
         shutil.copytree(self.diagnostics, target / "ceph-diagnostics")
+        return target
+
+    def test_unexpected_download_entries(self):
+        target = self.download()
+        for name in ("extra.json", "other/report.json", "ceph-diagnostics/extra.json"):
+            with self.subTest(name=name):
+                extra = target / name
+                extra.parent.mkdir(exist_ok=True)
+                extra.write_text("{}")
+                with self.assertRaisesRegex(ValueError, "entry list"):
+                    self.audit("download")
+                extra.unlink()
+
+    def test_original_and_download(self):
+        target = self.download()
         self.audit("download")
         (target / "ceph-diagnostics/provider-diagnostics.json").write_text('{"containers":[{"changed":true}]}')
         with self.assertRaisesRegex(ValueError, "content differs"):
