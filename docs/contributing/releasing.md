@@ -1,0 +1,79 @@
+# Releasing the Go module
+
+Publish a single annotated `v0.MINOR.PATCH` tag at the repository root.
+The four development modules under `integration/fixture` and `tools`
+receive no tags. During v0, increment the minor version for new capabilities
+or incompatible changes. Reserve patch releases for compatible fixes.
+Maintain the newest published minor line. Decide exceptions for older lines
+case by case. A broken release needs a new version.
+
+## Prepare the candidate
+
+1. Record the full candidate commit and previous published tag. For the
+   first release record the starting commit used for comparison.
+2. Read the diff of guides and snippets since that baseline. Check local
+   links and anchors, build the snippets, and run changed Go examples.
+   Reconcile README limits with package docs, SPEC, verified profiles,
+   dependency notices and the intended version.
+3. Qualify that exact commit. Follow the [native CI guide](../../.github/scenarios/README.md)
+   and require the candidate run, attempt and all required jobs to match.
+   Keep the run link, counts, first failures, investigations and cleanup
+   results. A change to the candidate requires a new qualification.
+4. Confirm that the active tag ruleset matches
+   [version-tags.json](../../.github/rulesets/version-tags.json). A maintainer
+   installs it once through the repository rulesets API before publishing.
+   Allow creation and prohibit update and deletion with no bypass actors.
+   Inspect the live rule and matching pattern before every release.
+5. Prepare the notes in the GitHub Release draft. Apply the
+   [privacy review](../../AGENTS.md#privacy-review) to the notes and each
+   attachment, including archive contents, filenames and embedded paths.
+   Obtain explicit publication approval for the version and commit.
+
+## Publish the checked commit
+
+From a clean checkout with the verified candidate and an unused version,
+set `candidate` to the full commit ID and `version` to the approved tag.
+Stop on any error. Investigate an existing tag without moving it.
+
+```sh
+set -eu
+test "$(git rev-parse --verify "$candidate^{commit}")" = "$candidate"
+ref="refs/tags/$version"
+existing=$(git ls-remote --refs origin "$ref")
+test -z "$existing"
+git tag -a "$version" "$candidate" -m "$version"
+git push origin "$ref:$ref"
+remote=$(git ls-remote origin "$ref^{}")
+test "$(printf '%s\n' "$remote" | cut -f1)" = "$candidate"
+```
+
+Publish the GitHub Release against the verified tag. Keep notes only in
+that release, with the net changes since the baseline.
+
+- **Changes** covers new capabilities, fixes and migration from earlier APIs.
+- **Compatibility and limits** identifies breaking changes, Go and Ceph
+  versions, supported profiles and unverified paths.
+- **Validation** records the candidate SHA, run and attempt links, job and
+  scenario counts, failures on first attempt and evidence boundaries.
+  This is the durable summary. Expired artifacts cannot establish evidence.
+- Link a GitHub comparison from the baseline to this tag.
+
+## Verify consumption
+
+From an empty directory outside the repository, with a fresh module cache,
+check the public proxy and compile a consumer. Keep publication and
+successful consumption separate in the report. If the proxy has not
+indexed the tag yet, record that and retry the check later.
+
+```sh
+set -eu
+export GOWORK=off GOPROXY=https://proxy.golang.org GONOPROXY=none
+export GOMODCACHE="$PWD/modcache" CGO_ENABLED=0
+module=github.com/JSYoo5B/ceph-msgr-go
+go mod init example.org/consumer
+go mod download "$module@$version"
+go get "$module/client/control@$version"
+test "$(go list -m -f '{{.Version}}' "$module")" = "$version"
+printf '%s\n' 'package consumer' "import \"$module/client/control\"" 'var Dial = control.Dial' > consumer.go
+go build .
+```
