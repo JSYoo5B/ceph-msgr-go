@@ -16,7 +16,10 @@ updates:
           - "github.com/testcontainers/testcontainers-go"
           - "github.com/testcontainers/testcontainers-go/modules/*"
   - package-ecosystem: github-actions
-    directory: "/"
+    # The root covers workflows. Include the nested composite in the same update.
+    directories:
+      - "/"
+      - "/.github/actions/golangci-lint"
     schedule:
       interval: weekly
     groups:
