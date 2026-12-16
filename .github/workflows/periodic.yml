@@ -1,6 +1,6 @@
 name: Periodic interoperability coverage
 
-# Weekly sample or manual full run of the scenario catalog on the default branch, independent of
+# Daily sample or manual full run of the scenario catalog on the default branch, independent of
 # pull-request selection. The plan's native jobs run in batches of at most 256
 # (one matrix's limit), one batch at a time. Every scenario records its exact
 # commit and image in a scenario-* artifact kept for 30 days; the summary job
@@ -9,7 +9,7 @@ name: Periodic interoperability coverage
 # missing scenario is never a pass.
 on:
   schedule:
-    - cron: '17 3 * * 0'
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
