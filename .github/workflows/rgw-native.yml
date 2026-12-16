@@ -8,7 +8,7 @@ name: RGW native fixture run
 # manual dispatch. A passing run is evidence for the exact tested commit only.
 # The trusted catalog runs the same rgw_native=1 checkpoints through
 # native-scenarios.yml on request and in the manual full run of periodic.yml.
-# The weekly sample runs only the RGW rows it draws. This runner still runs
+# The daily sample runs only the RGW rows it draws. This runner still runs
 # automatically on pull requests that change the RGW fixture files. Its
 # matrix is every checkpoint the result gate of the workflow's own revision
 # verifies (tools/rgw_native_gate_<name>.py), so no list here names them.

@@ -255,8 +255,8 @@ gh workflow run ci-command.yml --ref main \
 ### Periodic coverage
 
 Dispatch `gh workflow run periodic.yml --ref main` for the default catalog
-(all except long rows) and every check suite. On Sundays the same workflow
-keeps every fixed check and samples up to 21 default native rows on main.
+(all except long rows) and every check suite. Every day at 03:17 UTC, the same
+workflow keeps every fixed check and samples up to 21 default native rows on main.
 That caps the native matrix at three waves of seven before fixture sharing.
 Eight of 21 slots go to the least observed rows, with random tie breaking.
 The remaining 13 are drawn uniformly without replacement from the rest.
