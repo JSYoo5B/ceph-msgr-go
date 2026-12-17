@@ -47,10 +47,10 @@ type FSMapUserOptions struct {
 
 // MapOptions controls an explicitly identified filesystem's raw map stream.
 type MapOptions struct {
-	// The FIFO also permits at most 64 maps.
 	// StartEpoch is inclusive; zero asks for the latest observation.
 	StartEpoch uint32
 	// MaxBufferedBytes defaults to MaxFrameSize; valid values are 1 KiB to 1 GiB.
+	// The FIFO also permits at most 64 maps.
 	MaxBufferedBytes uint32
 }
 
@@ -112,6 +112,7 @@ type monMDSMapWatch struct {
 // WatchFSMapUser requires EnableMDSMaps set before control.Dial. Success means local
 // registration, not MON permission or map delivery. ctx owns the stream's
 // lifetime; a Next context controls only that wait. No filesystem is selected.
+// Without EnableMDSMaps the error matches both ErrDisabled and ceph.ErrFeatures.
 func WatchFSMapUser(ctx context.Context, owner *control.Client, options FSMapUserOptions) (*FSMapUserStream, error) {
 	c := refOf(owner)
 	s, err := c.watchMONMDSMap(ctx, false, 0, options.StartEpoch, options.MaxBufferedBytes)
@@ -125,6 +126,7 @@ func WatchFSMapUser(ctx context.Context, owner *control.Client, options FSMapUse
 // ID. Unlike OSD maps, this requires a routing key separate from optional
 // buffer settings because zero is itself a valid filesystem ID. It never resolves a name or chooses a default filesystem. Closing is a
 // local action, without a wire unsubscribe or remote cancellation guarantee.
+// Without EnableMDSMaps the error matches both ErrDisabled and ceph.ErrFeatures.
 func WatchMaps(ctx context.Context, owner *control.Client, filesystemID int32, options MapOptions) (*MapStream, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {
