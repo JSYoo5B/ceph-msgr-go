@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"testing"
 	"time"
@@ -41,5 +42,18 @@ func TestNilLinkCloseCause(t *testing.T) {
 		if !errors.Is(err, ErrClosed) || !errors.Is(l.Err(), ErrClosed) {
 			t.Fatalf("close: %v, next: %v", l.Err(), err)
 		}
+	}
+}
+
+func TestLosslessSequenceBoundaries(t *testing.T) {
+	r := &Lossless{instance: &Instance{}, links: make(map[ceph.Address]*Link)}
+	r.instance.globalSeq.Store(^uint64(0))
+	if r.NextGlobalSeq() != 0 || r.instance.globalSeq.Load() != ^uint64(0) {
+		t.Fatal("global sequence wrapped")
+	}
+	l := r.newLinkLocked([]ceph.Address{{Type: 2}})
+	l.received(l.attempt, message.Message{Sequence: 2})
+	if !errors.Is(l.Err(), message.ErrFrame) || l.inSeq != 0 {
+		t.Fatal("accepted a gap", l.Err())
 	}
 }

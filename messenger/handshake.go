@@ -689,17 +689,14 @@ func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admissi
 // identify performs fresh ClientIdent/ServerIdent identification with the
 // configured identity, feature masks and session policy.
 func (c *authenticatedChannel) identify(stage *string, target ceph.Address, config DialConfig) (admission, error) {
-	var random [8]byte
 	*stage = "session identification"
-	if _, err := rand.Read(random[:]); err != nil {
-		return admission{}, err
-	}
 	instance := config.Instance
 	if instance == nil {
-		// A transport of its own: a nonce and a global sequence for this
-		// identification and the resumes of its session alone.
-		instance = &Instance{nonce: binary.LittleEndian.Uint32(random[:4])}
-		instance.globalSeq.Store(binary.LittleEndian.Uint64(random[:]) >> 1) // room to increase on resume
+		var err error
+		instance, err = NewInstance()
+		if err != nil {
+			return admission{}, err
+		}
 	}
 	// The client instance's identity: every transport of the instance
 	// presents its one nonce, so one exact blocklist entry fences all of
@@ -721,38 +718,17 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 	if config.Name != nil {
 		name = *config.Name
 	}
-	ident := wire.Encoder{}
-	ceph.EncodeAddresses(&ident, presented)
-	target.Encode(&ident)
-	ident.U64(name)
-	ident.U64(globalSeq)
 	supportedFeatures, requiredFeatures := config.Supported, config.Required
 	flags, cookie := sessionFlagLossy, uint64(0)
-	switch config.Policy {
-	case DefaultClient:
-		// Native default Policy(): not lossy, so flags 0 and a cookie.
-		if cookie, err = newCookie(); err != nil {
+	if config.Policy == DefaultClient || config.Policy == StatefulClient {
+		cookie, err = newCookie()
+		if err != nil {
 			return admission{}, err
-		}
-		flags = 0
-	case StatefulClient:
-		// Pinned ProtocolV2.cc:1963-1980: a fresh stateful connection has a
-		// nonzero client cookie and no LOSSY flag.
-		var cookieRandom [8]byte
-		if _, err := rand.Read(cookieRandom[:]); err != nil {
-			return admission{}, err
-		}
-		cookie = binary.LittleEndian.Uint64(cookieRandom[:])
-		if cookie == 0 {
-			cookie = 1
 		}
 		flags = 0
 	}
-	ident.U64(supportedFeatures)
-	ident.U64(requiredFeatures)
-	ident.U64(flags)
-	ident.U64(cookie)
-	if err := c.write(transport.ClientIdent, ident.Data); err != nil {
+	ident := clientIdentification{presented, target, name, globalSeq, supportedFeatures, requiredFeatures, flags, cookie}
+	if err := c.write(transport.ClientIdent, ident.payload()); err != nil {
 		return admission{}, err
 	}
 	f, err := c.r.Read()
@@ -773,16 +749,11 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 	if f.Tag != transport.ServerIdent {
 		return admission{}, fmt.Errorf("%w: expected server ident, got %d", message.ErrFrame, f.Tag)
 	}
-	id := wire.NewDecoder(f.Segments[0])
-	serverAddresses := ceph.DecodeAddresses(id)
-	serverID := id.U64()
-	id.U64()
-	supported, required := id.U64(), id.U64()
-	serverFlags := id.U64()
-	serverCookie := id.U64()
-	if err = id.Done(); err != nil {
-		return admission{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	id, err := decodeServerIdentification(wire.NewDecoder(f.Segments[0]))
+	if err != nil {
+		return admission{}, err
 	}
+	serverAddresses, serverID, supported, required, serverFlags, serverCookie := id.addresses, id.name, id.supported, id.required, id.flags, id.cookie
 	if !slices.Contains(serverAddresses, target) {
 		return admission{}, fmt.Errorf("%w: server identification does not include target address", transport.ErrAuthentication)
 	}
@@ -840,14 +811,8 @@ func reconnect(r *transport.Reader, write func(transport.Tag, []byte) error, sta
 	state.GlobalSeq = globalSeq
 	state.ConnectSeq++
 	for range 8 {
-		e := wire.Encoder{}
-		ceph.EncodeAddresses(&e, state.Addresses)
-		e.U64(state.ClientCookie)
-		e.U64(state.ServerCookie)
-		e.U64(state.GlobalSeq)
-		e.U64(state.ConnectSeq)
-		e.U64(state.InSeq)
-		if err := write(transport.SessionReconnect, e.Data); err != nil {
+		rc := reconnectRequest{state.Addresses, state.ClientCookie, state.ServerCookie, state.GlobalSeq, state.ConnectSeq, state.InSeq}
+		if err := write(transport.SessionReconnect, rc.payload()); err != nil {
 			return state, 0, err
 		}
 		f, err := r.Read()
@@ -883,8 +848,8 @@ func reconnect(r *transport.Reader, write func(transport.Tag, []byte) error, sta
 				return state, 0, err
 			}
 		case transport.SessionReset:
-			d.Bool()
-			if err := d.Done(); err != nil {
+			_, err := resetDecision(d, false)
+			if err != nil {
 				return state, 0, fmt.Errorf("%w: %w", message.ErrFrame, err)
 			}
 			return state, 0, ErrSessionReset

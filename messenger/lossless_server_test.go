@@ -96,7 +96,7 @@ func TestLosslessServerOnlyWaitsForThePeerToResume(t *testing.T) {
 	a.restart()
 	// The restarted peer's global sequence is above the session's, as a
 	// peer whose global sequence survived its restart would present.
-	a.registry().globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
+	a.registry().instance.globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
 	la = a.dial(t, b)
 	if err := stale.Result(ctx); !errors.Is(err, ErrNotSent) || !errors.Is(err, ErrPeerReset) {
 		t.Fatalf("message for the previous instance: %v", err)

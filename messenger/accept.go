@@ -394,6 +394,9 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	*stage = AcceptIdentification
 	if !lossless {
 		a.peer.ServerGlobalSeq = a.policy.GlobalSeq()
+		if a.peer.ServerGlobalSeq == 0 {
+			return errGlobalSeqExhausted
+		}
 		return a.write(transport.ServerIdent, a.serverIdentPayload())
 	}
 	claim, answer, err := a.registry().clientIdent(a.peer)

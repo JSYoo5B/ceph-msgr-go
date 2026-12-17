@@ -2,6 +2,7 @@ package messenger
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -73,6 +74,9 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 		}},
 		"reset": {answers: []func(reconnectFields) (transport.Tag, []byte){
 			func(reconnectFields) (transport.Tag, []byte) { return transport.SessionReset, []byte{1} },
+		}, err: ErrSessionReset},
+		"partial reset": {answers: []func(reconnectFields) (transport.Tag, []byte){
+			func(reconnectFields) (transport.Tag, []byte) { return transport.SessionReset, []byte{0} },
 		}, err: ErrSessionReset},
 		"wait": {answers: []func(reconnectFields) (transport.Tag, []byte){
 			func(reconnectFields) (transport.Tag, []byte) { return nativeWait.Tag, nativeWait.Segments[0] },
@@ -205,7 +209,10 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 	if err := first.w.Write(transport.MessageFrame(message.Message{Sequence: 1, Type: 22, Front: []byte{7}})); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	ack, err := first.r.Read()
+	if err != nil || ack.Tag != transport.Ack || len(ack.Segments) != 1 || len(ack.Segments[0]) != 8 || binary.LittleEndian.Uint64(ack.Segments[0]) != 1 {
+		t.Fatalf("delivery ACK: %v, %v", ack, err)
+	}
 	_ = first.c.Close()
 	second := <-next
 	// PeerSequence 1: the call frame arrived; the Send frame is retransmitted

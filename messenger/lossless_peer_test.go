@@ -150,7 +150,7 @@ func TestLosslessPeerRestartCarriesQueuedMessages(t *testing.T) {
 	}
 	// The restarted peer's global sequence is above the session's, as a
 	// peer whose global sequence survived its restart would present.
-	a.registry().globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
+	a.registry().instance.globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
 	la := a.dial(t, b)
 	if m := next(t, la); m.Generation != 1 || m.Message.Front[0] != 2 {
 		t.Fatalf("carried message %+v", m)
@@ -198,7 +198,7 @@ func TestLosslessPeerClearlyRestartedDropsTheQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.registry().globalSeq.Store(lb.State().Identity.PeerGlobalSeq / 2)
+	a.registry().instance.globalSeq.Store(lb.State().Identity.PeerGlobalSeq / 2)
 	la := a.dial(t, b)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

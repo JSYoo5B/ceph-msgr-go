@@ -802,7 +802,7 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 				}
 				continue
 			}
-			if s.config.Resume != nil && m.Sequence != s.received.Load()+1 {
+			if s.config.Resume != nil && sequenceGap(s.received.Load(), m.Sequence) {
 				// A stateful stream is gapless; a gap means lost messages.
 				s.Fail(fmt.Errorf("%w: stateful message sequence gap", message.ErrFrame))
 				return

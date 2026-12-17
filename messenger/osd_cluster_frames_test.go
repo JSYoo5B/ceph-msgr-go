@@ -102,7 +102,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 				in = link(s, self)
 				in.state = linkStandby
 			}
-			c.globalSeq.Store(11)
+			c.instance.globalSeq.Store(11)
 			want := "reconnect"
 			switch name {
 			case "retry":
@@ -115,7 +115,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 				in.clientCookie++
 			case "restart", "race", "race_after_full", "race_after_partial":
 				want = "client_ident"
-				c.globalSeq.Store(10)
+				c.instance.globalSeq.Store(10)
 				out.serverCookie, out.established, out.identity.Generation = 0, false, 0
 				out.admitting, out.attempt = true, 1
 				out.inSeq, out.outSeq, out.connectSeq = 0, 0, 0

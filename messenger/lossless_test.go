@@ -276,7 +276,7 @@ func TestLosslessRestartedConnectorResetsTheExistingSession(t *testing.T) {
 	// A global sequence below the existing session's peer global sequence
 	// would make the restarted peer's connection stale (dropped without a
 	// frame, as native handle_existing_connection does for a READY one).
-	a.registry().globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
+	a.registry().instance.globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
 	// The restarted peer identifies with a new client cookie: the existing
 	// session is reset (resetcheck) and reused, not published again.
 	la := a.dial(t, b)
