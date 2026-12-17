@@ -1,11 +1,13 @@
 {
-  "binary_sha256": "4310bcceb4910293dd0efd35842e99cb39cc652555d173b7f3266a93e31d53b1",
+  "binary_sha256": "4c26d1bef1e93757a3a2f850498cd87a6feb32eacf946c568ae1435be63efa0c",
   "bootstrap_sources_sha256": {
-    "mon_ping_native_encoder.cc": "9ebb1fbf6d3c6e2434ceccf55e57ee6ff9a2ff08ad0061864b4681a841359231",
-    "mon_ping_native_encoder.py": "a0f5856cd9f7b842a3a14ad873f1ca20b0a9a4bd9729385fe8bf16823793f399"
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
   },
   "build_architecture": "x86_64",
-  "build_driver_sha256": "123d48dd6321e3a5a22fe16e3e1fee3fd859b0564411a0c02861a60fae801056",
+  "build_driver_sha256": "7fe5f88b541da66947451681acccc739c7d818fa67237073cf016d723a74f312",
   "canonical_message_encode_verified": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
   "fixtures": {
@@ -168,7 +170,7 @@
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
   "matching_native_loader_verified": true,
-  "native_library_sha256": "431b018e6ed920910ff68faab1ee221c2bda9611e324f8726478524bcf75e702",
+  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_payload_decoder_verified": true,
   "offline_transport_inputs": {
     "ack_sequence": 3,
@@ -233,5 +235,5 @@
     "src/msg/Message.cc": "9c778ea7185e1910fb6d97bbfdcfe446a52f4eac94ff9a89faf5a3cfcdf0f562",
     "src/msg/async/frames_v2.h": "67c10757b0692a45854333c55a6d67bd099e8937a7511d834401fb9f673dea94"
   },
-  "wrapper_sha256": "8729f68f52c8443cf5fc1a0e454b214ede359c87af75553d2d4d0c217d53dd8a"
+  "wrapper_sha256": "b8635e4285f3ec0592d9c069366335163226ce3a3b23160edcccb9ccb2734ae1"
 }

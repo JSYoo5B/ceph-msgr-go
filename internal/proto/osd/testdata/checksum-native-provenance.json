@@ -1,30 +1,35 @@
 {
   "algorithm_builds": {
     "crc32c": {
-      "binary_sha256": "c2800a672d1c8fc73fa0a4c0df3cd1e8a7eb8cc04a8ef8ea08bc1ac91094f00c",
-      "build_driver_sha256": "79063616bd6254b2144dd2fb2a0199a57dc3d8c99e80700d3e720ab8c42d819f",
-      "generated_config_sha256": "822c996c07edba730f5f54ec99022ebfdecfbc55b92bdbaf53fe775548a5f5af",
-      "native_library_sha256": "6aeade266daf768deaa05ef44d5d8af1eaaf0421825696e445482a8e1bdfe24a",
-      "wrapper_sha256": "f5755769cf4230607d3326662f33a4d4c7faa354d4d6a131cc7c188a9f19560b"
+      "binary_sha256": "60e7623da939eb92d8244eb9f0c6af21d42829b4fe81a08931f8654074949e15",
+      "build_driver_sha256": "04b343360f271d4f6ca9b9530af1ddb2292cef10f99da3f14faf48d513a07a72",
+      "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
+      "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
+      "wrapper_sha256": "1cc69cb218999103a733f5968bf7eb67c4d07f54376244ca9929a240b1855e4d"
     },
     "xxhash32": {
-      "binary_sha256": "c2800a672d1c8fc73fa0a4c0df3cd1e8a7eb8cc04a8ef8ea08bc1ac91094f00c",
-      "build_driver_sha256": "79063616bd6254b2144dd2fb2a0199a57dc3d8c99e80700d3e720ab8c42d819f",
-      "generated_config_sha256": "822c996c07edba730f5f54ec99022ebfdecfbc55b92bdbaf53fe775548a5f5af",
-      "native_library_sha256": "6aeade266daf768deaa05ef44d5d8af1eaaf0421825696e445482a8e1bdfe24a",
-      "wrapper_sha256": "f5755769cf4230607d3326662f33a4d4c7faa354d4d6a131cc7c188a9f19560b"
+      "binary_sha256": "60e7623da939eb92d8244eb9f0c6af21d42829b4fe81a08931f8654074949e15",
+      "build_driver_sha256": "04b343360f271d4f6ca9b9530af1ddb2292cef10f99da3f14faf48d513a07a72",
+      "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
+      "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
+      "wrapper_sha256": "1cc69cb218999103a733f5968bf7eb67c4d07f54376244ca9929a240b1855e4d"
     },
     "xxhash64": {
-      "binary_sha256": "c2800a672d1c8fc73fa0a4c0df3cd1e8a7eb8cc04a8ef8ea08bc1ac91094f00c",
-      "build_driver_sha256": "79063616bd6254b2144dd2fb2a0199a57dc3d8c99e80700d3e720ab8c42d819f",
-      "generated_config_sha256": "822c996c07edba730f5f54ec99022ebfdecfbc55b92bdbaf53fe775548a5f5af",
-      "native_library_sha256": "6aeade266daf768deaa05ef44d5d8af1eaaf0421825696e445482a8e1bdfe24a",
-      "wrapper_sha256": "f5755769cf4230607d3326662f33a4d4c7faa354d4d6a131cc7c188a9f19560b"
+      "binary_sha256": "60e7623da939eb92d8244eb9f0c6af21d42829b4fe81a08931f8654074949e15",
+      "build_driver_sha256": "04b343360f271d4f6ca9b9530af1ddb2292cef10f99da3f14faf48d513a07a72",
+      "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
+      "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
+      "wrapper_sha256": "1cc69cb218999103a733f5968bf7eb67c4d07f54376244ca9929a240b1855e4d"
     }
   },
-  "binary_sha256": "c2800a672d1c8fc73fa0a4c0df3cd1e8a7eb8cc04a8ef8ea08bc1ac91094f00c",
-  "build_driver_sha256": "79063616bd6254b2144dd2fb2a0199a57dc3d8c99e80700d3e720ab8c42d819f",
-  "builder_container_id": "a94580ac66664bf964f80c46f043fa0b9aa8b3875ce57bae31f291ec4380fa4c",
+  "binary_sha256": "60e7623da939eb92d8244eb9f0c6af21d42829b4fe81a08931f8654074949e15",
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
+  },
+  "build_driver_sha256": "04b343360f271d4f6ca9b9530af1ddb2292cef10f99da3f14faf48d513a07a72",
   "builder_termination_completed": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
   "fixtures": {
@@ -566,13 +571,13 @@
       }
     }
   },
-  "generated_config_sha256": "822c996c07edba730f5f54ec99022ebfdecfbc55b92bdbaf53fe775548a5f5af",
+  "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
-  "launcher_sha256": "deb6c20da9be732ce95542bd41c79aa8c7112d16b4f551c44176fa82b08cdd44",
-  "loader_audit": "\tlinux-vdso.so.1 (0x0000ffffa4b2a000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x0000ffffa1e00000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x0000ffffa49f8000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x0000ffffa1daf000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x0000ffffa18e9000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x0000ffffa18a8000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x0000ffffa1877000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x0000ffffa1856000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x0000ffffa1632000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x0000ffffa1601000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x0000ffffa1453000)\n\t/lib/ld-linux-aarch64.so.1 (0x0000ffffa4ae0000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x0000ffffa13b2000)\n",
+  "launcher_sha256": "f04ca6c19350196b6d879c3283e04640a6072937138f495034d067beebc9ae16",
+  "loader_audit": "\tlinux-vdso.so.1 (0x00007fffffbb7000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x000071337f000000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x0000713381be5000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x0000713381bae000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x000071337ea36000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x0000713381b7b000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x000071337ea1c000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x0000713381b71000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x000071337e7f3000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x000071337e7d6000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x000071337e5cc000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x000071337e4ef000)\n\t/lib64/ld-linux-x86-64.so.2 (0x0000713381ca2000)\n",
   "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
-  "native_library_sha256": "6aeade266daf768deaa05ef44d5d8af1eaaf0421825696e445482a8e1bdfe24a",
+  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_message_header_verified": true,
   "native_payload_decoder_verified": true,
   "native_payload_encoder_verified": true,
@@ -627,5 +632,5 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "fifteen fresh native CHECKSUM vectors across three independently built and executed algorithm selections; native request/reply encoders and decoders verified; logical reply outputs do not prove live checksum calculations",
-  "wrapper_sha256": "f5755769cf4230607d3326662f33a4d4c7faa354d4d6a131cc7c188a9f19560b"
+  "wrapper_sha256": "1cc69cb218999103a733f5968bf7eb67c4d07f54376244ca9929a240b1855e4d"
 }

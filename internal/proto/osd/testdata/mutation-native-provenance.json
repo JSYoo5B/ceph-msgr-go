@@ -1,7 +1,6 @@
 {
-  "binary_sha256": "ca1f4addb9e3f4e7fc32384860c1fc54f32837c3e2c3375b8ac9edb0e646f608",
-  "build_driver_sha256": "bbfd9cdca21038336b40ba015a2f79a787081227a02390cb4ebe91bcf8c0305d",
-  "builder_container_id": "aa566d24fd8b075c46c2704a0140e1db6bc11e0e30acc9550c71d160529050fa",
+  "binary_sha256": "dcb07e07c6fca3513c15528dc966f4bc09ff31bdabb0448d3cfc62938d13b3a8",
+  "build_driver_sha256": "6722b4d2358c32bcd7205a44bdb0b372944dd71a70d43e2b017499234e586cef",
   "builder_termination_completed": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
   "fixtures": {
@@ -121,12 +120,12 @@
       "header_sha256": "20e99f0e240771d043a3cbc8fe9bfeadb083e309ec975d2899c2d28a25b4a16e"
     }
   },
-  "generated_config_sha256": "822c996c07edba730f5f54ec99022ebfdecfbc55b92bdbaf53fe775548a5f5af",
+  "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
-  "loader_audit": "\tlinux-vdso.so.1 (0x0000ffffa492c000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x0000ffffa1c00000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x0000ffffa4858000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x0000ffffa4807000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x0000ffffa173a000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x0000ffffa16f9000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x0000ffffa16c8000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x0000ffffa16a7000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x0000ffffa1483000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x0000ffffa1452000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x0000ffffa12a4000)\n\t/lib/ld-linux-aarch64.so.1 (0x0000ffffa48f0000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x0000ffffa1203000)\n",
+  "loader_audit": "\tlinux-vdso.so.1 (0x00007ffc253f3000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x00007e06bce00000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007e06bfb4c000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007e06bfb15000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x00007e06bc836000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x00007e06bfae2000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x00007e06bfac8000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x00007e06bfabe000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007e06bc60d000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007e06bfaa1000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x00007e06bc403000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x00007e06bf9c2000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007e06bfbc2000)\n",
   "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
-  "native_library_sha256": "6aeade266daf768deaa05ef44d5d8af1eaaf0421825696e445482a8e1bdfe24a",
+  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_message_header_verified": true,
   "native_payload_encoder_verified": true,
   "offline_transport_inputs": {
@@ -180,7 +179,7 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five freshly constructed native messages directly encoded; no imported front/data",
-  "wrapper_sha256": "f2f125fbae039fbae0879c563049f2a6ff9dc012a487a494c16b6441348a193e",
+  "wrapper_sha256": "4dbcd6567f21d8795a4e99b7080e2ff441fbbca48286010298e2ff0a265ac8a4",
   "native_envelope": {
     "scope": "native fresh-message envelope metadata and 41-byte v2 header serialized by MessageFrame::Encode after explicit offline header2 projection",
     "directly_asserted_payload_version": 6,
@@ -211,17 +210,10 @@
     "Sequence 1, ACK sequence 3, native default-priority constant 127, and MSG_CRC_ALL are explicit offline wrapper inputs; native connection state was not exercised.",
     "Native MSG_CRC_ALL produces footer/header flags COMPLETE=1, matching Go. A separately preserved native run with explicit crcflags=0 produced COMPLETE|NOCRC=3; this policy difference is not a Go protocol bug."
   ],
-  "build_receipt": {
-    "official_configuration": "CMake generated include/acconfig.h without invented native ABI definitions",
-    "native_target": "osd_mutation_native_encoder links ceph-common compiled from same pinned source",
-    "compiler": "GCC toolset 14, C++20, Debug -O0 -g0",
-    "bundled_boost": "1.87.0 (official build target)",
-    "bundled_fmt": "11.0.2, exact pinned src/fmt gitlink",
-    "testcontainers": "public GenericContainer/CopyFileToContainer/Exec/Terminate, owned daemonless pinned image",
-    "completed_at": "2026-10-15T04:29:45+09:00",
-    "cleanup": "public Terminate completed 2026-10-15T04:29:56+09:00; independently inspected after termination",
-    "wrapper_freshness": "Owned copied wrapper timestamp updated before target build; actual CXX object compilation and executable link observed. Matching ceph-common library SHA remained unchanged.",
-    "previous_payload_only_binary_sha256": "9da14cfc6cfa435bba742b5e82dfe4f11d899a617b68a61b39bf4121a5d5c4b8"
-  },
-  "encoding_log": "mutation-native-request-v6-all\t519\t11\nmutation-native-reply-v6-all-success\t541\t0\nmutation-native-reply-v6-exclusive-eexist\t205\t0\nmutation-native-reply-v6-cmpext-mismatch\t205\t0\nmutation-native-reply-v6-truncate\t205\t0\n"
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
+  }
 }

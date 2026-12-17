@@ -5,49 +5,49 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "pinned_submodules": {
-    "src/fmt": {
-      "repository": "ceph/fmt",
-      "commit": "0c9fce2ffefecfdce794e1859584e25877b7b592",
-      "archive_sha256": "f94052c10b611fd374194ca6e0dc4d159459c0b370abfe9002c13058863b7039"
-    },
     "src/BLAKE3": {
-      "repository": "BLAKE3-team/BLAKE3",
+      "archive_sha256": "88930a1b7f3f910eda85219d29197611ee8ef468b9617285233af885eab86533",
       "commit": "92e4cd71be48fdf9a79e88ef37b8f415ec5ac210",
-      "archive_sha256": "88930a1b7f3f910eda85219d29197611ee8ef468b9617285233af885eab86533"
-    },
-    "src/xxHash": {
-      "repository": "ceph/xxHash",
-      "commit": "bbb27a5efb85b92a0486cf361a8635715a53f6ba",
-      "archive_sha256": "716fbe4fc85ecd36488afbbc635b59b5ab6aba5ed3b69d4a32a46eae5a453d38"
-    },
-    "src/rocksdb": {
-      "repository": "ceph/rocksdb",
-      "commit": "9fa4990159853479a222244574ca41202e4c95c1",
-      "archive_sha256": "9ba915ce46e788e797aaae93d79f84e14ed32bb25965009b3f689194e0b3e8db"
-    },
-    "src/zstd": {
-      "repository": "facebook/zstd",
-      "commit": "b706286adbba780006a47ef92df0ad7a785666b6",
-      "archive_sha256": "c05687566bf68a5182d11a3e3498060f5b4d4243cf3c7e72c02d3cd4dadaeda7"
-    },
-    "src/isa-l": {
-      "repository": "ceph/isa-l",
-      "commit": "bee5180a1517f8b5e70b02fcd66790c623536c5d",
-      "archive_sha256": "569dd67a430d33400a147177b4e8d970a353d5528bfafd57da08f1bcffa50c25"
-    },
-    "src/erasure-code/jerasure/jerasure": {
-      "repository": "ceph/jerasure",
-      "commit": "96c76b89d661c163f65a014b8042c9354ccf7f31",
-      "archive_sha256": "d6c24102341e7ec40cc63925e3a8b53a39bff088c8c04f166991f69bd954457c"
+      "repository": "BLAKE3-team/BLAKE3"
     },
     "src/erasure-code/jerasure/gf-complete": {
-      "repository": "ceph/gf-complete",
+      "archive_sha256": "8ff04510527262fbc741d9d84b1c9c6066e1dd909b3d5d37dc33dde27b0bc749",
       "commit": "7e61b44404f0ed410c83cfd3947a52e88ae044e1",
-      "archive_sha256": "8ff04510527262fbc741d9d84b1c9c6066e1dd909b3d5d37dc33dde27b0bc749"
+      "repository": "ceph/gf-complete"
+    },
+    "src/erasure-code/jerasure/jerasure": {
+      "archive_sha256": "d6c24102341e7ec40cc63925e3a8b53a39bff088c8c04f166991f69bd954457c",
+      "commit": "96c76b89d661c163f65a014b8042c9354ccf7f31",
+      "repository": "ceph/jerasure"
+    },
+    "src/fmt": {
+      "archive_sha256": "f94052c10b611fd374194ca6e0dc4d159459c0b370abfe9002c13058863b7039",
+      "commit": "0c9fce2ffefecfdce794e1859584e25877b7b592",
+      "repository": "ceph/fmt"
+    },
+    "src/isa-l": {
+      "archive_sha256": "569dd67a430d33400a147177b4e8d970a353d5528bfafd57da08f1bcffa50c25",
+      "commit": "bee5180a1517f8b5e70b02fcd66790c623536c5d",
+      "repository": "ceph/isa-l"
+    },
+    "src/rocksdb": {
+      "archive_sha256": "9ba915ce46e788e797aaae93d79f84e14ed32bb25965009b3f689194e0b3e8db",
+      "commit": "9fa4990159853479a222244574ca41202e4c95c1",
+      "repository": "ceph/rocksdb"
+    },
+    "src/xxHash": {
+      "archive_sha256": "716fbe4fc85ecd36488afbbc635b59b5ab6aba5ed3b69d4a32a46eae5a453d38",
+      "commit": "bbb27a5efb85b92a0486cf361a8635715a53f6ba",
+      "repository": "ceph/xxHash"
+    },
+    "src/zstd": {
+      "archive_sha256": "c05687566bf68a5182d11a3e3498060f5b4d4243cf3c7e72c02d3cd4dadaeda7",
+      "commit": "b706286adbba780006a47ef92df0ad7a785666b6",
+      "repository": "facebook/zstd"
     }
   },
   "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
-  "wrapper_sha256": "e2f460a0b76f998ae00e7132b0981b2e923f654b9654ca152a8e5fbd1b904118",
+  "wrapper_sha256": "9538cf6a7933147e4f0982ea46b46d69d0750a61e186461073663b493dd3adef",
   "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
   "native_payload_encoder_verified": true,
   "canonical_message_encode_verified": true,
@@ -55,25 +55,25 @@
   "native_payload_decoder_verified": true,
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "offline_transport_inputs": {
-    "sequence": 1,
     "ack_sequence": 3,
+    "message_crc_flags": "MSG_CRC_ALL",
     "priority": "CEPH_MSG_PRIO_DEFAULT",
-    "message_crc_flags": "MSG_CRC_ALL"
+    "sequence": 1
   },
-  "build_driver_sha256": "4e3f3a47fc28317f16dc673822724160837aee63aeef33bbe4bcd1e99417866c",
-  "binary_sha256": "65f015e612b54ba713b31029d62a20d6290ccf43e7cefdae6ea3020a85b0d86e",
+  "build_driver_sha256": "158ecba303fdb05df16ef0efb836e9cb6a819c184d3898a3f524aa8d4dcc3dec",
+  "binary_sha256": "85b143b026ec08d38318cd420a81940c055e24bb7863a94f91cdf2edef7f33f4",
   "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
-  "loader_audit": "\tlinux-vdso.so.1 (0x00007ffd61f1d000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x00007c8ee4a00000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007c8ee7657000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007c8ee7620000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x00007c8ee4439000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x00007c8ee75ed000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x00007c8ee75d3000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x00007c8ee75c9000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007c8ee4210000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007c8ee75ac000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x00007c8ee4006000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x00007c8ee3f29000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007c8ee7715000)\n",
+  "loader_audit": "\tlinux-vdso.so.1 (0x00007ffcea9c9000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x00007abb4a000000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007abb4cd35000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007abb4ccfe000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x00007abb49a36000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x00007abb4cccb000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x00007abb4ccb1000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x00007abb4cca7000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007abb4980d000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007abb4cc8a000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x00007abb49603000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x00007abb4cbab000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007abb4cdf3000)\n",
   "producer_contract": "24 fresh canonical MOSDOp objects: v6/v8/v9, standalone STAT/READ/WRITEFULL/DELETE, head replicated NO_SHARD, identical bit35 features with only IgnoreCache request flag changed",
   "source_files_sha256": {
-    "src/messages/MOSDOp.h": "68d6b0ed89f97761bb0fc575d3d5c17edd9003b8c0ac820d53728f945ac205f5",
-    "src/osdc/Objecter.h": "a821492fba9a486b0ac715f71b77a61a5dd10c6949ec56d48add6d054a459480",
-    "src/include/rados.h": "abd9410e17a9b93ad5c666197164f0b7f86a07da361e0cbf40451f93958a01fb",
+    "src/common/tracer.h": "190ad8c6973c67167a6a399c2f7bd026a54f4c732f94cccf64acbd62fa6b6ab6",
     "src/include/ceph_features.h": "c5a7c25ba0414b4c3b6eed012672b5cbda4972ea91056be048bfac64f349f93e",
-    "src/msg/Message.h": "81f9b84fc9f6b2bdd93aad232a441eae268ac337a1c8a2075b927b7a954a629a",
+    "src/include/rados.h": "abd9410e17a9b93ad5c666197164f0b7f86a07da361e0cbf40451f93958a01fb",
+    "src/messages/MOSDOp.h": "68d6b0ed89f97761bb0fc575d3d5c17edd9003b8c0ac820d53728f945ac205f5",
     "src/msg/Message.cc": "9c778ea7185e1910fb6d97bbfdcfe446a52f4eac94ff9a89faf5a3cfcdf0f562",
+    "src/msg/Message.h": "81f9b84fc9f6b2bdd93aad232a441eae268ac337a1c8a2075b927b7a954a629a",
     "src/msg/async/frames_v2.h": "67c10757b0692a45854333c55a6d67bd099e8937a7511d834401fb9f673dea94",
-    "src/common/tracer.h": "190ad8c6973c67167a6a399c2f7bd026a54f4c732f94cccf64acbd62fa6b6ab6"
+    "src/osdc/Objecter.h": "a821492fba9a486b0ac715f71b77a61a5dd10c6949ec56d48add6d054a459480"
   },
   "status": "native canonical encoder and separate fresh decoder verified; offline envelope projection, not live ProtocolV2 execution",
   "fixtures": {
@@ -1206,21 +1206,25 @@
       "data_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     }
   },
-  "shared_build_driver_sha256": "a0f5856cd9f7b842a3a14ad873f1ca20b0a9a4bd9729385fe8bf16823793f399",
-  "shared_wrapper_sha256": "9ebb1fbf6d3c6e2434ceccf55e57ee6ff9a2ff08ad0061864b4681a841359231",
   "compiler_binary_sha256": "d08d231c5367dac18ef27d723f94a02c56c5bed9845348c7b54178ebe54ea0a8",
-  "cmake_cache_sha256": "ce2c6e283b3c517fe124e043ad83eb8f3d0737c8905e8e44db19581ba515eb0f",
+  "cmake_cache_sha256": "3ab9c69b511b32e48a1749670180dec7cc6764fe9760ca04d5b45f75b9d551be",
   "sdk_tracing": {
     "cmake_option": "WITH_JAEGER=OFF",
     "have_jaeger": false
   },
   "execution": {
-    "start": "2026-10-18T07:01:19.189302+00:00",
-    "name": "ceph-msgr-ignore-cache-encoder-amd64-20261018",
-    "profile": "fresh-amd64-native-offline-pinned-20.2.4",
+    "end": "2026-12-17T06:04:00.948611+00:00",
     "exit_code": 0,
-    "container_exists_after_cleanup": false,
-    "end": "2026-10-18T07:04:22.520480+00:00"
+    "name": "msgr-564-encode",
+    "profile": "fresh-amd64-native-offline-pinned-20.2.4",
+    "start": "2026-12-17T06:03:48.285064+00:00",
+    "container_exists_after_cleanup": false
   },
-  "build_log_sha256": "1d21a9cd3422af15597477b2658e73d813709d1a1fb6822c2d002cc0ce2cbabd"
+  "build_log_sha256": "839b99983073e36553f9f5993c789adc6ded485544f2320565b4ebafab83d36a",
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
+  }
 }

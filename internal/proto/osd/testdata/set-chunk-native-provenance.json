@@ -1,23 +1,19 @@
 {
- "binary_sha256": "8e39dfa2dc8a323b8d2719908e7675a37c2f56bc67171756f01eb04c7def6609",
+ "binary_sha256": "cac331a7bc1e3716ff41b6c1e3d49dc6c33a7375e737de5e8682b2ccdb0507c8",
  "build_architecture": "x86_64",
- "build_driver_sha256": "f3c040ebaf2d56c9c8ee099f0980a8beb7e013bb7f3ded3142ec898b7d73cb43",
- "build_log_sha256": "fb8c82cedcf16d34f75c4e043aec57cd742bc953bf7616707e3e0ea8bed1e971",
+ "build_driver_sha256": "f1d24384d0d67c8d5ccab488a4676753312f3f000c96dd605d6f9a6e1d50860f",
+ "build_log_sha256": "4e572a657b407d30d56ad6ef6820385aa90e206e80b7758f707e9d1315ad6ff0",
  "canonical_message_encode_verified": true,
  "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
- "cmake_cache_sha256": "d51f701c22935de1196b10a8e8c43c599eb0d341ffd1e479ab03ebec89b5b30c",
+ "cmake_cache_sha256": "3ab9c69b511b32e48a1749670180dec7cc6764fe9760ca04d5b45f75b9d551be",
  "compiler_binary_sha256": "d08d231c5367dac18ef27d723f94a02c56c5bed9845348c7b54178ebe54ea0a8",
  "execution": {
-  "attempts": 1,
-  "container_exists_after_cleanup": false,
-  "end": "2026-10-23T04:45:09.395623+00:00",
+  "end": "2026-12-17T06:06:39.431457+00:00",
   "exit_code": 0,
-  "name": "ceph-msgr-set-chunk-encoder-amd64-39900953507-1",
-  "profile": "github-actions-amd64-native-offline-pinned-20.2.4",
-  "runner": "GitHub-hosted ubuntu-latest",
-  "start": "2026-10-23T04:34:23.650723+00:00",
-  "workflow_branch": "claude/native-vectors-set-chunk",
-  "workflow_run": "https://github.com/JSYoo5B/ceph-msgr-go/actions/runs/39900953507"
+  "name": "msgr-564-encode",
+  "profile": "fresh-amd64-native-offline-pinned-20.2.4",
+  "start": "2026-12-17T06:06:26.805064+00:00",
+  "container_exists_after_cleanup": false
  },
  "fixtures": {
   "set-chunk-native-v6-chunk": {
@@ -743,9 +739,8 @@
  },
  "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
  "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
- "helper_build_driver_sha256": "4e3f3a47fc28317f16dc673822724160837aee63aeef33bbe4bcd1e99417866c",
  "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
- "loader_audit": "\tlinux-vdso.so.1 (0x00007fe1b509b000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x00007fe1b2400000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007fe1b4fe7000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007fe1b4fb0000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x00007fe1b1e39000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x00007fe1b4f7d000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x00007fe1b1e1f000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x00007fe1b4f73000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007fe1b1bf6000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007fe1b1bd9000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x00007fe1b19cf000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x00007fe1b18f2000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007fe1b509d000)\n",
+ "loader_audit": "\tlinux-vdso.so.1 (0x00007ffce23e2000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x00007655ce400000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007655d102f000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007655d0ff8000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x00007655cde36000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x00007655d0fc5000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x00007655d0fab000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x00007655d0fa1000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007655cdc0d000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007655d0f84000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x00007655cda03000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x00007655cd926000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007655d10dd000)\n",
  "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
  "native_message_header_verified": true,
@@ -804,8 +799,6 @@
   "cmake_option": "WITH_JAEGER=OFF",
   "have_jaeger": false
  },
- "shared_build_driver_sha256": "a0f5856cd9f7b842a3a14ad873f1ca20b0a9a4bd9729385fe8bf16823793f399",
- "shared_wrapper_sha256": "9ebb1fbf6d3c6e2434ceccf55e57ee6ff9a2ff08ad0061864b4681a841359231",
  "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
  "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
  "source_files_sha256": {
@@ -819,5 +812,11 @@
   "src/osdc/Objecter.h": "a821492fba9a486b0ac715f71b77a61a5dd10c6949ec56d48add6d054a459480"
  },
  "status": "native canonical encoder and separate fresh decoder verified; offline envelope projection, not live ProtocolV2 execution",
- "wrapper_sha256": "c20ab9523ce994efa3a337a975182af67487fe6ff44c7e9dea555117aa6df615"
+ "wrapper_sha256": "2d297d9d113b82a42bc19206aa2680d0f3d6663f500b13090ac9003a69957cb0",
+ "bootstrap_sources_sha256": {
+  "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+  "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+  "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+  "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
+ }
 }

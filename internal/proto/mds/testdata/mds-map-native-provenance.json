@@ -1,7 +1,12 @@
 {
-  "binary_sha256": "b8952d5dff994040d3aea6e67218251f30c62ce8d0ea097173511a7c718c74dc",
-  "build_driver_sha256": "74b5fa05c1fde6ff14813af07cb5cc8c79850d9c1d2a79df6bf76e7f2be0c340",
-  "builder_container_id": "cf83b48b6e3ec92ac7439d40f0e0065f2082d3d342ae7d7e718c2836a225be45",
+  "binary_sha256": "c53d6b27bcee078d6ebf717480f03d19f1e7bfca3e5badcdfb79bf9c9267edd5",
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
+  },
+  "build_driver_sha256": "0bae0af8d9ee4fd614001b2800bf27b6d08af38e1a5e7cef19e6c05d21190f16",
   "builder_termination_completed": true,
   "canonical_message_encode_verified": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
@@ -157,13 +162,13 @@
       }
     }
   },
-  "generated_config_sha256": "822c996c07edba730f5f54ec99022ebfdecfbc55b92bdbaf53fe775548a5f5af",
+  "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
-  "launcher_sha256": "74b5fa05c1fde6ff14813af07cb5cc8c79850d9c1d2a79df6bf76e7f2be0c340",
-  "loader_audit": "\tlinux-vdso.so.1 (0x0000ffff99a17000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x0000ffff96c00000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x0000ffff99908000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x0000ffff998b7000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x0000ffff9673a000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x0000ffff99876000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x0000ffff99845000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x0000ffff99824000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x0000ffff96516000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x0000ffff964e5000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x0000ffff96337000)\n\t/lib/ld-linux-aarch64.so.1 (0x0000ffff999d0000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x0000ffff96296000)\n",
+  "launcher_sha256": "0bae0af8d9ee4fd614001b2800bf27b6d08af38e1a5e7cef19e6c05d21190f16",
+  "loader_audit": "\tlinux-vdso.so.1 (0x00007fff5ed90000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x00007993b4000000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007993b6d24000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007993b6ced000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x00007993b3a36000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x00007993b6cba000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x00007993b6ca0000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x00007993b6c96000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007993b380d000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007993b6c79000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x00007993b3603000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x00007993b6b9a000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007993b6daf000)\n",
   "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
-  "native_library_sha256": "6aeade266daf768deaa05ef44d5d8af1eaaf0421825696e445482a8e1bdfe24a",
+  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_message_header_verified": true,
   "native_payload_decoder_verified": true,
   "native_payload_encoder_verified": true,

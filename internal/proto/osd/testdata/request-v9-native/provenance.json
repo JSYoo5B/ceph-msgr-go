@@ -1,11 +1,10 @@
 {
-  "binary_sha256": "8da9650785c6ad3ec4ce8cd023bfdcc81261932792c88e2dfee9299e2ce73bd3",
-  "build_driver_sha256": "652737639acb4808e76b623bbfcba447f80c3518af69af0fc8f7cb8d456ac9af",
-  "builder_container_id": "787022314ba2a9e4e524ee6b4d7f19825fbc6c421b8ede9b331d2ca29a538bac",
+  "binary_sha256": "0c98bec096195f34fc29592dacc1dc9fccf0e580e418f9a994f144cd3a4a5afc",
+  "build_driver_sha256": "9b578c32cfa81ebb00ba5264b2e7eb44c3d5b5a277c8e37eb5491f9fa4e7e93d",
   "builder_termination_completed": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
-  "compiler": "g++",
-  "compiler_binary_sha256": "bf480e7e59820679d9879e6b552596347d490675e7990e6a63c4dbb22ffd1e32",
+  "compiler": "/opt/rh/gcc-toolset-14/root/usr/bin/g++",
+  "compiler_binary_sha256": "d08d231c5367dac18ef27d723f94a02c56c5bed9845348c7b54178ebe54ea0a8",
   "compiler_version": "g++ (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13)\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
   "feature_selection_control": {
     "canonical_message_encode": true,
@@ -347,19 +346,19 @@
       "data_sha256": "1c27324f013705cbf0c49f3d3bb103c7069ed5988889d426c10cfc25684f0a31"
     }
   },
-  "generated_config_sha256": "822c996c07edba730f5f54ec99022ebfdecfbc55b92bdbaf53fe775548a5f5af",
+  "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
-  "loader_audit": "\tlinux-vdso.so.1 (0x0000ffff859ac000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x0000ffff82c00000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x0000ffff85888000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x0000ffff85837000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x0000ffff8273a000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x0000ffff857f6000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x0000ffff82709000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x0000ffff826e8000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x0000ffff824c4000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x0000ffff82493000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x0000ffff822e5000)\n\t/lib/ld-linux-aarch64.so.1 (0x0000ffff85970000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x0000ffff82244000)\n",
+  "loader_audit": "\tlinux-vdso.so.1 (0x00007ffdf0e9c000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x0000755d47a00000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x0000755d4a62c000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x0000755d4a5f5000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x0000755d47436000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x0000755d4a5c2000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x0000755d4a5a8000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x0000755d4a59e000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x0000755d4720d000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x0000755d4a581000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x0000755d47003000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x0000755d46f26000)\n\t/lib64/ld-linux-x86-64.so.2 (0x0000755d4a6ee000)\n",
   "message_source_sha256": "9c778ea7185e1910fb6d97bbfdcfe446a52f4eac94ff9a89faf5a3cfcdf0f562",
   "mosdop_header_sha256": "68d6b0ed89f97761bb0fc575d3d5c17edd9003b8c0ac820d53728f945ac205f5",
   "native_canonical_message_encode_verified": true,
   "native_compat_version": 3,
   "native_header_version": 9,
   "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
-  "native_library_sha256": "6aeade266daf768deaa05ef44d5d8af1eaaf0421825696e445482a8e1bdfe24a",
+  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_message_header_verified": true,
-  "native_output_directory": "/native-cache/work/encoded-request-v9-b_fu0bbg",
+  "native_output_directory": "/native-cache/work/encoded-request-v9-nsab4l8w",
   "native_payload_decoder_verified": true,
   "native_payload_encoder_verified": true,
   "offline_transport_inputs": {
@@ -411,9 +410,9 @@
     }
   },
   "sdk_tracing": {
-    "cmake_cache_sha256": "1302fd562d0f36baa38f2c7c3d98746764dfd9a1b45acc2ab8b1606d4a9fdbfd",
+    "cmake_cache_sha256": "3ab9c69b511b32e48a1749670180dec7cc6764fe9760ca04d5b45f75b9d551be",
     "cmake_option": "WITH_JAEGER=OFF",
-    "generated_config_sha256": "822c996c07edba730f5f54ec99022ebfdecfbc55b92bdbaf53fe775548a5f5af",
+    "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
     "have_jaeger": false,
     "scope": "official OFF SDK; native invalid/empty OTEL only"
   },
@@ -421,5 +420,11 @@
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five freshly constructed native MOSDOp v9 (empty OTEL only) messages directly encoded and separately decoded; decoded objects never re-encoded",
   "tracer_header_sha256": "190ad8c6973c67167a6a399c2f7bd026a54f4c732f94cccf64acbd62fa6b6ab6",
-  "wrapper_sha256": "7a787ba7f1ffeaab0a8a60718da007420dea49422f23716adb7afb18b9b14471"
+  "wrapper_sha256": "19a258f0540e538c1fd8a064c490be91c61ca15813e805fb955f6f2c3e3a8b8f",
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
+  }
 }

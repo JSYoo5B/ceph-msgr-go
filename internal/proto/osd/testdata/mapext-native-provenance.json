@@ -1,7 +1,12 @@
 {
-  "binary_sha256": "8dc93babf4c47cc80b61d762494995b313343d9400128f2764a019d2494aa0de",
-  "build_driver_sha256": "79063616bd6254b2144dd2fb2a0199a57dc3d8c99e80700d3e720ab8c42d819f",
-  "builder_container_id": "e5a4561059ba466de9113312e60cdbff7d0ddc841def567c2f2caa95e9cf799c",
+  "binary_sha256": "fa0b689881e8d38c067a0c426bb1a39512920be516c8217c3cdea4096eca7e4c",
+  "bootstrap_sources_sha256": {
+    "native_builder.py": "a2614a7b0b4a7e9f82ddd0fb905df760ccc2c1b1b67e5c4d52310fea6cf29f37",
+    "native_env.py": "de56c7e5ac8b4e6489867f50c4e241ca2ff35f5a2badd010dd2792ab9c24f6b1",
+    "native_features.h": "6a4fda1bed9dac65c3893caf5d5acc592463c2c7d8eb6055510d048e0cccfa3d",
+    "native_features.py": "731bb10ae6e9626ad2c8ae237ac69b636f36f2d105ae9ecc6dd5dee83f0661d1"
+  },
+  "build_driver_sha256": "04b343360f271d4f6ca9b9530af1ddb2292cef10f99da3f14faf48d513a07a72",
   "builder_termination_completed": true,
   "ceph_commit": "7f793731f1b39eb4f465e960113d2363c311b964",
   "fixtures": {
@@ -185,13 +190,13 @@
       }
     }
   },
-  "generated_config_sha256": "822c996c07edba730f5f54ec99022ebfdecfbc55b92bdbaf53fe775548a5f5af",
+  "generated_config_sha256": "6862c10879b053f147c02df3b508fb2514951f656e6aa7e972284a09d48d7cd2",
   "header_proof_scope": "native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
   "image": "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
   "launcher_sha256": "76e4f959a100bc91c43618aa0d808b12b53e902d4348999ef5eb4c8a85234dcc",
-  "loader_audit": "\tlinux-vdso.so.1 (0x0000ffffb7559000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x0000ffffb4800000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x0000ffffb7438000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x0000ffffb47af000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x0000ffffb42e9000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x0000ffffb73f7000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x0000ffffb42b8000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x0000ffffb4297000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x0000ffffb4073000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x0000ffffb4042000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x0000ffffb3e94000)\n\t/lib/ld-linux-aarch64.so.1 (0x0000ffffb7510000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x0000ffffb3df3000)\n",
+  "loader_audit": "\tlinux-vdso.so.1 (0x00007fff7730d000)\n\tlibceph-common.so.2 => /native-cache/work/build/lib/libceph-common.so.2 (0x00007353ee200000)\n\tlibresolv.so.2 => /lib64/libresolv.so.2 (0x00007353f0e84000)\n\tlibblkid.so.1 => /lib64/libblkid.so.1 (0x00007353f0e4d000)\n\tlibcrypto.so.3 => /lib64/libcrypto.so.3 (0x00007353edc36000)\n\tlibudev.so.1 => /lib64/libudev.so.1 (0x00007353f0e1a000)\n\tlibz.so.1 => /lib64/libz.so.1 (0x00007353f0e00000)\n\tlibcap.so.2 => /lib64/libcap.so.2 (0x00007353f0df6000)\n\tlibstdc++.so.6 => /lib64/libstdc++.so.6 (0x00007353eda0d000)\n\tlibgcc_s.so.1 => /lib64/libgcc_s.so.1 (0x00007353f0dd9000)\n\tlibc.so.6 => /lib64/libc.so.6 (0x00007353ed803000)\n\tlibm.so.6 => /lib64/libm.so.6 (0x00007353ed726000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007353f0f39000)\n",
   "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
-  "native_library_sha256": "6aeade266daf768deaa05ef44d5d8af1eaaf0421825696e445482a8e1bdfe24a",
+  "native_library_sha256": "3fa96d4f675c9421b7419102e45568e4ed465767dd7d0e952ae6041e6e180357",
   "native_message_header_verified": true,
   "native_payload_decoder_verified": true,
   "native_payload_encoder_verified": true,
@@ -246,5 +251,5 @@
   "source_archive_sha256": "f2144fc4375532342657dc531e256f04aab51ad35e46beec6d6b940eeccbbc1d",
   "source_archive_url": "https://codeload.github.com/ceph/ceph/tar.gz/7f793731f1b39eb4f465e960113d2363c311b964",
   "status": "five fresh native MAPEXT message vectors; native extent map and message decoders verified independently of Go",
-  "wrapper_sha256": "de6c17ab741e079ac8c56cc760dc87fb215525ba8cdaa62add1f549873d9acb5"
+  "wrapper_sha256": "ecfe6624c5adeaef459c0846e28e4c4e3a152c780cc2d6d563226ba328c8de01"
 }
