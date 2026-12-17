@@ -87,7 +87,7 @@ var testOSDPublic = []Address{{Type: 2, Nonce: 1234, Endpoint: netip.MustParseAd
 
 func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string) *Daemon {
 	t.Helper()
-	key, _ := clienttest.CredentialKey()
+	key, _ := clienttest.CredentialKey(t)
 	options := Options{Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd." + id, Key: key, PublicAddresses: testOSDPublic,
 		ConnectTimeout: 2 * time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
@@ -108,7 +108,7 @@ func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string) *Daemon {
 }
 
 func TestDialOSDDaemonRefusesInvalidIdentities(t *testing.T) {
-	key, _ := clienttest.CredentialKey()
+	key, _ := clienttest.CredentialKey(t)
 	for name, options := range map[string]Options{
 		"not an OSD":       {Identity: "mgr.x", PublicAddresses: testOSDPublic},
 		"leading zero":     {Identity: "osd.07", PublicAddresses: testOSDPublic},
@@ -556,7 +556,7 @@ func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var dialed []string
-	key, _ := clienttest.CredentialKey()
+	key, _ := clienttest.CredentialKey(t)
 	options := Options{Monitors: []string{daemontest.FakeMonEndpoint}, Identity: "osd.3", Key: key, PublicAddresses: testOSDPublic,
 		ConnectTimeout: 2 * time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {

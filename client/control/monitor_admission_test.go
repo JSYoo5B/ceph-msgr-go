@@ -39,7 +39,7 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(message.Message) e
 		}
 	})
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}}
+		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: 1, Release: 20, FSID: [16]byte{1}}
 		if strings.HasSuffix(endpoint, ":6800") {
 			cfg.Role, cfg.ID = 16, 99
 			cfg.Command = func(m message.Message) {
@@ -72,7 +72,7 @@ func monitorAdmissionClient(t *testing.T, candidate func(func(message.Message) e
 			return nil, errors.New("unverified MGR map selected an unexpected endpoint")
 		}
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, cfg)
+		clienttest.DaemonUntilDisconnect(t, peer, cfg)
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -125,7 +125,7 @@ func TestDialAcceptsManagerMapBeforeMonitorMap(t *testing.T) {
 			return dial(ctx, network, endpoint)
 		}
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, InitialMaps: func(send func(message.Message) error) error {
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, Role: 1, Release: 20, FSID: [16]byte{1}, InitialMaps: func(send func(message.Message) error) error {
 			if err := send(message.Message{Type: ceph.MgrMapMessage, Front: clienttest.MgrMap(1, 99, 6800)}); err != nil {
 				return err
 			}

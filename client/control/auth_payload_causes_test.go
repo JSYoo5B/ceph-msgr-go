@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -74,7 +75,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 							return payload
 						}
 						mutations.Add(1)
-						changed, err := authenticationPlaintextPayload(test.field, tag, payload)
+						changed, err := authenticationPlaintextPayload(t, test.field, tag, payload)
 						if err != nil {
 							select {
 							case fixtureErrors <- err:
@@ -87,7 +88,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				}
 				client, peer := net.Pipe()
 				peers.Add(1)
-				go func() { defer peers.Done(); _ = clienttest.Daemon(peer, cfg) }()
+				go func() { defer peers.Done(); peertest.Check(t, clienttest.Daemon(peer, cfg)) }()
 				return client, nil
 			}
 			var err error
@@ -156,8 +157,8 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 // Rewrite a complete peer frame while preserving every outer length and the
 // CephX envelope/integrity. This fixture uses the existing synthetic peer; it
 // is a public error-propagation regression, not a real-Ceph protocol oracle.
-func authenticationPlaintextPayload(field string, tag transport.Tag, payload []byte) ([]byte, error) {
-	key, _ := clienttest.CredentialKey()
+func authenticationPlaintextPayload(t testing.TB, field string, tag transport.Tag, payload []byte) ([]byte, error) {
+	key, _ := clienttest.CredentialKey(t)
 	d := wire.NewDecoder(payload)
 	var globalID uint64
 	var mode uint32

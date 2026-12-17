@@ -49,7 +49,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 		}
 		client, server := net.Pipe()
 		if endpoint != "192.0.2.1:6804" {
-			go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte {
+			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD, Payload: func(tag transport.Tag, p []byte) []byte {
 				features := uint64(0)
 				if profile.ReplicatedPG() {
 					features |= 1 << 30

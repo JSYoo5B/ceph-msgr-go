@@ -21,7 +21,7 @@ import (
 // refusingManagerDialer answers the first refusals MGR handshakes with a real
 // AUTH_BAD_METHOD (-EACCES), as a stock MGR does for an authorizer sealed under
 // a rotating secret it has not fetched yet, and serves later ones normally.
-func refusingManagerDialer(options Options, refusals int32, dials *atomic.Int32) func(context.Context, string, string) (net.Conn, error) {
+func refusingManagerDialer(t *testing.T, options Options, refusals int32, dials *atomic.Int32) func(context.Context, string, string) (net.Conn, error) {
 	dial := options.DialContext
 	return func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if strings.HasSuffix(endpoint, ":3300") {
@@ -31,7 +31,7 @@ func refusingManagerDialer(options Options, refusals int32, dials *atomic.Int32)
 			return dial(ctx, network, endpoint)
 		}
 		client, peer := net.Pipe()
-		go messengertest.PeerUntilDisconnect(peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
+		messengertest.PeerUntilDisconnect(t, peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
 		return client, nil
 	}
 }
@@ -39,7 +39,7 @@ func refusingManagerDialer(options Options, refusals int32, dials *atomic.Int32)
 func TestManagerRetriesRefusedAuthorizer(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	var dials atomic.Int32
-	options.DialContext = refusingManagerDialer(options, 2, &dials)
+	options.DialContext = refusingManagerDialer(t, options, 2, &dials)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, err := Dial(ctx, options)
@@ -64,7 +64,7 @@ func TestManagerRetriesRefusedAuthorizer(t *testing.T) {
 func TestManagerRefusalEndsWithContext(t *testing.T) {
 	options := mockOptions(t, 20, [16]byte{1})
 	var dials atomic.Int32
-	options.DialContext = refusingManagerDialer(options, 1<<30, &dials)
+	options.DialContext = refusingManagerDialer(t, options, 1<<30, &dials)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, err := Dial(ctx, options)
@@ -91,9 +91,9 @@ func TestManagerRefusalEndsWithContext(t *testing.T) {
 }
 
 // refuse answers one MGR handshake with a real AUTH_BAD_METHOD (-EACCES).
-func refuse() net.Conn {
+func refuse(t *testing.T) net.Conn {
 	client, peer := net.Pipe()
-	go messengertest.PeerUntilDisconnect(peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
+	messengertest.PeerUntilDisconnect(t, peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
 	return client
 }
 
@@ -106,7 +106,7 @@ func TestManagerMixedSnapshotFailureIsNotRetried(t *testing.T) {
 		switch {
 		case strings.HasSuffix(endpoint, ":3300"):
 			client, peer := net.Pipe()
-			go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, InitialMaps: func(send func(message.Message) error) error {
+			clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, InitialMaps: func(send func(message.Message) error) error {
 				if err := send(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
 					return err
 				}
@@ -118,7 +118,7 @@ func TestManagerMixedSnapshotFailureIsNotRetried(t *testing.T) {
 			return client, nil
 		case strings.HasSuffix(endpoint, ":6800"):
 			refused.Add(1)
-			return refuse(), nil
+			return refuse(t), nil
 		default:
 			dropped.Add(1)
 			client, peer := net.Pipe()
@@ -161,7 +161,7 @@ func TestManagerRefusalSurvivesContextEndInNextAttempt(t *testing.T) {
 			return dial(ctx, network, endpoint)
 		}
 		if dials.Add(1) == 1 {
-			return refuse(), nil
+			return refuse(t), nil
 		}
 		<-ctx.Done()
 		return nil, ctx.Err()

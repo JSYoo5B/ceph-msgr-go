@@ -27,7 +27,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 	fixture := &epochFixture{started: make(chan struct{})}
 	options := mockOptions(t, 20, [16]byte{1})
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, MonMap: clienttest.EpochMonMap(1, initialEpoch)}
+		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: 1, Release: 20, FSID: [16]byte{1}, MonMap: clienttest.EpochMonMap(1, initialEpoch)}
 		switch {
 		case strings.HasSuffix(endpoint, ":3300"):
 			round := fixture.monDials.Add(1)
@@ -48,7 +48,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 			return nil, errors.New("unexpected auth-epoch fixture endpoint")
 		}
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, cfg)
+		clienttest.DaemonUntilDisconnect(t, peer, cfg)
 		return client, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

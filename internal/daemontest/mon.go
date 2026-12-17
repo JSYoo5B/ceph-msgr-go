@@ -2,6 +2,8 @@ package daemontest
 
 import (
 	"context"
+	"encoding/base64"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"net"
 	"net/netip"
 	"sync"
@@ -86,7 +88,7 @@ func (c *FakeMonConn) Push(m message.Message) error {
 // issues a fresh rotating set for each rotating request.
 func NewFakeMon(t *testing.T) *FakeMon {
 	return &FakeMon{T: t, Fsid: [16]byte{1}, Gids: []uint64{4242}, Ready: make(chan *FakeMonConn, 16), Rings: func(n int) []cephx.RotatingKey {
-		key, _ := clienttest.CredentialKey()
+		key, _ := clienttest.CredentialKey(t)
 		base := time.Now().Add(time.Hour)
 		var keys []cephx.RotatingKey
 		for i := range 3 {
@@ -99,7 +101,7 @@ func NewFakeMon(t *testing.T) *FakeMon {
 // Options returns daemon options whose MON is f: identity mgr.x with the
 // test credential, short timeouts and every dial served by f.
 func (f *FakeMon) Options() daemoncore.Options {
-	key, _ := clienttest.CredentialKey()
+	key, _ := clienttest.CredentialKey(f.T)
 	return daemoncore.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "mgr.x", Key: key, ConnectTimeout: time.Second, KeepaliveInterval: 100 * time.Millisecond, KeepaliveTimeout: 30 * time.Second, DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		client, peer := net.Pipe()
 		go f.Serve(peer)
@@ -113,12 +115,19 @@ func EncodeRotatingReply(t *testing.T, principal cephx.Key, keys []cephx.Rotatin
 	plain := wire.Encoder{}
 	plain.U8(1)
 	plain.U32(uint32(len(keys)))
-	_, encoded := clienttest.CredentialKey()
 	var max uint64
 	for _, key := range keys {
 		plain.U64(key.ID)
 		plain.U8(1)
-		plain.Raw(encoded) // the mock credential's CryptoKey encoding
+		value, err := key.Key.KeyringValue()
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := base64.StdEncoding.DecodeString(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain.Raw(encoded)
 		plain.U32(uint32(key.Expires.Unix()))
 		plain.U32(uint32(key.Expires.Nanosecond()))
 		max = key.ID
@@ -186,6 +195,7 @@ func (f *FakeMon) Serve(conn net.Conn) {
 		}}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
+		peertest.Check(f.T, err)
 		return
 	}
 	var sequence uint64
@@ -206,7 +216,7 @@ func (f *FakeMon) Serve(conn net.Conn) {
 		return
 	}
 	f.Ready <- c
-	key, encoded := clienttest.CredentialKey()
+	key, encoded := clienttest.CredentialKey(f.T)
 	for {
 		frame, err := r.Read()
 		if err != nil {
@@ -358,34 +368,7 @@ func DecodeMgrBeacon(m message.Message) (cephmaps.MgrBeacon, error) {
 // MgrMap is an MMgrMap of epoch with active as its active daemon and
 // standbys as its standbys.
 func MgrMap(epoch uint32, active uint64, available bool, addresses []ceph.Address, standbys ...uint64) message.Message {
-	e := wire.Encoder{}
-	e.U32(epoch)
-	ceph.EncodeAddresses(&e, addresses)
-	e.U64(active)
-	if available {
-		e.U8(1)
-	} else {
-		e.U8(0)
-	}
-	e.String("a")
-	e.U32(uint32(len(standbys)))
-	for _, gid := range standbys {
-		e.U64(gid)
-		info := wire.Encoder{}
-		info.U64(gid)
-		info.String("x")
-		info.U32(0)
-		info.U32(0)
-		info.U64(0)
-		e.Struct(4, 1, info.Data)
-	}
-	e.U32(0)
-	e.U32(0)
-	e.U32(0)
-	clienttest.MgrMapTail(&e)
-	out := wire.Encoder{}
-	out.Struct(14, 6, e.Data)
-	return message.Message{Type: ceph.MgrMapMessage, Front: out.Data}
+	return message.Message{Type: ceph.MgrMapMessage, Front: clienttest.ManagerMap(epoch, active, available, addresses, standbys...)}
 }
 
 // ReceivedReports returns the MMonMgrReports received so far.

@@ -93,7 +93,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 // osdPeerPair is two harness endpoints under lossless_peer; b's dials fail
 // while down is set, so its queued messages wait for a's next CLIENT_IDENT.
 func osdPeerPair(t *testing.T, seed byte) (a, b *monEndpoint, down *atomic.Bool) {
-	key := messengertest.Key(cephx.AES256K, seed)
+	key := messengertest.Key(t, cephx.AES256K, seed)
 	down = new(atomic.Bool)
 	a = newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.Policy = PeerNoReset })
 	b = newMonEndpoint(t, 1, key, func(c *LosslessConfig) {
@@ -232,7 +232,7 @@ func TestLosslessDecodeRefusalEndsTheLink(t *testing.T) {
 			return fmt.Sprint(m.Front[0]), nil
 		}
 	}
-	a, b := newMonEndpoint(t, 0, messengertest.Key(cephx.AES, 0x53), nil), newMonEndpoint(t, 1, messengertest.Key(cephx.AES, 0x53), decode)
+	a, b := newMonEndpoint(t, 0, messengertest.Key(t, cephx.AES, 0x53), nil), newMonEndpoint(t, 1, messengertest.Key(t, cephx.AES, 0x53), decode)
 	la := a.dial(t, b)
 	lb := b.published(t)
 	sendAcked(t, la, ping(7))

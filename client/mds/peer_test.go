@@ -23,6 +23,7 @@ import (
 )
 
 type mdsTestPeer struct {
+	mode     uint32
 	conn     net.Conn
 	writer   *transport.Writer
 	requests chan message.Message
@@ -105,7 +106,7 @@ func (p *mdsTestPeer) serve() {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
 	_ = p.conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := clienttest.AuthenticateMDS(p.conn, clienttest.Peer{Role: 2, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 2, Mode: p.mode, ID: p.rank, CephFS: p.cephfs, ServerFeatures: p.serverFeatures, Reconnect: p.reconnect, ClientAddresses: p.clientAddresses, ClientGlobalSeq: p.clientGlobalSeq})
 	if err != nil {
 		p.errors <- err
 		return
@@ -260,11 +261,11 @@ func mdsTestClient(t *testing.T, mode messenger.ConnectionMode) (*control.Client
 		client := &mdsTestClientConn{Conn: clientPipe}
 		if endpoint == "192.0.2.1:6805" {
 			dials.Add(1)
-			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1)}
+			peer := &mdsTestPeer{mode: uint32(mode), conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1)}
 			peers <- peer
 			go peer.serve()
 		} else {
-			go func() { _ = mdsMockMonitor(server) }()
+			clienttest.MDSMonitorUntilDisconnect(t, server, clienttest.Peer{Role: 1, Mode: uint32(mode), Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS})
 		}
 		return client, nil
 	}

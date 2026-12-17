@@ -1,14 +1,14 @@
 package messengertest
 
 import (
-	"bytes"
-	"crypto/hmac"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"io"
 	"net"
 	"net/netip"
+	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -21,35 +21,6 @@ import (
 // secureMode is msgr2 SECURE (2); CRC is 1.
 const secureMode uint32 = 2
 
-// recordingReader and recordingWriter record the transcript the peer signs.
-type recordingReader struct {
-	io.Reader
-	active bool
-	data   bytes.Buffer
-}
-
-func (r *recordingReader) Read(p []byte) (int, error) {
-	n, err := r.Reader.Read(p)
-	if r.active && n > 0 {
-		r.data.Write(p[:n])
-	}
-	return n, err
-}
-
-type recordingWriter struct {
-	io.Writer
-	active bool
-	data   bytes.Buffer
-}
-
-func (w *recordingWriter) Write(p []byte) (int, error) {
-	n, err := w.Writer.Write(p)
-	if w.active && n > 0 {
-		w.data.Write(p[:n])
-	}
-	return n, err
-}
-
 // FixtureAuth is the session key and connection secret a scripted peer
 // shares with the connecting side's test authenticator: a fixed AUTH_DONE
 // without a CephX exchange.
@@ -60,13 +31,7 @@ type FixtureAuth struct {
 
 // FixtureAuthData is an AES-256 zero key and a 40-byte secret 0..39.
 func FixtureAuthData() FixtureAuth {
-	e := wire.Encoder{}
-	e.U16(2)
-	e.U32(0)
-	e.U32(0)
-	e.U16(32)
-	e.Raw(make([]byte, 32))
-	key, _ := cephx.ParseKey(base64.StdEncoding.EncodeToString(e.Data))
+	key := cephx.DecodeKey(wire.NewDecoder(peertest.EncodedKey(cephx.AES256K, 0)))
 	secret := make([]byte, 40)
 	for i := range secret {
 		secret[i] = byte(i)
@@ -123,19 +88,15 @@ type PeerConfig struct {
 func Peer(conn net.Conn, a FixtureAuth, cfg PeerConfig) error {
 	defer cleanuptest.Close(conn)
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-	rx := &recordingReader{Reader: conn, active: true}
-	tx := &recordingWriter{Writer: conn, active: true}
 	banner := transport.Banner{Supported: 3, Required: 1}
 	if cfg.BannerSupported != 0 {
 		banner.Supported = cfg.BannerSupported
 	}
-	if _, err := transport.ReadBanner(rx, banner); err != nil {
+	script, err := peertest.Begin(conn, banner, 0, false)
+	if err != nil {
 		return err
 	}
-	if err := transport.WriteFull(tx, banner.Encode()); err != nil {
-		return err
-	}
-	r, w := transport.NewReader(rx, 0), transport.NewWriter(tx, 0)
+	r, w := script.R, script.W
 	write := func(tag transport.Tag, payload []byte) error {
 		if cfg.MalformedTag == tag {
 			payload = payload[:len(payload)-1]
@@ -228,31 +189,20 @@ func Peer(conn net.Conn, a FixtureAuth, cfg PeerConfig) error {
 	if cfg.Mode != wanted || cfg.MalformedTag == transport.AuthDone {
 		return nil
 	}
-	signature := a.Key.Signature(rx.data.Bytes())
-	expected := a.Key.Signature(tx.data.Bytes())
-	rx.active, tx.active = false, false
-	if wanted == secureMode {
-		if err := r.EnableSecure(a.Secret[:16], a.Secret[28:40]); err != nil {
-			return err
+	if err := script.Authenticate(func() (cephx.Key, []byte, error) {
+		if wanted == secureMode {
+			return a.Key, a.Secret, nil
 		}
-		if err := w.EnableSecure(a.Secret[:16], a.Secret[16:28]); err != nil {
-			return err
+		return a.Key, nil, nil
+	}, func(sig []byte) []byte {
+		if cfg.BadSignature {
+			sig[0] ^= 1
 		}
-	}
-	f, err = r.Read()
-	if err != nil {
-		return err
-	}
-	if f.Tag != transport.AuthSignature || !hmac.Equal(expected, f.Segments[0]) {
-		return errors.New("client transcript signature")
-	}
-	if cfg.BadSignature {
-		signature[0] ^= 1
-	}
-	if cfg.ShortSignature {
-		signature = signature[:len(signature)-1]
-	}
-	if err := w.Write(transport.Frame{Tag: transport.AuthSignature, Segments: [][]byte{signature}}); err != nil {
+		if cfg.ShortSignature {
+			sig = sig[:len(sig)-1]
+		}
+		return sig
+	}); err != nil {
 		return err
 	}
 	if cfg.BadSignature || cfg.ShortSignature {
@@ -426,17 +376,7 @@ func FreshMDSNoTraffic(r *transport.Reader) error {
 
 // FreshMDSKey is the fixed MDS session key of kind.
 func FreshMDSKey(kind uint16) (cephx.Key, error) {
-	n := 16
-	if kind == cephx.AES256K {
-		n = 32
-	}
-	e := wire.Encoder{}
-	e.U16(kind)
-	e.U32(0)
-	e.U32(0)
-	e.U16(uint16(n))
-	e.Raw(bytes.Repeat([]byte{0x71}, n))
-	return cephx.ParseKey(base64.StdEncoding.EncodeToString(e.Data))
+	return cephx.ParseKey(base64.StdEncoding.EncodeToString(peertest.EncodedKey(kind, 0x71)))
 }
 
 // FreshMDSAuthorizer is a CephX MDS authorizer of client.fresh-mds (global
@@ -465,24 +405,12 @@ func FreshMDSAuthorizer(kind uint16, mode uint32) (*cephx.Authorizer, FixtureAut
 }
 
 func freshMDSProof(key cephx.Key, payload []byte, challenge bool, nonce uint64) (uint64, error) {
-	d := wire.NewDecoder(payload)
-	if d.U8() != 1 || d.U64() != 42 || d.U32() != 0x02 || d.U8() != 1 || d.U64() != 7 || !bytes.Equal(d.Bytes(), []byte("MDS ticket")) {
-		return 0, errors.New("wrong MDS service, ticket or identity")
-	}
-	proof := d.Bytes()
-	if err := d.Done(); err != nil {
-		return 0, err
-	}
-	plain, err := key.Open(0x10, proof)
+	proof := peertest.Proof{Key: key, GlobalID: 42, Service: ceph.EntityTypeMDS, SecretID: 7, Ticket: []byte("MDS ticket")}
+	gotNonce, challenged, response, err := proof.ReadProof(payload)
 	if err != nil {
 		return 0, err
 	}
-	d = wire.NewDecoder(plain)
-	version, gotNonce, challenged, response := d.U8(), d.U64(), d.Bool(), d.U64()
-	if err := d.Done(); err != nil {
-		return 0, err
-	}
-	if version != 2 || challenged != challenge || (challenge && (gotNonce != nonce || response != 58)) || (!challenge && response != 0) {
+	if challenged != challenge || (challenge && (gotNonce != nonce || response != 58)) || (!challenge && response != 0) {
 		return 0, errors.New("invalid MDS authorizer-v2 proof")
 	}
 	return gotNonce, nil
@@ -496,16 +424,12 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		return err
 	}
-	rx := &recordingReader{Reader: conn, active: true}
-	tx := &recordingWriter{Writer: conn, active: true}
 	banner := transport.Banner{Supported: transport.Revision1 | transport.Compression, Required: transport.Revision1}
-	if _, err := transport.ReadBanner(rx, banner); err != nil {
+	script, err := peertest.Begin(conn, banner, 4096, false)
+	if err != nil {
 		return err
 	}
-	if err := transport.WriteFull(tx, banner.Encode()); err != nil {
-		return err
-	}
-	r, w := transport.NewReader(rx, 4096), transport.NewWriter(tx, 4096)
+	r, w := script.R, script.W
 	write := func(tag transport.Tag, p []byte) error {
 		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
 	}
@@ -608,27 +532,18 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 	if selected != mode || cfg.BadNonce || (cfg.LegacyReply && mode == secureMode) {
 		return FreshMDSNoTraffic(r)
 	}
-	sig, expected := fixture.Key.Signature(rx.data.Bytes()), fixture.Key.Signature(tx.data.Bytes())
-	rx.active, tx.active = false, false
-	if mode == secureMode {
-		if err := r.EnableSecure(fixture.Secret[:16], fixture.Secret[28:40]); err != nil {
-			return err
+	if err := script.Authenticate(func() (cephx.Key, []byte, error) {
+		if mode == secureMode {
+			return fixture.Key, fixture.Secret, nil
 		}
-		if err := w.EnableSecure(fixture.Secret[:16], fixture.Secret[16:28]); err != nil {
-			return err
+		return fixture.Key, nil, nil
+	}, func(sig []byte) []byte {
+		if cfg.BadSignature {
+			sig[0] ^= 1
 		}
-	}
-	f, err = r.Read()
-	if err != nil {
-		return err
-	}
-	if f.Tag != transport.AuthSignature || len(f.Segments) != 1 || !hmac.Equal(expected, f.Segments[0]) {
-		return errors.New("invalid MDS client transcript signature")
-	}
-	if cfg.BadSignature {
-		sig[0] ^= 1
-	}
-	if err := write(transport.AuthSignature, sig); err != nil {
+
+		return sig
+	}); err != nil {
 		return err
 	}
 	if cfg.BadSignature {
@@ -707,4 +622,6 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 }
 
 // PeerUntilDisconnect serves a test that expects the client to end the handshake.
-func PeerUntilDisconnect(conn net.Conn, a FixtureAuth, cfg PeerConfig) { _ = Peer(conn, a, cfg) }
+func PeerUntilDisconnect(t testing.TB, conn net.Conn, a FixtureAuth, cfg PeerConfig) {
+	peertest.Run(t, conn, func() error { return Peer(conn, a, cfg) })
+}

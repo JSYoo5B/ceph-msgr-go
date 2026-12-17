@@ -40,7 +40,7 @@ func TestCRCModeHoldsAcrossReconnectAndRenewal(t *testing.T) {
 		dials[role]++
 		mu.Unlock()
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Mode: 1})
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Mode: 1})
 		return client, nil
 	}
 	count := func(role uint8) int { mu.Lock(); defer mu.Unlock(); return dials[role] }

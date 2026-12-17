@@ -699,7 +699,7 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *control.Client {
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if endpoint == daemontest.FakeMonEndpoint {
 			client, server := net.Pipe()
-			go clienttest.MDSMonitorUntilDisconnect(server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
+			clienttest.MDSMonitorUntilDisconnect(t, server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
 			return client, nil
 		}
 		var dialer net.Dialer

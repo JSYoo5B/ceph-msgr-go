@@ -63,7 +63,7 @@ func (m *serviceMGR) handle(got message.Message, send func(message.Message) erro
 	m.mu.Unlock()
 	switch {
 	case got.Type == ceph.MgrOpenMessage && drop:
-		return true, errors.New("synthetic MGR drops the connection")
+		return true, net.ErrClosed
 	case got.Type == ceph.MgrOpenMessage && !silent:
 		return true, send(serviceConfigure(period, 3))
 	case got.Type == ceph.MgrCloseMessage && ack:
@@ -104,7 +104,7 @@ func serviceOptions(t *testing.T, peerMGR *serviceMGR) control.Options {
 		peerMGR.connects++
 		peerMGR.mu.Unlock()
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 16, ID: id, Service: peerMGR.handle})
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 16, ID: id, Service: peerMGR.handle})
 		return client, nil
 	}
 	return options
@@ -529,7 +529,7 @@ func mockOptions(t *testing.T, release byte, fsid [16]byte) control.Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return control.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
+	return control.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(t, release, fsid)}
 }
 
 func (m *serviceMGR) connections() int { m.mu.Lock(); defer m.mu.Unlock(); return m.connects }

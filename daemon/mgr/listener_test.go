@@ -55,7 +55,7 @@ func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listene
 		t.Fatal(err)
 	}
 	f.daemon = d
-	ring, _ := clienttest.CredentialKey()
+	ring, _ := clienttest.CredentialKey(t)
 	f.ring = cephx.FromKey(ring)
 	bound, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

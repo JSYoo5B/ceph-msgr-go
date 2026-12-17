@@ -260,7 +260,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	ring, _ := clienttest.CredentialKey()
+	ring, _ := clienttest.CredentialKey(t)
 	dial := func(c daemontest.OSDPeerConfig) (*daemontest.OSDPeer, error) {
 		c.SecretID, c.RingKey, c.Target, c.Service, c.Required = 6, cephx.FromKey(ring), address, ceph.EntityTypeMDS, messenger.RequiredFeatures
 		return daemontest.DialOSDPeer(t, endpoint.String(), c)

@@ -13,9 +13,12 @@ import (
 )
 
 // CredentialKey returns Credential as a parsed key and its encoded secret.
-func CredentialKey() (ceph.Key, []byte) {
+func CredentialKey(t testing.TB) (ceph.Key, []byte) {
 	encoded := Credential()
-	k, _ := ceph.ParseKey(base64.StdEncoding.EncodeToString(encoded))
+	k, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(encoded))
+	if err != nil {
+		t.Fatal(err)
+	}
 	return k, encoded
 }
 

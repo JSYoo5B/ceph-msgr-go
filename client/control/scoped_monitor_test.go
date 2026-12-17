@@ -70,7 +70,7 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 					return nil, errors.New("unexpected monitor endpoint")
 				}
 				client, peer := net.Pipe()
-				go clienttest.DaemonUntilDisconnect(peer, cfg)
+				clienttest.DaemonUntilDisconnect(t, peer, cfg)
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

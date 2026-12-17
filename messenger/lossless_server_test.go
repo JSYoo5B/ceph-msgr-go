@@ -43,7 +43,7 @@ func standbyOf(t *testing.T, l *Link) {
 
 //spec:unit MDS daemon peer and client sessions
 func TestLosslessServerOnlyWaitsForThePeerToResume(t *testing.T) {
-	key := messengertest.Key(cephx.AES256K, 0x61)
+	key := messengertest.Key(t, cephx.AES256K, 0x61)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, serverOnly)
 	la := a.dial(t, b)
 	lb := b.published(t)
@@ -252,7 +252,7 @@ func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 
 //spec:unit MDS daemon peer and client sessions
 func TestLosslessNameOfAndSessionDecoder(t *testing.T) {
-	key := messengertest.Key(cephx.AES256K, 0x62)
+	key := messengertest.Key(t, cephx.AES256K, 0x62)
 	name := uint64(5)
 	var seen []LinkIdentity
 	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.NameOf = func() (uint64, uint64) { return name, 0 } })

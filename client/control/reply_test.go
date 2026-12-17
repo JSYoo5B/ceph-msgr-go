@@ -34,7 +34,7 @@ func TestMalformedCommandReplyPreservesOutputAndUnknownOutcome(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Reply: func(m *message.Message) {
+				clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Reply: func(m *message.Message) {
 					commands.Add(1)
 					if corrupt.Swap(false) {
 						m.Front = m.Front[:len(m.Front)-1]

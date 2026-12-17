@@ -19,7 +19,7 @@ import (
 // carries its rank, flags 0, a nonzero cookie and MonMgrcFeatures, and only
 // a LOSSY SERVER_IDENT is admitted.
 func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
-	mgrSecret := messengertest.Key(cephx.AES256K, 0x51)
+	mgrSecret := messengertest.Key(t, cephx.AES256K, 0x51)
 	for _, lossy := range []bool{true, false} {
 		client, server := messengertest.TCPPair(t)
 		target := ceph.Address{Type: 2, Nonce: 9, Endpoint: server.LocalAddr().(*net.TCPAddr).AddrPort()}

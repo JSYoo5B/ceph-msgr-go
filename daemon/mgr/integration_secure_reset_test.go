@@ -802,7 +802,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, sessionBytes := clienttest.CredentialKey()
+	session, sessionBytes := clienttest.CredentialKey(t)
 	const secretID = 5
 	authorizer := wire.Encoder{}
 	authorizer.U8(1)

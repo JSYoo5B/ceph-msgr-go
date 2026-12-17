@@ -91,7 +91,7 @@ func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
 func mapHeaderPeer(conn net.Conn, messages []message.Message, sent *atomic.Uint32) {
 	defer cleanuptest.Close(conn)
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := clienttest.Authenticate(conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
+	r, w, err := clienttest.Authenticate(conn, clienttest.Peer{Action: clienttest.ControlScript, Role: 1, Release: 20, FSID: [16]byte{1}})
 	if err != nil {
 		return
 	}
@@ -172,7 +172,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 					return nil, errors.New("map-header fixture requires its explicit owner context")
 				}
 				client, peer := net.Pipe()
-				cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}}
+				cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: 1, Release: 20, FSID: [16]byte{1}}
 				if strings.HasSuffix(endpoint, ":3300") && monitors.Add(1) > 1 {
 					messages := []message.Message{
 						{Type: ceph.MgrMapMessage, Version: 1, CompatVersion: 1, Front: clienttest.MgrMap(9, 108, 6809)},
@@ -194,7 +194,7 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 						}
 					}
 				}
-				go clienttest.DaemonUntilDisconnect(peer, cfg)
+				clienttest.DaemonUntilDisconnect(t, peer, cfg)
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

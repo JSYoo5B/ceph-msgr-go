@@ -117,7 +117,7 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			}
 			ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			key, _ := clienttest.CredentialKey()
+			key, _ := clienttest.CredentialKey(t)
 			c, err := Dial(ctx, Options{
 				Monitors: []string{listeners[0].Addr().String()}, Identity: "client.test", Key: key,
 				ConnectTimeout: 3 * time.Second,

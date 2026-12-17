@@ -131,7 +131,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 			options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 				client, server := net.Pipe()
 				if endpoint == "192.0.2.1:6800" {
-					go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 16, ID: 99})
+					clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 16, ID: 99})
 					return client, nil
 				}
 				if endpoint != "192.0.2.1:6804" {
@@ -148,7 +148,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 						return clienttest.TransportFeatures(tag, p, mask)
 					}}
 					if primary {
-						go clienttest.DaemonUntilDisconnect(server, cfg)
+						clienttest.DaemonUntilDisconnect(t, server, cfg)
 					} else {
 						// A private MON explicitly requests its map. The general
 						// command mock would misclassify MGetMap as a command.

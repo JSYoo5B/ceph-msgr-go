@@ -39,7 +39,7 @@ func cleanupClient(t *testing.T, mgr, malformed bool) (*Client, context.Context,
 		if targetMgr {
 			role, id = 16, 99
 		}
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id,
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id,
 			Command: func(message.Message) { commands.Add(1) },
 			Reply: func(m *message.Message) {
 				if malformed {

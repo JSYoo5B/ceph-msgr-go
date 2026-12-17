@@ -9,6 +9,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -281,7 +282,7 @@ func TestMDSTicketRenewalAndGlobalIdentityRetirement(t *testing.T) {
 					return nil, err
 				}
 				client, server := net.Pipe()
-				go func() { _ = mdsMockMonitorID(server, id) }()
+				peertest.Run(t, server, func() error { return mdsMockMonitorID(server, id) })
 				return client, nil
 			}
 			// Send the command before any renewal is due: once due, the
@@ -497,7 +498,11 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 						return p
 					}
 				}
-				go func() { defer cleanuptest.Close(server); _, _, _ = clienttest.AuthenticateMDS(server, cfg) }()
+				peertest.Run(t, server, func() error {
+					defer cleanuptest.Close(server)
+					_, _, err := clienttest.Authenticate(server, cfg)
+					return err
+				})
 				return client, nil
 			}
 			if m, err := Open(ctx, c, Target{7, 0, "192.0.2.1:6805/17"}); err == nil || m != nil || attempts != 1 {

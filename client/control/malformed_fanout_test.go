@@ -52,7 +52,7 @@ func TestMalformedReplyMarksAllAffectedCalls(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id,
+				clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, FSID: fsid, Release: 20, Role: role, ID: id,
 					Command: func(m message.Message) {
 						commands.Add(1)
 						if strings.Contains(string(m.Front), "block") {

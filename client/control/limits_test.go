@@ -23,7 +23,7 @@ func TestCommandLimitWaitsWithoutSendingAndReleasesOnCancellation(t *testing.T) 
 	var sent atomic.Int32
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
 			sent.Add(1)
 			if strings.Contains(string(m.Front), "block") {
 				close(blocked)

@@ -51,7 +51,7 @@ func TestBootstrapRejectsCompleteMalformedPayloadWithoutRetry(t *testing.T) {
 						}
 					}
 				}
-				go clienttest.DaemonUntilDisconnect(peer, cfg)
+				clienttest.DaemonUntilDisconnect(t, peer, cfg)
 				return client, ctx.Err()
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -89,7 +89,7 @@ func TestBootstrapRejectsMalformedHandshakeDespiteCleanupDeadline(t *testing.T) 
 		client, peer := net.Pipe()
 		held := &clienttest.DetachedCleanupConn{Conn: client, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 		started <- setup{ctx: ctx, conn: held}
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Payload: func(tag transport.Tag, payload []byte) []byte {
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Payload: func(tag transport.Tag, payload []byte) []byte {
 			if tag == transport.Hello {
 				return payload[:len(payload)-1]
 			}
