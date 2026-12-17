@@ -117,9 +117,8 @@ func encodeFilePath(e *wire.Encoder, p cephmds.FilePath) {
 	e.String(p.Path)
 }
 
-// DecodeClientRequest decodes the exact current layout produced by
-// EncodeClientRequest. It exists for independent vector comparison and
-// synthetic peers; the MDS-side legacy head versions are not accepted.
+// DecodeClientRequest uses the MDS-side request decoder and accepts only
+// request head version 3, as emitted by EncodeClientRequest.
 func DecodeClientRequest(m message.Message, limit uint32) (decoded cephmds.ClientRequest, decodeErr error) {
 	defer codec.WrapDecode("ClientRequest", &decodeErr)
 	r, err := decodeServerRequest(m, featureFSBTime, limit)

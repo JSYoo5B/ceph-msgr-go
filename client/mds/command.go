@@ -23,7 +23,6 @@ type CommandResult struct {
 	Submission CommandSubmission
 }
 
-// Command requires version 1 and compat 1 on replies and an exact lowercase JSON prefix key.
 // Command sends one raw MCommand to the explicitly targeted MDS. It sends no
 // CephFS session OPEN, follows no redirect and never replays an uncertain send.
 // ctx bounds slot admission and this local wait; cancellation after transmission
@@ -33,8 +32,9 @@ type CommandResult struct {
 // target and capability text do not establish filesystem permission isolation
 // (MDSDaemon::handle_command uses MDSAuthCaps::allow_all, and
 // MDSAuthCaps::is_match_all does not consider fs_name). MCommand and its
-// reply use the canonical header version 1/compat 1 that Message::encode normalizes a zero compat to. A compat 0 reply is refused. The
-// JSON prefix key is case-sensitive, as for OSD commands.
+// reply use header version 1 and compat 1. Message::encode normalizes zero
+// compat to 1. A compat 0 reply is refused. The JSON key "prefix" must be
+// lowercase, as for OSD commands.
 func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandResult, error) {
 	var result CommandResult
 	t := client.TargetTell{Core: m.client.core, Context: m.ctx, Session: m.session, Closed: &m.closed, Identity: m.globalID, IdentityError: ErrIdentityChanged, Limit: m.client.options.MaxFrameSize, OperationError: m.operationError, Submitted: func(tid uint64) {

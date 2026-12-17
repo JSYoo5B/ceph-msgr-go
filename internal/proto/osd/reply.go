@@ -61,6 +61,8 @@ func decodeReply(m message.Message, limit uint32, version uint16) (decoded Reply
 			}
 		}
 	}
+	// MOSDOpReply::encode_payload always appends Message::encode_trace,
+	// including when the selected header version is 6.
 	for i := range r.Trace {
 		r.Trace[i] = d.U64()
 	}

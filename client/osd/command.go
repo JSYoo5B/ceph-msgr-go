@@ -43,14 +43,14 @@ type CommandResult struct {
 // pgid. It is returned before transmission.
 var ErrCommandTarget = errors.New("ceph: OSD command target differs from its explicit metadata")
 
-// Command requires version 1 and compat 1 on replies and an exact lowercase JSON prefix key.
 // Command sends one raw daemon-local command (MCommand) to this explicitly
 // targeted OSD on the same lossy session as object requests. The OSD requires
 // the client's allow-all OSD capability; a refusal is a CommandError with code
 // -13. A JSON object containing "pgid" must use PGCommand. ctx governs the
 // local wait including MaxInFlight admission; cancellation after transmission
 // starts returns messenger.OutcomeUnknownError. Commands are never retried or resent
-// after reconnection, an EAGAIN reply or a map change.
+// after reconnection, an EAGAIN reply or a map change. The JSON key "prefix"
+// must be lowercase. Replies must use version 1 and compat 1.
 func (o *Connection) Command(ctx context.Context, command ceph.Command) (CommandResult, error) {
 	return o.command(ctx, command, nil)
 }
