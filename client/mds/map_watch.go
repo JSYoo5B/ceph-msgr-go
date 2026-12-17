@@ -239,14 +239,7 @@ func (s *monMDSMapWatch) stopLocked(err error) bool {
 }
 func (s *monMDSMapWatch) stop(err error) {
 	c := s.client
-	c.core.Mu.Lock()
-	source := s.observed
-	c.core.Mu.Unlock()
-	if source != nil {
-		if previous := source.Err(); client.FatalSessionError(previous) {
-			s.registration().FailCurrent(source, previous)
-		}
-	}
+	s.registration().PreserveFailure()
 	c.core.Mu.Lock()
 	s.stopLocked(err)
 	c.core.Mu.Unlock()
@@ -295,7 +288,7 @@ func (c *clientRef) stopMDSMapsForFailedSession(source *messenger.Session, err e
 	watches := []*monMDSMapWatch{c.mdsMaps().fsMap, c.mdsMaps().mdsMap}
 	var stopped []*monMDSMapWatch
 	for _, s := range watches {
-		if s != nil && c.core.Mon == source && s.observed == source && s.stopLocked(err) {
+		if s != nil && s.registration().FailSourceLocked(source, err) {
 			stopped = append(stopped, s)
 		}
 	}

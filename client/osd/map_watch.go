@@ -122,17 +122,7 @@ func (s *MapStream) stopLocked(err error) bool {
 }
 
 func (s *MapStream) stop(err error) {
-	// Lifetime cancellation can run before a failed source finishes custom
-	// connection cleanup/onClose. Preserve its already published fatal cause,
-	// as Close does, before releasing the watch slot. Inspect errors outside mu.
-	s.client.core.Mu.Lock()
-	source := s.observed
-	s.client.core.Mu.Unlock()
-	if source != nil {
-		if previous := source.Err(); client.FatalSessionError(previous) {
-			s.registration().FailCurrent(source, previous)
-		}
-	}
+	s.registration().PreserveFailure()
 	s.client.core.Mu.Lock()
 	s.stopLocked(err)
 	s.client.core.Mu.Unlock()
@@ -143,15 +133,6 @@ func (s *MapStream) stop(err error) {
 // Accepted batches remain readable. Closing an active watch sets its terminal
 // cause to ErrMapStreamClosed; an existing terminal cause remains unchanged.
 func (s *MapStream) Close() error {
-	s.client.core.Mu.Lock()
-	source := s.observed
-	s.client.core.Mu.Unlock()
-	if source != nil {
-		err := source.Err()
-		if client.FatalSessionError(err) {
-			s.registration().FailCurrent(source, err)
-		}
-	}
 	s.stop(ErrMapStreamClosed)
 	<-s.done
 	return nil
@@ -181,11 +162,7 @@ func (c *clientRef) stopOSDMapForFailedSession(source *messenger.Session, err er
 	}
 	c.core.Mu.Lock()
 	watch := c.osdMaps().watch
-	if c.core.Mon == source && watch != nil && watch.observed == source {
-		if !watch.stopLocked(err) {
-			watch = nil
-		}
-	} else {
+	if watch != nil && !watch.registration().FailSourceLocked(source, err) {
 		watch = nil
 	}
 	c.core.Mu.Unlock()

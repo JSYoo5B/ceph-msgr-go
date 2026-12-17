@@ -21,11 +21,30 @@ type Registration[T any] struct {
 	Send             func(context.Context, *messenger.Session, T) error
 }
 
+// FailSourceLocked attributes a MON failure only to the watch registered
+// on that source. The caller holds Core.Mu and cancels after unlocking.
+func (w Registration[T]) FailSourceLocked(source *messenger.Session, err error) bool {
+	return w.Core.Mon == source && *w.Observed == source && w.ActiveLocked() && w.StopLocked(err)
+}
+
+// PreserveFailure checks the last registered session before local shutdown.
+// Custom errors and session cleanup can call back into the client.
+func (w Registration[T]) PreserveFailure() {
+	w.Core.Mu.Lock()
+	source := *w.Observed
+	w.Core.Mu.Unlock()
+	if source != nil {
+		if err := source.Err(); FatalSessionError(err) {
+			w.FailCurrent(source, err)
+		}
+	}
+}
+
 // FailCurrent records a fatal error only while the watch owns that source.
 func (w Registration[T]) FailCurrent(source *messenger.Session, err error) bool {
 	c := w.Core
 	c.Mu.Lock()
-	current := *w.Terminal == nil && !c.Closed && c.AuthErr == nil && c.Mon == source && *w.Observed == source && w.ActiveLocked() && w.StopLocked(err)
+	current := *w.Terminal == nil && !c.Closed && c.AuthErr == nil && w.FailSourceLocked(source, err)
 	c.Mu.Unlock()
 	if current {
 		w.Cancel()

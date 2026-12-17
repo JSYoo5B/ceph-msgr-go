@@ -146,7 +146,7 @@ func (w *monSnapshotWatch[S]) resetSourceLocked() { w.source = nil }
 // failSourceLocked stops the watch registered in the slot on the current MON
 // source with that source's fatal cause. mu held.
 func (w *monSnapshotWatch[S]) failSourceLocked(source *messenger.Session, err error) bool {
-	return w.ownsSlotLocked() && w.client.core.Mon == source && w.observed == source && w.stopLocked(err)
+	return w.registration().FailSourceLocked(source, err)
 }
 
 // acceptsLocked reports whether a payload from source belongs to this watch's
@@ -159,15 +159,7 @@ func (w *monSnapshotWatch[S]) acceptsLocked(source *messenger.Session) bool {
 // closeWatch preserves an observed source's fatal cause, then records closed
 // only when no earlier cause exists, and joins the registration worker.
 func (w *monSnapshotWatch[S]) closeWatch(closed error) {
-	w.client.core.Mu.Lock()
-	source := w.observed
-	w.client.core.Mu.Unlock()
-	if source != nil {
-		err := source.Err()
-		if client.FatalSessionError(err) {
-			w.registration().FailCurrent(source, err)
-		}
-	}
+	w.registration().PreserveFailure()
 	w.stop(closed)
 	<-w.done
 }

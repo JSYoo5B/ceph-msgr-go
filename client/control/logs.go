@@ -21,7 +21,7 @@ var ErrWatchActive = errors.New("ceph: watch already active")
 var ErrStreamClosed = errors.New("ceph: stream closed")
 
 // ErrWatchOverflow ends a watch when its buffer cannot accept an item.
-// Previously accepted items remain readable.
+// Previously accepted items remain readable. The shared MON session stays admitted.
 var ErrWatchOverflow = errors.New("ceph: watch buffer exceeded")
 
 // ErrLogCursorOverflow rejects a service version that cannot be incremented.
@@ -174,15 +174,7 @@ func (s *LogStream) stop(err error) {
 // Accepted batches remain readable. Closing an active watch sets its terminal
 // cause to ErrStreamClosed; an existing terminal cause remains unchanged.
 func (s *LogStream) Close() error {
-	s.client.core.Mu.Lock()
-	source := s.observed
-	s.client.core.Mu.Unlock()
-	if source != nil {
-		err := source.Err()
-		if client.FatalSessionError(err) {
-			s.registration().FailCurrent(source, err)
-		}
-	}
+	s.registration().PreserveFailure()
 	s.stop(ErrStreamClosed)
 	<-s.done
 	return nil
@@ -212,11 +204,7 @@ func (c *Client) stopLogForFailedSession(source *messenger.Session, err error) {
 	}
 	c.core.Mu.Lock()
 	watch := c.monWatches().log
-	if c.core.Mon == source && watch != nil && watch.observed == source {
-		if !watch.stopLocked(err) {
-			watch = nil
-		}
-	} else {
+	if watch != nil && !watch.registration().FailSourceLocked(source, err) {
 		watch = nil
 	}
 	c.core.Mu.Unlock()
