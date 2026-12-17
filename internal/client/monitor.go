@@ -29,7 +29,11 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 	admitted := c.monTarget
 	c.Mu.Unlock()
 	healthy := old != nil && wasReady && old.Err() == nil && admitted.Endpoint != ""
-	targets, failures := connect.MonTargets(seeds, learned, admitted, healthy)
+	var preference connect.MonPreference
+	if healthy {
+		preference.Admitted = &admitted
+	}
+	targets, failures := connect.MonTargets(seeds, learned, preference)
 	seen := make(map[connect.MonTarget]bool)
 	barrierRetried := make(map[connect.MonTarget]bool)
 	for i := 0; i < len(targets); i++ {

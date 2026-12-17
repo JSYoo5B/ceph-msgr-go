@@ -460,27 +460,8 @@ func (d *Daemon) targets() []connect.MonTarget {
 	learned := append([]ceph.Address(nil), d.monMap.Addresses...)
 	previous := d.monEndpoint
 	d.mu.Unlock()
-	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonTarget{}, false)
-	// Try the MON that admitted the previous session first: its rotating
-	// AUTH keys certainly verify the presented reclaim ticket.
-	slices.SortStableFunc(targets, func(a, b connect.MonTarget) int {
-		switch {
-		case a.Endpoint == previous && b.Endpoint != previous:
-			return -1
-		case b.Endpoint == previous && a.Endpoint != previous:
-			return 1
-		}
-		return 0
-	})
-	seen := make(map[connect.MonTarget]bool, len(targets))
-	unique := targets[:0]
-	for _, target := range targets {
-		if !seen[target] {
-			seen[target] = true
-			unique = append(unique, target)
-		}
-	}
-	return unique
+	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonPreference{Endpoint: previous})
+	return targets
 }
 
 // connect admits one MON session, trying every target once.

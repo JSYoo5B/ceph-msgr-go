@@ -8,6 +8,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// OSDIdentityPolicy determines whether to bind a presented OSD ID.
+type OSDIdentityPolicy bool
+
+const (
+	BindOSD   OSDIdentityPolicy = false
+	ReportOSD OSDIdentityPolicy = true
+)
+
 // CheckIdentity is the AcceptPolicy.CheckIdentity of a daemon's
 // stateless acceptor: it binds the HELLO entity type, the authenticated
 // ticket and the CLIENT_IDENT numeric name to one entity. The ticket must
@@ -20,7 +28,7 @@ import (
 // unauthenticated CLIENT_IDENT ID (OSD::handle_osd_ping), and an OSD-role
 // consumer decides what a mismatch means; the HELLO type and the ticket's
 // entity type must still agree.
-func CheckIdentity(reportOSD bool) func(messenger.AcceptedPeer) error {
+func CheckIdentity(reportOSD OSDIdentityPolicy) func(messenger.AcceptedPeer) error {
 	return func(p messenger.AcceptedPeer) error {
 		t := PeerTicket(p.Auth)
 		if t.EntityType != uint32(p.PeerType) {

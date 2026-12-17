@@ -35,7 +35,7 @@ func newAcceptFixture(t *testing.T, kind uint16, mode messenger.ConnectionMode) 
 	f.policy = messenger.AcceptPolicy{
 		Self: 0x10, ServerID: 9001, Addresses: []ceph.Address{f.address}, Mode: mode,
 		Peers:    map[uint8]messenger.AcceptPeerFeatures{4: {Supported: MgrOSDPeerFeatures, Required: MgrOSDPeerRequiredFeatures}},
-		Verifier: ServiceVerifier(ceph.EntityTypeMgr, f.Lookup), CheckIdentity: CheckIdentity(false),
+		Verifier: ServiceVerifier(ceph.EntityTypeMgr, f.Lookup), CheckIdentity: CheckIdentity(BindOSD),
 		HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
 		GlobalSeq: func() uint64 { f.mu.Lock(); defer f.mu.Unlock(); f.seq++; return f.seq },
 		Authorize: func(context.Context, messenger.AcceptedPeer) error { return nil },
@@ -116,11 +116,11 @@ func TestHandshakeDaemonPresentsItsIdentity(t *testing.T) {
 	}
 }
 
-// CheckIdentity(true) admits an OSD presenting another OSD's numeric name
+// CheckIdentity(ReportOSD) admits an OSD presenting another OSD's numeric name
 // and says so; without it the same peer is refused.
 func TestAcceptReportsUnboundOSDIdentity(t *testing.T) {
 	f := newAcceptFixture(t, cephx.AES, messenger.CRCMode)
-	f.policy.CheckIdentity = CheckIdentity(true)
+	f.policy.CheckIdentity = CheckIdentity(ReportOSD)
 	transport, result, err := dialDaemon(t, f, daemonSelf(4))
 	if err != nil || result.err != nil {
 		t.Fatal(err, result.err)
@@ -132,7 +132,7 @@ func TestAcceptReportsUnboundOSDIdentity(t *testing.T) {
 	_ = result.transport.Conn.Close()
 
 	f = newAcceptFixture(t, cephx.AES, messenger.CRCMode)
-	f.policy.CheckIdentity = CheckIdentity(true)
+	f.policy.CheckIdentity = CheckIdentity(ReportOSD)
 	f.EntityID = "03"
 	if transport, result, _ = dialDaemon(t, f, daemonSelf(3)); transport != nil {
 		_ = transport.Conn.Close()

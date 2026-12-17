@@ -60,7 +60,7 @@ func (v cephxVerifier) ConnectionSecret() []byte         { return v.server.Conne
 // exact-ID rotating secret lookup.
 func ServiceVerifier(service uint32, keys cephx.ServiceKeyLookup) func(uint8, messenger.ConnectionMode) messenger.Verifier {
 	return func(_ uint8, mode messenger.ConnectionMode) messenger.Verifier {
-		return cephxVerifier{cephx.NewServiceVerifier(service, keys, mode == messenger.SecureMode)}
+		return cephxVerifier{cephx.NewServiceVerifier(service, keys, cephx.ServiceOptions{Secure: mode == messenger.SecureMode})}
 	}
 }
 
@@ -79,7 +79,7 @@ func MonVerifier(monSecret cephx.MonSecretLookup, keys cephx.MonKeyServer, insec
 		if peerType == uint8(ceph.EntityTypeMon) {
 			return cephxVerifier{cephx.NewMonPeerVerifier(monSecret, secure)}
 		}
-		return cephxVerifier{cephx.NewMonAuthServer(keys, secure, insecureReclaim)}
+		return cephxVerifier{cephx.NewMonAuthServer(keys, cephx.MonAuthOptions{Secure: secure, InsecureReclaim: insecureReclaim})}
 	}
 }
 

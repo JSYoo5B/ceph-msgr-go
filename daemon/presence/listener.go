@@ -901,7 +901,7 @@ func Listen(host ListenerHost, options ListenerOptions, role ListenerRole) (*Lis
 		Self: role.Self, Addresses: slices.Clone(options.Addresses),
 		Peers:    role.Peers,
 		Mode:     mode,
-		Verifier: host.Verifier, CheckIdentity: policy.CheckIdentity(false),
+		Verifier: host.Verifier, CheckIdentity: policy.CheckIdentity(policy.BindOSD),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
 		GlobalSeq: host.GlobalSeq,
 	}

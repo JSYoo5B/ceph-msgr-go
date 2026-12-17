@@ -339,7 +339,7 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
 		f := newAcceptFixture(t, cephx.AES256K, mode)
 		f.policy.Verifier = func(_ uint8, mode ConnectionMode) Verifier {
-			return testVerifier{&signatureSkew{cephx.NewServiceVerifier(ceph.EntityTypeMgr, f.Lookup, mode == SecureMode)}}
+			return testVerifier{&signatureSkew{cephx.NewServiceVerifier(ceph.EntityTypeMgr, f.Lookup, cephx.ServiceOptions{Secure: mode == SecureMode})}}
 		}
 		client, server := messengertest.TCPPair(t)
 		done := f.accept(server)

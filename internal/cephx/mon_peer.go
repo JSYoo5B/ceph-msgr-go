@@ -104,7 +104,7 @@ type MonSecretLookup func() (Key, bool)
 // the all-ones secret ID, the ticket sealed with the consumer's mon. secret.
 // Any other secret ID is refused as unknown; nothing else is looked up.
 func NewMonPeerVerifier(monSecret MonSecretLookup, secure bool) *ServiceVerifier {
-	v := NewServiceVerifier(ceph.EntityTypeMon, func(uint64) (Key, bool) { return Key{}, false }, secure)
+	v := NewServiceVerifier(ceph.EntityTypeMon, func(uint64) (Key, bool) { return Key{}, false }, ServiceOptions{Secure: secure})
 	v.general = monSecret
 	return v
 }

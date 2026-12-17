@@ -92,7 +92,7 @@ func TestOSDServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 		lookup := func(id uint64) (Key, bool) { return service, id == 7 }
 		for mode, m := range map[string]nativeExchangeMode{"secure": e.Secure, "crc": e.CRC} {
 			secure := mode == "secure"
-			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, secure)
+			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, ServiceOptions{Secure: secure})
 			// The verifier draws the challenge, the challenge's aes256k
 			// confounder, the connection secret and the reply's confounder.
 			var confounder []byte
@@ -165,13 +165,13 @@ func TestOSDServiceVerifierRefusalsAndAdmissionsFollowNative(t *testing.T) {
 			t.Fatal(name, "native case set")
 		}
 		for c, r := range e.Refusals {
-			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, true)
+			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, ServiceOptions{Secure: true})
 			if _, _, err := v.Verify(nativeHex(t, r.Authorizer)); refusalOf(t, err) != refused[c] {
 				t.Errorf("%s %s: %v", name, c, err)
 			}
 		}
 		for c, a := range e.Admitted {
-			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, true)
+			v := NewServiceVerifier(ceph.EntityTypeOSD, lookup, ServiceOptions{Secure: true})
 			_, done, err := v.Verify(nativeHex(t, a.Authorizer))
 			switch c {
 			case "expired", "empty_caps":
