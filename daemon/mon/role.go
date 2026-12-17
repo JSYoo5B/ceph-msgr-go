@@ -357,27 +357,17 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	if options.MonPeerTicketTTL == 0 {
 		options.MonPeerTicketTTL = time.Hour
 	}
-	if options.HandshakeTimeout == 0 {
-		options.HandshakeTimeout = 10 * time.Second
+	bounds := daemoncore.Bounds{
+		Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers,
+		Handshake: &options.HandshakeTimeout, Interval: &options.KeepaliveInterval, Timeout: &options.KeepaliveTimeout,
+		Frame: &options.MaxFrameSize,
+		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages,
 	}
-	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = 16 << 20
-	}
-	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize)
-	}
-	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = 15 * time.Second
-	}
-	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = 45 * time.Second
-	}
-	if err := (daemoncore.Bounds{Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages}).Resolve(); err != nil {
+	if err := bounds.Resolve(daemoncore.Options{KeepaliveInterval: 15 * time.Second, KeepaliveTimeout: 45 * time.Second, MaxFrameSize: 16 << 20}); err != nil {
 		return nil, err
 	}
-	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 || options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.MonPeerTicketTTL < 0 ||
-		options.KeepaliveInterval < 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return nil, errors.New("ceph: invalid MON endpoint bounds")
+	if options.MonPeerTicketTTL < 0 {
+		return nil, errors.New("ceph: invalid MON peer ticket TTL")
 	}
 	if options.Dial == nil {
 		var d net.Dialer

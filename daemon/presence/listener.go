@@ -18,11 +18,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // The MGR role listens with mgr.Daemon.Listen and
-// the MDS messenger hands it its MGR command peers (CommandListener).
+// the MDS messenger hands it its MGR command peers.
 //
 // A Listener accepts msgr2.1 connections from stock OSDs and clients on
 // a listener the consumer bound, as the MGR its mgr.Daemon is: it verifies
@@ -293,7 +292,7 @@ func (p *Peer) enqueue(m message.Message) error {
 		return p.err
 	}
 	if len(p.queue) >= p.options.MaxBufferedMessages || len(p.queue) > 0 && p.bytes+size > p.options.MaxBufferedBytes {
-		return fmt.Errorf("%w: %w", ErrPeerOverflow, wire.ErrLimit)
+		return ErrPeerOverflow
 	}
 	p.queue = append(p.queue, in)
 	p.sizes = append(p.sizes, size)

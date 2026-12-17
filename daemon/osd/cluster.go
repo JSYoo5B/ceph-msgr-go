@@ -73,7 +73,7 @@ import (
 // messenger.ErrNotSent, when it is no longer current, when the frame (the 41-byte
 // header and every segment) exceeds MaxFrameSize, when MaxQueuedMessages
 // are queued or unacknowledged, or once the peer is closed. A queued message
-// is never withdrawn. Its ClusterSend is acknowledged when a peer's msgr2
+// is never withdrawn. Its presence.Send is acknowledged when a peer's msgr2
 // ACK covers its sequence: the messenger of the peer instance holding the
 // session received it, not that its PG processed or persisted it. A
 // resumption writes it again (deduplicated by sequence); a full reset
@@ -243,29 +243,14 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	}
 	options.Addresses = slices.Clone(options.Addresses)
 	d := o.core
-	if options.HandshakeTimeout == 0 {
-		options.HandshakeTimeout = 10 * time.Second
+	bounds := daemoncore.Bounds{
+		Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers,
+		Handshake: &options.HandshakeTimeout, Interval: &options.KeepaliveInterval, Timeout: &options.KeepaliveTimeout,
+		Frame: &options.MaxFrameSize,
+		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages,
 	}
-	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = d.Options().KeepaliveInterval
-	}
-	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = d.Options().KeepaliveTimeout
-	}
-	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = d.Options().MaxFrameSize
-	}
-	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
-		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
-	}
-	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize)
-	}
-	if err := (daemoncore.Bounds{Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages}).Resolve(); err != nil {
+	if err := bounds.Resolve(d.Options()); err != nil {
 		return fail(err)
-	}
-	if options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return fail(errors.New("ceph: invalid OSD cluster bounds"))
 	}
 	c := &Cluster{daemon: o, options: options, changed: make(chan struct{}), peers: make(map[*messenger.Link]*ClusterPeer), reserved: make(map[ceph.Address]int)}
 	addresses := options.Addresses

@@ -41,32 +41,14 @@ type osdListenerLimits struct {
 	MaxFrameSize                             uint32
 }
 
-// resolve applies the defaults and checks the bounds; what names the
-// listener in errors.
-func (l *osdListenerLimits) resolve(d *daemoncore.Daemon, what string) error {
-	options := d.Options()
-	if err := (daemoncore.Bounds{Handshakes: &l.MaxHandshakes, Peers: &l.MaxPeers, Pending: &l.MaxPendingPeers}).Resolve(); err != nil {
-		return err
+// resolve applies the defaults and checks the bounds.
+func (l *osdListenerLimits) resolve(d *daemoncore.Daemon) error {
+	bounds := daemoncore.Bounds{
+		Handshakes: &l.MaxHandshakes, Peers: &l.MaxPeers, Pending: &l.MaxPendingPeers,
+		Handshake: &l.HandshakeTimeout, Interval: &l.KeepaliveInterval, Timeout: &l.KeepaliveTimeout,
+		Frame: &l.MaxFrameSize,
 	}
-	if l.HandshakeTimeout == 0 {
-		l.HandshakeTimeout = 10 * time.Second
-	}
-	if l.KeepaliveInterval == 0 {
-		l.KeepaliveInterval = options.KeepaliveInterval
-	}
-	if l.KeepaliveTimeout == 0 {
-		l.KeepaliveTimeout = options.KeepaliveTimeout
-	}
-	if l.MaxFrameSize == 0 {
-		l.MaxFrameSize = options.MaxFrameSize
-	}
-	if l.HandshakeTimeout < 0 || l.KeepaliveInterval <= 0 || l.KeepaliveTimeout <= l.KeepaliveInterval {
-		return fmt.Errorf("ceph: invalid %s listener timeouts", what)
-	}
-	if l.MaxFrameSize < 1024 || l.MaxFrameSize > 1<<30 {
-		return errors.New("ceph: frame limit must be between 1 KiB and 1 GiB")
-	}
-	return nil
+	return bounds.Resolve(d.Options())
 }
 
 // osdAccepted is a published session of an OSD-role listener.

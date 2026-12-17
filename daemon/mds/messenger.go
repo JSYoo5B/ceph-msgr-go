@@ -267,25 +267,13 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
 	d := m.core
-	if options.HandshakeTimeout == 0 {
-		options.HandshakeTimeout = 10 * time.Second
+	bounds := daemoncore.Bounds{
+		Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers,
+		Handshake: &options.HandshakeTimeout, Interval: &options.KeepaliveInterval, Timeout: &options.KeepaliveTimeout,
+		Frame: &options.MaxFrameSize,
+		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages, MaxBytes: 1 << 30, Queued: &options.MaxQueuedMessages,
 	}
-	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = d.Options().KeepaliveInterval
-	}
-	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = d.Options().KeepaliveTimeout
-	}
-	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = d.Options().MaxFrameSize
-	}
-	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
-		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
-	}
-	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize)
-	}
-	if err := (daemoncore.Bounds{Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages}).Resolve(); err != nil {
+	if err := bounds.Resolve(d.Options()); err != nil {
 		return fail(err)
 	}
 	for _, f := range []struct {
@@ -293,7 +281,6 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		def, limit int
 		name       string
 	}{
-
 		{&options.MaxClients, 1024, 65536, "MaxClients"},
 		{&options.MaxCommandPeers, 64, 65536, "MaxCommandPeers"},
 	} {
@@ -309,7 +296,6 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		def, open int
 		name      string
 	}{
-
 		{&options.MaxPendingClients, 64, options.MaxClients, "MaxPendingClients"},
 		{&options.MaxPendingCommandPeers, 16, options.MaxCommandPeers, "MaxPendingCommandPeers"},
 	} {
@@ -319,10 +305,6 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		if *f.value < 1 || *f.value > f.open {
 			return fail(fmt.Errorf("ceph: %s must be between 1 and its open-session bound", f.name))
 		}
-	}
-	if options.MaxBufferedBytes < 1024 || options.MaxBufferedBytes > 1<<30 || options.HandshakeTimeout < 0 ||
-		options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return fail(errors.New("ceph: invalid MDS messenger bounds"))
 	}
 	addresses := m.role.addresses
 	n := &Messenger{daemon: m, options: options, addresses: addresses, changed: make(chan struct{}),

@@ -333,7 +333,6 @@ func (c *CommandListener) Shutdown(cause error) { c.l.shutdown(cause) }
 // progress has ended.
 func (c *CommandListener) Join() { c.l.wg.Wait() }
 
-// decode fills the decoded field of in for a MGR daemon message type.
 // Listen starts accepting sessions on options.Listener as role presents
 // the daemon of host. host.Verifier, the daemon's rotating secrets of the
 // role's service, verifies each authorizer, so a peer can be admitted only once WaitRotatingKeys has
@@ -368,32 +367,14 @@ func Listen(host ListenerHost, options presence.ListenerOptions, role ListenerRo
 		}
 	}
 	options.Addresses = slices.Clone(options.Addresses)
-	if err := (Bounds{Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers, Buffered: &options.MaxBufferedMessages}).Resolve(); err != nil {
+	bounds := Bounds{
+		Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers,
+		Handshake: &options.HandshakeTimeout, Interval: &options.KeepaliveInterval, Timeout: &options.KeepaliveTimeout,
+		Frame: &options.MaxFrameSize,
+		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages, MaxBytes: 1 << 30,
+	}
+	if err := bounds.Resolve(Options{KeepaliveInterval: host.KeepaliveInterval, KeepaliveTimeout: host.KeepaliveTimeout, MaxFrameSize: host.MaxFrameSize}); err != nil {
 		return fail(err)
-	}
-	if options.HandshakeTimeout == 0 {
-		options.HandshakeTimeout = 10 * time.Second
-	}
-	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = host.KeepaliveInterval
-	}
-	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = host.KeepaliveTimeout
-	}
-	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = host.MaxFrameSize
-	}
-	if options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return fail(errors.New("ceph: invalid MGR listener timeouts"))
-	}
-	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
-		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
-	}
-	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize)
-	}
-	if options.MaxBufferedBytes < 1024 || options.MaxBufferedBytes > 1<<30 {
-		return fail(errors.New("ceph: MaxBufferedBytes must be between 1 KiB and 1 GiB"))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &Listener{options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*presence.Peer]*messenger.Session),

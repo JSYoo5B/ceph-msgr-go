@@ -18,6 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -320,7 +321,7 @@ func TestMgrDaemonMapOverflowFailsClosedAfterDraining(t *testing.T) {
 			t.Fatal("accepted map lost", epoch, e, err)
 		}
 	}
-	if _, err := bound.NextMgrMap(ctx); !errors.Is(err, ErrMapOverflow) {
+	if _, err := bound.NextMgrMap(ctx); !errors.Is(err, ErrMapOverflow) || !errors.Is(err, messenger.ErrLimitExceeded) {
 		t.Fatal("overflow", err)
 	}
 }

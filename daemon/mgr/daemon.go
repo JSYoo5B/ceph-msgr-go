@@ -50,7 +50,7 @@ import (
 // ErrMapOverflow ends a Daemon whose undelivered MgrMap events
 // exceeded MaxBufferedMaps. Dropping an event could hide an active/standby
 // transition, so the daemon fails instead. Accepted events still drain.
-var ErrMapOverflow = errors.New("ceph: MGR daemon map buffer exceeded")
+var ErrMapOverflow = fmt.Errorf("ceph: MGR daemon map buffer exceeded: %w", messenger.ErrLimitExceeded)
 
 // Options configures Dial. Fields mean what they mean on
 // control.Options unless stated otherwise.
@@ -601,11 +601,6 @@ func beaconLowerBound(b Beacon, nameBytes int) uint64 {
 	}
 	return n
 }
-
-// Close is idempotent: it ends the MON session, every listener with its
-// sessions (presence.Listener.Close) and the worker, and waits for them. It sends
-// no unregistering message; stock MON drops the daemon after its beacon
-// grace. A daemon that fails closes its listeners' sockets too.
 
 // Close is idempotent: it ends the MON session, every listener with its
 // sessions (presence.Listener.Close) and the worker, and waits for them. It sends

@@ -106,9 +106,9 @@ Daemon roles have their own entry points.
 | Send a raw MDS command | `mds.Open`, then `Connection.Command` | `EnableMDS` |
 | Open a CephFS session and send metadata requests | `mds.Connection.OpenSession`, `mds.Session.Submit` | `EnableMDS`, `EnableCephFS` for metadata and capabilities |
 | Register a service daemon with the active MGR | `mgrservice.Open` (package `client/mgrservice`) | `EnableMgrService` |
-| Act as a MGR daemon toward MON | `mgr.Dial`, then `SendBeacon`, `NextMgrMap`, `WaitRotatingKeys`, `Monitor` and `mgr.MonitorSession.SendReport` | its own `mgr.Options` |
+| Act as a MGR daemon toward MON | `mgr.Dial`, then `WaitRotatingKeys` and `Monitor`, then `SendBeacon`, `NextMgrMap`, `NextDigest` and `SendReport` on `mgr.MonitorSession` | its own `mgr.Options` |
 | Accept OSD and client sessions as that MGR | `mgr.Daemon.Listen`, then `presence.Listener.Accept`, `presence.Peer.Next`, `presence.Peer.Configure`, `presence.PeerCommand.Reply`, `presence.PeerClose.Acknowledge` | its own `presence.ListenerOptions` with an `Authorize` hook |
-| Act as a MON endpoint | `mon.NewEndpoint`, then `Endpoint.DialMon`, `Endpoint.Listen` and `Endpoint.DialMgr` | its own `mon.EndpointOptions` |
+| Act as a MON endpoint | `mon.NewEndpoint`, then `Endpoint.DialMon`, `Endpoint.Listen` and `Endpoint.DialManager` | its own `mon.EndpointOptions` |
 | Act as an OSD daemon | `osd.Dial`, then `Monitor`, `DialManager`, `ListenHeartbeat`, `DialHeartbeat`, `ListenPeers` and `Cluster` | its own `osd.Options` |
 | Act as an MDS daemon | `mds.Dial`, then `Monitor`, `DialManager`, `OpenOSD` and `Serve` | its own `mds.Options` |
 

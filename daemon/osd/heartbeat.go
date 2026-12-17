@@ -277,7 +277,7 @@ func (o *Daemon) ListenHeartbeat(options HeartbeatListenerOptions) (*HeartbeatLi
 	limits := osdListenerLimits{MaxHandshakes: options.MaxHandshakes, MaxPeers: options.MaxPeers, MaxPendingPeers: options.MaxPendingPeers,
 		HandshakeTimeout: options.HandshakeTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize}
 	d := o.core
-	if err := limits.resolve(d, "heartbeat"); err != nil {
+	if err := limits.resolve(d); err != nil {
 		return fail(err)
 	}
 	l := &HeartbeatListener{options: options}

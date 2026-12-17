@@ -131,9 +131,44 @@ func (a *AdmissionLog) Wait(ctx context.Context, after uint64, mu *sync.Mutex, t
 	}
 }
 
-type Bounds struct{ Handshakes, Peers, Pending, Buffered, Queued *int }
+// Bounds fills a role's public options in place. Optional fields apply
+// only to listeners with per-peer message queues.
+type Bounds struct {
+	Handshakes, Peers, Pending, Buffered, Queued *int
+	Handshake, Interval, Timeout                 *time.Duration
+	Frame                                        *uint32
+	Bytes                                        *int
+	MaxBytes                                     int
+}
 
-func (b Bounds) Resolve() error {
+func (b Bounds) Resolve(defaults Options) error {
+	if *b.Handshake == 0 {
+		*b.Handshake = 10 * time.Second
+	}
+	if *b.Interval == 0 {
+		*b.Interval = defaults.KeepaliveInterval
+	}
+	if *b.Timeout == 0 {
+		*b.Timeout = defaults.KeepaliveTimeout
+	}
+	if *b.Frame == 0 {
+		*b.Frame = defaults.MaxFrameSize
+	}
+	if *b.Handshake < 0 || *b.Interval <= 0 || *b.Timeout <= *b.Interval {
+		return errors.New("ceph: invalid listener timeouts")
+	}
+	if *b.Frame < 1024 || *b.Frame > 1<<30 {
+		return errors.New("ceph: frame limit must be between 1 KiB and 1 GiB")
+	}
+	if b.Bytes != nil {
+		if *b.Bytes == 0 {
+			*b.Bytes = int(*b.Frame)
+		}
+		if *b.Bytes < 1024 || (b.MaxBytes != 0 && *b.Bytes > b.MaxBytes) {
+			return errors.New("ceph: invalid MaxBufferedBytes")
+		}
+	}
+
 	for _, f := range []struct {
 		v        *int
 		def, max int
