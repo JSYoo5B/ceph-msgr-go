@@ -5,14 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -73,7 +74,7 @@ func TestRawCommandCatalogRoutesAndResults(t *testing.T) {
 				}
 				var server *ceph.CommandError
 				var unknown *messenger.OutcomeUnknownError
-				if errors.As(err, &unknown) || errors.Is(err, ErrMalformedMessage) {
+				if errors.As(err, &unknown) || errors.Is(err, message.ErrFrame) {
 					t.Fatal("known reply became a protocol failure or uncertain outcome", err)
 				}
 				switch mode.Load() {

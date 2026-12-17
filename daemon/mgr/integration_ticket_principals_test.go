@@ -422,7 +422,7 @@ func startPrincipalListener(t *testing.T, ctx context.Context, admin *control.Cl
 	var local netip.Addr
 	daemon, err := Dial(ctx, Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
+		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			conn, err := base.DialContext(ctx, network, endpoint)
 			if err == nil {

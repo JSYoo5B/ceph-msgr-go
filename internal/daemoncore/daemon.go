@@ -49,7 +49,7 @@ func daemonFatal(err error) bool {
 	var rejection *ceph.AuthenticationError
 	var terminal *presence.TerminalError
 	return errors.As(err, &rejection) || errors.As(err, &terminal) || errors.Is(err, presence.ErrIdentityChanged) ||
-		errors.Is(err, maps.ErrRelease)
+		errors.Is(err, ceph.ErrRelease)
 }
 
 // errDaemonAuthReplyTimeout retires a MON session that left an MAuth
@@ -811,7 +811,7 @@ func (h *daemonSession) handle(m message.Message) error {
 	}
 	mon, err := maps.DecodeMon(m.Front)
 	if err != nil {
-		if errors.Is(err, maps.ErrRelease) {
+		if errors.Is(err, ceph.ErrRelease) {
 			return err
 		}
 		return &presence.TerminalError{Err: fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)}

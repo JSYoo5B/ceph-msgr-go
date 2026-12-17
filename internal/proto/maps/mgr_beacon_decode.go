@@ -20,11 +20,8 @@ import (
 // The whole message, the 41-byte header included, is bounded by limit
 // before decoding.
 func DecodeMgrBeacon(m message.Message, limit uint32) (b cephmaps.MgrBeacon, paxosVersion uint64, err error) {
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("MMgrBeacon: %w", err)
-		}
-	}()
+	limit = codec.Limit(limit)
+	defer codec.WrapDecode("MMgrBeacon", &err)
 	if m.Type != ceph.MgrBeaconMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return b, 0, message.ErrFrame
 	}

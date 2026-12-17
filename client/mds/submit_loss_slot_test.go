@@ -31,7 +31,7 @@ func mdsSubmitBlockedAtAdmission(t *testing.T) (*clientRef, *Session, context.Ca
 			t.Fatal("could not fill the deterministic admission queue", err)
 		}
 	}
-	c := &clientRef{options: &control.Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Calls: make(chan struct{}, 1)}}
+	c := &clientRef{options: &control.Options{EnableCephFS: true, MaxFrameSize: 1 << 20}, core: &client.Core{Ctx: context.Background(), Calls: make(chan struct{}, 1)}}
 	m := &Connection{client: c, session: transport}
 	s := &Session{conn: m, state: SessionOpen, generation: 1, changed: make(chan struct{}), done: make(chan struct{}),
 		open: SessionOpenInfo{SupportedFeatures: CephFSClientFeatures()}}

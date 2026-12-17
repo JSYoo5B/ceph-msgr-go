@@ -294,7 +294,7 @@ func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, 
 	h := c.handle
 	// CommandReplyFor refuses a reply whose whole message (header included)
 	// exceeds the frame limit before anything is built.
-	m, err := command.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.limit)
+	m, err := command.CommandReplyFor(h.family, h.transaction, ceph.Result{Code: result, Message: status, Data: output}, h.peer.limit)
 	if err != nil {
 		return encodeError(err)
 	}

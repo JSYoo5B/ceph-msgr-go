@@ -5,12 +5,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"reflect"
@@ -18,6 +12,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -69,7 +70,7 @@ func logTestEntry(e cephmon.LogEntry) []byte {
 	for _, a := range e.Addresses {
 		p = append(p, logTestAddress(a)...)
 	}
-	p = logTestU32(logTestU32(p, e.Seconds), e.Nanoseconds)
+	p = logTestU32(logTestU32(p, e.Stamp.Seconds), e.Stamp.Nanoseconds)
 	p = logTestU16(logTestU64(p, e.Sequence), e.Priority)
 	p = logTestString(logTestString(p, e.Message), e.Channel)
 	return logTestEnvelope(5, 5, p)
@@ -92,7 +93,7 @@ func logTestRawEntry(message string) cephmon.LogEntry {
 			{Type: 2, Nonce: 0x11223344, Endpoint: netip.MustParseAddrPort("192.0.2.9:1234")},
 			{Type: 2, Nonce: 0xaabbccdd, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.10]:5678"), FlowInfo: 0x10203040, ScopeID: 0x50607080},
 		},
-		Seconds: 0xfffffff0, Nanoseconds: 1000000001, Sequence: 0xfedcba9876543210,
+		Stamp: ceph.UTime{Seconds: 0xfffffff0, Nanoseconds: 1000000001}, Sequence: 0xfedcba9876543210,
 		Priority: 0xffff, Message: message, Channel: "unknown\x00channel\xff",
 	}
 }

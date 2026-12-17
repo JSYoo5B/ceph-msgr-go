@@ -3,12 +3,13 @@ package client
 import (
 	"context"
 	"errors"
+	"reflect"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"reflect"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -24,7 +25,25 @@ func (c *Core) Manager(ctx context.Context) (*messenger.Session, error) {
 // ManagerFor is Manager for a named tell: a non-nil binding must still match
 // the current MgrMap and identity, or it returns Config.ManagerTargetChanged,
 // and the session it opens refuses writes once the binding changes.
-func (c *Core) ManagerFor(ctx context.Context, binding *ManagerBinding) (_ *messenger.Session, err error) {
+func (c *Core) ManagerFor(ctx context.Context, binding *ManagerBinding) (*messenger.Session, error) {
+	return c.openManager(ctx, binding, nil)
+}
+
+// ManagerHooks supplies the callbacks of a dedicated MGR session.
+// Bind runs under Mu before any callback can observe the session.
+type ManagerHooks struct {
+	Bind        func(*messenger.Session, ManagerBinding)
+	Message     func(message.Message) error
+	Close       func(error)
+	BeforeWrite func(ManagerBinding) error
+}
+
+// OpenManager opens a dedicated session without replacing the command session.
+func (c *Core) OpenManager(ctx context.Context, h ManagerHooks) error {
+	_, err := c.openManager(ctx, nil, &h)
+	return err
+}
+func (c *Core) openManager(ctx context.Context, binding *ManagerBinding, h *ManagerHooks) (_ *messenger.Session, err error) {
 	release, err := c.BeginManagerSetup(ctx)
 	if err != nil {
 		return nil, err
@@ -45,7 +64,7 @@ retryManager:
 			c.Mu.Unlock()
 			return nil, c.Config.ManagerTargetChanged
 		}
-		if c.Mgr != nil && c.Mgr.Err() == nil {
+		if h == nil && c.Mgr != nil && c.Mgr.Err() == nil {
 			s := c.Mgr
 			c.Mu.Unlock()
 			return s, nil
@@ -79,6 +98,7 @@ retryManager:
 		if err != nil {
 			return nil, err
 		}
+		selected := BindManager(mapSnapshot, auth.GlobalID)
 		var failures []error
 		for _, address := range mapSnapshot.Addresses {
 			if err := ctx.Err(); err != nil {
@@ -104,7 +124,7 @@ retryManager:
 					return nil, err
 				}
 				c.Mu.Lock()
-				stale := c.Closed || c.AuthErr != nil || c.Auth != auth || c.MgrMap.Name != mapSnapshot.Name || c.MgrMap.GlobalID != mapSnapshot.GlobalID || !c.MgrMap.Available || !reflect.DeepEqual(c.MgrMap.Addresses, mapSnapshot.Addresses)
+				stale := c.Closed || c.AuthErr != nil || c.Auth != auth || !selected.Matches(c.MgrMap, c.Auth.GlobalID)
 				c.Mu.Unlock()
 				if stale {
 					// Setup has not submitted an application command. Resolve
@@ -115,32 +135,35 @@ retryManager:
 				failures = append(failures, err)
 				continue
 			}
-			var s *messenger.Session
-			config := c.SessionConfig()
-			selected := BindManager(mapSnapshot, auth.GlobalID)
-			config.BeforeWrite = func(message.Message) error {
-				return c.ManagerBeforeWrite(s, selected)
-			}
-			config.OnClose = func(error) {
-				c.Mu.Lock()
-				if c.Mgr == s {
-					c.Mgr = nil
-					c.Signal()
-				}
-				c.Mu.Unlock()
-			}
-			s = messenger.New(transport, config)
 			c.Mu.Lock()
-			stale := c.Closed || c.AuthErr != nil || c.Auth.GlobalID != auth.GlobalID || c.MgrMap.Name != mapSnapshot.Name || c.MgrMap.GlobalID != mapSnapshot.GlobalID || !c.MgrMap.Available || !reflect.DeepEqual(c.MgrMap.Addresses, mapSnapshot.Addresses)
-			if !stale {
-				c.Mgr = s
-				stale = !c.Attach(s)
-			}
-			c.Mu.Unlock()
-			if stale {
-				s.Fail(c.Config.ManagerChanged)
+			if c.Closed || c.AuthErr != nil || !selected.Matches(c.MgrMap, c.Auth.GlobalID) {
+				c.Mu.Unlock()
+				_ = transport.Conn.Close()
 				continue retryManager
 			}
+			var s *messenger.Session
+			config := c.SessionConfig()
+			if h == nil {
+				config.BeforeWrite = func(message.Message) error { return c.ManagerBeforeWrite(s, selected) }
+				config.OnClose = func(error) {
+					c.Mu.Lock()
+					defer c.Mu.Unlock()
+					if c.Mgr == s {
+						c.Mgr = nil
+						c.Signal()
+					}
+				}
+				s = messenger.New(transport, config)
+				c.Mgr = s
+			} else {
+				config.BeforeWrite = func(message.Message) error { return h.BeforeWrite(selected) }
+				config.OnMessage, config.OnClose = h.Message, h.Close
+				s = messenger.New(transport, config)
+				h.Bind(s, selected)
+			}
+			// Mu has stayed locked since the closed and binding checks.
+			c.Attach(s)
+			c.Mu.Unlock()
 			return s, nil
 		}
 		if len(failures) > 0 {
@@ -268,7 +291,7 @@ func (b ManagerBinding) Matches(m cephmaps.Mgr, clientID uint64) bool {
 }
 
 // ManagerBeforeWrite checks the session's immutable binding at the existing
-// single-writer admission boundary. A map can change after this local decision;
+// single-writer admission boundary. A nil session denotes a dedicated binding. A map can change after this local decision;
 // that cannot establish remote non-execution of a started command.
 func (c *Core) ManagerBeforeWrite(s *messenger.Session, b ManagerBinding) error {
 	c.Mu.Lock()
@@ -279,10 +302,13 @@ func (c *Core) ManagerBeforeWrite(s *messenger.Session, b ManagerBinding) error 
 	if c.AuthErr != nil {
 		return c.AuthErr
 	}
-	if c.Mgr != s || !b.Matches(c.MgrMap, c.Auth.GlobalID) {
+	if (s != nil && c.Mgr != s) || !b.Matches(c.MgrMap, c.Auth.GlobalID) {
 		return c.Config.ManagerChanged
 	}
-	if !c.MonReady || c.Mon == nil || c.Mon.Err() != nil {
+	// Only a command Call can retry ErrRetired. Dedicated service controls
+	// are queued without a delivery waiter and keep using their bound MGR
+	// across a MON recovery until the binding or authentication changes.
+	if s != nil && (!c.MonReady || c.Mon == nil || c.Mon.Err() != nil) {
 		return messenger.ErrRetired
 	}
 	return nil

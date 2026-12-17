@@ -1,9 +1,11 @@
 package osd
 
 import (
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"math"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -56,6 +58,7 @@ func SupportedOperation(code uint16) bool {
 // input and expected output before allocation. Unknown opcodes/flags are never
 // sent. Input remains caller-owned until EncodeRequest copies it.
 func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
+	limit = codec.Limit(limit)
 	if len(ops) == 0 || len(ops) > MaxOperations {
 		return 0, 0, ErrRequest
 	}

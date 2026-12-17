@@ -16,8 +16,6 @@ import (
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	mapsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -31,29 +29,25 @@ import (
 // caller classifies it by the public sentinel. The frame-layer kinds are
 // installed by messenger's initialization, which this test links.
 var publicErrorKinds = map[string]struct{ internal, public error }{
-	"internal/transport.ErrAuthentication":        {transport.ErrAuthentication, ceph.ErrAuthentication},
-	"internal/transport.ErrCRC":                   {transport.ErrCRC, messenger.ErrCRC},
-	"internal/transport.ErrAborted":               {transport.ErrAborted, messenger.ErrAborted},
-	"internal/transport.ErrNonce":                 {transport.ErrNonce, messenger.ErrNonce},
-	"internal/transport.ErrCompression":           {transport.ErrCompression, messenger.ErrCompression},
-	"internal/cephx.ErrTicket":                    {cephx.ErrTicket, ceph.ErrTicket},
-	"internal/cephx.ErrTicketIssue":               {cephx.ErrTicketIssue, ceph.ErrTicketIssue},
-	"internal/cephx.ErrRotating":                  {cephx.ErrRotating, ceph.ErrRotating},
-	"internal/cephx.ErrKey":                       {cephx.ErrKey, ceph.ErrKey},
-	"internal/cephx.ErrIntegrity":                 {cephx.ErrIntegrity, ceph.ErrIntegrity},
-	"internal/cephx.ErrMonPeerSecret":             {cephx.ErrMonPeerSecret, ceph.ErrMonPeerSecret},
-	"internal/proto/maps.ErrRelease":              {mapsproto.ErrRelease, ceph.ErrRelease},
-	"internal/proto/codec.ErrDaemonClientContent": {codec.ErrDaemonClientContent, ceph.ErrDaemonClientContent},
-	"internal/proto/osd.ErrRequest":               {osdproto.ErrRequest, cephosd.ErrRequest},
-	"internal/proto/osd.ErrRequestVersion":        {osdproto.ErrRequestVersion, cephosd.ErrRequestVersion},
-	"internal/proto/osd.ErrFeatures":              {osdproto.ErrFeatures, cephosd.ErrFeatures},
-	"internal/proto/mgr.ErrMgrCounterSchema":      {mgrproto.ErrMgrCounterSchema, cephmgr.ErrMgrCounterSchema},
-	"internal/proto/mgr.ErrMgrCounterSchemaLimit": {mgrproto.ErrMgrCounterSchemaLimit, cephmgr.ErrMgrCounterSchemaLimit},
-	"internal/proto/mgr.ErrServiceRegistration":   {mgrproto.ErrServiceRegistration, cephmgr.ErrServiceRegistration},
-	"internal/proto/mds.ErrMap":                   {mdsproto.ErrMap, cephmds.ErrMap},
-	"internal/proto/mds.ErrOptionalMetadata":      {mdsproto.ErrOptionalMetadata, cephmds.ErrOptionalMetadata},
-	"internal/proto/mds.ErrRequest":               {mdsproto.ErrRequest, cephmds.ErrRequest},
-	"internal/proto/mds.ErrSession":               {mdsproto.ErrSession, cephmds.ErrSession},
+	"internal/transport.ErrAuthentication":      {transport.ErrAuthentication, ceph.ErrAuthentication},
+	"internal/transport.ErrCRC":                 {transport.ErrCRC, messenger.ErrCRC},
+	"internal/transport.ErrAborted":             {transport.ErrAborted, messenger.ErrAborted},
+	"internal/transport.ErrNonce":               {transport.ErrNonce, messenger.ErrNonce},
+	"internal/transport.ErrCompression":         {transport.ErrCompression, messenger.ErrCompression},
+	"internal/cephx.ErrTicket":                  {cephx.ErrTicket, ceph.ErrTicket},
+	"internal/cephx.ErrTicketIssue":             {cephx.ErrTicketIssue, ceph.ErrTicketIssue},
+	"internal/cephx.ErrRotating":                {cephx.ErrRotating, ceph.ErrRotating},
+	"internal/cephx.ErrKey":                     {cephx.ErrKey, ceph.ErrKey},
+	"internal/cephx.ErrIntegrity":               {cephx.ErrIntegrity, ceph.ErrIntegrity},
+	"internal/cephx.ErrMonPeerSecret":           {cephx.ErrMonPeerSecret, ceph.ErrMonPeerSecret},
+	"internal/proto/osd.ErrRequest":             {osdproto.ErrRequest, cephosd.ErrRequest},
+	"internal/proto/osd.ErrRequestVersion":      {osdproto.ErrRequestVersion, cephosd.ErrRequestVersion},
+	"internal/proto/osd.ErrFeatures":            {osdproto.ErrFeatures, cephosd.ErrFeatures},
+	"internal/proto/mgr.ErrServiceRegistration": {mgrproto.ErrServiceRegistration, cephmgr.ErrServiceRegistration},
+	"internal/proto/mds.ErrMap":                 {mdsproto.ErrMap, cephmds.ErrMap},
+	"internal/proto/mds.ErrOptionalMetadata":    {mdsproto.ErrOptionalMetadata, cephmds.ErrOptionalMetadata},
+	"internal/proto/mds.ErrRequest":             {mdsproto.ErrRequest, cephmds.ErrRequest},
+	"internal/proto/mds.ErrSession":             {mdsproto.ErrSession, cephmds.ErrSession},
 }
 
 // internalSentinels lists the exported package-level Err* variables declared
@@ -147,19 +141,17 @@ func TestInternalSentinelsHavePublicKinds(t *testing.T) {
 // wrapping only: each internal sentinel reads as before.
 func TestInternalSentinelsKeepTheirMessages(t *testing.T) {
 	for name, want := range map[string]string{
-		"internal/transport.ErrCRC":                   "ceph messenger: CRC mismatch",
-		"internal/transport.ErrAborted":               "ceph messenger: aborted frame",
-		"internal/transport.ErrNonce":                 "ceph messenger: nonce counter exhausted",
-		"internal/transport.ErrCompression":           "ceph messenger: compression",
-		"internal/transport.ErrAuthentication":        "ceph messenger: frame authentication failed",
-		"internal/cephx.ErrKey":                       "cephx: invalid or unsupported key",
-		"internal/cephx.ErrIntegrity":                 "cephx: ciphertext integrity check failed",
-		"internal/cephx.ErrTicket":                    "cephx: missing, expired or malformed ticket",
-		"internal/proto/osd.ErrFeatures":              "ceph osd: unsupported negotiated encoding features",
-		"internal/proto/osd.ErrRequest":               "ceph osd: invalid object request",
-		"internal/proto/mds.ErrRequest":               "ceph mds: invalid client request or reply wire data",
-		"internal/proto/maps.ErrRelease":              "ceph: monitor minimum release is earlier than Tentacle",
-		"internal/proto/codec.ErrDaemonClientContent": "ceph messenger: invalid daemon MGR or subscription content",
+		"internal/transport.ErrCRC":            "ceph messenger: CRC mismatch",
+		"internal/transport.ErrAborted":        "ceph messenger: aborted frame",
+		"internal/transport.ErrNonce":          "ceph messenger: nonce counter exhausted",
+		"internal/transport.ErrCompression":    "ceph messenger: compression",
+		"internal/transport.ErrAuthentication": "ceph messenger: frame authentication failed",
+		"internal/cephx.ErrKey":                "cephx: invalid or unsupported key",
+		"internal/cephx.ErrIntegrity":          "cephx: ciphertext integrity check failed",
+		"internal/cephx.ErrTicket":             "cephx: missing, expired or malformed ticket",
+		"internal/proto/osd.ErrFeatures":       "ceph osd: unsupported negotiated encoding features",
+		"internal/proto/osd.ErrRequest":        "ceph osd: invalid object request",
+		"internal/proto/mds.ErrRequest":        "ceph mds: invalid client request or reply wire data",
 	} {
 		if got := publicErrorKinds[name].internal.Error(); got != want {
 			t.Errorf("%s reads %q, want %q", name, got, want)

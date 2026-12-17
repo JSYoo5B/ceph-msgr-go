@@ -2,7 +2,9 @@ package control
 
 import (
 	"context"
-	"errors"
+
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
@@ -11,16 +13,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// ErrServiceMapWatchActive means another watch owns this client's service map stream.
-var ErrServiceMapWatchActive = errors.New("ceph: a service map watch is already active")
-
-// ErrServiceMapStreamClosed is the terminal cause of an explicitly closed watch.
-var ErrServiceMapStreamClosed = errors.New("ceph: service map stream closed")
-
-// ErrServiceMapOverflow terminates a watch that cannot retain a full map.
-// The previously accepted unread map and shared MON connection remain intact.
-var ErrServiceMapOverflow = errors.New("ceph: service map watch buffer exceeded")
 
 // ServiceMapOptions bounds the unread full map retained by a watch.
 type ServiceMapOptions struct {
@@ -86,11 +78,11 @@ func publicServiceMap(m mgr.ServiceMap) ServiceMap {
 //
 // Three bounds apply to a received map, at different scopes. A decodable map
 // whose raw size plus 512 bytes exceeds MaxBufferedBytes ends only this watch
-// with ErrServiceMapOverflow; the MON session stays admitted. A frame above
+// with ErrWatchOverflow; the MON session stays admitted. A frame above
 // Options.MaxFrameSize (front plus 41 header bytes) fails the MON session with
 // messenger.ErrLimitExceeded. A map with more than 65536 services, daemons per service,
 // or metadata or task-status entries per daemon fails the MON session with
-// messenger.ErrLimitExceeded and ErrMalformedMessage. Native Ceph has no such count cap:
+// messenger.ErrLimitExceeded and message.ErrFrame. Native Ceph has no such count cap:
 // v20.2.4 DaemonServer::handle_open copies a client's metadata unchecked and
 // ServiceMap::encode writes 32-bit counts (ceph/ceph/blob/v20.2.4/src/mgr/ServiceMap.cc).
 // After a session failure the watch reports that error, the client reconnects
@@ -114,7 +106,7 @@ func newServiceMapStream(c *Client, ctx context.Context, cancel context.CancelFu
 // registerSource subscribes from epoch 0 so an admitted MON session sends its
 // current full service map, then each later epoch.
 func (s *ServiceMapStream) registerSource(ctx context.Context, monSession *messenger.Session, _ string) error {
-	return monSession.Send(ctx, mon.ServiceMapSubscribe(0, s.watch.client.options.Hostname))
+	return s.watch.client.core.Subscribe(ctx, monSession, mon.ControlItems(cephmon.SubscribeItem{What: "servicemap"}))
 }
 
 // WatchServiceMap registers the client's single active service map watch.
@@ -124,44 +116,14 @@ func (s *ServiceMapStream) registerSource(ctx context.Context, monSession *messe
 // not a server permission or delivery acknowledgement. The MON sends a map only
 // once the MGR has published one (epoch 1 or later).
 func (c *Client) WatchServiceMap(ctx context.Context, options ServiceMapOptions) (*ServiceMapStream, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return nil, messenger.ErrClosed
-	}
-	limit := options.MaxBufferedBytes
-	if limit == 0 {
-		limit = c.options.MaxFrameSize
-	}
-	if limit < 1<<10 || limit > 1<<30 {
-		return nil, errors.New("ceph: invalid service map buffer limit")
-	}
-	watchCtx, cancel := context.WithCancel(ctx)
-	s := newServiceMapStream(c, watchCtx, cancel, uint64(limit))
-	c.core.Mu.Lock()
-	if c.core.Closed {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, messenger.ErrClosed
-	}
-	if c.monWatches().serviceMap != nil {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, ErrServiceMapWatchActive
-	}
-	c.monWatches().serviceMap = s
-	c.core.WG.Add(1)
-	c.core.Mu.Unlock()
-	go s.watch.run()
-	return s, nil
+	return startSnapshot(ctx, c, options.MaxBufferedBytes, newServiceMapStream, (*ServiceMapStream).state)
 }
 
 // Close releases the watch slot and joins its registration worker. The unread
-// map remains readable. ErrServiceMapStreamClosed becomes the terminal cause only
+// map remains readable. ErrStreamClosed becomes the terminal cause only
 // when no earlier cause was recorded.
 func (s *ServiceMapStream) Close() error {
-	s.watch.closeWatch(ErrServiceMapStreamClosed)
+	s.watch.closeWatch(ErrStreamClosed)
 	return nil
 }
 
@@ -180,35 +142,16 @@ func (s *ServiceMapStream) Next(ctx context.Context) (ServiceMap, error) {
 }
 
 func (c *Client) handleServiceMap(source *messenger.Session, m message.Message) error {
-	c.core.Mu.Lock()
-	s := c.monWatches().serviceMap
-	accept := s != nil && s.watch.acceptsLocked(source)
-	c.core.Mu.Unlock()
-	if !accept {
-		return nil
-	}
-	decoded, err := mgr.DecodeServiceMap(m, c.options.MaxFrameSize)
-	bytes := uint64(512) + uint64(len(decoded.Raw))
-	c.core.Mu.Lock()
-	if !s.watch.acceptsLocked(source) {
-		c.core.Mu.Unlock()
-		return nil
-	}
-	if err != nil {
-		s.watch.stopLocked(err)
-		c.core.Mu.Unlock()
-		s.watch.cancel()
-		return err
-	}
-	if bytes > s.watch.limit {
-		s.watch.stopLocked(ErrServiceMapOverflow)
-		c.core.Mu.Unlock()
-		s.watch.cancel()
-		return nil
-	}
-	published := publicServiceMap(decoded)
-	s.pending = &published
-	s.watch.signalLocked()
-	c.core.Mu.Unlock()
-	return nil
+	return handleSnapshot(c, source, &c.monWatches().serviceMap, (*ServiceMapStream).state, func() (mgr.ServiceMap, uint64, error) {
+		decoded, err := mgr.DecodeServiceMap(m, c.options.MaxFrameSize)
+		bytes := uint64(512) + uint64(len(decoded.Raw))
+
+		return decoded, bytes, err
+	}, func(s *ServiceMapStream, decoded mgr.ServiceMap) {
+		published := publicServiceMap(decoded)
+		s.pending = &published
+	})
+}
+func (s *ServiceMapStream) state() *monSnapshotWatch[ServiceMapStream] {
+	return &s.watch
 }

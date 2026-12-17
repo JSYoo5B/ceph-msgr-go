@@ -486,7 +486,7 @@ func isFSIDMismatch(err error) bool {
 	return errors.As(err, &terminal) && strings.Contains(err.Error(), "FSID mismatch")
 }
 
-func isReleaseRejection(err error) bool { return errors.Is(err, maps.ErrRelease) }
+func isReleaseRejection(err error) bool { return errors.Is(err, ceph.ErrRelease) }
 
 func isTerminalFrame(err error) bool {
 	var terminal *presence.TerminalError

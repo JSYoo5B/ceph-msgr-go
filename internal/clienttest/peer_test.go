@@ -46,7 +46,7 @@ func TestMonitorProofKinds(t *testing.T) {
 	}
 }
 func TestControlScriptUsesExactPrefix(t *testing.T) {
-	m := command.CommandMessage(false, [16]byte{}, []string{`{"prefix":"unblock","name":"deny drop switch"}`}, nil)
+	m := command.MonCommand(ceph.FSID{}, []string{`{"prefix":"unblock","name":"deny drop switch"}`}, nil)
 	if ControlScript(m) != Reply {
 		t.Fatal("incidental text selected an action")
 	}

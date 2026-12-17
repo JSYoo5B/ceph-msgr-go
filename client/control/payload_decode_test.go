@@ -20,7 +20,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -187,7 +186,7 @@ func TestCompleteMalformedMapsRetainProtocolAndDecodeCauses(t *testing.T) {
 func TestUnsupportedMonitorReleaseRemainsPolicyFailure(t *testing.T) {
 	c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(messenger.Session)}}
 	_, err := c.core.HandleMap(c.core.Mon, message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})})
-	if !errors.Is(err, maps.ErrRelease) || errors.Is(err, message.ErrFrame) || messenger.RetryableSetupError(err) {
+	if !errors.Is(err, ceph.ErrRelease) || errors.Is(err, message.ErrFrame) || messenger.RetryableSetupError(err) {
 		t.Fatal("valid older-release map was relabeled as corruption or transient loss", err)
 	}
 }

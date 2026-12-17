@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -51,14 +52,10 @@ func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandRe
 	if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: MDS command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case <-m.ctx.Done():
-		return result, messenger.ErrClosed
+	if err := c.core.AcquireCall(ctx, m.ctx.Done()); err != nil {
+		return result, err
 	}
+	defer c.core.ReleaseCall()
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(m.ctx, cancel)
 	defer func() { stop(); cancel() }()
@@ -93,17 +90,12 @@ func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandRe
 		return result, errors.New("ceph: MDS command requires an authenticated cluster FSID")
 	}
 	request := command.TellCommand(fsid, []string{string(input.JSON)}, append([]byte(nil), input.Input...))
-	// Message::encode normalizes the native MCommand constructor's unset compat
-	// value to its version on a fresh payload. Use that exact current wire header
-	// here without changing other Tell users' independently selected contracts.
-	request.CompatVersion = 1
 	reply, err := s.Call(operation, request)
 	result.Submission = CommandSubmission{Transaction: reply.Transaction, GlobalID: m.globalID, ConnectionGeneration: m.generation, Target: m.target}
 	if err != nil {
 		return result, m.operationError(err)
 	}
-	var code int32
-	var msg string
+
 	if reply.Type != ceph.TellCommandReplyMessage || reply.Version != 1 || reply.CompatVersion != 1 {
 		err = wire.ErrVersion
 	} else if len(reply.Middle) != 0 {
@@ -111,17 +103,19 @@ func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandRe
 	} else if uint64(len(reply.Front))+uint64(len(reply.Middle))+uint64(len(reply.Data))+41 > uint64(c.options.MaxFrameSize) {
 		err = wire.ErrLimit
 	} else {
-		code, msg, err = command.CommandReply(reply, c.options.MaxFrameSize)
+		result.Result, err = command.CommandReply(reply, c.options.MaxFrameSize)
 	}
-	result.Data = append([]byte(nil), reply.Data...)
+	if err != nil && result.Data == nil {
+		result.Data = append([]byte(nil), reply.Data...)
+	}
 	if err != nil {
 		cause := fmt.Errorf("%w: invalid MDS command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
-	result.Code, result.Message = code, msg
-	if code < 0 {
-		return result, &ceph.CommandError{Code: code, Message: msg}
+
+	if result.Code < 0 {
+		return result, &ceph.CommandError{Code: result.Code, Message: result.Message}
 	}
 	return result, nil
 }

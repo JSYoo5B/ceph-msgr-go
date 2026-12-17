@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func TestMonTellOutcomeValuesRefuseCandidatesOutsideTheBound(t *testing.T) {
@@ -150,7 +151,7 @@ func TestMonOutcomeProbeBindsTellRequestIdentity(t *testing.T) {
 
 func TestMonOutcomeGateArmsOnlyTheExactTargetAndMessageType(t *testing.T) {
 	tell := tellFrame(t, command.TellCommand([16]byte{1}, []string{`{"prefix":"config get"}`}, nil))
-	monCommand := tellFrame(t, command.CommandMessage(false, [16]byte{1}, []string{`{"prefix":"status"}`}, nil))
+	monCommand := tellFrame(t, command.MonCommand([16]byte{1}, []string{`{"prefix":"status"}`}, nil))
 	cases := []struct {
 		name  string
 		peer  string

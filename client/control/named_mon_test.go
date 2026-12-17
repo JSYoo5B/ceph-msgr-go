@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"sync/atomic"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type namedTestSnapshotContext struct {
@@ -66,14 +67,14 @@ func TestNamedMonitorTellPreservesPrimaryIdentityCommandsAndLogs(t *testing.T) {
 			t.Fatal(f.ctx.Err())
 		}
 		get := p.next(t, f.ctx, 5)
-		if get.Version != 1 || get.CompatVersion != 0 || len(get.Front) != 0 || len(get.Middle) != 0 || len(get.Data) != 0 || get.Transaction != 0 {
+		if get.Version != 1 || get.CompatVersion != 1 || len(get.Front) != 0 || len(get.Middle) != 0 || len(get.Data) != 0 || get.Transaction != 0 {
 			t.Fatal("directed MON map request is not an empty MMonGetMap", get)
 		}
 		request := p.next(t, f.ctx, 97)
 		want := append([]byte(nil), []byte{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}...)
 		want = binary.LittleEndian.AppendUint32(want, 1)
 		want = namedTestString(want, string(command.JSON))
-		if request.Version != 1 || request.CompatVersion != 0 || request.Transaction == 0 || !bytes.Equal(request.Front, want) || !bytes.Equal(request.Data, input) || p.tellCount.Load() != 1 {
+		if request.Version != 1 || request.CompatVersion != 1 || request.Transaction == 0 || !bytes.Equal(request.Front, want) || !bytes.Equal(request.Data, input) || p.tellCount.Load() != 1 {
 			t.Fatal("directed tell did not preserve independent FSID/vector/input bytes", request)
 		}
 		select {

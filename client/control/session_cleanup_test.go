@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
@@ -14,6 +11,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
@@ -165,7 +166,7 @@ func TestCloseWaitsForMalformedReplyConnectionCleanup(t *testing.T) {
 			select {
 			case result := <-called:
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(result.err, &unknown) || !errors.Is(result.err, ErrMalformedMessage) || !errors.Is(result.err, io.ErrUnexpectedEOF) || !bytes.Equal(result.result.Data, input) || commands.Load() != 1 {
+				if !errors.As(result.err, &unknown) || !errors.Is(result.err, message.ErrFrame) || !errors.Is(result.err, io.ErrUnexpectedEOF) || !bytes.Equal(result.result.Data, input) || commands.Load() != 1 {
 					t.Fatal("malformed mutation lost its output or uncertain outcome, or was replayed", result.result, result.err, commands.Load())
 				}
 			case <-ctx.Done():

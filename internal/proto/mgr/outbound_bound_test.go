@@ -110,11 +110,11 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		{"report status", func() error { _, err := MgrReport("svc", "d", full, nil); return err }},
 		{"report task status", func() error { _, err := MgrReport("svc", "d", nil, full); return err }},
 		{"command reply status", func() error {
-			_, err := command.CommandReplyFor(ceph.MgrCommandMessage, 1, 0, bigText, nil, 4096)
+			_, err := command.CommandReplyFor(ceph.MgrCommandMessage, 1, ceph.Result{Code: 0, Message: bigText, Data: nil}, 4096)
 			return err
 		}},
 		{"command reply output", func() error {
-			_, err := command.CommandReplyFor(ceph.TellCommandMessage, 1, 0, "", big, 4096)
+			_, err := command.CommandReplyFor(ceph.TellCommandMessage, 1, ceph.Result{Code: 0, Message: "", Data: big}, 4096)
 			return err
 		}},
 	}

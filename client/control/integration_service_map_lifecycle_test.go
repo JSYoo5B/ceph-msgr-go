@@ -7,10 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,6 +16,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -139,7 +140,7 @@ func runServiceMapLifecycle(t *testing.T, holdStoppedMONDials bool) {
 		return serviceLifecyclePresent(m, nativeA, readyA)
 	})
 	client.Of(c).Mu.Lock()
-	old := client.WatchOf(watch).Source
+	old := control.WatchOf(watch).Source
 	client.Of(c).Mu.Unlock()
 	if old == nil || old.Err() != nil {
 		t.Fatal("watch has no live registered MON source")
@@ -348,7 +349,7 @@ func waitServiceLifecycleSource(ctx context.Context, c *control.Client, watch *c
 	core := client.Of(c)
 	for {
 		core.Mu.Lock()
-		view := client.WatchOf(watch)
+		view := control.WatchOf(watch)
 		current := view.SlotHeld && view.Source != nil && view.Source != old && core.Mon == view.Source && core.MonReady && view.Terminal == nil
 		changed := core.Changed
 		core.Mu.Unlock()

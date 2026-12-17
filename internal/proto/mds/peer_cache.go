@@ -3,6 +3,7 @@ package mds
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -92,7 +93,8 @@ func EncodeResolve(r cephmds.Resolve, limit uint32) (message.Message, error) {
 }
 
 // DecodeResolve reads an MMDSResolve 1/1.
-func DecodeResolve(m message.Message, limit uint32) (cephmds.Resolve, error) {
+func DecodeResolve(m message.Message, limit uint32) (decoded cephmds.Resolve, decodeErr error) {
+	defer codec.WrapDecode("Resolve", &decodeErr)
 	d, front, err := peerFront(m, ceph.MDSResolveMessage, limit)
 	if err != nil {
 		return cephmds.Resolve{}, err
@@ -135,7 +137,8 @@ func EncodeResolveAck(r cephmds.ResolveAck, limit uint32) (message.Message, erro
 }
 
 // DecodeResolveAck reads an MMDSResolveAck 1/1.
-func DecodeResolveAck(m message.Message, limit uint32) (cephmds.ResolveAck, error) {
+func DecodeResolveAck(m message.Message, limit uint32) (decoded cephmds.ResolveAck, decodeErr error) {
+	defer codec.WrapDecode("ResolveAck", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSResolveAckMessage, limit)
 	if err != nil {
 		return cephmds.ResolveAck{}, err
@@ -238,7 +241,8 @@ func EncodeCacheRejoin(c cephmds.CacheRejoin, limit uint32) (message.Message, er
 }
 
 // DecodeCacheRejoin reads an MMDSCacheRejoin 2/1.
-func DecodeCacheRejoin(m message.Message, limit uint32) (cephmds.CacheRejoin, error) {
+func DecodeCacheRejoin(m message.Message, limit uint32) (decoded cephmds.CacheRejoin, decodeErr error) {
+	defer codec.WrapDecode("CacheRejoin", &decodeErr)
 	d, front, err := peerFront(m, ceph.MDSCacheRejoinMessage, limit)
 	if err != nil {
 		return cephmds.CacheRejoin{}, err
@@ -276,7 +280,8 @@ func EncodeDiscover(v cephmds.Discover, limit uint32) (message.Message, error) {
 }
 
 // DecodeDiscover reads an MDiscover 1/1.
-func DecodeDiscover(m message.Message, limit uint32) (cephmds.Discover, error) {
+func DecodeDiscover(m message.Message, limit uint32) (decoded cephmds.Discover, decodeErr error) {
+	defer codec.WrapDecode("Discover", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSDiscoverMessage, limit)
 	if err != nil {
 		return cephmds.Discover{}, err
@@ -312,7 +317,8 @@ func EncodeDiscoverReply(v cephmds.DiscoverReply, limit uint32) (message.Message
 }
 
 // DecodeDiscoverReply reads an MDiscoverReply 2/2.
-func DecodeDiscoverReply(m message.Message, limit uint32) (cephmds.DiscoverReply, error) {
+func DecodeDiscoverReply(m message.Message, limit uint32) (decoded cephmds.DiscoverReply, decodeErr error) {
+	defer codec.WrapDecode("DiscoverReply", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSDiscoverReplyMessage, limit)
 	if err != nil {
 		return cephmds.DiscoverReply{}, err
@@ -353,7 +359,8 @@ func EncodeDirUpdate(v cephmds.DirUpdate, limit uint32) (message.Message, error)
 }
 
 // DecodeDirUpdate reads an MDirUpdate 1/1.
-func DecodeDirUpdate(m message.Message, limit uint32) (cephmds.DirUpdate, error) {
+func DecodeDirUpdate(m message.Message, limit uint32) (decoded cephmds.DirUpdate, decodeErr error) {
+	defer codec.WrapDecode("DirUpdate", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSDirUpdateMessage, limit)
 	if err != nil {
 		return cephmds.DirUpdate{}, err
@@ -443,7 +450,8 @@ func EncodeCacheExpire(v cephmds.CacheExpire, limit uint32) (message.Message, er
 }
 
 // DecodeCacheExpire reads an MCacheExpire 1/1.
-func DecodeCacheExpire(m message.Message, limit uint32) (cephmds.CacheExpire, error) {
+func DecodeCacheExpire(m message.Message, limit uint32) (decoded cephmds.CacheExpire, decodeErr error) {
+	defer codec.WrapDecode("CacheExpire", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSCacheExpireMessage, limit)
 	if err != nil {
 		return cephmds.CacheExpire{}, err
@@ -506,7 +514,8 @@ func EncodeDentryUnlink(v cephmds.DentryUnlink, limit uint32) (message.Message, 
 }
 
 // DecodeDentryUnlink reads an MDentryUnlink 1/1.
-func DecodeDentryUnlink(m message.Message, limit uint32) (cephmds.DentryUnlink, error) {
+func DecodeDentryUnlink(m message.Message, limit uint32) (decoded cephmds.DentryUnlink, decodeErr error) {
+	defer codec.WrapDecode("DentryUnlink", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSDentryUnlinkMessage, limit)
 	if err != nil {
 		return cephmds.DentryUnlink{}, err
@@ -533,7 +542,8 @@ func EncodeDentryLink(v cephmds.DentryLink, limit uint32) (message.Message, erro
 }
 
 // DecodeDentryLink reads an MDentryLink 1/1.
-func DecodeDentryLink(m message.Message, limit uint32) (cephmds.DentryLink, error) {
+func DecodeDentryLink(m message.Message, limit uint32) (decoded cephmds.DentryLink, decodeErr error) {
+	defer codec.WrapDecode("DentryLink", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSDentryLinkMessage, limit)
 	if err != nil {
 		return cephmds.DentryLink{}, err
@@ -561,7 +571,8 @@ func EncodeFragmentNotify(v cephmds.FragmentNotify, limit uint32) (message.Messa
 }
 
 // DecodeFragmentNotify reads an MMDSFragmentNotify 2/1.
-func DecodeFragmentNotify(m message.Message, limit uint32) (cephmds.FragmentNotify, error) {
+func DecodeFragmentNotify(m message.Message, limit uint32) (decoded cephmds.FragmentNotify, decodeErr error) {
+	defer codec.WrapDecode("FragmentNotify", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSFragmentNotifyMessage, limit)
 	if err != nil {
 		return cephmds.FragmentNotify{}, err
@@ -583,7 +594,8 @@ func EncodeFragmentNotifyAck(v cephmds.FragmentNotifyAck, limit uint32) (message
 }
 
 // DecodeFragmentNotifyAck reads an MMDSFragmentNotifyAck 1/1.
-func DecodeFragmentNotifyAck(m message.Message, limit uint32) (cephmds.FragmentNotifyAck, error) {
+func DecodeFragmentNotifyAck(m message.Message, limit uint32) (decoded cephmds.FragmentNotifyAck, decodeErr error) {
+	defer codec.WrapDecode("FragmentNotifyAck", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSFragmentNotifyAckMessage, limit)
 	if err != nil {
 		return cephmds.FragmentNotifyAck{}, err
@@ -604,7 +616,8 @@ func EncodeFindIno(v cephmds.FindIno, limit uint32) (message.Message, error) {
 }
 
 // DecodeFindIno reads an MMDSFindIno 1/1.
-func DecodeFindIno(m message.Message, limit uint32) (cephmds.FindIno, error) {
+func DecodeFindIno(m message.Message, limit uint32) (decoded cephmds.FindIno, decodeErr error) {
+	defer codec.WrapDecode("FindIno", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSFindInoMessage, limit)
 	if err != nil {
 		return cephmds.FindIno{}, err
@@ -628,7 +641,8 @@ func EncodeFindInoReply(v cephmds.FindInoReply, limit uint32) (message.Message, 
 }
 
 // DecodeFindInoReply reads an MMDSFindInoReply 1/1.
-func DecodeFindInoReply(m message.Message, limit uint32) (cephmds.FindInoReply, error) {
+func DecodeFindInoReply(m message.Message, limit uint32) (decoded cephmds.FindInoReply, decodeErr error) {
+	defer codec.WrapDecode("FindInoReply", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSFindInoReplyMessage, limit)
 	if err != nil {
 		return cephmds.FindInoReply{}, err
@@ -689,7 +703,8 @@ func EncodeOpenIno(v cephmds.OpenIno, limit uint32) (message.Message, error) {
 }
 
 // DecodeOpenIno reads an MMDSOpenIno 1/1.
-func DecodeOpenIno(m message.Message, limit uint32) (cephmds.OpenIno, error) {
+func DecodeOpenIno(m message.Message, limit uint32) (decoded cephmds.OpenIno, decodeErr error) {
+	defer codec.WrapDecode("OpenIno", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSOpenInoMessage, limit)
 	if err != nil {
 		return cephmds.OpenIno{}, err
@@ -715,7 +730,8 @@ func EncodeOpenInoReply(v cephmds.OpenInoReply, limit uint32) (message.Message, 
 }
 
 // DecodeOpenInoReply reads an MMDSOpenInoReply 1/1.
-func DecodeOpenInoReply(m message.Message, limit uint32) (cephmds.OpenInoReply, error) {
+func DecodeOpenInoReply(m message.Message, limit uint32) (decoded cephmds.OpenInoReply, decodeErr error) {
+	defer codec.WrapDecode("OpenInoReply", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSOpenInoReplyMessage, limit)
 	if err != nil {
 		return cephmds.OpenInoReply{}, err
@@ -740,7 +756,8 @@ func EncodeSnapUpdate(v cephmds.SnapUpdate, limit uint32) (message.Message, erro
 }
 
 // DecodeSnapUpdate reads an MMDSSnapUpdate 1/1.
-func DecodeSnapUpdate(m message.Message, limit uint32) (cephmds.SnapUpdate, error) {
+func DecodeSnapUpdate(m message.Message, limit uint32) (decoded cephmds.SnapUpdate, decodeErr error) {
+	defer codec.WrapDecode("SnapUpdate", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSSnapUpdateMessage, limit)
 	if err != nil {
 		return cephmds.SnapUpdate{}, err

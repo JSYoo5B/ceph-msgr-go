@@ -3,6 +3,7 @@ package mon
 import (
 	"bytes"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -45,7 +46,9 @@ type AuthReply struct {
 
 // DecodeAuthReply decodes a front-only MAuthReply within limit, which
 // includes the 41-byte Messenger header. Failure returns no partial reply.
-func DecodeAuthReply(m message.Message, limit uint32) (AuthReply, error) {
+func DecodeAuthReply(m message.Message, limit uint32) (decoded AuthReply, decodeErr error) {
+	defer codec.WrapDecode("AuthReply", &decodeErr)
+	limit = codec.Limit(limit)
 	if m.Type != ceph.AuthReplyMessage {
 		return AuthReply{}, message.ErrFrame
 	}

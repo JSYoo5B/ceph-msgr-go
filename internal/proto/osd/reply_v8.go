@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -24,7 +25,8 @@ import (
 // Signed aggregate/per-operation results and completion flags remain raw.
 // Its tail is a boolean followed by a redirect structure only when true; the
 // unconditional v6 redirect structure is not accepted as v8.
-func DecodeReplyV8(m message.Message, limit uint32) (Reply, error) {
+func DecodeReplyV8(m message.Message, limit uint32) (decoded Reply, decodeErr error) {
+	defer codec.WrapDecode("OSD reply", &decodeErr)
 	var r Reply
 	if limit == 0 {
 		limit = wire.DefaultLimit

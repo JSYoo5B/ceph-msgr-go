@@ -79,7 +79,7 @@ func TestOSDCommandReplyCountsTheWholeMessage(t *testing.T) {
 	server.peer.limit = limit
 	status := "permission denied"
 	fits := limit - 41 - 8 - len(status)
-	m, err := command.CommandReplyFor(ceph.TellCommandMessage, 0x55, -13, status, make([]byte, fits), 1<<20)
+	m, err := command.CommandReplyFor(ceph.TellCommandMessage, 0x55, ceph.Result{Code: -13, Message: status, Data: make([]byte, fits)}, 1<<20)
 	if err != nil || m.FrameSize() != limit {
 		t.Fatal("counted size", len(m.Front), len(m.Data), err)
 	}

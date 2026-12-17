@@ -5,11 +5,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"reflect"
@@ -18,6 +13,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -130,11 +131,11 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				t.Fatal("pre-command authentication refusal became an unknown outcome", err)
 			}
 			if test.field == "wrong-nonce" {
-				if !errors.Is(err, cephx.ErrIntegrity) || errors.Is(err, ErrMalformedMessage) || errors.Is(err, io.ErrUnexpectedEOF) {
+				if !errors.Is(err, cephx.ErrIntegrity) || errors.Is(err, message.ErrFrame) || errors.Is(err, io.ErrUnexpectedEOF) {
 					t.Fatal("complete wrong nonce lost genuine integrity classification", err)
 				}
 			} else if test.field != "valid" {
-				if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, ErrMalformedMessage) || errors.Is(err, cephx.ErrIntegrity) || errors.Is(err, cephx.ErrTicket) || errors.Is(err, wire.ErrVersion) || messenger.RetryableSetupError(err) {
+				if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, message.ErrFrame) || errors.Is(err, cephx.ErrIntegrity) || errors.Is(err, cephx.ErrTicket) || errors.Is(err, wire.ErrVersion) || messenger.RetryableSetupError(err) {
 					t.Error("complete cryptographically valid frame lost plaintext decode cause", err)
 				}
 			}

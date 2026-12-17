@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -93,7 +94,7 @@ func (err *configTestReentrantError) Error() string { return "causal config prot
 func (err *configTestReentrantError) Is(target error) bool {
 	err.checks.Add(1)
 	err.client.Snapshot()
-	return target == ErrMalformedMessage
+	return target == message.ErrFrame
 }
 
 func TestConfigWatchFatalSourceGuardInspectsErrorsOutsideLock(t *testing.T) {

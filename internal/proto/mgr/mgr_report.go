@@ -43,6 +43,7 @@ func MonMgrReportFrameSize(r cephmgr.MonMgrReport) uint64 {
 // before anything is copied, sorted or read, and again on the encoded
 // frame.
 func EncodeMonMgrReport(r cephmgr.MonMgrReport, limit uint32) (message.Message, error) {
+	limit = codec.Limit(limit)
 	refuse := func(format string, args ...any) (message.Message, error) {
 		return message.Message{}, fmt.Errorf("%w: %s", cephmgr.ErrMgrReportContent, fmt.Sprintf(format, args...))
 	}
@@ -205,7 +206,7 @@ type PGMapDigestUnavailable struct {
 }
 
 func decodePoolStat(d *wire.Decoder) PoolStat {
-	v, p := codec.Structure(d, 7)
+	v, p := d.Struct(7)
 	atLeast(d, "pool_stat_t", v, 7)
 	s := PoolStat{Sum: decodeObjectStatCollection(p)}
 	s.LogSize, s.OnDiskLogSize = int64(p.U64()), int64(p.U64())
@@ -224,9 +225,10 @@ func decodePoolStat(d *wire.Decoder) PoolStat {
 // refused (the native decoder asserts on it), and a newer one with compat
 // at most 5 has its appended tail skipped. No statistic is interpreted.
 func DecodePGMapDigest(b []byte, limit uint32) (g PGMapDigest, err error) {
+	limit = codec.Limit(limit)
 	defer codec.WrapDecode("PG map digest", &err)
 	d := wire.NewDecoderLimit(b, limit)
-	v, p := codec.Structure(d, 5)
+	v, p := d.Struct(5)
 	atLeast(d, "PGMapDigest", v, 4)
 	g.StructVersion = v
 	g.NumPG, g.NumPGActive, g.NumPGUnknown, g.NumOSDs = int64(p.U64()), int64(p.U64()), int64(p.U64()), int64(p.U64())

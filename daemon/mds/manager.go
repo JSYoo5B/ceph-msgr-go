@@ -4,15 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"slices"
-	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -241,7 +241,7 @@ func (s *ManagerSession) SendReport(ctx context.Context, r cephmgr.MgrDaemonRepo
 	defer s.reports.Unlock()
 	next := s.counters.Clone()
 	if _, err := next.Apply(r); err != nil {
-		return fmt.Errorf("%w: %w", codec.ErrDaemonClientContent, err)
+		return fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, err)
 	}
 	message, err := mgr.EncodeMgrDaemonReport(r, s.peer.limit)
 	if err != nil {

@@ -6,13 +6,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net"
 	"os"
@@ -22,6 +15,14 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -98,11 +99,11 @@ func (p *monMDSMapsTestPeer) serve(early bool) {
 	// setup-context release then legitimately drops that unnecessary request.
 	admitted := false
 	admit := func() error {
-		for _, message := range []message.Message{
+		for _, payload := range []message.Message{
 			{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 			{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 		} {
-			if err := send(message); err != nil {
+			if err := send(payload); err != nil {
 				return err
 			}
 		}
@@ -681,15 +682,15 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				case "auth-rejection":
 					c.core.RejectAuthentication(&ceph.AuthenticationError{Code: -13})
 				default:
-					message := mdsMapsTestMessage(t, isMDS, 6)
+					payload := mdsMapsTestMessage(t, isMDS, 6)
 					if late == "malformed" {
-						message.Front = message.Front[:len(message.Front)-1]
+						payload.Front = payload.Front[:len(payload.Front)-1]
 					} else {
 						c.core.Mu.Lock()
 						s.limit = s.bufferedBytes
 						c.core.Mu.Unlock()
 					}
-					err := c.handleMonMDSMap(source, message)
+					err := c.handleMonMDSMap(source, payload)
 					if err != nil {
 						source.Fail(err)
 					}

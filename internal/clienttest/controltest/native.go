@@ -42,5 +42,13 @@ func NativeOptions(t *testing.T) control.Options {
 	default:
 		t.Fatal("CEPH_MSGR_TEST_CONNECTION_MODE must be secure or crc")
 	}
-	return control.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: mode}
+	var pin ceph.FSID
+	if raw := os.Getenv("CEPH_MSGR_FSID"); raw != "" {
+		var parseErr error
+		pin, parseErr = ceph.ParseFSID(raw)
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+	}
+	return control.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: pin, DialContext: testcluster.Dialer(), ConnectionMode: mode}
 }

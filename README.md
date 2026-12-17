@@ -56,7 +56,7 @@ types and `messenger` for transport modes and outcomes.
 ## Quick start
 
 In a function returning `error`, supply a base64 CephX key as `encodedKey`,
-the cluster UUID as `clusterFSID` and your MON addresses and identity.
+the cluster UUID as a ceph.FSID named `clusterFSID` and your MON addresses and identity.
 Import `context`, `fmt`, `time`, `github.com/JSYoo5B/ceph-msgr-go/ceph`
 and `github.com/JSYoo5B/ceph-msgr-go/client/control`.
 

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"reflect"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -83,7 +85,7 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 			s.Fail(messenger.ErrClosed)
 			return messenger.ErrClosed
 		}
-		err = s.Send(c.Ctx, mon.Subscribe(0, 0, c.Config.Hostname))
+		err = c.Subscribe(c.Ctx, s, mon.ControlItems())
 		if err == nil {
 			err = WaitMonitorAdmission(linked, s, admission.ready)
 		}
@@ -100,15 +102,15 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 			return nil
 		}
 		c.restoreMonitor(s, old, wasReady, err)
+		if ctx.Err() != nil || c.Ctx.Err() != nil {
+			return errors.Join(append(failures, err)...)
+		}
 		if err == errAuthRefreshBarrier {
 			barrierRetried[candidateTarget] = true
 			seen[candidateTarget] = false
 			targets = slices.Insert(targets, i+1, candidateTarget)
 		} else {
 			failures = append(failures, err)
-		}
-		if ctx.Err() != nil || c.Ctx.Err() != nil {
-			return errors.Join(append(failures, err)...)
 		}
 	}
 	return errors.Join(failures...)
@@ -315,7 +317,7 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 	case ceph.MonMapMessage:
 		mon, err := maps.DecodeMon(m.Front)
 		if err != nil {
-			if errors.Is(err, maps.ErrRelease) {
+			if errors.Is(err, ceph.ErrRelease) {
 				return nil, err
 			}
 			return nil, fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)
@@ -351,7 +353,8 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 			c.Mu.Unlock()
 			return nil, nil
 		}
-		changed := mgr.Name != c.MgrMap.Name || mgr.GlobalID != c.MgrMap.GlobalID || mgr.Available != c.MgrMap.Available || !reflect.DeepEqual(mgr.Addresses, c.MgrMap.Addresses)
+		// Only the map changes in this comparison. Identity changes retire sessions separately.
+		changed := !BindManager(c.MgrMap, 0).Matches(mgr, 0)
 		old := c.Mgr
 		if changed {
 			c.Mgr = nil
@@ -364,4 +367,13 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 		}
 	}
 	return nil, nil
+}
+
+// Subscribe sends only the listed topics, preserving every other subscription.
+func (c *Core) Subscribe(ctx context.Context, s *messenger.Session, items []cephmon.SubscribeItem) error {
+	m, err := mon.SubscribeItems(items, c.Config.Hostname, c.Config.MaxFrameSize)
+	if err != nil {
+		return err
+	}
+	return s.Send(ctx, m)
 }

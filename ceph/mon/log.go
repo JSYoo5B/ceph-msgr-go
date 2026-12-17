@@ -16,13 +16,13 @@ type LogBatch struct {
 // NameID is the ceph.EntityName identifier, without an invented type-name prefix.
 // RankNumber is signed because Ceph uses negative ranks for unknown entities.
 type LogEntry struct {
-	NameType             uint32
-	NameID               string
-	RankType             uint8
-	RankNumber           int64
-	Addresses            []ceph.Address
-	Seconds, Nanoseconds uint32
-	Sequence             uint64
-	Priority             uint16
-	Message, Channel     string
+	NameType         uint32
+	NameID           string
+	RankType         uint8
+	RankNumber       int64
+	Addresses        []ceph.Address
+	Stamp            ceph.UTime
+	Sequence         uint64
+	Priority         uint16
+	Message, Channel string
 }

@@ -478,7 +478,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	var local netip.Addr
 	options := mgr.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
+		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			conn, err := base.DialContext(ctx, network, endpoint)
 			if err == nil {

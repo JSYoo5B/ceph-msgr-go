@@ -7,6 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -14,12 +21,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"os"
-	"sync"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -121,7 +122,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 	client.Of(c).Mu.Lock()
 	fsid := client.Of(c).FSID
 	client.Of(c).Mu.Unlock()
-	mutationFront := command.CommandMessage(false, fsid, []string{string(mutation.JSON)}, input).Front
+	mutationFront := command.MonCommand(fsid, []string{string(mutation.JSON)}, input).Front
 	var originalResult ceph.Result
 	finished := make(chan error, 1)
 	go func() { var err error; originalResult, err = c.MonCommand(ctx, mutation); finished <- err }()
@@ -196,7 +197,7 @@ func TestCephAppliedMonitorMutationIsNotReplayedIntegration(t *testing.T) {
 			t.Fatal("original mutation identity changed after recovery")
 		}
 		read := newCommand("config-key get")
-		readFront := command.CommandMessage(false, fsid, []string{string(read.JSON)}, nil).Front
+		readFront := command.MonCommand(fsid, []string{string(read.JSON)}, nil).Front
 		observed := requireMonOutcomeWrite(t, probe, readFront, nil)
 		if observed.Connection == submitted.Connection || observed.Peer == submitted.Peer {
 			t.Fatal("recovery read did not use another authenticated MON connection")

@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -170,7 +171,7 @@ type serviceLifecycleGoState struct {
 func (cell *serviceLifecycleCell) goState() serviceLifecycleGoState {
 	c, w := cell.client, cell.watch
 	client.Of(c).Mu.Lock()
-	view := client.WatchOf(w)
+	view := control.WatchOf(w)
 	s := serviceLifecycleGoState{
 		At:     time.Now(),
 		Source: serviceLifecyclePeer(view.Source), Observed: serviceLifecyclePeer(view.Observed),

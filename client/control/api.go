@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -19,12 +20,6 @@ import (
 // ErrManagerChanged indicates that the active manager changed. A command
 // already in flight may still have executed on the previous manager.
 var ErrManagerChanged = errors.New("ceph: active manager changed")
-
-// ErrMalformedMessage identifies invalid Messenger framing or message encoding.
-// A complete malformed payload may also wrap io.ErrUnexpectedEOF from decoding;
-// check this marker before treating that cause as a transient connection loss.
-// Started commands still have a messenger.OutcomeUnknownError and are never replayed.
-var ErrMalformedMessage = message.ErrFrame
 
 // Options configures the client's identity, monitor endpoints, protocol
 // profiles and resource limits before Dial establishes any sessions.
@@ -128,9 +123,9 @@ type Options struct {
 	// request for this client's lifetime. Empty is the default. The client does
 	// not look up, normalize or shorten an operating-system hostname.
 	Hostname string
-	// ExpectedFSID pins the cluster UUID. When empty, the first authenticated
+	// ExpectedFSID pins the cluster UUID. When zero, the first authenticated
 	// MonMap establishes the FSID used to validate all later maps.
-	ExpectedFSID string
+	ExpectedFSID ceph.FSID
 	// ConnectTimeout bounds each endpoint's setup, additional bootstrap
 	// retries after transient connection errors, and retired MON draining.
 	ConnectTimeout time.Duration
@@ -214,37 +209,10 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 	mgr := operation == managerCommand || operation == managerTell
 	tell := operation == monitorTell || operation == managerTell
 	var result ceph.Result
-	if err := ctx.Err(); err != nil {
+	if err := c.admitCommand(ctx, raw); err != nil {
 		return result, err
 	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
-	if uint64(len(raw.JSON))+uint64(len(raw.Input))+256 > uint64(c.options.MaxFrameSize) {
-		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
-	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case <-c.core.Ctx.Done():
-		return result, messenger.ErrClosed
-	}
-	// A ready slot can race cancellation or Close. Check both lifetimes
-	// again before validating JSON or copying caller-owned bulk input.
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
-	var object struct {
-		Prefix string `json:"prefix"`
-	}
-	if err := json.Unmarshal(raw.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
-		return result, errors.New("ceph: command JSON requires a string prefix")
-	}
+	defer c.core.ReleaseCall()
 	jsonCommand := string(raw.JSON)
 	input := append([]byte(nil), raw.Input...)
 	var s *messenger.Session
@@ -261,7 +229,11 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		}
 		request = command.TellCommand(fsid, []string{jsonCommand}, input)
 	} else {
-		request = command.CommandMessage(mgr, fsid, []string{jsonCommand}, input)
+		if mgr {
+			request = command.MgrCommand(fsid, []string{jsonCommand}, input)
+		} else {
+			request = command.MonCommand(fsid, []string{jsonCommand}, input)
+		}
 	}
 	var reply message.Message
 	var binding *client.ManagerBinding
@@ -271,23 +243,23 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 			return result, err
 		}
 	}
-	for {
-		if mgr {
+	if !mgr {
+		s, reply, err = c.core.CallMonitor(ctx, request)
+	} else {
+		for {
 			s, err = c.core.ManagerFor(ctx, binding)
-		} else {
-			s, err = c.core.Monitor(ctx)
+			if err != nil {
+				return result, err
+			}
+			reply, err = s.Call(ctx, request)
+			var unknown *messenger.OutcomeUnknownError
+			if binding == nil && errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
+				// Retirement rejected this call before admission. Resolve the
+				// new session; never resend a call whose transmission started.
+				continue
+			}
+			break
 		}
-		if err != nil {
-			return result, err
-		}
-		reply, err = s.Call(ctx, request)
-		var unknown *messenger.OutcomeUnknownError
-		if binding == nil && errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
-			// Retirement rejected this call before admission. Resolve the
-			// new session; never resend a call whose transmission started.
-			continue
-		}
-		break
 	}
 	if err != nil {
 		if binding != nil && errors.Is(err, ErrManagerChanged) {
@@ -299,18 +271,39 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 		}
 		return result, err
 	}
-	code, msg, err := command.CommandReply(reply, c.options.MaxFrameSize)
+	return c.commandResult(s, reply)
+}
+func (c *Client) commandResult(s *messenger.Session, reply message.Message) (ceph.Result, error) {
+	result, err := command.CommandReply(reply, c.options.MaxFrameSize)
 	if err != nil {
-		// A received but undecodable reply does not establish whether the
-		// command succeeded. Keep raw output and retire the invalid session.
-		result.Data = append([]byte(nil), reply.Data...)
-		cause := fmt.Errorf("%w: invalid command reply: %w", message.ErrFrame, err)
-		s.Fail(cause)
-		return result, &messenger.OutcomeUnknownError{Cause: cause}
+		s.Fail(err)
+		return result, &messenger.OutcomeUnknownError{Cause: err}
 	}
-	result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
-	if code < 0 {
-		return result, &ceph.CommandError{Code: code, Message: msg}
+	if result.Code < 0 {
+		return result, &ceph.CommandError{Code: result.Code, Message: result.Message}
 	}
 	return result, nil
+}
+
+func (c *Client) admitCommand(ctx context.Context, raw ceph.Command) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c.core.Ctx.Err() != nil {
+		return messenger.ErrClosed
+	}
+	if uint64(len(raw.JSON))+uint64(len(raw.Input))+256 > uint64(c.options.MaxFrameSize) {
+		return fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
+	}
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
+		return err
+	}
+	var object struct {
+		Prefix string `json:"prefix"`
+	}
+	if err := json.Unmarshal(raw.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
+		c.core.ReleaseCall()
+		return errors.New("ceph: command JSON requires a string prefix")
+	}
+	return nil
 }

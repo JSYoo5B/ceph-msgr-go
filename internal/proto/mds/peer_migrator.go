@@ -3,6 +3,7 @@ package mds
 import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -24,7 +25,8 @@ func EncodeExportDirDiscover(v cephmds.ExportDirDiscover, limit uint32) (message
 }
 
 // DecodeExportDirDiscover reads an MExportDirDiscover 1/1.
-func DecodeExportDirDiscover(m message.Message, limit uint32) (cephmds.ExportDirDiscover, error) {
+func DecodeExportDirDiscover(m message.Message, limit uint32) (decoded cephmds.ExportDirDiscover, decodeErr error) {
+	defer codec.WrapDecode("ExportDirDiscover", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirDiscoverMessage, limit)
 	if err != nil {
 		return cephmds.ExportDirDiscover{}, err
@@ -45,7 +47,8 @@ func EncodeExportDirDiscoverAck(v cephmds.ExportDirDiscoverAck, limit uint32) (m
 }
 
 // DecodeExportDirDiscoverAck reads an MExportDirDiscoverAck 1/1.
-func DecodeExportDirDiscoverAck(m message.Message, limit uint32) (cephmds.ExportDirDiscoverAck, error) {
+func DecodeExportDirDiscoverAck(m message.Message, limit uint32) (decoded cephmds.ExportDirDiscoverAck, decodeErr error) {
+	defer codec.WrapDecode("ExportDirDiscoverAck", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirDiscoverAckMessage, limit)
 	if err != nil {
 		return cephmds.ExportDirDiscoverAck{}, err
@@ -66,7 +69,8 @@ func EncodeExportDirCancel(v cephmds.ExportDirCancel, limit uint32) (message.Mes
 }
 
 // DecodeExportDirCancel reads an MExportDirCancel 1/1.
-func DecodeExportDirCancel(m message.Message, limit uint32) (cephmds.ExportDirCancel, error) {
+func DecodeExportDirCancel(m message.Message, limit uint32) (decoded cephmds.ExportDirCancel, decodeErr error) {
+	defer codec.WrapDecode("ExportDirCancel", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirCancelMessage, limit)
 	if err != nil {
 		return cephmds.ExportDirCancel{}, err
@@ -109,7 +113,8 @@ func EncodeExportDirPrep(v cephmds.ExportDirPrep, limit uint32) (message.Message
 }
 
 // DecodeExportDirPrep reads an MExportDirPrep 1/1.
-func DecodeExportDirPrep(m message.Message, limit uint32) (cephmds.ExportDirPrep, error) {
+func DecodeExportDirPrep(m message.Message, limit uint32) (decoded cephmds.ExportDirPrep, decodeErr error) {
+	defer codec.WrapDecode("ExportDirPrep", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirPrepMessage, limit)
 	if err != nil {
 		return cephmds.ExportDirPrep{}, err
@@ -137,7 +142,8 @@ func EncodeExportDirPrepAck(v cephmds.ExportDirPrepAck, limit uint32) (message.M
 }
 
 // DecodeExportDirPrepAck reads an MExportDirPrepAck 1/1.
-func DecodeExportDirPrepAck(m message.Message, limit uint32) (cephmds.ExportDirPrepAck, error) {
+func DecodeExportDirPrepAck(m message.Message, limit uint32) (decoded cephmds.ExportDirPrepAck, decodeErr error) {
+	defer codec.WrapDecode("ExportDirPrepAck", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirPrepAckMessage, limit)
 	if err != nil {
 		return cephmds.ExportDirPrepAck{}, err
@@ -167,7 +173,8 @@ func EncodeExportDir(v cephmds.ExportDir, limit uint32) (message.Message, error)
 }
 
 // DecodeExportDir reads an MExportDir 1/1.
-func DecodeExportDir(m message.Message, limit uint32) (cephmds.ExportDir, error) {
+func DecodeExportDir(m message.Message, limit uint32) (decoded cephmds.ExportDir, decodeErr error) {
+	defer codec.WrapDecode("ExportDir", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirMessage, limit)
 	if err != nil {
 		return cephmds.ExportDir{}, err
@@ -191,7 +198,8 @@ func EncodeExportDirAck(v cephmds.ExportDirAck, limit uint32) (message.Message, 
 }
 
 // DecodeExportDirAck reads an MExportDirAck 1/1.
-func DecodeExportDirAck(m message.Message, limit uint32) (cephmds.ExportDirAck, error) {
+func DecodeExportDirAck(m message.Message, limit uint32) (decoded cephmds.ExportDirAck, decodeErr error) {
+	defer codec.WrapDecode("ExportDirAck", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirAckMessage, limit)
 	if err != nil {
 		return cephmds.ExportDirAck{}, err
@@ -230,7 +238,8 @@ func EncodeExportDirNotify(v cephmds.ExportDirNotify, limit uint32) (message.Mes
 }
 
 // DecodeExportDirNotify reads an MExportDirNotify 1/1.
-func DecodeExportDirNotify(m message.Message, limit uint32) (cephmds.ExportDirNotify, error) {
+func DecodeExportDirNotify(m message.Message, limit uint32) (decoded cephmds.ExportDirNotify, decodeErr error) {
+	defer codec.WrapDecode("ExportDirNotify", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirNotifyMessage, limit)
 	if err != nil {
 		return cephmds.ExportDirNotify{}, err
@@ -255,7 +264,8 @@ func EncodeExportDirNotifyAck(v cephmds.ExportDirNotifyAck, limit uint32) (messa
 }
 
 // DecodeExportDirNotifyAck reads an MExportDirNotifyAck 1/1.
-func DecodeExportDirNotifyAck(m message.Message, limit uint32) (cephmds.ExportDirNotifyAck, error) {
+func DecodeExportDirNotifyAck(m message.Message, limit uint32) (decoded cephmds.ExportDirNotifyAck, decodeErr error) {
+	defer codec.WrapDecode("ExportDirNotifyAck", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirNotifyAckMessage, limit)
 	if err != nil {
 		return cephmds.ExportDirNotifyAck{}, err
@@ -276,7 +286,8 @@ func EncodeExportDirFinish(v cephmds.ExportDirFinish, limit uint32) (message.Mes
 }
 
 // DecodeExportDirFinish reads an MExportDirFinish 1/1.
-func DecodeExportDirFinish(m message.Message, limit uint32) (cephmds.ExportDirFinish, error) {
+func DecodeExportDirFinish(m message.Message, limit uint32) (decoded cephmds.ExportDirFinish, decodeErr error) {
+	defer codec.WrapDecode("ExportDirFinish", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportDirFinishMessage, limit)
 	if err != nil {
 		return cephmds.ExportDirFinish{}, err
@@ -307,7 +318,8 @@ func EncodeExportCaps(v cephmds.ExportCaps, limit uint32) (message.Message, erro
 }
 
 // DecodeExportCaps reads an MExportCaps 2/1.
-func DecodeExportCaps(m message.Message, limit uint32) (cephmds.ExportCaps, error) {
+func DecodeExportCaps(m message.Message, limit uint32) (decoded cephmds.ExportCaps, decodeErr error) {
+	defer codec.WrapDecode("ExportCaps", &decodeErr)
 	d, front, err := peerFront(m, ceph.MDSExportCapsMessage, limit)
 	if err != nil {
 		return cephmds.ExportCaps{}, err
@@ -333,7 +345,8 @@ func EncodeExportCapsAck(v cephmds.ExportCapsAck, limit uint32) (message.Message
 }
 
 // DecodeExportCapsAck reads an MExportCapsAck 1/1.
-func DecodeExportCapsAck(m message.Message, limit uint32) (cephmds.ExportCapsAck, error) {
+func DecodeExportCapsAck(m message.Message, limit uint32) (decoded cephmds.ExportCapsAck, decodeErr error) {
+	defer codec.WrapDecode("ExportCapsAck", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSExportCapsAckMessage, limit)
 	if err != nil {
 		return cephmds.ExportCapsAck{}, err
@@ -353,7 +366,8 @@ func EncodeGatherCaps(v cephmds.GatherCaps, limit uint32) (message.Message, erro
 }
 
 // DecodeGatherCaps reads an MGatherCaps 1/1.
-func DecodeGatherCaps(m message.Message, limit uint32) (cephmds.GatherCaps, error) {
+func DecodeGatherCaps(m message.Message, limit uint32) (decoded cephmds.GatherCaps, decodeErr error) {
+	defer codec.WrapDecode("GatherCaps", &decodeErr)
 	d, _, err := peerFront(m, ceph.MDSGatherCapsMessage, limit)
 	if err != nil {
 		return cephmds.GatherCaps{}, err

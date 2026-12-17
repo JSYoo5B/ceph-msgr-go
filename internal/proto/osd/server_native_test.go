@@ -7,14 +7,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
-	"path/filepath"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
@@ -216,7 +217,7 @@ func TestServerEncodersMatchNative(t *testing.T) {
 			return EncodeWatchNotify(cephosd.WatchNotifyEvent{Opcode: cephosd.WatchEventDisconnect, Cookie: 0xc00c1e}, 0)
 		},
 		"command-reply": func() (message.Message, error) {
-			return command.CommandReplyFor(ceph.TellCommandMessage, 0x55, -13, "permission denied", []byte("out"), 1<<20)
+			return command.CommandReplyFor(ceph.TellCommandMessage, 0x55, ceph.Result{Code: -13, Message: "permission denied", Data: []byte("out")}, 1<<20)
 		},
 		"osdmap": func() (message.Message, error) {
 			return maps.EncodeOSDMessage(cephmaps.OSDMessage{FSID: [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff},

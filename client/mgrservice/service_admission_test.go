@@ -2,10 +2,11 @@ package mgrservice
 
 import (
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 )
@@ -44,7 +45,7 @@ func TestMgrServiceWorkersAreNotAdmittedAfterClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := startServiceWorkers(client.Of(c), svc)
-	if !errors.Is(err, messenger.ErrClosed) || errors.Is(err, ErrOutcomeUnknown) {
+	if !errors.Is(err, messenger.ErrClosed) || errors.As(err, new(*messenger.OutcomeUnknownError)) {
 		t.Fatal("workers were admitted after Close returned, or the refusal is not a known local close:", err)
 	}
 	select {
