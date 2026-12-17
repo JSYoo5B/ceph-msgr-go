@@ -437,3 +437,28 @@ func TestKeyringValueRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type fallbackKeys struct{ *testKeyServer }
+
+func (k fallbackKeys) Caps(_ ceph.EntityName, service uint32) (bool, string, bool) {
+	return true, "allow *", service == ceph.EntityTypeMon
+}
+func TestServiceTicketCapsLookup(t *testing.T) {
+	k, _ := newTestKeyServer(t, AES256K)
+	k.services[ceph.EntityTypeMon] = k.services[ceph.EntityTypeOSD]
+	s := NewMonAuthServer(fallbackKeys{k}, true, false)
+	parent := issuedTicket{Name: ceph.EntityName{Type: ceph.EntityTypeClient, ID: "admin"}, AllowAll: true, Caps: "allow *"}
+	tickets, missing, err := s.issue(ceph.EntityTypeMon|ceph.EntityTypeOSD, parent, AES256K, time.Now())
+	if err != nil || missing != 0 || len(tickets) != 2 {
+		t.Fatalf("issued %d, missing %d, err %v", len(tickets), missing, err)
+	}
+	for _, v := range tickets {
+		d := wire.NewDecoder(v.Blob)
+		d.U8()
+		d.U64()
+		ticket, _, err := decodeTicketInfo(k.services[v.Service].Secret, d.Bytes())
+		if d.Done() != nil || err != nil || ticket.AllowAll != (v.Service == ceph.EntityTypeMon) || (ticket.Caps == "") != (v.Service != ceph.EntityTypeMon) {
+			t.Fatalf("service %d ticket %+v, err %v", v.Service, ticket, err)
+		}
+	}
+}

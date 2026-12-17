@@ -169,7 +169,7 @@ type MonKeyServer interface {
 	// ServiceSecretByID is the secret of service with exactly id.
 	ServiceSecretByID(service uint32, id uint64) (Key, bool)
 	// Caps returns the entity's caps for service, or false when it has no
-	// entry.
+	// entry. Missing entries grant nothing. Explicit MON caps also apply to MON service tickets.
 	Caps(entity ceph.EntityName, service uint32) (allowAll bool, caps string, ok bool)
 	// Rotating returns the rotating secrets of the entity's service type.
 	Rotating(entity ceph.EntityName) (RotatingSecrets, bool)
@@ -468,7 +468,10 @@ func (s *MonAuthServer) issue(mask uint32, parent issuedTicket, keyType uint16, 
 		}
 		ticket := parent
 		ticket.Created, ticket.Expires = now, now.Add(secret.TTL)
-		ticket.AllowAll, ticket.Caps, _ = s.keys.Caps(parent.Name, service)
+		ticket.AllowAll, ticket.Caps = false, ""
+		if all, caps, found := s.keys.Caps(parent.Name, service); found {
+			ticket.AllowAll, ticket.Caps = all, caps
+		}
 		blob, err := sealTicketBlob(s.random, secret.Secret, secret.ID, ticket, sessionKey)
 		if err != nil {
 			return nil, 0, err

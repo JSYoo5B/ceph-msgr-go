@@ -143,6 +143,9 @@ type KeyServer interface {
 	// ServiceSecretByID is the secret of a service with exactly id.
 	ServiceSecretByID(service uint32, id uint64) (ceph.Key, bool)
 	// Caps is the entity's caps for a service; false without an entry.
+	// A missing entry grants nothing regardless of the other results. Explicit MON
+	// caps apply to both authentication and MON service tickets, preserving
+	// the recorded MON authentication transcript.
 	Caps(entity ceph.EntityName, service uint32) (allowAll bool, caps string, ok bool)
 	// Rotating is the rotating set of the entity's own service type, in
 	// ascending ID order, and its max version.
