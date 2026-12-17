@@ -16,6 +16,7 @@ import (
 // implemented. Newer compatible envelopes may append fields. A batch contains
 // at most 65536 entries; malformed input returns no partially decoded entries.
 func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err error) {
+	limit = codec.Limit(limit)
 	defer func() {
 		if err != nil {
 			batch = cephmon.LogBatch{}
@@ -50,7 +51,7 @@ func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err err
 		if entry.Addresses = codec.DecodeAddresses(p); len(entry.Addresses) == 0 {
 			entry.Addresses = nil
 		}
-		entry.Seconds, entry.Nanoseconds = p.U32(), p.U32()
+		entry.Stamp.Seconds, entry.Stamp.Nanoseconds = p.U32(), p.U32()
 		entry.Sequence = p.U64()
 		entry.Priority = p.U16()
 		entry.Message, entry.Channel = p.String(), p.String()

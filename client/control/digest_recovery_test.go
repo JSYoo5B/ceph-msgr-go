@@ -3,17 +3,17 @@ package control
 import (
 	"context"
 	"errors"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"strings"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
 func TestDigestWatchRecoversAndReregistersOnRenewal(t *testing.T) {
@@ -90,7 +90,7 @@ func TestDigestWatchRestoredMONReregistersAfterMissedCandidate(t *testing.T) {
 	c.core.Signal()
 	c.core.Mu.Unlock()
 	clienttest.AwaitCleanup(t, ctx, gate.Entered)
-	if err := c.core.ConnectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, maps.ErrRelease) {
+	if err := c.core.ConnectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, ceph.ErrRelease) {
 		t.Fatal("candidate did not fail release admission", err)
 	}
 	c.core.Mu.Lock()
@@ -132,20 +132,20 @@ func TestDigestWatchMalformedPairPreservesAcceptedDataAndCommandOutcome(t *testi
 		}
 	}
 received:
-	message := digestTestMessage("truncated", "pair")
-	message.Front = message.Front[:len(message.Front)-1]
-	p.send(t, ctx, message)
+	payload := digestTestMessage("truncated", "pair")
+	payload.Front = payload.Front[:len(payload.Front)-1]
+	p.send(t, ctx, payload)
 	select {
 	case err := <-finished:
 		var unknown *messenger.OutcomeUnknownError
-		if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) {
+		if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 			t.Fatal("malformed digest lost an already started command's cause", err)
 		}
 	case <-ctx.Done():
 		t.Fatal("malformed digest left a started command pending", ctx.Err())
 	}
 	digestTestNext(t, ctx, stream, "accepted", "before malformed")
-	digestTestTerminal(t, ctx, stream, ErrMalformedMessage)
+	digestTestTerminal(t, ctx, stream, message.ErrFrame)
 	if err := c.WaitMonReady(ctx); err != nil {
 		t.Fatal("ordinary MON recovery failed", err)
 	}

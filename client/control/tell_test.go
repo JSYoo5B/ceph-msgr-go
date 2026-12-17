@@ -5,10 +5,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"strings"
@@ -16,6 +12,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -119,7 +120,7 @@ func TestTellSharesNormalSessionsAndPreservesServerErrors(t *testing.T) {
 				}
 				request := nextTellRequest(t, ctx, f)
 				m := request.data
-				if request.role != role || m.Type != operation.typ || m.Version != 1 || m.CompatVersion != 0 || m.Transaction == 0 || seen[m.Transaction] || !bytes.Equal(m.Data, input) {
+				if request.role != role || m.Type != operation.typ || m.Version != 1 || m.CompatVersion != 1 || m.Transaction == 0 || seen[m.Transaction] || !bytes.Equal(m.Data, input) {
 					t.Fatal("mixed command routes lost daemon/type/TID/raw input", request)
 				}
 				seen[m.Transaction] = true
@@ -182,7 +183,7 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 				if malformed == "compatibility" {
 					cause = wire.ErrVersion
 				}
-				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, cause) || errors.As(err, &server) || !bytes.Equal(result.Data, input) {
+				if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || !errors.Is(err, cause) || errors.As(err, &server) || !bytes.Equal(result.Data, input) {
 					t.Fatal("invalid tell reply lost raw data or unknown outcome", result, err)
 				}
 				if result, err := normal(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || result.Code != 0 {

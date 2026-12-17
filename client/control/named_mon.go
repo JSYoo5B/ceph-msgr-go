@@ -2,13 +2,11 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -37,35 +35,10 @@ var ErrMonitorTargetChanged = errors.New("ceph: named monitor target changed")
 // The daemon requires MON read, write and execute capabilities for Tell.
 func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Command) (ceph.Result, error) {
 	var result ceph.Result
-	if err := ctx.Err(); err != nil {
+	if err := c.admitCommand(ctx, request); err != nil {
 		return result, err
 	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
-	if uint64(len(request.JSON))+uint64(len(request.Input))+256 > uint64(c.options.MaxFrameSize) {
-		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
-	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case <-c.core.Ctx.Done():
-		return result, messenger.ErrClosed
-	}
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
-	var object struct {
-		Prefix string `json:"prefix"`
-	}
-	if err := json.Unmarshal(request.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
-		return result, errors.New("ceph: command JSON requires a string prefix")
-	}
+	defer c.core.ReleaseCall()
 	jsonCommand := string(request.JSON)
 	input := append([]byte(nil), request.Input...)
 
@@ -113,18 +86,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 		if err != nil {
 			return result, c.core.NamedMonitorError(err)
 		}
-		code, msg, err := command.CommandReply(reply, c.options.MaxFrameSize)
-		if err != nil {
-			result.Data = append([]byte(nil), reply.Data...)
-			cause := fmt.Errorf("%w: invalid command reply: %w", message.ErrFrame, err)
-			s.Fail(cause)
-			return result, &messenger.OutcomeUnknownError{Cause: cause}
-		}
-		result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
-		if code < 0 {
-			return result, &ceph.CommandError{Code: code, Message: msg}
-		}
-		return result, nil
+		return c.commandResult(s, reply)
 	}
 	if len(failures) != 0 {
 		return result, c.core.NamedMonitorError(errors.Join(failures...))
@@ -132,7 +94,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 	return result, errors.New("ceph: named monitor has no Messenger v2 address")
 }
 
-func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]byte, []ceph.Address, error) {
+func (c *Client) namedMonitorAddresses(ctx context.Context, name string) (ceph.FSID, []ceph.Address, error) {
 	for {
 		primary, err := c.core.Monitor(ctx)
 		if err != nil {
@@ -165,6 +127,6 @@ func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]by
 	}
 }
 
-func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address) (_ *messenger.Session, err error) {
+func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid ceph.FSID, address ceph.Address) (_ *messenger.Session, err error) {
 	return c.core.OpenPrivateMonitor(ctx, name, fsid, address, nil)
 }

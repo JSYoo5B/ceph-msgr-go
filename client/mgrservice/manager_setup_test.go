@@ -3,11 +3,12 @@ package mgrservice
 import (
 	"context"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -64,7 +65,7 @@ func TestManagerSetupGateWaitPreservesOwnershipAndKnownOutcome(t *testing.T) {
 				select {
 				case err := <-result:
 					var unknown *messenger.OutcomeUnknownError
-					if !errors.Is(err, want) || errors.As(err, &unknown) || errors.Is(err, ErrOutcomeUnknown) {
+					if !errors.Is(err, want) || errors.As(err, &unknown) {
 						t.Fatal("gate wait lost known-unsent classification", err)
 					}
 				case <-ctx.Done():
@@ -106,7 +107,7 @@ func TestManagerSetupAfterCloseIsKnownUnsent(t *testing.T) {
 			defer cancel()
 			err := managerSetupCall(call, c, kind)
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) || errors.Is(err, ErrOutcomeUnknown) {
+			if !errors.Is(err, messenger.ErrClosed) || errors.As(err, &unknown) {
 				t.Fatal("closed client admitted MGR setup", err)
 			}
 			if len(client.Of(c).MgrGate) != 0 {

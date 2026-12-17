@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -56,42 +57,13 @@ func (c *Client) MapVersion(ctx context.Context, kind MapKind) (MapVersionResult
 		// The MON silently ignores other names.
 		return result, fmt.Errorf("ceph: unsupported map kind %q", kind)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
 		return result, err
 	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case <-c.core.Ctx.Done():
-		return result, messenger.ErrClosed
-	}
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
+	defer c.core.ReleaseCall()
 	handle := c.versionHandle.Add(1)
 	msg := mon.MonGetVersion(handle, string(kind))
-	var s *messenger.Session
-	var reply message.Message
-	var err error
-	for {
-		if s, err = c.core.Monitor(ctx); err != nil {
-			return result, err
-		}
-		reply, err = s.Call(ctx, msg)
-		var unknown *messenger.OutcomeUnknownError
-		if errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
-			continue
-		}
-		break
-	}
+	s, reply, err := c.core.CallMonitor(ctx, msg)
 	if err != nil {
 		return result, err
 	}

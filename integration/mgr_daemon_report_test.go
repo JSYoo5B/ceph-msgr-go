@@ -392,7 +392,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		return mgr.Options{Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
-			ExpectedFSID: options.ExpectedFSID, ServiceTicketTTL: ttl, DialContext: options.DialContext}
+			ExpectedFSID: testcluster.DaemonFSID(options.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: options.DialContext}
 	}
 	base := time.Now().UnixNano() % 1_000_000
 	nameA, nameB := fmt.Sprintf("gorpta%d", base), fmt.Sprintf("gorptb%d", base)

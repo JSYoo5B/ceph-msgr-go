@@ -3,18 +3,14 @@ package mon
 import (
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// ConfigSubscribe requests continuous effective configuration updates without
-// dropping the MON/MGR map subscriptions. Empty hostname means no host mask.
-func ConfigSubscribe(hostname string) message.Message {
-	return subscribe(0, 0, "config", 0, hostname)
-}
 
 // GetConfig requests a full map for the validated client.<id> identity used by
 // CephX authentication and the caller's unchanged hostname. Device class is
@@ -35,6 +31,7 @@ func GetConfig(identity, hostname string) message.Message {
 // them to the client. The logical frame limit includes the 41-byte Messenger
 // message header. At most 65536 entries are accepted; failure returns no map.
 func DecodeConfig(m message.Message, limit uint32) (config map[string]string, err error) {
+	limit = codec.Limit(limit)
 	defer func() {
 		if err != nil {
 			config = nil

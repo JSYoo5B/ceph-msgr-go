@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -86,16 +87,16 @@ func TestMgrCounterSchemaFollowsConnectionDeclarations(t *testing.T) {
 		t.Fatal("second report", values, err, schema.Declared())
 	}
 	var fresh MgrCounterSchema
-	if _, err := fresh.Apply(decodeReport(t, second)); !errors.Is(err, ErrMgrCounterSchema) || len(fresh.Declared()) != 0 {
+	if _, err := fresh.Apply(decodeReport(t, second)); !errors.Is(err, cephmgr.ErrMgrCounterSchema) || len(fresh.Declared()) != 0 {
 		t.Fatal("a fresh connection must not read a report that relies on earlier declarations", err)
 	}
 	// A failing report leaves the schema unchanged.
 	short := report9(nil, packed(1))
-	if _, err := schema.Apply(decodeReport(t, short)); !errors.Is(err, ErrMgrCounterSchema) || !reflect.DeepEqual(schema.Declared(), []string{"c", "z"}) {
+	if _, err := schema.Apply(decodeReport(t, short)); !errors.Is(err, cephmgr.ErrMgrCounterSchema) || !reflect.DeepEqual(schema.Declared(), []string{"c", "z"}) {
 		t.Fatal("short packed body", err, schema.Declared())
 	}
 	long := report9(nil, packed(1, 2, 3, 4, 5))
-	if _, err := schema.Apply(decodeReport(t, long)); !errors.Is(err, ErrMgrCounterSchema) {
+	if _, err := schema.Apply(decodeReport(t, long)); !errors.Is(err, cephmgr.ErrMgrCounterSchema) {
 		t.Fatal("a version-1 packed body with a tail must be refused", err)
 	}
 	// A redeclared path keeps its first type, as std::map::insert does.
@@ -104,7 +105,7 @@ func TestMgrCounterSchemaFollowsConnectionDeclarations(t *testing.T) {
 	if err != nil || len(values) != 2 || values[1].Type != 0x02 || values[1].Value != 4 {
 		t.Fatal("redeclared path", values, err)
 	}
-	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: []byte{1}}); !errors.Is(err, ErrMgrCounterSchema) {
+	if _, err := schema.Apply(cephmgr.MgrDaemonReport{Packed: []byte{1}}); !errors.Is(err, cephmgr.ErrMgrCounterSchema) {
 		t.Fatal("a packed buffer without its envelope must be refused", err)
 	}
 }
@@ -260,7 +261,7 @@ func TestMgrConfigureEncodingValidatesOpaqueEntries(t *testing.T) {
 
 // TestMgrCounterSchemaBoundsRetainedTypes fills one connection's schema to
 // MaxMgrCounterSchemaTypes and MaxMgrCounterSchemaPathBytes: a report whose
-// new paths would pass a bound is refused with ErrMgrCounterSchemaLimit
+// new paths would pass a bound is refused with cephmgr.ErrMgrCounterSchemaLimit
 // (and wire.ErrLimit) and leaves the schema as it was; redeclaring a known
 // path adds nothing and keeps its first type; a withdrawn path still
 // counts, because its type stays retained.
@@ -274,7 +275,7 @@ func TestMgrCounterSchemaBoundsRetainedTypes(t *testing.T) {
 	}
 	zeros := func(n int) []byte { return packed(make([]uint64, n)...) }
 	refused := func(err error) bool {
-		return errors.Is(err, ErrMgrCounterSchemaLimit) && errors.Is(err, wire.ErrLimit) && !errors.Is(err, ErrMgrCounterSchema)
+		return errors.Is(err, cephmgr.ErrMgrCounterSchemaLimit) && errors.Is(err, wire.ErrLimit) && !errors.Is(err, cephmgr.ErrMgrCounterSchema)
 	}
 	var schema MgrCounterSchema
 	paths := make([]string, MaxMgrCounterSchemaTypes-1)

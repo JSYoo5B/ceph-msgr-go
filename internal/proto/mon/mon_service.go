@@ -2,6 +2,7 @@ package mon
 
 import (
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -46,8 +47,8 @@ import (
 
 // DecodeMonAuth reads MAuth 1/1.
 func DecodeMonAuth(m message.Message, limit uint32) (a cephmon.MonAuth, err error) {
-	defer codec.MonWrap("MAuth", &err)
-	d, err := codec.MonDecoder(m, ceph.AuthMessage, 1, 1, false, false, limit)
+	defer codec.WrapDecode("MAuth", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.AuthMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return a, err
 	}
@@ -55,7 +56,7 @@ func DecodeMonAuth(m message.Message, limit uint32) (a cephmon.MonAuth, err erro
 	a.Protocol = d.U32()
 	a.Payload = d.Bytes()
 	a.MonMapEpoch = d.U32()
-	return a, codec.MonDone(d)
+	return a, d.Done()
 }
 
 // EncodeMonAuthReply builds MAuthReply 1/1.
@@ -66,17 +67,17 @@ func EncodeMonAuthReply(r cephmon.MonAuthReply, limit uint32) (message.Message, 
 	e.U64(r.GlobalID)
 	e.Bytes(r.Payload)
 	e.String(r.Message)
-	return e.Message(ceph.AuthReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.AuthReplyMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // DecodeMonPingRequest reads a received MPing 1/1, whose front is empty.
 func DecodeMonPingRequest(m message.Message, limit uint32) (err error) {
-	defer codec.MonWrap("MPing", &err)
-	d, err := codec.MonDecoder(m, ceph.PingMessage, 1, 1, false, false, limit)
+	defer codec.WrapDecode("MPing", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.PingMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return err
 	}
-	return codec.MonDone(d)
+	return d.Done()
 }
 
 // EncodeMonPingReply builds the MON's MPing answer 1/0: the payload is one
@@ -85,35 +86,35 @@ func DecodeMonPingRequest(m message.Message, limit uint32) (err error) {
 func EncodeMonPingReply(payload []byte, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.Bytes(payload)
-	return e.Message(ceph.PingMessage, 1, 0, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.PingMessage, Version: 1, Compat: 0, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // DecodeMonGetMap reads MMonGetMap 1/1, whose front is empty.
 func DecodeMonGetMap(m message.Message, limit uint32) (err error) {
-	defer codec.MonWrap("MMonGetMap", &err)
-	d, err := codec.MonDecoder(m, ceph.MonGetMapMessage, 1, 1, false, false, limit)
+	defer codec.WrapDecode("MMonGetMap", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonGetMapMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return err
 	}
-	return codec.MonDone(d)
+	return d.Done()
 }
 
 // DecodeMonGetOSDMap reads MMonGetOSDMap 1/1.
 func DecodeMonGetOSDMap(m message.Message, limit uint32) (g cephmon.MonGetOSDMap, err error) {
-	defer codec.MonWrap("MMonGetOSDMap", &err)
-	d, err := codec.MonDecoder(m, ceph.MonGetOSDMapMessage, 1, 1, false, false, limit)
+	defer codec.WrapDecode("MMonGetOSDMap", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonGetOSDMapMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
 	}
 	g.PaxosVersion = codec.DecodePaxos(d)
 	g.FullFirst, g.FullLast, g.IncrementalFirst, g.IncrementalLast = d.U32(), d.U32(), d.U32(), d.U32()
-	return g, codec.MonDone(d)
+	return g, d.Done()
 }
 
 // DecodeMonSubscribe reads MMonSubscribe 3/1.
 func DecodeMonSubscribe(m message.Message, limit uint32) (s cephmon.MonSubscribe, err error) {
-	defer codec.MonWrap("MMonSubscribe", &err)
-	d, err := codec.MonDecoder(m, ceph.SubscribeMessage, 3, 1, false, false, limit)
+	defer codec.WrapDecode("MMonSubscribe", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.SubscribeMessage, Version: 3, Compat: 1}, limit)
 	if err != nil {
 		return s, err
 	}
@@ -127,7 +128,7 @@ func DecodeMonSubscribe(m message.Message, limit uint32) (s cephmon.MonSubscribe
 		s.Entries = append(s.Entries, e)
 	}
 	s.Hostname = d.String()
-	return s, codec.MonDone(d)
+	return s, d.Done()
 }
 
 // EncodeMonSubscribeAck builds MMonSubscribeAck 1/1.
@@ -135,13 +136,13 @@ func EncodeMonSubscribeAck(a cephmon.MonSubscribeAck, limit uint32) (message.Mes
 	e := codec.NewMonEncoder(limit)
 	e.U32(a.Interval)
 	e.Raw(a.FSID[:])
-	return e.Message(ceph.SubscribeAckMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.SubscribeAckMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // DecodeMonCommandRequest reads MMonCommand 1/1.
 func DecodeMonCommandRequest(m message.Message, limit uint32) (c cephmon.MonCommandRequest, err error) {
-	defer codec.MonWrap("MMonCommand", &err)
-	d, err := codec.MonDecoder(m, ceph.MonCommandMessage, 1, 1, false, true, limit)
+	defer codec.WrapDecode("MMonCommand", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonCommandMessage, Version: 1, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return c, err
 	}
@@ -149,17 +150,17 @@ func DecodeMonCommandRequest(m message.Message, limit uint32) (c cephmon.MonComm
 	c.FSID = codec.DecodeFSID(d)
 	c.Command = codec.DecodeStrings(d, codec.MaxMonEntries)
 	c.Input = m.Data
-	return c, codec.MonDone(d)
+	return c, d.Done()
 }
 
 // EncodeMonCommandAck builds MMonCommandAck 1/1.
 func EncodeMonCommandAck(a cephmon.MonCommandAck, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit, len(a.Output))
-	e.Paxos(a.PaxosVersion)
+	codec.PaxosPrefix(e, a.PaxosVersion)
 	e.U32(uint32(a.Result))
 	e.String(a.Status)
 	e.Strings(a.Command)
-	return e.Message(ceph.MonCommandReplyMessage, 1, 1, codec.MonPriorityDefault, nil, a.Output, limit)
+	return e.Message(codec.Header{Type: ceph.MonCommandReplyMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault, Data: true}, nil, a.Output)
 }
 
 // EncodeMonCommandReply builds MCommandReply 1/1 (the reply to MCommand),
@@ -169,13 +170,13 @@ func EncodeMonCommandReply(result int32, status string, output []byte, limit uin
 	e := codec.NewMonEncoder(limit, len(output))
 	e.U32(uint32(result))
 	e.String(status)
-	return e.Message(ceph.TellCommandReplyMessage, 1, 1, codec.MonPriorityDefault, nil, output, limit)
+	return e.Message(codec.Header{Type: ceph.TellCommandReplyMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault, Data: true}, nil, output)
 }
 
 // DecodeMonStatfs reads MStatfs 2/1.
 func DecodeMonStatfs(m message.Message, limit uint32) (s cephmon.MonStatfs, err error) {
-	defer codec.MonWrap("MStatfs", &err)
-	d, err := codec.MonDecoder(m, ceph.StatfsMessage, 2, 1, false, false, limit)
+	defer codec.WrapDecode("MStatfs", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.StatfsMessage, Version: 2, Compat: 1}, limit)
 	if err != nil {
 		return s, err
 	}
@@ -185,7 +186,7 @@ func DecodeMonStatfs(m message.Message, limit uint32) (s cephmon.MonStatfs, err 
 		pool := int64(d.U64())
 		s.DataPool = &pool
 	}
-	return s, codec.MonDone(d)
+	return s, d.Done()
 }
 
 // EncodeMonStatfsReply builds MStatfsReply 1/1: the packed
@@ -198,13 +199,13 @@ func EncodeMonStatfsReply(r cephmon.StatfsReplyResult, limit uint32) (message.Me
 	e.U64(r.KBUsed)
 	e.U64(r.KBAvail)
 	e.U64(r.Objects)
-	return e.Message(ceph.StatfsReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.StatfsReplyMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // DecodeMonPoolOp reads MPoolOp 4/2.
 func DecodeMonPoolOp(m message.Message, limit uint32) (p cephmon.MonPoolOp, err error) {
-	defer codec.MonWrap("MPoolOp", &err)
-	d, err := codec.MonDecoder(m, ceph.PoolOpMessage, 4, 2, false, false, limit)
+	defer codec.WrapDecode("MPoolOp", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.PoolOpMessage, Version: 4, Compat: 2}, limit)
 	if err != nil {
 		return p, err
 	}
@@ -216,13 +217,13 @@ func DecodeMonPoolOp(m message.Message, limit uint32) (p cephmon.MonPoolOp, err 
 	p.Name = d.String()
 	d.U8()
 	p.CrushRule = int16(d.U16())
-	return p, codec.MonDone(d)
+	return p, d.Done()
 }
 
 // EncodeMonPoolOpReply builds MPoolOpReply 1/1.
 func EncodeMonPoolOpReply(r cephmon.MonPoolOpReply, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
-	e.Paxos(r.PaxosVersion)
+	codec.PaxosPrefix(e, r.PaxosVersion)
 	e.Raw(r.FSID[:])
 	e.U32(r.Code)
 	e.U32(r.Epoch)
@@ -230,20 +231,20 @@ func EncodeMonPoolOpReply(r cephmon.MonPoolOpReply, limit uint32) (message.Messa
 	if len(r.Response) > 0 {
 		e.Bytes(r.Response)
 	}
-	return e.Message(ceph.PoolOpReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.PoolOpReplyMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // DecodeMonGetPoolStats reads MGetPoolStats 1/1.
 func DecodeMonGetPoolStats(m message.Message, limit uint32) (g cephmon.MonGetPoolStats, err error) {
-	defer codec.MonWrap("MGetPoolStats", &err)
-	d, err := codec.MonDecoder(m, ceph.GetPoolStatsMessage, 1, 1, false, false, limit)
+	defer codec.WrapDecode("MGetPoolStats", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.GetPoolStatsMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
 	}
 	g.PaxosVersion = codec.DecodePaxos(d)
 	g.FSID = codec.DecodeFSID(d)
 	g.Pools = codec.DecodeStrings(d, codec.MaxMonEntries)
-	return g, codec.MonDone(d)
+	return g, d.Done()
 }
 
 // poolStatVersion is the newest pool_stat_t compat version admitted: the
@@ -268,19 +269,21 @@ func checkPoolStats(b []byte) bool {
 // EncodeMonGetPoolStatsReply builds MGetPoolStatsReply 2/1.
 func EncodeMonGetPoolStatsReply(r cephmon.MonGetPoolStatsReply, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
-	e.Paxos(r.PaxosVersion)
+	codec.PaxosPrefix(e, r.PaxosVersion)
 	e.Raw(r.FSID[:])
 	if e.Err() == nil && uint64(len(r.PoolStats)) <= e.Room() && !checkPoolStats(r.PoolStats) {
 		return message.Message{}, fmt.Errorf("%w: pool stats are not one name to pool_stat_t map", ceph.ErrMonMessageContent)
 	}
 	e.Raw(r.PoolStats)
 	e.Bool(r.PerPool)
-	return e.Message(ceph.GetPoolStatsReplyMessage, 2, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.GetPoolStatsReplyMessage, Version: 2, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // DecodeMonLog reads a received MLog 1/1 (the batch a daemon or client
 // sends to its MON) with DecodeLog's entry rules.
-func DecodeMonLog(m message.Message, limit uint32) (cephmon.LogBatch, error) {
+func DecodeMonLog(m message.Message, limit uint32) (decoded cephmon.LogBatch, decodeErr error) {
+	defer codec.WrapDecode("MonLog", &decodeErr)
+	limit = codec.Limit(limit)
 	if m.Type != ceph.LogMessage || m.Version != 1 || m.CompatVersion != 1 {
 		return cephmon.LogBatch{}, fmt.Errorf("MLog: %w: header %d/%d, admitted 1/1", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
@@ -298,7 +301,7 @@ func DecodeMonLog(m message.Message, limit uint32) (cephmon.LogBatch, error) {
 // negotiates).
 func EncodeMonLog(b cephmon.LogBatch, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
-	e.Paxos(b.Version)
+	codec.PaxosPrefix(e, b.Version)
 	e.Raw(b.FSID[:])
 	e.U32(uint32(len(b.Entries)))
 	for _, entry := range b.Entries {
@@ -308,27 +311,27 @@ func EncodeMonLog(b cephmon.LogBatch, limit uint32) (message.Message, error) {
 			p.U8(entry.RankType)
 			p.U64(uint64(entry.RankNumber))
 			p.Addresses(entry.Addresses)
-			p.U32(entry.Seconds)
-			p.U32(entry.Nanoseconds)
+			p.U32(entry.Stamp.Seconds)
+			p.U32(entry.Stamp.Nanoseconds)
 			p.U64(entry.Sequence)
 			p.U16(entry.Priority)
 			p.String(entry.Message)
 			p.String(entry.Channel)
 		})
 	}
-	return e.Message(ceph.LogMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.LogMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // DecodeMonGetConfig reads MGetConfig 1/1.
 func DecodeMonGetConfig(m message.Message, limit uint32) (g cephmon.MonGetConfig, err error) {
-	defer codec.MonWrap("MGetConfig", &err)
-	d, err := codec.MonDecoder(m, ceph.GetConfigMessage, 1, 1, false, false, limit)
+	defer codec.WrapDecode("MGetConfig", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.GetConfigMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
 	}
 	g.Entity = ceph.EntityName{Type: d.U32(), ID: d.String()}
 	g.Host, g.DeviceClass = d.String(), d.String()
-	return g, codec.MonDone(d)
+	return g, d.Done()
 }
 
 // EncodeMonConfig builds MConfig 1/1: the consumer's effective
@@ -336,18 +339,18 @@ func DecodeMonGetConfig(m message.Message, limit uint32) (g cephmon.MonGetConfig
 func EncodeMonConfig(config map[string]string, limit uint32) (message.Message, error) {
 	e := codec.NewMonEncoder(limit)
 	e.StringMap(config)
-	return e.Message(ceph.ConfigMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.ConfigMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // DecodeMonGetVersion reads MMonGetVersion 1/1.
 func DecodeMonGetVersion(m message.Message, limit uint32) (g cephmon.MonGetVersionRequest, err error) {
-	defer codec.MonWrap("MMonGetVersion", &err)
-	d, err := codec.MonDecoder(m, ceph.MonGetVersionMessage, 1, 1, false, false, limit)
+	defer codec.WrapDecode("MMonGetVersion", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonGetVersionMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return g, err
 	}
 	g.Handle, g.What = d.U64(), d.String()
-	return g, codec.MonDone(d)
+	return g, d.Done()
 }
 
 // EncodeMonGetVersionReply builds MMonGetVersionReply 2/2 (class 2/0).
@@ -356,7 +359,7 @@ func EncodeMonGetVersionReply(handle, version, oldest uint64, limit uint32) (mes
 	e.U64(handle)
 	e.U64(version)
 	e.U64(oldest)
-	return e.Message(ceph.MonGetVersionReplyMessage, 2, 2, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.MonGetVersionReplyMessage, Version: 2, Compat: 2, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // EncodeMonMap builds MMonMap 1/1 around the consumer's MonMap encoding
@@ -369,7 +372,7 @@ func EncodeMonMap(monmap []byte, features uint64, limit uint32) (message.Message
 	}
 	e := codec.NewMonEncoder(limit)
 	e.Bytes(monmap)
-	return e.Message(ceph.MonMapMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.MonMapMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // EncodeMonMDSMap builds MMDSMap 2/1.
@@ -383,7 +386,7 @@ func EncodeMonMDSMap(m cephmon.MonMDSMap, features uint64, limit uint32) (messag
 	e.U32(m.Epoch)
 	e.Bytes(m.Map)
 	e.String(m.FSName)
-	return e.Message(ceph.MDSMapMessage, 2, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.MDSMapMessage, Version: 2, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // EncodeMonFSMap builds MFSMap (user false) or MFSMapUser (user true) 1/1:
@@ -397,7 +400,7 @@ func EncodeMonFSMap(user bool, epoch uint32, fsmap []byte, limit uint32) (messag
 	e := codec.NewMonEncoder(limit)
 	e.U32(epoch)
 	e.RawStructure("fsmap", fsmap, 255)
-	return e.Message(typ, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: typ, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // EncodeMonMapStructure builds MMgrMap or MServiceMap 1/1 around the
@@ -409,7 +412,7 @@ func EncodeMonMapStructure(typ uint16, structure []byte, limit uint32) (message.
 	}
 	e := codec.NewMonEncoder(limit)
 	e.RawStructure("map", structure, 255)
-	return e.Message(typ, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: typ, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // EncodeMonNVMeofGwMap builds MNVMeofGwMap 1/1: the message's own version
@@ -420,17 +423,17 @@ func EncodeMonNVMeofGwMap(epoch uint32, gwmap []byte, limit uint32) (message.Mes
 	e.U32(1)
 	e.U32(epoch)
 	e.Raw(gwmap)
-	return e.Message(ceph.NVMeofGwMapMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.NVMeofGwMapMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // DecodeNVMeofGwBeacon reads MNVMeofGwBeacon 1/1 or 2/2.
 func DecodeNVMeofGwBeacon(m message.Message, limit uint32) (b cephmon.NVMeofGwBeacon, err error) {
-	defer codec.MonWrap("MNVMeofGwBeacon", &err)
+	defer codec.WrapDecode("MNVMeofGwBeacon", &err)
 	version := m.Version
 	if version != 1 && version != 2 {
 		return b, fmt.Errorf("%w: header %d/%d, admitted 1/1 and 2/2", ceph.ErrMonMessageVersion, m.Version, m.CompatVersion)
 	}
-	d, err := codec.MonDecoder(m, ceph.NVMeofGwBeaconMessage, version, version, false, false, limit)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.NVMeofGwBeaconMessage, Version: version, Compat: version}, limit)
 	if err != nil {
 		return b, err
 	}
@@ -440,20 +443,20 @@ func DecodeNVMeofGwBeacon(m message.Message, limit uint32) (b cephmon.NVMeofGwBe
 	if d.Err() == nil {
 		b.Body = d.Raw(uint32(d.Remaining()))
 	}
-	return b, codec.MonDone(d)
+	return b, d.Done()
 }
 
 // DecodeMonLoadTargets reads MMDSLoadTargets 1/1.
 func DecodeMonLoadTargets(m message.Message, limit uint32) (t cephmon.MonLoadTargets, err error) {
-	defer codec.MonWrap("MMDSLoadTargets", &err)
-	d, err := codec.MonDecoder(m, ceph.MDSLoadTargetsMessage, 1, 1, false, false, limit)
+	defer codec.WrapDecode("MMDSLoadTargets", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MDSLoadTargetsMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return t, err
 	}
 	t.PaxosVersion = codec.DecodePaxos(d)
 	t.GlobalID = d.U64()
 	t.Targets = codec.DecodeInt32Set(d)
-	return t, codec.MonDone(d)
+	return t, d.Done()
 }
 
 // DecodeMonTellCommand reads an MCommand (97) sent to a MON: header 1/1
@@ -462,14 +465,15 @@ func DecodeMonLoadTargets(m message.Message, limit uint32) (t cephmon.MonLoadTar
 // Like every MON-role decoder it bounds the whole frame, the 41-byte
 // header included, by limit before reading.
 func DecodeMonTellCommand(m message.Message, limit uint32) (cephcommand.MgrCommandRequest, error) {
+	limit = codec.Limit(limit)
 	if m.Type == ceph.TellCommandMessage && (m.Version != 1 || m.CompatVersion != 1) {
-		return cephcommand.MgrCommandRequest{}, fmt.Errorf("MCommand %d/%d: %w", m.Version, m.CompatVersion, ceph.ErrMonMessageVersion)
+		return cephcommand.MgrCommandRequest{}, fmt.Errorf("%w: MCommand %d/%d: %w", message.ErrFrame, m.Version, m.CompatVersion, ceph.ErrMonMessageVersion)
 	}
 	if m.Type != ceph.TellCommandMessage {
 		return cephcommand.MgrCommandRequest{}, message.ErrFrame
 	}
 	if m.FrameSize() > uint64(limit) {
-		return cephcommand.MgrCommandRequest{}, fmt.Errorf("MCommand: %w", wire.ErrLimit)
+		return cephcommand.MgrCommandRequest{}, fmt.Errorf("%w: MCommand: %w", message.ErrFrame, wire.ErrLimit)
 	}
 	return command.DecodeMgrCommandRequest(m, limit)
 }
@@ -480,6 +484,7 @@ func DecodeMonTellCommand(m message.Message, limit uint32) (cephcommand.MgrComma
 // encode_payload), which the library does not do. The maps inside are the
 // consumer's, encoded for the session's features.
 func EncodeMonOSDMap(encode func(limit uint32) (message.Message, error), features uint64, limit uint32) (message.Message, error) {
+	limit = codec.Limit(limit)
 	need := uint64(codec.MonFeaturePGID64 | codec.MonFeaturePGPool3 | codec.MonFeatureOSDEnc)
 	if features&need != need {
 		return message.Message{}, ceph.ErrMonMessageFeature

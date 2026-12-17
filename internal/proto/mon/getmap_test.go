@@ -6,11 +6,11 @@ import (
 )
 
 func TestGetMonMapIndependentHeader(t *testing.T) {
-	// Pinned ceph_fs.h assigns ID 5. MMonGetMap inherits Message's default
-	// header version 1/compatibility 0 and encodes no payload. This literal
+	// Pinned ceph_fs.h assigns ID 5. MMonGetMap uses Message::encode wire
+	// header version 1/compatibility 1 and encodes no payload. This literal
 	// Messenger header also verifies that the request is not a subscription
 	// or a command carrying an application transaction.
-	want, err := hex.DecodeString("0000000000000000000000000000000005007f00010000000000000000000000000000000100000000")
+	want, err := hex.DecodeString("0000000000000000000000000000000005007f00010000000000000000000000000000000101000000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestGetMonMapIndependentHeader(t *testing.T) {
 			t.Fatal("MON getmap unexpectedly encoded a payload", segment)
 		}
 	}
-	if m.Type != 5 || m.Version != 1 || m.CompatVersion != 0 || m.Transaction != 0 {
+	if m.Type != 5 || m.Version != 1 || m.CompatVersion != 1 || m.Transaction != 0 {
 		t.Fatal("MON getmap request identity changed", m)
 	}
 }

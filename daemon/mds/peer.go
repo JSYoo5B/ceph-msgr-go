@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
@@ -12,8 +15,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net/netip"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -150,7 +151,7 @@ type mdsPeerDecoded struct {
 
 // decodeMDSPeer decodes each cache and migrator message, and MMDSMap, on
 // receipt, before it is acknowledged (LosslessConfig.Decode): a refusal
-// ends the peer, wrapping ErrMalformedMessage. Other types are delivered
+// ends the peer, wrapping message.ErrFrame. Other types are delivered
 // raw (nil).
 func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
 	return func(m message.Message) (any, error) {
@@ -173,7 +174,7 @@ func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
 	}
 }
 
-// malformed wraps a decoder's refusal in ErrMalformedMessage.
+// malformed wraps a decoder's refusal in message.ErrFrame.
 func malformed(err error) error {
 	if errors.Is(err, message.ErrFrame) {
 		return err

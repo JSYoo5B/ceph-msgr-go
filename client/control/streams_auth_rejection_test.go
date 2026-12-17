@@ -2,11 +2,12 @@ package control
 
 import (
 	"context"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
 )
 
 func TestPublishedAuthenticationRejectionPreservesRegisteredStreams(t *testing.T) {
@@ -66,11 +67,11 @@ func TestPublishedAuthenticationRejectionPreservesEarlierStreamTerminals(t *test
 	for _, mode := range []string{"overflow", "lifetime cancellation", "stream close", "client close"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newStreamCloseFixture(t)
-			configCause, logCause := error(ErrConfigStreamClosed), error(ErrLogStreamClosed)
+			configCause, logCause := error(ErrStreamClosed), error(ErrStreamClosed)
 			var clientClosed chan error
 			switch mode {
 			case "overflow":
-				configCause, logCause = ErrConfigOverflow, ErrLogOverflow
+				configCause, logCause = ErrWatchOverflow, ErrWatchOverflow
 				f.config.watch.stop(configCause)
 				f.logs.stop(logCause)
 			case "lifetime cancellation":

@@ -49,7 +49,8 @@ func EncodeReclaim(uuid string, flags uint32) (message.Message, error) {
 }
 
 // DecodeReclaimReply decodes one server reply and refuses trailing bytes.
-func DecodeReclaimReply(m message.Message, limit uint32) (cephmds.ReclaimReply, error) {
+func DecodeReclaimReply(m message.Message, limit uint32) (decoded cephmds.ReclaimReply, decodeErr error) {
+	defer codec.WrapDecode("ReclaimReply", &decodeErr)
 	var r cephmds.ReclaimReply
 	if limit == 0 {
 		limit = wire.DefaultLimit

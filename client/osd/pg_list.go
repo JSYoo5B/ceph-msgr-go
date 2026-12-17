@@ -137,14 +137,10 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 	if !validShardPlacement(target.Erasure, target.Shard, target.PrimaryFirst) || target.Erasure && !c.options.OSDProfile.ReplicatedPG() {
 		return result, osdproto.Reply{}, fmt.Errorf("%w: a PG shard needs erasure-coded placement and a replicated-PG profile", osdproto.ErrRequest)
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, osdproto.Reply{}, ctx.Err()
-	case <-o.ctx.Done():
-		return result, osdproto.Reply{}, messenger.ErrClosed
+	if err := c.core.AcquireCall(ctx, o.ctx.Done()); err != nil {
+		return result, osdproto.Reply{}, err
 	}
+	defer c.core.ReleaseCall()
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(o.ctx, cancel)
 	defer func() { stop(); cancel() }()

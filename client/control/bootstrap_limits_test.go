@@ -17,6 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -84,7 +85,7 @@ func TestBootstrapLimitRefusalStopsBeforeAuthentication(t *testing.T) {
 				t.Fatal("limit refusal returned a client")
 			}
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrMalformedMessage) || errors.As(err, &unknown) || !strings.Contains(err.Error(), "hello") {
+			if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, message.ErrFrame) || errors.As(err, &unknown) || !strings.Contains(err.Error(), "hello") {
 				t.Fatal("bootstrap limit lost its known pre-authentication classification", err)
 			}
 			select {

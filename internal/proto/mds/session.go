@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"sort"
 
@@ -155,7 +156,8 @@ func EncodeSessionControl(op uint32, seq uint64) (message.Message, error) {
 // DecodeClientSession decodes a server MClientSession. Pinned Tentacle MDS
 // producers emit only header version 1 (head only) or 7; other versions and
 // trailing bytes are refused rather than guessed.
-func DecodeClientSession(m message.Message, limit uint32) (cephmds.ClientSession, error) {
+func DecodeClientSession(m message.Message, limit uint32) (decoded cephmds.ClientSession, decodeErr error) {
+	defer codec.WrapDecode("ClientSession", &decodeErr)
 	var result cephmds.ClientSession
 	if limit == 0 {
 		limit = wire.DefaultLimit

@@ -437,7 +437,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 
 	daemon, err := osd.Dial(ctx, osd.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-		ExpectedFSID: base.ExpectedFSID, Hostname: "go-osd-role", PublicAddresses: []osd.Address{public},
+		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []osd.Address{public},
 		ServiceTicketTTL: ttl, DialContext: dial,
 	})
 	if err != nil {

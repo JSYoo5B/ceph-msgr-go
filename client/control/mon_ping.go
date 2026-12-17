@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"sync/atomic"
 )
 
 // PingMonitor sends one MPing to the exact bare name in the admitted MonMap
@@ -43,14 +44,10 @@ func (c *Client) PingMonitor(ctx context.Context, name string) ([]byte, error) {
 	if c.core.Ctx.Err() != nil {
 		return nil, messenger.ErrClosed
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-c.core.Ctx.Done():
-		return nil, messenger.ErrClosed
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
+		return nil, err
 	}
+	defer c.core.ReleaseCall()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

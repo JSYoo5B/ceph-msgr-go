@@ -3,12 +3,14 @@ package mon
 import (
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -24,7 +26,7 @@ const configVector = `
 `
 
 func TestConfigRequestsIndependentVectors(t *testing.T) {
-	sub := ConfigSubscribe("")
+	sub := mustSubscribe(t, "", ControlItems(cephmon.SubscribeItem{What: "config", Start: 0})...)
 	want := prototest.Hex(t, `
 03000000
 06000000 636f6e666967 0000000000000000 00
@@ -133,7 +135,10 @@ func TestDecodeConfigIndependentCountAndFrameBounds(t *testing.T) {
 		t.Fatal("config collection exceeded its independent count cap", err)
 	}
 	m := message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: prototest.Hex(t, configVector)}
-	for _, limit := range []uint32{0, 40, uint32(len(m.Front)), uint32(len(m.Front) + 40)} {
+	if _, err := DecodeConfig(m, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []uint32{1, 40, uint32(len(m.Front)), uint32(len(m.Front) + 40)} {
 		if config, err := DecodeConfig(m, limit); config != nil || !errors.Is(err, wire.ErrLimit) || !errors.Is(err, message.ErrFrame) {
 			t.Fatal("logical frame bound ignored the message header", limit, err)
 		}

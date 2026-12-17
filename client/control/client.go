@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -53,11 +57,6 @@ type Client struct {
 
 func init() {
 	client.SetAccessor(func(c *Client) (*client.Core, *Options) { return c.core, &c.options })
-	client.SetWatchAccessor(func(s *ServiceMapStream) client.WatchView {
-		w := &s.watch
-		return client.WatchView{Core: w.client.core, Source: w.source, Observed: w.observed, Terminal: w.terminal,
-			Pending: s.pending != nil, SlotHeld: w.client.monWatches().serviceMap == s}
-	})
 }
 
 // Dial establishes and authenticates a MON connection and verifies a MonMap
@@ -156,7 +155,11 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	}
 	// Account for the largest subscription and the identity-bearing MGetConfig
 	// before copying hostname into a frame. Both include the Messenger header.
-	requestBytes := max(uint64(109), 57+uint64(len(strings.TrimPrefix(auth.Name, "client."))))
+	largest, err := mon.SubscribeItems(mon.ControlItems(cephmon.SubscribeItem{What: "servicemap"}), "", 0)
+	if err != nil {
+		return nil, err
+	}
+	requestBytes := max(largest.FrameSize(), 57+uint64(len(strings.TrimPrefix(auth.Name, "client."))))
 	if uint64(len(options.Hostname))+requestBytes > uint64(options.MaxFrameSize) {
 		return nil, fmt.Errorf("ceph: hostname requests exceed frame limit: %w", wire.ErrLimit)
 	}
@@ -172,13 +175,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if options.ExpectedFSID != "" {
-		c.core.FSID, err = ceph.ParseFSID(options.ExpectedFSID)
-		if err != nil {
-			c.core.Cancel()
-			return nil, err
-		}
-	}
+	c.core.FSID = options.ExpectedFSID
 	if err = c.core.Start(ctx); err != nil {
 		return nil, err
 	}

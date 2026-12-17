@@ -6,11 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +14,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -130,7 +131,7 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 		return serviceLifecyclePresent(m, nativeA, readyA)
 	})
 	client.Of(c).Mu.Lock()
-	old := client.WatchOf(watch).Source
+	old := control.WatchOf(watch).Source
 	client.Of(c).Mu.Unlock()
 	if old == nil || old.Err() != nil {
 		t.Fatal("watch has no live registered MON source")
@@ -193,7 +194,7 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.Of(c).Mu.Lock()
-	current := client.WatchOf(watch).Source
+	current := control.WatchOf(watch).Source
 	client.Of(c).Mu.Unlock()
 	_, currentRole, err := testcluster.SplitPeer(current.RemoteAddr().String())
 	if err != nil || currentRole == role {

@@ -5,11 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -17,6 +12,13 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -72,10 +74,10 @@ func TestAuthenticationRejectionOracle(t *testing.T) {
 		{"missing cause", &messenger.OutcomeUnknownError{}, false},
 		{"different code", errors.Join(rejection(), &ceph.AuthenticationError{Method: 2, Code: -1}), false},
 		{"different method", errors.Join(rejection(), &ceph.AuthenticationError{Method: 1, Code: -13}), false},
-		{"joined protocol failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), control.ErrMalformedMessage)}, false},
+		{"joined protocol failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), message.ErrFrame)}, false},
 		{"joined crypto failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), transport.ErrAuthentication)}, false},
 		{"joined unknown failure", &messenger.OutcomeUnknownError{Cause: errors.Join(rejection(), errors.New("unrecognized failure"))}, false},
-		{"transport cannot mask protocol", errors.Join(rejection(), resetErr, control.ErrMalformedMessage), false},
+		{"transport cannot mask protocol", errors.Join(rejection(), resetErr, message.ErrFrame), false},
 		{"net operation wraps unknown", errors.Join(rejection(), &net.OpError{Err: errors.New("unrecognized failure")}), false},
 		{"net operation wraps crypto", errors.Join(rejection(), &net.OpError{Err: transport.ErrAuthentication}), false},
 		{"net error spoof", errors.Join(rejection(), authOracleNetError{}), false},

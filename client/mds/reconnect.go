@@ -5,11 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"slices"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
@@ -145,17 +146,12 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 	// Every resubmitted call holds a MaxInFlight slot like a new request.
 	acquired := 0
 	for range resends {
-		select {
-		case c.core.Calls <- struct{}{}:
+		if err = c.core.AcquireCall(ctx, nil); err == nil {
 			acquired++
 			continue
-		case <-ctx.Done():
-			err = ctx.Err()
-		case <-c.core.Ctx.Done():
-			err = messenger.ErrClosed
 		}
 		for range acquired {
-			<-c.core.Calls
+			c.core.ReleaseCall()
 		}
 		return nil, nil, err
 	}
@@ -167,7 +163,7 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 			call, err := session.submit(ctx, r.request, features, r.transaction)
 			if err != nil {
 				for range len(resends) - i - 1 {
-					<-c.core.Calls
+					c.core.ReleaseCall()
 				}
 				return err
 			}
@@ -184,7 +180,7 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 			// beginSession can refuse before prepare transfers these slots
 			// to tracked calls. No call resolver owns them in that case.
 			for range acquired {
-				<-c.core.Calls
+				c.core.ReleaseCall()
 			}
 		}
 		var unknown *messenger.OutcomeUnknownError

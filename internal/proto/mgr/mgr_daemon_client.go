@@ -2,6 +2,7 @@ package mgr
 
 import (
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -53,15 +54,15 @@ func EncodeMgrDaemonReport(r cephmgr.MgrDaemonReport, limit uint32) (message.Mes
 func encodeMgrDaemonReport(r cephmgr.MgrDaemonReport, limit uint32) (message.Message, error) {
 	if len(r.Declare) > maxMgrCounterTypes || len(r.Undeclare) > maxMgrCounterTypes || len(r.HealthMetrics) > codec.MaxMgrMapEntries ||
 		len(r.OSDPerfMetricReports) > codec.MaxMgrMapEntries || len(r.Status) > codec.MaxMgrMapEntries || len(r.TaskStatus) > codec.MaxMgrMapEntries {
-		return message.Message{}, fmt.Errorf("%w: too many report entries", codec.ErrDaemonClientContent)
+		return message.Message{}, fmt.Errorf("%w: too many report entries", ceph.ErrDaemonClientContent)
 	}
 	for _, entry := range r.OSDPerfMetricReports {
 		if !codec.CheckRawStructure(entry.Key, 1) || !codec.CheckRawStructure(entry.Value, 1) {
-			return message.Message{}, fmt.Errorf("%w: OSD performance-metric entry is not two 1/1 structures", codec.ErrDaemonClientContent)
+			return message.Message{}, fmt.Errorf("%w: OSD performance-metric entry is not two 1/1 structures", ceph.ErrDaemonClientContent)
 		}
 	}
 	if r.MetricReport != nil && ((r.MetricReport.Type != MgrMetricOSD && r.MetricReport.Type != MgrMetricMDS) || !codec.CheckRawStructure(r.MetricReport.Payload, 1)) {
-		return message.Message{}, fmt.Errorf("%w: invalid metric report payload", codec.ErrDaemonClientContent)
+		return message.Message{}, fmt.Errorf("%w: invalid metric report payload", ceph.ErrDaemonClientContent)
 	}
 	e := wire.Encoder{}
 	e.String(r.DaemonName)

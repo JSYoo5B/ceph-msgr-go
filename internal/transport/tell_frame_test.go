@@ -12,7 +12,7 @@ import (
 )
 
 // MCommand.h:47-56 encodes UUID bytes and vector<string> without Paxos fields.
-// Message.h:120-121 and 340 use request97/reply98 and version1/compatibility0.
+// Message.h:120-121 and 340 use request97/reply98 and version 1. Message::encode writes compat 1.
 func TestTellCommandPinnedVector(t *testing.T) {
 	fsid := [16]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
 	front := []byte{
@@ -24,7 +24,7 @@ func TestTellCommandPinnedVector(t *testing.T) {
 	}
 	input := []byte{0, 0xff, 1, 0}
 	m := command.TellCommand(fsid, []string{"x", "é", ""}, input)
-	if ceph.TellCommandMessage != 97 || ceph.TellCommandReplyMessage != 98 || m.Type != 97 || m.Version != 1 || m.CompatVersion != 0 || m.Priority != 127 || m.Transaction != 0 || len(m.Middle) != 0 || !bytes.Equal(m.Front, front) || !bytes.Equal(m.Data, input) {
+	if ceph.TellCommandMessage != 97 || ceph.TellCommandReplyMessage != 98 || m.Type != 97 || m.Version != 1 || m.CompatVersion != 1 || m.Priority != 127 || m.Transaction != 0 || len(m.Middle) != 0 || !bytes.Equal(m.Front, front) || !bytes.Equal(m.Data, input) {
 		t.Fatalf("tell request disagrees with pinned byte vector: %+v", m)
 	}
 	// TID is session-owned, distinct from both the command front and raw input.
@@ -35,7 +35,7 @@ func TestTellCommandPinnedVector(t *testing.T) {
 		97, 0, 127, 0, 1, 0,
 		0, 0, 0, 0, 0, 0,
 		3, 0, 0, 0, 0, 0, 0, 0,
-		1, 0, 0, 0, 0,
+		1, 1, 0, 0, 0,
 	}
 	f := MessageFrame(m)
 	if len(f.Segments) != 4 || !bytes.Equal(f.Segments[0], header) || !bytes.Equal(f.Segments[1], front) || len(f.Segments[2]) != 0 || !bytes.Equal(f.Segments[3], input) {

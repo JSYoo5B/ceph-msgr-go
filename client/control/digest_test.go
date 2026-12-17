@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"strings"
-	"testing"
-	"time"
 )
 
 func digestTestRegistration(t *testing.T, ctx context.Context, p *configTestPeer) {
@@ -60,7 +61,7 @@ func TestDigestWatchCoalescesRawPairsAndTransfersOwnership(t *testing.T) {
 	}
 	defer cleanuptest.Close(stream)
 	digestTestRegistration(t, ctx, p)
-	if second, err := c.WatchDigest(ctx, DigestOptions{}); second != nil || !errors.Is(err, ErrDigestWatchActive) {
+	if second, err := c.WatchDigest(ctx, DigestOptions{}); second != nil || !errors.Is(err, ErrWatchActive) {
 		t.Fatal("second digest watch was admitted", err)
 	}
 	p.send(t, ctx, digestTestMessage("old mon", "old health"))
@@ -94,7 +95,7 @@ func TestDigestWatchCoalescesRawPairsAndTransfersOwnership(t *testing.T) {
 	p.send(t, ctx, digestTestMessage("after local wait", "health"))
 	digestTestNext(t, ctx, stream, "after local wait", "health")
 	_ = stream.Close()
-	digestTestTerminal(t, ctx, stream, ErrDigestStreamClosed)
+	digestTestTerminal(t, ctx, stream, ErrStreamClosed)
 	reopened, err := c.WatchDigest(ctx, DigestOptions{})
 	if err != nil {
 		t.Fatal("closed watch retained its slot", err)
@@ -189,7 +190,7 @@ func TestDigestWatchOverflowPreservesAcceptedPairAndFirstCause(t *testing.T) {
 			if pending {
 				digestTestNext(t, ctx, stream, "", strings.Repeat("x", 512))
 			}
-			digestTestTerminal(t, ctx, stream, ErrDigestOverflow)
+			digestTestTerminal(t, ctx, stream, ErrWatchOverflow)
 			logTestBarrier(t, ctx, c)
 		})
 	}

@@ -3,14 +3,15 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestConfigWatchCoalescesFullMapsAndTransfersOwnership(t *testing.T) {
@@ -22,7 +23,7 @@ func TestConfigWatchCoalescesFullMapsAndTransfersOwnership(t *testing.T) {
 	}
 	defer cleanuptest.Close(stream)
 	p.registration(t, ctx, c.options.Identity)
-	if second, err := c.WatchConfig(ctx, ConfigOptions{}); second != nil || !errors.Is(err, ErrConfigWatchActive) {
+	if second, err := c.WatchConfig(ctx, ConfigOptions{}); second != nil || !errors.Is(err, ErrWatchActive) {
 		t.Fatal("second config watch was admitted", err)
 	}
 	p.send(t, ctx, configTestMessage("deleted", "old", "unchanged", "before"))
@@ -136,7 +137,7 @@ func TestConfigWatchOverflowKeepsAcceptedMapAndFirstCause(t *testing.T) {
 					t.Fatal("overflow discarded accepted map or accepted rejected replacement", config, err)
 				}
 			}
-			configTestTerminal(t, ctx, stream, ErrConfigOverflow)
+			configTestTerminal(t, ctx, stream, ErrWatchOverflow)
 			logTestBarrier(t, ctx, c)
 			replacement, err := c.WatchConfig(ctx, ConfigOptions{})
 			if err != nil {

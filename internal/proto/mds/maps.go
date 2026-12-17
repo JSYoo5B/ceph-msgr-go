@@ -16,17 +16,17 @@ import (
 // messages/MMDSMap.h, mds/{FSMapUser,MDSMap}.{h,cc}, include/CompatSet.h,
 // mds/mdstypes.cc and include/cephfs/types.h. LGPL-2.1 sources; no code copied.
 
-func frameFront(m message.Message, typ, version, compat uint16, limit uint32) ([]byte, error) {
+func frameFront(m message.Message, h codec.Header, limit uint32) ([]byte, error) {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
 		return nil, wire.ErrLimit
 	}
-	if m.Type != typ || len(m.Middle) != 0 || len(m.Data) != 0 {
+	if m.Type != h.Type || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return nil, message.ErrFrame
 	}
-	if m.Version != version || m.CompatVersion != compat {
+	if m.Version != h.Version || m.CompatVersion != h.Compat {
 		return nil, wire.ErrVersion
 	}
 	return bytes.Clone(m.Front), nil
@@ -49,9 +49,10 @@ func decodeTime(d *wire.Decoder) cephmds.Time {
 	return cephmds.Time{Seconds: d.U32(), Nanoseconds: d.U32()}
 }
 
-func DecodeFSMapUser(m message.Message, limit uint32) (FSMapUser, error) {
+func DecodeFSMapUser(m message.Message, limit uint32) (decoded FSMapUser, decodeErr error) {
+	defer codec.WrapDecode("FSMapUser", &decodeErr)
 	var result FSMapUser
-	raw, err := frameFront(m, ceph.FSMapUserMessage, 1, 1, limit)
+	raw, err := frameFront(m, codec.Header{Type: ceph.FSMapUserMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return result, err
 	}
@@ -91,9 +92,10 @@ func DecodeFSMapUser(m message.Message, limit uint32) (FSMapUser, error) {
 // DecodeMDSMapMessage owns the full incoming front and nested raw map view.
 // Epoch consistency is checked; session FSID matching and epoch policy belong
 // to the receiving connection, not this standalone wire decoder.
-func DecodeMDSMapMessage(m message.Message, limit uint32) (MDSMapMessage, error) {
+func DecodeMDSMapMessage(m message.Message, limit uint32) (decoded MDSMapMessage, decodeErr error) {
+	defer codec.WrapDecode("MDSMapMessage", &decodeErr)
 	var result MDSMapMessage
-	raw, err := frameFront(m, ceph.MDSMapMessage, 2, 1, limit)
+	raw, err := frameFront(m, codec.Header{Type: ceph.MDSMapMessage, Version: 2, Compat: 1}, limit)
 	if err != nil {
 		return result, err
 	}

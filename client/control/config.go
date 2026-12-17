@@ -2,23 +2,15 @@ package control
 
 import (
 	"context"
-	"errors"
+
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// ErrConfigWatchActive means another watch owns this client's config stream.
-var ErrConfigWatchActive = errors.New("ceph: a config watch is already active")
-
-// ErrConfigStreamClosed is the terminal cause of an explicitly closed watch.
-var ErrConfigStreamClosed = errors.New("ceph: config stream closed")
-
-// ErrConfigOverflow terminates a watch that cannot retain an effective map.
-// The previously accepted unread map and shared MON connection remain intact.
-var ErrConfigOverflow = errors.New("ceph: config watch buffer exceeded")
 
 // ConfigOptions bounds the unread full map retained by a config watch.
 type ConfigOptions struct {
@@ -59,7 +51,7 @@ func newConfigStream(c *Client, ctx context.Context, cancel context.CancelFunc, 
 // authenticated identity on an admitted MON session.
 func (s *ConfigStream) registerSource(ctx context.Context, monSession *messenger.Session, identity string) error {
 	hostname := s.watch.client.options.Hostname
-	if err := monSession.Send(ctx, mon.ConfigSubscribe(hostname)); err != nil {
+	if err := s.watch.client.core.Subscribe(ctx, monSession, mon.ControlItems(cephmon.SubscribeItem{What: "config"})); err != nil {
 		return err
 	}
 	return monSession.Send(ctx, mon.GetConfig(identity, hostname))
@@ -74,44 +66,14 @@ func (s *ConfigStream) registerSource(ctx context.Context, monSession *messenger
 // Options.Hostname, with an empty device-class mask, including a new watch on
 // an existing MON session.
 func (c *Client) WatchConfig(ctx context.Context, options ConfigOptions) (*ConfigStream, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return nil, messenger.ErrClosed
-	}
-	limit := options.MaxBufferedBytes
-	if limit == 0 {
-		limit = c.options.MaxFrameSize
-	}
-	if limit < 1<<10 || limit > 1<<30 {
-		return nil, errors.New("ceph: invalid config buffer limit")
-	}
-	watchCtx, cancel := context.WithCancel(ctx)
-	s := newConfigStream(c, watchCtx, cancel, uint64(limit))
-	c.core.Mu.Lock()
-	if c.core.Closed {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, messenger.ErrClosed
-	}
-	if c.monWatches().config != nil {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, ErrConfigWatchActive
-	}
-	c.monWatches().config = s
-	c.core.WG.Add(1)
-	c.core.Mu.Unlock()
-	go s.watch.run()
-	return s, nil
+	return startSnapshot(ctx, c, options.MaxBufferedBytes, newConfigStream, (*ConfigStream).state)
 }
 
 // Close releases the watch slot and joins its registration worker. The unread
-// map remains readable. ErrConfigStreamClosed becomes the terminal cause only
+// map remains readable. ErrStreamClosed becomes the terminal cause only
 // when no earlier cause was recorded.
 func (s *ConfigStream) Close() error {
-	s.watch.closeWatch(ErrConfigStreamClosed)
+	s.watch.closeWatch(ErrStreamClosed)
 	return nil
 }
 
@@ -131,39 +93,20 @@ func (s *ConfigStream) Next(ctx context.Context) (map[string]string, error) {
 }
 
 func (c *Client) handleConfig(source *messenger.Session, m message.Message) error {
-	c.core.Mu.Lock()
-	s := c.monWatches().config
-	accept := s != nil && s.watch.acceptsLocked(source)
-	c.core.Mu.Unlock()
-	if !accept {
-		return nil
-	}
-	decoded, err := mon.DecodeConfig(m, c.options.MaxFrameSize)
-	bytes := uint64(512)
-	if err == nil {
-		for key, value := range decoded {
-			bytes += 128 + uint64(len(key)) + uint64(len(value))
+	return handleSnapshot(c, source, &c.monWatches().config, (*ConfigStream).state, func() (map[string]string, uint64, error) {
+		decoded, err := mon.DecodeConfig(m, c.options.MaxFrameSize)
+		bytes := uint64(512)
+		if err == nil {
+			for key, value := range decoded {
+				bytes += 128 + uint64(len(key)) + uint64(len(value))
+			}
 		}
-	}
-	c.core.Mu.Lock()
-	if !s.watch.acceptsLocked(source) {
-		c.core.Mu.Unlock()
-		return nil
-	}
-	if err != nil {
-		s.watch.stopLocked(err)
-		c.core.Mu.Unlock()
-		s.watch.cancel()
-		return err
-	}
-	if bytes > s.watch.limit {
-		s.watch.stopLocked(ErrConfigOverflow)
-		c.core.Mu.Unlock()
-		s.watch.cancel()
-		return nil
-	}
-	s.pending = decoded
-	s.watch.signalLocked()
-	c.core.Mu.Unlock()
-	return nil
+
+		return decoded, bytes, err
+	}, func(s *ConfigStream, decoded map[string]string) {
+		s.pending = decoded
+	})
+}
+func (s *ConfigStream) state() *monSnapshotWatch[ConfigStream] {
+	return &s.watch
 }
