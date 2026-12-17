@@ -112,6 +112,11 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 		session.mu.Unlock()
 		session.finish(SessionLost, err, queued)
 		close(session.stopped)
+		// A peer refusal can win the race with admission of a later
+		// fragment. ReconnectSession handles any earlier cap flushes.
+		if status := session.Status(); status.State == SessionClosed || status.State == SessionRejected {
+			return nil, status.Err
+		}
 		if queued {
 			return nil, &messenger.OutcomeUnknownError{Cause: err}
 		}

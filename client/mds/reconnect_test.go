@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -336,4 +337,58 @@ func TestCephFSReconnectCollectionLimitsApplyAcrossFragments(t *testing.T) {
 			t.Fatal("oversized total realm collection admitted", len(messages), err)
 		}
 	})
+}
+
+// Stop the second SendControl at its admission select. The first fragment
+// can reach the peer while later fragments are still pending.
+type reconnectAdmissionBarrier struct {
+	context.Context
+	calls   atomic.Int32
+	release chan struct{}
+}
+
+func (b *reconnectAdmissionBarrier) Done() <-chan struct{} {
+	if b.calls.Add(1) == 2 {
+		select {
+		case <-b.release:
+		case <-b.Context.Done():
+		}
+	}
+	return b.Context.Done()
+}
+
+func TestReconnectDenialAfterFirstFragment(t *testing.T) {
+	for _, op := range []uint32{mdsproto.SessionClose, mdsproto.SessionReject} {
+		c, lost, peers, ctx := lostCephFSSession(t, 4096)
+		m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		peer := <-peers
+		state := ReconnectState{MaxMessageSize: 1024}
+		for i := range 6 {
+			state.Caps = append(state.Caps, cephmds.CapReconnect{Ino: uint64(i + 1), CapID: uint64(i + 1), Path: strings.Repeat("p", 600)})
+		}
+		barrier := &reconnectAdmissionBarrier{Context: ctx, release: make(chan struct{})}
+		result := make(chan error, 1)
+		go func() {
+			_, _, err := m.ReconnectSession(barrier, lost, state, SessionOptions{RenewInterval: time.Hour})
+			result <- err
+		}()
+		if _, _, more, err := mdsproto.DecodeReconnect(peer.next(t), 0); err != nil || !more {
+			t.Fatal("expected a partial reconnect", err)
+		}
+		client.Of(c).Mu.Lock()
+		opening := m.cephfs
+		client.Of(c).Mu.Unlock()
+		peer.send(t, mdsSessionReply(op, 0))
+		mdsAdmissionAwait(t, opening.done)
+		close(barrier.release)
+		err = <-result
+		var unknown *messenger.OutcomeUnknownError
+		var rejected *SessionRejectedError
+		if errors.As(err, &unknown) || op == mdsproto.SessionClose && !errors.Is(err, ErrSessionReconnectDenied) || op == mdsproto.SessionReject && !errors.As(err, &rejected) {
+			t.Fatalf("confirmed reconnect refusal %d: %v", op, err)
+		}
+	}
 }
