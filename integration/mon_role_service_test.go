@@ -20,10 +20,10 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	monproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -52,9 +52,12 @@ func monNext(t *testing.T, ctx context.Context, p *mon.Peer, what string, want f
 	}
 }
 
-func monSend(t *testing.T, ctx context.Context, p *mon.Peer, generation, transaction uint64, m any) {
+func monSend[T mon.Payload](t *testing.T, ctx context.Context, p *mon.Peer, generation, transaction uint64, m T) {
 	t.Helper()
-	if _, err := p.SendMessage(ctx, generation, transaction, m); err != nil {
+	out := mon.NewOutbound(m)
+	out.Generation = generation
+	out.Transaction = transaction
+	if _, err := p.SendMessage(ctx, out); err != nil {
 		t.Fatalf("send %T: %v", m, err)
 	}
 }
@@ -81,7 +84,7 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 	statfs := monproto.Statfs(fsid, nil)
 	const forwardTID, statfsTID = 9001, 9002
 	monSend(t, ctx, peer, gen, 0, cephmon.MonForward{TID: forwardTID, ClientType: 8, Caps: "allow r", ConFeatures: id.Features,
-		Entity: mon.EntityName{Type: 8, ID: "admin"},
+		Entity: ceph.EntityName{Type: 8, ID: "admin"},
 		Message: cephmon.MonNestedMessage{Sequence: 1, Transaction: statfsTID, Type: statfs.Type, Priority: statfs.Priority,
 			Version: statfs.Version, CompatVersion: statfs.CompatVersion, SourceType: 8, SourceNum: 4242, Front: statfs.Front}})
 	routed := monNext(t, ctx, peer, "MRoute of MStatfsReply", func(v any) bool { _, ok := v.(cephmon.MonRoute); return ok })
@@ -114,7 +117,8 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 		// shows the session continued.
 		var resumesBefore, resetsBefore uint64
 		if breakAfterCookie {
-			resumesBefore, resetsBefore = peer.State()
+			before := peer.State()
+			resumesBefore, resetsBefore = before.Resumes, before.Resets
 			peer.Break()
 		}
 		chunks, bytes, largest := 0, 0, 0
@@ -128,13 +132,16 @@ func monQuorumExchanges(t *testing.T, ctx context.Context, peer *mon.Peer, fsid 
 			bytes += len(chunk.Chunk)
 			largest = max(largest, len(chunk.Chunk))
 			if breakAfterCookie && chunks == 1 {
-				resumes, resets := peer.State()
+				snapshot := peer.State()
+				resumes, resets := snapshot.Resumes, snapshot.Resets
 				after := peer.Identity().Generation
 				if resumes+resets <= resumesBefore+resetsBefore {
 					t.Fatalf("MMonSync: the first chunk after the forced break arrived without a resumption or reset: resumes %d, resets %d", resumes, resets)
 				}
 				if after != gen {
-					if _, err := peer.SendMessage(ctx, gen, 0, cephmon.MonSync{Op: monproto.MonSyncOpGetChunk, Cookie: cookie.Cookie}); !errors.Is(err, presence.ErrStaleGeneration) {
+					out := mon.NewOutbound(cephmon.MonSync{Op: monproto.MonSyncOpGetChunk, Cookie: cookie.Cookie})
+					out.Generation = gen
+					if _, err := peer.SendMessage(ctx, out); !errors.Is(err, messenger.ErrStaleGeneration) {
 						t.Fatalf("send for the generation before the reset: %v", err)
 					}
 				}
@@ -190,8 +197,10 @@ func (f *fakeMon) seen(kind string) int {
 
 func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 	id := p.Identity()
-	send := func(transaction uint64, m any) {
-		if _, err := p.SendMessage(ctx, id.Generation, transaction, m); err != nil && ctx.Err() == nil {
+	send := func(transaction uint64, m mon.Outbound) {
+		m.Generation = id.Generation
+		m.Transaction = transaction
+		if _, err := p.SendMessage(ctx, m); err != nil && ctx.Err() == nil {
 			t.Logf("fake MON to %s: send %T: %v", id.Entity, m, err)
 		}
 	}
@@ -213,12 +222,12 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 				f.note("subscribe " + s.Topic)
 				switch s.Topic {
 				case "monmap":
-					send(0, mon.MapPush{MonMap: f.monmap})
+					send(0, mon.NewOutbound(mon.MapPush{MonMap: f.monmap}))
 				case "config":
-					send(0, mon.Config{Config: map[string]string{}})
+					send(0, mon.NewOutbound(mon.Config{Config: map[string]string{}}))
 				case "osdmap":
-					send(0, cephmaps.OSDMessage{FSID: f.fsid, OldestMap: 1, NewestMap: f.osdEpoch,
-						FullMaps: []cephmaps.OSDBlob{{Epoch: f.osdEpoch, Data: f.osdmap}}})
+					send(0, mon.NewOutbound(cephmaps.OSDMessage{FSID: f.fsid, OldestMap: 1, NewestMap: f.osdEpoch,
+						FullMaps: []cephmaps.OSDBlob{{Epoch: f.osdEpoch, Data: f.osdmap}}}))
 				}
 			}
 		case cephmon.MonGetVersionRequest:
@@ -226,10 +235,10 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 			if v.What == "osdmap" {
 				version = uint64(f.osdEpoch)
 			}
-			send(0, mon.GetVersionReply{Handle: v.Handle, Version: version, OldestVersion: 1})
+			send(0, mon.NewOutbound(mon.GetVersionReply{Handle: v.Handle, Version: version, OldestVersion: 1}))
 		case cephmon.MonAuth:
 			payload, status := p.CephX(v.Payload)
-			send(m.Transaction, cephmon.MonAuthReply{Protocol: v.Protocol, Result: status, GlobalID: id.GlobalID, Payload: payload})
+			send(m.Transaction, mon.NewOutbound(cephmon.MonAuthReply{Protocol: v.Protocol, Result: status, GlobalID: id.GlobalID, Payload: payload}))
 		case cephmon.MonCommandRequest:
 			// The ceph CLI first asks for the command table (ceph.in,
 			// parse_json_funcsigs of src/pybind/ceph_argparse.py) and
@@ -239,11 +248,11 @@ func (f *fakeMon) serve(ctx context.Context, t *testing.T, p *mon.Peer) {
 				output = []byte(`{"cmd000":{"sig":["health"],"help":"show cluster health","module":"mon","perm":"r","flags":0}}`)
 			}
 			f.note("command " + strings.Join(v.Command, " "))
-			send(m.Transaction, cephmon.MonCommandAck{Result: 0, Command: v.Command, Output: output})
+			send(m.Transaction, mon.NewOutbound(cephmon.MonCommandAck{Result: 0, Command: v.Command, Output: output}))
 		case mon.GetMapRequest:
-			send(0, mon.MapPush{MonMap: f.monmap})
+			send(0, mon.NewOutbound(mon.MapPush{MonMap: f.monmap}))
 		case cephmds.Beacon:
-			send(0, v)
+			send(0, mon.NewOutbound(v))
 		}
 	}
 }

@@ -4,18 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"slices"
-	"strconv"
-	"sync"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -38,7 +37,7 @@ import (
 var ErrPeerExpired = errors.New("ceph: OSD role peer session ended")
 
 // osdPeer is one OSD-role session the daemon opened or accepted besides its
-// MON session: a MGR session or a heartbeat session.
+// MON session: a heartbeat or public session.
 type osdPeer struct {
 	daemon     *Daemon
 	session    *messenger.Session
@@ -141,128 +140,39 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, role uint8,
 	return p, nil
 }
 
-// ManagerSession is one session of this OSD to a MGR. Its methods are
-// safe for concurrent use; Close ends it, and the daemon's Close or failure
-// also ends it.
-type ManagerSession struct {
-	peer        *osdPeer
-	mgrGlobalID uint64
-	endpoint    string
-
-	// reports serializes SendReport and guards counters, the counter
-	// declarations of this session as the MGR has been sent them.
-	reports  sync.Mutex
-	counters mgr.MgrCounterSchema
+// ManagerSession is one connection to a MGR. The daemon closes it on failure or shutdown.
+// SendOpen and SendReport use ceph.ErrDaemonClientContent for encoder
+// and report schema refusals, including frames that do not fit.
+// Generation shares the daemon's counter with dialed heartbeat sessions.
+type ManagerSession interface {
+	presence.Manager[ControlMessage]
+	// SendPGStats sends MPGStats 2/1 on this session only, preserving
+	// the supplied epoch, statistics and PaxosVersion.
+	// Invalid PG content wraps cephosd.ErrOSDControlContent.
+	SendPGStats(context.Context, cephmgr.PGStatsData) error
 }
 
-// DialManager connects to the MGR whose global ID is globalID at one of
-// addresses (tried in order, msgr2 addresses only), normally the
-// ActiveGlobalID and ActiveAddresses of the latest MgrMap; ctx bounds setup
-// only.
-func (o *Daemon) DialManager(ctx context.Context, globalID uint64, addresses []ceph.Address) (*ManagerSession, error) {
-	if globalID == 0 {
-		return nil, errors.New("ceph: a MGR session needs the MGR's global ID")
-	}
-	self := policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: policy.OSDMgrFeatures, Required: policy.OSDPeerRequiredFeatures}
-	var failures []error
-	// Iterate over a snapshot: the caller's DialContext runs synchronously
-	// for each candidate and must not change the fallback order or values.
-	for _, address := range slices.Clone(addresses) {
-		if address.Type != 2 {
-			continue
-		}
-		p, err := o.dialPeer(ctx, address, uint8(ceph.EntityTypeMgr), globalID, ceph.EntityTypeMgr, self)
-		if err == nil {
-			return &ManagerSession{peer: p, mgrGlobalID: globalID, endpoint: connect.DialAddress(address)}, nil
-		}
-		if ctx.Err() != nil || errors.Is(err, messenger.ErrClosed) || errors.Is(err, cephx.ErrTicket) {
-			return nil, err
-		}
-		failures = append(failures, err)
-	}
-	if len(failures) == 0 {
-		return nil, errors.New("ceph: no msgr2 MGR address")
-	}
-	return nil, errors.Join(failures...)
-}
-
-// Generation is the session's local dial count, shared with heartbeat
-// sessions.
-func (m *ManagerSession) Generation() uint64 { return m.peer.generation }
-
-// ManagerGlobalID is the MGR global ID SERVER_IDENT named.
-func (m *ManagerSession) ManagerGlobalID() uint64 { return m.mgrGlobalID }
-
-// Endpoint is the dialed MGR address.
-func (m *ManagerSession) Endpoint() string { return m.endpoint }
-
-// Features are the session's negotiated features.
-func (m *ManagerSession) Features() uint64 { return m.peer.features }
-
-// Done is closed once the session has ended; Err is then its cause.
-func (m *ManagerSession) Done() <-chan struct{} { return m.peer.session.Done() }
-
-// Err returns the session's terminal cause, or nil while it is live.
-func (m *ManagerSession) Err() error { return m.peer.session.Err() }
-
-// Next returns the oldest undelivered inbound message (Peer is MGR). After
-// the session ended and its queue drained it returns ErrPeerExpired with
-// the cause. ctx bounds only this wait.
-func (m *ManagerSession) Next(ctx context.Context) (ControlMessage, error) {
-	return m.peer.next(ctx)
-}
-
-// Close ends the session and joins its workers.
-func (m *ManagerSession) Close() error { return m.peer.close() }
-
-// SendOpen sends MMgrOpen 3/1 as a stock OSD does: daemon name the OSD ID,
-// no service, with the consumer's config and config-defaults blobs. An
-// open over the frame limit is refused with cephosd.ErrOSDControlContent.
-func (m *ManagerSession) SendOpen(ctx context.Context, config, configDefaults []byte) error {
-	message, err := mgr.EncodeMgrDaemonOpen(strconv.FormatInt(int64(m.peer.daemon.id), 10), config, configDefaults, m.peer.limit)
-	return m.peer.send(ctx, message, osdContent(err))
-}
-
-// SendReport sends MMgrReport 9/1 with r as given (see
-// mgr.EncodeMgrDaemonReport for the complete encodings it requires).
-//
-// The packed counters are checked first against this session's counter
-// declarations, as the MGR will read them (mgr.MgrCounterSchema, which
-// follows ceph/ceph/blob/v20.2.4/src/mgr/DaemonState.cc
-// DaemonPerfCounters::update): r's declarations are added and its
-// withdrawals removed, and Packed must be one 1/1 structure holding exactly
-// the values of the resulting paths in ascending order. A stock MGR decodes
-// that buffer in its dispatcher without catching a decode error, so a
-// report that fails there, an empty Packed included, aborts the MGR; such a
-// report is refused here with cephosd.ErrOSDControlContent and nothing is sent.
-// The session's declarations advance only when the report's frame was
-// written (nil) or its write started and failed (a messenger.OutcomeUnknownError,
-// after which the MGR may hold them); on every other error, an encoding
-// refusal included, nothing reached the MGR and they stay as they were.
-// A stock MGR keeps the first type declared for a path by any daemon; a
-// consumer that declares a known path with another type is not detected.
-func (m *ManagerSession) SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error {
-	m.reports.Lock()
-	defer m.reports.Unlock()
-	next := m.counters.Clone()
-	if _, err := next.Apply(r); err != nil {
-		return fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, err)
-	}
-	message, err := mgr.EncodeMgrDaemonReport(r, m.peer.limit)
+// DialManager tries the supplied msgr2 addresses in order with this daemon's
+// tickets. The context bounds setup only. The caller owns Close and any reconnect.
+func (o *Daemon) DialManager(ctx context.Context, dial presence.ManagerDial) (ManagerSession, error) {
+	role := daemoncore.ManagerRole[ControlMessage]{Name: strconv.FormatInt(int64(o.id), 10), Identity: policy.DaemonIdentity{EntityType: uint8(ceph.EntityTypeOSD), ID: uint64(o.id), Addresses: o.role.public, Supported: policy.OSDMgrFeatures, Required: policy.OSDPeerRequiredFeatures}, Expire: osdPeerExpired, Generation: func() uint64 { return o.generations.Add(1) }, Receive: o.managerDelivery}
+	session, err := daemoncore.DialManager(ctx, o.core, role, dial)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	err = m.peer.send(ctx, message, nil)
-	var unknown *messenger.OutcomeUnknownError
-	if err == nil || errors.As(err, &unknown) {
-		m.counters = next
-	}
-	return err
+	return &managerSession{session}, nil
+}
+func (o *Daemon) managerDelivery(gen uint64, limit uint32) daemoncore.Delivery {
+	return daemoncore.QueueDelivery(o.role.maxInboundBytes, func(msg message.Message) (ControlMessage, error) {
+		return decodeOSDControl(msg, uint8(ceph.EntityTypeMgr), gen, limit)
+	}, func() error { return ErrInboundOverflow })
 }
 
-// SendPGStats sends MPGStats 2/1 with the consumer's epoch, statistics and
-// PaxosVersion preserved.
-func (m *ManagerSession) SendPGStats(ctx context.Context, s cephmgr.PGStatsData) error {
-	message, err := mgr.EncodePGStatsRaw(s, m.peer.limit)
-	return m.peer.send(ctx, message, err)
+type managerSession struct {
+	*daemoncore.ManagerSession[ControlMessage]
+}
+
+func (m *managerSession) SendPGStats(ctx context.Context, s cephmgr.PGStatsData) error {
+	msg, err := mgr.EncodePGStatsRaw(s, m.Limit())
+	return daemoncore.SendManager(m.ManagerSession, ctx, msg, err)
 }

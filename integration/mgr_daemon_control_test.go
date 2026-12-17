@@ -183,11 +183,11 @@ type beaconLoop struct {
 	last    time.Time
 }
 
-// status reports how many beacons were queued and when the last one was.
+// status reports how many beacons were written and when the last one was.
 func (l *beaconLoop) status() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return fmt.Sprintf("%d beacons queued, last at %s, failure %v", l.sent, l.last.Format(time.RFC3339Nano), l.failure)
+	return fmt.Sprintf("%d beacons written, last at %s, failure %v", l.sent, l.last.Format(time.RFC3339Nano), l.failure)
 }
 
 func startBeaconLoop(daemon *mgr.Daemon, beacon mgr.Beacon) *beaconLoop {
@@ -201,7 +201,10 @@ func startBeaconLoop(daemon *mgr.Daemon, beacon mgr.Beacon) *beaconLoop {
 			current := l.beacon
 			l.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			err := daemon.SendBeacon(ctx, current)
+			monitor, err := daemon.Monitor(ctx)
+			if err == nil {
+				err = monitor.SendBeacon(ctx, current)
+			}
 			cancel()
 			l.mu.Lock()
 			if err != nil {
@@ -244,8 +247,17 @@ func (l *beaconLoop) close() error {
 // events it passes over.
 func nextMgrEvent(t *testing.T, ctx context.Context, daemon *mgr.Daemon, label string, ok func(mgr.MapEvent) bool) mgr.MapEvent {
 	t.Helper()
+	monitor, err := daemon.Monitor(ctx)
 	for {
-		event, err := daemon.NextMgrMap(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var event mgr.MapEvent
+		event, err = monitor.NextMgrMap(ctx)
+		if errors.Is(err, mgr.ErrMonitorExpired) {
+			monitor, err = daemon.Monitor(ctx)
+			continue
+		}
 		if err != nil {
 			t.Fatalf("MgrMap event %s: %v", label, err)
 		}
@@ -395,7 +407,7 @@ func awaitOSDHello(ctx context.Context, in <-chan connectorHello, want ceph.Addr
 // address is the advertised entry with its type and nonce
 // (awaitOSDHello). Stopping the MON that holds the session makes the
 // daemon reconnect to another MON with the same global ID; the map resent on
-// the new session is not delivered again, and native dumps keep the daemon
+// the new session reaches its new handle, and native dumps keep the daemon
 // active. Rotating MGR secret IDs are recorded across a native refresh, with
 // a surviving and a new ID, and across the MON reconnect; in-session ticket
 // renewals are counted. No key material is logged. Finally the stopped
@@ -579,7 +591,11 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 
 	// A premature available beacon from a non-active daemon.
 	premature := []ceph.Address{{Type: 2, Nonce: 1, Endpoint: netip.AddrPortFrom(netip.MustParseAddr("192.0.2.77"), 6800)}}
-	if err := daemon.SendBeacon(ctx, mgr.Beacon{Available: true, Addresses: premature}); err != nil {
+	monitor, err := daemon.Monitor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := monitor.SendBeacon(ctx, mgr.Beacon{Available: true, Addresses: premature}); err != nil {
 		t.Fatal(err)
 	}
 	null := nextMgrEvent(t, ctx, daemon, "null map", func(e mgr.MapEvent) bool { return e.Null })
@@ -730,10 +746,10 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	waitMgrDump(t, ctx, controlDir, "after-mon-loss", func(d nativeMgrDump) bool {
 		return d.ActiveGID == identity.GlobalID && d.Available && sameNativeAddresses(d.ActiveAddrs.Addrvec, advertised)
 	})
-	reconnected := waitDaemonState(t, ctx, daemon, func(s mgr.State) bool {
-		return s.StaleMgrMaps > before.StaleMgrMaps || s.MgrMapEpoch > before.MgrMapEpoch
+	reconnected := nextMgrEvent(t, ctx, daemon, "replacement session", func(e mgr.MapEvent) bool {
+		return !e.Null && e.MonitorGeneration > before.Monitor.Generation && e.Map.Epoch >= before.MgrMapEpoch
 	})
-	t.Logf("after reconnection: delivered epoch %d -> %d, maps not delivered again %d -> %d", before.MgrMapEpoch, reconnected.MgrMapEpoch, before.StaleMgrMaps, reconnected.StaleMgrMaps)
+	t.Logf("after reconnection: delivered epoch %d -> %d", before.MgrMapEpoch, reconnected.Map.Epoch)
 	if err := testcluster.ControlDaemon(ctx, controlDir, "start", "mon", monName); err != nil {
 		t.Fatal("restart MON", monName, err)
 	}

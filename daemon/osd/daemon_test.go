@@ -82,7 +82,7 @@ func newFakeOSDMon(t *testing.T, id, ticketEntity string) *daemontest.FakeMon {
 	return f
 }
 
-var testOSDPublic = []Address{{Type: 2, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6800")}, {Type: 1, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6801")}}
+var testOSDPublic = []ceph.Address{{Type: 2, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6800")}, {Type: 1, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6801")}}
 
 func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string) *Daemon {
 	t.Helper()
@@ -113,8 +113,8 @@ func TestDialOSDDaemonRefusesInvalidIdentities(t *testing.T) {
 		"leading zero":     {Identity: "osd.07", PublicAddresses: testOSDPublic},
 		"negative":         {Identity: "osd.-1", PublicAddresses: testOSDPublic},
 		"no address":       {Identity: "osd.1"},
-		"blank address":    {Identity: "osd.1", PublicAddresses: []Address{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}},
-		"bad address type": {Identity: "osd.1", PublicAddresses: []Address{{Type: 3, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}}},
+		"blank address":    {Identity: "osd.1", PublicAddresses: []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}},
+		"bad address type": {Identity: "osd.1", PublicAddresses: []ceph.Address{{Type: 3, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}}},
 	} {
 		options.Monitors, options.Key = []string{daemontest.FakeMonEndpoint}, key
 		options.DialContext = func(context.Context, string, string) (net.Conn, error) {
@@ -234,7 +234,7 @@ func TestOSDDaemonRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 
 // testManager is a Go MGR daemon of a FakeMon, listening on loopback and
 // admitting every peer, for the OSD's MGR session.
-func testManager(t *testing.T) (*mgr.Daemon, *presence.Listener) {
+func testManager(t *testing.T) (*mgr.Daemon, presence.Listener) {
 	t.Helper()
 	o := daemontest.NewFakeMon(t).Options()
 	d, err := mgr.Dial(context.Background(), mgr.Options{Monitors: o.Monitors, Identity: o.Identity, Key: o.Key, ConnectTimeout: o.ConnectTimeout,
@@ -267,7 +267,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	addresses := listener.State().Advertised
 	// The MGR publishes its side before the OSD checks SERVER_IDENT; the
 	// OSD then drops the connection.
-	if _, err := o.DialManager(daemontest.Bounded(t), 4243, addresses); err == nil {
+	if _, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: 4243, Addresses: addresses}); err == nil {
 		t.Fatal("a MGR naming another global ID was admitted")
 	}
 	stale, err := listener.Accept(daemontest.Bounded(t))
@@ -275,7 +275,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-stale.Done()
-	s, err := o.DialManager(daemontest.Bounded(t), manager.Identity().GlobalID, addresses)
+	s, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: manager.Identity().GlobalID, Addresses: addresses})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 		"missing value":        {DaemonName: "3", Declare: declare, Packed: packed()},
 		"value without a path": {DaemonName: "3", Packed: packed(1)},
 	} {
-		if err := s.SendReport(daemontest.Bounded(t), r); !errors.Is(err, cephosd.ErrOSDControlContent) {
+		if err := s.SendReport(daemontest.Bounded(t), r); !errors.Is(err, ceph.ErrDaemonClientContent) {
 			t.Fatal(name, err)
 		}
 	}
@@ -333,13 +333,13 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if err := s.SendReport(canceled, cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, cephosd.ErrOSDControlContent) {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("an unsent declaration was kept", err)
 	}
 	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, cephosd.ErrOSDControlContent) {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("a declared path without its value", err)
 	}
 	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(8)}); err != nil {
@@ -369,7 +369,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 type heartbeatPair struct {
 	server, client *Daemon
 	listener       *HeartbeatListener
-	address        Address
+	address        ceph.Address
 }
 
 func newHeartbeatPair(t *testing.T, clientTicket string, authorize func(context.Context, HeartbeatIdentity) error) *heartbeatPair {
@@ -382,8 +382,8 @@ func newHeartbeatPair(t *testing.T, clientTicket string, authorize func(context.
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.address = Address{Type: 2, Nonce: 99, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
-	p.listener, err = p.server.ListenHeartbeat(HeartbeatListenerOptions{Listener: bound, Channel: HeartbeatBack, Addresses: []Address{p.address}, Authorize: authorize})
+	p.address = ceph.Address{Type: 2, Nonce: 99, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
+	p.listener, err = p.server.ListenHeartbeat(HeartbeatListenerOptions{Listener: bound, Channel: HeartbeatBack, Addresses: []ceph.Address{p.address}, Authorize: authorize})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +391,7 @@ func newHeartbeatPair(t *testing.T, clientTicket string, authorize func(context.
 	return p
 }
 
-var testHeartbeatSelf = []Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("127.0.0.1:0")}}
+var testHeartbeatSelf = []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("127.0.0.1:0")}}
 
 func allowHeartbeat(context.Context, HeartbeatIdentity) error { return nil }
 
@@ -484,7 +484,7 @@ func TestOSDHeartbeatListenerReportsAnUnboundIdentityAndRecordsRefusals(t *testi
 	if _, err := denied.client.DialHeartbeat(daemontest.Bounded(t), HeartbeatBack, 3, denied.address, testHeartbeatSelf); err == nil {
 		t.Fatal("a listener without Authorize admitted a peer")
 	}
-	refusal, err := denied.listener.NextRefusal(daemontest.Bounded(t), 0)
+	refusal, err := denied.listener.WaitRefusal(daemontest.Bounded(t), 0)
 	if err != nil || !refusal.Refused || refusal.Entity != "osd.7" || !errors.Is(refusal.Err, ErrPeerDenied) {
 		t.Fatal("refusal", refusal, err)
 	}
@@ -495,7 +495,7 @@ func TestOSDHeartbeatListenerReportsAnUnboundIdentityAndRecordsRefusals(t *testi
 
 func TestOSDHeartbeatListenerValidatesItsOptions(t *testing.T) {
 	o := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
-	address := []Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6802")}}
+	address := []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6802")}}
 	for name, options := range map[string]HeartbeatListenerOptions{
 		"no channel":   {Addresses: address},
 		"no addresses": {Channel: HeartbeatFront},
@@ -549,7 +549,7 @@ func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
 // not change the fallback.
 func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 	f := newFakeOSDMon(t, "3", "3")
-	addresses := []Address{
+	addresses := []ceph.Address{
 		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.6:6800")},
 		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")},
 	}
@@ -575,7 +575,7 @@ func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = o.Close() })
-	if _, err := o.DialManager(daemontest.Bounded(t), 4243, addresses); err == nil {
+	if _, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: 4243, Addresses: addresses}); err == nil {
 		t.Fatal("MGR session over refused addresses")
 	}
 	mu.Lock()

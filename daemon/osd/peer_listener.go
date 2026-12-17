@@ -3,16 +3,17 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -46,17 +47,17 @@ import (
 // MON session, and the library sends nothing on its own: no reply, no map
 // share, no ack. Part 4 also decodes the client operation traffic.
 
-// Messenger names the public or cluster messenger of an OSD.
-type Messenger uint8
+// MessengerKind names the public or cluster messenger of an OSD.
+type MessengerKind uint8
 
 const (
 	// MessengerPublic is ms_public, at the public address.
-	MessengerPublic Messenger = 1
+	MessengerPublic MessengerKind = 1
 	// MessengerCluster is ms_cluster, at the cluster address.
-	MessengerCluster Messenger = 2
+	MessengerCluster MessengerKind = 2
 )
 
-func (m Messenger) String() string {
+func (m MessengerKind) String() string {
 	switch m {
 	case MessengerPublic:
 		return "public"
@@ -69,7 +70,7 @@ func (m Messenger) String() string {
 // PeerIdentity is what one accepted public session established. Cluster sessions
 // use ClusterIdentity.
 type PeerIdentity struct {
-	Messenger Messenger
+	Messenger MessengerKind
 	// Generation is the SERVER_IDENT global sequence; the Authorize hook
 	// sees 0, because none is allocated before admission.
 	Generation uint64
@@ -88,8 +89,8 @@ type PeerIdentity struct {
 	TicketExpires time.Time
 	Caps          presence.PeerCaps
 	// CLIENT_IDENT supplies the addresses, target, sequence, masks and flags.
-	Addresses     []Address
-	Target        Address
+	Addresses     []ceph.Address
+	Target        ceph.Address
 	PeerGlobalSeq uint64
 	PeerSupported uint64
 	PeerRequired  uint64
@@ -142,11 +143,11 @@ func (s *PeerSession) Close() error { return s.peer.close() }
 type PeerListenerOptions struct {
 	// Listener is the consumer's bound socket; the listener owns it.
 	Listener  net.Listener
-	Messenger Messenger
+	Messenger MessengerKind
 	// Addresses is the address vector this messenger advertises, the
 	// public addresses of the consumer's boot. A peer's
 	// CLIENT_IDENT target must belong to it.
-	Addresses      []Address
+	Addresses      []ceph.Address
 	ConnectionMode messenger.ConnectionMode
 	// Authorize admits or refuses each authenticated and identified peer
 	// (deny by default). A stock OSD refuses a ticket with empty or
@@ -167,16 +168,16 @@ type PeerListenerOptions struct {
 type PeerListenerState struct {
 	Closed     bool
 	Err        error
-	Messenger  Messenger
+	Messenger  MessengerKind
 	Bound      net.Addr
-	Advertised []Address
+	Advertised []ceph.Address
 	Handshakes int
 	Peers      int
 	Pending    int
 	Accepted   uint64
 	Refused    uint64
 	Failed     uint64
-	Recent     []ListenerRefusal
+	Recent     []presence.ListenerRefusal
 }
 
 // PeerListener accepts public sessions. Its methods are safe
@@ -220,7 +221,7 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 	limits := osdListenerLimits{MaxHandshakes: options.MaxHandshakes, MaxPeers: options.MaxPeers, MaxPendingPeers: options.MaxPendingPeers,
 		HandshakeTimeout: options.HandshakeTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize}
 	d := o.core
-	if err := limits.resolve(d, options.Messenger.String()); err != nil {
+	if err := limits.resolve(d); err != nil {
 		return fail(err)
 	}
 	l := &PeerListener{options: options}
@@ -275,10 +276,10 @@ func (l *PeerListener) Accept(ctx context.Context) (*PeerSession, error) {
 	return l.accept(ctx)
 }
 
-// NextRefusal returns the oldest kept refusal or failure record whose
+// WaitRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
-func (l *PeerListener) NextRefusal(ctx context.Context, after uint64) (ListenerRefusal, error) {
+func (l *PeerListener) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
 	return l.nextRefusal(ctx, after)
 }
 

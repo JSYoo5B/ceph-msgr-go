@@ -4,16 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -33,23 +32,6 @@ import (
 // an OSD-role listener refused, or every peer when no hook is set.
 var ErrPeerDenied = errors.New("ceph: OSD role peer not authorized")
 
-// ListenerRefusal records one connection an OSD-role listener did not
-// publish: Refused for a deliberate refusal of the listener (a refusal
-// frame, an identity, feature or authorization check), otherwise a
-// transport failure, timeout or malformed peer input. Entity is the
-// verified ticket's entity, when the handshake got that far. No key or
-// ticket bytes are kept.
-type ListenerRefusal struct {
-	Sequence uint64
-	Time     time.Time
-	Remote   netip.AddrPort
-	Stage    string
-	Refused  bool
-	Reason   string
-	Entity   string
-	Err      error
-}
-
 // osdListenerLimits are the bounds and timeouts every OSD-role listener
 // takes, with presence.ListenerOptions' meanings.
 type osdListenerLimits struct {
@@ -59,47 +41,14 @@ type osdListenerLimits struct {
 	MaxFrameSize                             uint32
 }
 
-// resolve applies the defaults and checks the bounds; what names the
-// listener in errors.
-func (l *osdListenerLimits) resolve(d *daemoncore.Daemon, what string) error {
-	options := d.Options()
-	for _, field := range []struct {
-		value      *int
-		def, limit int
-		name       string
-	}{{&l.MaxHandshakes, 16, 1024, "MaxHandshakes"}, {&l.MaxPeers, 256, 65536, "MaxPeers"}} {
-		if *field.value == 0 {
-			*field.value = field.def
-		}
-		if *field.value < 1 || *field.value > field.limit {
-			return fmt.Errorf("ceph: %s must be between 1 and %d", field.name, field.limit)
-		}
+// resolve applies the defaults and checks the bounds.
+func (l *osdListenerLimits) resolve(d *daemoncore.Daemon) error {
+	bounds := daemoncore.Bounds{
+		Handshakes: &l.MaxHandshakes, Peers: &l.MaxPeers, Pending: &l.MaxPendingPeers,
+		Handshake: &l.HandshakeTimeout, Interval: &l.KeepaliveInterval, Timeout: &l.KeepaliveTimeout,
+		Frame: &l.MaxFrameSize,
 	}
-	if l.MaxPendingPeers == 0 {
-		l.MaxPendingPeers = min(16, l.MaxPeers)
-	}
-	if l.MaxPendingPeers < 1 || l.MaxPendingPeers > l.MaxPeers {
-		return errors.New("ceph: MaxPendingPeers must be between 1 and MaxPeers")
-	}
-	if l.HandshakeTimeout == 0 {
-		l.HandshakeTimeout = 10 * time.Second
-	}
-	if l.KeepaliveInterval == 0 {
-		l.KeepaliveInterval = options.KeepaliveInterval
-	}
-	if l.KeepaliveTimeout == 0 {
-		l.KeepaliveTimeout = options.KeepaliveTimeout
-	}
-	if l.MaxFrameSize == 0 {
-		l.MaxFrameSize = options.MaxFrameSize
-	}
-	if l.HandshakeTimeout < 0 || l.KeepaliveInterval <= 0 || l.KeepaliveTimeout <= l.KeepaliveInterval {
-		return fmt.Errorf("ceph: invalid %s listener timeouts", what)
-	}
-	if l.MaxFrameSize < 1024 || l.MaxFrameSize > 1<<30 {
-		return errors.New("ceph: frame limit must be between 1 KiB and 1 GiB")
-	}
-	return nil
+	return bounds.Resolve(d.Options())
 }
 
 // osdAccepted is a published session of an OSD-role listener.
@@ -132,18 +81,15 @@ type osdAcceptor[S osdAccepted, I any] struct {
 	// acceptor registers the listener with its daemon.
 	acceptor daemoncore.Acceptor
 
-	mu         sync.Mutex
-	changed    chan struct{}
-	closed     bool
-	failure    error
-	handshakes int
-	reserved   int
-	peers      map[S]struct{}
-	pending    []S
-	accepted   uint64
-	refused    uint64
-	failed     uint64
-	recent     []ListenerRefusal
+	mu        sync.Mutex
+	changed   chan struct{}
+	closed    bool
+	failure   error
+	admission daemoncore.AdmissionLog
+	reserved  int
+	peers     map[S]struct{}
+	pending   []S
+	accepted  uint64
 }
 
 func (a *osdAcceptor[S, I]) init() {
@@ -167,7 +113,7 @@ func (a *osdAcceptor[S, I]) authorizePeer(ctx context.Context, peer messenger.Ac
 	}
 	if len(a.peers)+a.reserved >= a.limits.MaxPeers || len(a.pending)+a.reserved >= a.limits.MaxPendingPeers {
 		a.mu.Unlock()
-		return fmt.Errorf("ceph: %s peer or pending-session limit reached", a.what)
+		return fmt.Errorf("%w: %s", presence.ErrPeerLimit, a.what)
 	}
 	a.reserved++
 	*reserved = true
@@ -186,56 +132,18 @@ func (a *osdAcceptor[S, I]) authorizePeer(ctx context.Context, peer messenger.Ac
 	return nil
 }
 
-func (a *osdAcceptor[S, I]) record(r ListenerRefusal) { // mu held
-	if r.Refused {
-		a.refused++
-	} else {
-		a.failed++
-	}
-	r.Sequence = a.refused + a.failed
-	a.recent = append(a.recent, r)
-	if len(a.recent) > presence.MaxRecentRefusals {
-		a.recent = slices.Delete(a.recent, 0, len(a.recent)-presence.MaxRecentRefusals)
-	}
+func (a *osdAcceptor[S, I]) record(r presence.ListenerRefusal) {
+	a.admission.Record(r)
 	a.signal()
 }
 
 func (a *osdAcceptor[S, I]) serve() {
-	defer a.wg.Done()
-	for {
-		conn, err := a.listener.Accept()
-		if err != nil {
-			a.mu.Lock()
-			if !a.closed && a.failure == nil {
-				a.failure = err
-			}
-			a.signal()
-			a.mu.Unlock()
-			a.cancel()
-			return
-		}
-		a.mu.Lock()
-		if a.closed {
-			a.mu.Unlock()
-			_ = conn.Close()
-			return
-		}
-		if a.handshakes >= a.limits.MaxHandshakes {
-			a.record(ListenerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
-			a.mu.Unlock()
-			_ = conn.Close()
-			continue
-		}
-		a.handshakes++
-		a.wg.Add(1)
-		a.mu.Unlock()
-		go a.handshake(conn)
-	}
+	a.admission.Serve(daemoncore.Loop{Listener: a.listener, Max: a.limits.MaxHandshakes, Mu: &a.mu, Workers: &a.wg, Closed: &a.closed, Failure: &a.failure, Signal: a.signal, Cancel: a.cancel, Handshake: a.handshake})
 }
 
 func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	defer a.wg.Done()
-	remote, local := presence.RemoteOf(conn), endpointOf(conn.LocalAddr())
+	remote, local := daemoncore.RemoteOf(conn), endpointOf(conn.LocalAddr())
 	accept := a.policy
 	reserved := false
 	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
@@ -243,7 +151,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	}
 	transport, peer, err := messenger.Accept(a.ctx, conn, accept, a.limits.HandshakeTimeout)
 	a.mu.Lock()
-	a.handshakes--
+	a.admission.Finish()
 	if reserved {
 		a.reserved--
 	}
@@ -252,15 +160,7 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 		err = &messenger.AcceptError{Stage: "admission", Err: messenger.ErrClosed}
 	}
 	if err != nil {
-		refusal := ListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-		var accept *messenger.AcceptError
-		if errors.As(err, &accept) {
-			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
-		}
-		if policy.PeerTicket(peer.Auth).EntityID != "" {
-			refusal.Entity = ceph.EntityName{Type: policy.PeerTicket(peer.Auth).EntityType, ID: policy.PeerTicket(peer.Auth).EntityID}.String()
-		}
-		a.record(refusal)
+		a.record(daemoncore.AcceptRefusal(remote, peer, err))
 		a.mu.Unlock()
 		return
 	}
@@ -329,26 +229,8 @@ func (a *osdAcceptor[S, I]) terminalLocked() error {
 	return nil
 }
 
-func (a *osdAcceptor[S, I]) nextRefusal(ctx context.Context, after uint64) (ListenerRefusal, error) {
-	for {
-		a.mu.Lock()
-		for _, r := range a.recent {
-			if r.Sequence > after {
-				a.mu.Unlock()
-				return r, nil
-			}
-		}
-		err, changed := a.terminalLocked(), a.changed
-		a.mu.Unlock()
-		if err != nil {
-			return ListenerRefusal{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return ListenerRefusal{}, ctx.Err()
-		}
-	}
+func (a *osdAcceptor[S, I]) nextRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
+	return a.admission.Wait(ctx, after, &a.mu, a.terminalLocked, &a.changed)
 }
 
 // osdAcceptorCounts is the shared part of a listener's State.
@@ -358,15 +240,15 @@ type osdAcceptorCounts struct {
 	Bound                      net.Addr
 	Handshakes, Peers, Pending int
 	Accepted, Refused, Failed  uint64
-	Recent                     []ListenerRefusal
+	Recent                     []presence.ListenerRefusal
 }
 
 func (a *osdAcceptor[S, I]) counts() osdAcceptorCounts {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return osdAcceptorCounts{
-		Closed: a.closed, Err: a.failure, Bound: a.listener.Addr(), Handshakes: a.handshakes, Peers: len(a.peers),
-		Pending: len(a.pending), Accepted: a.accepted, Refused: a.refused, Failed: a.failed, Recent: slices.Clone(a.recent),
+		Closed: a.closed, Err: a.failure, Bound: a.listener.Addr(), Handshakes: a.admission.Handshakes, Peers: len(a.peers),
+		Pending: len(a.pending), Accepted: a.accepted, Refused: a.admission.Refused, Failed: a.admission.Failed, Recent: slices.Clone(a.admission.Recent),
 	}
 }
 

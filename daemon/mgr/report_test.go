@@ -132,6 +132,13 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := first.Push(daemontest.MgrMap(2, 99, false, nil, 4242)); err != nil {
+		t.Fatal(err)
+	}
+	event, err := old.NextMgrMap(ctx)
+	if err != nil || event.MonitorGeneration != old.Generation() {
+		t.Fatal(event, err)
+	}
 	_ = first.Conn.Close()
 	f.Next(t)
 	select {
@@ -148,6 +155,12 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if err != nil || current.Generation() != 2 {
 		t.Fatal("new handle", current, err)
 	}
+	if _, err := old.NextMgrMap(ctx); !errors.Is(err, ErrMonitorExpired) {
+		t.Fatal("expired map wait", err)
+	}
+	if err := old.SendBeacon(ctx, Beacon{Available: event.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("stale beacon", err)
+	}
 	if err := current.SendReport(ctx, report); err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +170,12 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 		t.Fatal("the expired handle's report was sent", n)
 	}
 	_ = d.Close()
+	if _, err := old.NextMgrMap(ctx); !errors.Is(err, ErrMonitorExpired) {
+		t.Fatal("expired map wait", err)
+	}
+	if err := old.SendBeacon(ctx, Beacon{Available: event.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("stale beacon", err)
+	}
 	if err := current.SendReport(ctx, report); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrClosed) {
 		t.Fatal("report after Close", err)
 	}
@@ -191,29 +210,29 @@ func (c stallConn) Read(p []byte) (int, error) {
 }
 
 // TestMgrMonitorQueuedReportIsWithdrawnOnClose stalls the MON's reads, so
-// the writer blocks inside one frame (a report or a keepalive) and at least
-// one of two large reports waits unstarted. Close records the end under the
+// the writer blocks inside one frame (a report, beacon or keepalive) and at least
+// two of the three large sends wait unstarted. Close records the end under the
 // daemon lock and withdraws it there: while Close is held after that record
-// and before any session fails, the unstarted report has already returned
+// and before any session fails, each unstarted send has already returned
 // ErrMonitorExpired wrapping messenger.ErrNotSent and messenger.ErrClosed, and a new report
 // is refused. A started one ends as a messenger.OutcomeUnknownError, never nil, and
-// the MON receives neither.
+// the MON receives no report.
 func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
 	gate := &stallGate{release: make(chan struct{})}
 	defer close(gate.release)
 	f.Wrap = func(c net.Conn) net.Conn { return stallConn{Conn: c, gate: gate} }
-	results := make(chan error, 2)
+	results := make(chan error, 3)
 	var h *MonitorSession
 	var early []error
 	var late error
 	hooks := &daemon.Hooks{CloseRecorded: func() {
-		for range 2 {
+		for range 3 {
 			select {
 			case err := <-results:
 				early = append(early, err)
 			case <-time.After(2 * time.Second):
-				early = append(early, errors.New("a report did not end before the sessions failed"))
+				early = append(early, errors.New("a send did not end before the sessions failed"))
 			}
 		}
 		late = h.SendReport(context.Background(), MonReport{Digest: nativeTestDigest(t, "digest-empty")})
@@ -234,6 +253,10 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	for range 2 {
 		go func() { results <- h.SendReport(ctx, big) }()
 	}
+	// A beacon must register and be withdrawn just like a report.
+	go func() {
+		results <- h.SendBeacon(ctx, Beacon{Metadata: map[string]string{"large": strings.Repeat("x", 512<<10)}})
+	}()
 	waitFor := func(ok func() bool) {
 		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
 			if time.Now().After(deadline) {
@@ -241,10 +264,10 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 			}
 		}
 	}
-	waitFor(func() bool { return hooks.PendingSends() == 2 })
+	waitFor(func() bool { return hooks.PendingSends() == 3 })
 	time.Sleep(200 * time.Millisecond) // let the writer take one into its blocked write
 	_ = d.Close()
-	if len(early) != 2 || !errors.Is(late, ErrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
+	if len(early) != 3 || !errors.Is(late, ErrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
 		t.Fatal("Close hook", early, late)
 	}
 	withdrawn := 0
@@ -258,8 +281,8 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 			t.Fatal("report outcome across Close", err)
 		}
 	}
-	if withdrawn == 0 {
-		t.Fatal("no queued report was withdrawn")
+	if withdrawn < 2 {
+		t.Fatal("queued sends were not withdrawn")
 	}
 	left := hooks.PendingSends()
 	if left != 0 {
@@ -367,7 +390,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		send     func() error
 		maxBytes uint64
 	}
-	beacon := func(b Beacon) func() error { return func() error { return d.SendBeacon(ctx, b) } }
+	beacon := func(b Beacon) func() error { return func() error { return h.SendBeacon(ctx, b) } }
 	report := func(r MonReport) func() error { return func() error { return h.SendReport(ctx, r) } }
 	rows := []row{
 		{"beacon Addresses (no endpoint)", beacon(Beacon{Addresses: addresses(ceph.Address{Type: 2})}), small},
@@ -420,7 +443,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	// Repeats of one tag fit after deduplication and are sent as that tag.
 	repeated := Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(many, false)})}
 	bytes := allocatedPerCall(func() {
-		if err := d.SendBeacon(ctx, repeated); err != nil {
+		if err := h.SendBeacon(ctx, repeated); err != nil {
 			t.Error("repeated tag beacon", err)
 		}
 	})
