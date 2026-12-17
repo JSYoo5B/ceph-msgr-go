@@ -1,5 +1,7 @@
 package policy
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 // Feature masks of the OSD daemon role's sessions (daemon/osd,
@@ -35,12 +37,12 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 // SERVER_REEF for pg_upmap_primaries and STRETCH_MODE) are not advertised:
 // a MON of such a cluster answers IDENT_MISSING_FEATURES, a reported
 // outcome.
-const OSDMonFeatures uint64 = Features | monAdmissionFeatures | 1<<0 | 1<<9 | 1<<11 | 1<<13 | 1<<14 | 1<<21 | 1<<30
+const OSDMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDHashPSPool
 
 // OSDPeerRequiredFeatures is what the OSD role requires of its MON and MGR:
 // a stock OSD's lossy_client(osd_required) policy for both (UID, PGID64,
 // OSDENC), plus MSG_ADDR2.
-const OSDPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 | 1<<13
+const OSDPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDEnc
 
 // OSDMgrFeatures is what the OSD role advertises on its MGR session: the
 // same mask a MGR acceptor advertises to an OSD (MgrOSDPeerFeatures). The
@@ -93,7 +95,7 @@ const OSDHeartbeatFeatures uint64 = Features
 // an operation on a tiered pool from a peer without it
 // (PrimaryLogPG::do_request), a rule about the peer that the consumer
 // applies to the peer's supported mask, which the session identity reports.
-const OSDPublicFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<11 | 1<<12 | 1<<13 | 1<<21 | 1<<49 | 1<<50 | 1<<56 | 1<<58
+const OSDPublicFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDReplyMux | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureServerSquid | 1<<ceph.FeatureServerTentacle | 1<<ceph.FeatureNewOSDOpEncoding | 1<<ceph.FeatureNewOSDOpReplyEncoding
 
 // OSDClusterFeatures is what the OSD role advertises on its lossless
 // cluster sessions with OSD peers, as connector and as acceptor. Beyond the
@@ -148,11 +150,11 @@ const OSDPublicFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<11 | 1<<12 | 1<<13 
 // OSD_PRIMARY_AFFINITY, SERVER_REEF and STRETCH_MODE are not advertised: a
 // stock OSD of such a cluster refuses the session at identification, which
 // OSDCluster reports as a refusal.
-const OSDClusterFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<11 | 1<<13 | 1<<14 | 1<<16 | 1<<21 | 1<<46 | 1<<50
+const OSDClusterFeatures uint64 = Features | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureOSDFadviseFlags | 1<<ceph.FeatureServerTentacle
 
 // OSDClusterRequiredFeatures is what the OSD role requires of its cluster
 // peers: a stock OSD's lossless_peer(osd_required) mask (UID, PGID64,
 // OSDENC, ceph_osd.cc) plus MSG_ADDR2. Every Tentacle OSD has the other
 // bits above; a peer without one writes forms the decoders refuse, which
 // ends the session (ErrLinkMessageRefused), not the handshake.
-const OSDClusterRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 | 1<<13
+const OSDClusterRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDEnc

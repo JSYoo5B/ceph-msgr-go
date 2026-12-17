@@ -85,21 +85,21 @@ import (
 
 const (
 	// MonPeerFeatures is what a MON-role endpoint advertises to a MON peer.
-	MonPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<14 | 1<<16 | 1<<20 | 1<<21 | 1<<31 | 1<<33 | 1<<39 | 1<<49 | 1<<50
+	MonPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerPacific | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureServerReef | 1<<ceph.FeatureServerQuincy | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureServerSquid | 1<<ceph.FeatureServerTentacle
 	// MonPeerRequiredFeatures is SERVER_LUMINOUS (21) and MSG_ADDR2.
-	MonPeerRequiredFeatures uint64 = 1<<21 | messenger.RequiredFeatures
+	MonPeerRequiredFeatures uint64 = 1<<ceph.FeatureServerLuminous | messenger.RequiredFeatures
 	// MonClientPeerFeatures is what a MON acceptor advertises to a client.
-	MonClientPeerFeatures uint64 = Features | 1<<9 | 1<<11 | 1<<12 | 1<<13 | 1<<29
+	MonClientPeerFeatures uint64 = Features | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDReplyMux | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureMDSEnc
 	// MonClientPeerRequiredFeatures is the stateless_server(0) mask.
 	MonClientPeerRequiredFeatures uint64 = messenger.RequiredFeatures
 	// MonOSDPeerFeatures is what a MON acceptor advertises to an OSD.
-	MonOSDPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<0 | 1<<9 | 1<<11 | 1<<13
+	MonOSDPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc
 	// MonMDSPeerFeatures is what a MON acceptor advertises to an MDS.
-	MonMDSPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<11 | 1<<13 | 1<<29
+	MonMDSPeerFeatures uint64 = Features | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureMDSEnc
 	// MonMgrPeerFeatures is what a MON acceptor advertises to a MGR.
-	MonMgrPeerFeatures uint64 = Features | 1<<9 | 1<<11 | 1<<13
+	MonMgrPeerFeatures uint64 = Features | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc
 	// MonMgrcFeatures is what the mon-mgrc messenger advertises to a MGR.
-	MonMgrcFeatures uint64 = Features | 1<<0 | 1<<9
+	MonMgrcFeatures uint64 = Features | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64
 )
 
 // MonRoleAuth presents a MON-role authorizer (cephx.NewMonPeerAuthorizer or
