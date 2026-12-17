@@ -53,14 +53,10 @@ func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandRe
 	if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: MDS command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case <-m.ctx.Done():
-		return result, messenger.ErrClosed
+	if err := c.core.AcquireCall(ctx, m.ctx.Done()); err != nil {
+		return result, err
 	}
+	defer c.core.ReleaseCall()
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(m.ctx, cancel)
 	defer func() { stop(); cancel() }()

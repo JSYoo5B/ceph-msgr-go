@@ -5,11 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -108,47 +109,18 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 	default:
 		return result, osd.ErrRequest
 	}
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
 	if request.Pool > math.MaxInt32 {
 		return result, osd.ErrRequest
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case <-c.core.Ctx.Done():
-		return result, messenger.ErrClosed
-	}
-	if err := ctx.Err(); err != nil {
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
 		return result, err
 	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
+	defer c.core.ReleaseCall()
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
 	msg := mon.PoolOp(fsid, request.Pool, uint32(request.Op), request.Snapshot, request.Name)
-	var s *messenger.Session
-	var reply message.Message
-	var err error
-	for {
-		if s, err = c.core.Monitor(ctx); err != nil {
-			return result, err
-		}
-		reply, err = s.Call(ctx, msg)
-		var unknown *messenger.OutcomeUnknownError
-		if errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
-			continue
-		}
-		break
-	}
+	s, reply, err := c.core.CallMonitor(ctx, msg)
 	if err != nil {
 		return result, err
 	}

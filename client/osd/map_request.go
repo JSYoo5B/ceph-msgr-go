@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"sync/atomic"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -54,14 +55,10 @@ func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest)
 			return MapBatch{}, errors.New("ceph: invalid OSD map epoch range")
 		}
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return MapBatch{}, ctx.Err()
-	case <-c.core.Ctx.Done():
-		return MapBatch{}, messenger.ErrClosed
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
+		return MapBatch{}, err
 	}
+	defer c.core.ReleaseCall()
 	c.core.Mu.Lock()
 	if c.core.Closed {
 		c.core.Mu.Unlock()

@@ -209,37 +209,10 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 	mgr := operation == managerCommand || operation == managerTell
 	tell := operation == monitorTell || operation == managerTell
 	var result ceph.Result
-	if err := ctx.Err(); err != nil {
+	if err := c.admitCommand(ctx, raw); err != nil {
 		return result, err
 	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
-	if uint64(len(raw.JSON))+uint64(len(raw.Input))+256 > uint64(c.options.MaxFrameSize) {
-		return result, fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
-	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case <-c.core.Ctx.Done():
-		return result, messenger.ErrClosed
-	}
-	// A ready slot can race cancellation or Close. Check both lifetimes
-	// again before validating JSON or copying caller-owned bulk input.
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
-	var object struct {
-		Prefix string `json:"prefix"`
-	}
-	if err := json.Unmarshal(raw.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
-		return result, errors.New("ceph: command JSON requires a string prefix")
-	}
+	defer c.core.ReleaseCall()
 	jsonCommand := string(raw.JSON)
 	input := append([]byte(nil), raw.Input...)
 	var s *messenger.Session
@@ -270,23 +243,23 @@ func (c *Client) command(ctx context.Context, raw ceph.Command, operation comman
 			return result, err
 		}
 	}
-	for {
-		if mgr {
+	if !mgr {
+		s, reply, err = c.core.CallMonitor(ctx, request)
+	} else {
+		for {
 			s, err = c.core.ManagerFor(ctx, binding)
-		} else {
-			s, err = c.core.Monitor(ctx)
+			if err != nil {
+				return result, err
+			}
+			reply, err = s.Call(ctx, request)
+			var unknown *messenger.OutcomeUnknownError
+			if binding == nil && errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
+				// Retirement rejected this call before admission. Resolve the
+				// new session; never resend a call whose transmission started.
+				continue
+			}
+			break
 		}
-		if err != nil {
-			return result, err
-		}
-		reply, err = s.Call(ctx, request)
-		var unknown *messenger.OutcomeUnknownError
-		if binding == nil && errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
-			// Retirement rejected this call before admission. Resolve the
-			// new session; never resend a call whose transmission started.
-			continue
-		}
-		break
 	}
 	if err != nil {
 		if binding != nil && errors.Is(err, ErrManagerChanged) {
@@ -310,4 +283,27 @@ func (c *Client) commandResult(s *messenger.Session, reply message.Message) (cep
 		return result, &ceph.CommandError{Code: result.Code, Message: result.Message}
 	}
 	return result, nil
+}
+
+func (c *Client) admitCommand(ctx context.Context, raw ceph.Command) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c.core.Ctx.Err() != nil {
+		return messenger.ErrClosed
+	}
+	if uint64(len(raw.JSON))+uint64(len(raw.Input))+256 > uint64(c.options.MaxFrameSize) {
+		return fmt.Errorf("ceph: command exceeds frame limit: %w", messenger.ErrLimitExceeded)
+	}
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
+		return err
+	}
+	var object struct {
+		Prefix string `json:"prefix"`
+	}
+	if err := json.Unmarshal(raw.JSON, &object); err != nil || strings.TrimSpace(object.Prefix) == "" {
+		c.core.ReleaseCall()
+		return errors.New("ceph: command JSON requires a string prefix")
+	}
+	return nil
 }
