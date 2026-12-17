@@ -645,6 +645,15 @@ which (up to v1.7.12) does not know the `queue` key.
 
 ## Trust split
 
+Automatic baseline and ARM64 checks on pull requests use the event base SHA
+(main for a PR targeting main) for change classification, planning, the
+native result gate and the final verdict. The test merge supplies scenario
+declarations and executable tests. Changes to planner and gate scripts take
+effect after landing on the target branch. Scheduled ARM64 checks use their
+own workflow revision. The PR can still edit workflow YAML and runs code in
+the test job. Review workflow changes directly, including tool selection
+and how results reach the verdict. These checks do not isolate hostile code.
+
 The request controller runs trusted code from the default branch. It records
 the pull request head once, plans that revision's rows from its Git objects
 as text (`scenario_plan.py plan --revision`) without checking it out or
@@ -717,7 +726,7 @@ branch. Each native job's summary reports, apart from its test time, the
 module archives and build outputs its restore provided and what it
 downloaded and compiled itself.
 
-The controller and the native workflow it calls are always the default
+The request controller and the native workflow it calls are always the default
 branch's, also for a manual dispatch, so a change to either is first
 exercised by the first request after it lands; no pull request can run its
 own copy. A revision from before rows were declared beside their tests (it
