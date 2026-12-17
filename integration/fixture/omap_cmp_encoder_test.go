@@ -50,11 +50,11 @@ func omapCmpEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = text
 		}
 	}
-	hash := retainedEncoderDigest(t, "../../tools/"+omapCmpEncoderSpec.wrapper)
+	hash := currentToolDigest(t, omapCmpEncoderSpec.wrapper)
 	if receipt["wrapper_sha256"] != hash {
 		t.Fatal("stored native OMAP_CMP receipt does not match its actual compiled wrapper source")
 	}
-	if receipt["build_driver_sha256"] != retainedEncoderDigest(t, "../../tools/"+omapCmpEncoderSpec.driver) {
+	if receipt["build_driver_sha256"] != currentToolDigest(t, omapCmpEncoderSpec.driver) {
 		t.Fatal("stored native OMAP_CMP receipt does not match its actual build driver")
 	}
 	return receipt, hash

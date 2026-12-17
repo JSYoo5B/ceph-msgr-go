@@ -47,7 +47,7 @@ type nativeExchange struct {
 // native plaintext and aes encodings, and natively assembled CRC-mode
 // msgr2.1 control frames (used by messenger). Regenerate on a Linux
 // amd64 Docker host with copies of tools/mgr_acceptor_native_encoder.{py,cc}
-// and tools/mon_ping_native_encoder.{py,cc} in a writable directory mounted
+// and tools/native_builder.py, native_env.py and native_features.{h,py} in a writable directory mounted
 // at /tools and a cache or empty directory at /work:
 //
 //	docker run --rm -v <tools>:/tools -v <work>:/work \
@@ -83,11 +83,11 @@ func mgrAcceptorVectors(t *testing.T) (exchanges map[string]nativeExchange, plai
 		t.Fatal("pinned native provenance missing")
 	}
 	producers := map[string]string{"mgr_acceptor_native_encoder.cc": proof.Wrapper, "mgr_acceptor_native_encoder.py": proof.Driver}
-	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

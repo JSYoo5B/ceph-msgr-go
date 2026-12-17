@@ -47,8 +47,8 @@ func mdsRequestEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = encoded
 		}
 	}
-	hash := retainedEncoderDigest(t, "../../tools/"+mdsRequestEncoderSpec.wrapper)
-	driverHash := retainedEncoderDigest(t, "../../tools/"+mdsRequestEncoderSpec.driver)
+	hash := currentToolDigest(t, mdsRequestEncoderSpec.wrapper)
+	driverHash := currentToolDigest(t, mdsRequestEncoderSpec.driver)
 	if p["wrapper_sha256"] != hash || p["build_driver_sha256"] != driverHash || p["launcher_sha256"] != driverHash {
 		t.Fatal("retained native request producer differs from source")
 	}

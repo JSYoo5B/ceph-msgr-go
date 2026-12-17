@@ -67,11 +67,11 @@ func peerVectors(t *testing.T) map[string]peerVector {
 		t.Fatal("pinned native provenance missing")
 	}
 	producers := map[string]string{"osd_role_peer_native_encoder.cc": proof.Wrapper, "osd_role_peer_native_encoder.py": proof.Driver}
-	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

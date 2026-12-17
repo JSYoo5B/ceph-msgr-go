@@ -195,8 +195,9 @@ func TestSparseReadCompoundReplicaNativeProofSourceAndSDKClosure(t *testing.T) {
 			t.Fatal("missing actual native build digest")
 		}
 	}
-	for file, want := range map[string]string{"osd_sparse_read_compound_replica_native_encoder.cc": p.Wrapper, "osd_sparse_read_compound_replica_native_encoder.py": p.Driver, "mon_ping_native_encoder.py": p.SharedDriver, "mon_ping_native_encoder.cc": p.SharedWrapper, "osd_ignore_cache_native_encoder.py": p.HelperDriver} {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
+	checkOSDBootstrap(t, p.Bootstrap)
+	for file, want := range map[string]string{"osd_sparse_read_compound_replica_native_encoder.cc": p.Wrapper, "osd_sparse_read_compound_replica_native_encoder.py": p.Driver} {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native producer/shared build source differs from proof", file)
 		}
 	}

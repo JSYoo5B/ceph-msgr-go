@@ -47,8 +47,8 @@ func mdsSessionEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = encoded
 		}
 	}
-	hash := retainedEncoderDigest(t, "../../tools/"+mdsSessionEncoderSpec.wrapper)
-	driverHash := retainedEncoderDigest(t, "../../tools/"+mdsSessionEncoderSpec.driver)
+	hash := currentToolDigest(t, mdsSessionEncoderSpec.wrapper)
+	driverHash := currentToolDigest(t, mdsSessionEncoderSpec.driver)
 	if p["wrapper_sha256"] != hash || p["build_driver_sha256"] != driverHash || p["launcher_sha256"] != driverHash {
 		t.Fatal("retained native session producer differs from source")
 	}

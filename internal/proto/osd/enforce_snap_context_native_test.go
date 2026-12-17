@@ -29,8 +29,8 @@ type enforceSnapContextNativeFixture struct {
 }
 type enforceSnapContextNativeProof struct {
 	ignoreCacheNativeProof
-	HelperDriver string                                     `json:"helper_build_driver_sha256"`
-	Fixtures     map[string]enforceSnapContextNativeFixture `json:"fixtures"`
+
+	Fixtures map[string]enforceSnapContextNativeFixture `json:"fixtures"`
 }
 
 var enforceSnapContextNativeFeatures = map[uint16]uint64{
@@ -175,8 +175,9 @@ func TestEnforceSnapContextNativeProofSourceAndSDKClosure(t *testing.T) {
 			t.Fatal("missing actual native build digest")
 		}
 	}
-	for file, want := range map[string]string{"osd_enforce_snap_context_native_encoder.cc": p.Wrapper, "osd_enforce_snap_context_native_encoder.py": p.Driver, "mon_ping_native_encoder.py": p.SharedDriver, "mon_ping_native_encoder.cc": p.SharedWrapper, "osd_ignore_cache_native_encoder.py": p.HelperDriver} {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
+	checkOSDBootstrap(t, p.Bootstrap)
+	for file, want := range map[string]string{"osd_enforce_snap_context_native_encoder.cc": p.Wrapper, "osd_enforce_snap_context_native_encoder.py": p.Driver} {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native producer/shared build source differs from proof", file)
 		}
 	}

@@ -24,8 +24,12 @@ func newOSDEncoderReceipt(t *testing.T, spec nativeEncoderSpec, prefix, buildDri
 	if err := decodeEncoderReceipt(raw, &proof); err != nil {
 		t.Fatal(err)
 	}
-	for field, file := range map[string]string{"wrapper_sha256": spec.wrapper, "build_driver_sha256": buildDriver, "launcher_sha256": spec.driver} {
-		if proof[field] != receiptToolDigest(t, prefix+"-native-provenance.json", file) {
+	sources := map[string]string{"wrapper_sha256": spec.wrapper, "build_driver_sha256": buildDriver}
+	if spec.driver != buildDriver {
+		sources["launcher_sha256"] = spec.driver
+	}
+	for field, file := range sources {
+		if proof[field] != currentToolDigest(t, file) {
 			t.Fatalf("%s %s provenance differs from %s", prefix, field, file)
 		}
 	}

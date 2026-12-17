@@ -51,11 +51,11 @@ func snapEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = text
 		}
 	}
-	hash := retainedEncoderDigest(t, "../../tools/"+snapEncoderSpec.wrapper)
+	hash := currentToolDigest(t, snapEncoderSpec.wrapper)
 	if receipt["wrapper_sha256"] != hash {
 		t.Fatal("stored native snapshot receipt does not match its actual compiled wrapper source")
 	}
-	if receipt["build_driver_sha256"] != retainedEncoderDigest(t, "../../tools/"+snapEncoderSpec.driver) {
+	if receipt["build_driver_sha256"] != currentToolDigest(t, snapEncoderSpec.driver) {
 		t.Fatal("stored native snapshot receipt does not match its actual build driver")
 	}
 	return receipt, hash

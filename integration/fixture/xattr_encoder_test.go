@@ -31,7 +31,7 @@ func TestXattrEncoderProofKeepsItsOwnSourceAndVectorSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hash := retainedEncoderDigest(t, "../../tools/osd_xattr_native_encoder.cc")
+	hash := currentToolDigest(t, "osd_xattr_native_encoder.cc")
 	path := filepath.Join(t.TempDir(), "xattr-proof.log")
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)

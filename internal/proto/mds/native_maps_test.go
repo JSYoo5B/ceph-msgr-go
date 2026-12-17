@@ -152,7 +152,7 @@ func TestNativeMapProvenanceMatchesCurrentSourcesAndSegments(t *testing.T) {
 		t.Fatal("native proof lacks pinned source, cleanup or decoder")
 	}
 	for _, producer := range []struct{ hash, file string }{{proof.Wrapper, "mds_map_native_encoder.cc"}, {proof.Driver, "mds_map_native_encoder.py"}, {proof.Launcher, "mds_map_native_encoder.py"}} {
-		if prototest.RetainedEncoderDigest(t, "../../../tools/"+producer.file) != producer.hash {
+		if prototest.EncoderDigest(t, "../../../tools/"+producer.file) != producer.hash {
 			t.Fatal("native map producer hash differs", producer.file)
 		}
 	}

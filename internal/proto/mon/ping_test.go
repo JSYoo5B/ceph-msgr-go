@@ -159,7 +159,7 @@ func TestPingNativeSourceProducerVectors(t *testing.T) {
 		}
 	}
 	for _, source := range []struct{ path, hash string }{{"mon_ping_native_encoder.cc", proof.WrapperSHA}, {"mon_ping_native_encoder.py", proof.DriverSHA}} {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", source.path)) != source.hash {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", source.path)) != source.hash {
 			t.Fatal("native producer source differs from frozen proof", source.path)
 		}
 	}

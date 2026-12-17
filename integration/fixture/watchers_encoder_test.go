@@ -22,7 +22,7 @@ func TestWatchersEncoderPinnedProofAndCorruption(t *testing.T) {
 			t.Fatal(err)
 		}
 		for field, name := range map[string]string{"build_driver_sha256": allocHintEncoderSpec.driver, "launcher_sha256": watchersEncoderSpec.driver} {
-			if receipt[field] != receiptToolDigest(t, "watchers-native-provenance.json", name) {
+			if receipt[field] != currentToolDigest(t, name) {
 				t.Fatal("native driver differs from receipt", field)
 			}
 		}
@@ -45,7 +45,7 @@ func TestWatchersEncoderPinnedProofAndCorruption(t *testing.T) {
 				f[segment+"_hex"] = text
 			}
 		}
-		hash := retainedEncoderDigest(t, "../../tools/"+watchersEncoderSpec.wrapper)
+		hash := currentToolDigest(t, watchersEncoderSpec.wrapper)
 		if corrupt {
 			delete(receipt, "native_payload_decoder_verified")
 		}

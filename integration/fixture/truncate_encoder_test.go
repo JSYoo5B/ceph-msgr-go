@@ -49,7 +49,7 @@ func truncateEncoderReceipt(t *testing.T) (map[string]any, string) {
 		}
 	}
 	for field, file := range map[string]string{"wrapper_sha256": truncateEncoderSpec.wrapper, "build_driver_sha256": truncateEncoderSpec.driver} {
-		if receipt[field] != retainedEncoderDigest(t, "../../tools/"+file) {
+		if receipt[field] != currentToolDigest(t, file) {
 			t.Fatal("stored native truncate-field receipt does not match its compiled source", file)
 		}
 	}

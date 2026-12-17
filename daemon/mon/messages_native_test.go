@@ -51,8 +51,7 @@ type monServiceVector struct {
 //
 // Regenerate on a Linux amd64 Docker host with copies of
 // tools/mon_service_native_encoder.{py,cc} and
-// tools/mon_ping_native_encoder.{py,cc} (the MPing bootstrap builds the
-// pinned SDK and library) in a writable directory mounted at /tools, and
+// tools/native_builder.py, native_env.py and native_features.{h,py} in a writable directory mounted at /tools, and
 // an empty /work:
 //
 //	docker run --rm -v <tools>:/tools -v <work>:/work --entrypoint python3 \
@@ -106,11 +105,11 @@ func monServiceVectors(t *testing.T) map[string]monServiceVector {
 		digest(value)
 	}
 	producers := map[string]string{"mon_service_native_encoder.cc": proof.Wrapper, "mon_service_native_encoder.py": proof.Driver}
-	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

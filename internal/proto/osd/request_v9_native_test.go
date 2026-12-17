@@ -133,7 +133,7 @@ func TestRequestV9RetainedNativeProofIsCurrentAndClosed(t *testing.T) {
 		t.Fatal("native canonical feature-selection control missing")
 	}
 	for file, want := range map[string]string{"osd_request_v9_native_encoder.cc": proof.Wrapper, "osd_request_v9_native_encoder.py": proof.Driver} {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native v9 source differs from actual build", file)
 		}
 	}

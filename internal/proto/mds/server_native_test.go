@@ -41,7 +41,7 @@ type mdsServerVector struct {
 // a client sends them, and MClientCaps without MDS_INLINE_DATA and
 // MClientReclaimReply as an MDS sends them. Regenerate on a Linux amd64
 // Docker host with copies of tools/mds_server_native_encoder.{py,cc} and
-// tools/mon_ping_native_encoder.{py,cc} in a writable directory mounted at
+// tools/native_builder.py, native_env.py and native_features.{h,py} in a writable directory mounted at
 // /tools and an empty /work:
 //
 //	docker run --rm -v <tools>:/tools -v <work>:/work --entrypoint python3 \
@@ -75,11 +75,11 @@ func mdsServerVectors(t *testing.T) map[string]mdsServerVector {
 		t.Fatal("pinned native provenance missing")
 	}
 	producers := map[string]string{"mds_server_native_encoder.cc": proof.Wrapper, "mds_server_native_encoder.py": proof.Driver}
-	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

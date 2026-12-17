@@ -143,8 +143,9 @@ func TestInventoryOperationsRetainFreshNativeRequests(t *testing.T) {
 			t.Fatal("native proof lacks the archive hash of", name)
 		}
 	}
+	checkOSDBootstrap(t, proof.Bootstrap)
 	for name, want := range map[string]string{"osd_inventory_native_encoder.cc": proof.Wrapper, "osd_inventory_native_encoder.py": proof.Driver} {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", name)) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", name)) != want {
 			t.Fatalf("native proof does not bind the committed %s", name)
 		}
 	}

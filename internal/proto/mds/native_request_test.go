@@ -659,7 +659,7 @@ func TestNativeRequestProvenanceMatchesCurrentSourcesAndSegments(t *testing.T) {
 		t.Fatal("native request proof lacks pinned source, cleanup or decoder")
 	}
 	for _, producer := range []struct{ hash, file string }{{proof.Wrapper, "mds_request_native_encoder.cc"}, {proof.Driver, "mds_request_native_encoder.py"}, {proof.Launcher, "mds_request_native_encoder.py"}} {
-		if prototest.RetainedEncoderDigest(t, "../../../tools/"+producer.file) != producer.hash {
+		if prototest.EncoderDigest(t, "../../../tools/"+producer.file) != producer.hash {
 			t.Fatal("native request producer hash differs", producer.file)
 		}
 	}

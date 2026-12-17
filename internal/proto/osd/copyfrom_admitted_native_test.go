@@ -143,8 +143,9 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 		!proof.Canonical || !proof.Decoder || !proof.Header || proof.SDK.Option != "WITH_JAEGER=OFF" || proof.SDK.HaveJaeger {
 		t.Fatal("requires exactly 21 COPY_FROM requests from the pinned amd64 SDK without tracing")
 	}
+	checkOSDBootstrap(t, proof.Bootstrap)
 	for file, want := range map[string]string{"osd_copy_from_admitted_native_encoder.cc": proof.Wrapper, "osd_copy_from_admitted_native_encoder.py": proof.Driver} {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native copy source differs from the actual build", file)
 		}
 	}

@@ -105,7 +105,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	}
 	// A shared SDK cache can retain every oracle target. Supply all original
 	// wrapper sources during configuration, then build only the selected target.
-	files := []string{spec.driver, allocHintEncoderSpec.driver, "native_env.py", "native_builder.py", "native_features.h", "native_features.py"}
+	files := append([]string{spec.driver, allocHintEncoderSpec.driver}, encoderInputs[:]...)
 	for _, suite := range nativeEncoders {
 		files = append(files, suite.wrapper)
 	}
@@ -138,6 +138,9 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	if err != nil {
 		return err
 	}
+	if err := verifyEncoderInputs(filepath.Join(root, "tools"), proof); err != nil {
+		return err
+	}
 	if spec.kind != osdEncoder {
 		driver, err := os.ReadFile(filepath.Join(root, "tools", spec.driver))
 		if err != nil {
@@ -160,5 +163,24 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 		return err
 	}
 	fmt.Println("Native front/data/header proof:", *output)
+	return nil
+}
+
+var encoderInputs = [...]string{"native_builder.py", "native_env.py", "native_features.h", "native_features.py"}
+
+func verifyEncoderInputs(dir string, proof map[string]any) error {
+	inputs, ok := proof["bootstrap_sources_sha256"].(map[string]any)
+	if !ok || len(inputs) != len(encoderInputs) {
+		return errors.New("native SDK input set differs")
+	}
+	for _, name := range encoderInputs {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		if inputs[name] != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return fmt.Errorf("native SDK input differs: %s", name)
+		}
+	}
 	return nil
 }

@@ -79,24 +79,23 @@ type ignoreCacheNativeFixture struct {
 }
 
 type ignoreCacheNativeProof struct {
-	Commit        string `json:"ceph_commit"`
-	Image         string `json:"image"`
-	Architecture  string `json:"build_architecture"`
-	Archive       string `json:"source_archive_sha256"`
-	Config        string `json:"generated_config_sha256"`
-	Cache         string `json:"cmake_cache_sha256"`
-	Binary        string `json:"binary_sha256"`
-	Library       string `json:"native_library_sha256"`
-	Compiler      string `json:"compiler_binary_sha256"`
-	Wrapper       string `json:"wrapper_sha256"`
-	Driver        string `json:"build_driver_sha256"`
-	SharedDriver  string `json:"shared_build_driver_sha256"`
-	SharedWrapper string `json:"shared_wrapper_sha256"`
-	Canonical     bool   `json:"canonical_message_encode_verified"`
-	Decoder       bool   `json:"native_payload_decoder_verified"`
-	Header        bool   `json:"native_message_header_verified"`
-	BuildLog      string `json:"build_log_sha256"`
-	Execution     struct {
+	Commit       string            `json:"ceph_commit"`
+	Image        string            `json:"image"`
+	Architecture string            `json:"build_architecture"`
+	Archive      string            `json:"source_archive_sha256"`
+	Config       string            `json:"generated_config_sha256"`
+	Cache        string            `json:"cmake_cache_sha256"`
+	Binary       string            `json:"binary_sha256"`
+	Library      string            `json:"native_library_sha256"`
+	Compiler     string            `json:"compiler_binary_sha256"`
+	Wrapper      string            `json:"wrapper_sha256"`
+	Driver       string            `json:"build_driver_sha256"`
+	Bootstrap    map[string]string `json:"bootstrap_sources_sha256"`
+	Canonical    bool              `json:"canonical_message_encode_verified"`
+	Decoder      bool              `json:"native_payload_decoder_verified"`
+	Header       bool              `json:"native_message_header_verified"`
+	BuildLog     string            `json:"build_log_sha256"`
+	Execution    struct {
 		Start           string `json:"start"`
 		End             string `json:"end"`
 		Name            string `json:"name"`
@@ -176,7 +175,7 @@ func ignoreCacheNativeBytes(t *testing.T, encoded, hash string) []byte {
 // enforce-snap-context and inventory) are regenerated the same way: copy the driver
 // tools/osd_<suite>_native_encoder.py (suite name with underscores, such as
 // osd_cache_op_native_encoder.py), its .cc wrapper,
-// tools/mon_ping_native_encoder.{py,cc} and tools/osd_ignore_cache_native_encoder.py
+// tools/native_builder.py, native_env.py and native_features.{h,py}
 // into one directory and run, on a Linux amd64 Docker host with an empty work
 // directory (an existing encoded output is refused),
 //
@@ -299,8 +298,9 @@ func TestIgnoreCacheNativeProofSourceAndSDKClosure(t *testing.T) {
 			t.Fatal("missing actual native build digest")
 		}
 	}
-	for file, want := range map[string]string{"osd_ignore_cache_native_encoder.cc": p.Wrapper, "osd_ignore_cache_native_encoder.py": p.Driver, "mon_ping_native_encoder.py": p.SharedDriver, "mon_ping_native_encoder.cc": p.SharedWrapper} {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
+	checkOSDBootstrap(t, p.Bootstrap)
+	for file, want := range map[string]string{"osd_ignore_cache_native_encoder.cc": p.Wrapper, "osd_ignore_cache_native_encoder.py": p.Driver} {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native producer/build source differs from retained proof", file)
 		}
 	}
@@ -319,6 +319,18 @@ func TestIgnoreCacheNativeProofSourceAndSDKClosure(t *testing.T) {
 		archive, archiveErr := hex.DecodeString(module.Archive)
 		if err != nil || archiveErr != nil || len(commit) != 20 || len(archive) != 32 {
 			t.Fatal("missing pinned submodule evidence", path)
+		}
+	}
+}
+
+func checkOSDBootstrap(t *testing.T, inputs map[string]string) {
+	t.Helper()
+	if len(inputs) != len(prototest.EncoderInputs) {
+		t.Fatal("native SDK input set differs")
+	}
+	for _, name := range prototest.EncoderInputs {
+		if inputs[name] != prototest.EncoderDigest(t, filepath.Join("..", "..", "..", "tools", name)) {
+			t.Fatal("native SDK input differs", name)
 		}
 	}
 }

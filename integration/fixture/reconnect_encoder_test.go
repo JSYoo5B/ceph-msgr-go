@@ -47,8 +47,8 @@ func mdsReconnectEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = encoded
 		}
 	}
-	hash := retainedEncoderDigest(t, "../../tools/"+mdsReconnectEncoderSpec.wrapper)
-	driverHash := retainedEncoderDigest(t, "../../tools/"+mdsReconnectEncoderSpec.driver)
+	hash := currentToolDigest(t, mdsReconnectEncoderSpec.wrapper)
+	driverHash := currentToolDigest(t, mdsReconnectEncoderSpec.driver)
 	if p["wrapper_sha256"] != hash || p["build_driver_sha256"] != driverHash || p["launcher_sha256"] != driverHash {
 		t.Fatal("retained native reconnect producer differs from source")
 	}

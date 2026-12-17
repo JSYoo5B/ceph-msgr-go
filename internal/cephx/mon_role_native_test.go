@@ -371,7 +371,7 @@ type monRoleProvenance struct {
 // on a Linux amd64 Docker host: build this package's test binary for
 // linux/amd64 (CGO_ENABLED=0 go test -c -o <dir>/cephx.test ./internal/cephx),
 // put copies of tools/mon_role_native_encoder.{py,cc} and
-// tools/mon_ping_native_encoder.{py,cc} in a writable directory mounted at
+// tools/native_builder.py, native_env.py and native_features.{h,py} in a writable directory mounted at
 // /tools, the binary at /oracle and a cache or empty directory at /work:
 //
 //	docker run --rm -v <tools>:/tools -v <work>:/work -v <dir>:/oracle \
@@ -393,15 +393,15 @@ func monRoleVectors(t *testing.T) monRoleProvenance {
 	}
 	if proof.Commit != "7f793731f1b39eb4f465e960113d2363c311b964" ||
 		proof.Image != "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9" ||
-		proof.Architecture != "x86_64" || !proof.Loader || len(proof.Wrapper) != 64 || len(proof.Driver) != 64 || len(proof.Bootstrap) != 2 {
+		proof.Architecture != "x86_64" || !proof.Loader || len(proof.Wrapper) != 64 || len(proof.Driver) != 64 || len(proof.Bootstrap) != len(prototest.EncoderInputs) {
 		t.Fatal("MON-role native provenance identity")
 	}
 	producers := map[string]string{"mon_role_native_encoder.cc": proof.Wrapper, "mon_role_native_encoder.py": proof.Driver}
-	for _, path := range []string{"mon_ping_native_encoder.py", "mon_ping_native_encoder.cc"} {
+	for _, path := range prototest.EncoderInputs {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
+		if prototest.EncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from the recorded vectors", path)
 		}
 	}
