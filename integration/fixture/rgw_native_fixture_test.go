@@ -24,7 +24,7 @@ func rgwNativeStartFixture(t *testing.T, ctx context.Context, managers int) (*rg
 	}
 	// This go test process is a child of the runner, so its Testcontainers
 	// session differs from the one the runner announced; announce it too
-	// before the cluster exists (session.go). Output written here reaches
+	// before the cluster exists. Output written here reaches
 	// the job log through the runner's test2json copy.
 	announceSession(os.Stdout)
 	config := filepath.Join(t.TempDir(), "rgw-checkpoint.conf")

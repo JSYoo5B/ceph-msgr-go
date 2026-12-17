@@ -33,13 +33,11 @@ type nativeMDSCephFSCompletionPlan struct {
 	FencedPayloadHex string   `json:"fenced_payload_hex"`
 	ReconnectTimeout string   `json:"reconnect_timeout"`
 	SplitFiles       []string `json:"split_files"`
-	// Charmap is the charmap acceptance's plan (mds_cephfs_charmap_test.go).
+	// Charmap is the charmap acceptance's plan.
 	Charmap nativeMDSCephFSCharmapPlan `json:"charmap"`
-	// Consumer is the consumer-request acceptance's plan
-	// (mds_cephfs_consumer_requests_test.go).
+	// Consumer is the consumer-request acceptance's plan.
 	Consumer nativeMDSCephFSConsumerPlan `json:"consumer"`
-	// Inode is the inode-request acceptance's plan
-	// (mds_cephfs_inode_requests_test.go).
+	// Inode is the inode-request acceptance's plan.
 	Inode nativeMDSCephFSInodePlan `json:"inode"`
 }
 

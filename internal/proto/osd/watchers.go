@@ -2,9 +2,11 @@ package osd
 
 import (
 	"errors"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"math"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -51,7 +53,7 @@ func DecodeWatchers(data []byte) ([]cephosd.Watcher, error) {
 			item.Fail(wire.ErrVersion)
 		}
 		entries[i] = cephosd.Watcher{NameType: item.U8(), NameNumber: int64(item.U64()), Cookie: item.U64(), TimeoutSeconds: item.U32()}
-		entries[i].Address = ceph.DecodeAddress(item)
+		entries[i].Address = codec.DecodeAddress(item)
 		if err := structDone(item, ev, 2); err != nil {
 			body.Fail(err)
 		}

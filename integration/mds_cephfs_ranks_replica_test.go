@@ -295,7 +295,7 @@ func (e *ranksReplicaProbe) historicOp(rank int32) *nativeMDSCephFSHistoricOp {
 }
 
 // deferredRevoke reports whether the agent deferred a push for ino until the
-// reply that issued seq is applied (mds_cephfs_agent_test.go).
+// reply that issued seq is applied (TestCephFSCapAgentHelpers).
 func (a *cephfsCapAgent) deferredRevoke(ino uint64, seq uint32) bool {
 	note := fmt.Sprintf("deferred until the reply that issued seq %d is applied", seq)
 	for _, r := range a.snapshot().Records {

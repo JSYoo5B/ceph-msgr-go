@@ -15,7 +15,7 @@ import (
 )
 
 // Test-only receipts of the fixture's closed observe-daemon-command control
-// (integration/fixture/daemon_command_outcome.go). It reads and changes owned
+// (the daemon command outcome helpers). It reads and changes owned
 // state of one OSD, one PG of an OSD or one MDS through that daemon's admin
 // socket, independently of every Messenger connection. The command schemas
 // stay in test files.

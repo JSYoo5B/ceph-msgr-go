@@ -41,7 +41,7 @@ API_TESTS = (
     "TestCephMonOSDMapsIntegration", "TestCephMonOSDMapsRecoveryIntegration",
 )
 # The Windows fixtures, started one after another in this order (the frozen
-# Windows set W0 to W2 of #306). Each fixture runs with one catalog row's
+# Windows set W0 to W2). Each fixture runs with one catalog row's
 # environment exactly as the native workflow forwards it
 # (integration/windows-fixture.sh start runs tools/scenario_plan.py env ROW),
 # so the platform is the only difference from that Linux row, which is the

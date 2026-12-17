@@ -34,7 +34,7 @@ import (
 // journaled in rbd-base-owned.json before it is issued and is never reissued;
 // the image goes with the owned pool at cleanup. The lock protocol, payload
 // encodings and object-map decoding stay in the test-only consumer
-// (integration/rbd_lock_test.go). Native behavior relied upon:
+// (the RBD lock tests). Native behavior relied upon:
 // librbd/ImageWatcher.cc (handle_payload for AcquiredLock, ReleasedLock and
 // RequestLock), librbd/image_watcher/NotifyLockOwner.cc,
 // librbd/ExclusiveLock.cc, librbd/exclusive_lock/AutomaticPolicy.cc and
@@ -1379,7 +1379,7 @@ func rbdLockOwnerAddresses(action string, native rbdLockNative) []string {
 	return addresses
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-lock-advance-map.json",

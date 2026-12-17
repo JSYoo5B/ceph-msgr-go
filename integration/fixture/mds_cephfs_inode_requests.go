@@ -275,7 +275,7 @@ func (c *fixtureCluster) mdsCephFSInodeAct(ctx context.Context, action mdsCephFS
 	return nil
 }
 
-// saveMetadata (diagnostics.go) collects the public receipt the CephFS
+// saveMetadata collects the public receipt the CephFS
 // inode-request test writes into the control directory.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-inode-requests-results.json",

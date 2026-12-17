@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -25,7 +27,7 @@ func serviceMapShapeFront(services, daemons, metadata, tasks int, value string) 
 	}
 	daemon := wire.Encoder{}
 	daemon.U64(4242)
-	ceph.Address{}.Encode(&daemon)
+	codec.EncodeAddress(&daemon, ceph.Address{})
 	daemon.U32(9)
 	daemon.U32(1700000000)
 	daemon.U32(5)

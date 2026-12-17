@@ -16,7 +16,7 @@ import (
 // have different queue and cursor semantics and do not use this type.
 //
 // Error inspection, cancellation and Send may invoke caller code, so none of
-// them runs under client.mu.
+// them runs under client.Core.Mu.
 type monSnapshotWatch[S any] struct {
 	client *Client
 	ctx    context.Context
@@ -32,7 +32,7 @@ type monSnapshotWatch[S any] struct {
 	// identity is the authenticated client name captured with the decision.
 	register func(ctx context.Context, mon *messenger.Session, identity string) error
 
-	// All fields below are protected by client.mu.
+	// All fields below are protected by client.Core.Mu.
 	source   *messenger.Session // admitted MON this watch registered on; nil requests registration
 	observed *messenger.Session // last registered MON, retained until terminal for failure attribution
 	terminal error

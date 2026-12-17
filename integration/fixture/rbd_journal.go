@@ -40,7 +40,7 @@ import (
 // in rbd-base-owned.json before it is issued and is never reissued; the image
 // goes with the owned pool at cleanup. The journal encodings, decodings and
 // the append protocol stay in the test-only consumer
-// (integration/rbd_journal_test.go). Native behavior relied upon:
+// (the RBD journal tests). Native behavior relied upon:
 // cls/journal/cls_journal.cc, cls/journal/cls_journal_client.cc,
 // cls/journal/cls_journal_types.cc, journal/Entry.cc,
 // journal/JournalMetadata.cc, journal/JournalRecorder.cc,
@@ -72,7 +72,7 @@ var rbdJournalLostAppendActions = []string{"setup", "observe-locked", "checkpoin
 // capRBDJournalPrimaryChange admits the lost-append-reply sequence on three
 // replicated BlueStore OSDs, with a change of the acting primary before the
 // Go test resolves its unknown outcome. Its test runs alone on a fresh RBD
-// fixture of that topology (profile.go rbdReplicas), whose owned pool has a
+// fixture of that topology (rbdReplicas), whose owned pool has a
 // single PG, so that the image header, the journal header and every journal
 // object share one acting set and one primary.
 var capRBDJournalPrimaryChange = defineExclusiveCapability(fixtureRBD, "rbd-journal-primary-change",
@@ -159,7 +159,7 @@ var capRBDJournalForcedBreakPending = defineExclusiveCapability(fixtureRBD, "rbd
 // read-only observation while both are held. `force-break` breaks the lock
 // as in the forced-break sequence. `advance-map` runs no native driver: the
 // fixture raises the OSDMap epoch as the lock control's pending sequence
-// does (rbdLockAdvanceMap in rbd_lock.go), reading the OSD's operations in
+// does (rbdLockAdvanceMap in the RBD lock helpers), reading the OSD's operations in
 // flight before and after, which lets the OSD answer what it held.
 // `observe-fenced` follows the answer, `observe-new-connection` the Go
 // owner's requests on a new OSD connection, and `takeover` is the native
@@ -629,7 +629,7 @@ type rbdJournalPlan struct {
 	JournalPool string `json:"journal_pool,omitempty"`
 	// JournalSplitPGs is the multi-PG journal pool's PG count: the setup
 	// creates the image until its first rbdJournalSplitObjects journal
-	// objects hash to different PGs of it (rbd_journal_multi.go); 0 for
+	// objects hash to different PGs of it; 0 for
 	// every other plan.
 	JournalSplitPGs int               `json:"journal_split_pgs,omitempty"`
 	Pool            string            `json:"pool"`
@@ -649,8 +649,7 @@ type rbdJournalPlan struct {
 	ConcurrentEvents      []rbdJournalEvent `json:"concurrent_events"`
 	TakeoverEvents        []rbdJournalEvent `json:"takeover_events"`
 
-	// The consumer plan's producer batches and laggy-client bound
-	// (rbd_journal_consumer.go); empty and zero in every other plan.
+	// The consumer plan's producer batches and laggy-client bound; empty and zero in every other plan.
 	ProduceEvents           []rbdJournalEvent `json:"produce_events,omitempty"`
 	LaggyEvents             []rbdJournalEvent `json:"laggy_events,omitempty"`
 	MaxConcurrentObjectSets int               `json:"max_concurrent_object_sets,omitempty"`
@@ -1996,7 +1995,7 @@ func (c *fixtureCluster) rbdJournalControl(ctx context.Context, out string, fiel
 	}
 	if rbdJournalFencedAdmin(action) {
 		// The fixture's own commands and reads of the fenced-hold and
-		// pre-down restart sequences (rbd_journal_fenced.go); no driver.
+		// pre-down restart sequences; no driver.
 		key, receipt, err := c.rbdJournalFencedControl(ctx, action)
 		if key != "" {
 			result[key] = receipt
@@ -2019,7 +2018,7 @@ func (c *fixtureCluster) rbdJournalControl(ctx context.Context, out string, fiel
 		ops := c.rbdLockAdvanceOps(pool)
 		if c.profile.admits(capRBDJournalHeldPrimaryChange) || c.profile.admits(capRBDJournalErasureHeldPrimaryChange) {
 			// On three OSDs the samples are the old primary's, which holds
-			// the append (rbd_journal_held.go).
+			// the append.
 			moved := len(x.osdsMarkedOut) == 1 && x.osdsMarkedOut[0] == x.journalHeldPrimary
 			if c.profile.admits(capRBDJournalErasureHeldPrimaryChange) {
 				moved = x.journalPrimaryTemp != ""
@@ -2069,7 +2068,7 @@ func (c *fixtureCluster) rbdJournalControl(ctx context.Context, out string, fiel
 
 var _ = defineRequestControl("rbd-journal", frozenControlRank(15), (*fixtureCluster).rbdJournalControl)
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-journal-advance-map.json",

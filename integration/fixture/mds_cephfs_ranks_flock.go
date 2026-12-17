@@ -5,7 +5,7 @@ import (
 	"errors"
 )
 
-// The held-lock standby takeover (issue #10) adds one closed native probe to
+// The held-lock standby takeover adds one closed native probe to
 // the two-rank fixture: a nonblocking exclusive FLOCK of the plan file
 // mig/file-0, released at once when it acquired. It runs under its own
 // exclusive capability on a fresh fixture, whose one owned takeover hands

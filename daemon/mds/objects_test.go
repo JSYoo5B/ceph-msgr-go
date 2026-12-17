@@ -29,7 +29,7 @@ import (
 // they present, the operation subset, TIDs from one daemon counter, native
 // replies through the CLIENT OSD session's checks, raw delivery of unsolicited
 // messages and the not-sent and unknown outcomes. The stock OSD is the
-// integration test's (integration/mds_role_objects_test.go).
+// integration test's (TestCephMDSRoleObjectTrafficIntegration).
 
 type fakeMDSOSD struct {
 	mu       sync.Mutex

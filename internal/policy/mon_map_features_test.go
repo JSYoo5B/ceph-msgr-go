@@ -4,8 +4,8 @@ import "testing"
 
 // Bit 9 selects the implemented uint64 pool/PG wire representation. It does
 // not start a subscription or advertise map application/CRUSH placement.
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/include/ceph_features.h#L95
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/OSDMap.cc#L3334
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/include/ceph_features.h#L95
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/OSDMap.cc#L3334
 func TestMONMapFeaturesKeepImplementedCapabilitiesScoped(t *testing.T) {
 	const pgid64 = uint64(1 << 9)
 	const objectLocator = uint64(1 << 8)

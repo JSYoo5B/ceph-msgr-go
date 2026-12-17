@@ -18,9 +18,13 @@ import (
 )
 
 var (
-	ErrDisabled        = errors.New("ceph: MDS communication requires EnableMDS")
+	// ErrDisabled indicates that the MDS communication requires EnableMDS.
+	ErrDisabled = errors.New("ceph: MDS communication requires EnableMDS")
+	// ErrConnectionLimit reports that the MDS connection limit was reached.
 	ErrConnectionLimit = errors.New("ceph: MDS connection limit reached")
-	ErrTargetChanged   = errors.New("ceph: MDS filesystem/rank already has a different connection target")
+	// ErrTargetChanged indicates that the MDS filesystem/rank already has a different connection target.
+	ErrTargetChanged = errors.New("ceph: MDS filesystem/rank already has a different connection target")
+	// ErrIdentityChanged indicates that the MDS connection belongs to an earlier client identity.
 	ErrIdentityChanged = errors.New("ceph: MDS connection belongs to an earlier client identity")
 	// ErrAddressInUse refuses a second connection to one MDS address
 	// under another filesystem label. Every MDS connection of a client

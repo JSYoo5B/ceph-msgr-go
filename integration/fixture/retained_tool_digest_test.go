@@ -14,7 +14,7 @@ import (
 
 // retainedToolDigests are the SHA-256 digests of tool files exactly as they
 // ran when the retained receipts below were produced (main 387b9f2,
-// tools/<file>). Issue #123 changed both files so the CHECKSUM driver merges
+// tools/<file>). The CHECKSUM driver merges
 // the builder's returned proof instead of parsing captured stdout. Receipts
 // produced before that change stay bound to the bytes that actually ran; they
 // are not rehashed against the current files. Fresh receipts record and are

@@ -12,7 +12,7 @@ import (
 )
 
 // The fenced-hold and pre-down restart journal sequences extend the
-// held-request sequences of rbd_journal_held.go on the same three-OSD
+// held-request sequences of the RBD journal held helpers on the same three-OSD
 // topology:
 //
 //   - fenced hold: the replica hold, and while the Go lock owner's append
@@ -289,7 +289,7 @@ func rbdJournalFenceAddress(ctx context.Context, address string, osd int, pgid s
 	if r.Epoch, r.Down, err = ops.held.down(ctx); err != nil {
 		return r, err
 	}
-	// The PG's own map epoch is its query's (rbd_journal_held.go).
+	// The PG's own map epoch is its query's.
 	for deadline := time.Now().Add(ops.bound); ; {
 		r.Polls++
 		q, err := ops.held.query(ctx, pgid)
@@ -715,7 +715,7 @@ func (c *fixtureCluster) rbdJournalRemoveNoDown(ctx context.Context, osds []int)
 	return cleared, errors.Join(errs...)
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's sequences when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-journal-align-primary.json",

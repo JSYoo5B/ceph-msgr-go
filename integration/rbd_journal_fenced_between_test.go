@@ -7,7 +7,7 @@ import "testing"
 // primary P and waits there for one paused member when the owner is fenced,
 // and entry 1 (journal object 1) is sent only after P's PG has the map with
 // the blocklist entry, on the same connection, the one that took the lock.
-// The fence is the fenced hold's (rbd_journal_fenced_hold_test.go): the lock
+// The fence is the fenced hold's (the RBD journal fenced hold tests): the lock
 // record's exact address goes into the OSDMap blocklist, as
 // librbd/managed_lock/BreakRequest.cc send_blocklist does, and the fixture
 // waits until P's PG has a map with the entry. Entry 1's append takes the
@@ -32,10 +32,10 @@ import "testing"
 // erasure-coded cell and leaving the lock removal to native librbd. Appends
 // on a connection other than the one that took the lock, which the fence
 // covers too since every connection presents the subject's one address
-// nonce, are the fenced spread cell's (rbd_journal_fenced_spread_test.go).
+// nonce, are the fenced spread cell's (TestCephRBDJournalErasureFencedSpreadIntegration).
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 
 // TestCephRBDJournalFencedBetweenIntegration fences the subject between two
 // of its appends. After a watch ping the subject leases a pause of the last

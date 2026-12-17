@@ -17,7 +17,7 @@ import (
 )
 
 // maxDaemonLease is the longest lease the fixture accepts
-// (integration/fixture/daemon_lease.go maxDaemonLease), less a margin for
+// (maxDaemonLease), less a margin for
 // the time between this deadline and the fixture's claim of the pause.
 const maxDaemonLease = 9 * time.Minute
 
@@ -94,7 +94,7 @@ func resumeDaemon(ctx context.Context, lease *testcluster.DaemonLease) (testclus
 // An observation still outstanding at the end of the held phase is
 // abandoned, and the test fails; the fixture ends the lease by its deadline
 // all the same, also while that observation is still running in the
-// fixture (integration/fixture/daemon_lease.go), and an abandoned oracle
+// fixture (the daemon lease helpers), and an abandoned oracle
 // request reads only its own input (testcluster.ControlInput).
 type heldPause struct {
 	lease    *testcluster.DaemonLease
@@ -179,7 +179,7 @@ func writeLeaseRecord(t *testing.T, dir string, r testcluster.DaemonLeaseRecord)
 }
 
 // publishLeaseAck publishes a test double's lease acknowledgement the way
-// the fixture does (integration/fixture/daemon_lease.go publishAckData): the
+// the fixture does (publishAckData): the
 // whole record is written to a temporary file in dir and renamed to name, so
 // a lease client polling name never reads a partial record. beforeRename,
 // when set, runs with the complete temporary file in place and name not yet

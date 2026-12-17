@@ -1,4 +1,4 @@
-// Package framelink gives the packages of this module the frame reader and
+// Package framelink gives tests the frame reader and
 // writer of an established messenger.Transport. The messenger package keeps
 // them out of its exported API, because their types belong to the internal
 // frame layer, and installs the accessor from its package initialization.
@@ -14,6 +14,7 @@ var frames func(any) (*transport.Reader, *transport.Writer)
 func Install(f func(any) (*transport.Reader, *transport.Writer)) { frames = f }
 
 // Reader returns the frame reader of t, which must be a *messenger.Transport.
+// It panics for a different argument type.
 // Like the transport's other state, it belongs to the transport's owner.
 func Reader(t any) *transport.Reader {
 	r, _ := frames(t)
@@ -21,6 +22,7 @@ func Reader(t any) *transport.Reader {
 }
 
 // Writer returns the frame writer of t, which must be a *messenger.Transport.
+// It panics for a different argument type.
 // Like the transport's other state, it belongs to the transport's owner.
 func Writer(t any) *transport.Writer {
 	_, w := frames(t)

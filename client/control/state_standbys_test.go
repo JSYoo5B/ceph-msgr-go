@@ -1,12 +1,14 @@
 package control
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
@@ -16,7 +18,7 @@ import (
 func mockMgrMapWithStandbys(active cephmaps.Mgr, epoch uint32, standbys []StandbyManager) message.Message {
 	e := wire.Encoder{}
 	e.U32(epoch)
-	ceph.EncodeAddresses(&e, active.Addresses)
+	codec.EncodeAddresses(&e, active.Addresses)
 	e.U64(active.GlobalID)
 	e.U8(1)
 	e.String(active.Name)

@@ -17,12 +17,11 @@ import (
 // itself: RequestControlInput writes the data as "<Name>.<request ID>" and
 // names it on a line "input <Name>" after the request's first line, and the
 // fixture renames that file to Name only when it claims this request
-// (integration/fixture/control.go claim; integration/cluster.sh for the
+// (fixture.claim; the cluster runner for the
 // requests its loop serves). So a
 // request the test abandoned at a deadline, and that the fixture claims or
 // runs later, still reads its own input, never the input of the request
-// published after it. Private writes the file 0600, as a few inputs were
-// before; otherwise it is public evidence (WritePublicEvidence).
+// published after it. Private writes the file 0600. Otherwise it is public evidence (WritePublicEvidence).
 type ControlInput struct {
 	Name    string
 	Data    []byte
@@ -45,7 +44,7 @@ var lastRequestID struct {
 // two concurrent requests never share either. It is taken when the request
 // is published, so a request published after the publication of another
 // has returned has the higher identity: the fixture runs an action and its
-// undo in that order (integration/fixture/control.go scanRequests).
+// undo in that order (fixture.scanRequests).
 func nextRequestID() int64 {
 	lastRequestID.Lock()
 	defer lastRequestID.Unlock()
@@ -63,7 +62,7 @@ func nextRequestID() int64 {
 // request; the fixture claims a control's pending envelopes in request-ID
 // order, from one snapshot of the directory that also covers the other
 // controls it orders them against, each atomically
-// (integration/fixture/control.go scanRequests, and integration/cluster.sh
+// (fixture.scanRequests, and the cluster runner
 // pending for the requests its loop serves).
 func RequestEnvelope(request string, id int64) string {
 	return fmt.Sprintf("%s.%d.request", request, id)

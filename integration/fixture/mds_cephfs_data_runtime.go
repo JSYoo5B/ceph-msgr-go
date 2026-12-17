@@ -157,7 +157,7 @@ func (c *fixtureCluster) mdsCephFSDataReleaseDiscarded(ctx context.Context) erro
 // debug_mds and debug_ms. The cap-send client drop raises debug_ms while
 // debug-on's window holds it, so that change sets debug_ms directly and its
 // restore returns it to debug-on's level before debug-off closes the window.
-// The other options keep the native admin socket path (runtime_config.go).
+// The other options keep the native admin socket path (the runtime config helpers).
 func (c *fixtureCluster) mdsCephFSDataRuntimeConfig(d mdsFreshDaemon, kind string) *runtimeConfig {
 	var windowed []string
 	if kind == "debug-on" {

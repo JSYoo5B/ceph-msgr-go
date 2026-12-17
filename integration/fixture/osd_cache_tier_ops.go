@@ -36,7 +36,7 @@ func (c *fixtureCluster) cacheTierOpsNative(ctx context.Context) error {
 	})
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-cache-tier-ops-command.json",

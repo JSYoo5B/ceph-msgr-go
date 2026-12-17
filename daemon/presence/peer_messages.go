@@ -62,7 +62,9 @@ var ErrReplyDuplicate = errors.New("ceph: MGR reply already sent or in progress"
 // Command families a MGR receives: MMgrCommand (a client's mgr command)
 // and MCommand (a tell to this MGR). A reply goes back in the same family.
 const (
-	MgrCommandFamily  = ceph.MgrCommandMessage
+	// MgrCommandFamily selects the MgrCommand wire format.
+	MgrCommandFamily = ceph.MgrCommandMessage
+	// TellCommandFamily selects the TellCommand wire format.
 	TellCommandFamily = ceph.TellCommandMessage
 )
 

@@ -2,11 +2,13 @@ package maps
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -27,7 +29,7 @@ func monAuthFixture(release byte, authEpoch uint32) []byte {
 	e.String("a")
 	info := wire.Encoder{}
 	info.String("a")
-	ceph.EncodeAddresses(&info, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}})
+	codec.EncodeAddresses(&info, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}})
 	e.Struct(6, 1, info.Data)
 	e.U32(1)
 	e.String("a")
@@ -139,7 +141,7 @@ func TestMgrUnavailableAndActive(t *testing.T) {
 	for _, available := range []bool{false, true} {
 		e := wire.Encoder{}
 		e.U32(8)
-		ceph.EncodeAddresses(&e, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:6800")}})
+		codec.EncodeAddresses(&e, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:6800")}})
 		e.U64(99)
 		if available {
 			e.U8(1)

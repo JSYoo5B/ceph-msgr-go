@@ -3,10 +3,15 @@ package mds
 // MClientSession operations (CEPH_SESSION_*) a client receives as raw
 // session events. The numeric values are wire data.
 const (
-	SessionOpen          uint32 = 1
-	SessionStale         uint32 = 6
-	SessionRecallState   uint32 = 7
-	SessionFlushMessage  uint32 = 8
+	// SessionOpen denotes the open session message.
+	SessionOpen uint32 = 1
+	// SessionStale denotes the stale session message.
+	SessionStale uint32 = 6
+	// SessionRecallState denotes the recall state session message.
+	SessionRecallState uint32 = 7
+	// SessionFlushMessage selects the session flush message on the MDS peer session.
+	SessionFlushMessage uint32 = 8
+	// SessionForceReadOnly denotes the force read only session message.
 	SessionForceReadOnly uint32 = 10
 )
 

@@ -119,6 +119,9 @@ func internalTypeUses(fset *token.FileSet, pkg *types.Package) []string {
 			}
 			return first(types.Unalias(t))
 		case *types.Named:
+			if p := t.Obj().Pkg(); p != nil && p.Path() == modulePath+"/wire" && pkg.Path() != p.Path() && (t.Obj().Name() == "Encoder" || t.Obj().Name() == "Decoder") {
+				return t
+			}
 			if p := t.Obj().Pkg(); p != nil && internalImport(p.Path()) {
 				return t
 			}
@@ -296,6 +299,7 @@ func TestInternalTypeUsesRefusesEachForm(t *testing.T) {
 
 import (
 	"net"
+ "github.com/JSYoo5B/ceph-msgr-go/wire"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
@@ -326,6 +330,8 @@ type Iface interface{ Read() (transport.Frame, error) }
 
 type Generic[T transport.Tag | uint8] struct{}
 
+func Encode(*wire.Encoder){}
+func (Method) Decode(*wire.Decoder){}
 func Param(map[string]*transport.Reader) {}
 
 var Inferred = transport.NewWriter(nil, 0)
@@ -382,7 +388,7 @@ func OpenGeneric() hiddenGeneric[uint8] { return hiddenGeneric[uint8]{} }
 		t.Fatal(err)
 	}
 	got := internalTypeUses(fset, pkg)
-	want := []string{"type Callback", "type Embedded", "type Field", "type Generic", "type Iface", "type Method", "func Open", "func Param", "type Promoted", "type Slice", "const Typed", "var Inferred", "func GenericFunc", "type RecursiveInternal", "type GenericAlias", "var AliasArg", "func OpenGeneric"}
+	want := []string{"func Encode", "type Callback", "type Embedded", "type Field", "type Generic", "type Iface", "type Method", "func Open", "func Param", "type Promoted", "type Slice", "const Typed", "var Inferred", "func GenericFunc", "type RecursiveInternal", "type GenericAlias", "var AliasArg", "func OpenGeneric"}
 	sort.Strings(want)
 	var names []string
 	for _, g := range got {

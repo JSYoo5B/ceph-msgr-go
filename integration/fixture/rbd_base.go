@@ -35,7 +35,7 @@ import (
 // mutation is journaled before it is issued and is never reissued; cleanup
 // removes the owned pool (with its image and CRUSH rule) and both identities.
 // The image layout, header decoding and object naming stay in the test-only
-// consumer (integration/rbd_base_test.go). Native behavior relied upon:
+// consumer (the RBD base tests). Native behavior relied upon:
 // cls/rbd/cls_rbd.cc, librbd/Operations.cc (C_NotifyUpdate),
 // librbd/ImageWatcher.cc, librbd/watcher/Notifier.cc,
 // librbd/WatchNotifyTypes.cc, pybind/rbd/rbd.pyx and pybind/rados/rados.pyx
@@ -146,14 +146,13 @@ type rbdBaseScope struct {
 	setup            *rbdBaseNative
 	cleanupAttempted bool
 	cleanupErr       error
-	// The RBD write acceptance's second image in the same owned pool
-	// (rbd_write.go): its plan, the last control request and the index of
+	// The RBD write acceptance's second image in the same owned pool: its plan, the last control request and the index of
 	// the next admitted action.
 	writePlan          rbdWritePlan
 	writeLastRequestID int64
 	writeNext          int
 	// The RBD exclusive-lock acceptance's third image in the same owned
-	// pool (rbd_lock.go): its plan, the last control request and the index
+	// pool: its plan, the last control request and the index
 	// of the next admitted action.
 	lockPlan          rbdLockPlan
 	lockLastRequestID int64
@@ -164,13 +163,12 @@ type rbdBaseScope struct {
 	// entries.
 	lockOwnerAddresses []string
 	// The RBD clone acceptance's parent and clone images in the same owned
-	// pool (rbd_clone.go): their plan, the last control request and the
+	// pool: their plan, the last control request and the
 	// index of the next admitted action.
 	clonePlan          rbdClonePlan
 	cloneLastRequestID int64
 	cloneNext          int
-	// The RBD journaling acceptance's image in the same owned pool
-	// (rbd_journal.go): its plan, the last control request and the index of
+	// The RBD journaling acceptance's image in the same owned pool: its plan, the last control request and the index of
 	// the next admitted action.
 	journalPlan          rbdJournalPlan
 	journalLastRequestID int64
@@ -181,32 +179,29 @@ type rbdBaseScope struct {
 	journalImageID     string
 	osdsMarkedOut      []int
 	journalPrimaryTemp string
-	// journalPrimaryTempSecond is the multi-PG sequences' override of PG B
-	// (rbd_journal_multi.go), journalHeldSecondPrimary PG B's primary.
+	// journalPrimaryTempSecond is the multi-PG sequences' override of PG B, journalHeldSecondPrimary PG B's primary.
 	journalPrimaryTempSecond string
 	journalHeldSecondPrimary int
 	// journalPrimaryTempThird is the three-PG sequences' override of PG C.
 	journalPrimaryTempThird string
 	// journalHeldPrimary is the PG primary the held-request sequences'
-	// observe-placed found (rbd_journal_held.go), -1 before it, and
+	// observe-placed found, -1 before it, and
 	// journalHeldActing the PG's acting set it found.
 	journalHeldPrimary int
 	journalHeldActing  []int
-	// osdsNoDown are the OSDs the pre-down restart sequence flagged nodown
-	// (rbd_journal_fenced.go), recorded before the command; the cleanup
+	// osdsNoDown are the OSDs the pre-down restart sequence flagged nodown, recorded before the command; the cleanup
 	// clears the flag. journalHeldAddress is the held primary's public
 	// address when it was flagged.
 	osdsNoDown         []int
 	journalHeldAddress string
 	// The RBD group-snapshot acceptance's group and two images in the same
-	// owned pool (rbd_group.go). Its second owned pool also holds the
+	// owned pool. Its second owned pool also holds the
 	// migration acceptance's destinations, and it is the erasure-hold
 	// sequence's erasure-coded journal pool.
 	group rbdGroupState
-	// The RBD migration acceptance's images and group (rbd_migration.go).
+	// The RBD migration acceptance's images and group.
 	migration rbdMigrationState
-	// The RBD migration-sources acceptance's images
-	// (rbd_migration_sources.go).
+	// The RBD migration-sources acceptance's images.
 	migrationSources rbdMigrationSourcesState
 }
 
@@ -736,21 +731,20 @@ func (c *fixtureCluster) prepareRBDBase(ctx context.Context, out string) error {
 	}
 	if p.admits(capRBDGroupSnapshot) || p.admits(capRBDMigration) || p.admits(capRBDMigrationSources) {
 		// The group acceptance's second owned pool, for its cross-pool
-		// member (rbd_group.go), and the migration acceptance's
-		// destination pool (rbd_migration.go).
+		// member, and the migration acceptance's
+		// destination pool.
 		if err := c.prepareRBDGroupPool(ctx, ceph.PoolConfig{PGNum: pgs, Replicas: topology.poolSize, MinSize: topology.poolMinSize, Application: "rbd", NoHashPSPool: true}); err != nil {
 			return err
 		}
 	} else if p.rbdJournalMultiPG() && !p.rbdJournalMultiPGErasure() {
-		// The replicated multi-PG journal pool (rbd_journal_multi.go): the
+		// The replicated multi-PG journal pool: the
 		// owned pool's policy with the sequence's PG count.
 		if err := c.prepareRBDGroupPool(ctx, ceph.PoolConfig{PGNum: p.rbdJournalSplitPGs(), Replicas: topology.poolSize, MinSize: topology.poolMinSize, Application: "rbd",
 			NoHashPSPool: true}); err != nil {
 			return err
 		}
 	} else if p.rbdJournalErasure() {
-		// The erasure-coded journal pool of the erasure-hold sequence
-		// (rbd_journal_held.go), created as the second owned pool: k=2,
+		// The erasure-coded journal pool of the erasure-hold sequence, created as the second owned pool: k=2,
 		// m=1 over the three OSDs with overwrites, which journal appends
 		// need (osd/osd_types.h requires_aligned_append at rbdBaseSource),
 		// and one PG.
@@ -1174,7 +1168,7 @@ func (x *rbdBaseScope) removePool(ctx context.Context, cluster *ceph.Container) 
 	return pool.Remove(ctx)
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-base-cleanup.json",

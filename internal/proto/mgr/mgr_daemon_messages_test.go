@@ -21,7 +21,7 @@ import (
 // Synthetic MGR-side message tests. The byte layouts are written out from
 // the pinned MMgrReport.h, MMgrOpen.h, MMgrConfigure.h and the command
 // headers independently of the decoder under test; the native vectors are
-// in mgr_daemon_messages_native_test.go.
+// in the MGR daemon messages native tests.
 
 func le64(v uint64) []byte { return binary.LittleEndian.AppendUint64(nil, v) }
 

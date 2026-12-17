@@ -3,9 +3,12 @@ package mds
 // MMDSCacheRejoin ops (MMDSCacheRejoin::OP_*); MDCache::handle_cache_rejoin
 // aborts on any other.
 const (
-	CacheRejoinWeak   int32 = 1
+	// CacheRejoinWeak advertises weak cache references during rejoin.
+	CacheRejoinWeak int32 = 1
+	// CacheRejoinStrong advertises strong cache references during rejoin.
 	CacheRejoinStrong int32 = 2
-	CacheRejoinAck    int32 = 3
+	// CacheRejoinAck acknowledges cache rejoin.
+	CacheRejoinAck int32 = 3
 )
 
 // SubtreeBounds is one entry of an MMDSResolve subtree map

@@ -3,18 +3,20 @@ package mds
 import (
 	"context"
 	"errors"
+	"net"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"sync"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -209,7 +211,7 @@ func TestClientGlobalSequenceIncreasesAcrossMDSResumesAndReopen(t *testing.T) {
 				retried := false
 				peer.reconnect = func(f transport.Frame) (transport.Tag, []byte) {
 					d := wire.NewDecoder(f.Segments[0])
-					addresses := ceph.DecodeAddresses(d)
+					addresses := codec.DecodeAddresses(d)
 					d.U64()
 					d.U64()
 					globalSeq := d.U64()

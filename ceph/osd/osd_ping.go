@@ -8,12 +8,18 @@ import (
 // OSDPing ops (MOSDPing.h). A stock OSD sends PING, PING_REPLY and YOU_DIED;
 // the others have no pinned sender or handler and are carried as received.
 const (
-	OSDPingHeartbeat      uint8 = 0
+	// OSDPingHeartbeat carries a heartbeat.
+	OSDPingHeartbeat uint8 = 0
+	// OSDPingStartHeartbeat requests heartbeat monitoring.
 	OSDPingStartHeartbeat uint8 = 1
-	OSDPingYouDied        uint8 = 2
-	OSDPingStopHeartbeat  uint8 = 3
-	OSDPingPing           uint8 = 4
-	OSDPingReply          uint8 = 5
+	// OSDPingYouDied tells a peer it was marked down.
+	OSDPingYouDied uint8 = 2
+	// OSDPingStopHeartbeat requests an end to heartbeat monitoring.
+	OSDPingStopHeartbeat uint8 = 3
+	// OSDPingPing requests a heartbeat reply.
+	OSDPingPing uint8 = 4
+	// OSDPingReply answers a heartbeat ping.
+	OSDPingReply uint8 = 5
 )
 
 // Span is a ceph::signedspan as encoded (include/encoding.h duration

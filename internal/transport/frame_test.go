@@ -6,13 +6,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"math"
 	"net/netip"
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -269,7 +271,7 @@ func TestCephCapturedBannerAndHello(t *testing.T) {
 		t.Fatal("Ceph HELLO frame", err)
 	}
 	d := wire.NewDecoder(f.Segments[0])
-	role, address := d.U8(), ceph.DecodeAddress(d)
+	role, address := d.U8(), codec.DecodeAddress(d)
 	// The endpoint oracle is the capture socket's independent getsockname,
 	// recorded before authentication; no Go encoder generated this fixture.
 	want := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:34716")}

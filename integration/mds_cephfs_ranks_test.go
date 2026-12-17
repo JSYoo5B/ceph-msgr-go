@@ -258,7 +258,7 @@ type nativeMDSCephFSRanksNative struct {
 	Pin            *string                `json:"pin"`
 	PinSet         *string                `json:"pin_set"`
 	Entries        []nativeMDSCephFSEntry `json:"entries"`
-	// Flock is the held-lock takeover's probe (mds_cephfs_ranks_heldflock_test.go).
+	// Flock is the held-lock takeover's probe.
 	Flock *nativeMDSCephFSFlockProbe `json:"flock"`
 }
 
@@ -618,7 +618,7 @@ type ranksStatusSample struct {
 // and resubmitted under the same TID; rank 1 wrlocks the directory's filelock
 // and refuses it with -EPERM. The wrlock makes rank 0 revoke the held reply's
 // Fs; the cap agent defers that revoke until the reply is applied and then
-// acknowledges it (#273: unacknowledged, it left the filelock in sync->mix and
+// acknowledges it (unacknowledged, it left the filelock in sync->mix and
 // a GETATTR on rank 1 waited without a reply). A GETATTR sent to rank 1 is
 // answered from its replica, without a forward, with the same charmap; the
 // same GETATTR with CEPH_STAT_RSTAT is forwarded to rank 0 and answered there
@@ -1214,7 +1214,7 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		if !placed.Placement.Converged {
 			t.Fatalf("subtree %s did not converge on rank 1: %+v", cp.Dir, placed.Views)
 		}
-		// #273: inode authority, not the fragment, decides where a GETATTR
+		// Inode authority, not the fragment, decides where a GETATTR
 		// without CEPH_STAT_RSTAT runs. Rank 0 is the inode's authority and
 		// rank 1 holds a replica of it (and the fragment's authority, proven
 		// by the placement above); neither daemon forwards every request to
@@ -1259,8 +1259,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		// wrlocked the directory's filelock: rank 0 moves that lock to mix
 		// and revokes the Fs of the held reply. The agent defers the revoke,
 		// which names a reply it has not applied, and acknowledges it once
-		// the reply is applied; before #273 it dropped the revoke, and the
-		// filelock stayed in sync->mix with every replica request waiting.
+		// the reply is applied; dropping the revoke leaves the
+		// filelock in sync->mix with every replica request waiting.
 		refused := prober.start(t, "mkdir refused in the charmap directory", 0, topo.Ranks[0].GID, cmapIno, mds.Request{Op: cephmds.OpMkdir,
 			Flags: cephmds.RequestFlagWantDentry, Args: cephfsMkdirArgs(0o40755), Path: cephmds.FilePath{Ino: cmapIno, Path: "refused"}})
 		probes = append(probes, refused)

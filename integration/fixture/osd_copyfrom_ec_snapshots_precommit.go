@@ -1,11 +1,11 @@
 package main
 
-// saveMetadata (diagnostics.go) collects the public receipts of the
+// saveMetadata collects the public receipts of the
 // erasure-coded snapshot-source and EC-to-EC copy tests
-// (integration/osd_erasure_copyfrom_snapshots_test.go), the destination
+// (the OSD erasure COPY_FROM snapshots tests), the destination
 // losses on the k=3,m=1 and k=4,m=2 widths
-// (integration/osd_erasure_copyfrom_sources_test.go) and the replicated
-// pre-commit loss (integration/osd_copyfrom_precommit_test.go) when they
+// (the OSD erasure COPY_FROM sources tests) and the replicated
+// pre-commit loss (the OSD COPY_FROM precommit tests) when they
 // exist.
 var _ = collectDiagnosticFiles(
 	"osd-copyfrom-precommit-loss-results.json",

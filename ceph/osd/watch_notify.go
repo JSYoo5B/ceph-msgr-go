@@ -10,12 +10,19 @@ import "github.com/JSYoo5B/ceph-msgr-go/ceph"
 // Watch operations of CEPH_OSD_OP_WATCH (CEPH_OSD_WATCH_OP_*) and MWatchNotify
 // event opcodes (CEPH_WATCH_EVENT_*).
 const (
-	WatchUnwatch         uint8 = 0
-	WatchRegister        uint8 = 3
-	WatchReconnect       uint8 = 5
-	WatchPing            uint8 = 7
-	WatchEventNotify     uint8 = 1
-	WatchEventComplete   uint8 = 2
+	// WatchUnwatch removes a watch.
+	WatchUnwatch uint8 = 0
+	// WatchRegister registers a watch.
+	WatchRegister uint8 = 3
+	// WatchReconnect reestablishes a watch.
+	WatchReconnect uint8 = 5
+	// WatchPing keeps a watch alive.
+	WatchPing uint8 = 7
+	// WatchEventNotify delivers a notification to a watcher.
+	WatchEventNotify uint8 = 1
+	// WatchEventComplete reports notification completion.
+	WatchEventComplete uint8 = 2
+	// WatchEventDisconnect reports loss of the watch.
 	WatchEventDisconnect uint8 = 3
 )
 

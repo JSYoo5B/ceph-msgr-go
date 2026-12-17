@@ -20,7 +20,7 @@ import (
 // Multi-chunk COPY_FROM and COPY_FROM2 from an optimized erasure-coded
 // source, and a loss between the chunks of a copy onto an optimized
 // erasure-coded destination. The barrier is holdAtChunk of
-// osd_copyfrom_multichunk_sources_test.go. The pinned source (Ceph v20.2.4)
+// the OSD COPY_FROM multichunk sources tests. The pinned source (Ceph v20.2.4)
 // gives the cells their meaning:
 //
 //   - do_copy_get (src/osd/PrimaryLogPG.cc:9295-9486) on an erasure-coded
@@ -83,7 +83,7 @@ func (c copyErasureSourceCell) label() string {
 // and a fresh session reads the seed. The source head is natively the write.
 //
 // Snapshot sources and removals of the erasure-coded source, and copies onto
-// an erasure-coded destination, are in osd_erasure_copyfrom_snapshots_test.go.
+// an erasure-coded destination, are in the OSD erasure COPY_FROM snapshots tests.
 // Not verified: other widths and plugins as sources and unoptimized EC
 // sources.
 //
@@ -598,7 +598,7 @@ func checkCommitHeld(ops opsInFlightSnapshot, objecter objecterRequestsSnapshot,
 // clone's user version); and the destination primary, with replica a
 // destination shard that is neither the primary, the frozen OSD nor the
 // source primary, or with frozen the frozen OSD itself
-// (osd_erasure_copyfrom_held_test.go).
+// (the OSD erasure COPY_FROM held tests).
 type copyHeldCopy struct {
 	pinned, snapshot, replica, frozen bool
 }
@@ -698,10 +698,10 @@ type copyErasureHold struct {
 // The same cell runs on the k=3,m=1 and k=4,m=2 destinations, and the
 // interval on a replicated destination, which queues its final transaction
 // locally in the call that issues it (ReplicatedBackend.cc:551-640), is held
-// in BlueStore instead (osd_copyfrom_precommit_test.go). The EC-to-EC pairs
+// in BlueStore instead (the OSD COPY_FROM precommit tests). The EC-to-EC pairs
 // also hold the final transaction of a pinned head copy and of a copy from
 // a clone, and lose a replica in this interval instead of the primary
-// (copyHeldCopy, osd_erasure_copyfrom_held_test.go).
+// (copyHeldCopy, the OSD erasure COPY_FROM held tests).
 //
 // sourceK is zero for a replicated source and the source pool's k for an
 // erasure-coded one. The source primary reads the extents a copy-get asks

@@ -20,7 +20,7 @@ import (
 // goes onwire flagged compressed, and the client decodes the peer's compressed
 // frame and a small uncompressed frame that follows on the same connection.
 // This is the negotiation path against a test peer; live daemons decline
-// compression toward clients (internal/transport/compression.go).
+// compression toward clients (the compression helpers).
 func TestCRCHandshakePublishesAndUsesTheSelectedCompression(t *testing.T) {
 	large := transport.Frame{Tag: transport.Message, Segments: [][]byte{bytes.Repeat([]byte("compressible "), 200)}}
 	small := transport.Frame{Tag: transport.Message, Segments: [][]byte{[]byte("small")}}

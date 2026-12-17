@@ -15,11 +15,11 @@ import (
 // These independently assembled replies follow Ceph v20.2.4 at
 // 7f793731f1b39eb4f465e960113d2363c311b964; they test parsing and publication,
 // not live interoperability. CRC requests a zero-length connection secret:
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/Auth.h#L147-L154
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/Auth.h#L147-L154
 // MON encrypts that empty string and sends extra service tickets separately:
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/cephx/CephxServiceHandler.cc#L309-L345
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/cephx/CephxServiceHandler.cc#L309-L345
 // MGR replies encode version 1/nonce only when the connection secret is empty:
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/cephx/CephxProtocol.h#L324-L346
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/cephx/CephxProtocol.h#L324-L346
 
 func connectionSecretCiphertext(t *testing.T, key Key, plaintext []byte) []byte {
 	t.Helper()

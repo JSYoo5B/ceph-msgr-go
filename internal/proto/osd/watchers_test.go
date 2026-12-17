@@ -3,10 +3,12 @@ package osd
 import (
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"net/netip"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -17,7 +19,7 @@ func watcherBytes(version uint8, extra bool) []byte {
 	item.U64(42)
 	item.U64(^uint64(0))
 	item.U32(37)
-	ceph.Address{Type: 2, Nonce: 1000, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:6800"), FlowInfo: 9, ScopeID: 3}.Encode(&item)
+	codec.EncodeAddress(&item, ceph.Address{Type: 2, Nonce: 1000, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:6800"), FlowInfo: 9, ScopeID: 3})
 	if extra {
 		item.U8(0xab)
 	}

@@ -13,7 +13,7 @@ import (
 )
 
 // mgrServiceReceiptNames returns the JSON receipts the MGR service native
-// tests (integration/mgr_service_*_test.go) write with WritePublicEvidence.
+// tests (the MGR service * tests) write with WritePublicEvidence.
 // Control requests such as start-mgrs are not receipts and are not returned.
 func mgrServiceReceiptNames(t *testing.T) []string {
 	t.Helper()
