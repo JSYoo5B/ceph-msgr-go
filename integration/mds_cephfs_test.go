@@ -21,6 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 
+	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -442,7 +443,7 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 			Dials           [2]uint32                   `json:"mds_osd_dials"`
 			CaseMillis      map[string]int64            `json:"case_ms"`
 			ElapsedMilli    int64                       `json:"elapsed_ms"`
-		}{mdsFreshSource, oracle, target, gid, hex.EncodeToString(mds.CephFSClientFeatures()), hex.EncodeToString(mds.CephFSClientFeatures()), openEvidence, requests, snapshot, resumes, facts, pushes,
+		}{mdsFreshSource, oracle, target, gid, hex.EncodeToString(mdsproto.CephFSClientFeatures), hex.EncodeToString(mds.CephFSClientFeatures()), openEvidence, requests, snapshot, resumes, facts, pushes,
 			receipts, [2]uint32{dials.MDS.Load(), dials.OSD.Load()}, caseTimes, time.Since(started).Milliseconds()})
 		if err == nil && len(data) > 8<<20 {
 			err = errors.New("MDS CephFS evidence exceeds bound")
