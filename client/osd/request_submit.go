@@ -97,7 +97,7 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 		return result, messenger.ErrClosed
 	}
 	if globalID != o.globalID {
-		return result, errors.New("ceph: OSD connection belongs to an earlier client identity")
+		return result, ErrIdentityChanged
 	}
 	var fixedTID uint64
 	if request.Resubmit != nil || request.RetryAttempt != 0 {

@@ -18,7 +18,7 @@ func osdCommandReply(transaction uint64, code int32, msg string, data []byte) me
 	e := wire.Encoder{}
 	e.U32(uint32(code))
 	e.String(msg)
-	return message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, Transaction: transaction, Front: e.Data, Data: data}
+	return message.Message{Type: ceph.TellCommandReplyMessage, Version: 1, CompatVersion: 1, Transaction: transaction, Front: e.Data, Data: data}
 }
 
 // decodeOSDTell independently reads the MCommand front written by the

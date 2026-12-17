@@ -168,7 +168,7 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 		return result, osdproto.Reply{}, messenger.ErrClosed
 	}
 	if globalID != o.globalID {
-		return result, osdproto.Reply{}, errors.New("ceph: OSD connection belongs to an earlier client identity")
+		return result, osdproto.Reply{}, ErrIdentityChanged
 	}
 	reply, err := s.Call(operation, m)
 	submission := Submission{Transaction: reply.Transaction, GlobalID: o.globalID, ClientIncarnation: incarnation, MapEpoch: epoch,
