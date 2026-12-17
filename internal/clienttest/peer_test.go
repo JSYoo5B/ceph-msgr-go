@@ -39,7 +39,7 @@ func TestMonitorProofKinds(t *testing.T) {
 		if err != nil {
 			t.Fatalf("kind %d: %v / %v", kind, err, <-done)
 		}
-		tr.Conn.Close()
+		_ = tr.Conn.Close()
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}

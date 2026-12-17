@@ -658,9 +658,10 @@ func (cfg Peer) exchange(read func(transport.Tag) ([]byte, error), write func(tr
 		final = response.Data
 	} else {
 		service := ceph.EntityTypeMgr
-		if cfg.Role == 4 {
+		switch cfg.Role {
+		case 4:
 			service = ceph.EntityTypeOSD
-		} else if cfg.Role == 2 {
+		case 2:
 			service = ceph.EntityTypeMDS
 		}
 		parse := peertest.Proof{Key: key, GlobalID: cfg.ClientID, Service: service}.ReadProof
