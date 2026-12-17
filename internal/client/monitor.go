@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -93,15 +92,15 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 			return nil
 		}
 		c.restoreMonitor(s, old, wasReady, err)
+		if ctx.Err() != nil || c.Ctx.Err() != nil {
+			return errors.Join(append(failures, err)...)
+		}
 		if err == errAuthRefreshBarrier {
 			barrierRetried[candidateTarget] = true
 			seen[candidateTarget] = false
 			targets = slices.Insert(targets, i+1, candidateTarget)
 		} else {
 			failures = append(failures, err)
-		}
-		if ctx.Err() != nil || c.Ctx.Err() != nil {
-			return errors.Join(append(failures, err)...)
 		}
 	}
 	return errors.Join(failures...)
@@ -344,7 +343,7 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 			c.Mu.Unlock()
 			return nil, nil
 		}
-		changed := mgr.Name != c.MgrMap.Name || mgr.GlobalID != c.MgrMap.GlobalID || mgr.Available != c.MgrMap.Available || !reflect.DeepEqual(mgr.Addresses, c.MgrMap.Addresses)
+		changed := !BindManager(c.MgrMap, c.Auth.GlobalID).Matches(mgr, c.Auth.GlobalID)
 		old := c.Mgr
 		if changed {
 			c.Mgr = nil
