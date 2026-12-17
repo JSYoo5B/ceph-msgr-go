@@ -48,7 +48,7 @@ func TestDefaultDialerLoopbackTCP(t *testing.T) {
 				}
 				accepted <- conn
 				peerDone <- clienttest.Daemon(conn, clienttest.Peer{Action: clienttest.ControlScript,
-					FSID: fsid, Release: 20, Role: 1,
+					FSID: fsid, Role: 1,
 					Addresses: []ceph.Address{address},
 					MonMap:    clienttest.MonMapAddresses(20, fsid, []ceph.Address{address}),
 					Command: func(m message.Message) {

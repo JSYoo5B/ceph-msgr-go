@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -81,6 +82,7 @@ func replicatedReplyV8ProfileOpenWithCache(t *testing.T, profile control.OSDProf
 				return clienttest.TransportFeatures(tag, p, features)
 			}})
 			if err != nil {
+				peertest.Check(t, err)
 				return
 			}
 			peer.writer = w

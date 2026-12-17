@@ -27,7 +27,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 	fixture := &epochFixture{started: make(chan struct{})}
 	options := mockOptions(t, 20, [16]byte{1})
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: 1, Release: 20, FSID: [16]byte{1}, MonMap: clienttest.EpochMonMap(1, initialEpoch)}
+		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: 1, FSID: [16]byte{1}, MonMap: clienttest.EpochMonMap(1, initialEpoch)}
 		switch {
 		case strings.HasSuffix(endpoint, ":3300"):
 			round := fixture.monDials.Add(1)
@@ -38,7 +38,7 @@ func epochClient(t *testing.T, initialEpoch uint32, onMonDial func(context.Conte
 			}
 		case strings.HasSuffix(endpoint, ":6800"):
 			fixture.mgrDials.Add(1)
-			cfg.Role, cfg.ID = 16, 99
+			cfg = clienttest.Peer{Role: 16, ID: 99, Action: clienttest.ControlScript}
 			cfg.Command = func(m message.Message) {
 				if strings.Contains(string(m.Front), "block mutation") && fixture.mutations.Add(1) == 1 {
 					close(fixture.started)

@@ -69,7 +69,7 @@ func (f *renewalTargetFixture) dial(ctx context.Context, _, endpoint string) (ne
 		{Type: 2, Endpoint: netip.MustParseAddrPort(renewalSeedMON)},
 		{Type: 2, Endpoint: netip.MustParseAddrPort(renewalOtherMON)},
 	}
-	cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, AuthTTL: 2 * time.Second, MgrTTL: 2 * time.Second,
+	cfg := clienttest.Peer{FSID: [16]byte{1}, Role: 1, AuthTTL: 2 * time.Second, MgrTTL: 2 * time.Second,
 		MonMap: clienttest.MonMapAddresses(20, [16]byte{1}, addresses),
 		AuthProof: func(previous, secretID uint64, ticket []byte) {
 			f.mu.Lock()

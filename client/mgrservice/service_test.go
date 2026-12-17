@@ -105,7 +105,7 @@ func serviceOptions(t *testing.T, peerMGR *serviceMGR) control.Options {
 		peerMGR.connects++
 		peerMGR.mu.Unlock()
 		client, peer := net.Pipe()
-		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 16, ID: id, Service: peerMGR.handle})
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Role: 16, ID: id, Service: peerMGR.handle})
 		return client, nil
 	}
 	return options

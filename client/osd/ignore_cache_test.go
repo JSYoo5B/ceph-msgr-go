@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
@@ -151,7 +152,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 					if primary {
 						services |= ceph.EntityTypeOSD
 					}
-					cfg := clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: services, Payload: func(tag transport.Tag, p []byte) []byte {
+					cfg := clienttest.Peer{Role: 1, Services: services, Payload: func(tag transport.Tag, p []byte) []byte {
 						mask := osdproto.FeatureCachePool
 						if profile.ReplicatedPG() {
 							mask |= 1 << 30
@@ -159,6 +160,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 						return clienttest.TransportFeatures(tag, p, mask)
 					}}
 					if primary {
+						cfg.Release, cfg.FSID = 20, [16]byte{1}
 						clienttest.DaemonUntilDisconnect(t, server, cfg)
 					} else {
 						// A private MON explicitly requests its map. The general
@@ -167,6 +169,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 							defer cleanuptest.Close(server)
 							r, w, err := clienttest.Authenticate(server, cfg)
 							if err != nil {
+								peertest.Check(t, err)
 								return
 							}
 							for {
@@ -214,6 +217,7 @@ func TestOSDCachePoolPublicTransportAndUnknownMutation(t *testing.T) {
 						return clienttest.TransportFeatures(tag, p, mask)
 					}})
 					if err != nil {
+						peertest.Check(t, err)
 						return
 					}
 					peer.writer = w

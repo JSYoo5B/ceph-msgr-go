@@ -106,7 +106,7 @@ func TestManagerMixedSnapshotFailureIsNotRetried(t *testing.T) {
 		switch {
 		case strings.HasSuffix(endpoint, ":3300"):
 			client, peer := net.Pipe()
-			clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, InitialMaps: func(send func(message.Message) error) error {
+			clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{FSID: [16]byte{1}, Role: 1, InitialMaps: func(send func(message.Message) error) error {
 				if err := send(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(20, [16]byte{1})}); err != nil {
 					return err
 				}

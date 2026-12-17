@@ -82,10 +82,13 @@ type Peer struct {
 	Action func(message.Message) Action
 	// Credential overrides the default encoded test key.
 	Credential []byte
-	FSID       ceph.FSID
-	Release    byte
-	Role       uint8
-	ID         uint64
+	// FSID supplies the MON identity for map and command replies.
+	FSID ceph.FSID
+	// Release selects the generated MonMap. Set at most one of Release,
+	// MonMap and InitialMaps.
+	Release byte
+	Role    uint8
+	ID      uint64
 	// AuthDoneID overrides the assigned identity for refusal tests. ClientID
 	// remains the identity used in the service authorizer.
 	AuthDoneID  uint64
@@ -132,9 +135,17 @@ type Peer struct {
 	Mode uint32
 }
 
-// The synthetic peer exercises actual CephX state transitions and client
-// routing. It shares the Go frame codec and is not a real-Ceph wire oracle.
+// Authenticate runs only the synthetic CephX handshake. It rejects map
+// and message options, which require Daemon. It shares the Go frame codec
+// and is not a real-Ceph wire oracle.
 func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer, error) {
+	if cfg.MonMap != nil || cfg.InitialMaps != nil || cfg.Action != nil || cfg.Command != nil || cfg.Reply != nil || cfg.Service != nil || cfg.Release != 0 || cfg.FSID != (ceph.FSID{}) {
+		return nil, nil, errors.New("daemon options on a handshake-only peer")
+	}
+	return authenticate(conn, cfg)
+}
+
+func authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer, error) {
 	if cfg.Mode > 2 || cfg.Role != 1 && cfg.Role != 2 && cfg.Role != 4 && cfg.Role != 16 {
 		return nil, nil, errors.New("unsupported peer role or mode")
 	}
@@ -237,7 +248,13 @@ func (cfg Peer) identify(script *peertest.Script, i peertest.Identity) error {
 func Daemon(conn net.Conn, cfg Peer) error {
 	defer cleanuptest.Close(conn)
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := Authenticate(conn, cfg)
+	if cfg.Role != 1 && (cfg.MonMap != nil || cfg.InitialMaps != nil || cfg.FSID != (ceph.FSID{}) || cfg.Release != 0) {
+		return errors.New("MON maps on a service peer")
+	}
+	if cfg.InitialMaps != nil && cfg.MonMap != nil || cfg.Release != 0 && (cfg.InitialMaps != nil || cfg.MonMap != nil) {
+		return errors.New("conflicting MON map sources")
+	}
+	r, w, err := authenticate(conn, cfg)
 	if err != nil {
 		return err
 	}
@@ -429,7 +446,11 @@ func Dialer(t testing.TB, release byte, fsid [16]byte) func(context.Context, str
 		if strings.HasSuffix(endpoint, ":6801") {
 			role, id = 16, 100
 		}
-		DaemonUntilDisconnect(t, peer, Peer{FSID: fsid, Release: release, Role: role, ID: id, Action: ControlScript})
+		cfg := Peer{Role: role, ID: id, Action: ControlScript}
+		if role == 1 {
+			cfg.FSID, cfg.Release = fsid, release
+		}
+		DaemonUntilDisconnect(t, peer, cfg)
 		return client, nil
 	}
 }

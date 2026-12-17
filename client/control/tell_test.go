@@ -50,13 +50,17 @@ func newTellFixture(t *testing.T, fsid [16]byte, reply func(*message.Message)) *
 			f.monDial.Add(1)
 		}
 		client, peer := net.Pipe()
-		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, FSID: fsid, Release: 20, Role: role, ID: id, Reply: reply, Command: func(m message.Message) {
+		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: role, ID: id, Reply: reply, Command: func(m message.Message) {
 			f.calls.Add(1)
 			select {
 			case f.events <- tellRequest{role: role, data: m}:
 			default:
 			}
-		}})
+		}}
+		if role == 1 {
+			cfg.FSID, cfg.Release = fsid, 20
+		}
+		clienttest.DaemonUntilDisconnect(t, peer, cfg)
 		return client, nil
 	}
 	return f

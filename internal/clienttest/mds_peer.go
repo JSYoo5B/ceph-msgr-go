@@ -20,12 +20,15 @@ import (
 // answered a SESSION_RECONNECT without resuming the session.
 var ErrSessionNotResumed = errors.New("mock MDS answered SESSION_RECONNECT without resuming")
 
-// MDSMonitor is the synthetic MON, authenticated by Authenticate, of a
-// client with cfg: it sends a MonMap and an MgrMap, answers keepalives and
+// MDSMonitor is the synthetic MON, with a fixed FSID and release. It accepts
+// only MON handshake options, sends a MonMap and an MgrMap, answers keepalives and
 // answers every MON command with an empty success.
 func MDSMonitor(conn net.Conn, cfg Peer) error {
 	defer cleanuptest.Close(conn)
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	if cfg.Role != 1 {
+		return errors.New("MDS monitor requires MON role")
+	}
 	r, w, err := Authenticate(conn, cfg)
 	if err != nil {
 		return err

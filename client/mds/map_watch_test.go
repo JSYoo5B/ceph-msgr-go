@@ -55,7 +55,7 @@ type monMDSMapsTestPeer struct {
 func (p *monMDSMapsTestPeer) serve(early bool) {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Payload: func(tag transport.Tag, p []byte) []byte { return clienttest.TransportFeatures(tag, p, 1<<29) }})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Payload: func(tag transport.Tag, p []byte) []byte { return clienttest.TransportFeatures(tag, p, 1<<29) }})
 	if err != nil {
 		p.errors <- err
 		return

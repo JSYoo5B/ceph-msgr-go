@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -59,6 +60,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 					return p
 				}})
 				if err != nil {
+					peertest.Check(t, err)
 					return
 				}
 				p.writer = writer

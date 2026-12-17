@@ -19,6 +19,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -52,30 +53,32 @@ func identityTestClient(t *testing.T, ctx context.Context, cephfs bool, idents c
 		switch endpoint {
 		case "192.0.2.1:6805":
 			peer := &mdsTestPeer{conn: server, client: &mdsTestClientConn{Conn: clientPipe}, requests: make(chan message.Message, 8), done: make(chan struct{}), errors: make(chan error, 1), cephfs: cephfs}
-			go func() {
+			peertest.Run(t, server, func() error {
 				defer cleanuptest.Close(server)
 				r, _, err := clienttest.Authenticate(server, clienttest.Peer{Role: 2, CephFS: cephfs, ClientAddresses: addresses, ClientGlobalSeq: globalSeq})
 				for err == nil {
 					_, err = r.Read()
 				}
-			}()
+				return err
+			})
 			return peer.client, nil
 		case "192.0.2.1:6804", "192.0.2.2:6804":
 			id := uint64(0)
 			if endpoint == "192.0.2.2:6804" {
 				id = 1
 			}
-			go func() {
+			peertest.Run(t, server, func() error {
 				defer cleanuptest.Close(server)
 				r, _, err := clienttest.Authenticate(server, clienttest.Peer{Role: 4, ID: id, ClientAddresses: addresses, ClientGlobalSeq: globalSeq})
 				for err == nil {
 					_, err = r.Read()
 				}
-			}()
+				return err
+			})
 		default:
-			go func() {
-				_ = mdsMockMonitorServices(server, 42, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeOSD|ceph.EntityTypeMDS)
-			}()
+			peertest.Run(t, server, func() error {
+				return mdsMockMonitorServices(server, 42, ceph.EntityTypeAuth|ceph.EntityTypeMgr|ceph.EntityTypeOSD|ceph.EntityTypeMDS)
+			})
 		}
 		return clientPipe, nil
 	}

@@ -69,7 +69,7 @@ func TestMonitorTargetInferenceUsesTCPAddressFamily(t *testing.T) {
 					}
 				})
 				go func() {
-					finished <- clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Addresses: []ceph.Address{want}, MonMap: clienttest.MonMapAddresses(20, [16]byte{1}, []ceph.Address{want}), Ident: func(target ceph.Address) {
+					finished <- clienttest.Daemon(peer, clienttest.Peer{FSID: [16]byte{1}, Role: 1, Addresses: []ceph.Address{want}, MonMap: clienttest.MonMapAddresses(20, [16]byte{1}, []ceph.Address{want}), Ident: func(target ceph.Address) {
 						select {
 						case identified <- target:
 						default:

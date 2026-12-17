@@ -61,7 +61,7 @@ func (p *namedTestPeer) serve() {
 	}
 	_ = p.conn.SetDeadline(time.Now().Add(4 * time.Second))
 	trace := &namedTestTraceConn{Conn: p.conn, active: true}
-	cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: 1, ClientID: p.globalID}
+	cfg := clienttest.Peer{Role: 1, ClientID: p.globalID}
 	if !p.initial {
 		cfg.ID = 1
 		cfg.Payload = func(tag transport.Tag, payload []byte) []byte {
@@ -269,7 +269,7 @@ func namedTestFixtureFor(t *testing.T, address ceph.Address, change func(*Option
 		if endpoint == "192.0.2.1:6800" {
 			f.mgrDials.Add(1)
 			client, peer := net.Pipe()
-			clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, Role: 16, ID: 99, FSID: [16]byte{1}, ClientID: 42})
+			clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, Role: 16, ID: 99, ClientID: 42})
 			return client, nil
 		}
 		initial := endpoint == "192.0.2.1:3300"

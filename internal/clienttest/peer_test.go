@@ -7,8 +7,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,9 +54,38 @@ func TestControlScriptUsesExactPrefix(t *testing.T) {
 	}
 }
 func TestUnsupportedPeerOptions(t *testing.T) {
-	for _, cfg := range []Peer{{Role: 4, Name: "test"}, {Role: 16, Mode: 3}, {Role: 1, CephFS: true}} {
+	for _, cfg := range []Peer{
+		{Role: 4, Name: "test"}, {Role: 16, Mode: 3}, {Role: 1, CephFS: true},
+		{Role: 1, MonMap: []byte{}}, {Role: 1, InitialMaps: func(func(message.Message) error) error { return nil }},
+		{Role: 16, Action: ControlScript}, {Role: 1, Command: func(message.Message) {}}, {Role: 4, Reply: func(*message.Message) {}},
+		{Role: 16, Service: func(message.Message, func(message.Message) error) (bool, error) { return false, nil }},
+		{Role: 1, Release: 20}, {Role: 1, FSID: ceph.FSID{1}},
+	} {
 		if _, _, err := Authenticate(nil, cfg); err == nil {
 			t.Fatal("ignored options")
+		}
+	}
+}
+
+func TestMonitorAndDaemonRejectIgnoredMaps(t *testing.T) {
+	for _, tc := range []struct {
+		serve func(net.Conn, Peer) error
+		cfg   Peer
+		want  string
+	}{
+		{MDSMonitor, Peer{Role: 1, Release: 20}, "daemon options"},
+		{MDSMonitor, Peer{Role: 1, FSID: ceph.FSID{1}}, "daemon options"},
+		{MDSMonitor, Peer{Role: 4}, "requires MON role"},
+		{Daemon, Peer{Role: 16, MonMap: []byte{1}}, "MON maps"},
+		{Daemon, Peer{Role: 16, Release: 20}, "MON maps"},
+		{Daemon, Peer{Role: 16, FSID: ceph.FSID{1}}, "MON maps"},
+		{Daemon, Peer{Role: 1, MonMap: []byte{1}, Release: 20}, "conflicting MON map sources"},
+		{Daemon, Peer{Role: 1, MonMap: []byte{1}, InitialMaps: func(func(message.Message) error) error { return nil }}, "conflicting MON map sources"},
+	} {
+		local, remote := net.Pipe()
+		_ = local.Close()
+		if err := tc.serve(remote, tc.cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("role %d: got %v, want %q", tc.cfg.Role, err, tc.want)
 		}
 	}
 }

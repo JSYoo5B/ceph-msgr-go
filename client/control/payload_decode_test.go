@@ -42,6 +42,7 @@ func TestBootstrapRejectsCompleteMalformedPayloadWithoutRetry(t *testing.T) {
 				cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1}
 				if attempts.Add(1) == 1 {
 					if test.monMap {
+						cfg.Release = 0
 						cfg.MonMap = []byte{0} // Complete message; missing the blob length.
 					} else {
 						cfg.Payload = func(tag transport.Tag, payload []byte) []byte {

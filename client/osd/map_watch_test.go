@@ -54,7 +54,7 @@ type monOSDMapsTestPeer struct {
 func (p *monOSDMapsTestPeer) serve(early bool) {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1})
 	if err != nil {
 		p.errors <- err
 		return

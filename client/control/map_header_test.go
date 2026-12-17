@@ -19,6 +19,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -88,11 +89,12 @@ func TestMapHeaderValidationPreservesStaleSourceAndReleasePolicy(t *testing.T) {
 
 // Unlike mockDaemon's normal version-1 sender, this peer preserves the exact
 // map headers under test after completing CephX and secure authentication.
-func mapHeaderPeer(conn net.Conn, messages []message.Message, sent *atomic.Uint32) {
+func mapHeaderPeer(t testing.TB, conn net.Conn, messages []message.Message, sent *atomic.Uint32) {
 	defer cleanuptest.Close(conn)
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-	r, w, err := clienttest.Authenticate(conn, clienttest.Peer{Action: clienttest.ControlScript, Role: 1, Release: 20, FSID: [16]byte{1}})
+	r, w, err := clienttest.Authenticate(conn, clienttest.Peer{Role: 1})
 	if err != nil {
+		peertest.Check(t, err)
 		return
 	}
 	drained := make(chan struct{})
@@ -127,7 +129,7 @@ func TestDialAcceptsCompatibleMapHeaders(t *testing.T) {
 					return dial(ctx, network, endpoint)
 				}
 				client, peer := net.Pipe()
-				go mapHeaderPeer(peer, []message.Message{
+				go mapHeaderPeer(t, peer, []message.Message{
 					{Type: ceph.MgrMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 					{Type: ceph.MonMapMessage, Version: version, CompatVersion: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 				}, nil)
@@ -183,11 +185,11 @@ func TestIncompatibleMapCandidatePreservesAcceptedManagerAndMutation(t *testing.
 							messages[i].Version, messages[i].CompatVersion = 2, 2
 						}
 					}
-					go mapHeaderPeer(peer, messages, &delivered)
+					go mapHeaderPeer(t, peer, messages, &delivered)
 					return client, nil
 				}
 				if strings.HasSuffix(endpoint, ":6800") {
-					cfg.Role, cfg.ID = 16, 99
+					cfg = clienttest.Peer{Role: 16, ID: 99, Action: clienttest.ControlScript}
 					cfg.Command = func(m message.Message) {
 						if strings.Contains(string(m.Front), "block mutation") && mutations.Add(1) == 1 {
 							close(started)

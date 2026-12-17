@@ -200,7 +200,7 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
 		cfg := clienttest.Peer{Action: clienttest.ControlScript, FSID: [16]byte{1}, Release: 20, Role: 1, ClientID: 42}
 		if strings.HasSuffix(endpoint, ":6800") {
-			cfg.Role, cfg.ID = 16, 99
+			cfg = clienttest.Peer{Role: 16, ID: 99, Action: clienttest.ControlScript}
 			if managers.Add(1) == 1 {
 				close(started)
 				select {
