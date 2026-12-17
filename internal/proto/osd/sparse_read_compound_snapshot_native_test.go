@@ -159,7 +159,7 @@ func TestSparseReadCompoundSnapshotNativeProofSourceAndSDKClosure(t *testing.T) 
 	}
 	start, startErr := time.Parse(time.RFC3339Nano, p.Execution.Start)
 	end, endErr := time.Parse(time.RFC3339Nano, p.Execution.End)
-	if startErr != nil || endErr != nil || !end.After(start) || strings.TrimSpace(p.Execution.Name) == "" || p.Execution.Profile != "linux-amd64-native-offline-pinned-20.2.4" || p.Execution.ExitCode == nil || *p.Execution.ExitCode != 0 || p.Execution.ContainerExists == nil || *p.Execution.ContainerExists {
+	if startErr != nil || endErr != nil || !end.After(start) || strings.TrimSpace(p.Execution.Name) == "" || p.Execution.Profile != "fresh-amd64-native-offline-pinned-20.2.4" || p.Execution.ExitCode == nil || *p.Execution.ExitCode != 0 || p.Execution.ContainerExists == nil || *p.Execution.ContainerExists {
 		t.Fatal("native execution/owned-container cleanup proof is incomplete")
 	}
 	for _, hash := range []string{p.Archive, p.Config, p.Cache, p.Binary, p.Library, p.Compiler, p.BuildLog} {
