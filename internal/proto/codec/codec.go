@@ -37,7 +37,6 @@ package codec
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -71,13 +70,6 @@ func DecodeStrings(d *wire.Decoder, max uint32) []string {
 		out = append(out, d.String())
 	}
 	return out
-}
-
-// Structure reads a versioned Structure the caller knows up to version
-// known: it refuses a compat above known and returns the version and a
-// decoder of its payload. End checks that payload's tail.
-func Structure(d *wire.Decoder, known uint8) (uint8, *wire.Decoder) {
-	return d.Struct(known)
 }
 
 // End requires a structure of a known version to be consumed exactly and
@@ -117,6 +109,15 @@ func CheckRawStructure(b []byte, known uint8) bool {
 	return raw != nil && d.Done() == nil
 }
 
+// Limit resolves a zero protocol frame limit to the wire default.
+func Limit(n uint32) uint32 {
+	if n == 0 {
+		return wire.DefaultLimit
+	}
+	return n
+}
+
+// WrapDecode retains the underlying cause and marks invalid payloads as frames.
 func WrapDecode(what string, err *error) {
 	if *err != nil {
 		*err = fmt.Errorf("%w: invalid %s: %w", message.ErrFrame, what, *err)
@@ -145,11 +146,19 @@ const (
 // left, so collections of empty elements stay bounded.
 const MaxMonEntries = 1 << 20
 
+// Header describes a message on the wire. Priority applies only on send.
+type Header struct {
+	Type, Version, Compat, Priority uint16
+	Middle, Data                    bool
+}
+
 // MonDecoder admits exactly one type, header version and compat; middle and
 // data only where the type carries them; and the whole message within
 // limit.
-func MonDecoder(m message.Message, typ, version, compat uint16, middle, data bool, limit uint32) (*wire.Decoder, error) {
-	if m.Type != typ || (!middle && len(m.Middle) != 0) || (!data && len(m.Data) != 0) {
+func MonDecoder(m message.Message, h Header, limit uint32) (*wire.Decoder, error) {
+	typ, version, compat := h.Type, h.Version, h.Compat
+	limit = Limit(limit)
+	if m.Type != typ || (!h.Middle && len(m.Middle) != 0) || (!h.Data && len(m.Data) != 0) {
 		return nil, message.ErrFrame
 	}
 	if m.FrameSize() > uint64(limit) {
@@ -165,8 +174,9 @@ func MonDecoder(m message.Message, typ, version, compat uint16, middle, data boo
 // first refusal is sticky and nothing more is copied.
 type MonEncoder struct {
 	wire.Encoder
-	room uint64 // bytes the front may still take
-	err  error
+	limit uint32
+	room  uint64 // bytes the front may still take
+	err   error
 }
 
 // Room is the number of bytes the front may still take.
@@ -176,11 +186,12 @@ func (e *MonEncoder) Room() uint64 { return e.room }
 func (e *MonEncoder) Err() error { return e.err }
 
 func NewMonEncoder(limit uint32, segments ...int) *MonEncoder {
+	limit = Limit(limit)
 	room := int64(limit) - 41
 	for _, s := range segments {
 		room -= int64(s)
 	}
-	e := &MonEncoder{}
+	e := &MonEncoder{limit: limit}
 	if room < 0 {
 		e.err = wire.ErrLimit
 	} else {
@@ -312,11 +323,6 @@ func (e *MonEncoder) Strings(v []string) {
 	}
 }
 
-func (e *MonEncoder) Paxos(version uint64) { e.U64(version); e.U16(0xffff); e.U64(0) }
-
-func (e *MonEncoder) UTime(t ceph.UTime) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
-
-// Int32Set writes a std::set<int32_t>; values must be strictly ascending.
 func (e *MonEncoder) Int32Set(v []int32) {
 	if !Ascending(v, cmp.Compare[int32]) {
 		e.Fail(fmt.Errorf("%w: set values are not strictly ascending", ceph.ErrMonMessageContent))
@@ -338,18 +344,19 @@ func (e *MonEncoder) RawStructure(what string, b []byte, known uint8) {
 }
 
 // Message returns the built Message, checked whole against limit.
-func (e *MonEncoder) Message(typ, version, compat, priority uint16, middle, data []byte, limit uint32) (message.Message, error) {
+func (e *MonEncoder) Message(h Header, middle, data []byte) (message.Message, error) {
+	if !h.Middle && len(middle) > 0 || !h.Data && len(data) > 0 {
+		return message.Message{}, message.ErrFrame
+	}
 	if e.err != nil {
 		return message.Message{}, e.err
 	}
-	m := message.Message{Type: typ, Version: version, CompatVersion: compat, Priority: priority, Front: e.Data, Middle: middle, Data: data}
-	if m.FrameSize() > uint64(limit) {
+	m := message.Message{Type: h.Type, Version: h.Version, CompatVersion: h.Compat, Priority: h.Priority, Front: e.Data, Middle: middle, Data: data}
+	if m.FrameSize() > uint64(e.limit) {
 		return message.Message{}, wire.ErrLimit
 	}
 	return m, nil
 }
-
-func MonDone(d *wire.Decoder) error { return d.Done() }
 
 func DecodeFSID(d *wire.Decoder) (f ceph.FSID) {
 	copy(f[:], d.Raw(16))
@@ -368,19 +375,9 @@ func DecodeInt32Set(d *wire.Decoder) []int32 {
 	return out
 }
 
-func DecodeMonRaw(d *wire.Decoder, known uint8) []byte { return RawStructure(d, known) }
-
 func EncodeFloat64(e *MonEncoder, v float64) { e.U64(math.Float64bits(v)) }
 
 func DecodeFloat64(d *wire.Decoder) float64 { return math.Float64frombits(d.U64()) }
-
-func MonWrap(what string, err *error) {
-	if *err != nil && !errors.Is(*err, ceph.ErrMonMessageVersion) && !errors.Is(*err, wire.ErrLimit) {
-		*err = fmt.Errorf("%w: invalid %s: %w", message.ErrFrame, what, *err)
-	} else if *err != nil {
-		*err = fmt.Errorf("%s: %w", what, *err)
-	}
-}
 
 // Ascending reports whether keys are strictly Ascending, as a std::map
 // encodes them.
@@ -410,15 +407,24 @@ const MaxMgrMapEntries = 1 << 16
 // PaxosPrefix writes a PaxosServiceMessage prefix: the version, a deprecated
 // session_mon of -1 and a session_mon_tid of 0. Client-built messages use
 // version 0.
-func PaxosPrefix(e *wire.Encoder, version uint64) { e.U64(version); e.U16(0xffff); e.U64(0) }
+func PaxosPrefix(e interface {
+	U64(uint64)
+	U16(uint16)
+}, version uint64) {
+	e.U64(version)
+	e.U16(0xffff)
+	e.U64(0)
+}
 
-func EncodeUTime(e *wire.Encoder, t ceph.UTime) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
+func EncodeUTime(e interface{ U32(uint32) }, t ceph.UTime) { e.U32(t.Seconds); e.U32(t.Nanoseconds) }
 
-func FrontDecoder(m message.Message, typ uint16, minVersion, maxVersion uint16, limit uint32) (*wire.Decoder, error) {
+func FrontDecoder(m message.Message, h Header, limit uint32) (*wire.Decoder, error) {
+	limit = Limit(limit)
+	typ, minVersion, maxVersion := h.Type, h.Compat, h.Version
 	if m.Type != typ || len(m.Middle) != 0 {
 		return nil, message.ErrFrame
 	}
-	if m.Version < minVersion || m.Version > maxVersion || m.CompatVersion > 1 || m.CompatVersion > m.Version {
+	if m.Version < minVersion || m.Version > maxVersion || m.CompatVersion > h.Compat || m.CompatVersion > m.Version {
 		return nil, wire.ErrVersion
 	}
 	if uint64(len(m.Front)) > uint64(limit) {
@@ -430,9 +436,7 @@ func FrontDecoder(m message.Message, typ uint16, minVersion, maxVersion uint16, 
 // FitsFrame refuses a front that, with the 41-byte message header, exceeds
 // limit (zero selects wire.DefaultLimit).
 func FitsFrame(front []byte, limit uint32) error {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
+	limit = Limit(limit)
 	if uint64(len(front))+41 > uint64(limit) {
 		return fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, wire.ErrLimit)
 	}

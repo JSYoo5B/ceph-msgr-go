@@ -4,11 +4,12 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -85,6 +86,7 @@ func checkAddresses(what string, addrs []ceph.Address) error {
 // OSDControl refuses the built message unless its front and the 41-byte
 // message header fit limit.
 func OSDControl(typ, version, compat uint16, e *wire.Encoder, limit uint32) (message.Message, error) {
+	limit = codec.Limit(limit)
 	m := message.Message{Type: typ, Version: version, CompatVersion: compat, Priority: 127, Front: e.Data}
 	if m.FrameSize() > uint64(limit) {
 		return message.Message{}, fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, wire.ErrLimit)

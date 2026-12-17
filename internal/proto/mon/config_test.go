@@ -133,7 +133,10 @@ func TestDecodeConfigIndependentCountAndFrameBounds(t *testing.T) {
 		t.Fatal("config collection exceeded its independent count cap", err)
 	}
 	m := message.Message{Type: 62, Version: 1, CompatVersion: 1, Front: prototest.Hex(t, configVector)}
-	for _, limit := range []uint32{0, 40, uint32(len(m.Front)), uint32(len(m.Front) + 40)} {
+	if _, err := DecodeConfig(m, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []uint32{1, 40, uint32(len(m.Front)), uint32(len(m.Front) + 40)} {
 		if config, err := DecodeConfig(m, limit); config != nil || !errors.Is(err, wire.ErrLimit) || !errors.Is(err, message.ErrFrame) {
 			t.Fatal("logical frame bound ignored the message header", limit, err)
 		}

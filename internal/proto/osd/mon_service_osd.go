@@ -3,6 +3,7 @@ package osd
 import (
 	"cmp"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -20,12 +21,12 @@ import (
 // is bounded before decoding.
 
 func monOSD(m message.Message, typ, version, compat uint16, limit uint32) (*wire.Decoder, error) {
-	return codec.MonDecoder(m, typ, version, compat, false, false, limit)
+	return codec.MonDecoder(m, codec.Header{Type: typ, Version: version, Compat: compat}, limit)
 }
 
 // DecodeOSDBoot reads MOSDBoot 7/7.
 func DecodeOSDBoot(m message.Message, limit uint32) (b cephosd.OSDBoot, err error) {
-	defer codec.MonWrap("MOSDBoot", &err)
+	defer codec.WrapDecode("MOSDBoot", &err)
 	d, err := monOSD(m, ceph.OSDBootMessage, 7, 7, limit)
 	if err != nil {
 		return b, err
@@ -38,24 +39,24 @@ func DecodeOSDBoot(m message.Message, limit uint32) (b cephosd.OSDBoot, err erro
 	b.HBFrontAddrs = ceph.DecodeAddresses(d)
 	b.Metadata = codec.DecodeSortedStringMap(d)
 	b.OSDFeatures = d.U64()
-	return b, codec.MonDone(d)
+	return b, d.Done()
 }
 
 // DecodeOSDAlive reads MOSDAlive 1/1.
 func DecodeOSDAlive(m message.Message, limit uint32) (a cephosd.OSDAlive, err error) {
-	defer codec.MonWrap("MOSDAlive", &err)
+	defer codec.WrapDecode("MOSDAlive", &err)
 	d, err := monOSD(m, ceph.OSDAliveMessage, 1, 1, limit)
 	if err != nil {
 		return a, err
 	}
 	a.PaxosVersion = codec.DecodePaxos(d)
 	a.Want = d.U32()
-	return a, codec.MonDone(d)
+	return a, d.Done()
 }
 
 // DecodeOSDFailure reads MOSDFailure 4/4.
 func DecodeOSDFailure(m message.Message, limit uint32) (f cephosd.OSDFailure, err error) {
-	defer codec.MonWrap("MOSDFailure", &err)
+	defer codec.WrapDecode("MOSDFailure", &err)
 	d, err := monOSD(m, ceph.OSDFailureMessage, 4, 4, limit)
 	if err != nil {
 		return f, err
@@ -67,12 +68,13 @@ func DecodeOSDFailure(m message.Message, limit uint32) (f cephosd.OSDFailure, er
 	f.Epoch = d.U32()
 	f.Flags = d.U8()
 	f.FailedFor = int32(d.U32())
-	return f, codec.MonDone(d)
+	return f, d.Done()
 }
 
 // DecodeMonOSDMarkMeDown reads MOSDMarkMeDown 4/3 at the MON, bounding the
 // whole message first.
 func DecodeMonOSDMarkMeDown(m message.Message, limit uint32) (cephosd.OSDMarkMeDown, error) {
+	limit = codec.Limit(limit)
 	if m.FrameSize() > uint64(limit) {
 		return cephosd.OSDMarkMeDown{}, fmt.Errorf("MOSDMarkMeDown: %w", wire.ErrLimit)
 	}
@@ -84,7 +86,7 @@ func DecodeMonOSDMarkMeDown(m message.Message, limit uint32) (cephosd.OSDMarkMeD
 
 // DecodeOSDMarkMeDead reads MOSDMarkMeDead 1/1.
 func DecodeOSDMarkMeDead(m message.Message, limit uint32) (r cephosd.OSDMarkMeDead, err error) {
-	defer codec.MonWrap("MOSDMarkMeDead", &err)
+	defer codec.WrapDecode("MOSDMarkMeDead", &err)
 	d, err := monOSD(m, ceph.OSDMarkMeDeadMessage, 1, 1, limit)
 	if err != nil {
 		return r, err
@@ -93,24 +95,24 @@ func DecodeOSDMarkMeDead(m message.Message, limit uint32) (r cephosd.OSDMarkMeDe
 	r.FSID = codec.DecodeFSID(d)
 	r.TargetOSD = int32(d.U32())
 	r.Epoch = d.U32()
-	return r, codec.MonDone(d)
+	return r, d.Done()
 }
 
 // DecodeOSDFull reads MOSDFull 1/1.
 func DecodeOSDFull(m message.Message, limit uint32) (f cephosd.OSDFull, err error) {
-	defer codec.MonWrap("MOSDFull", &err)
+	defer codec.WrapDecode("MOSDFull", &err)
 	d, err := monOSD(m, ceph.OSDFullMessage, 1, 1, limit)
 	if err != nil {
 		return f, err
 	}
 	f.PaxosVersion = codec.DecodePaxos(d)
 	f.MapEpoch, f.State = d.U32(), d.U32()
-	return f, codec.MonDone(d)
+	return f, d.Done()
 }
 
 // DecodeOSDBeacon reads MOSDBeacon 3/1; PGs keep their encoded order.
 func DecodeOSDBeacon(m message.Message, limit uint32) (b cephosd.OSDBeacon, err error) {
-	defer codec.MonWrap("MOSDBeacon", &err)
+	defer codec.WrapDecode("MOSDBeacon", &err)
 	d, err := monOSD(m, ceph.OSDBeaconMessage, 3, 1, limit)
 	if err != nil {
 		return b, err
@@ -124,12 +126,12 @@ func DecodeOSDBeacon(m message.Message, limit uint32) (b cephosd.OSDBeacon, err 
 	b.MinLastEpochClean = d.U32()
 	b.LastPurgedSnapsScrub = codec.DecodeUTime(d)
 	b.ReportInterval = int32(d.U32())
-	return b, codec.MonDone(d)
+	return b, d.Done()
 }
 
 // DecodeOSDPGTemp reads MOSDPGTemp 2/1; PGs strictly ascending.
 func DecodeOSDPGTemp(m message.Message, limit uint32) (t cephosd.OSDPGTemp, err error) {
-	defer codec.MonWrap("MOSDPGTemp", &err)
+	defer codec.WrapDecode("MOSDPGTemp", &err)
 	d, err := monOSD(m, ceph.OSDPGTempMessage, 2, 1, limit)
 	if err != nil {
 		return t, err
@@ -149,24 +151,24 @@ func DecodeOSDPGTemp(m message.Message, limit uint32) (t cephosd.OSDPGTemp, err 
 		d.Fail(fmt.Errorf("%w: pg_temp keys are not strictly ascending", message.ErrFrame))
 	}
 	t.Forced = d.Bool()
-	return t, codec.MonDone(d)
+	return t, d.Done()
 }
 
 // DecodeOSDPGCreated reads MOSDPGCreated 1/1.
 func DecodeOSDPGCreated(m message.Message, limit uint32) (c cephosd.OSDPGCreated, err error) {
-	defer codec.MonWrap("MOSDPGCreated", &err)
+	defer codec.WrapDecode("MOSDPGCreated", &err)
 	d, err := monOSD(m, ceph.OSDPGCreatedMessage, 1, 1, limit)
 	if err != nil {
 		return c, err
 	}
 	c.PaxosVersion = codec.DecodePaxos(d)
 	c.PG = DecodePGID(d)
-	return c, codec.MonDone(d)
+	return c, d.Done()
 }
 
 // DecodeOSDPGReadyToMerge reads MOSDPGReadyToMerge 1/1.
 func DecodeOSDPGReadyToMerge(m message.Message, limit uint32) (r cephosd.OSDPGReadyToMerge, err error) {
-	defer codec.MonWrap("MOSDPGReadyToMerge", &err)
+	defer codec.WrapDecode("MOSDPGReadyToMerge", &err)
 	d, err := monOSD(m, ceph.OSDPGReadyToMergeMessage, 1, 1, limit)
 	if err != nil {
 		return r, err
@@ -177,19 +179,19 @@ func DecodeOSDPGReadyToMerge(m message.Message, limit uint32) (r cephosd.OSDPGRe
 	r.TargetVersion = ceph.EVersion{Version: d.U64(), Epoch: d.U32()}
 	r.LastEpochStarted, r.LastEpochClean = d.U32(), d.U32()
 	r.Ready = d.Bool()
-	return r, codec.MonDone(d)
+	return r, d.Done()
 }
 
 // DecodeMonGetPurgedSnaps reads MMonGetPurgedSnaps 1/1.
 func DecodeMonGetPurgedSnaps(m message.Message, limit uint32) (g cephosd.MonGetPurgedSnaps, err error) {
-	defer codec.MonWrap("MMonGetPurgedSnaps", &err)
+	defer codec.WrapDecode("MMonGetPurgedSnaps", &err)
 	d, err := monOSD(m, ceph.MonGetPurgedSnapsMessage, 1, 1, limit)
 	if err != nil {
 		return g, err
 	}
 	g.PaxosVersion = codec.DecodePaxos(d)
 	g.Start, g.Last = d.U32(), d.U32()
-	return g, codec.MonDone(d)
+	return g, d.Done()
 }
 
 // EncodeMonGetPurgedSnapsReply builds MMonGetPurgedSnapsReply 1/1: epochs,
@@ -199,7 +201,7 @@ func EncodeMonGetPurgedSnapsReply(r cephosd.MonGetPurgedSnapsReply, limit uint32
 		return message.Message{}, fmt.Errorf("%w: epochs are not strictly ascending", ceph.ErrMonMessageContent)
 	}
 	e := codec.NewMonEncoder(limit)
-	e.Paxos(r.PaxosVersion)
+	codec.PaxosPrefix(e, r.PaxosVersion)
 	e.U32(r.Start)
 	e.U32(r.Last)
 	e.U32(uint32(len(r.Epochs)))
@@ -221,7 +223,7 @@ func EncodeMonGetPurgedSnapsReply(r cephosd.MonGetPurgedSnapsReply, limit uint32
 			}
 		}
 	}
-	return e.Message(ceph.MonGetPurgedSnapsReplyMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.MonGetPurgedSnapsReplyMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }
 
 // EncodeOSDPGCreate2 builds MOSDPGCreate2 2/1: PGs and Extra strictly
@@ -246,7 +248,7 @@ func EncodeOSDPGCreate2(c cephosd.OSDPGCreate2, limit uint32) (message.Message, 
 	for _, pg := range c.PGs {
 		spg(pg.PG)
 		e.U32(pg.Epoch)
-		e.UTime(pg.Stamp)
+		codec.EncodeUTime(e, pg.Stamp)
 	}
 	e.U32(uint32(len(c.Extra)))
 	for _, x := range c.Extra {
@@ -254,5 +256,5 @@ func EncodeOSDPGCreate2(c cephosd.OSDPGCreate2, limit uint32) (message.Message, 
 		e.RawStructure("pg_history_t", x.History, pgHistoryVersion)
 		e.RawStructure("PastIntervals", x.PastIntervals, pastIntervalsVersion)
 	}
-	return e.Message(ceph.OSDPGCreate2Message, 2, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.OSDPGCreate2Message, Version: 2, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }

@@ -2,11 +2,13 @@ package osd
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -388,6 +390,7 @@ func ValidateOmapReply(requested Operation, reply OperationResult, success bool)
 // the entry and assertion counts of operation i. Callers apply it to
 // refuse impossible maps, summed across the vector, before copying headers.
 func OmapEntryBound(n int, counts func(i int) (entries, assertions int), limit uint32) error {
+	limit = codec.Limit(limit)
 	var minimum uint64
 	for i := range n {
 		entries, assertions := counts(i)

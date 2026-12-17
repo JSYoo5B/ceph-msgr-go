@@ -3,9 +3,11 @@ package mon
 import (
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -35,6 +37,7 @@ func GetConfig(identity, hostname string) message.Message {
 // them to the client. The logical frame limit includes the 41-byte Messenger
 // message header. At most 65536 entries are accepted; failure returns no map.
 func DecodeConfig(m message.Message, limit uint32) (config map[string]string, err error) {
+	limit = codec.Limit(limit)
 	defer func() {
 		if err != nil {
 			config = nil

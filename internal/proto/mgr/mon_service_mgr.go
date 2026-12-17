@@ -2,12 +2,13 @@ package mgr
 
 import (
 	"fmt"
+	"math"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"strings"
 )
 
 // DecodeMonMgrReport reads a received MMonMgrReport 3/1 at the MON: the
@@ -17,8 +18,8 @@ import (
 // decode them (a stock MON decodes the digest only when it applies the
 // report, which is the consumer's decision).
 func DecodeMonMgrReport(m message.Message, limit uint32) (r cephmgr.MonMgrReport, err error) {
-	defer codec.MonWrap("MMonMgrReport", &err)
-	d, err := codec.MonDecoder(m, ceph.MonMgrReportMessage, 3, 1, false, true, limit)
+	defer codec.WrapDecode("MMonMgrReport", &err)
+	d, err := codec.MonDecoder(m, codec.Header{Type: ceph.MonMgrReportMessage, Version: 3, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return r, err
 	}
@@ -59,5 +60,5 @@ func DecodeMonMgrReport(m message.Message, limit uint32) (r cephmgr.MonMgrReport
 	}
 	r.GlobalID = d.U64()
 	r.Digest = m.Data
-	return r, codec.MonDone(d)
+	return r, d.Done()
 }

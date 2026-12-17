@@ -1,18 +1,16 @@
 package maps
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"maps"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// mgrBeaconPriority is CEPH_MSG_PRIO_HIGH, the MMgrBeacon constructor's.
-const mgrBeaconPriority uint16 = 196
 
 // EncodeMgrBeacon encodes MMgrBeacon header 11/8 in the pinned field order
 // (ceph/ceph/blob/v20.2.4/src/messages/MMgrBeacon.h encode_payload): Paxos
@@ -32,6 +30,7 @@ const mgrBeaconPriority uint16 = 196
 // The caller bounds every other collection before calling, from its
 // constant per-element size; the encoded front is the caller's to check.
 func EncodeMgrBeacon(b cephmaps.MgrBeacon, limit uint32) (message.Message, error) {
+	limit = codec.Limit(limit)
 	sets := &setBudget{remaining: uint64(limit)}
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, 0)
@@ -88,7 +87,7 @@ func EncodeMgrBeacon(b cephmaps.MgrBeacon, limit uint32) (message.Message, error
 	if sets.err != nil {
 		return message.Message{}, sets.err
 	}
-	return message.Message{Type: ceph.MgrBeaconMessage, Version: 11, CompatVersion: 8, Priority: mgrBeaconPriority, Front: e.Data}, nil
+	return message.Message{Type: ceph.MgrBeaconMessage, Version: 11, CompatVersion: 8, Priority: codec.MonPriorityHigh, Front: e.Data}, nil
 }
 
 // setBudget is the encoded bytes the distinct entries of the beacon's sets

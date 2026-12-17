@@ -22,7 +22,7 @@ func DecodeMgrCommandRequest(m message.Message, limit uint32) (c cephcommand.Mgr
 	if m.Type != ceph.MgrCommandMessage && m.Type != ceph.TellCommandMessage {
 		return c, message.ErrFrame
 	}
-	d, err := codec.FrontDecoder(m, m.Type, 1, 0xffff, limit)
+	d, err := codec.FrontDecoder(m, codec.Header{Type: m.Type, Version: 0xffff, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return c, err
 	}
@@ -43,6 +43,7 @@ func DecodeMgrCommandRequest(m message.Message, limit uint32) (c cephcommand.Mgr
 // the status and the output) must fit limit; a larger one is refused with
 // wire.ErrLimit before the front is built or the output copied.
 func CommandReplyFor(request uint16, transaction uint64, result int32, status string, output []byte, limit uint32) (message.Message, error) {
+	limit = codec.Limit(limit)
 	typ := ceph.MgrCommandReplyMessage
 	switch request {
 	case ceph.MgrCommandMessage:
@@ -89,6 +90,7 @@ func TellCommand(fsid ceph.FSID, commands []string, input []byte) message.Messag
 }
 
 func CommandReply(m message.Message, limit uint32) (int32, string, error) {
+	limit = codec.Limit(limit)
 	d := wire.NewDecoderLimit(m.Front, limit)
 	if m.Type == ceph.MonCommandReplyMessage {
 		d.U64()

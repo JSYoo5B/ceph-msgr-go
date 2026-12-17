@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -87,6 +88,7 @@ type osdPeerHeader struct {
 // middle or data segment the pinned encoder never writes, and bounds the
 // whole message (its segments and the 41-byte message header) by limit.
 func osdPeerDecoder(m message.Message, h osdPeerHeader, limit uint32) (*wire.Decoder, error) {
+	limit = codec.Limit(limit)
 	if m.Type != h.typ || (!h.middle && len(m.Middle) != 0) || (!h.data && len(m.Data) != 0) {
 		return nil, message.ErrFrame
 	}
@@ -110,6 +112,7 @@ const osdPeerMessageHeader = 41
 // add at most a few hundred bytes, and osdPeerMessage checks the built
 // message exactly, so no message over limit is returned.
 func osdPeerBound(limit uint32, sizes ...int) error {
+	limit = codec.Limit(limit)
 	total := uint64(osdPeerMessageHeader)
 	for _, n := range sizes {
 		total += uint64(n)

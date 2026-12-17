@@ -75,7 +75,7 @@ func decodeOptionalStringMap(d *wire.Decoder) map[string]string {
 // receives it. The data segment carries nothing and must be empty.
 func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOpen, err error) {
 	defer codec.WrapDecode("MGR open", &err)
-	d, err := codec.FrontDecoder(m, ceph.MgrOpenMessage, 1, 3, limit)
+	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrOpenMessage, Version: 3, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return o, err
 	}
@@ -105,7 +105,7 @@ func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOp
 // DecodeMgrDaemonUpdate reads MMgrUpdate versions 1 and 2.
 func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemonUpdate, err error) {
 	defer codec.WrapDecode("MGR update", &err)
-	d, err := codec.FrontDecoder(m, ceph.MgrUpdateMessage, 1, 2, limit)
+	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrUpdateMessage, Version: 2, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return u, err
 	}
@@ -148,7 +148,7 @@ func MgrCloseEcho(c MgrDaemonClose) (message.Message, error) {
 }
 
 func decodePerfCounterType(d *wire.Decoder) cephmgr.MgrPerfCounterType {
-	v, p := codec.Structure(d, 3)
+	v, p := d.Struct(3)
 	t := cephmgr.MgrPerfCounterType{Version: v, Priority: 5}
 	t.Path, t.Description, t.Nick = p.String(), p.String(), p.String()
 	t.Type = p.U8()
@@ -163,7 +163,7 @@ func decodePerfCounterType(d *wire.Decoder) cephmgr.MgrPerfCounterType {
 }
 
 func decodeHealthMetric(d *wire.Decoder) cephmgr.MgrHealthMetric {
-	v, p := codec.Structure(d, 1)
+	v, p := d.Struct(1)
 	h := cephmgr.MgrHealthMetric{Type: p.U8(), Value: p.U64()}
 	codec.End(d, v, 1, p)
 	return h
@@ -192,7 +192,7 @@ func decodeMetricPayload(d *wire.Decoder) *cephmgr.MgrMetricPayload {
 // MgrCounterSchema reads the packed values.
 func DecodeMgrDaemonReport(m message.Message, limit uint32) (r cephmgr.MgrDaemonReport, err error) {
 	defer codec.WrapDecode("MGR report", &err)
-	d, err := codec.FrontDecoder(m, ceph.MgrReportMessage, 1, 9, limit)
+	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrReportMessage, Version: 9, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return r, err
 	}
@@ -393,6 +393,7 @@ func checkLimits(b []byte) bool {
 // should_encode does, an MDS metric configuration is sent as absent to a
 // peer whose negotiated features lack SERVER_PACIFIC.
 func EncodeMgrConfigure(c cephmgr.MgrConfigureData, peerFeatures uint64, limit uint32) (message.Message, error) {
+	limit = codec.Limit(limit)
 	// The caller's queries and configuration are bounded before any of
 	// their bytes is copied: the front holds at least these. Each query
 	// counts at least its minimal encoding (a 6-byte structure envelope and

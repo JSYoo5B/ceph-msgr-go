@@ -3,6 +3,8 @@ package mon
 import (
 	"fmt"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -15,6 +17,7 @@ import (
 // implemented. Newer compatible envelopes may append fields. A batch contains
 // at most 65536 entries; malformed input returns no partially decoded entries.
 func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err error) {
+	limit = codec.Limit(limit)
 	defer func() {
 		if err != nil {
 			batch = cephmon.LogBatch{}

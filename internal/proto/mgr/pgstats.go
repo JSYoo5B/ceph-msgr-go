@@ -4,12 +4,13 @@ import (
 	"cmp"
 	"encoding/binary"
 	"fmt"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -54,14 +55,14 @@ func decodeInt32s(d *wire.Decoder) []int32 {
 }
 
 func decodePGShard(d *wire.Decoder) ceph.PGShard {
-	v, p := codec.Structure(d, 1)
+	v, p := d.Struct(1)
 	s := ceph.PGShard{OSD: int32(p.U32()), Shard: int8(p.U8())}
 	codec.End(d, v, 1, p)
 	return s
 }
 
 func decodeStoreStatfs(d *wire.Decoder) cephmgr.StoreStatfs {
-	v, p := codec.Structure(d, 1)
+	v, p := d.Struct(1)
 	s := cephmgr.StoreStatfs{Total: p.U64(), Available: p.U64(), InternallyReserved: p.U64()}
 	for _, f := range []*int64{&s.Allocated, &s.DataStored, &s.DataCompressed, &s.DataCompressedAllocated, &s.DataCompressedOriginal, &s.OmapAllocated, &s.InternalMetadata} {
 		*f = int64(p.U64())
@@ -78,7 +79,7 @@ func atLeast(d *wire.Decoder, what string, version, minimum uint8) {
 }
 
 func decodeObjectStatSum(d *wire.Decoder) cephmgr.ObjectStatSum {
-	v, p := codec.Structure(d, 20)
+	v, p := d.Struct(20)
 	if d.Err() == nil && v != 20 {
 		d.Fail(fmt.Errorf("%w: object_stat_sum_t version %d (only 20 is read)", wire.ErrVersion, v))
 	}
@@ -111,7 +112,7 @@ func decodeObjectStatSum(d *wire.Decoder) cephmgr.ObjectStatSum {
 }
 
 func decodeObjectStatCollection(d *wire.Decoder) cephmgr.ObjectStatSum {
-	v, p := codec.Structure(d, 2)
+	v, p := d.Struct(2)
 	atLeast(d, "object_stat_collection_t", v, 2)
 	sum := decodeObjectStatSum(p)
 	// The legacy per-category map<string, object_stat_sum_t>: Tentacle
@@ -128,7 +129,7 @@ func decodeObjectStatCollection(d *wire.Decoder) cephmgr.ObjectStatSum {
 func f64(d *wire.Decoder) float64 { return math.Float64frombits(d.U64()) }
 
 func decodePGStat(d *wire.Decoder) cephmgr.PGStat {
-	v, p := codec.Structure(d, 30)
+	v, p := d.Struct(30)
 	atLeast(d, "pg_stat_t", v, 30)
 	s := cephmgr.PGStat{StructVersion: v}
 	s.Version = osd.DecodeEVersion(p)
@@ -193,16 +194,16 @@ func decodePGStat(d *wire.Decoder) cephmgr.PGStat {
 }
 
 func decodeOSDStat(d *wire.Decoder) cephmgr.OSDStat {
-	v, p := codec.Structure(d, 14)
+	v, p := d.Struct(14)
 	atLeast(d, "osd_stat_t", v, 14)
 	s := cephmgr.OSDStat{StructVersion: v}
 	s.KB, s.KBUsed, s.KBAvail = int64(p.U64()), int64(p.U64()), int64(p.U64())
 	s.SnapTrimQueueLen, s.NumSnapTrimming = int32(p.U32()), int32(p.U32())
 	s.HBPeers, s.NumHBOut = decodeInt32s(p), decodeInt32s(p)
-	hv, hist := codec.Structure(p, 1)
+	hv, hist := p.Struct(1)
 	s.OpQueueAgeHist = decodeInt32s(hist)
 	codec.End(p, hv, 1, hist)
-	pv, perf := codec.Structure(p, 2)
+	pv, perf := p.Struct(2)
 	s.PerfStatVersion = pv
 	if pv >= 2 {
 		s.CommitLatencyNS, s.ApplyLatencyNS = perf.U64(), perf.U64()
@@ -244,7 +245,7 @@ func decodeOSDStat(d *wire.Decoder) cephmgr.OSDStat {
 // returned as encoded (native decode raises it to 1).
 func DecodePGStats(m message.Message, limit uint32) (s cephmgr.PGStats, err error) {
 	defer codec.WrapDecode("PG statistics", &err)
-	d, err := codec.FrontDecoder(m, ceph.PGStatsMessage, 1, 2, limit)
+	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.PGStatsMessage, Version: 2, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return s, err
 	}
