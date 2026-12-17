@@ -310,7 +310,7 @@ func (s *Session) LocalAddr() net.Addr {
 // Err returns the first terminal cause, or nil while the session is live.
 func (s *Session) Err() error { s.mu.Lock(); defer s.mu.Unlock(); return s.err }
 
-// Wait blocks until the session ends and all its workers and onClose return.
+// Wait blocks until the session ends and all its workers and OnClose return.
 func (s *Session) Wait() {
 	// Fail closes admission under mu before done, so Start cannot add workers
 	// after this barrier. The failure owner can also be an application caller;
