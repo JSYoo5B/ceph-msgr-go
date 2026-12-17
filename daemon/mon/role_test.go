@@ -1,10 +1,10 @@
 package mon
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"net"
 	"slices"
 	"sync"
@@ -31,17 +31,7 @@ import (
 
 func monTestKey(t *testing.T, kind uint16, fill byte) ceph.Key {
 	t.Helper()
-	n := 16
-	if kind == cephx.AES256K {
-		n = 32
-	}
-	e := wire.Encoder{}
-	e.U16(kind)
-	e.U32(0)
-	e.U32(0)
-	e.U16(uint16(n))
-	e.Raw(bytes.Repeat([]byte{fill}, n))
-	k, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(e.Data))
+	k, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(peertest.EncodedKey(kind, fill)))
 	if err != nil {
 		t.Fatal(err)
 	}

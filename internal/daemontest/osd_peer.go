@@ -1,7 +1,6 @@
 package daemontest
 
 import (
-	"bytes"
 	"fmt"
 	"net"
 	"net/netip"
@@ -96,20 +95,15 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 	if c.StopAfter != "" {
 		return fail(fmt.Errorf("unknown stop step %q", c.StopAfter))
 	}
-	hello := wire.Encoder{}
-	if c.PeerType != 0 {
-		hello.U8(c.PeerType)
-	} else if c.Client {
-		hello.U8(uint8(ceph.EntityTypeClient))
-	} else {
-		hello.U8(4)
+	role := c.PeerType
+	if role == 0 {
+		role = uint8(ceph.EntityTypeOSD)
+		if c.Client {
+			role = uint8(ceph.EntityTypeClient)
+		}
 	}
-	c.Target.Encode(&hello)
-	if err := write(transport.Hello, hello.Data); err != nil {
+	if err := script.Hello(role, c.Target, nil); err != nil {
 		return fail(err)
-	}
-	if f, err := r.Read(); err != nil || f.Tag != transport.Hello {
-		return fail(fmt.Errorf("hello: %v", err))
 	}
 	session, sessionBytes := clienttest.CredentialKey(t)
 	blob := OSDTicketInfo(t, c.RingKey, sessionBytes, c.Osd, c.GlobalID)
@@ -181,33 +175,21 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 	}, nil); err != nil {
 		return fail(err)
 	}
-	ident := wire.Encoder{}
-	ceph.EncodeAddresses(&ident, []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}})
-	c.Target.Encode(&ident)
-	switch {
-	case c.PeerType != 0:
-		ident.U64(c.GlobalID)
-	case c.Client && c.IdentWrongID:
-		ident.U64(c.GlobalID + 1)
-	case c.Client:
-		ident.U64(c.GlobalID)
-	default:
-		ident.U64(c.Osd)
+	ident := peertest.Identity{Addresses: []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}}, Target: c.Target, Name: c.GlobalID, GlobalSeq: 1, Supported: c.Supported, Required: c.Required, Flags: 1}
+	if c.PeerType == 0 {
+		if !c.Client {
+			ident.Name = c.Osd
+		} else if c.IdentWrongID {
+			ident.Name++
+		}
 	}
-	ident.U64(1)
-	if c.Supported != 0 {
-		ident.U64(c.Supported)
-	} else {
-		ident.U64(^uint64(0) >> 2)
+	if ident.Supported == 0 {
+		ident.Supported = ^uint64(0) >> 2
 	}
-	if c.Required != 0 {
-		ident.U64(c.Required)
-	} else {
-		ident.U64(1<<0 | 1<<9 | 1<<13 | 1<<59)
+	if ident.Required == 0 {
+		ident.Required = 1<<0 | 1<<9 | 1<<13 | 1<<59
 	}
-	ident.U64(1)
-	ident.U64(0)
-	if err := write(transport.ClientIdent, ident.Data); err != nil {
+	if err := script.WriteIdent(ident, nil); err != nil {
 		return fail(err)
 	}
 	server, err := r.Read()
@@ -231,13 +213,7 @@ func (o *OSDPeer) Send(t *testing.T, seq uint64, typ uint16, front []byte) {
 
 // AcceptKey is a fixed rotating key filled with fill.
 func AcceptKey(fill byte) cephx.Key {
-	e := wire.Encoder{}
-	e.U16(2)
-	e.U32(0)
-	e.U32(0)
-	e.U16(32)
-	e.Raw(bytes.Repeat([]byte{fill}, 32))
-	return cephx.DecodeKey(wire.NewDecoder(e.Data))
+	return cephx.DecodeKey(wire.NewDecoder(peertest.EncodedKey(cephx.AES256K, fill)))
 }
 
 // Message writes m as one message frame.

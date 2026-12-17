@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"strings"
@@ -159,92 +158,55 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 		return nil, nil, err
 	}
 	script.Payload = cfg.Payload
-	r, w, write := script.R, script.W, script.Write
-	read := func(tag transport.Tag) ([]byte, error) {
-		f, err := r.Read()
-		if err != nil {
-			return nil, err
+	steps := peertest.Steps{Role: cfg.Role, Compression: true, Hello: func(p []byte) error {
+		if cfg.HelloEntity != nil {
+			cfg.HelloEntity(p[0])
 		}
-		if f.Tag != tag || len(f.Segments) != 1 {
-			return nil, fmt.Errorf("expected tag %d, got %d", tag, f.Tag)
-		}
-		return f.Segments[0], nil
-	}
-	if p, err := read(transport.Hello); err != nil {
-		return nil, nil, err
-	} else if cfg.HelloEntity != nil && len(p) > 0 {
-		cfg.HelloEntity(p[0])
-	}
-	hello := wire.Encoder{}
-	hello.U8(cfg.Role)
-	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
-	if err := write(transport.Hello, hello.Data); err != nil {
-		return nil, nil, err
-	}
-	if err := script.Authenticate(func() (cephx.Key, []byte, error) { return cfg.exchange(read, write) }, nil); err != nil {
-		return nil, nil, err
-	}
-	if _, err := read(transport.CompressionRequest); err != nil {
-		return nil, nil, err
-	}
-	noCompression := wire.Encoder{}
-	noCompression.U8(0)
-	noCompression.U32(0)
-	if err := write(transport.CompressionDone, noCompression.Data); err != nil {
-		return nil, nil, err
-	}
-	f, err := r.Read()
-	if err != nil {
-		return nil, nil, err
-	}
-	for f.Tag == transport.SessionReconnect && cfg.Reconnect != nil {
-		tag, payload := cfg.Reconnect(f)
-		if err := write(tag, payload); err != nil {
-			return nil, nil, err
-		}
-		if tag == transport.SessionReconnectOK {
-			_ = conn.SetDeadline(time.Time{})
-			return r, w, nil
-		}
-		if tag != transport.SessionRetry && tag != transport.SessionRetryGlobal {
-			return nil, nil, ErrSessionNotResumed
-		}
-		// A retry answer expects another SESSION_RECONNECT.
-		if f, err = r.Read(); err != nil {
-			return nil, nil, err
+		return nil
+	}, Auth: func() (bool, error) {
+		return true, script.Authenticate(func() (cephx.Key, []byte, error) { return cfg.exchange(script.Read, script.Write) }, nil)
+	}, Identify: func(i peertest.Identity) error { return cfg.identify(script, i) }}
+	if cfg.Reconnect != nil {
+		steps.Reconnect = func(f transport.Frame) (bool, error) {
+			tag, p := cfg.Reconnect(f)
+			if err := script.Write(tag, p); err != nil {
+				return false, err
+			}
+			switch tag {
+			case transport.SessionReconnectOK:
+				return false, nil
+			case transport.SessionRetry, transport.SessionRetryGlobal:
+				return true, nil
+			default:
+				return false, ErrSessionNotResumed
+			}
 		}
 	}
-	if f.Tag != transport.ClientIdent || len(f.Segments) != 1 {
-		return nil, nil, fmt.Errorf("expected tag %d, got %d", transport.ClientIdent, f.Tag)
+	if err := script.Accept(steps); err != nil {
+		return nil, nil, err
 	}
-	p := f.Segments[0]
-	clientIdent := wire.NewDecoder(p)
-	clientAddresses := ceph.DecodeAddresses(clientIdent)
-	target := ceph.DecodeAddress(clientIdent)
+	_ = conn.SetDeadline(time.Time{})
+	return script.R, script.W, nil
+}
+
+func (cfg Peer) identify(script *peertest.Script, i peertest.Identity) error {
+	clientAddresses, target := i.Addresses, i.Target
+	clientID, supported, required, flags, cookie := i.Name, i.Supported, i.Required, i.Flags, i.Cookie
 	if cfg.ClientAddresses != nil {
 		cfg.ClientAddresses(clientAddresses)
 	}
-	clientID, globalSeq := clientIdent.U64(), clientIdent.U64()
 	if cfg.ClientGlobalSeq != nil {
-		cfg.ClientGlobalSeq(globalSeq)
+		cfg.ClientGlobalSeq(i.GlobalSeq)
 	}
-	supported, required := clientIdent.U64(), clientIdent.U64()
 	if cfg.ClientName != nil {
 		cfg.ClientName(clientID, supported, required)
-	}
-	flags, cookie := clientIdent.U64(), clientIdent.U64()
-	if err := clientIdent.Done(); err != nil {
-		return nil, nil, err
 	}
 	wantSupported, wantRequired := policy.Features, messenger.RequiredFeatures
 	if cfg.CephFS {
 		wantSupported, wantRequired = policy.CephFSFeatures, policy.CephFSFeatures&^policy.Features|messenger.RequiredFeatures
 	}
 	if cfg.Role == 2 && (clientID != cfg.AuthDoneID || supported != wantSupported || required != wantRequired || flags != 0 || cookie == 0 || len(clientAddresses) != 1 || target.Type != 2 || target.Nonce != 0 && target.Nonce != 17 || target.Endpoint != netip.MustParseAddrPort("192.0.2.1:6805")) {
-		return nil, nil, errors.New("MDS fresh stateful client ident changed identity, address, flags, cookie or fixed features")
-	}
-	if err := clientIdent.Err(); err != nil {
-		return nil, nil, err
+		return errors.New("MDS fresh stateful client ident changed identity, address, flags, cookie or fixed features")
 	}
 	if cfg.Ident != nil {
 		cfg.Ident(target)
@@ -253,10 +215,6 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 	if addresses == nil {
 		addresses = []ceph.Address{target}
 	}
-	ident := wire.Encoder{}
-	ceph.EncodeAddresses(&ident, addresses)
-	ident.U64(cfg.ID)
-	ident.U64(1)
 	features := policy.Features
 	if cfg.CephFS {
 		features = policy.CephFSFeatures
@@ -268,20 +226,12 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 	if cfg.ServerFeatures != 0 {
 		features = cfg.ServerFeatures
 	}
-	ident.U64(features)
-	ident.U64(messenger.RequiredFeatures)
+
+	reply := peertest.Identity{Addresses: addresses, Name: cfg.ID, GlobalSeq: 1, Supported: features, Required: messenger.RequiredFeatures, Flags: 1}
 	if cfg.Role == 2 {
-		ident.U64(0) // fresh stateful; no CEPH_MSG_CONNECT_LOSSY
-		ident.U64(0x1020304050607080)
-	} else {
-		ident.U64(1)
-		ident.U64(0)
+		reply.Flags, reply.Cookie = 0, 0x1020304050607080
 	}
-	if err := write(transport.ServerIdent, ident.Data); err != nil {
-		return nil, nil, err
-	}
-	_ = conn.SetDeadline(time.Time{})
-	return r, w, nil
+	return script.WriteIdent(reply, nil)
 }
 
 func Daemon(conn net.Conn, cfg Peer) error {

@@ -7,7 +7,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"io"
 	"net"
-	"net/netip"
 	"testing"
 	"time"
 
@@ -96,41 +95,36 @@ func Peer(conn net.Conn, a FixtureAuth, cfg PeerConfig) error {
 	if err != nil {
 		return err
 	}
-	r, w := script.R, script.W
-	write := func(tag transport.Tag, payload []byte) error {
+	script.Payload = func(tag transport.Tag, payload []byte) []byte {
 		if cfg.MalformedTag == tag {
 			payload = payload[:len(payload)-1]
 			if tag == transport.AuthBadMethod {
 				payload = payload[:4]
 			}
 		}
-		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{payload}})
+		return payload
 	}
-	f, err := r.Read()
-	if err != nil || f.Tag != transport.Hello {
-		return errors.New("client hello")
-	}
-	if cfg.ClientHello != nil {
-		if err := cfg.ClientHello(f.Segments[0]); err != nil {
-			return err
-		}
-	}
-	hello := wire.Encoder{}
 	role := cfg.PeerRole
 	if role == 0 {
 		role = 1
 	}
-	hello.U8(role)
-	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
-	if err := write(transport.Hello, hello.Data); err != nil {
-		return err
-	}
+	return script.Accept(peertest.Steps{
+		Role: role, Hello: cfg.ClientHello, Compression: banner.Supported&transport.Compression != 0,
+		AcceptMethod: cfg.AcceptedCompression, RefuseMethod: cfg.SelectedCompression,
+		StopAfterCompression: cfg.MalformedTag == transport.CompressionDone,
+		Auth:                 func() (bool, error) { return peerAuth(script, a, cfg) },
+		Identify:             func(i peertest.Identity) error { return peerIdent(conn, script, cfg, i) },
+	})
+}
+
+func peerAuth(script *peertest.Script, a FixtureAuth, cfg PeerConfig) (bool, error) {
+	r, write := script.R, script.Write
 	if cfg.MalformedTag == transport.Hello {
-		return nil
+		return false, nil
 	}
-	f, err = r.Read()
+	f, err := r.Read()
 	if err != nil || f.Tag != transport.AuthRequest || len(f.Segments) != 1 {
-		return errors.New("auth request")
+		return false, errors.New("auth request")
 	}
 	offer := wire.NewDecoder(f.Segments[0])
 	wanted := cfg.OfferedMode
@@ -138,11 +132,11 @@ func Peer(conn net.Conn, a FixtureAuth, cfg PeerConfig) error {
 		wanted = secureMode
 	}
 	if offer.U32() != 2 || offer.U32() != 1 || offer.U32() != wanted {
-		return errors.New("client did not offer exactly the requested CephX mode")
+		return false, errors.New("client did not offer exactly the requested CephX mode")
 	}
 	offer.Bytes()
 	if err := offer.Done(); err != nil {
-		return err
+		return false, err
 	}
 	if cfg.Mode == 0 {
 		e := wire.Encoder{}
@@ -156,38 +150,38 @@ func Peer(conn net.Conn, a FixtureAuth, cfg PeerConfig) error {
 		if cfg.BadSignature {
 			e.Data = e.Data[:len(e.Data)-1]
 		}
-		return write(transport.AuthBadMethod, e.Data)
+		return false, write(transport.AuthBadMethod, e.Data)
 	}
 	if cfg.AuthMore || cfg.MalformedTag == transport.AuthReplyMore {
 		more := wire.Encoder{}
 		more.Bytes(cfg.AuthMorePayload)
-		return write(transport.AuthReplyMore, more.Data)
+		return false, write(transport.AuthReplyMore, more.Data)
 	}
 	if cfg.AuthMoreRounds > 0 {
 		for range cfg.AuthMoreRounds {
 			more := wire.Encoder{}
 			more.Bytes(nil)
 			if err := write(transport.AuthReplyMore, more.Data); err != nil {
-				return err
+				return false, err
 			}
 			if f, err := r.Read(); err != nil || f.Tag != transport.AuthRequestMore {
-				return errors.New("client authentication continuation")
+				return false, errors.New("client authentication continuation")
 			}
 		}
 		if _, err := r.Read(); err == nil {
-			return errors.New("client proceeded without AUTH_DONE")
+			return false, errors.New("client proceeded without AUTH_DONE")
 		}
-		return nil
+		return false, nil
 	}
 	done := wire.Encoder{}
 	done.U64(42)
 	done.U32(cfg.Mode)
 	done.Bytes(nil)
 	if err := write(transport.AuthDone, done.Data); err != nil {
-		return err
+		return false, err
 	}
 	if cfg.Mode != wanted || cfg.MalformedTag == transport.AuthDone {
-		return nil
+		return false, nil
 	}
 	if err := script.Authenticate(func() (cephx.Key, []byte, error) {
 		if wanted == secureMode {
@@ -203,100 +197,26 @@ func Peer(conn net.Conn, a FixtureAuth, cfg PeerConfig) error {
 		}
 		return sig
 	}); err != nil {
-		return err
+		return false, err
 	}
 	if cfg.BadSignature || cfg.ShortSignature {
-		return nil
+		return false, nil
 	}
-	if banner.Supported&transport.Compression == 0 {
-		return peerIdent(conn, r, w, write, cfg)
-	}
-	f, err = r.Read()
-	if err != nil || f.Tag != transport.CompressionRequest {
-		return errors.New("compression negotiation")
-	}
-	if cfg.AcceptedCompression != transport.CompAlgNone {
-		request := wire.NewDecoder(f.Segments[0])
-		enabled := request.Bool()
-		offered := false
-		for range request.Count(4, 16) {
-			if transport.CompressionAlgorithm(request.U32()) == cfg.AcceptedCompression {
-				offered = true
-			}
-		}
-		if err := request.Done(); err != nil || !enabled || !offered || len(f.Segments) != 1 {
-			return errors.New("client did not offer the accepted compression method")
-		}
-		selection := wire.Encoder{}
-		selection.U8(1)
-		selection.U32(uint32(cfg.AcceptedCompression))
-		if err := write(transport.CompressionDone, selection.Data); err != nil {
-			return err
-		}
-		if err := r.EnableCompression(cfg.AcceptedCompression); err != nil {
-			return err
-		}
-		if err := w.EnableCompression(cfg.AcceptedCompression, 0); err != nil {
-			return err
-		}
-		return peerIdent(conn, r, w, write, cfg)
-	}
-	if cfg.SelectedCompression != transport.CompAlgNone {
-		if len(f.Segments) != 1 {
-			return errors.New("compression request segments")
-		}
-		request := wire.NewDecoder(f.Segments[0])
-		enabled := request.Bool()
-		count := request.Count(4, 16)
-		for range count {
-			if method := transport.CompressionAlgorithm(request.U32()); enabled && method == cfg.SelectedCompression {
-				return errors.New("refusal test selected an offered compression method")
-			}
-		}
-		if err := request.Done(); err != nil {
-			return err
-		}
-		selection := wire.Encoder{}
-		selection.U8(1)
-		selection.U32(uint32(cfg.SelectedCompression))
-		return write(transport.CompressionDone, selection.Data)
-	}
-	e := wire.Encoder{}
-	e.U8(0)
-	e.U32(0)
-	if err := write(transport.CompressionDone, e.Data); err != nil {
-		return err
-	}
-	if cfg.MalformedTag == transport.CompressionDone {
-		return nil
-	}
-	return peerIdent(conn, r, w, write, cfg)
+	return true, nil
 }
 
-// peerIdent answers CLIENT_IDENT and runs afterIdent.
-func peerIdent(conn net.Conn, r *transport.Reader, w *transport.Writer, write func(transport.Tag, []byte) error, cfg PeerConfig) error {
-	f, err := r.Read()
-	if err != nil || f.Tag != transport.ClientIdent {
-		return errors.New("client ident")
-	}
+func peerIdent(conn net.Conn, script *peertest.Script, cfg PeerConfig, i peertest.Identity) error {
+	r, w, write := script.R, script.W, script.Write
+	target, clientFeatures := i.Target, i.Supported
 	if cfg.ClientIdent != nil {
-		if err := cfg.ClientIdent(f.Segments[0]); err != nil {
+		if err := cfg.ClientIdent(i.Raw); err != nil {
 			return err
 		}
 	}
-	d := wire.NewDecoder(f.Segments[0])
-	ceph.DecodeAddresses(d)
-	target := ceph.DecodeAddress(d)
-	d.U64()
-	d.U64()
-	clientFeatures := d.U64()
 	if cfg.IdentFeatures != nil {
 		if err := cfg.IdentFeatures(clientFeatures); err != nil {
 			return err
 		}
-	}
-	if d.Err() != nil {
-		return d.Err()
 	}
 	if cfg.MissingFeatures != nil {
 		missing := wire.Encoder{}
@@ -312,19 +232,7 @@ func peerIdent(conn net.Conn, r *transport.Reader, w *transport.Writer, write fu
 	if cfg.ServerAddresses != nil {
 		addresses = cfg.ServerAddresses(target)
 	}
-	ident := wire.Encoder{}
-	if cfg.ServerAddrWire == nil {
-		ceph.EncodeAddresses(&ident, addresses)
-	} else {
-		ident.Raw(cfg.ServerAddrWire)
-	}
-	ident.U64(cfg.ServerID)
-	ident.U64(1)
-	ident.U64(cfg.ServerSupported)
-	ident.U64(cfg.ServerRequired)
-	ident.U64(cfg.ServerFlags)
-	ident.U64(cfg.ServerCookie)
-	if err := write(transport.ServerIdent, ident.Data); err != nil {
+	if err := script.WriteIdent(peertest.Identity{Addresses: addresses, Name: cfg.ServerID, GlobalSeq: 1, Supported: cfg.ServerSupported, Required: cfg.ServerRequired, Flags: cfg.ServerFlags, Cookie: cfg.ServerCookie}, cfg.ServerAddrWire); err != nil {
 		return err
 	}
 	if cfg.MalformedTag == transport.ServerIdent {
@@ -333,7 +241,7 @@ func peerIdent(conn net.Conn, r *transport.Reader, w *transport.Writer, write fu
 	if cfg.AfterIdent != nil {
 		return cfg.AfterIdent(conn, r, w)
 	}
-	_, err = r.Read()
+	_, err := r.Read()
 	return err
 }
 
@@ -429,75 +337,72 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 	if err != nil {
 		return err
 	}
-	r, w := script.R, script.W
-	write := func(tag transport.Tag, p []byte) error {
-		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
+	steps := peertest.Steps{Role: cfg.Role, Compression: true, Hello: func(p []byte) error {
+		if p[0] != uint8(ceph.EntityTypeClient) {
+			return errors.New("invalid CLIENT hello")
+		}
+		return nil
+	}, Auth: func() (bool, error) { return freshAuth(script, fixture, mode, cfg) }, Identify: func(i peertest.Identity) error { return freshIdent(script, cfg, i) }}
+	if cfg.Reconnect != nil {
+		steps.Reconnect = func(f transport.Frame) (bool, error) { return false, cfg.Reconnect(f, script.R, script.W) }
+	}
+	script.Payload = func(tag transport.Tag, p []byte) []byte {
+		if tag == transport.ServerIdent && cfg.TruncateIdent > 0 {
+			return p[:len(p)-cfg.TruncateIdent]
+		}
+		return p
+	}
+	return script.Accept(steps)
+}
+
+func freshAuth(script *peertest.Script, fixture FixtureAuth, mode uint32, cfg FreshMDSPeerConfig) (bool, error) {
+	r, write := script.R, script.Write
+	if cfg.Role != 2 {
+		return false, FreshMDSNoTraffic(r)
 	}
 	f, err := r.Read()
 	if err != nil {
-		return err
-	}
-	if f.Tag != transport.Hello || len(f.Segments) != 1 {
-		return errors.New("client did not send HELLO")
-	}
-	d := wire.NewDecoder(f.Segments[0])
-	clientRole := d.U8()
-	ceph.DecodeAddress(d)
-	if err := d.Done(); err != nil || clientRole != 8 {
-		return errors.New("invalid CLIENT hello")
-	}
-	e := wire.Encoder{}
-	e.U8(cfg.Role)
-	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&e)
-	if err := write(transport.Hello, e.Data); err != nil {
-		return err
-	}
-	if cfg.Role != 2 {
-		return FreshMDSNoTraffic(r)
-	}
-	f, err = r.Read()
-	if err != nil {
-		return err
+		return false, err
 	}
 	if f.Tag != transport.AuthRequest || len(f.Segments) != 1 {
-		return errors.New("missing MDS service auth request")
+		return false, errors.New("missing MDS service auth request")
 	}
-	d = wire.NewDecoder(f.Segments[0])
+	d := wire.NewDecoder(f.Segments[0])
 	method, n, offered := d.U32(), d.U32(), d.U32()
 	payload := d.Bytes()
 	if err := d.Done(); err != nil || method != 2 || n != 1 || offered != mode {
-		return errors.New("MDS auth method or mode changed")
+		return false, errors.New("MDS auth method or mode changed")
 	}
 	nonce, err := freshMDSProof(fixture.Key, payload, false, 0)
 	if err != nil {
-		return err
+		return false, err
 	}
 	challenge := wire.Encoder{}
 	challenge.U8(1)
 	challenge.U64(57)
 	cipher, err := fixture.Key.Seal(0x11, challenge.Data)
 	if err != nil {
-		return err
+		return false, err
 	}
-	e = wire.Encoder{}
+	e := wire.Encoder{}
 	e.Bytes(cipher)
 	if err := write(transport.AuthReplyMore, e.Data); err != nil {
-		return err
+		return false, err
 	}
 	f, err = r.Read()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if f.Tag != transport.AuthRequestMore || len(f.Segments) != 1 {
-		return errors.New("missing MDS authorizer challenge response")
+		return false, errors.New("missing MDS authorizer challenge response")
 	}
 	d = wire.NewDecoder(f.Segments[0])
 	payload = d.Bytes()
 	if err := d.Done(); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := freshMDSProof(fixture.Key, payload, true, nonce); err != nil {
-		return err
+		return false, err
 	}
 	reply := wire.Encoder{}
 	if cfg.LegacyReply {
@@ -514,7 +419,7 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 	}
 	cipher, err = fixture.Key.Seal(0x12, reply.Data)
 	if err != nil {
-		return err
+		return false, err
 	}
 	envelope := wire.Encoder{}
 	envelope.Bytes(cipher)
@@ -527,10 +432,10 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 	e.U32(selected)
 	e.Bytes(envelope.Data)
 	if err := write(transport.AuthDone, e.Data); err != nil {
-		return err
+		return false, err
 	}
 	if selected != mode || cfg.BadNonce || (cfg.LegacyReply && mode == secureMode) {
-		return FreshMDSNoTraffic(r)
+		return false, FreshMDSNoTraffic(r)
 	}
 	if err := script.Authenticate(func() (cephx.Key, []byte, error) {
 		if mode == secureMode {
@@ -544,42 +449,18 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 
 		return sig
 	}); err != nil {
-		return err
+		return false, err
 	}
 	if cfg.BadSignature {
-		return FreshMDSNoTraffic(r)
+		return false, FreshMDSNoTraffic(r)
 	}
-	f, err = r.Read()
-	if err != nil {
-		return err
-	}
-	// The client offers compression on CRC connections (is_compress=1 and a
-	// method list); accept either that or a no-compression request, and answer
-	// that no compression is used so the handshake stays the test's focus.
-	if f.Tag != transport.CompressionRequest || len(f.Segments) != 1 || len(f.Segments[0]) < 5 {
-		return errors.New("unexpected MDS compression offer")
-	}
-	if err := write(transport.CompressionDone, []byte{0, 0, 0, 0, 0}); err != nil {
-		return err
-	}
-	f, err = r.Read()
-	if err != nil {
-		return err
-	}
-	if cfg.Reconnect != nil {
-		return cfg.Reconnect(f, r, w)
-	}
-	if f.Tag != transport.ClientIdent || len(f.Segments) != 1 {
-		return errors.New("fresh MDS did not send ClientIdent")
-	}
-	d = wire.NewDecoder(f.Segments[0])
-	clientAddresses := ceph.DecodeAddresses(d)
-	target := ceph.DecodeAddress(d)
-	globalID, globalSeq := d.U64(), d.U64()
-	supported, required, flags, cookie := d.U64(), d.U64(), d.U64(), d.U64()
-	if err := d.Done(); err != nil {
-		return err
-	}
+	return true, nil
+}
+
+func freshIdent(script *peertest.Script, cfg FreshMDSPeerConfig, i peertest.Identity) error {
+	r, w, write := script.R, script.W, script.Write
+	clientAddresses, target, globalID, globalSeq := i.Addresses, i.Target, i.Name, i.GlobalSeq
+	supported, required, flags, cookie := i.Supported, i.Required, i.Flags, i.Cookie
 	if len(clientAddresses) != 1 || globalID != 42 || flags != 0 || cookie == 0 || supported != cfg.ClientSupported || required != cfg.ClientRequired {
 		return fmt.Errorf("invalid fresh MDS ClientIdent masks/flags/cookie or identity")
 	}
@@ -601,18 +482,7 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 	if cfg.Addresses != nil {
 		addresses = cfg.Addresses(target)
 	}
-	e = wire.Encoder{}
-	ceph.EncodeAddresses(&e, addresses)
-	e.U64(cfg.Rank)
-	e.U64(19)
-	e.U64(cfg.Supported)
-	e.U64(cfg.Required)
-	e.U64(cfg.Flags)
-	e.U64(cfg.Cookie)
-	if cfg.TruncateIdent > 0 {
-		e.Data = e.Data[:len(e.Data)-cfg.TruncateIdent]
-	}
-	if err := write(transport.ServerIdent, e.Data); err != nil {
+	if err := script.WriteIdent(peertest.Identity{Addresses: addresses, Name: cfg.Rank, GlobalSeq: 19, Supported: cfg.Supported, Required: cfg.Required, Flags: cfg.Flags, Cookie: cfg.Cookie}, nil); err != nil {
 		return err
 	}
 	if cfg.AfterIdent != nil {
