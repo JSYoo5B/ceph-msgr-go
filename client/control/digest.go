@@ -3,7 +3,6 @@ package control
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 
@@ -67,37 +66,7 @@ func (s *DigestStream) registerSource(ctx context.Context, monSession *messenger
 // not a server permission or delivery acknowledgement. The MON determines the
 // publication schedule; a new registration does not guarantee immediate data.
 func (c *Client) WatchDigest(ctx context.Context, options DigestOptions) (*DigestStream, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return nil, messenger.ErrClosed
-	}
-	limit := options.MaxBufferedBytes
-	if limit == 0 {
-		limit = c.options.MaxFrameSize
-	}
-	if limit < 1<<10 || limit > 1<<30 {
-		return nil, errors.New("ceph: invalid digest buffer limit")
-	}
-	watchCtx, cancel := context.WithCancel(ctx)
-	s := newDigestStream(c, watchCtx, cancel, uint64(limit))
-	c.core.Mu.Lock()
-	if c.core.Closed {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, messenger.ErrClosed
-	}
-	if c.monWatches().digest != nil {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, ErrWatchActive
-	}
-	c.monWatches().digest = s
-	c.core.WG.Add(1)
-	c.core.Mu.Unlock()
-	go s.watch.run()
-	return s, nil
+	return startSnapshot(ctx, c, options.MaxBufferedBytes, newDigestStream, (*DigestStream).state)
 }
 
 // Close releases the watch slot and joins its registration worker. The unread
@@ -124,34 +93,15 @@ func (s *DigestStream) Next(ctx context.Context) (ClusterDigest, error) {
 }
 
 func (c *Client) handleDigest(source *messenger.Session, m message.Message) error {
-	c.core.Mu.Lock()
-	s := c.monWatches().digest
-	accept := s != nil && s.watch.acceptsLocked(source)
-	c.core.Mu.Unlock()
-	if !accept {
-		return nil
-	}
-	decoded, err := mgr.DecodeDigest(m, c.options.MaxFrameSize)
-	bytes := uint64(512) + uint64(len(decoded.MonStatus)) + uint64(len(decoded.Health))
-	c.core.Mu.Lock()
-	if !s.watch.acceptsLocked(source) {
-		c.core.Mu.Unlock()
-		return nil
-	}
-	if err != nil {
-		s.watch.stopLocked(err)
-		c.core.Mu.Unlock()
-		s.watch.cancel()
-		return err
-	}
-	if bytes > s.watch.limit {
-		s.watch.stopLocked(ErrWatchOverflow)
-		c.core.Mu.Unlock()
-		s.watch.cancel()
-		return nil
-	}
-	s.pending = &ClusterDigest{MonStatus: decoded.MonStatus, Health: decoded.Health}
-	s.watch.signalLocked()
-	c.core.Mu.Unlock()
-	return nil
+	return handleSnapshot(c, source, &c.monWatches().digest, (*DigestStream).state, func() (mgr.Digest, uint64, error) {
+		decoded, err := mgr.DecodeDigest(m, c.options.MaxFrameSize)
+		bytes := uint64(512) + uint64(len(decoded.MonStatus)) + uint64(len(decoded.Health))
+
+		return decoded, bytes, err
+	}, func(s *DigestStream, decoded mgr.Digest) {
+		s.pending = &ClusterDigest{MonStatus: decoded.MonStatus, Health: decoded.Health}
+	})
+}
+func (s *DigestStream) state() *monSnapshotWatch[DigestStream] {
+	return &s.watch
 }

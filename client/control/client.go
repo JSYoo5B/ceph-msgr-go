@@ -57,11 +57,6 @@ type Client struct {
 
 func init() {
 	client.SetAccessor(func(c *Client) (*client.Core, *Options) { return c.core, &c.options })
-	client.SetWatchAccessor(func(s *ServiceMapStream) client.WatchView {
-		w := &s.watch
-		return client.WatchView{Core: w.client.core, Source: w.source, Observed: w.observed, Terminal: w.terminal,
-			Pending: s.pending != nil, SlotHeld: w.client.monWatches().serviceMap == s}
-	})
 }
 
 // Dial establishes and authenticates a MON connection and verifies a MonMap

@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"errors"
 
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 
@@ -117,37 +116,7 @@ func (s *ServiceMapStream) registerSource(ctx context.Context, monSession *messe
 // not a server permission or delivery acknowledgement. The MON sends a map only
 // once the MGR has published one (epoch 1 or later).
 func (c *Client) WatchServiceMap(ctx context.Context, options ServiceMapOptions) (*ServiceMapStream, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return nil, messenger.ErrClosed
-	}
-	limit := options.MaxBufferedBytes
-	if limit == 0 {
-		limit = c.options.MaxFrameSize
-	}
-	if limit < 1<<10 || limit > 1<<30 {
-		return nil, errors.New("ceph: invalid service map buffer limit")
-	}
-	watchCtx, cancel := context.WithCancel(ctx)
-	s := newServiceMapStream(c, watchCtx, cancel, uint64(limit))
-	c.core.Mu.Lock()
-	if c.core.Closed {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, messenger.ErrClosed
-	}
-	if c.monWatches().serviceMap != nil {
-		c.core.Mu.Unlock()
-		cancel()
-		return nil, ErrWatchActive
-	}
-	c.monWatches().serviceMap = s
-	c.core.WG.Add(1)
-	c.core.Mu.Unlock()
-	go s.watch.run()
-	return s, nil
+	return startSnapshot(ctx, c, options.MaxBufferedBytes, newServiceMapStream, (*ServiceMapStream).state)
 }
 
 // Close releases the watch slot and joins its registration worker. The unread
@@ -173,35 +142,16 @@ func (s *ServiceMapStream) Next(ctx context.Context) (ServiceMap, error) {
 }
 
 func (c *Client) handleServiceMap(source *messenger.Session, m message.Message) error {
-	c.core.Mu.Lock()
-	s := c.monWatches().serviceMap
-	accept := s != nil && s.watch.acceptsLocked(source)
-	c.core.Mu.Unlock()
-	if !accept {
-		return nil
-	}
-	decoded, err := mgr.DecodeServiceMap(m, c.options.MaxFrameSize)
-	bytes := uint64(512) + uint64(len(decoded.Raw))
-	c.core.Mu.Lock()
-	if !s.watch.acceptsLocked(source) {
-		c.core.Mu.Unlock()
-		return nil
-	}
-	if err != nil {
-		s.watch.stopLocked(err)
-		c.core.Mu.Unlock()
-		s.watch.cancel()
-		return err
-	}
-	if bytes > s.watch.limit {
-		s.watch.stopLocked(ErrWatchOverflow)
-		c.core.Mu.Unlock()
-		s.watch.cancel()
-		return nil
-	}
-	published := publicServiceMap(decoded)
-	s.pending = &published
-	s.watch.signalLocked()
-	c.core.Mu.Unlock()
-	return nil
+	return handleSnapshot(c, source, &c.monWatches().serviceMap, (*ServiceMapStream).state, func() (mgr.ServiceMap, uint64, error) {
+		decoded, err := mgr.DecodeServiceMap(m, c.options.MaxFrameSize)
+		bytes := uint64(512) + uint64(len(decoded.Raw))
+
+		return decoded, bytes, err
+	}, func(s *ServiceMapStream, decoded mgr.ServiceMap) {
+		published := publicServiceMap(decoded)
+		s.pending = &published
+	})
+}
+func (s *ServiceMapStream) state() *monSnapshotWatch[ServiceMapStream] {
+	return &s.watch
 }

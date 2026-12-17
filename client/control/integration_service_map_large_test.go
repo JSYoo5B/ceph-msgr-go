@@ -109,7 +109,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	framedBaseline := waitServiceLifecycleMap(t, ctx, framedWatch, absent)
 	for {
 		client.Of(budgeted).Mu.Lock()
-		pending := client.WatchOf(budgetedWatch).Pending
+		pending := control.WatchOf(budgetedWatch).Pending
 		client.Of(budgeted).Mu.Unlock()
 		if pending {
 			break
@@ -124,10 +124,10 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		t.Fatal("the fixture's ordinary ServiceMap already exceeds the cell's budget", len(baseline.Raw))
 	}
 	client.Of(budgeted).Mu.Lock()
-	budgetedSource := client.WatchOf(budgetedWatch).Source
+	budgetedSource := control.WatchOf(budgetedWatch).Source
 	client.Of(budgeted).Mu.Unlock()
 	client.Of(framed).Mu.Lock()
-	framedSource := client.WatchOf(framedWatch).Source
+	framedSource := control.WatchOf(framedWatch).Source
 	client.Of(framed).Mu.Unlock()
 	if budgetedSource == nil || framedSource == nil {
 		t.Fatal("limited watches have no registered MON source")

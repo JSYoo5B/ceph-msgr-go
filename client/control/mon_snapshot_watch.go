@@ -2,6 +2,8 @@ package control
 
 import (
 	"context"
+	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -147,19 +149,6 @@ func (w *monSnapshotWatch[S]) failSourceLocked(source *messenger.Session, err er
 	return w.ownsSlotLocked() && w.client.core.Mon == source && w.observed == source && w.stopLocked(err)
 }
 
-// failCurrent is failSourceLocked for the worker and Close: an ordinary client
-// shutdown or explicit authentication rejection already owns the cause.
-func (w *monSnapshotWatch[S]) failCurrent(source *messenger.Session, err error) bool {
-	c := w.client
-	c.core.Mu.Lock()
-	current := w.terminal == nil && !c.core.Closed && c.core.AuthErr == nil && w.failSourceLocked(source, err)
-	c.core.Mu.Unlock()
-	if current {
-		w.cancel()
-	}
-	return current
-}
-
 // acceptsLocked reports whether a payload from source belongs to this watch's
 // current registration on the admitted MON. mu held.
 func (w *monSnapshotWatch[S]) acceptsLocked(source *messenger.Session) bool {
@@ -176,7 +165,7 @@ func (w *monSnapshotWatch[S]) closeWatch(closed error) {
 	if source != nil {
 		err := source.Err()
 		if client.FatalSessionError(err) {
-			w.failCurrent(source, err)
+			w.registration().FailCurrent(source, err)
 		}
 	}
 	w.stop(closed)
@@ -187,81 +176,81 @@ func (w *monSnapshotWatch[S]) closeWatch(closed error) {
 func (w *monSnapshotWatch[S]) run() {
 	defer w.client.core.WG.Done()
 	defer close(w.done)
-	for {
-		if err := w.ctx.Err(); err != nil {
-			w.stop(err)
-			return
-		}
-		c := w.client
-		c.core.Mu.Lock()
-		terminal, closed, authErr := w.terminal, c.core.Closed, c.core.AuthErr
-		mon, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
-		previous := w.observed
-		if mon != previous || !ready {
-			w.source = nil
+	w.registration().Run(w.ctx)
+}
+func (w *monSnapshotWatch[S]) registration() client.Registration[string] {
+	return client.Registration[string]{Core: w.client.core,
+		Terminal: &w.terminal,
+		Source:   &w.source, Observed: &w.observed,
+		ActiveLocked: w.ownsSlotLocked,
+		StopLocked:   w.stopLocked, Stop: w.stop, Cancel: w.cancel,
+		PrepareLocked: func(*messenger.Session) (string, error) { return w.client.core.Auth.Name, nil },
+		Send:          w.register}
+}
+
+// startSnapshot installs a single watch and gives its worker a client lifetime slot.
+func startSnapshot[S any](ctx context.Context, c *Client, limit uint32, makeStream func(*Client, context.Context, context.CancelFunc, uint64) *S, state func(*S) *monSnapshotWatch[S]) (*S, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if c.core.Ctx.Err() != nil {
+		return nil, messenger.ErrClosed
+	}
+	if limit == 0 {
+		limit = c.options.MaxFrameSize
+	}
+	if limit < 1<<10 || limit > 1<<30 {
+		return nil, errors.New("ceph: invalid snapshot buffer limit")
+	}
+	lifetime, cancel := context.WithCancel(ctx)
+	stream := makeStream(c, lifetime, cancel, uint64(limit))
+	w := state(stream)
+	c.core.Mu.Lock()
+	if c.core.Closed || *w.slot != nil {
+		err := ErrWatchActive
+		if c.core.Closed {
+			err = messenger.ErrClosed
 		}
 		c.core.Mu.Unlock()
-		if terminal != nil {
-			return
-		}
-		if closed {
-			w.stop(messenger.ErrClosed)
-			return
-		}
-		if authErr != nil {
-			w.stop(authErr)
-			return
-		}
-		if previous != nil && previous == mon && client.FatalSessionError(previous.Err()) {
-			if w.failCurrent(previous, previous.Err()) {
-				return
-			}
-			continue
-		}
-		if mon != nil && ready && mon.Err() == nil {
-			c.core.Mu.Lock()
-			register := w.terminal == nil && c.core.Mon == mon && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && w.source != mon
-			identity := ""
-			if register {
-				w.source, w.observed = mon, mon
-				identity = c.core.Auth.Name
-			}
-			c.core.Mu.Unlock()
-			if register {
-				if err := w.register(w.ctx, mon, identity); err != nil {
-					if watchErr := w.ctx.Err(); watchErr != nil {
-						w.stop(watchErr)
-						return
-					}
-					if client.FatalSessionError(err) {
-						if w.failCurrent(mon, err) {
-							return
-						}
-						continue
-					}
-					c.core.WakeMonitor()
-				}
-			}
-		}
-		var monDone <-chan struct{}
-		if mon != nil {
-			monDone = mon.Done()
-		}
-		select {
-		case <-changed:
-		case <-monDone:
-			if (ready || previous == mon) && client.FatalSessionError(mon.Err()) {
-				if w.failCurrent(mon, mon.Err()) {
-					return
-				}
-			}
-			select {
-			case <-changed:
-			case <-w.ctx.Done():
-			case <-c.core.Ctx.Done():
-			}
-		case <-w.ctx.Done():
-		case <-c.core.Ctx.Done():
-		}
+		cancel()
+		return nil, err
 	}
+	*w.slot = stream
+	c.core.WG.Add(1)
+	c.core.Mu.Unlock()
+	go w.run()
+	return stream, nil
+}
+
+// handleSnapshot rechecks ownership after decoding so a stale source can
+// neither publish nor terminate the replacement watch.
+func handleSnapshot[S, V any](c *Client, source *messenger.Session, slot **S, state func(*S) *monSnapshotWatch[S], decode func() (V, uint64, error), publish func(*S, V)) error {
+	c.core.Mu.Lock()
+	s := *slot
+	if s == nil || !state(s).acceptsLocked(source) {
+		c.core.Mu.Unlock()
+		return nil
+	}
+	w := state(s)
+	c.core.Mu.Unlock()
+	value, size, err := decode()
+	c.core.Mu.Lock()
+	if !w.acceptsLocked(source) {
+		c.core.Mu.Unlock()
+		return nil
+	}
+	if err != nil || size > w.limit {
+		cause := err
+		if cause == nil {
+			cause = ErrWatchOverflow
+		}
+		w.stopLocked(cause)
+		c.core.Mu.Unlock()
+		w.cancel()
+		return err
+	}
+	publish(s, value)
+	w.signalLocked()
+	c.core.Mu.Unlock()
+	return nil
 }
