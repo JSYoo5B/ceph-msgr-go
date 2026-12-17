@@ -3,9 +3,6 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"net/netip"
 	"os"
@@ -14,12 +11,16 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 //scenario:covers Messenger/CephX
 //fixture:shareable dials by hostname and reads status and pg stat only
 func TestCephHostnameSeedIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || os.Getenv("CEPH_MSGR_TEST_PROXY") != "" {
+	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().Proxy != "" {
 		t.Skip("requires container-local disposable Ceph and the default Go DNS dialer")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

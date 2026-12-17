@@ -3,12 +3,12 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"os"
-	"testing"
-	"time"
 )
 
 // Pool snapshots on an erasure-coded pool: the OSD takes the SnapContext from
@@ -19,7 +19,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:shareable pool snapshot in its own EC pool; checked owned-pool cleanup removes pool, profile and CRUSH rule and restores config
 func TestCephOSDErasurePoolSnapshotIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("k=2,m=1 with overwrites needs three BlueStore OSDs")
 	}
 	fixture, request, hash := osdFixture, osdObjectRequest, false

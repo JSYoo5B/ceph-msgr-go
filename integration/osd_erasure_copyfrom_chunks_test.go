@@ -5,13 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 into an optimized erasure-coded
@@ -62,7 +63,7 @@ import (
 // facts.
 func copyErasureChunkFixture(t *testing.T, bound time.Duration, width erasureWidth, ecSource bool) (context.Context, ownedPools, *copyPrimaryRecovery, erasureFacts) {
 	t.Helper()
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
 	if !isReplicatedPGFixtureProfile() {

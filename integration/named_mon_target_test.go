@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,6 +11,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -141,7 +142,7 @@ func namedMonTarget(t *testing.T, ctx context.Context, controlDir string, args .
 //fixture:isolated renames MON c's address to d and back through elections and sets debug_none on that daemon; debug_none is not restored
 func TestCephNamedMonitorTargetChangeIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" {
+	if controlDir == "" || nativeProfile().MGRCount != "2" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
 	requireUsableFixture(t, controlDir)

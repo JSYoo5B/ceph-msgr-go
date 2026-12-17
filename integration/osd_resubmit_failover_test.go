@@ -4,18 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The PG log, and so its request index, is replicated with each entry. After
@@ -28,7 +29,7 @@ import (
 //scenario:covers Daemon-to-daemon
 //fixture:isolated kills the primary OSD; recovery waits active+clean without a pg_temp proof and rewrites the fixture object
 func TestCephOSDResubmitFailoverIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three sparse-file BlueStore replicas")
 	}
 	// The shared restoration helper is legacy-v6 only, so no PG profile runs here.

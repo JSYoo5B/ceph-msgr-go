@@ -6,9 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +13,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -75,11 +76,11 @@ type ranksHeldFlockRequest struct {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated fails the rank-0 MDS with mds fail for a standby takeover; rank layout not restored
 func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS") != "1" {
+	if nativeProfile().MDSCephFSRanks != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_RANKS=1 for owned held-lock standby takeover acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS_REPLAY") == "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCephFSRanksReplay == "1" || nativeProfile().OSDProfile != "legacy-v6" {
 		t.Fatal("held-lock standby takeover requires its owned legacy/no-HASHPSPOOL two-rank fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
@@ -324,10 +325,9 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 			if r0 := sample.Rank0; r0 != nil && r0.GID == armed.Standby.GID && r0.State != "up:replay" && r0.State != "up:resolve" && r0.State != "up:reconnect" {
 				t.Fatal("the standby left rank 0's reconnect phase before the Go client reconnected", r0)
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 100*time.Millisecond) {
 				t.Fatal("the standby did not reach rank 0's reconnect phase", s)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		if e.NewRank0.Name == armed.Armed.Name || e.NewRank0.Endpoint != armed.Standby.Endpoint || e.NewRank0.Incarnation == armed.Armed.Incarnation {
 			t.Fatal("rank 0 is not the standby daemon in a new incarnation", e.NewRank0, armed.Standby)
@@ -373,10 +373,9 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 			if len(s.Topology.Ranks) == 2 && s.Topology.Ranks[0] != nil && s.Topology.Ranks[0].GID == e.NewRank0.GID && s.Topology.Ranks[0].State == "up:active" && len(s.Topology.Standbys) == 1 {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 250*time.Millisecond) {
 				t.Fatal("the new rank-0 daemon did not become active with a standby", s)
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 		adopted := native(t, "takeover-adopt")
 		e.Adopted = adopted.Takeover.Adopted

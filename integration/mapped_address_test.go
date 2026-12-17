@@ -3,13 +3,14 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -41,7 +42,7 @@ func mappedOracleEndpoints(t *testing.T, role string, endpoints []string, names 
 //fixture:isolated its lifecycle subtest runs mgr fail; the active MGR is not restored
 func TestCephMappedAddressIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") != "1" || os.Getenv("CEPH_MSGR_TEST_PROXY") != "" {
+	if controlDir == "" || nativeProfile().MappedIpv6 != "1" || nativeProfile().Proxy != "" {
 		t.Skip("requires the container-local mapped Ceph fixture")
 	}
 	metadata, err := os.ReadFile(filepath.Join(controlDir, "mapped-oracle-summary.json"))

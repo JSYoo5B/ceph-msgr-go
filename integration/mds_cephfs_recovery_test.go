@@ -8,11 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"io"
 	"maps"
 	"net"
@@ -27,6 +22,12 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -360,7 +361,7 @@ func dialRecoveryClient(ctx context.Context, options control.Options, identity, 
 		return nil, nil, fmt.Errorf("read recovery credential: %w", err)
 	}
 	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	want, profileErr := mdsFreshExpectedKeyType(os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"))
+	want, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
 	if err != nil || profileErr != nil || private.Type() != want {
 		return nil, nil, errors.New("recovery credential does not match selected key profile")
 	}
@@ -785,11 +786,11 @@ func TestCephMDSCephFSRecoveryIntegration(t *testing.T) {
 }
 
 func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS") != "1" {
+	if nativeProfile().MDSCephFS != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS=1 for owned native CephFS recovery acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_SESSIONS") == "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" || nativeProfile().OSDProfile != "legacy-v6" {
 		t.Fatal("CephFS recovery acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
@@ -1917,10 +1918,9 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				newRank = s.Rank0
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 100*time.Millisecond) {
 				t.Fatal("the restarted MDS did not reach its reconnect phase", s)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		restart.ReconnectStateSeen, restart.Phase = newRank.State, "reconnect-phase"
 		if newRank.Nonce == restart.ArmedNonce || newRank.State != "up:reconnect" {
@@ -2137,10 +2137,9 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 				restart.ActiveAfterFireMicros, restart.Phase = afterFire(time.Now()), "active"
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 250*time.Millisecond) {
 				t.Fatal("the restarted MDS did not become active", s)
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 		adopted, err := nativeControl.request(ctx, "restart-adopt", "")
 		if err != nil {

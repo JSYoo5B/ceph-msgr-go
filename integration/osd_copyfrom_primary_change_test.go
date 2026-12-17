@@ -9,13 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"os"
@@ -27,6 +20,14 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Destination primary changes around COPY_FROM and COPY_FROM2. The pinned
@@ -714,10 +715,9 @@ func (r *copyPrimaryChangeRun) waitMoved() osdFixtureOracle {
 			return now
 		}
 		last = now
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			r.t.Fatalf("the destination primary did not settle on another OSD: %v (last %+v)", err, now)
 		}
-		time.Sleep(time.Second)
 	}
 }
 
@@ -768,10 +768,9 @@ func (r *copyPrimaryChangeRun) waitReturned() osdFixtureOracle {
 			return now
 		}
 		last = now
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			r.t.Fatalf("the original destination primary osd.%d did not return: %v", r.dstRoute.ID, err)
 		}
-		time.Sleep(time.Second)
 	}
 }
 
@@ -809,7 +808,7 @@ func (r *copyPrimaryChangeRun) finish(want nativeXattrSnapshot, last uint64, cop
 // pools and the run-level recovery.
 func copyPrimaryChangeFixture(t *testing.T, bound time.Duration) (context.Context, ownedPools, *copyPrimaryRecovery) {
 	t.Helper()
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("a destination primary change needs three BlueStore replicas")
 	}
 	fixture := osdFixture
@@ -884,10 +883,9 @@ func TestCephOSDCopyFromLostReplyPrimaryChangeIntegration(t *testing.T) {
 				if executed.Code == 0 && bytes.Equal(executed.Data, firstSource.Data) {
 					break
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 100*time.Millisecond) {
 					t.Fatal("the copy is not visible natively", executed.Code)
 				}
-				time.Sleep(100 * time.Millisecond)
 			}
 			if !reflect.DeepEqual(attrNames(executed), attrNames(firstSource)) || executed.Version == 0 {
 				t.Fatalf("native destination differs from the source: attrs %v version %d", attrNames(executed), executed.Version)
@@ -1023,10 +1021,9 @@ func TestCephOSDCopyFromInFlightPrimaryChangeIntegration(t *testing.T) {
 					t.Logf("former primary osd.%d at epoch %d holds neither the op nor the copy-get under pauserd; new primary osd.%d", former, ops.Before.Epoch, moved.ID)
 					break
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 500*time.Millisecond) {
 					t.Fatalf("the former primary still holds the copy: %v\nop tracker: %s\nobjecter: %s", err, boundedRaw(ops.Raw), boundedRaw(objecter.Raw))
 				}
-				time.Sleep(500 * time.Millisecond)
 			}
 			// Nothing will answer; only the caller ends the wait.
 			select {

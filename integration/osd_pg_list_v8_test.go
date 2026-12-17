@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 func pgListV8NamespaceNative(t *testing.T, ctx context.Context, name, namespace string) mutationOracle {
@@ -67,7 +68,7 @@ func TestCephOSDPGListV8Integration(t *testing.T) {
 				Profile                      string             `json:"profile"`
 				Cases                        []pgListV8Evidence `json:"cases"`
 				DefaultClean, NamespaceClean bool
-			}{os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), evidence, defaultClean, namespaceClean})
+			}{nativeProfile().OSDProfile, evidence, defaultClean, namespaceClean})
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-pg-list-v8-results.json"), data)
 			}

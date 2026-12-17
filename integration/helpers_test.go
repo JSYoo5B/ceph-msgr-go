@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -34,11 +35,11 @@ func integrationOptions(t *testing.T) control.Options {
 
 func integrationConnectionMode(t *testing.T) messenger.ConnectionMode {
 	t.Helper()
-	switch os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") {
+	switch nativeProfile().ConnectionMode {
 	case "", "secure":
 		return messenger.SecureMode
 	case "crc":
-		if os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION") != "" {
+		if nativeProfile().ModeRejection != "" {
 			t.Fatal("CRC mode cannot use the secure-client mode-rejection fixture")
 		}
 		return messenger.CRCMode

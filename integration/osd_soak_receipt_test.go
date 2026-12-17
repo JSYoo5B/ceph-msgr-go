@@ -8,14 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // These workload-specific receipts deliberately do not implement the shared
@@ -76,7 +77,7 @@ func newSoakReceipts(t *testing.T, label string, duration time.Duration) *soakRe
 		t.Fatal("soak fixture manifest", err)
 	}
 	sum := sha256.Sum256(manifest)
-	r.write(t, "started", map[string]any{"configured_duration_ns": int64(duration), "configured_source_sha": os.Getenv("CEPH_MSGR_TEST_SOURCE_SHA"), "fixture_manifest_sha256": hex.EncodeToString(sum[:])})
+	r.write(t, "started", map[string]any{"configured_duration_ns": int64(duration), "configured_source_sha": nativeProfile().SourceSha, "fixture_manifest_sha256": hex.EncodeToString(sum[:])})
 	// Registered before the owned-object cleanup, so this final test verdict
 	// observes cleanup failures too. Native fixture termination is separate.
 	t.Cleanup(func() {

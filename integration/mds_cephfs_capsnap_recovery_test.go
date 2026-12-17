@@ -3,14 +3,15 @@ package integration_test
 import (
 	"context"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 )
 
 // reconnectPreparedCapSnaps is a test consumer decision: data writeback has
@@ -61,10 +62,9 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 		if len(observed.CapLog.find(handler)) != 0 && len(observed.CapLog.find(journal, fmt.Sprintf("on [inode 0x%x", ino))) != 0 {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("old MDS did not prove the selected FLUSHSNAP's owned journal path", handler, journal, observed.CapLog)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	// Close the ACK path before releasing the journal. The barrier confirms
 	// durability; the attributed native log proves this exact ACK was dropped.
@@ -79,10 +79,9 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 			fmt.Sprintf("tid %d ", first.Transaction), fmt.Sprintf("follows %x ", first.Context.Sequence))) != 0 {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("old MDS did not prove the selected durable FLUSHSNAP ACK was dropped", observed.CapLog)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	armed := request("restart-arm").Restart
 	facts["prepared"], facts["armed"], facts["object_requests_before_restart"] = before.CapSnaps, armed, beforeIO
@@ -131,10 +130,9 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 			next = s.Rank0
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("owned MDS did not reach cap-snap reconnect", s)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	facts["status_timeline"] = timeline
 	if next.State != "up:reconnect" || next.Nonce == 0 || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
@@ -174,10 +172,9 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 		if state.Rank0 != nil && state.Rank0.GID == next.GID && state.Rank0.State == "up:active" {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("cap-snap replacement MDS did not become active", state)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	adopted := request("restart-adopt").Restart
 	facts["adopted"] = adopted
@@ -205,10 +202,9 @@ func reconnectPreparedCapSnaps(t *testing.T, ctx context.Context, control *mdsCe
 			len(observed.CapLog.find(fmt.Sprintf("handle_client_caps already flushed tid %d for client.%d", first.Transaction, identity.GlobalID))) != 0 {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 100*time.Millisecond) {
 			t.Fatal("new MDS did not prove the original TID's completed-flush branch", observed.CapLog)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
 	facts["new_debug_restored"] = request("debug-off")
 	if err := agent.sendPreparedCapSnaps(ino); err != nil {

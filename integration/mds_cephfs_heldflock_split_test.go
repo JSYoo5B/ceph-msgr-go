@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 )
 
 // Held whole-file FLOCK locks on inodes of a split client reconnect (issue
@@ -37,7 +37,7 @@ import (
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves files in the fixture filesystem
 func TestCephMDSCephFSHeldFlockSplitReconnectIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned held-lock split reconnect acceptance")
 	}
 	runCephFSSplitReconnect(t, splitHeldFlockRecipe(false))
@@ -57,7 +57,7 @@ func TestCephMDSCephFSHeldFlockSplitReconnectIntegration(t *testing.T) {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves files in the fixture filesystem
 func TestCephMDSCephFSHeldFlockSplitFragmentsIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned two-fragment held-lock split reconnect acceptance")
 	}
 	runCephFSSplitReconnect(t, splitHeldFlockRecipe(true))

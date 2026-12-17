@@ -3,12 +3,13 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 // A watch (5-second timeout) whose connection is closed without UNWATCH stays
@@ -82,10 +83,9 @@ func TestCephOSDWatchExpiredReconnectIntegration(t *testing.T) {
 		if err == nil && len(listed.Entries) == 0 {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("the disconnected watch was never removed", listed, err)
 		}
-		time.Sleep(time.Second)
 	}
 	expired := time.Since(closed)
 	if expired < (timeout-1)*time.Second {

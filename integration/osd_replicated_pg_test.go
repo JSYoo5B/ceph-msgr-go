@@ -7,12 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -23,6 +17,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The fixture name selects both the implemented request/admission contract and
@@ -42,13 +43,13 @@ func replicatedPGProfile(name string) (control.OSDProfile, bool) {
 }
 
 func isReplicatedPGFixtureProfile() bool {
-	_, ok := replicatedPGProfile(os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"))
+	_, ok := replicatedPGProfile(nativeProfile().OSDProfile)
 	return ok
 }
 
 func replicatedPGFixtureOSDProfile(t *testing.T) control.OSDProfile {
 	t.Helper()
-	name := os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE")
+	name := nativeProfile().OSDProfile
 	profile, ok := replicatedPGProfile(name)
 	if !ok {
 		t.Fatalf("requires an explicit replicated-PG fixture profile, got %q", name)
@@ -84,7 +85,7 @@ func TestReplicatedPGFixtureProfiles(t *testing.T) {
 // required bit. The legacy helper deliberately skips these explicit-PG cases.
 func replicatedPGFixture(t *testing.T) (*control.Client, context.Context, osdFixtureOracle, []byte) {
 	t.Helper()
-	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || !isReplicatedPGFixtureProfile() {
+	if nativeProfile().OSD != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || !isReplicatedPGFixtureProfile() {
 		t.Skip("requires an opt-in replicated-PG OSD fixture")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
@@ -96,7 +97,7 @@ func replicatedPGFixture(t *testing.T) (*control.Client, context.Context, osdFix
 	if err := json.Unmarshal(metadata, &route); err != nil {
 		t.Fatal(err)
 	}
-	if os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") == "replicated-pg-request-v9-reply-v8" {
+	if nativeProfile().OSDProfile == "replicated-pg-request-v9-reply-v8" {
 		var selected struct {
 			Profile string `json:"profile"`
 			Request uint16 `json:"request_version"`
@@ -257,7 +258,7 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 				Base    osdFixtureOracle   `json:"fixture"`
 				Cases   []replicatedPGCase `json:"cases"`
 				Cleanup bool               `json:"owned_cleanup"`
-			}{os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), base, evidence, cleanupOK})
+			}{nativeProfile().OSDProfile, base, evidence, cleanupOK})
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-replicated-pg-results.json"), data)
 			}
@@ -481,5 +482,5 @@ func TestCephOSDReplicatedPGIntegration(t *testing.T) {
 			evidence = append(evidence, replicatedPGCase{Name: caseName, Route: route, Before: before.Actual, After: final.Actual, Reply: outcome.reply, Unknown: true, FreshReply: &read})
 		})
 	}
-	t.Logf("replicated-PG profile %s exercised native actual PG=%s distinct raw=%s; %d retained case receipts", os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), route.PGID, route.RawPGID, len(evidence))
+	t.Logf("replicated-PG profile %s exercised native actual PG=%s distinct raw=%s; %d retained case receipts", nativeProfile().OSDProfile, route.PGID, route.RawPGID, len(evidence))
 }

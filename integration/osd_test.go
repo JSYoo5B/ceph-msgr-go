@@ -6,16 +6,17 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type osdFixtureOracle struct {
@@ -45,7 +46,7 @@ type osdFixtureOracle struct {
 
 func osdFixture(t *testing.T) (*control.Client, context.Context, osdFixtureOracle, []byte) {
 	t.Helper()
-	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
+	if nativeProfile().OSD != "1" || os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" {
 		t.Skip("requires the opt-in disposable OSD fixture")
 	}
 	if isReplicatedPGFixtureProfile() {

@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 from an optimized erasure-coded
@@ -815,10 +816,9 @@ func holdErasureFinalCommit(t *testing.T, ctx context.Context, pools ownedPools,
 			held.IntervalEpoch = now.Epoch
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatalf("the PG did not return to its placement after osd.%d was marked down: %+v", frozen, now)
 		}
-		time.Sleep(time.Second)
 	}
 	waitOSDFixtureClean(t, ctx, r.recovery.base)
 	t.Logf("osd.%d marked down and up again: pg %s back at epoch %d; blocker %s seeded with %d bytes before", frozen, blockerRoute.PGID, held.IntervalEpoch, blocker, len(stripe))

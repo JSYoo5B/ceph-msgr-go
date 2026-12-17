@@ -8,13 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net/netip"
 	"os"
@@ -24,6 +17,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type nativeUpmapPlan struct {
@@ -265,7 +266,7 @@ func checkUpmapRestored(t *testing.T, s nativeUpmapScope, prepared nativeUpmapSc
 //scenario:covers Daemon-to-daemon
 //fixture:isolated creates an owned upmap pool that its finish deliberately keeps; only upmap items and objects are removed
 func TestCephOSDUpmapIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "replicated-pg-v8" || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if nativeProfile().OSDProfile != "replicated-pg-v8" || !nativeProfile().blueStore("3") {
 		t.Skip("requires opt-in three-BlueStore replicated-pg-v8 native upmap fixture")
 	}
 	c, _, base, _ := replicatedPGFixture(t)

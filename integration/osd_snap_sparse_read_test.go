@@ -7,13 +7,14 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephOSDSnapshotSparseReadIntegration compares Go SPARSE_READ at a read
@@ -44,7 +45,7 @@ func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 360*time.Second)
 	defer cancel()
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	store := os.Getenv("CEPH_MSGR_TEST_OSD_STORE")
+	store := nativeProfile().OSDStore
 	if store == "" {
 		store = "memstore"
 	}

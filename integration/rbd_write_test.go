@@ -9,13 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -25,6 +18,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephRBDWriteIntegration checks that the explicit OSD API carries the
@@ -613,7 +614,7 @@ func waitRBDWriteState(ctx context.Context, path, phase string, finished <-chan 
 //fixture:isolated creates and writes an image in the fixture's RBD pool, resizes and locks it; image not removed
 func TestCephRBDWriteIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if os.Getenv("CEPH_MSGR_TEST_RBD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || dir == "" {
+	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD fixture (CEPH_MSGR_TEST_RBD=1)")
 	}
 	var oracle nativeRBDOracle
@@ -631,7 +632,7 @@ func TestCephRBDWriteIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	wantType, profileErr := mdsFreshExpectedKeyType(os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"))
+	wantType, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
 	if err != nil || profileErr != nil || private.Type() != wantType {
 		t.Fatal("RBD credential does not match the selected key profile")
 	}

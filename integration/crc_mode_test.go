@@ -6,18 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -148,10 +149,10 @@ func (o *crcOfferObserver) check(mon, mgr string) (int, error) {
 //scenario:covers Messenger/CephX
 //fixture:isolated sets a config-key; cleanup is registered after the set and ignores the result code; config-key is not checked
 func TestCephCRCConnectionModeIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") != "crc" {
+	if nativeProfile().ConnectionMode != "crc" {
 		t.Skip("requires the explicitly selected CRC-only fixture")
 	}
-	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" {
+	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().MGRCount != "2" {
 		t.Skip("requires the disposable two-MGR fixture")
 	}
 	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS", "CEPH_MSGR_TEST_MAPPED_IPV6"} {

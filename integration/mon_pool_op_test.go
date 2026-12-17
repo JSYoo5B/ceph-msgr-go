@@ -111,10 +111,9 @@ func TestCephMonPoolOpIntegration(t *testing.T) {
 				t.Logf("clone for the removed id %d trimmed (native code %d)", native.SnapID, state.Code)
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 2*time.Second) {
 				t.Fatal("the OSDs did not trim the clone of the removed self-managed snapshot")
 			}
-			time.Sleep(2 * time.Second)
 		}
 	})
 
@@ -351,10 +350,9 @@ func TestCephMonPoolOpLostReplyIntegration(t *testing.T) {
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	for info().SnapSeq != baseline+1 {
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("the allocation never executed natively")
 		}
-		time.Sleep(time.Second)
 	}
 	lost := <-done
 	var unknown *messenger.OutcomeUnknownError

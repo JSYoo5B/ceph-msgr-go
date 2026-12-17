@@ -332,11 +332,7 @@ func ignoredReports(t *testing.T, ctx context.Context, controlDir, label, mon st
 //scenario:covers Daemon-to-daemon
 //fixture:isolated stops both stock MGRs and one MON, reports test digests and health checks, raises debug_mon; restores all
 func TestCephMgrDaemonReportIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, false)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 	defer cancel()
 	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "report-admission"); !admitted {
@@ -485,10 +481,9 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 			if s.Version > after && d.matches(s) && ok(reportChecks(t, ctx, admin, prefix)) {
 				return s, time.Since(started)
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 250*time.Millisecond) {
 				t.Fatalf("%s: MON did not commit the report: statfs %+v, checks %v", label, s, reportChecks(t, ctx, admin, prefix))
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 	}
 

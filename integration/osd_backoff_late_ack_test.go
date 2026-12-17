@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type nativeLateAckReceipt struct {
@@ -42,7 +43,7 @@ type nativeLateAckReceipt struct {
 //scenario:covers CLIENT to OSD
 //fixture:isolated sets fixture pool size/min_size to 2/2 and back; restore waits for one PG active, not all clean
 func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
-	if !isReplicatedPGFixtureProfile() || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("requires an opt-in single-OSD replicated-PG native late-ACK fixture")
 	}
 	c, _, base, _ := replicatedPGFixture(t)
@@ -70,7 +71,7 @@ func TestCephOSDBackoffLateAckIntegration(t *testing.T) {
 				LateAckQueued, Restored, Cleaned                           bool
 				CleanupError                                               string
 				NativeAck                                                  nativeLateAckReceipt `json:"native_ack_receipt"`
-			}{os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), start, finish, block, unblock, pendingReply, blockedReply, appendReply, readReply, before, afterRestore, afterBlocked, afterAppend, afterRead, lateAckQueued, restored, cleaned, cleanupError, nativeAck})
+			}{nativeProfile().OSDProfile, start, finish, block, unblock, pendingReply, blockedReply, appendReply, readReply, before, afterRestore, afterBlocked, afterAppend, afterRead, lateAckQueued, restored, cleaned, cleanupError, nativeAck})
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-backoff-late-ack-results.json"), data)
 			}

@@ -8,9 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +16,10 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -185,11 +186,11 @@ type charmapReply struct {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated restarts the owned MDS via mds fail; a failed step leaves the charmap directory and its entries
 func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned CephFS charmap acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().OSDProfile != "legacy-v6" {
 		t.Fatal("charmap acceptance requires the owned completion fixture")
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 9*time.Minute)

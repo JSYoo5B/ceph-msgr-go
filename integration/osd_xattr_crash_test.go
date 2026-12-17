@@ -7,16 +7,17 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephOSDXattrCrashIntegration commits one APPEND+SET+RM vector with
@@ -29,7 +30,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills the metadata primary OSD and restarts it; the clean wait lacks a pg_temp proof
 func TestCephOSDXattrCrashIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three sparse-file BlueStore replicas")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

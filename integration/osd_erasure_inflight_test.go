@@ -7,12 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"maps"
 	"net"
 	"net/netip"
@@ -25,6 +19,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // An EC mutation is in flight on the optimized isa k=2,m=2 pool when its PG's
@@ -212,7 +213,7 @@ func erasureKillOSD(t *testing.T, ctx context.Context, base osdFixtureOracle, id
 }
 
 func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, plugin string, resubmitApplied bool) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != width.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(width.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", width, width.topology)
 	}
 	fixture, request, hash := osdFixture, osdObjectRequest, false
@@ -344,10 +345,9 @@ func erasureInFlightScenario(t *testing.T, width erasureWidth, optimized bool, p
 				if bytes.Equal(n.Data, want) {
 					break
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 200*time.Millisecond) {
 					t.Fatal("the mutation with the withheld reply never became visible natively", len(n.Data), n.Version)
 				}
-				time.Sleep(200 * time.Millisecond)
 			}
 		}
 

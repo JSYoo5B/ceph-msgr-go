@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +12,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -33,7 +34,7 @@ import (
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves 32 split files in the fixture filesystem
 func TestCephMDSCephFSMultiReconnectIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned split reconnect acceptance")
 	}
 	runCephFSSplitReconnect(t, nil)
@@ -45,7 +46,7 @@ func TestCephMDSCephFSMultiReconnectIntegration(t *testing.T) {
 // (mds_cephfs_heldflock_split_test.go).
 func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().OSDProfile != "legacy-v6" {
 		t.Fatal("split reconnect requires the owned completion fixture")
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 6*time.Minute)
@@ -89,7 +90,7 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	if held != nil && held.Cut != nil {
 		// The connection-loss cell dials MDS endpoints through its own cut,
 		// not through the relay, so that it sees whole frames.
-		cut = newSplitCut(held.Cut, os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE") == "crc")
+		cut = newSplitCut(held.Cut, nativeProfile().ConnectionMode == "crc")
 		client = splitCutClient(t, ctx, identity, key, dials, cut)
 	} else {
 		client = recoveryClient(t, ctx, identity, key, dials, func(o *control.Options) { o.EnableMDS, o.EnableCephFS = true, true })

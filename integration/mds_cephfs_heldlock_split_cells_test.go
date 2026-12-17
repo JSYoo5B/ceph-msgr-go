@@ -3,7 +3,6 @@ package integration_test
 import (
 	"encoding/hex"
 	"fmt"
-	"os"
 	"reflect"
 	"slices"
 	"testing"
@@ -84,7 +83,7 @@ func splitCutHeldLocks() *splitHeldFlock {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves files in the fixture filesystem
 func TestCephMDSCephFSHeldFcntlSplitReconnectIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned held-FCNTL split reconnect acceptance")
 	}
 	runCephFSSplitReconnect(t, splitFcntlHeldLocks())
@@ -106,7 +105,7 @@ func TestCephMDSCephFSHeldFcntlSplitReconnectIntegration(t *testing.T) {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves files in the fixture filesystem
 func TestCephMDSCephFSHeldFlockSplitDenseIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned dense held-lock split reconnect acceptance")
 	}
 	runCephFSSplitReconnect(t, splitDenseHeldLocks())
@@ -135,7 +134,7 @@ func TestCephMDSCephFSHeldFlockSplitDenseIntegration(t *testing.T) {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated restarts the owned MDS via mds fail and sets debug overrides; leaves files in the fixture filesystem
 func TestCephMDSCephFSHeldFlockSplitCutIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") != "1" {
+	if nativeProfile().MDSCephFSCompletion != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned held-lock split reconnect with a cut connection")
 	}
 	runCephFSSplitReconnect(t, splitCutHeldLocks())

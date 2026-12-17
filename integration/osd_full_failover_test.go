@@ -5,15 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The cluster is made full by lowering its ratios. A plain write, which a full
@@ -28,7 +29,7 @@ import (
 //scenario:covers Daemon-to-daemon
 //fixture:isolated lowers full ratios, kills and restarts an OSD without a pg_temp proof; rewrites the fixture object unverified
 func TestCephOSDFullFailoverIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || isReplicatedPGFixtureProfile() {
+	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.
 		t.Skip("requires three legacy-v6 BlueStore replicas")
 	}
@@ -52,10 +53,9 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 			if hasPoolFlag(r.OwnedFlags["1"], "full") == want && (!osds || (len(r.FullOSDs) > 0) == want) {
 				return r
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 3*time.Second) {
 				t.Fatalf("pool full flag never became %v: %+v", want, r)
 			}
-			time.Sleep(3 * time.Second)
 		}
 	}
 	ratiosRestored, victim, restarted := false, "", false
@@ -120,10 +120,9 @@ func TestCephOSDFullFailoverIntegration(t *testing.T) {
 	_ = o.Close()
 	moved := poolPlace(t, ctx, 1, "full-failover-held", "")
 	for deadline := time.Now().Add(90 * time.Second); moved.ID == held.ID; moved = poolPlace(t, ctx, 1, "full-failover-held", "") {
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 2*time.Second) {
 			t.Fatal("the killed primary was not replaced")
 		}
-		time.Sleep(2 * time.Second)
 	}
 	connections := map[int32]*osd.Connection{}
 	defer func() {

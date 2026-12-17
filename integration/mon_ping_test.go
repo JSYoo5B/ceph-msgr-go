@@ -6,10 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -19,6 +15,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -64,7 +65,7 @@ type monPingObservation struct {
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated appends a cluster log entry and reads log history from version 1; the start-state check omits the log
 func TestCephMonPingIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MON_PING") != "1" {
+	if nativeProfile().MonPing != "1" {
 		t.Skip("requires the explicit native MON ping fixture")
 	}
 	controlDir := ordinaryLogFixture(t)

@@ -6,12 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,6 +14,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Go-originated cache-tier operations on the owned writeback tier. The product
@@ -247,11 +248,11 @@ func cacheOpGoLostFlushUnknown(reply osd.Reply, err error, globalID uint64, epoc
 //scenario:covers CLIENT to OSD
 //fixture:shareable seeds, pins and flushes its own heads in the cache pools; checked finish deletes them and confirms absence
 func TestCephOSDCacheOpGoIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_CACHE_POOLS") != "1" {
+	if nativeProfile().OSDCachePools != "1" {
 		t.Skip("requires isolated cache-pool fixture")
 	}
 	directory := ordinaryLogFixture(t)
-	if os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || isReplicatedPGFixtureProfile() {
+	if nativeProfile().OSD != "1" || nativeProfile().OSDStore != "bluestore" || isReplicatedPGFixtureProfile() {
 		t.Fatal("Go cache-op acceptance requires legacy-v6 single BlueStore")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)

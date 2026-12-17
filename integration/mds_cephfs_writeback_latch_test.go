@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Cluster-free regressions of the buffered-writeback latch: a writeback the
@@ -70,10 +71,9 @@ func (h *cephfsLatchHarness) waitLatch() cephfsDirtyFile {
 		if d.Latch != nil {
 			return d
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Millisecond) {
 			h.t.Fatalf("writeback did not latch: %+v", d)
 		}
-		time.Sleep(time.Millisecond)
 	}
 }
 

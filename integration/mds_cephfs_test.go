@@ -7,9 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"maps"
 	"os"
 	"path/filepath"
@@ -19,6 +16,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -354,11 +355,11 @@ type mdsCephFSResumeEvidence struct {
 //scenario:covers CLIENT to MDS/CephFS
 //fixture:isolated removes its CephFS dir and files only in a final subtest; CephFS state is not in the start-state check
 func TestCephMDSCephFSIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS") != "1" {
+	if nativeProfile().MDSCephFS != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS=1 for owned native CephFS metadata acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_SESSIONS") == "1" || os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" || nativeProfile().OSDProfile != "legacy-v6" {
 		t.Fatal("MDS-only CephFS acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
@@ -750,10 +751,9 @@ func TestCephMDSCephFSIntegration(t *testing.T) {
 				facts["statfs"] = map[string]uint64{"kb": got.KB, "kb_avail": got.KBAvail, "objects": got.Objects, "native_blocks": n.Blocks}
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 2*time.Second) {
 				t.Fatalf("Go pool statfs %+v never matched libcephfs %+v", got, *n)
 			}
-			time.Sleep(2 * time.Second)
 		}
 	}) {
 		return

@@ -5,11 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"os"
 	"slices"
@@ -17,6 +12,12 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
@@ -285,7 +286,7 @@ func splitCutClient(t *testing.T, ctx context.Context, identity, keyPath string,
 		t.Fatal("read split credential", err)
 	}
 	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	want, profileErr := mdsFreshExpectedKeyType(os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"))
+	want, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
 	if err != nil || profileErr != nil || private.Type() != want {
 		t.Fatal("split credential does not match selected key profile")
 	}

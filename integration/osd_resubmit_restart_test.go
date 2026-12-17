@@ -4,18 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // An APPEND executes but its reply is withheld, so it ends as an unknown
@@ -27,7 +28,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts an OSD; recovery has no pg_temp proof and rewrites the fixture object
 func TestCephOSDResubmitRestartIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || isReplicatedPGFixtureProfile() {
+	if nativeProfile().OSDStore != "bluestore" || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.
 		t.Skip("daemon restart needs the legacy-v6 BlueStore fixture")
 	}

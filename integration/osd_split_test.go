@@ -5,12 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -19,6 +13,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type nativeSplitPG struct {
@@ -161,7 +162,7 @@ func checkSplitUnknown(t *testing.T, reply osd.Reply, err error, request osd.Req
 //scenario:covers Daemon-to-daemon
 //fixture:shareable splits fixture pool PGs 8 to 16; checked finish merges back to 8 and waits for the pool active+clean
 func TestCephOSDSplitIntegration(t *testing.T) {
-	if !isReplicatedPGFixtureProfile() || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("requires an owned single-OSD replicated-PG PG split fixture")
 	}
 	c, _, base, _ := replicatedPGFixture(t)

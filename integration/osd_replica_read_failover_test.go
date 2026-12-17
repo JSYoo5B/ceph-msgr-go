@@ -5,13 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // Balanced reads at a replica while the PG's primary is frozen (docker pause).
@@ -28,7 +29,7 @@ import (
 //scenario:covers Daemon-to-daemon
 //fixture:isolated pauses, kills and restarts the primary OSD without a pg_temp proof; owned-pool cleanup leaves config set
 func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("requires three BlueStore replicas")
 	}
 	fixture := osdFixture
@@ -144,10 +145,9 @@ func TestCephOSDReplicaReadPrimaryFailoverIntegration(t *testing.T) {
 	check("lease expired", reply, err, elapsed)
 	moved := poolPlace(t, ctx, 1, object, "")
 	for deadline := time.Now().Add(90 * time.Second); moved.PrimaryID == route.ID; moved = poolPlace(t, ctx, 1, object, "") {
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 2*time.Second) {
 			t.Fatal("the frozen primary was not replaced")
 		}
-		time.Sleep(2 * time.Second)
 	}
 	t.Logf("primary osd.%d -> osd.%d (epoch %d -> %d), %s after the freeze", route.ID, moved.PrimaryID, route.Epoch, moved.Epoch, time.Since(frozenAt).Round(time.Second))
 	if n := poolObserve(t, ctx, 1, object, "", ""); n.Code != 0 || !bytes.Equal(n.Data, data) {

@@ -6,17 +6,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"io"
-	"os"
-	"path/filepath"
-	"testing"
-	"time"
 )
 
 const watchReconnectSource = "7f793731f1b39eb4f465e960113d2363c311b964"
@@ -167,7 +168,7 @@ func TestCephOSDWatchReconnectIntegration(t *testing.T) {
 				OldHandleFenced, OldEventFenced   bool
 				Unwatched, Cleaned                bool
 				CleanupErrors                     []string
-			}{os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), globalID, name, initial, ping, reconnect, unwatch, acknowledgements, listings, oldEvent, newEvent, before, after, removed, notifications, finalNative, handoffDuration.Milliseconds(), oldHandleFenced, oldEventFenced, unwatched, cleaned, cleanupErrors})
+			}{nativeProfile().OSDProfile, globalID, name, initial, ping, reconnect, unwatch, acknowledgements, listings, oldEvent, newEvent, before, after, removed, notifications, finalNative, handoffDuration.Milliseconds(), oldHandleFenced, oldEventFenced, unwatched, cleaned, cleanupErrors})
 			if err == nil && len(data) > 1<<20 {
 				err = errors.New("watch reconnect evidence exceeds output bound")
 			}

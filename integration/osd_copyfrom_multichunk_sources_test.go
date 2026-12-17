@@ -397,10 +397,9 @@ func (r *copyPrimaryChangeRun) holdAtChunk(request osd.Request, route, source os
 				h.op, h.read = op, read
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 250*time.Millisecond) {
 				t.Fatalf("no barrier after chunk %d: %v\nop tracker: %s\nobjecter: %s", chunk, err, boundedRaw(ops.Raw), boundedRaw(objecter.Raw))
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 		step.NextTID, step.NextOps, step.NextCursor = h.read.TID, h.read.OSDOps, cursors[chunk]
 		// The chunk's write is replicated asynchronously; the hold keeps the
@@ -418,10 +417,9 @@ func (r *copyPrimaryChangeRun) holdAtChunk(request osd.Request, route, source os
 				if err == nil {
 					err = fmt.Errorf("osd.%d lists %q, not %q", osdID, temp, h.temp)
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 250*time.Millisecond) {
 					t.Fatalf("the chunk %d staging is not listed on every OSD: %v", chunk, err)
 				}
-				time.Sleep(250 * time.Millisecond)
 			}
 		}
 		step.Temporary = h.temp

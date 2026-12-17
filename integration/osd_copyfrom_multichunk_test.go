@@ -5,11 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +12,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 const multiChunkLimit = 32 << 10
@@ -58,7 +59,7 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_NATIVE_COPYFROM_MULTICHUNK_ERROR") != "1" {
 		t.Skip("requires the fixture-selected exclusive multi-chunk copy fault marker")
 	}
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if nativeProfile().OSDStore != "bluestore" || nativeProfile().OSDReplicas != "1" {
 		t.Skip("multi-chunk copy error requires its exclusive single-BlueStore fixture")
 	}
 	c, _, base, _ := osdFixture(t)

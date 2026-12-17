@@ -3,15 +3,16 @@ package integration_test
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // A replica of the watched object's PG is SIGKILLed, which starts a new PG
@@ -23,7 +24,7 @@ import (
 //
 //fixture:isolated kills a replica OSD; recovery waits active+clean without a pg_temp proof and rewrites the fixture object
 func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || isReplicatedPGFixtureProfile() {
+	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.
 		t.Skip("requires three legacy-v6 BlueStore replicas")
 	}
@@ -85,10 +86,9 @@ func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	}()
 	moved := place()
 	for deadline := killed.Add(60 * time.Second); slices.Contains(moved.Acting, replica); moved = place() {
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("the killed replica never left the acting set")
 		}
-		time.Sleep(time.Second)
 	}
 	if moved.ID != route.ID {
 		t.Fatalf("the primary changed (osd.%d -> osd.%d); this test needs it kept", route.ID, moved.ID)

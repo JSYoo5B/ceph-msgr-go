@@ -5,14 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"slices"
-	"testing"
-	"time"
 )
 
 // SCRUBLS reads the scrub errors a PG primary retained. Before any scrub the
@@ -32,7 +32,7 @@ import (
 //scenario:covers Daemon-to-daemon
 //fixture:isolated injects OSD data errors and deep-scrubs; checked config rm restores bluestore_debug_inject_read_err
 func TestCephOSDScrubListIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("a replica data error needs three BlueStore replicas")
 	}
 	fixture := osdFixture
@@ -115,10 +115,9 @@ func TestCephOSDScrubListIntegration(t *testing.T) {
 		if err != nil && (!errors.As(err, &server) || server.Code != -2) {
 			t.Fatal("listing while the scrub runs", err)
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 3*time.Second) {
 			t.Fatal("the deep scrub never reported the injected error", err)
 		}
-		time.Sleep(3 * time.Second)
 	}
 	n := native()
 	if len(found.Values) != 1 || !bytes.Contains(found.Values[0], []byte(object)) || n.ScrubObjects.Code != 0 || !slices.Equal(n.ScrubObjects.Names, []string{object}) || n.ScrubObjects.Interval != found.Interval {

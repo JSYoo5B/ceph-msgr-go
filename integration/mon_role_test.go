@@ -303,7 +303,7 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	}
 	defer cleanuptest.Close(admin)
 	keyType := cephx.AES256K
-	if os.Getenv("CEPH_MSGR_TEST_KEY_TYPE") == "aes" {
+	if nativeProfile().KeyType == "aes" {
 		keyType = cephx.AES
 	}
 

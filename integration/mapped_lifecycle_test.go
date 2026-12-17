@@ -4,22 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 func testMappedAddressLifecycle(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6") != "1" || os.Getenv("CEPH_MSGR_TEST_PROXY") != "" {
+	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().MappedIpv6 != "1" || nativeProfile().Proxy != "" {
 		t.Skip("requires the container-local mapped Ceph fixture")
 	}
-	if os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" {
+	if nativeProfile().MGRCount != "2" {
 		t.Fatal("mapped lifecycle requires the two-MGR fixture")
 	}
 	fsid := os.Getenv("CEPH_MSGR_FSID")

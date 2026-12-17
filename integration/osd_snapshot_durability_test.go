@@ -4,18 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // A write under a self-managed SnapContext creates a clone; after ONDISK the
@@ -27,7 +28,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts an OSD; restart waits osd-ready clean without a pg_temp proof
 func TestCephOSDSnapshotDurabilityIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("daemon termination persistence needs the BlueStore fixture")
 	}
 	fixture := osdFixture

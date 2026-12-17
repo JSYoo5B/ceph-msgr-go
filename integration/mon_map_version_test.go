@@ -43,10 +43,9 @@ func TestCephMonMapVersionIntegration(t *testing.T) {
 				t.Logf("%s: newest %d (native %d), oldest %d", tc.kind, got.Newest, native, got.Oldest)
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, time.Second) {
 				t.Fatalf("%s: Go newest %d never matched native epoch %d", tc.kind, got.Newest, native)
 			}
-			time.Sleep(time.Second)
 		}
 	}
 	// Peons answer MMonGetVersion from their own committed state; every
@@ -66,10 +65,9 @@ func TestCephMonMapVersionIntegration(t *testing.T) {
 			if got.Newest == native {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, time.Second) {
 				t.Fatalf("%s: newest %d never matched native %d", pinned.Seed, got.Newest, native)
 			}
-			time.Sleep(time.Second)
 		}
 	}
 	if peons == 0 {

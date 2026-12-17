@@ -9,11 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
 	"math"
 	"os"
@@ -25,6 +20,12 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -1176,13 +1177,13 @@ func TestCephMDSCephFSUncertainPrefixFlushIntegration(t *testing.T) {
 func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe) {
 	// top owns clients that must outlive a leaf.
 	top := t
-	if os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_DATA") != "1" {
+	if nativeProfile().MDSCephFSData != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_DATA=1 for owned native CephFS data acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || os.Getenv("CEPH_MSGR_TEST_MDS_FRESH") != "1" || os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS") == "1" ||
-		os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS") == "1" || os.Getenv("CEPH_MSGR_TEST_MDS_SESSIONS") == "1" ||
-		os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE") != "legacy-v6" {
+	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCephFS == "1" || nativeProfile().MDSCephFSRanks == "1" ||
+		nativeProfile().MDSCephFSCompletion == "1" || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" ||
+		nativeProfile().OSDProfile != "legacy-v6" {
 		t.Fatal("CephFS data acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
@@ -1429,10 +1430,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			if done(c) {
 				return c
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 10*time.Millisecond) {
 				t.Fatalf("%s did not happen on %#x: issued %s max_size %d size %d", what, ino, cephCapString(c.Issued), c.MaxSize, c.Size)
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 	}
 	// snapc is the snap context of the file's cap realm, from the newest
@@ -1763,10 +1763,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				trunc = s.Truncs[len(s.Truncs)-1]
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 10*time.Millisecond) {
 				t.Fatal("no TRUNC push arrived for the native truncate")
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 		m := trunc.Caps
 		facts["trunc_push"] = trunc
@@ -2594,10 +2593,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			if len(dropLog.Lines) != 0 {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 200*time.Millisecond) {
 				t.Fatal("owned OSD did not record the attributed drop of the revoke-time write")
 			}
-			time.Sleep(200 * time.Millisecond)
 		}
 		rw["osd_drop_log"] = dropLog
 		if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
@@ -2768,10 +2766,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			if len(dropLog.Lines) != 0 {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 200*time.Millisecond) {
 				t.Fatal("owned OSD did not record the attributed drop of the interrupted write")
 			}
-			time.Sleep(200 * time.Millisecond)
 		}
 		wb["osd_drop_log"] = dropLog
 		if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
@@ -3031,10 +3028,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			if len(dropLog.Lines) != 0 {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 200*time.Millisecond) {
 				t.Fatal("owned OSD did not record the attributed drop of B")
 			}
-			time.Sleep(200 * time.Millisecond)
 		}
 		mx["osd_drop_log"] = dropLog
 		if len(dropLog.Lines) != 2 || !strings.Contains(dropLog.Lines[0], " from=client."+gidArg+" type=42 ") {
@@ -3847,7 +3843,7 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		// BlueStore keeps Ceph's fast shutdown, MemStore saves its objects
 		// only through the orderly unmount.
 		fast := map[string]string{"bluestore": "true", "memstore": "false"}[store.ObjectStore]
-		if want := os.Getenv("CEPH_MSGR_TEST_OSD_STORE"); store.ObjectStore != want || fast == "" || store.FastShutdown != fast {
+		if want := nativeProfile().OSDStore; store.ObjectStore != want || fast == "" || store.FastShutdown != fast {
 			t.Fatalf("native OSD store %+v differs from the row's %s", store, want)
 		}
 		check := func(t *testing.T, label string) {
@@ -3956,10 +3952,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 				if found {
 					break
 				}
-				if time.Now().After(deadline) {
+				if !pollAgain(deadline, 10*time.Millisecond) {
 					t.Fatalf("dirty cap snap %s was not queued: %+v", letter, state)
 				}
-				time.Sleep(10 * time.Millisecond)
 			}
 			after, err := agent.capSnapContext(f.Ino)
 			if err != nil || after.Sequence <= context.Sequence || len(after.Snapshots) != len(context.Snapshots)+1 {
@@ -4012,10 +4007,9 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 			if len(snaps) == 2 && !snaps[0].Acked.IsZero() && !snaps[1].Acked.IsZero() {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 10*time.Millisecond) {
 				t.Fatalf("cap-snap ACKs missing: %+v", agent.snapshot())
 			}
-			time.Sleep(10 * time.Millisecond)
 		}
 		flushed := agent.snapshot().CapSnaps
 		for i, s := range flushed {

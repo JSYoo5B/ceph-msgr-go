@@ -1,0 +1,112 @@
+package integration_test
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+)
+
+type testProfile struct {
+	ConnectionMode       string
+	KeyType              string
+	MappedIpv6           string
+	MDSCephFS            string
+	MDSCephFSCompletion  string
+	MDSCephFSData        string
+	MDSCephFSRanks       string
+	MDSCephFSRanksReplay string
+	MDSCommands          string
+	MDSFresh             string
+	MDSSessions          string
+	MGRCount             string
+	MGRService           string
+	ModeRejection        string
+	MonFreeze            string
+	MonPing              string
+	NativeMGRPreparation string
+	OSD                  string
+	OSDCachePools        string
+	OSDProfile           string
+	OSDReplicas          string
+	OSDSoak              string
+	OSDStore             string
+	Proxy                string
+	RBD                  string
+	ServiceCipher        string
+	ShortTickets         string
+	SourceSha            string
+}
+
+// Read at the point of use so tests can override the environment.
+func nativeProfile() testProfile {
+	return testProfile{
+		ConnectionMode:       os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE"),
+		KeyType:              os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"),
+		MappedIpv6:           os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6"),
+		MDSCephFS:            os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS"),
+		MDSCephFSCompletion:  os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION"),
+		MDSCephFSData:        os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_DATA"),
+		MDSCephFSRanks:       os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS"),
+		MDSCephFSRanksReplay: os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_RANKS_REPLAY"),
+		MDSCommands:          os.Getenv("CEPH_MSGR_TEST_MDS_COMMANDS"),
+		MDSFresh:             os.Getenv("CEPH_MSGR_TEST_MDS_FRESH"),
+		MDSSessions:          os.Getenv("CEPH_MSGR_TEST_MDS_SESSIONS"),
+		MGRCount:             os.Getenv("CEPH_MSGR_TEST_MGR_COUNT"),
+		MGRService:           os.Getenv("CEPH_MSGR_TEST_MGR_SERVICE"),
+		ModeRejection:        os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION"),
+		MonFreeze:            os.Getenv("CEPH_MSGR_TEST_MON_FREEZE"),
+		MonPing:              os.Getenv("CEPH_MSGR_TEST_MON_PING"),
+		NativeMGRPreparation: os.Getenv("CEPH_MSGR_TEST_NATIVE_MGR_PREPARATION"),
+		OSD:                  os.Getenv("CEPH_MSGR_TEST_OSD"),
+		OSDCachePools:        os.Getenv("CEPH_MSGR_TEST_OSD_CACHE_POOLS"),
+		OSDProfile:           os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"),
+		OSDReplicas:          os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS"),
+		OSDSoak:              os.Getenv("CEPH_MSGR_TEST_OSD_SOAK"),
+		OSDStore:             os.Getenv("CEPH_MSGR_TEST_OSD_STORE"),
+		Proxy:                os.Getenv("CEPH_MSGR_TEST_PROXY"),
+		RBD:                  os.Getenv("CEPH_MSGR_TEST_RBD"),
+		ServiceCipher:        os.Getenv("CEPH_MSGR_TEST_SERVICE_CIPHER"),
+		ShortTickets:         os.Getenv("CEPH_MSGR_TEST_SHORT_TICKETS"),
+		SourceSha:            os.Getenv("CEPH_MSGR_TEST_SOURCE_SHA"),
+	}
+}
+func (p testProfile) blueStore(topology string) bool {
+	return p.OSDReplicas == topology && p.OSDStore == "bluestore"
+}
+
+func stockFixture(t *testing.T, listener bool) string {
+	t.Helper()
+	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
+	p := nativeProfile()
+	if dir == "" || p.MGRCount != "2" || p.OSD != "1" {
+		t.Skip("requires the disposable OSD and two-MGR fixture")
+	}
+	if listener && testcluster.HostRelay() {
+		t.Skip("stock daemons cannot dial a host-native listener")
+	}
+	requireUsableFixture(t, dir)
+	return dir
+}
+
+// pollAgain preserves the last observation for the caller's timeout diagnostic.
+func pollAgain(deadline time.Time, interval time.Duration) bool {
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return false
+	}
+	time.Sleep(min(remaining, interval))
+	return time.Now().Before(deadline)
+}
+func waitFor(t *testing.T, ctx context.Context, label string, ok func() bool) {
+	t.Helper()
+	for !ok() {
+		select {
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for", label)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}

@@ -316,7 +316,7 @@ func heartbeatControl(t *testing.T, ctx context.Context, action string, target i
 //scenario:covers CLIENT to OSD
 //fixture:isolated cuts one OSD's cluster endpoint until the OSD exits, then restores the endpoint and starts it
 func TestCephOSDHeartbeatClusterNetworkIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("requires the three-BlueStore-OSD fixture")
 	}
 	fixture, request, hash := osdFixture, osdObjectRequest, false

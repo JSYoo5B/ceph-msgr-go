@@ -5,17 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // msrRuleReceipt is the owned-pool oracle's mode msrrule
@@ -138,7 +138,7 @@ func refusedForCRUSHMSR(attempt func() error, bound time.Duration, pause func())
 //scenario:covers CLIENT to OSD
 //fixture:isolated raises require_min_compat_client and adds a CRUSH MSR rule every client session must satisfy; both are restored
 func TestCephOSDErasureMSRRuleAdmissionIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "4" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || !isReplicatedPGFixtureProfile() {
+	if !nativeProfile().blueStore("4") || !isReplicatedPGFixtureProfile() {
 		t.Skip("the MSR rule admission control runs on the four-OSD BlueStore topology with a replicated-PG profile")
 	}
 	c, _, base, _ := replicatedPGFixture(t)

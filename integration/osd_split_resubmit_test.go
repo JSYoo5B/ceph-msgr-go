@@ -3,16 +3,16 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"net"
-	"os"
-	"sync/atomic"
-	"testing"
-	"time"
 )
 
 // An append executes but its reply is withheld, so it ends as an unknown
@@ -26,7 +26,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:shareable splits fixture pool PGs 8 to 16; checked finish merges back to 8 and waits for the pool active+clean
 func TestCephOSDSplitResubmitIntegration(t *testing.T) {
-	if !isReplicatedPGFixtureProfile() || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("requires an owned single-OSD replicated-PG PG split fixture")
 	}
 	_, _, base, _ := replicatedPGFixture(t)

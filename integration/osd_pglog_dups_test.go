@@ -7,16 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"maps"
 	"os"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // Duplicate-tier control of the PG log. In the pinned source (Ceph v20.2.4)
@@ -462,7 +463,7 @@ func dupHistoryScenario(t *testing.T, width *erasureWidth, checkpoint *dupHistor
 	if shards {
 		topology = width.topology
 	}
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(topology) {
 		t.Skipf("needs the BlueStore OSD topology %q", topology)
 	}
 	if shards && os.Getenv("CEPH_MSGR_NATIVE_SHARD_HISTORY") != "1" {

@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -22,7 +23,7 @@ import (
 //scenario:covers Messenger/CephX
 //fixture:shareable ticket renewals and reads only; the MGR keyring gate is a read
 func TestCephFractionalTicketRenewalIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_SHORT_TICKETS") != "1" {
+	if nativeProfile().ShortTickets != "1" {
 		t.Skip("requires the isolated fractional AUTH ticket fixture")
 	}
 	// Four renewal cycles of about 3/4 of 6.5 s each, plus the initial

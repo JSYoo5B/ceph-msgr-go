@@ -4,16 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // An ONDISK COPY_FROM2 reply means the copied bytes, xattrs and OMAP are
@@ -23,7 +24,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts the primary OSD; no pg_temp or placement proof, recovery rewrites the fixture object
 func TestCephOSDCopyFromCrashIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("forced daemon termination persistence requires the sparse-file BlueStore fixture")
 	}
 	c, _, base, original := osdFixture(t)

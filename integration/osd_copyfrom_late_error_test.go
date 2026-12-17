@@ -5,16 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The pinned injector runs after copy cursor completion/digest checks and before
@@ -32,7 +33,7 @@ func TestCephOSDCopyFromLateErrorIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_NATIVE_COPYFROM_LATE_ERROR") != "1" {
 		t.Skip("requires the fixture-selected exclusive late-copy fault marker")
 	}
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if nativeProfile().OSDStore != "bluestore" || nativeProfile().OSDReplicas != "1" {
 		t.Skip("late copy error requires its exclusive single-BlueStore fixture")
 	}
 	c, _, base, _ := osdFixture(t)

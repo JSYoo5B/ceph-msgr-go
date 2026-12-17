@@ -3,15 +3,16 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"os"
-	"strconv"
-	"testing"
-	"time"
 )
 
 // The watched object's primary OSD is SIGKILLed. The registration is part of
@@ -22,7 +23,7 @@ import (
 //
 //fixture:isolated kills the primary OSD; recovery waits active+clean without a pg_temp proof and rewrites the fixture object
 func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" || isReplicatedPGFixtureProfile() {
+	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {
 		// The shared restoration helper is legacy-v6 only.
 		t.Skip("requires three legacy-v6 BlueStore replicas")
 	}
@@ -70,10 +71,9 @@ func TestCephOSDWatchFailoverRedeliveryIntegration(t *testing.T) {
 	}()
 	moved := place()
 	for deadline := killed.Add(60 * time.Second); moved.ID == route.ID; moved = place() {
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("the killed primary was not replaced")
 		}
-		time.Sleep(time.Second)
 	}
 
 	options := integrationOptions(t)

@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 // The OSD evaluates the capabilities carried in the client's OSD service
@@ -98,10 +99,9 @@ func TestCephOSDCommandCapsRenewalIntegration(t *testing.T) {
 		if renewed = client.Snapshot().OSDTicket; renewed.Expires.After(issued.Expires) {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("the client did not renew its OSD ticket", issued, renewed)
 		}
-		time.Sleep(time.Second)
 	}
 	heldAfter := version(held)
 	_ = held.Close()

@@ -5,12 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net"
 	"os"
@@ -18,6 +12,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -156,7 +157,7 @@ func (o *securityModeObserver) check() (int, error) {
 //scenario:covers Messenger/CephX
 //fixture:isolated its MGR variant restarts both MGRs into secure mode; the CRC-only start state is not restored
 func TestCephConnectionModeRejectionIntegration(t *testing.T) {
-	mode := os.Getenv("CEPH_MSGR_TEST_MODE_REJECTION")
+	mode := nativeProfile().ModeRejection
 	if mode == "" {
 		t.Skip("set CEPH_MSGR_TEST_MODE_REJECTION=mon or mgr for the isolated mode fixture")
 	}

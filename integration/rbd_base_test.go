@@ -9,13 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"io"
 	"os"
 	"path/filepath"
@@ -24,6 +17,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // TestCephRBDBaseIntegration checks that the explicit OSD API carries the
@@ -511,7 +512,7 @@ func waitRBDWatchState(ctx context.Context, path, phase string, finished <-chan 
 //fixture:isolated native librbd resizes the fixture's RBD image twice and leaves it resized
 func TestCephRBDBaseIntegration(t *testing.T) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if os.Getenv("CEPH_MSGR_TEST_RBD") != "1" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" || dir == "" {
+	if nativeProfile().RBD != "1" || nativeProfile().OSD != "1" || dir == "" {
 		t.Skip("requires the opt-in disposable RBD base fixture (CEPH_MSGR_TEST_RBD=1)")
 	}
 	var oracle nativeRBDOracle
@@ -541,7 +542,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	private, err := cephx.ParseKey(strings.TrimSpace(string(encoded)))
-	want, profileErr := mdsFreshExpectedKeyType(os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"))
+	want, profileErr := mdsFreshExpectedKeyType(nativeProfile().KeyType)
 	if err != nil || profileErr != nil || private.Type() != want {
 		t.Fatal("RBD base credential does not match the selected key profile")
 	}
@@ -808,7 +809,7 @@ func TestCephRBDBaseIntegration(t *testing.T) {
 		t.Logf("%d of %d data objects exist at the head; Go reads equal native librados objects and librbd image extents", present, objects)
 	})
 	t.Run("sparse_read", func(t *testing.T) {
-		bluestore := os.Getenv("CEPH_MSGR_TEST_OSD_STORE") == "bluestore"
+		bluestore := nativeProfile().OSDStore == "bluestore"
 		for i, name := range names {
 			view := native.Objects[i].Head
 			if !view.Exists {

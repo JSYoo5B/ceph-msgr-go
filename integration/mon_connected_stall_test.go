@@ -372,7 +372,7 @@ func recycleResumedMon(ctx context.Context, controlDir, name string) error {
 // out with the new PG unknown, its cause not established.
 func requireMonFreezeOptIn(t *testing.T) {
 	t.Helper()
-	if os.Getenv("CEPH_MSGR_TEST_MON_FREEZE") != "1" {
+	if nativeProfile().MonFreeze != "1" {
 		t.Skip("set CEPH_MSGR_TEST_MON_FREEZE=1; a MON freeze can leave the OSD on an old OSDMap")
 	}
 }

@@ -4,17 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"strconv"
-	"strings"
-	"testing"
-	"time"
 )
 
 // A raw OSD command and a PG command to an OSD that was SIGKILLed have one of
@@ -41,7 +42,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts the primary OSD; recovery has no pg_temp proof and rewrites the fixture object
 func TestCephOSDCommandCrashIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("daemon restart needs the BlueStore fixture")
 	}
 	c, _, base, original := osdFixture(t)
@@ -259,7 +260,7 @@ func TestCephOSDCommandCrashIntegration(t *testing.T) {
 //scenario:covers CLIENT to OSD
 //fixture:isolated sets OSD runtime config, kills the OSD mid-bench and restarts it; no pg_temp proof, fixture object rewritten
 func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if nativeProfile().OSDStore != "bluestore" {
 		t.Skip("daemon restart needs the BlueStore fixture")
 	}
 	c, _, base, original := osdFixture(t)

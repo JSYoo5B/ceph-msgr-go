@@ -733,10 +733,9 @@ func (r *copyPrimaryChangeRun) holdBetweenChunks(code osd.Opcode, route, source 
 			if err == nil {
 				err = fmt.Errorf("osd.%d lists %q, osd.%d %q", osdID, temp, route.ID, h.temp)
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 250*time.Millisecond) {
 				t.Fatal("the staged chunk is not listed on every OSD:", err)
 			}
-			time.Sleep(250 * time.Millisecond)
 		}
 	}
 	receipt.Temporary = h.temp
@@ -766,10 +765,9 @@ func (r *copyPrimaryChangeRun) waitTempRemoved(osdID int32, route osdFixtureOrac
 		if err == nil {
 			return
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 250*time.Millisecond) {
 			r.t.Fatal("the temporary object was not removed:", err)
 		}
-		time.Sleep(250 * time.Millisecond)
 	}
 }
 
@@ -917,10 +915,9 @@ func (r *copyPrimaryChangeRun) observeCopyRestart(h *copyChunkHold, lost int32, 
 			break
 		}
 		last = now
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatalf("the destination PG did not settle without osd.%d: %v", lost, err)
 		}
-		time.Sleep(time.Second)
 	}
 	receipt.NewPrimary, receipt.MovedEpoch = now.ID, now.Epoch
 	// The client op keeps the epoch it was sent at.
@@ -939,10 +936,9 @@ func (r *copyPrimaryChangeRun) observeCopyRestart(h *copyChunkHold, lost int32, 
 			t.Logf("after losing osd.%d at epoch %d: op %s restarted its copy, first copy-get tid %d paused %t attempts %d ops %q", lost, now.Epoch, op.Reqid, read.TID, read.Paused, read.Attempts, read.OSDOps)
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, 250*time.Millisecond) {
 			t.Fatalf("the copy did not restart from its first chunk: %v\nop tracker: %s\nobjecter: %s", err, boundedRaw(ops.Raw), boundedRaw(objecter.Raw))
 		}
-		time.Sleep(250 * time.Millisecond)
 	}
 	for _, osdID := range now.Acting {
 		// An erasure-coded PG keeps the lost shard's position empty.

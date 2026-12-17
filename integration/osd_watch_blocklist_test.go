@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 )
 
 // A watcher's exact address (from the independent native watcher list) is
@@ -126,10 +127,9 @@ func TestCephOSDWatchBlocklistIntegration(t *testing.T) {
 		if err == nil && len(listed.Entries) == 0 {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("native watcher list still holds the blocklisted watcher", listed, err)
 		}
-		time.Sleep(time.Second)
 	}
 	call, stopCall := context.WithTimeout(ctx, 10*time.Second)
 	reply, err := o.Request(call, requestFor(route, osd.Operation{Code: osd.Stat}))

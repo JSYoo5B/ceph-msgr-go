@@ -5,15 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"os"
-	"reflect"
-	"testing"
-	"time"
 )
 
 // TestCephOSDSparseReadCompoundReplicaReadIntegration sends the SPARSE_READ
@@ -74,7 +74,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:shareable pool snapshot, writes and replica reads in one owned pool only; checked owned-pool cleanup removes it
 func TestCephOSDSparseReadCompoundReplicaReadIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" {
+	if nativeProfile().OSDReplicas != "3" {
 		t.Skip("requires three replicas")
 	}
 	fixture := osdFixture

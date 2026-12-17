@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 from snapshots and removed heads of
@@ -171,7 +172,7 @@ func copyErasureSnapshotChange(t *testing.T, ctx context.Context, pools ownedPoo
 func copyErasureToErasureFixture(t *testing.T, bound time.Duration, pair erasureCopyPair) (context.Context, ownedPools, *copyPrimaryRecovery, erasureFacts, erasureFacts) {
 	t.Helper()
 	source, dest := pair.source, pair.dest
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != pair.topology || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore(pair.topology) {
 		t.Skipf("%s with overwrites needs the BlueStore OSD topology %q", pair, pair.topology)
 	}
 	if !isReplicatedPGFixtureProfile() {

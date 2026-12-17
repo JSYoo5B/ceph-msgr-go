@@ -5,11 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,6 +13,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type nativeBackoffState struct {
@@ -130,7 +131,7 @@ func nativeBackoffRoute(t *testing.T, base osdFixtureOracle, state nativeBackoff
 //scenario:covers CLIENT to OSD
 //fixture:isolated sets fixture pool size/min_size 1/1 to 2/2 and back; restore waits for one PG active, not all clean
 func TestCephOSDBackoffIntegration(t *testing.T) {
-	if !isReplicatedPGFixtureProfile() || os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "1" {
+	if !isReplicatedPGFixtureProfile() || nativeProfile().OSDReplicas != "1" {
 		t.Skip("requires an opt-in single-OSD replicated-PG native backoff fixture")
 	}
 	c, _, base, _ := replicatedPGFixture(t)
@@ -158,7 +159,7 @@ func TestCephOSDBackoffIntegration(t *testing.T) {
 				Restored, Cleaned            bool
 				CleanupError                 string
 				NativeAck                    nativeLateAckReceipt `json:"native_ack_receipt"`
-			}{os.Getenv("CEPH_MSGR_TEST_OSD_PROFILE"), start, observed, finish, block, unblock, pendingReply, blockedReply, newReply, finalNative, restored, cleaned, cleanupError, nativeAck})
+			}{nativeProfile().OSDProfile, start, observed, finish, block, unblock, pendingReply, blockedReply, newReply, finalNative, restored, cleaned, cleanupError, nativeAck})
 			if err == nil {
 				err = testcluster.WritePublicEvidence(filepath.Join(os.Getenv("CEPH_MSGR_CONTROL_DIR"), "osd-backoff-results.json"), data)
 			}

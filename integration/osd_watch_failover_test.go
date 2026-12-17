@@ -3,15 +3,16 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"os"
-	"strconv"
-	"testing"
-	"time"
 )
 
 // A watch registration is part of the object's replicated state. After its
@@ -24,7 +25,7 @@ import (
 //scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts an OSD; cleanup waits active+clean without a pg_temp or placement proof
 func TestCephOSDWatchFailoverIntegration(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_TEST_OSD_REPLICAS") != "3" || os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore" {
+	if !nativeProfile().blueStore("3") {
 		t.Skip("primary failover needs three BlueStore replicas")
 	}
 	modern := isReplicatedPGFixtureProfile()
@@ -116,10 +117,9 @@ func TestCephOSDWatchFailoverIntegration(t *testing.T) {
 		if fresh.ID != route.ID && fresh.ID >= 0 && fresh.Epoch > route.Epoch {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("no replacement primary was chosen")
 		}
-		time.Sleep(time.Second)
 	}
 	o, err := osd.Open(ctx, c, osd.Target{ID: fresh.ID, Address: fresh.Address})
 	if err != nil {

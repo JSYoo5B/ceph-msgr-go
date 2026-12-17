@@ -399,14 +399,7 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 //scenario:covers Daemon-to-daemon
 //fixture:isolated fails over, restarts and stops the stock MGRs and injects osd.0 socket failures; restarts the MGRs
 func TestCephMgrPeerResetIntegration(t *testing.T) {
-	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || os.Getenv("CEPH_MSGR_TEST_MGR_COUNT") != "2" || os.Getenv("CEPH_MSGR_TEST_OSD") != "1" {
-		t.Skip("requires the disposable one-OSD two-MGR fixture")
-	}
-	if testcluster.HostRelay() {
-		t.Skip("requires the container runtime: stock daemons cannot dial a listener of a host-native test")
-	}
-	requireUsableFixture(t, controlDir)
+	controlDir := stockFixture(t, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	if _, admitted := mgrDaemonDump(t, ctx, controlDir, "reset-admission"); !admitted {
@@ -502,10 +495,9 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 			if pair, err = healthyPair(osdLog, mgrLog, since, after.ActiveGID); err == nil {
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 3*time.Second) {
 				t.Fatalf("%s: no healthy osd.0 session with %s/%d after the fault: %v; osd.0 %v; mgr.%s %v", label, endpoint, after.ActiveGID, err, osdLog.Events, after.ActiveName, mgrLog.Events)
 			}
-			time.Sleep(3 * time.Second)
 		}
 		for _, e := range pair.OSDEvents {
 			t.Logf("%s osd.0 %v", label, e)
@@ -532,10 +524,9 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 					break
 				}
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 3*time.Second) {
 				t.Fatalf("%s: no fresh mon.%s session with %s/%d after the fault: %v; mon.%s %v", label, monName, endpoint, after.ActiveGID, err, monName, monLog.Events)
 			}
-			time.Sleep(3 * time.Second)
 		}
 		if !slices.Contains(monEndpoints, monEndpoint) {
 			monEndpoints = append(monEndpoints, monEndpoint)
@@ -566,10 +557,9 @@ func TestCephMgrPeerResetIntegration(t *testing.T) {
 				t.Logf("transport-cut: socket failure injected on osd.0 connection %s to %s at %s, then a fault on that connection", conn, endpoint, at.UTC().Format(time.RFC3339Nano))
 				break
 			}
-			if time.Now().After(deadline) {
+			if !pollAgain(deadline, 2*time.Second) {
 				t.Fatal("transport-cut: no injected socket failure followed by a fault on the osd.0 connection to", endpoint, log.Events)
 			}
-			time.Sleep(2 * time.Second)
 		}
 		osdInject(t, ctx, controlDir, "transport-cut-off", 0)
 		after, _ := mgrDaemonDump(t, ctx, controlDir, "transport-cut-after")
@@ -899,10 +889,9 @@ func resetSpecimen(t *testing.T, ctx context.Context, controlDir string, admin *
 			claimed = log.Events[i]
 			break
 		}
-		if time.Now().After(deadline) {
+		if !pollAgain(deadline, time.Second) {
 			t.Fatal("osd.0 did not log a stateful READY session with the rewritten SERVER_IDENT:", log.Events)
 		}
-		time.Sleep(time.Second)
 	}
 	t.Logf("osd.0 connection %s holds a stateful session: %v", claimed.Conn, claimed)
 	select {
