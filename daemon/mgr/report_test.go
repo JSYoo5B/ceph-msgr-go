@@ -108,7 +108,10 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	if err := h.SendReport(canceled, report); !errors.Is(err, messenger.ErrNotSent) || errors.Is(err, ErrMonitorExpired) || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled report", err)
 	}
-	time.Sleep(100 * time.Millisecond)
+	if err := d.SendBeacon(ctx, Beacon{}); err != nil {
+		t.Fatal(err)
+	}
+	waitBeaconCount(t, f, 1)
 	if n := len(f.ReceivedReports()); n != 1 {
 		t.Fatal("refused reports reached the MON", n)
 	}
@@ -152,7 +155,10 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitReports(t, f, 1)
-	time.Sleep(100 * time.Millisecond)
+	if err := d.SendBeacon(ctx, Beacon{}); err != nil {
+		t.Fatal(err)
+	}
+	waitBeaconCount(t, f, 1)
 	if n := len(f.ReceivedReports()); n != 1 {
 		t.Fatal("the expired handle's report was sent", n)
 	}
@@ -176,6 +182,8 @@ type stallGate struct {
 	mu      sync.Mutex
 	stalled bool
 	release chan struct{}
+	entered chan struct{}
+	once    sync.Once
 }
 
 func (g *stallGate) stall() { g.mu.Lock(); g.stalled = true; g.mu.Unlock() }
@@ -185,6 +193,7 @@ func (c stallConn) Read(p []byte) (int, error) {
 	stalled, release := c.gate.stalled, c.gate.release
 	c.gate.mu.Unlock()
 	if stalled {
+		c.gate.once.Do(func() { close(c.gate.entered) })
 		<-release
 	}
 	return c.Conn.Read(p)
@@ -200,7 +209,7 @@ func (c stallConn) Read(p []byte) (int, error) {
 // the MON receives neither.
 func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
-	gate := &stallGate{release: make(chan struct{})}
+	gate := &stallGate{entered: make(chan struct{}), release: make(chan struct{})}
 	defer close(gate.release)
 	f.Wrap = func(c net.Conn) net.Conn { return stallConn{Conn: c, gate: gate} }
 	results := make(chan error, 2)
@@ -242,7 +251,11 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 		}
 	}
 	waitFor(func() bool { return hooks.PendingSends() == 2 })
-	time.Sleep(200 * time.Millisecond) // let the writer take one into its blocked write
+	select {
+	case <-gate.entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	_ = d.Close()
 	if len(early) != 2 || !errors.Is(late, ErrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
 		t.Fatal("Close hook", early, late)
@@ -409,14 +422,6 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		}
 		t.Logf("%s: refused with %d bytes per call", r.field, bytes)
 	}
-	time.Sleep(100 * time.Millisecond)
-	f.Mu.Lock()
-	beacons, reports := len(f.Beacons), len(f.Reports)
-	f.Mu.Unlock()
-	if beacons != 0 || reports != 0 {
-		t.Fatal("refused content reached the MON", beacons, reports)
-	}
-
 	// Repeats of one tag fit after deduplication and are sent as that tag.
 	repeated := Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(many, false)})}
 	bytes := allocatedPerCall(func() {
@@ -436,11 +441,18 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	if err != nil || !slices.Equal(single.Front, deduplicated.Front) {
 		t.Fatal("65,536 repeats of one tag did not encode as the single tag", err)
 	}
+	waitBeaconCount(t, f, 10)
+	if len(f.ReceivedReports()) != 0 {
+		t.Fatal("refused report reached the MON")
+	}
+}
+func waitBeaconCount(t *testing.T, f *daemontest.FakeMon, want int) {
+	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		f.Mu.Lock()
 		n := len(f.Beacons)
 		f.Mu.Unlock()
-		if n == 10 {
+		if n == want {
 			break
 		}
 		if time.Now().After(deadline) {

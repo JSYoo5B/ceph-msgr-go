@@ -56,7 +56,7 @@ func TestMgrServiceOpenContextEndingAfterSuccessKeepsTheHandle(t *testing.T) {
 			if err := svc.Close(ctx); err != nil {
 				t.Fatal("close after the open context ended", err)
 			}
-			if n, connects := len(peerMGR.messages(ceph.MgrOpenMessage)), peerMGR.connects; n != 1 || connects != 1 {
+			if n, connects := len(peerMGR.messages(ceph.MgrOpenMessage)), peerMGR.connections(); n != 1 || connects != 1 {
 				t.Fatalf("%d opens over %d MGR connections", n, connects)
 			}
 		})

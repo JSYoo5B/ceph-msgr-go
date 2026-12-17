@@ -461,7 +461,7 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 				t.Fatal("waits do not report the cause", err)
 			}
 			// No retry as MON loss: no session after the failing one.
-			time.Sleep(700 * time.Millisecond)
+			_ = d.Close() // Join the session workers before counting attempts.
 			f.Mu.Lock()
 			sessions := len(f.Conns)
 			f.Mu.Unlock()

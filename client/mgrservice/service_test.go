@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -199,7 +200,7 @@ func TestMgrServiceRequiresOptInAndValidIdentity(t *testing.T) {
 			t.Fatalf("%+v: %v", bad, err)
 		}
 	}
-	if peerMGR.connects != 0 {
+	if peerMGR.connections() != 0 {
 		t.Fatal("a refused registration dialed the MGR")
 	}
 }
@@ -326,93 +327,100 @@ func TestMgrServiceBeaconFollowsTheConfiguredPeriod(t *testing.T) {
 }
 
 func TestMgrServiceZeroPeriodAndDisabledBeaconSendNoReports(t *testing.T) {
-	peerMGR := &serviceMGR{ack: true, period: 0}
-	c, ctx := dialClient(t, peerMGR)
-	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(1200 * time.Millisecond)
-	if n := len(peerMGR.messages(ceph.MgrReportMessage)); n != 0 {
-		t.Fatalf("%d reports with a zero period", n)
-	}
-	_ = svc.Close(ctx)
+	synctest.Test(t, func(t *testing.T) {
+		peerMGR := &serviceMGR{ack: true, period: 0}
+		c, ctx := dialClient(t, peerMGR)
+		svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-time.After(2 * time.Second)
+		synctest.Wait()
+		if n := len(peerMGR.messages(ceph.MgrReportMessage)); n != 0 {
+			t.Fatalf("%d reports with a zero period", n)
+		}
+		_ = svc.Close(ctx)
+	})
 }
 
 func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
-	silent := &serviceMGR{silent: true}
-	c, ctx := dialClient(t, silent)
-	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
-	defer cancel()
-	if _, err := Open(short, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal("silent MGR:", err)
-	}
-	if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
-		t.Fatal("the open was not sent exactly once")
-	}
-	// The failed handle released its identity, but nothing re-opens it implicitly.
-	time.Sleep(100 * time.Millisecond)
-	if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
-		t.Fatal("the library resent the open")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		silent := &serviceMGR{silent: true}
+		c, ctx := dialClient(t, silent)
+		short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		if _, err := Open(short, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal("silent MGR:", err)
+		}
+		if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
+			t.Fatal("the open was not sent exactly once")
+		}
+		// The failed handle released its identity, but nothing re-opens it implicitly.
+		synctest.Wait()
+		if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
+			t.Fatal("the library resent the open")
+		}
 
-	noAck := &serviceMGR{ack: false}
-	c2, ctx2 := dialClient(t, noAck)
-	svc, err := Open(ctx2, c2, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	closeCtx, cancelClose := context.WithTimeout(ctx2, 200*time.Millisecond)
-	defer cancelClose()
-	if err := svc.Close(closeCtx); !errors.Is(err, ErrCloseUnconfirmed) {
-		t.Fatal("unacknowledged close:", err)
-	}
-	select {
-	case <-svc.Done():
-	default:
-		t.Fatal("handle still open after an unconfirmed close")
-	}
+		noAck := &serviceMGR{ack: false}
+		c2, ctx2 := dialClient(t, noAck)
+		svc, err := Open(ctx2, c2, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeCtx, cancelClose := context.WithTimeout(ctx2, 200*time.Millisecond)
+		defer cancelClose()
+		if err := svc.Close(closeCtx); !errors.Is(err, ErrCloseUnconfirmed) {
+			t.Fatal("unacknowledged close:", err)
+		}
+		select {
+		case <-svc.Done():
+		default:
+			t.Fatal("handle still open after an unconfirmed close")
+		}
+	})
 }
 
 func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
-	dropping := &serviceMGR{closeConn: true}
-	c, ctx := dialClient(t, dropping)
-	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) {
-		t.Fatal("dropped connection:", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		dropping := &serviceMGR{closeConn: true}
+		c, ctx := dialClient(t, dropping)
+		if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) {
+			t.Fatal("dropped connection:", err)
+		}
 
-	peerMGR := &serviceMGR{ack: true}
-	c2, ctx2 := dialClient(t, peerMGR)
-	svc, err := Open(ctx2, c2, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The MON publishes a new active MGR: the handle is bound to the old one.
-	if _, err := c2.MonCommand(ctx2, ceph.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
-		t.Fatal(err)
-	}
-	clienttest.WaitFor(t, ctx2, "the handle to fail", func() bool {
-		select {
-		case <-svc.Done():
-			return true
-		default:
-			return false
+		peerMGR := &serviceMGR{ack: true}
+		c2, ctx2 := dialClient(t, peerMGR)
+		svc, err := Open(ctx2, c2, Options{Service: "svc", Daemon: "d1", DisableBeacon: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The MON publishes a new active MGR: the handle is bound to the old one.
+		if _, err := c2.MonCommand(ctx2, ceph.Command{JSON: []byte(`{"prefix":"switch"}`)}); err != nil {
+			t.Fatal(err)
+		}
+		clienttest.WaitFor(t, ctx2, "the handle to fail", func() bool {
+			select {
+			case <-svc.Done():
+				return true
+			default:
+				return false
+			}
+		})
+		if err := svc.Err(); !errors.Is(err, control.ErrManagerChanged) {
+			t.Fatal("failure cause:", err)
+		}
+		if err := svc.Report(ctx2, nil, nil); !errors.Is(err, ErrServiceClosed) || !errors.Is(err, control.ErrManagerChanged) {
+			t.Fatal("report on a failed handle:", err)
+		}
+		if err := svc.Close(ctx2); !errors.Is(err, control.ErrManagerChanged) {
+			t.Fatal("close on a failed handle:", err)
+		}
+		connects := peerMGR.connections()
+		synctest.Wait()
+		if peerMGR.connections() != connects || len(peerMGR.messages(ceph.MgrOpenMessage)) != 1 {
+			t.Fatal("the library re-registered on its own after failover")
 		}
 	})
-	if err := svc.Err(); !errors.Is(err, control.ErrManagerChanged) {
-		t.Fatal("failure cause:", err)
-	}
-	if err := svc.Report(ctx2, nil, nil); !errors.Is(err, ErrServiceClosed) || !errors.Is(err, control.ErrManagerChanged) {
-		t.Fatal("report on a failed handle:", err)
-	}
-	if err := svc.Close(ctx2); !errors.Is(err, control.ErrManagerChanged) {
-		t.Fatal("close on a failed handle:", err)
-	}
-	connects := peerMGR.connects
-	time.Sleep(100 * time.Millisecond)
-	if peerMGR.connects != connects || len(peerMGR.messages(ceph.MgrOpenMessage)) != 1 {
-		t.Fatal("the library re-registered on its own after failover")
-	}
 }
 
 func TestMgrServiceDoesNotChangeOrdinaryManagerCommands(t *testing.T) {
@@ -427,8 +435,8 @@ func TestMgrServiceDoesNotChangeOrdinaryManagerCommands(t *testing.T) {
 	if err != nil || string(got.Data) != `{"ok":true}` {
 		t.Fatal("ordinary MGR command beside a service session:", got, err)
 	}
-	if mgr.connects < 2 {
-		t.Fatal("the registration did not use its own connection", mgr.connects)
+	if mgr.connections() < 2 {
+		t.Fatal("the registration did not use its own connection", mgr.connections())
 	}
 }
 
@@ -523,3 +531,5 @@ func mockOptions(t *testing.T, release byte, fsid [16]byte) control.Options {
 	}
 	return control.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
 }
+
+func (m *serviceMGR) connections() int { m.mu.Lock(); defer m.mu.Unlock(); return m.connects }

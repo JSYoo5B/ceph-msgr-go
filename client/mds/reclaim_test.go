@@ -105,9 +105,10 @@ func TestMDSReclaimRefusalsAndUnknownOutcomes(t *testing.T) {
 		t.Fatal("cancelled reclaim wait is not an unknown outcome", err)
 	}
 	peer.send(t, mdsReclaimReplyMessage(0, 1))
-	deadline := time.Now().Add(time.Second)
-	for s.Status().State != SessionOpen && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+	// An ordered event proves dispatch advanced beyond the late reply.
+	peer.send(t, mdsSessionReply(cephmds.SessionRecallState, 0))
+	if _, err := s.Next(ctx); err != nil {
+		t.Fatal(err)
 	}
 	if s.Status().State != SessionOpen {
 		t.Fatal("a late reclaim reply ended the session", s.Status().State, s.Err())
