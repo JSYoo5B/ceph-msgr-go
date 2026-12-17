@@ -457,41 +457,34 @@ failure stays visible after a later pass.
 
 ### Native runner budget
 
-The account's measured limit is 40 hosted runners.
-During release qualification, ceph-testcontainers-go budgets 32 and leaves
-eight for the other repositories.
-Keep at most eight native jobs running here across all callers.
-Other repositories and cluster-free jobs compete for the same capacity,
-so eight is a ceiling, with no guarantee that all eight will be available.
+The native ceiling across this repository is 32 hosted jobs. Subtract
+eight runners of headroom for peers from the measured account capacity
+of 40. Other repositories and cluster-free jobs compete for the same
+capacity. GitHub determines actual availability. There is no per-PR quota.
 
-- The required PR baseline has its own `ceph-native-baseline` slot.
-  Only other baselines contend for it, even during release qualification.
-- ARM64 advisory, requested, periodic, qualification, replay, discovery
-  and diagnostics jobs share six slots (`ceph-native-1` to `ceph-native-6`).
-  Each matrix job queues separately. The plan lists zero-based slot indexes
-  in job order, starting at the workflow run number modulo six and wrapping
-  every six jobs. ARM64 advisory runs multiply the run number by three
-  first so successive three-job calls use opposite halves.
-  A batch admits up to six jobs at once. Jobs assigned to the same slot
-  wait even if another slot is free. No call holds slots between jobs.
-- Before jobs enter those slots, workflow queues limit the number of
-  batches that can contribute pending jobs. A baseline has its own queue.
-  Calls of up to six shared jobs queue by their first slot. Larger calls
-  use one of two queues, one for starting indexes 0–2 and one for 3–5.
-  Calls in the same queue wait for the previous batch to finish.
-  Even if every matrix job enters its slot queue before GitHub applies
-  `max-parallel`, each of the two large batches contributes at most
-  43 jobs per slot (256 jobs spread over six slots). Each of the six
-  small batches contributes at most one. That bounds each shared slot
-  at 92 entries including the running job, below the pending limit.
-- The `ceph-native-standalone` group serializes the platform race and
-  Windows Ceph checks, live capture and standalone RGW checkpoints.
-  These jobs can make progress even during a full batch.
-- Both the call queues and the eight runner groups use [GitHub's concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
-  with `queue: max` and `cancel-in-progress: false`.
-  Each accepts up to 100 pending entries before GitHub cancels new arrivals.
-  Both automatic PR workflows cancel superseded runs per PR, releasing
-  their queued and running jobs.
+Before fan-out, `native-capacity.yml` briefly serializes registration.
+It reads the names of demand artifacts from in-progress runs and publishes
+its own choice before releasing the registration lock. No fixture, batch
+or verdict runs under that lock. The allocator prefers unused permits,
+randomizes ties and then favors the least loaded permits at saturation.
+It ignores run-number parity. A run's newest scenario batch replaces its
+previous demand. Platform demand is independent of that batch.
+
+The hard bound comes from [job concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+Every native job, including baseline, race, Windows, live capture and
+standalone RGW, takes one of the same 32 exclusive permits before GitHub
+assigns a runner. A scenario matrix keeps its six-job fan-out to limit
+simultaneous fixture builds and image pulls. A full 256-job matrix adds
+at most 43 entries per chosen permit. Each group allows 100 pending jobs
+with `queue: max`. Excess arrivals can be cancelled by GitHub.
+The automatic workflows still supersede older runs per PR.
+
+Artifact visibility affects placement only. A stale snapshot, an individual
+job rerun or a permit chosen at saturation can cause a collision even if
+another permit later becomes free. GitHub does not migrate queued jobs.
+A run can still advertise demand while finalizing results. None of these
+conditions expands the permit namespace. Distinguish registration time,
+concurrency waits and hosted runner availability when diagnosing delays.
 
 Measure completed attempts with an authenticated GitHub CLI.
 Pass overlapping runs together to measure their joint peak.
@@ -507,12 +500,11 @@ Runner minutes cover start to completion without billing multipliers.
 Acquisition delay covers creation to start, including time waiting for
 matrix capacity, and excludes time before GitHub created the job.
 
-Before this limit, [periodic attempt 1](https://github.com/JSYoo5B/ceph-msgr-go/actions/runs/49143548227/attempts/1)
+Historically, [periodic attempt 1](https://github.com/JSYoo5B/ceph-msgr-go/actions/runs/49143548227/attempts/1)
 used 2,083.37 native runner minutes over 431 native jobs.
 Median acquisition delay was 4,289 seconds.
 The peak reached ten because eight scenario jobs overlapped both platform
-fixtures, exceeding the shared allowance even without another PR.
-The split above keeps one standalone slot while reducing that peak by two.
+fixtures.
 
 ### Discovering and adopting Tentacle patches
 
