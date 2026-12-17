@@ -92,8 +92,8 @@ type AcceptedPeer struct {
 	// Verifier is the plugin that authenticated the peer, kept for a
 	// session that continues its exchange (a MON's in-session CephX).
 	Verifier Verifier
-	// Link is the lossless session (AcceptPolicy.Lossless) the connection
-	// was handed to; Published reports that the connection created it.
+	// Link is the session that took the connection through Lossless or
+	// MoreLossless. Published reports that the connection created it.
 	Link      *Link
 	Published bool
 }
@@ -137,9 +137,11 @@ func (e *AcceptError) Error() string {
 }
 func (e *AcceptError) Unwrap() error { return e.Err }
 
-// ErrPeerIdentity refuses a peer whose HELLO, authentication and
-// CLIENT_IDENT do not name the same admitted entity.
-var ErrPeerIdentity = errors.New("ceph messenger: peer identity does not match its authentication")
+// ErrPeerIdentity reports an unexpected peer identity. Dial checks the
+// HELLO role and, when requested, the SERVER_IDENT numeric name. Accept
+// checks that HELLO, authentication and CLIENT_IDENT agree on the admitted
+// entity and that the peer addressed this endpoint.
+var ErrPeerIdentity = errors.New("ceph messenger: unexpected peer identity")
 
 // ErrModeRefused refuses a peer offering no connection mode this endpoint
 // allows, or another authentication method than its Verifier's.
@@ -153,8 +155,9 @@ const maxAcceptFrames = 8
 // handshake; a published transport has its deadline cleared and its owner
 // closes it. Failures are *AcceptError, returned with the peer fields
 // established before the failure (for a refusal record; never a session).
-// On successful handoff to policy.Lossless, Accept returns a nil transport,
-// the peer with AcceptedPeer.Link set and a nil error. The registry owns the connection.
+// When a registry in Lossless or MoreLossless accepts the peer type and
+// takes ownership of the connection, Accept returns a nil transport, the
+// peer with AcceptedPeer.Link set and a nil error.
 func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transport, _ AcceptedPeer, err error) {
 	stage := AcceptBanner
 	refused := false

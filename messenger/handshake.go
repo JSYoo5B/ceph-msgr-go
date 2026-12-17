@@ -277,11 +277,12 @@ const (
 // connection.
 type DialConfig struct {
 	// Target is the peer's msgr2 address, sent in HELLO and CLIENT_IDENT;
-	// SERVER_IDENT's address vector must contain it. PeerType is the entity
-	// type the peer's HELLO must carry.
-	Target   ceph.Address
+	// SERVER_IDENT's address vector must contain it.
+	Target ceph.Address
+	// PeerType is the required HELLO entity type. A mismatch returns ErrPeerIdentity.
 	PeerType uint8
 	// PeerID, when set, requires this numeric name in SERVER_IDENT.
+	// A mismatch returns ErrPeerIdentity.
 	PeerID *uint64
 	// Self is this side's HELLO entity type; zero is CLIENT (8).
 	Self uint8
@@ -298,7 +299,8 @@ type DialConfig struct {
 	// support every required bit, and this side must support every bit the
 	// peer requires.
 	Supported, Required uint64
-	Policy              SessionPolicy
+	// Policy selects the session semantics. Zero selects LossyClient.
+	Policy SessionPolicy
 	// Instance supplies the CLIENT_IDENT global sequence (its next value)
 	// and the nonce of the instance address. Nil samples both for this
 	// connection alone.
@@ -331,7 +333,8 @@ type DialConfig struct {
 // Dial returns a *ceph.AuthenticationError for AUTH_BAD_METHOD without
 // trying a different method. It rejects AUTH_DONE if the selected mode
 // differs from the requested mode. IDENT_MISSING_FEATURES during initial
-// identification returns an error wrapping ceph.ErrFeatures.
+// identification returns an error wrapping ceph.ErrFeatures. A HELLO role
+// or configured SERVER_IDENT name mismatch wraps ErrPeerIdentity.
 //
 // An unexpected tag ends the handshake with an error matching
 // message.ErrFrame, except that a different tag in place of AUTH_SIGNATURE

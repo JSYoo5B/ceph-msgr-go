@@ -220,7 +220,8 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 			f.policy.Verifier = serviceVerifier(ceph.EntityTypeMgr, func(id uint64) (cephx.Key, bool) { return f.Service, id == 7 })
 		},
 		"wrong key": func(f *acceptFixture) {
-			f.policy.Verifier = serviceVerifier(ceph.EntityTypeMgr, func(uint64) (cephx.Key, bool) { return messengertest.Key(t, f.Kind, 0x99), true })
+			wrong := messengertest.Key(t, f.Kind, 0x99)
+			f.policy.Verifier = serviceVerifier(ceph.EntityTypeMgr, func(uint64) (cephx.Key, bool) { return wrong, true })
 		},
 	} {
 		f := newAcceptFixture(t, cephx.AES256K, SecureMode)
@@ -239,6 +240,18 @@ func TestAcceptRefusesModesAndAuthorizersWithBadMethod(t *testing.T) {
 		}
 		acceptRefusal(t, result, AcceptAuthentication, true, nil)
 	}
+}
+
+func TestAcceptRejectsExhaustedGlobalSequence(t *testing.T) {
+	f := newAcceptFixture(t, cephx.AES, CRCMode)
+	f.policy.GlobalSeq = func() uint64 { return 0 }
+	client, server := messengertest.TCPPair(t)
+	defer func() { _ = client.Close() }()
+	done := f.accept(server)
+	if _, reply, err := f.osdPeer(client, CRCMode, osdIdent{id: 3}); err == nil {
+		t.Fatalf("got frame %d after sequence exhaustion", reply.Tag)
+	}
+	acceptRefusal(t, <-done, AcceptIdentification, false, errGlobalSeqExhausted)
 }
 
 func TestAcceptBindsIdentityTargetAndFeatures(t *testing.T) {
@@ -340,8 +353,9 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 	// different address for the acceptor than the one it signs.
 	for _, mode := range []ConnectionMode{CRCMode, SecureMode} {
 		f := newAcceptFixture(t, cephx.AES256K, mode)
+		skew := messengertest.Key(t, cephx.AES256K, 0x77)
 		f.policy.Verifier = func(_ uint8, mode ConnectionMode) Verifier {
-			return testVerifier{&signatureSkew{t, cephx.NewServiceVerifier(ceph.EntityTypeMgr, f.Lookup, cephx.ServiceOptions{Secure: mode == SecureMode})}}
+			return testVerifier{&signatureSkew{skew, cephx.NewServiceVerifier(ceph.EntityTypeMgr, f.Lookup, cephx.ServiceOptions{Secure: mode == SecureMode})}}
 		}
 		client, server := messengertest.TCPPair(t)
 		done := f.accept(server)
@@ -399,12 +413,12 @@ func isTimeout(err error) bool {
 // signatureSkew hands Accept a session key other than the one the peer
 // holds, as if the transcript the peer signed were another one.
 type signatureSkew struct {
-	t testing.TB
+	key cephx.Key
 	*cephx.ServiceVerifier
 }
 
 func (s *signatureSkew) SessionKey() cephx.Key {
-	return messengertest.Key(s.t, cephx.AES256K, 0x77)
+	return s.key
 }
 
 func TestAcceptPolicyIsComplete(t *testing.T) {

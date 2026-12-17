@@ -37,7 +37,8 @@ type DialOptions struct {
 	Timeout time.Duration
 	// Instance supplies the nonce and global sequence. HandshakeInstance and
 	// HandshakeMonMgrc require it. Handshake and fresh MDS sample per connection
-	// when nil. Daemon and resume use the instance from self and state respectively.
+	// when nil. HandshakeDaemon ignores this field and uses self.Instance,
+	// sampling per connection when it is nil. Resume uses the saved instance.
 	Instance *messenger.Instance
 }
 
