@@ -166,7 +166,7 @@ type Daemon struct {
 	advertised []ceph.Address
 }
 
-// mgrRole is the MGR role's part of its MON control channel: the plain MON
+// presenceRole is the MGR role's part of its MON control channel: the plain MON
 // handshake, the monmap and mgrmap subscription (and mgrdigest when
 // selected), and the MgrMap and MMgrDigest deliveries.
 type presenceRole struct{ daemon *Daemon }
@@ -242,7 +242,7 @@ func Dial(ctx context.Context, options Options) (*Daemon, error) {
 	return d, nil
 }
 
-// mgrSession is the MGR role's delivery of one MON session.
+// monSession is the MGR role's delivery of one MON session.
 type monSession struct {
 	daemon    *Daemon
 	admission *daemoncore.Admission
@@ -300,7 +300,7 @@ func (h *monSession) handle(m message.Message) error {
 	return nil
 }
 
-// acceptMgrMapLocked applies the delivery rules of MapEvent. daemon.mu held.
+// acceptMgrMapLocked applies the delivery rules of MapEvent. the core lock held.
 func (d *Daemon) acceptMgrMapLocked(m cephmaps.Mgr, generation uint64) error {
 	null := m.Epoch == maps.NullMgrEpoch
 	if !null && m.Epoch <= d.mgrEpoch {
@@ -354,7 +354,7 @@ func (d *Daemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.R
 
 // NextMgrMap returns the oldest undelivered MgrMap event. Accepted events
 // drain before the terminal cause. ctx bounds only this wait; a canceled
-// wait consumes nothing. Cancellation is decided under daemon.mu
+// wait consumes nothing. Cancellation is decided under the core lock
 // immediately before the dequeue, so an event published after ctx ends,
 // even one published while this call waits for the lock, stays queued.
 func (d *Daemon) NextMgrMap(ctx context.Context) (MapEvent, error) {
@@ -389,7 +389,7 @@ func (d *Daemon) NextMgrMap(ctx context.Context) (MapEvent, error) {
 // NextDigest returns the latest unread MMgrDigest of a SubscribeDigest
 // daemon; a newer digest replaces an unread one. ctx bounds only this wait;
 // a canceled wait consumes nothing. As in NextMgrMap, cancellation is
-// decided under daemon.mu immediately before the digest is taken.
+// decided under the core lock immediately before the digest is taken.
 func (d *Daemon) NextDigest(ctx context.Context) (control.ClusterDigest, error) {
 	if !d.subscribeDigest {
 		return control.ClusterDigest{}, errors.New("ceph: MGR daemon has no digest subscription")
@@ -573,11 +573,6 @@ func beaconLowerBound(b Beacon, nameBytes int) uint64 {
 	}
 	return n
 }
-
-// Close is idempotent: it ends the MON session, every listener with its
-// sessions (presence.Listener.Close) and the worker, and waits for them. It sends
-// no unregistering message; stock MON drops the daemon after its beacon
-// grace. A daemon that fails closes its listeners' sockets too.
 
 // Close is idempotent: it ends the MON session, every listener with its
 // sessions (presence.Listener.Close) and the worker, and waits for them. It sends

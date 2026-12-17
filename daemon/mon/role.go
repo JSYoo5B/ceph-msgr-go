@@ -206,7 +206,7 @@ type EndpointOptions struct {
 	// MonSecret returns the current mon. secret, used to build this
 	// monitor's MON-peer authorizers and to verify a peer's.
 	MonSecret func() (ceph.Key, bool)
-	// PeerCaps and MonPeerTicketTTL are what this monitor's own MON
+	// MonPeerCaps and MonPeerTicketTTL are what this monitor's own MON
 	// service ticket carries (native: the mon. entity's mon caps and
 	// auth_service_ticket_ttl, default 1 h).
 	MonPeerCaps      PeerCaps

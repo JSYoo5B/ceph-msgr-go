@@ -46,7 +46,8 @@ key serving and orchestration belong above the library; a stock daemon remains
 the authority for what the library only carries. A fake daemon used to drive a
 stage-3 path is a test fixture, not product code. Stage-3 protocols are
 verified against stock daemons like every other path. The MGR role's contract
-is in the doc comments of its code (`daemon/mgr/daemon.go`,
+is in the doc comments of its code (`daemon/mgr/daemon.go`, `daemon/mgr/report.go`,
+`daemon/presence/peer_messages.go`,
 `daemon/presence/listener.go` and the MGR message codecs in `internal/proto/mgr`). The
 MON role's sessions and authentication (its part 1) are in the doc comments of
 their code (`daemon/mon/role.go`, `messenger/lossless.go`,
@@ -58,11 +59,14 @@ and the MON-role codecs in `internal/proto/mon` (`mon_quorum.go`,
 role's MON/MGR control and rank identity is in the doc comments of
 `daemon/mds/daemon.go` and `daemon/mds/manager.go`, and its MDS-peer and
 CLIENT sessions are in those of `daemon/mds/messenger.go`,
-`daemon/mds/peer.go` and `daemon/mds/client_session.go`. The OSD role's
+`daemon/mds/peer.go` and `daemon/mds/client_session.go`. Object traffic is in
+`daemon/mds/objects.go`. The OSD role's
 control and heartbeat part is likewise in the doc comments of
 `daemon/osd/daemon.go`, `daemon/osd/manager.go` and
-`daemon/osd/heartbeat.go`. The other MDS and OSD role parts are not
-implemented yet; their contracts are the package documentation of
+`daemon/osd/heartbeat.go`. Peering and replication are in `daemon/osd/cluster.go`,
+`daemon/osd/cluster_messages.go` and `daemon/osd/peer_listener.go`. Client
+traffic is in `daemon/osd/client_traffic.go` and `daemon/osd/listener.go`.
+OSD parts 3 and 5 and MDS part 5 remain unimplemented, as described by
 `daemon/osd` and `daemon/mds`. The package documentation of
 `daemon/mon` keeps the MON role's shared source facts and the scope each
 of its parts satisfies.
@@ -260,9 +264,10 @@ client/mds/           CLIENT -> MDS (imports control)
 daemon/presence/      what the daemon roles expose and share: identity, state, MGR-protocol listener, shared messages
 daemon/mon/ daemon/mgr/ daemon/osd/ daemon/mds/
 internal/transport/   banner, frame, secure, compression
-internal/framelink/   frame reader and writer of a messenger.Transport, installed by messenger
+internal/framelink/   test access to messenger.Transport frames
 internal/cephx/       CephX, an authentication plugin of messenger
 internal/policy/      Ceph role feature masks, admission bits, session policies
+internal/connect/     shared peer addresses and handshake inputs
 internal/client/      client core
 internal/clientconv/  client conversions the daemon roles share, installed by the client packages
 internal/daemon/      bounded delivery queue, outcome helpers and test hooks shared by the daemon packages
@@ -271,13 +276,19 @@ internal/proto/codec/  structure and bound rules shared by the protocol codecs
 internal/proto/command/  command messages and replies (MMonCommand, MMgrCommand, MCommand)
 internal/proto/maps/ internal/proto/mon/ internal/proto/mgr/ internal/proto/osd/ internal/proto/mds/
 internal/prototest/   helpers shared by the protocol packages' tests
-internal/messengertest/  test doubles shared by the messenger and policy tests
+internal/messengertest/  test doubles for messenger, policy, control and mgrservice tests
 internal/clienttest/  test doubles shared by the client and daemon packages' tests
+internal/clienttest/controltest/  control client test helpers
+internal/testcluster/  disposable cluster controls
+internal/cleanuptest/  test teardown
+internal/apiinventory/  public contract tests
+integration/ integration/relay/  interoperability tests and relay helpers
 internal/daemontest/  test doubles shared by the daemon roles' tests
 ```
 
 A message codec lives in the package of the daemon protocol that defines its
-message type: `MOSD*` in `osd`, `MMgr*` and `MPGStats` in `mgr`, `MMon*`,
+message type, except for shared map traffic such as `MOSDMap` and
+`MMgrBeacon` in `internal/proto/maps`: `MOSD*` in `osd`, `MMgr*` and `MPGStats` in `mgr`, `MMon*`,
 `MLog`, `MConfig`, `MStatfs` and `MPoolOp` in `mon`; encode and decode of one
 message stay together. The command messages every daemon answers are in
 `command`, and the versioned-structure, bound and refusal rules every codec
@@ -297,11 +308,11 @@ only `ceph`, `wire` and `message`, never each other.
 
 The daemon roles reach the control API through `client/control` and the OSD
 and MDS clients through `client/osd` and `client/mds`, and never import each
-other; what more than one role exposes (the admitted identity, the local
+other. OSD and MDS also use `client/mgrservice`. What more than one role exposes (the admitted identity, the local
 state with its tickets and rotating keys, the causes that end a daemon, the
 MGR-protocol listener and peer, the MgrMap types and the messages one role
 sends and another receives) is declared in `daemon/presence`. The
-role-neutral core they stand on is `internal/daemoncore`: one daemon
+role-neutral core of MGR, OSD and MDS is `internal/daemoncore`: one daemon
 identity's MON control channel with its CephX tickets and rotating-secret
 ring, the registry of the acceptors and sessions a role opens, and the
 role-neutral part of a role's MON session handle. Its constructor takes the
@@ -320,8 +331,8 @@ field for field is not declared; the entry point uses the `ceph/*` type.
 Entry points are split into `client` and `daemon`. `client/control` (MON and
 MGR sessions, CephX, maps) is the base that the other `client` packages import;
 the relation is an import, not a parent directory. Targeted OSD and MDS
-commands live with their connection. Daemon roles stand side by side on one
-role-neutral core; no role is another role's core.
+commands live with their connection. MON manages its own endpoint independently of
+`internal/daemoncore`. No role imports another role.
 
 ### Public and internal
 
@@ -343,15 +354,17 @@ view does not decode.
 A protocol data type the public API exposes is declared in a public package,
 never re-exported from an internal one. No exported identifier outside
 `internal/` is a type alias of an internal type, or a const or var whose
-value is an internal identifier (`internal/apiinventory/public_api_test.go` refuses one). A
-public constant of a public type converted from an internal value is its own
-declaration. Encode and decode logic is never public.
+initializer refers to an internal object, including through local values,
+conversions or generic instantiation. Typed codecs stay internal. Outside
+`wire`, public signatures cannot expose `wire.Encoder` or `wire.Decoder`.
+The type and initializer checks use the active Go build configuration.
+Files excluded by platform or build tags need a matching build to be checked.
 
 No exported function, method, field, variable, constant or type outside
 `internal/` has a type from an internal package in its signature, its type or
 its fields, including fields and methods promoted from unexported types
 (`internal/apiinventory/public_types_test.go` refuses one). The frame reader and writer of a
-`messenger.Transport` are unexported; the packages of this module reach them
+`messenger.Transport` are unexported; tests reach them
 through `internal/framelink`, which `messenger` installs at initialization,
 and the negotiated compression is reported as `messenger.Compression`.
 
@@ -370,9 +383,9 @@ aborted frames, compression, session faults) are declared in `messenger`;
 kinds its frame-layer sentinels wrap at initialization. Entry-point errors
 specific to one API are declared with it (`client/*`, `daemon/*`).
 `internal/apiinventory/public_errors_test.go` lists every exported sentinel of the internal
-packages and refuses one without a public counterpart; an unexported
-sentinel that reaches a caller is pinned by a test in its own package
-(`internal/client` `errAuthRefreshBarrier`).
+packages and refuses one without a public counterpart. The inventory does
+not trace unexported errors to callers. Individual package tests cover
+selected cases such as `internal/client` errAuthRefreshBarrier.
 
 ### Messenger scope
 

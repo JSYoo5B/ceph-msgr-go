@@ -75,7 +75,7 @@ func (e *PoolOpError) Error() string { return fmt.Sprintf("ceph: pool op result 
 // command, notably self-managed snapshot id allocation for RBD). The paxos
 // version is zero, so the MON does not wait for a newer map first. ctx bounds
 // only the local wait: after transmission a cancelled wait or lost session
-// returns an messenger.OutcomeUnknownError, because the MON may have allocated the id
+// returns a messenger.OutcomeUnknownError, because the MON may have allocated the id
 // or changed the snapshot; the operation is never replayed. Allocating twice
 // allocates two ids. The MON requires its pool-op capabilities for the
 // identity (MON "osd" write, or the unmanaged-snapshot rule for self-managed

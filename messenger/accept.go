@@ -18,57 +18,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Accepting msgr2.1 handshake of a daemon role (protocol stage 3).
-//
-// Accept implements the server handshake independently in Go.
-// Protocol behaviour was determined from Ceph v20.2.4
-// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
-// the accepting path of ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
-// (_handle_peer_banner_payload, handle_hello, handle_auth_request,
-// _handle_auth_request, finish_auth, handle_auth_signature,
-// handle_compression_request, handle_client_ident, handle_reconnect and
-// send_server_ident) for the one policy implemented: a stateless (lossy)
-// server, as src/mgr/DaemonServer.cc gives OSD peers of a MGR
-// (Policy::stateless_server(CEPH_FEATURE_SERVER_LUMINOUS)) and, by default,
-// its clients (Policy::stateless_server(0)); each admitted peer type has its
-// own required mask.
-//
-// Frame order on the accepting side: banner out, peer banner in, HELLO out
-// (this entity type and the peer's socket address, type msgr2, nonce 0),
-// peer HELLO in, AUTH_REQUEST in, AUTH_REPLY_MORE out and AUTH_REQUEST_MORE
-// in (the verifier's rounds, a challenge for CephX), AUTH_DONE out (the
-// authenticated global ID, the selected mode, the verifier's reply), the
-// secure frame mode installed in
-// the accepting direction (read nonce from bytes 28..40 of the connection
-// secret, write nonce from 16..28), AUTH_SIGNATURE out over the received
-// transcript and in over the sent one, COMPRESSION_REQUEST in and
-// COMPRESSION_DONE out when the peer banner offers compression,
-// CLIENT_IDENT in and SERVER_IDENT out. Every byte from the banners through
-// AUTH_DONE is recorded, within 1 MiB per direction, for the signatures.
-//
-// Refusals: a method other than the verifier's or a peer offering no mode
-// this acceptor allows gets AUTH_BAD_METHOD with -EOPNOTSUPP, a verifier's
-// refusal (AuthRefusal) AUTH_BAD_METHOD with its code (both with the
-// verifier's method and the one allowed mode allowed), a CLIENT_IDENT lacking a required feature
-// IDENT_MISSING_FEATURES with the missing mask, and SESSION_RECONNECT, which
-// a lossy server never resumes, SESSION_RESET with full reset. Native code
-// writes each of these and returns to reading; so does Accept, which then
-// ends the handshake with that refusal when the peer closes, sends anything
-// else or the deadline passes. A CLIENT_IDENT without addresses or whose
-// target is not one of this acceptor's addresses ends the handshake without
-// a frame, as native does. Compression is never selected: COMPRESSION_DONE
-// always declines, which is also the stock daemon default.
-//
-// Stricter than native, for identity binding: the peer's HELLO entity type
-// must be an admitted peer type, the policy's CheckIdentity decides what the
-// HELLO type, the authenticated entity and the CLIENT_IDENT numeric ID must
-// agree on (internal/policy binds them for the Ceph roles), and a
-// CLIENT_IDENT requiring a feature this acceptor does not
-// support is refused without a frame (native ignores the peer's required
-// mask). The caller's authorization runs last, before SERVER_IDENT; a denial
-// ends the handshake without a frame. No transport is published before
-// SERVER_IDENT is written.
-
 // AcceptPolicy is the fixed policy of one accepting endpoint.
 type AcceptPolicy struct {
 	// Self is this endpoint's entity type (HELLO), ServerID its numeric
@@ -202,6 +151,8 @@ const maxAcceptFrames = 8
 // handshake; a published transport has its deadline cleared and its owner
 // closes it. Failures are *AcceptError, returned with the peer fields
 // established before the failure (for a refusal record; never a session).
+// For a lossless peer the registry owns the connection on success.
+// Accept returns a nil transport and sets AcceptedPeer.Link.
 func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout time.Duration) (_ *Transport, _ AcceptedPeer, err error) {
 	stage := AcceptBanner
 	refused := false

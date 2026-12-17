@@ -22,7 +22,7 @@ type StatfsResult struct {
 // librados cluster_stat) or for one pool's usage (as libcephfs statfs of a data
 // pool). The MON has no error field: with insufficient "pg" read capability, an
 // FSID mismatch or a removed pool it ignores the request and sends nothing, so
-// the call then ends only when ctx does, as an messenger.OutcomeUnknownError (the request
+// the call then ends only when ctx does, as a messenger.OutcomeUnknownError (the request
 // was sent but read-only, so nothing changed). Nothing is retried.
 //
 // The figures are returned unscaled (replication and CephFS rounding stay with

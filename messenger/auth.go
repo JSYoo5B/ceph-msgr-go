@@ -35,13 +35,14 @@ type Authenticator interface {
 // Verifier authenticates one accepted connection. Method is the
 // authentication method it serves: an AUTH_REQUEST naming another method is
 // refused with AUTH_BAD_METHOD. Verify consumes the AUTH_REQUEST payload and
-// then each AUTH_REQUEST_MORE payload, returning the reply payload and
+// then at most one AUTH_REQUEST_MORE payload, returning the reply payload and
 // whether authentication completed (AUTH_DONE) or continues
 // (AUTH_REPLY_MORE). An *AuthRefusal error is answered with AUTH_BAD_METHOD
 // carrying its code; any other error ends the handshake without a frame.
 // Once Verify reports done, Peer, SessionKey and ConnectionSecret (at least
 // 40 bytes in secure mode) describe the authenticated peer. A Verifier
-// belongs to one handshake and is not used concurrently.
+// belongs to one handshake and is not used concurrently. Accept calls
+// Verify at most twice. Dial allows up to eight rounds.
 type Verifier interface {
 	Method() uint32
 	Verify(payload []byte) (reply []byte, done bool, err error)

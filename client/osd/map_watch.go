@@ -49,7 +49,7 @@ type MapStream struct {
 	startEpoch uint64
 	limit      uint64
 
-	// Protected by client.mu.
+	// Protected by core.Mu.
 	source, observed *messenger.Session
 	queue            []queuedOSDMap
 	bufferedBytes    uint64
@@ -314,7 +314,7 @@ func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message
 	// A terminal source may still be inside delayed connection cleanup while
 	// a previously entered callback finishes. Do not accept its late data or
 	// let local overflow replace an already published fatal session cause.
-	// Error inspection can invoke caller code and stays outside client.mu.
+	// Error inspection can invoke caller code and stays outside core.Mu.
 	if previous := source.Err(); previous != nil {
 		c.stopOSDMapForFailedSession(source, previous)
 		return err // A late decode error cannot replace Session.Fail's winner.

@@ -26,7 +26,7 @@ const (
 // ClassInput is the active union for Call; Operation.Data holds the
 // method input. Class and Method are 1-255 bytes without NUL. Mode is
 // required. MaxOutputBytes is a positive local receipt budget, not a remote
-// limit. FAILOK is not yet supported for Call. A CALL may follow guards,
+// limit. FailOK preserves a failed CALL result and allows subsequent operations. A CALL may follow guards,
 // reads, a non-FAILOK Create and read-mode CALLs in the same vector, the
 // native forms of an exclusive create before a class initializer and of a
 // lock assertion (read mode) before a class update. A CALL after a write-mode
@@ -36,7 +36,7 @@ const (
 // bytes from committed storage, and a write method followed by a full-reading
 // method made live Tentacle repair the primary copy in a loop without
 // replying. Read mode declares the method registered read-only; declaring a
-// write method as read mode voids that protection. The first failing
+// write method as read mode voids that protection. The first failing non-FAILOK
 // operation aborts the vector, later operations return result 0 and no
 // output, and the aggregate result is the last executed operation's return.
 //

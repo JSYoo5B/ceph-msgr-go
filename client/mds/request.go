@@ -172,7 +172,7 @@ func (call *RequestCall) Wait(ctx context.Context) (Reply, error) {
 }
 
 // WaitSafe returns the safe reply. If the session ends after an unsafe reply
-// the journaled outcome is unknown and an messenger.OutcomeUnknownError is returned.
+// the journaled outcome is unknown and a messenger.OutcomeUnknownError is returned.
 func (call *RequestCall) WaitSafe(ctx context.Context) (Reply, error) {
 	return call.wait(ctx, true)
 }

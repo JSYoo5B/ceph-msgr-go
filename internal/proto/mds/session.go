@@ -44,9 +44,9 @@ const (
 // RECLAIM_CLIENT (10). MIMIC means v7 session replies (error_string metadata,
 // MDS supported features) are decoded. RECLAIM_CLIENT is never read by the
 // pinned MDS for behavior; it only satisfies a filesystem requirement, and the
-// MClientReclaim exchange it names is implemented (reclaim.go).
-// REPLY_ENCODING(9) and every other later protocol feature are withheld until
-// their message formats are implemented. The value is one little-endian 64-bit
+// MClientReclaim exchange it names is implemented.
+// This profile omits REPLY_ENCODING (9). CephFSClientFeatures includes it
+// for metadata requests. The value is one little-endian 64-bit
 // block, as feature_bitset_t::encode emits it.
 var ClientFeatures = []byte{0xff, 0x05, 0, 0, 0, 0, 0, 0}
 
@@ -89,7 +89,7 @@ var CephFSClientFeatures = []byte{0xff, 0xb7, 0x1c, 0, 0, 0, 0, 0}
 var CephFSCharmapClientFeatures = []byte{0xff, 0xb7, 0x5c, 0, 0, 0, 0, 0}
 
 // NoOldestClientTID is the native MClientSession default. The MDS ignores it
-// for completed-request trimming; no metadata request exists in this stage.
+// for completed-request trimming when no oldest request is supplied.
 const NoOldestClientTID = ^uint64(0)
 
 // ErrSession is ceph/mds ErrSession.

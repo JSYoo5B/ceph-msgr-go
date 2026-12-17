@@ -183,14 +183,14 @@ type SessionStatus struct {
 	Err                                        error
 }
 
-// Session is one CephFS client session on an Connection: open, renew,
+// Session is one CephFS client session on a Connection: open, renew,
 // close and session events, plus (with EnableCephFS) metadata requests, MDS
 // pushes, explicit capability/lease answers and reconnect. The library keeps
 // no inode, capability or cache state of its own. control.Client.Close performs no
 // graceful CephFS close: an unresolved remote session is evicted by the MDS
 // after session_autoclose and, with the default
 // mds_session_blocklist_on_timeout, its address is blocklisted
-// (mds/Server.cc find_idle_sessions).
+// (Server::find_idle_sessions).
 type Session struct {
 	conn          *Connection
 	generation    uint64

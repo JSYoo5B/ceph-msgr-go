@@ -139,7 +139,7 @@ const (
 	// WithReference is CEPH_OSD_OP_FLAG_WITH_REFERENCE, a per-operation
 	// flag that SetChunk requires and every other opcode refuses.
 	WithReference OperationFlags = OperationFlags(0x80)
-	// OSDFadvise* are cache hints (rados.h CEPH_OSD_OP_FLAG_FADVISE_*) that
+	// OSDFadvise* are cache hints (CEPH_OSD_OP_FLAG_FADVISE_*) that
 	// READ, SPARSE_READ, CHECKSUM, CMPEXT, WRITE, WRITEFULL, WRITESAME and
 	// APPEND pass to the OSD's object store; other opcodes refuse them before
 	// submission. They change no result: the reply echoes them (the OSD may
@@ -283,7 +283,7 @@ type CopyFromInput struct {
 	// writeback tier is not seen. SourceIgnoreCache (IGNORE_CACHE) makes a
 	// source in a cache pool read without promotion: a cache miss fails with
 	// ENOENT. Both change nothing for a pool without an overlay or cache mode,
-	// and both require ClientOptions.EnableOSDCachePools.
+	// and both require control.Options.EnableOSDCachePools.
 	SourceIgnoreOverlay, SourceIgnoreCache bool
 }
 
@@ -402,8 +402,7 @@ type Request struct {
 	// GlobalID, its transaction must not still be pending on the connection,
 	// and watch/notify requests cannot be resubmitted; these are refused
 	// before submission. The OSD answers a write whose reqid is still in its
-	// PG log with the original result and versions (osd/PrimaryLogPG.cc
-	// do_op). The entry replicates with the write and follows a PG split or
+	// PG log with the original result and versions (PrimaryLogPG::do_op). The entry replicates with the write and follows a PG split or
 	// merge, so a replacement primary or child PG reached by your new
 	// placement answers from its own copy. A trimmed entry still answers
 	// while it is one of the PG log's bounded duplicate records
@@ -519,7 +518,7 @@ type Reply struct {
 // Error carries the signed result code of an unsuccessful OSD request.
 type Error struct{ Code int32 }
 
-// Blocklisted is EBLOCKLISTED (108, include/rados.h; ESHUTDOWN on Linux),
+// Blocklisted is EBLOCKLISTED (108, ESHUTDOWN on Linux),
 // the pinned OSD's answer to a request whose source address the PG's OSDMap
 // blocklists (PrimaryLogPG::do_op checks it at admission). Such a reply is a
 // known refusal: Request returns it with an Error and the raw reply, and
@@ -527,7 +526,7 @@ type Error struct{ Code int32 }
 // (State.AddressNonce) to get around the fence; every later request of the
 // same client, on any OSD connection, is refused the same way while the
 // entry holds. A request sent before the fence that loses its connection
-// still ends with an messenger.OutcomeUnknownError.
+// still ends with a messenger.OutcomeUnknownError.
 const Blocklisted int32 = -108
 
 func (e *Error) Error() string { return fmt.Sprintf("ceph: OSD result code %d", e.Code) }

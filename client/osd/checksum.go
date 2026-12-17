@@ -6,8 +6,8 @@ import (
 )
 
 // Checksum reads CRC32C, xxHash32, or xxHash64 checksums from an explicitly
-// targeted object at ReadSnapshot (zero selects the head). It must be the sole
-// operation, without flags or a write SnapContext. Length must be positive and
+// targeted object at ReadSnapshot (zero selects the head). It accepts Fadvise flags
+// and can participate in validated compound requests. Length must be positive and
 // bounded; implicit whole-object reads are unsupported.
 const Checksum Opcode = Opcode(ceph.OSDOpChecksum)
 

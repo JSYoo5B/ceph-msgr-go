@@ -14,6 +14,7 @@ import (
 // ErrRelease is ceph.ErrRelease.
 var ErrRelease = ceph.ErrRelease
 
+// Mon holds the decoded monitor map and release admission metadata.
 type Mon struct {
 	FSID           ceph.FSID
 	Epoch          uint32
@@ -145,6 +146,7 @@ func DecodeMon(front []byte) (Mon, error) {
 // prepare_beacon). It is the largest representable epoch, not a committed one.
 const NullMgrEpoch = ^uint32(0)
 
+// DecodeMgr reads a manager map. An error can leave a partial map that the caller must discard.
 func DecodeMgr(front []byte) (cephmaps.Mgr, error) {
 	var m cephmaps.Mgr
 	d := wire.NewDecoder(front)

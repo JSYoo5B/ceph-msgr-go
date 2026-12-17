@@ -10,131 +10,56 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Tag is a msgr2.1 frame tag, as numbered by src/msg/async/frames_v2.h at
-// Ceph v20.2.4 (commit 7f793731f1b39eb4f465e960113d2363c311b964); the
-// handshake follows ProtocolV2.cc at the same tag. Each tag's comment states
-// its phase, what the Go client does with it and what it refuses, and then
-// what the MGR acceptor (messenger.Accept serving the MGR-protocol listener)
-// does with it. The other daemon roles' acceptors use the same Accept, and
-// the lossless daemon-role sessions (MON peers, OSD cluster peers, MDS peers
-// and an accepting MDS's CLIENT sessions) send and answer the resume tags as
-// their stock policy does; messenger/accept.go and messenger/lossless.go
-// state those sessions' handling, which this list does not repeat. A tag received outside the phase that expects it is terminal and
-// never ignored: an ErrFrame, except that any other tag where AUTH_SIGNATURE
-// is expected fails authentication (ErrAuthentication).
+// Frame numbers were determined from Ceph v20.2.4 src/msg/async/frames_v2.h
+// (commit 7f793731f1b39eb4f465e960113d2363c311b964).
+
+// Tag identifies the payload of an msgr2.1 frame.
 type Tag uint8
 
 const (
-	// Hello (banner exchange) is sent first with the client's entity type and
-	// target address; exactly one Hello is received, and its entity type
-	// must equal the requested role. Wrong role, extra segments or trailing
-	// bytes are refused.
-	// The MGR acceptor sends its own Hello with the peer's socket address
-	// and admits only the peer entity types it lists.
+	// Hello exchanges entity type and socket address.
 	Hello Tag = iota + 1
-	// AuthRequest (authentication) is sent once with CephX method 2 and one
-	// requested connection mode, CRC or secure, never both.
-	// The MGR acceptor receives it and refuses another method or a peer
-	// offering none of its modes with AuthBadMethod.
+	// AuthRequest begins authentication with a method and mode offer.
 	AuthRequest
-	// AuthBadMethod (authentication) is received as a typed authentication
-	// error carrying the server method and int32 result code. It is always
-	// terminal: no method downgrade or retry.
-	// The MGR acceptor sends it with -EOPNOTSUPP or -EACCES, allowing CephX
-	// and its one mode.
+	// AuthBadMethod reports a rejected authentication attempt.
 	AuthBadMethod
-	// AuthReplyMore (authentication) is received and answered by the CephX
-	// state machine. A malformed payload is a protocol failure; at most 8
-	// rounds are accepted.
-	// The MGR acceptor sends it once, with the CephX authorizer challenge.
+	// AuthReplyMore carries a challenge.
 	AuthReplyMore
-	// AuthRequestMore (authentication) is sent in answer to AuthReplyMore.
-	// The MGR acceptor receives exactly one, the challenge response.
+	// AuthRequestMore continues an authentication exchange.
 	AuthRequestMore
-	// AuthDone (authentication) is received with the global ID; the selected
-	// mode must equal the requested one and secure mode needs its secret.
-	// A mode mismatch, a missing secret or no AuthDone within 8 rounds is
-	// refused.
-	// The MGR acceptor sends it with the ticket's global ID, its mode and
-	// the authorizer reply.
+	// AuthDone reports the selected mode and authenticated identity.
 	AuthDone
-	// AuthSignature (authentication) is sent and received in both modes: the
-	// client signs its received transcript and verifies the peer's signature
-	// over its sent transcript with the CephX session key before admission.
-	// A mismatch, or another tag in its place, is an authentication failure.
-	// The MGR acceptor signs and verifies in the accepting direction.
+	// AuthSignature authenticates the handshake transcript.
 	AuthSignature
-	// ClientIdent (identification) is sent with the role's supported and
-	// required feature masks, session flags and cookie.
-	// The MGR acceptor receives it and checks its addresses, target,
-	// numeric ID and feature masks.
+	// ClientIdent presents the connecting endpoint and its features.
 	ClientIdent
-	// ServerIdent (identification) is received; the target address must be
-	// among the server's addresses, the daemon ID must match where required,
-	// and its features and flags must be acceptable. Otherwise the session
-	// is refused.
-	// The MGR acceptor sends it with its address vector, global ID, a
-	// connection global sequence and its lossy-server masks and flags.
+	// ServerIdent presents the accepting endpoint and its features.
 	ServerIdent
-	// IdentMissingFeatures (identification) is received as ErrFeatures with
-	// the peer's 64-bit missing mask in the error text (no structured
-	// field). It is always terminal; nothing is silently downgraded.
-	// The MGR acceptor sends it for a missing required feature.
+	// IdentMissingFeatures reports unmet session feature requirements.
 	IdentMissingFeatures
-	// SessionReconnect (resume) is sent by a CLIENT connection only for an
-	// explicit stateful resume (fresh MDS or CephFS) with the next global and
-	// connect sequences.
-	// The MGR acceptor receives it and answers a full SessionReset: a
-	// lossy server resumes nothing.
+	// SessionReconnect requests resumption using session cookies.
 	SessionReconnect
-	// SessionReset (resume) is received as the terminal ErrSessionReset of a
-	// stateful session; a request whose transmission began keeps an unknown
-	// outcome.
-	// The MGR acceptor sends it, full, in answer to SessionReconnect.
+	// SessionReset requests a partial or full reset.
 	SessionReset
-	// SessionRetry (resume) is received; the connect sequence is advanced and
-	// the reconnect resent, at most 8 times. Sequence overflow or a
-	// malformed body is refused.
+	// SessionRetry requests a higher connect sequence.
 	SessionRetry
-	// SessionRetryGlobal (resume) is received; the global sequence is
-	// advanced and the reconnect resent, at most 8 times. Sequence overflow
-	// or a malformed body is refused.
+	// SessionRetryGlobal requests a higher global sequence.
 	SessionRetryGlobal
-	// SessionReconnectOK (resume) is received; the stream resumes and
-	// unacknowledged messages above the peer's sequence are retransmitted.
+	// SessionReconnectOK confirms resumption and reports receive progress.
 	SessionReconnectOK
-	// Wait (resume) is received and refused on a CLIENT connection, which
-	// implements no wait or replace policy. A pinned MDS, whose CLIENT policy is a server policy,
-	// never answers SESSION_RECONNECT with it, and answers CLIENT_IDENT with
-	// it only while it is replacing an existing connection of the same
-	// address, a timing race (TestCephMDSSessionRetryIntegration). The fresh
-	// and resume refusals are checked against the WAIT frame native Ceph
-	// v20.2.4 assembles (internal/cephx/testdata/mgr-acceptor-native-provenance.json).
+	// Wait defers connection establishment.
 	Wait
-	// Message (established) is sent and received. Sequence, ACK sequence and
-	// stateful gaps are validated, duplicates dropped and replies matched to
-	// pending requests by type and transaction. A zero sequence, an ACK
-	// beyond what was sent, a stateful gap or a wrong reply type is refused.
+	// Message carries a message header and payload segments.
 	Message
-	// Keepalive (established) is sent periodically; a received Keepalive is
-	// echoed as KeepaliveAck. A segment other than 8 bytes is refused.
+	// Keepalive carries a timestamp probe.
 	Keepalive
-	// KeepaliveAck (established) is received and refreshes liveness; the
-	// keepalive timeout is the only liveness policy. A segment other than 8
-	// bytes is refused.
+	// KeepaliveAck echoes the probe timestamp.
 	KeepaliveAck
-	// Ack (established) is sent for received messages and received for sent
-	// ones, releasing acknowledged messages. A sequence beyond what was sent
-	// or a wrong length is refused.
+	// Ack reports receive sequence progress.
 	Ack
-	// CompressionRequest (post-auth) is sent only when the peer banner
-	// supports compression; it offers snappy and zstd on CRC connections and
-	// declines on secure ones.
-	// The MGR acceptor receives it and always declines.
+	// CompressionRequest offers compression methods.
 	CompressionRequest
-	// CompressionDone (post-auth) is received; a selected method must have
-	// been offered and implemented.
-	// The MGR acceptor sends it declined.
+	// CompressionDone reports the compression selection.
 	CompressionDone
 )
 
@@ -150,12 +75,14 @@ var (
 	ErrAborted error = &connectionError{msg: "ceph messenger: aborted frame"}
 )
 
+// Frame carries one tag, one to four segments and their alignment hints.
 type Frame struct {
 	Tag       Tag
 	Segments  [][]byte
 	Alignment []uint16
 }
 
+// Reader owns the inbound frame state for one stream. Use it serially.
 type Reader struct {
 	input  io.Reader
 	limit  uint32
@@ -163,6 +90,8 @@ type Reader struct {
 	comp   CompressionAlgorithm
 	err    error
 }
+
+// Writer owns the outbound frame state for one stream. Use it serially.
 type Writer struct {
 	output  io.Writer
 	limit   uint32
@@ -172,12 +101,15 @@ type Writer struct {
 	err     error
 }
 
+// NewReader reads frames from r. A zero limit selects wire.DefaultLimit.
 func NewReader(r io.Reader, limit uint32) *Reader {
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
 	return &Reader{input: r, limit: limit}
 }
+
+// NewWriter writes frames to w. A zero limit selects wire.DefaultLimit.
 func NewWriter(w io.Writer, limit uint32) *Writer {
 	if limit == 0 {
 		limit = wire.DefaultLimit
@@ -279,6 +211,7 @@ func parsePreamble(p []byte, limit uint32) (Frame, []uint32, byte, error) {
 	return f, sizes, flags, nil
 }
 
+// Write sends one bounded frame synchronously. A stream failure is terminal.
 func (w *Writer) Write(f Frame) error {
 	if w.err != nil {
 		return w.err
@@ -344,6 +277,7 @@ func (r *Reader) readBytes(n uint64) ([]byte, error) {
 	return p, err
 }
 
+// Read returns the next frame with owned segments. Only ErrAborted permits another read after failure.
 func (r *Reader) Read() (Frame, error) {
 	if r.err != nil {
 		return Frame{}, r.err

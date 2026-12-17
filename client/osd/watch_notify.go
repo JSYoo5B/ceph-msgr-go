@@ -73,7 +73,7 @@ type WatchStream struct {
 	notifier       bool
 	request        Request
 	options        WatchOptions
-	queue          []queuedOSDWatchEvent // all mutable state guarded by client.mu
+	queue          []queuedOSDWatchEvent // all mutable state guarded by core.Mu
 	bytes          uint64
 	terminal       error
 	changed        chan struct{}

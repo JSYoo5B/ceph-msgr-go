@@ -32,7 +32,9 @@ const (
 )
 
 // OmapAssertion is one CompareOmap assertion. Key holds length-aware wire
-// bytes; a missing key is compared as an empty value by the server.
+// bytes. A missing key is compared as an empty value by the server.
+// The server compares stored bytes on the left (0x80 sorts below 0x7f).
+// Success is zero. The first mismatch in key order returns -ECANCELED.
 type OmapAssertion struct {
 	Key        string
 	Value      []byte
@@ -79,6 +81,15 @@ type OmapAssertion struct {
 // mutation, Tentacle refuses any per-op output above its configured
 // osd_max_write_op_reply_len (64 bytes by default) with -EOVERFLOW and does not
 // commit the transaction; the client returns that server code unchanged.
+//
+// Keys can contain NUL and non-UTF-8 bytes. The extent length measures
+// encoded input bytes. GetOmapValues seeks to the greater of Prefix and
+// the position after StartAfter. An empty StartAfter skips the empty key.
+// The more byte refers to the prefix. Explicit key reads omit missing keys.
+// SetOmapValues and SetOmapHeader can create a head. Clear and removal
+// operations return -ENOENT for a missing object or whiteout. Writes need
+// pool OMAP support. Staged changes are invisible to backend reads, and
+// a failed writing vector can report a newer user version and mtime.
 type OmapInput struct {
 	StartAfter, Prefix string
 	MaxEntries         uint64

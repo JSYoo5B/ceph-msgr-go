@@ -140,8 +140,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 // a confirmed CLOSE or REJECT. A ctx error leaves the session Closing; Close
 // can be called again to keep waiting. If the transport ends first, the remote
 // session is unconfirmed: the error wraps ErrSessionActive and this client
-// refuses further connections to that MDS address. Pinned mds/Server.cc
-// handle_client_session drops a REQUEST_CLOSE whose sequence is behind the
+// refuses further connections to that MDS address. Server::handle_client_session drops a REQUEST_CLOSE whose sequence is behind the
 // push sequence without replying, so a counted push that arrives while the
 // CLOSE waits for writer admission makes the session send a fresh CLOSE with
 // the current sequence, as Client::got_mds_push does.

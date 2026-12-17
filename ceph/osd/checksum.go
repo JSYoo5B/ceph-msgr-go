@@ -19,6 +19,11 @@ const (
 // ChunkSize zero produces one checksum; otherwise Length must be a multiple
 // of ChunkSize. CRC32C and xxHash32 require a seed fitting uint32; xxHash64
 // accepts all uint64 values. Seeds use the algorithm's little-endian width.
+// Each chunk restarts from Seed. The OSD computes the hashes.
+// At EOF a trimmed length misaligned to ChunkSize gives -EINVAL with
+// the changed length. An offset at or past EOF succeeds with the original
+// length and no output. A missing object can give aggregate -ENOENT and
+// a zero per-operation result. Both results are preserved.
 type ChecksumInput struct {
 	ChunkSize uint32
 	Type      uint8

@@ -1,10 +1,12 @@
-// Package cephx implements Tentacle credential and ticket cryptography.
+// Package cephx implements Tentacle client and daemon authentication,
+// including MON authentication service and ticket issuance. Callers own
+// credential selection and authorization policy.
 //
 // The exchanges ride Messenger AuthRequest/ReplyMore/RequestMore/Done frames
 // (the session's MonAuth and ceph.EntityTypeAuth adapters). A client.* identity's
 // tickets are renewed by a new handshake. A daemon identity, a
-// NewMgrDaemon mgr.<id> or NewMDSDaemon mds.<name> principal, names its MGR
-// or MDS entity type, requests the fixed native mask of that daemon (MON,
+// NewMgrDaemon, NewMDSDaemon or NewOSDDaemon principal, names its
+// corresponding entity type, requests the fixed native mask of that daemon (MON,
 // OSD, MDS, MGR and AUTH), and renews in session through MAuth/MAuthReply
 // (types 17/18) with RenewalRequest and FinishRenewal; it fetches the
 // rotating secrets of its own service with RotatingRequest.
@@ -22,8 +24,8 @@
 // tickets or of the service's nonce. An authorizer keeps its ticket snapshot
 // across renewal. A parsed ticket is a local receipt: it shows neither
 // permission, service availability nor native key generation. The service
-// side, ServiceVerifier, verifies an incoming MGR service
-// authorizer against rotating secrets by exact ID and runs the challenge.
+// side, ServiceVerifier, checks MGR, MDS and OSD service authorizers
+// against rotating secrets by exact ID and also handles MON-peer proofs.
 //
 // Source: ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxClientHandler.cc,
 // ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxServiceHandler.cc and

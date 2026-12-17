@@ -35,7 +35,7 @@ var ErrManagerTargetChanged = fmt.Errorf("ceph: named manager target changed: %w
 // The operation binds the selected name, daemon GID, exact map address vector
 // and authenticated client identity. A changed binding never selects another
 // active daemon. ctx governs setup and the local reply wait; after transmission
-// starts cancellation or loss leaves an messenger.OutcomeUnknownError. No uncertain
+// starts cancellation or loss leaves a messenger.OutcomeUnknownError. No uncertain
 // command is replayed. The server requires allow-all MGR capabilities for tell.
 //
 // The binding is fixed after command-slot admission, before MGR setup, and is
@@ -45,7 +45,7 @@ var ErrManagerTargetChanged = fmt.Errorf("ceph: named manager target changed: %w
 // Epoch-only updates, standby changes and ticket renewal with the same
 // GlobalID keep it. Discarded v1 addresses are outside the binding. Loss of
 // the MGR connection while the same daemon stays active is not a target
-// change: a started call returns an messenger.OutcomeUnknownError caused by the
+// change: a started call returns a messenger.OutcomeUnknownError caused by the
 // connection error and is not sent again on the next session.
 //
 // The wire form is TellCommand (MCommand with the nonzero cluster FSID, which
