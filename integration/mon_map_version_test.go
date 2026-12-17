@@ -2,13 +2,12 @@ package integration_test
 
 import (
 	"context"
-	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -113,12 +112,9 @@ func TestCephMonMapVersionLeaderStopIntegration(t *testing.T) {
 			break
 		}
 	}
-	quorum, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
-	var status struct {
-		Leader string `json:"quorum_leader_name"`
-	}
-	if err != nil || json.Unmarshal(quorum.Data, &status) != nil || peon == nil {
-		t.Fatal("quorum status or peon", err)
+	status := fixtureQuorum(t, ctx, c, true)
+	if peon == nil {
+		t.Fatal("missing peon")
 	}
 	subjectBefore := peon.Snapshot()
 	t.Logf("leader-stop subject seed=%s endpoint=%s GID=%d setup/drain budget=%s; operation context remains 240s",

@@ -209,9 +209,7 @@ func runCopyErasureChunks(t *testing.T, width erasureWidth, name string) {
 			t.Run(cell.label(), func(t *testing.T) {
 				receipt := copyChunkMutationReceipt{Cell: cell.label(), Mutation: "none", Chunk: uint64(limit)}
 				defer func() {
-					if !t.Skipped() {
-						keep(receipt)
-					}
+					keep(receipt)
 				}()
 				copyErasureChunks(t, ctx, pools, recovery, facts, limit, cell, &receipt)
 			})

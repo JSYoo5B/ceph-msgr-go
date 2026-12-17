@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 sources mutated between two chunks
@@ -386,6 +387,7 @@ func TestCephOSDCopyFromChunkPinnedOmapEditIntegration(t *testing.T) {
 }
 
 func runCopyChunkOmapEdit(t *testing.T, pinned bool, name string) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	keep := copyChunkReceipts(t, recovery, name)
 	for _, tc := range copyPrimaryChangeCases {
@@ -561,6 +563,7 @@ func TestCephOSDCopyFromChunkPinnedSourceRemovalIntegration(t *testing.T) {
 }
 
 func runCopyChunkSourceRemoval(t *testing.T, pinned bool, name string) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	keep := copyChunkReceipts(t, recovery, name)
 	for _, tc := range copyPrimaryChangeCases {

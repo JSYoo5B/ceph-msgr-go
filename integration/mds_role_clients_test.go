@@ -715,8 +715,12 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 	requireUsableFixture(t, controlDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
-	if answer, err := mgrPeerMDS(ctx, controlDir, "stock-client-mds-admission", "admission"); err != nil || !answer.Admitted {
-		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds", err)
+	answer, err := mgrPeerMDS(ctx, controlDir, "stock-client-mds-admission", "admission")
+	if err != nil {
+		t.Fatal("MDS admission", err)
+	}
+	if !answer.Admitted {
+		t.Skip("an owned MDS requires this test alone with fixture capability mgr-peer-mds")
 	}
 	if !mdsRole(t, ctx, controlDir, "stock-client-role-admission", "admission").Admitted || !mdsRoleFuse(t, ctx, controlDir, "stock-client-fuse-admission", "admission").Admitted {
 		t.Skip("the Go MDS daemon and stock ceph-fuse require this test alone with fixture capabilities mds-role-control and mds-role-fuse")

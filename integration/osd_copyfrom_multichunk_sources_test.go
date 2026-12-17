@@ -7,15 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Multi-chunk COPY_FROM and COPY_FROM2 sources held at any chunk: a
@@ -497,6 +498,7 @@ func omapDigest(t *testing.T, s omapWriteState) string {
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDCopyFromThreeChunkLossIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1800*time.Second)
 	var mu sync.Mutex
 	var receipts []copyThreeChunkReceipt
@@ -693,6 +695,7 @@ func judgeSourceChange(snapshot bool, reply osd.Reply, tid, cloneUser uint64) er
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses OSDs, sets pause, lowers a copy chunk at runtime, allocates self-managed snapshots in its owned pool
 func TestCephOSDCopyFromChunkSourceChangeIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var mu sync.Mutex
 	var receipts []copySourceChangeReceipt

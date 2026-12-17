@@ -6,11 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,6 +13,12 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // A primary lost between the chunks of a multi-chunk COPY_FROM or
@@ -426,6 +427,7 @@ type copyChunkLossReceipt struct {
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk at runtime, waits osd-ready clean without pg_temp proof
 func TestCephOSDCopyFromMultiChunkPrimaryLossIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var mu sync.Mutex
 	var receipts []copyChunkLossReceipt
@@ -547,7 +549,7 @@ func (r *copyPrimaryChangeRun) separatePrimaries() (int32, int32) {
 // separateSource gives the source a fresh name whose primary is not the
 // destination primary, when the first one shares it, and returns that source
 // primary. The one-PG legacy owned pools cannot separate them, so the
-// subtest is skipped there.
+// parent checks the profile before starting any cell.
 func (r *copyPrimaryChangeRun) separateSource() int32 {
 	t, ctx := r.t, r.ctx
 	t.Helper()
@@ -555,9 +557,6 @@ func (r *copyPrimaryChangeRun) separateSource() int32 {
 	if r.srcRoute.ID == primary {
 		// The OSD a barrier pauses or freezes must be neither primary, so
 		// they must differ.
-		if !isReplicatedPGFixtureProfile() {
-			t.Skipf("the one-PG legacy owned pools put the source and the destination on osd.%d", primary)
-		}
 		found := false
 		for i := 0; i < 64 && !found; i++ {
 			name := fmt.Sprintf("%s-%d", r.source, i)
@@ -1298,5 +1297,12 @@ func TestCopyFromMultiChunkLossJudgements(t *testing.T) {
 		if checkReplicaLost(route, p, 0) == nil {
 			t.Error("lost replica accepted:", name)
 		}
+	}
+}
+
+func requireHashedCopyPools(t *testing.T) {
+	t.Helper()
+	if !isReplicatedPGFixtureProfile() {
+		t.Skip("independent source and destination placement needs hashed pools")
 	}
 }

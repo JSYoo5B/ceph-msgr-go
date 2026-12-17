@@ -2,16 +2,15 @@ package integration_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -337,25 +336,7 @@ func TestCephMonPoolOpConnectedStopIntegration(t *testing.T) {
 // configured seed that reaches it. It skips without a full quorum of three.
 func quorumPeonSeed(t *testing.T, ctx context.Context, c *control.Client) (leader, peon, seed string) {
 	t.Helper()
-	quorum, err := c.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
-	var status struct {
-		Leader string   `json:"quorum_leader_name"`
-		Names  []string `json:"quorum_names"`
-		Map    struct {
-			Mons []struct {
-				Name  string `json:"name"`
-				Addrs struct {
-					Vec []struct{ Type, Addr string } `json:"addrvec"`
-				} `json:"public_addrs"`
-			} `json:"mons"`
-		} `json:"monmap"`
-	}
-	if err != nil || json.Unmarshal(quorum.Data, &status) != nil || status.Leader == "" {
-		t.Fatal("quorum status", err)
-	}
-	if len(status.Map.Mons) < 3 || len(status.Names) != len(status.Map.Mons) {
-		t.Skip("needs a full quorum of at least three monitors")
-	}
+	status := fixtureQuorum(t, ctx, c, true)
 	for _, m := range status.Map.Mons {
 		if m.Name == status.Leader {
 			continue

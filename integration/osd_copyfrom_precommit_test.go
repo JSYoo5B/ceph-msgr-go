@@ -6,9 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +16,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // The interval between the source read of a multi-chunk COPY_FROM or
@@ -367,9 +368,7 @@ func (g *copyStallGuard) stop(ctx context.Context) {
 // those cleanups write. A skipped subtest publishes nothing.
 func publishAfterCleanups(t *testing.T, publish func()) {
 	t.Cleanup(func() {
-		if !t.Skipped() {
-			publish()
-		}
+		publish()
 	})
 }
 
@@ -419,6 +418,7 @@ func publishAfterCleanups(t *testing.T, publish func()) {
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs, sets pause, lowers a copy chunk and arms a commit stall at runtime
 func TestCephOSDCopyFromPrecommitLossIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var mu sync.Mutex
 	var receipts []copyPrecommitReceipt

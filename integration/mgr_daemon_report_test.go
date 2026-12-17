@@ -609,11 +609,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 	}
 	monStopped = false
 	waitFor(t, ctx, "MON quorum restored", func() bool {
-		var status struct {
-			Quorum []string `json:"quorum_names"`
-		}
-		return json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "quorum_status", "format": "json"}), &status) == nil &&
-			slices.Contains(status.Quorum, monA)
+		return slices.Contains(fixtureQuorum(t, ctx, admin, false).Names, monA)
 	})
 
 	// 5. Close both daemons; no MON keeps their sessions.

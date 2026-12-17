@@ -3,18 +3,18 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
 // OSD sessions authenticate with the OSD service ticket and do not pass
@@ -57,21 +57,7 @@ func TestCephOSDIOAcrossMonLeaderStopIntegration(t *testing.T) {
 	name := owned.Objects[1]
 	route := nativeMutation(t, ctx, map[string]any{"compare": false, "placement": true, "object": name, "namespace": ""}).Placement
 
-	quorum, err := admin.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
-	var status struct {
-		Leader string `json:"quorum_leader_name"`
-		Map    struct {
-			Mons []struct {
-				Name  string `json:"name"`
-				Addrs struct {
-					Vec []struct{ Type, Addr string } `json:"addrvec"`
-				} `json:"public_addrs"`
-			} `json:"mons"`
-		} `json:"monmap"`
-	}
-	if err != nil || json.Unmarshal(quorum.Data, &status) != nil || len(status.Map.Mons) < 3 {
-		t.Skip("needs a quorum of at least three monitors", err)
-	}
+	status := fixtureQuorum(t, ctx, admin, true)
 	var leaderSeed string
 	for _, m := range status.Map.Mons {
 		for _, a := range m.Addrs.Vec {

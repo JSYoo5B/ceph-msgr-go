@@ -8,10 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"path/filepath"
 	"reflect"
@@ -22,6 +18,11 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // Destination primary loss after a COPY_FROM or COPY_FROM2 finished reading
@@ -242,6 +243,7 @@ func copyLossFrozen(acting []int32, primary, sourcePrimary int32, commits int) (
 //scenario:covers CLIENT to OSD
 //fixture:isolated pauses and SIGKILLs OSDs and restarts them, waits osd-ready clean without pg_temp proof; pool delete
 func TestCephOSDCopyFromStagedDestinationLossIntegration(t *testing.T) {
+	requireHashedCopyPools(t)
 	ctx, pools, recovery := copyPrimaryChangeFixture(t, 1500*time.Second)
 	var mu sync.Mutex
 	var receipts []copyLossReceipt
@@ -263,9 +265,6 @@ func TestCephOSDCopyFromStagedDestinationLossIntegration(t *testing.T) {
 				t.Cleanup(func() { recovery.restore(t) })
 				receipt := copyLossReceipt{Cell: cell.label(), Commits: commits}
 				defer func() {
-					if t.Skipped() {
-						return
-					}
 					mu.Lock()
 					receipts = append(receipts, receipt)
 					mu.Unlock()
@@ -283,9 +282,6 @@ func copyDestinationLoss(t *testing.T, ctx context.Context, pools ownedPools, re
 	if cell.commits == 0 && r.srcRoute.ID != primary {
 		// The paused replicas cannot serve the source read, so the source
 		// PG must have the destination primary as its primary too.
-		if !isReplicatedPGFixtureProfile() {
-			t.Skipf("the one-PG legacy owned pools put the source on osd.%d and the destination on osd.%d", r.srcRoute.ID, primary)
-		}
 		found := false
 		for i := 0; i < 64 && !found; i++ {
 			name := fmt.Sprintf("%s-%d", r.source, i)
