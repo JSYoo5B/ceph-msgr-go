@@ -4,6 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
+	"reflect"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -14,11 +20,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"reflect"
-	"sync/atomic"
-	"testing"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -603,7 +604,7 @@ func TestCephFSCompletedCreateConversion(t *testing.T) {
 		{Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpGetattr, false},
 		{Request{Op: cephmds.OpMkdir, Retry: 1}, cephmds.OpLookup, false},
 		{Request{Op: cephmds.OpMkdir, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, false},
-		{Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry | mdsproto.RequestFlagReplay}, cephmds.OpLookup, false},
+		{Request{Op: cephmds.OpMkdir, Retry: 1, Flags: cephmds.RequestFlagWantDentry | cephmds.RequestFlagReplay}, cephmds.OpLookup, false},
 		{Request{Op: cephmds.OpCreate, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, false},
 		{Request{Op: cephmds.OpRename, Retry: 1, Flags: cephmds.RequestFlagWantDentry}, cephmds.OpLookup, false},
 	} {

@@ -2,6 +2,7 @@ package mds
 
 import (
 	"bytes"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -31,25 +32,11 @@ const (
 )
 
 const (
-	RequestFlagReplay           = 1
-	RequestFlagAsync            = 4
-	ReaddirReplyBitflags        = 1
-	ReaddirFragEnd              = 1
-	ReaddirFragComplete         = 1 << 8
-	ReaddirHashOrder            = 1 << 9
-	ReaddirOffsetHash           = 1 << 10
-	OpWriteBit                  = 0x001000
-	CapFlagAuth                 = 1
-	CapFlagRelease              = 2
-	DirAuthParent               = -1
-	NoSnap               uint64 = 0xfffffffffffffffe
-)
-
-// Metadata operation codes (CEPH_MDS_OP_*).
-const (
-	OpGetVxattr       uint32 = 0x00106
-	OpReaddirSnapdiff uint32 = 0x01404
-	OpFileBlockdiff   uint32 = 0x01405
+	OpWriteBit            = 0x001000
+	CapFlagAuth           = 1
+	CapFlagRelease        = 2
+	DirAuthParent         = -1
+	NoSnap         uint64 = 0xfffffffffffffffe
 )
 
 // ErrRequest is ceph/mds ErrRequest.

@@ -3,16 +3,17 @@ package mds
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"reflect"
-	"strings"
-	"testing"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -275,11 +276,11 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 		done <- result{s, calls, err}
 	}()
 	replay, err := mdsproto.DecodeClientRequest(peer2.next(t), 0)
-	if err != nil || replay.Flags&mdsproto.RequestFlagReplay == 0 || replay.Ino != 0x10000000009 || replay.Retry != 3 || len(replay.Releases) != 0 || replay.Op != cephmds.OpMkdir {
+	if err != nil || replay.Flags&cephmds.RequestFlagReplay == 0 || replay.Ino != 0x10000000009 || replay.Retry != 3 || len(replay.Releases) != 0 || replay.Op != cephmds.OpMkdir {
 		t.Fatal("replayed unsafe request", replay, err)
 	}
 	resend, err := mdsproto.DecodeClientRequest(peer2.next(t), 0)
-	if err != nil || resend.Flags&mdsproto.RequestFlagReplay != 0 || resend.Retry != 1 || resend.Op != cephmds.OpGetattr {
+	if err != nil || resend.Flags&cephmds.RequestFlagReplay != 0 || resend.Retry != 1 || resend.Op != cephmds.OpGetattr {
 		t.Fatal("resent unanswered request", resend, err)
 	}
 	for _, wanted := range reconnectTestCapFlushes() {

@@ -7,12 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -340,7 +341,7 @@ func TestEncodeClientRequestMatchesFreshNative(t *testing.T) {
 			Releases: []cephmds.RequestRelease{{Ino: 0x10000000000, CapID: 0x1234, Caps: 0x0d55, Wanted: 5, Seq: 7, IssueSeq: 6, MSeq: 2, DentrySeq: 3, DentryName: "newdir"}},
 			Stamp:    cephmds.Time{Seconds: 1700000001, Nanoseconds: 5}, GIDs: []uint64{1001}, AlternateName: []byte("alt"), FscryptAuth: []byte{1, 2}, FscryptFile: []byte{3}}},
 		// The native constructor's default owner is -1/-1.
-		{"request-rename", cephmds.ClientRequest{OldestClientTID: 40, MDSMapEpoch: 10, Flags: cephmds.RequestFlagWantDentry | RequestFlagReplay, Retry: 1, Op: cephmds.OpRename,
+		{"request-rename", cephmds.ClientRequest{OldestClientTID: 40, MDSMapEpoch: 10, Flags: cephmds.RequestFlagWantDentry | cephmds.RequestFlagReplay, Retry: 1, Op: cephmds.OpRename,
 			Ino: 0x10000000002, OwnerUID: ^uint32(0), OwnerGID: ^uint32(0),
 			Path: cephmds.FilePath{Ino: 0x10000000000, Path: "dst"}, Path2: cephmds.FilePath{Ino: 0x10000000001, Path: "src"}, Stamp: cephmds.Time{Seconds: 1700000002, Nanoseconds: 999999999}}},
 	} {
@@ -578,7 +579,7 @@ func TestDecodeFreshNativeClientReplies(t *testing.T) {
 					t.Fatal(err)
 				}
 				if !reflect.DeepEqual(readdir.Dir, dirStatFromReceipt(&r.Readdir.Dir)) || readdir.Flags != r.Readdir.Flags ||
-					readdir.Flags != ReaddirFragEnd|ReaddirFragComplete || len(readdir.Entries) != int(r.Readdir.NumDN) || len(readdir.Entries) != tc.entries {
+					readdir.Flags != cephmds.ReaddirFragEnd|cephmds.ReaddirFragComplete || len(readdir.Entries) != int(r.Readdir.NumDN) || len(readdir.Entries) != tc.entries {
 					t.Fatalf("readdir %+v, native %+v", readdir, r.Readdir)
 				}
 				for i, e := range r.Readdir.Entries {

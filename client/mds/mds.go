@@ -21,9 +21,13 @@ import (
 )
 
 var (
-	ErrDisabled        = errors.New("ceph: MDS communication requires EnableMDS")
+	// ErrDisabled means the required MDS or map option was disabled.
+	ErrDisabled = errors.New("ceph: MDS communication requires EnableMDS")
+	// ErrConnectionLimit means all MDS slots are occupied.
 	ErrConnectionLimit = errors.New("ceph: MDS connection limit reached")
-	ErrTargetChanged   = errors.New("ceph: MDS filesystem/rank already has a different connection target")
+	// ErrTargetChanged rejects a new address for a bound rank.
+	ErrTargetChanged = errors.New("ceph: MDS filesystem/rank already has a different connection target")
+	// ErrIdentityChanged signals a changed client GlobalID.
 	ErrIdentityChanged = errors.New("ceph: MDS connection belongs to an earlier client identity")
 	// ErrAddressInUse refuses a second connection to one MDS address
 	// under another filesystem label. Every MDS connection of a client
@@ -89,7 +93,9 @@ type Connection struct {
 // waiting for a concurrent setup. The returned handle lives until Close,
 // client shutdown or terminal transport failure. One handle is shared for each
 // (FilesystemID,Rank) and exact decoded address, preserving address family and
-// nonce. A different address requires closing the old handle first.
+// nonce. ErrTargetChanged requires closing the old handle first. ErrAddressInUse
+// and ErrSessionActive protect occupied addresses. ErrConnectionLimit means
+// the configured slots are full. ErrDisabled means EnableMDS was omitted.
 func Open(ctx context.Context, owner *control.Client, target Target) (*Connection, error) {
 	c := refOf(owner)
 	if err := ctx.Err(); err != nil {

@@ -2,13 +2,13 @@ package mds
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"slices"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
@@ -24,7 +24,7 @@ func (s *Session) sendable() error {
 		return s.err
 	}
 	if s.state == SessionOpening {
-		return errors.New("ceph: MDS session is not open")
+		return ErrSessionNotOpen
 	}
 	return nil
 }

@@ -18,6 +18,9 @@ import (
 )
 
 var (
+	// ErrSessionNotOpen rejects operations before OPEN or during shutdown.
+	ErrSessionNotOpen = errors.New("ceph: MDS session is not open")
+	// ErrSessionExists rejects a second session on one connection.
 	ErrSessionExists = errors.New("ceph: MDS connection already owns a CephFS session")
 	// ErrSessionActive refuses a second connection or session at an MDS
 	// address where this client's CephFS session is active or was never
@@ -25,8 +28,10 @@ var (
 	// connection to that address would take over the remote session. A Lost
 	// session is reattached only by ReconnectSession on a new connection to
 	// a new incarnation (another address) of the same rank.
-	ErrSessionActive   = errors.New("ceph: this client has an active or unconfirmed CephFS session at that MDS address")
-	ErrSessionClosed   = errors.New("ceph: MDS closed the CephFS session")
+	ErrSessionActive = errors.New("ceph: this client has an active or unconfirmed CephFS session at that MDS address")
+	// ErrSessionClosed reports a confirmed MDS close.
+	ErrSessionClosed = errors.New("ceph: MDS closed the CephFS session")
+	// ErrSessionOverflow reports loss due to a full event queue.
 	ErrSessionOverflow = errors.New("ceph: CephFS session event queue overflow")
 )
 
@@ -49,9 +54,13 @@ func (e *SessionRejectedError) Error() string {
 type SessionState uint8
 
 const (
+	// SessionOpening awaits OPEN.
 	SessionOpening SessionState = iota + 1
+	// SessionOpen has received OPEN.
 	SessionOpen
+	// SessionStale requires renewal after STALE.
 	SessionStale
+	// SessionClosing awaits CLOSE.
 	SessionClosing
 	// Terminal states. Closed and Rejected are confirmed by the MDS. Lost means
 	// the connection's Messenger session ended first (see Connection: a
@@ -59,8 +68,11 @@ const (
 	// autoclose eviction of an expired session, ends the transport and so
 	// reports Lost, not Closed. The remote session may remain open until the
 	// MDS times it out (stale, then autoclose eviction, usually blocklisting).
+	// SessionClosed records a confirmed close.
 	SessionClosed
+	// SessionRejected records an explicit refusal.
 	SessionRejected
+	// SessionLost leaves remote closure uncertain.
 	SessionLost
 )
 
@@ -137,7 +149,7 @@ type SessionOptions struct {
 // flush TID of FLUSH_ACK), Lease (0x311), Snap (0x312) or Quota (0x314).
 type SessionEvent struct {
 	// Arrival orders every reply, push and session event of this session in
-	// receive order (shared with Reply.Arrival), starting at 1.
+	// receive order (shared with Reply.Arrival), with gaps for internally handled messages.
 	Arrival            uint64
 	Type               uint16
 	Transaction        uint64

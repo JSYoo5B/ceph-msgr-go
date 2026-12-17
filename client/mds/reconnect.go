@@ -5,18 +5,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"slices"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 )
 
 // ErrSessionReconnectDenied reports an MDS CLOSE answering a reconnect:
 // the MDS was not in its reconnect phase, refused sessions, or no longer held
-// the session. It wraps ErrSessionClosed.
+// the session. The returned error joins this sentinel with ErrSessionClosed.
 var ErrSessionReconnectDenied = errors.New("ceph: MDS denied the CephFS session reconnect")
 
 // ReconnectCapFlush is one pending dirty cap message the caller explicitly
@@ -276,7 +277,7 @@ func resubmissions(previous *Session, chosen []*RequestCall) ([]resubmission, er
 		request.Retry++
 		request.Releases = nil
 		if first != nil && !first.Safe {
-			request.Flags |= mdsproto.RequestFlagReplay
+			request.Flags |= cephmds.RequestFlagReplay
 			if first.IsTarget {
 				if trace, err := mdsproto.DecodeTrace(first.Trace, first.IsDentry, true); err == nil && trace.Target != nil {
 					request.ino = trace.Target.Ino

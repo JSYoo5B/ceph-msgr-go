@@ -1,6 +1,8 @@
 package integration_test
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -8,9 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,8 +17,9 @@ import (
 	"testing"
 	"time"
 
-	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 )
 
 // nativeMDSCephFSConsumerPlan is the consumer-request plan of the completion
@@ -262,7 +262,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	snap := client.Snapshot()
 	nativeControl.goGIDs[snap.GlobalID] = true
 	declared := mds.ClientFeatures(client)
-	if !bytes.Equal(declared, mds.CephFSClientFeatures()) || mds.FeatureBitsetHas(declared, 17) || mds.FeatureBitsetHas(declared, 23) {
+	if !bytes.Equal(declared, mds.CephFSClientFeatures()) || mds.FeatureBitsetHas(declared, ceph.CephFSFeatureOpGetVxattr) || mds.FeatureBitsetHas(declared, ceph.CephFSFeatureBlockdiff) {
 		t.Fatal("the default CephFS client declares op_getvxattr or blockdiff", declared)
 	}
 	metadata := map[string]string{"entity_id": strings.TrimPrefix(identity, "client."), "hostname": "ceph-msgr-go-" + oracle.Token[:8] + "-consumer", "root": "/"}
@@ -282,7 +282,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 			err = errors.New("consumer-request evidence exceeds bound")
 		}
 		if err == nil {
-			err = testcluster.WritePublicEvidence(filepath.Join(dir, "mds-cephfs-consumer-requests-results.json"), data)
+			err = writeConsumerRequestEvidence(filepath.Join(dir, "mds-cephfs-consumer-requests-results.json"), data)
 		}
 		if err != nil {
 			t.Error("preserve consumer-request evidence", err)
@@ -341,8 +341,8 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 	}
 	vxattr := func(t *testing.T, ino uint64, name string) (string, int32) {
 		t.Helper()
-		first, _ := submit(t, "getvxattr "+name, mds.Request{Op: mdsproto.OpGetVxattr, Path: cephmds.FilePath{Ino: ino}, Path2: cephmds.FilePath{Path: name}})
-		if first.Op != mdsproto.OpGetVxattr || !first.Safe {
+		first, _ := submit(t, "getvxattr "+name, mds.Request{Op: cephmds.OpGetVxattr, Path: cephmds.FilePath{Ino: ino}, Path2: cephmds.FilePath{Path: name}})
+		if first.Op != cephmds.OpGetVxattr || !first.Safe {
 			t.Fatal("GETVXATTR reply op or safety differs", name, first.Op, first.Safe)
 		}
 		if first.Result != 0 {
@@ -372,8 +372,8 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		var pages []cephfsBlockdiffPage
 		var scan uint64
 		for len(pages) < 64 {
-			first, _ := submit(t, fmt.Sprintf("blockdiff %s page %d", label, len(pages)), mds.Request{Op: mdsproto.OpFileBlockdiff, Args: cephfsBlockdiffArgs(scan, plan.MaxObjects), Path: a, Path2: b})
-			if first.Op != mdsproto.OpFileBlockdiff || !first.Safe {
+			first, _ := submit(t, fmt.Sprintf("blockdiff %s page %d", label, len(pages)), mds.Request{Op: cephmds.OpFileBlockdiff, Args: cephfsBlockdiffArgs(scan, plan.MaxObjects), Path: a, Path2: b})
+			if first.Op != cephmds.OpFileBlockdiff || !first.Safe {
 				t.Fatal("FILE_BLOCKDIFF reply op or safety differs", first.Op, first.Safe)
 			}
 			if first.Result != 0 {
@@ -405,7 +405,7 @@ func TestCephMDSCephFSConsumerRequestsIntegration(t *testing.T) {
 		// The stock client sends each request only when the MDS advertises
 		// its bit; a consumer gating the same way finds both here.
 		advertised := session.Status().Open.SupportedFeatures
-		if !mds.FeatureBitsetHas(advertised, 17) || !mds.FeatureBitsetHas(advertised, 23) {
+		if !mds.FeatureBitsetHas(advertised, ceph.CephFSFeatureOpGetVxattr) || !mds.FeatureBitsetHas(advertised, ceph.CephFSFeatureBlockdiff) {
 			t.Fatal("the MDS does not advertise op_getvxattr and blockdiff", advertised)
 		}
 		native := observe(t)

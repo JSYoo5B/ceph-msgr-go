@@ -17,14 +17,22 @@ import (
 )
 
 var (
-	ErrFSMapUserWatchActive  = errors.New("ceph: a filesystem directory watch is already active")
-	ErrMapWatchActive        = errors.New("ceph: an MDS map watch is already active")
+	// ErrMapCounterExhausted means a watch ID or source generation cannot advance.
+	ErrMapCounterExhausted = errors.New("ceph: map watch counter exhausted")
+	// ErrFSMapUserWatchActive rejects a second directory watch.
+	ErrFSMapUserWatchActive = errors.New("ceph: a filesystem directory watch is already active")
+	// ErrMapWatchActive rejects a second MDS map watch.
+	ErrMapWatchActive = errors.New("ceph: an MDS map watch is already active")
+	// ErrFSMapUserStreamClosed marks local directory stream closure.
 	ErrFSMapUserStreamClosed = errors.New("ceph: filesystem directory stream closed")
-	ErrMapStreamClosed       = errors.New("ceph: MDS map stream closed")
+	// ErrMapStreamClosed marks local map stream closure.
+	ErrMapStreamClosed = errors.New("ceph: MDS map stream closed")
 	// ErrMapSourceBound prevents associating untagged MMDSMap replies with a
 	// second watch on the same MON session, even after the first watch closes.
-	ErrMapSourceBound    = errors.New("ceph: MON session already bound to another MDS map watch")
-	ErrMapWatchOverflow  = errors.New("ceph: MON map watch buffer exceeded")
+	ErrMapSourceBound = errors.New("ceph: MON session already bound to another MDS map watch")
+	// ErrMapWatchOverflow reports exhaustion of the FIFO or byte budget.
+	ErrMapWatchOverflow = errors.New("ceph: MON map watch buffer exceeded")
+	// ErrMapEpochExhausted marks delivery of the last representable epoch.
 	ErrMapEpochExhausted = errors.New("ceph: MON map epoch exhausted")
 )
 
@@ -39,6 +47,7 @@ type FSMapUserOptions struct {
 
 // MapOptions controls an explicitly identified filesystem's raw map stream.
 type MapOptions struct {
+	// The FIFO also permits at most 64 maps.
 	// StartEpoch is inclusive; zero asks for the latest observation.
 	StartEpoch uint32
 	// MaxBufferedBytes defaults to MaxFrameSize; valid values are 1 KiB to 1 GiB.
@@ -113,7 +122,8 @@ func WatchFSMapUser(ctx context.Context, owner *control.Client, options FSMapUse
 }
 
 // WatchMaps requires EnableMDSMaps and an explicit nonnegative filesystem
-// ID. It never resolves a name or chooses a default filesystem. Closing is a
+// ID. Unlike OSD maps, this requires a routing key separate from optional
+// buffer settings because zero is itself a valid filesystem ID. It never resolves a name or chooses a default filesystem. Closing is a
 // local action, without a wire unsubscribe or remote cancellation guarantee.
 func WatchMaps(ctx context.Context, owner *control.Client, filesystemID int32, options MapOptions) (*MapStream, error) {
 	c := refOf(owner)
@@ -141,7 +151,7 @@ func (c *clientRef) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, ep
 		return nil, messenger.ErrClosed
 	}
 	if !c.options.EnableMDSMaps {
-		return nil, fmt.Errorf("%w: EnableMDSMaps was not selected before Dial", ceph.ErrFeatures)
+		return nil, fmt.Errorf("%w: EnableMDSMaps was not selected before Dial", errors.Join(ErrDisabled, ceph.ErrFeatures))
 	}
 	if limit == 0 {
 		limit = c.options.MaxFrameSize
@@ -165,7 +175,7 @@ func (c *clientRef) watchMONMDSMap(ctx context.Context, isMDS bool, id int32, ep
 	case isMDS && c.mdsMaps().bindings[c.core.Mon].watchID != 0:
 		err = ErrMapSourceBound
 	case c.mdsMaps().nextWatchID == math.MaxUint64:
-		err = ErrMapEpochExhausted
+		err = ErrMapCounterExhausted
 	}
 	if err != nil {
 		c.core.Mu.Unlock()
@@ -313,7 +323,7 @@ func (s *monMDSMapWatch) worker() *client.TargetWatch {
 		}
 		generation := c.mdsMaps().sourceGenerations[mon]
 		if generation == 0 && c.mdsMaps().generation == math.MaxUint64 {
-			localErr = ErrMapEpochExhausted
+			localErr = ErrMapCounterExhausted
 		}
 		if localErr != nil {
 			return localErr

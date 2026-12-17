@@ -2,11 +2,12 @@ package mds
 
 import (
 	"errors"
+	"reflect"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"reflect"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -161,12 +162,12 @@ func TestDecodeTraceAndReaddir(t *testing.T) {
 	extra := wire.Encoder{}
 	extra.Struct(1, 1, dir.Data)
 	extra.U32(1)
-	extra.U16(ReaddirFragEnd | ReaddirFragComplete)
+	extra.U16(cephmds.ReaddirFragEnd | cephmds.ReaddirFragComplete)
 	extra.String("file")
 	extra.Struct(2, 1, lease.Data)
 	encodeTestInode(&extra, 0x10000000001, "")
 	readdir, err := DecodeReaddir(extra.Data)
-	if err != nil || len(readdir.Entries) != 1 || readdir.Flags != ReaddirFragEnd|ReaddirFragComplete || readdir.Entries[0].Name != "file" || readdir.Entries[0].Inode.Ino != 0x10000000001 {
+	if err != nil || len(readdir.Entries) != 1 || readdir.Flags != cephmds.ReaddirFragEnd|cephmds.ReaddirFragComplete || readdir.Entries[0].Name != "file" || readdir.Entries[0].Inode.Ino != 0x10000000001 {
 		t.Fatal("readdir", readdir, err)
 	}
 	bad := wire.Encoder{}
