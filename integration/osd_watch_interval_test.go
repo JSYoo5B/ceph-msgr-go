@@ -3,16 +3,15 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // A replica of the watched object's PG is SIGKILLed, which starts a new PG

@@ -3,14 +3,13 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )

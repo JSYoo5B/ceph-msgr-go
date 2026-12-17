@@ -5,14 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
-
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 )
 
 // TestCephOSDOmapRangeRemovalIntegration mirrors each Go OMAPRMKEYRANGE

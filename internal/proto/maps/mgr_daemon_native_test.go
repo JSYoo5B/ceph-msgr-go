@@ -6,6 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -13,14 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 

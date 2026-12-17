@@ -15,8 +15,6 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
@@ -24,6 +22,7 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 )

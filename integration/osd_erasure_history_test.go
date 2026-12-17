@@ -7,15 +7,14 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"math/bits"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
-
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // pgHistoryLocation is one position of an exact request identity in the

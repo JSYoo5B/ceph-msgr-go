@@ -5,15 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
-	"testing"
-	"time"
-
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"reflect"
+	"testing"
+	"time"
 )
 
 // TestCephOSDSparseReadCompoundReplicaReadIntegration sends the SPARSE_READ

@@ -5,12 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"net/netip"
-	"os"
-	"path/filepath"
-	"reflect"
-	"testing"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
@@ -18,6 +12,11 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
 )
 
 // The OSD role's messages compared with native vectors. Regenerate

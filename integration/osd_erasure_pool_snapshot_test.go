@@ -3,12 +3,11 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"testing"
-	"time"
-
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"testing"
+	"time"
 )
 
 // Pool snapshots on an erasure-coded pool: the OSD takes the SnapContext from

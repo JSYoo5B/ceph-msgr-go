@@ -3,16 +3,15 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"net"
-	"sync/atomic"
-	"testing"
-	"time"
-
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
 )
 
 // An append executes but its reply is withheld, so it ends as an unknown

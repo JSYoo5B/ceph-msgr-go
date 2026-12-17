@@ -3,16 +3,15 @@ package integration_test
 import (
 	"bytes"
 	"context"
-	"os"
-	"strconv"
-	"testing"
-	"time"
-
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
+	"os"
+	"strconv"
+	"testing"
+	"time"
 )
 
 // A watch registration is part of the object's replicated state. After its

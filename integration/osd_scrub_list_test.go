@@ -5,14 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
-	"testing"
-	"time"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+	"slices"
+	"testing"
+	"time"
 )
 
 // SCRUBLS reads the scrub errors a PG primary retained. Before any scrub the

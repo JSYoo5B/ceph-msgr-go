@@ -3,15 +3,14 @@ package integration_test
 import (
 	"context"
 	"fmt"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
-
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
 )
 
 // reconnectPreparedCapSnaps is a test consumer decision: data writeback has

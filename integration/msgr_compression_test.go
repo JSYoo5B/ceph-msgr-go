@@ -2,13 +2,12 @@ package integration_test
 
 import (
 	"context"
-	"testing"
-	"time"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"testing"
+	"time"
 )
 
 // The CRC handshake offers snappy/zstd when the peer banner supports
