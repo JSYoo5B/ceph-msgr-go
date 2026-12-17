@@ -124,6 +124,18 @@ class AutomaticNativeTests(unittest.TestCase):
         self.assertIn("tools/native_verdict.py", workflow["verdict"])
         self.assertIn("native_test_results.py", (WORKFLOWS / "native-scenarios.yml").read_text())
 
+    def test_pr_planners_and_verdict_use_the_event_base(self):
+        for name, command in (("native-arm64", "automatic_native.py changes"),
+                              ("change-plan", "ci_change_plan.py --event"),
+                              ("automated-native", "automatic_native.py ")):
+            source = (WORKFLOWS / (name + ".yml")).read_text()
+            before = source[:source.index(command)]
+            self.assertIn("fetch-depth: 0", before)
+            self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", before)
+            self.assertIn('git restore --source="$BASE_SHA" --worktree -- tools', before)
+        verdict = dict(jobs(source))["verdict"]
+        self.assertIn("ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.workflow_sha }}", verdict)
+
     def test_platform_inputs_include_new_files_and_modules(self):
         for directory in ("integration/fixture", "tools", ".github/workflows", ".github/actions", "internal/testcluster"):
             for path in (ROOT / directory).rglob("*"):

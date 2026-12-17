@@ -55,7 +55,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .go-cache-locator
           persist-credentials: false
-          sparse-checkout: tools/go_cache.py
+          sparse-checkout: |
+            tools/go_cache.py
+            .github/actions/go-cache-*/action.yml
+            .github/scripts/ryuk.go
           sparse-checkout-cone-mode: false
       # validate resolves row selectors against Go's own test listing and
       # passes every catalog row through the fixture's own admission, a
@@ -66,18 +69,12 @@ jobs:
           cache: false
       # Read-only: the fixture family is written by Basic CI's fixture job on
       # the default branch (tools/go_cache.py); this job never saves.
-      - name: Locate the Go caches
-        id: go_cache
-        run: |
-          python3 .go-cache-locator/tools/go_cache.py locate fixture
-          rm -rf .go-cache-locator
       - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache
+        uses: ./.go-cache-locator/.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: fixture
+      - run: rm -rf .go-cache-locator
       - name: Validate the catalog
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

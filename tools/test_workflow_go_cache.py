@@ -222,11 +222,72 @@ def locator_problem(where, all_steps, index):
     return "%s: runs a locator that no checkout of the workflow's revision provides" % where
 
 
+def cache_action(operation):
+    return (ROOT / ".github/actions" / ("go-cache-" + operation) / "action.yml").read_text()
+
+
+def composite_steps(source):
+    body = source.split("  steps:\n")[1].replace("\n    ", "\n      ")
+    return steps("\n  " + body)
+
+
+def cache_steps(where, job, result):
+    """Resolve the two composites before applying the job-level policy.
+
+    Check the interface as well as the underlying action pins and arguments.
+    The save is authorized by a boolean output computed at restore time.
+    """
+    expanded = []
+    for step in steps(job):
+        action = field(step, "uses") or ""
+        if "/actions/go-cache-" not in action:
+            expanded.append(step)
+            continue
+        remote = action.startswith("./.go-cache-locator/")
+        prefix = ".go-cache-locator/" if remote else ""
+        operation = action.rsplit("-", 1)[1]
+        if action != "./" + prefix + ".github/actions/go-cache-" + operation:
+            result.append(where + ": unexpected cache action source")
+        if remote and not any(uses(c, "actions/checkout") and inputs(c).get("ref") == WORKFLOW_SHA
+                              and inputs(c).get("path") == ".go-cache-locator" for c in expanded):
+            result.append(where + ": no workflow checkout for the cache action")
+        if field(step, "continue-on-error"):
+            result.append(where + ": ignores cache failure")
+        params = inputs(step)
+        if operation == "restore":
+            if field(step, "id") != "go_cache" or not params.get("family"):
+                result.append(where + ": missing restore binding")
+            source = cache_action("restore")
+            if '"$GITHUB_ACTION_PATH/../../../tools/go_cache.py" locate "$FAMILY"' not in source:
+                result.append(where + ": locator must come from the action checkout")
+            source = source.replace('"$GITHUB_ACTION_PATH/../../../', '"' + prefix)
+            source = source.replace('locate "$FAMILY"', 'locate ' + params.get("family", ""))
+            expanded.extend(composite_steps(source))
+        elif operation == "save":
+            condition = field(step, "if") or ""
+            if "steps.go_cache.outputs.writable == 'true'" not in conjuncts(condition):
+                result.append(where + ": save bypasses the restore decision")
+            condition = condition.replace("steps.go_cache.outputs.writable == 'true'", writable_condition())
+            trim, save = composite_steps(cache_action("save"))
+            if params.get("trim") == "'true'":
+                expanded.append(trim.replace("inputs.trim == 'true'", condition))
+            for key in ("key", "path"):
+                save = save.replace("${{ inputs." + key + " }}", params.get(key, ""))
+            expanded.append(save + "        id: " + (field(step, "id") or "") + "\n        if: " + condition + "\n")
+        else:
+            result.append(where + ": unknown cache operation")
+    return expanded
+
+
+def writable_condition():
+    return re.search(r"(?m)^    value: \$\{\{ (github.ref .*?) \}\}$", cache_action("restore"))[1]
+
+
 def job_problems(name, job_name, job):
     """{problems, restored family, written family, save events} of a job."""
     where = "%s %s" % (name, job_name)
     result = []
-    all_steps = steps(job)
+    all_steps = cache_steps(where, job, result)
     setups = [i for i, s in enumerate(all_steps) if uses(s, "actions/setup-go")]
     locates = [i for i, s in enumerate(all_steps) if locate_family(s) is not None]
     restores = [i for i, s in enumerate(all_steps)
@@ -500,6 +561,24 @@ FILTERED = PUSHED.replace("    branches: [main]\n", "    branches: [main]\n    p
 
 
 class WorkflowGoCacheTest(unittest.TestCase):
+    def test_composite_cache_bindings(self):
+        restore = cache_action("restore")
+        save = cache_action("save")
+        self.assertEqual(save_events(writable_condition()), TRUSTED_EVENTS)
+        self.assertIn("FAMILY: ${{ inputs.family }}", restore)
+        for key in ("path", "key"):
+            self.assertIn("value: ${{ steps.go_cache.outputs." + key + " }}", restore)
+            self.assertIn(key + ": ${{ inputs." + key + " }}", save)
+        self.assertIn("if: inputs.trim == 'true'", save)
+        self.assertLess(save.index('go_cache.py" trim'), save.index('uses: actions/cache/save@'))
+        self.assertEqual(save.count("uses:"), 1)
+        self.assertEqual(restore.count("uses:"), 1)
+        basic = dict(jobs(repository()["ci.yml"]))["basic"]
+        for mutation in (basic.replace("outputs.writable", "outputs.other"),
+                         basic.replace("trim: 'true'", "trim: 'false'"),
+                         basic.replace("outputs.path", "outputs.key")):
+            self.assertTrue(job_problems("ci.yml", "basic", mutation)["problems"])
+
     def test_the_repository_workflows_follow_the_layout(self):
         workflows = repository()
         self.assertEqual(problems(workflows), [])

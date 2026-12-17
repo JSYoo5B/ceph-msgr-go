@@ -1,6 +1,6 @@
 # Report-only calibration configuration for structural review. It is embedded in
-# internal/tools/lintcalibration and is NOT the repository's lint configuration:
-# .golangci.yml and the Code checks workflow are unchanged, and nothing gates on
+# tools/quality/lintcalibration and is NOT the repository's lint configuration:
+# .golangci.yml and the Code quality workflow are unchanged, and nothing gates on
 # this file.
 #
 # Its purpose is to keep every diagnostic of every metric linter. With the
