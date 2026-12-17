@@ -18,6 +18,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
+// TestCephIntegration compares the negotiated service ticket cipher with the
+// fixture keys and checks JSON replies under concurrent read-only commands.
+//
 //scenario:suite mon-mgr.aes-svc-aes256k.ip4 key=aes service=aes256k family=4 stress=
 //scenario:suite mon-mgr.aes.ip4 key=aes service=aes family=4 stress=
 //scenario:suite mon-mgr.aes.ip4.crc.host key=aes service=aes mode=crc family=4 stress= runtime=host
@@ -28,6 +31,8 @@ import (
 //scenario:suite mon-mgr.aes256k.ip4.host key=aes256k service=aes256k family=4 stress= runtime=host
 //scenario:suite mon-mgr.aes256k.ip6 key=aes256k service=aes256k family=6 stress=
 //scenario:suite mon-mgr.aes256k.ip6.crc key=aes256k service=aes256k mode=crc family=6 stress=
+//scenario:covers Messenger/CephX
+//scenario:covers CLIENT to MON/MGR
 //fixture:shareable reads MON status and MGR pg stat only, including concurrent reads
 func TestCephIntegration(t *testing.T) {
 	options := controltest.NativeOptions(t)

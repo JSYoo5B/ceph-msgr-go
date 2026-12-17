@@ -371,6 +371,9 @@ func compoundOmapPage(state omapWriteState) []omapNativeEntry {
 	return state.Omap.Operations[0].Entries
 }
 
+// TestCephOSDClassCallCompoundIntegration compares compound class-call results
+// with the native object baseline for the selected class methods.
+//
 //scenario:covers CLIENT to OSD
 //fixture:shareable class calls on owned UUID objects and removed native mirrors only; checked cleanup removes owned objects
 func TestCephOSDClassCallCompoundIntegration(t *testing.T) {

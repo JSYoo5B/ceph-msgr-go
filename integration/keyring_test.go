@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+// TestCephKeyringIntegration checks the selected identity against independent
+// native credential output for the fixture keyring.
+//
 //scenario:covers Messenger/CephX
 //fixture:shareable authenticates fixture identities from a keyring and runs reads only
 func TestCephKeyringIntegration(t *testing.T) {

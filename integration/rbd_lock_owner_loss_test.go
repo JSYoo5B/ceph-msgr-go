@@ -28,51 +28,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// TestCephRBDLockOwnerLossIntegration hands an image's exclusive lock over
-// twice without a release, once in each direction, on a fresh image of the RBD
-// fixture with exclusive-lock, object-map and fast-diff.
-//
-// First a Go client (the zombie) takes the managed lock as librbd does and
-// then stops renewing its header watch: it sends nothing, but keeps its
-// connection and releases nothing. Native librbd, asked to write, sends a
-// RequestLock, and right after it the zombie's watch is still listed. Once
-// the OSD has expired the watch, the owner's address is blocklisted and
-// native librbd holds the header and object-map locks and writes. That
-// librbd asked because it found the watch listed, and blocklisted the
-// address before it broke the locks, is consistent with v20.2.4
-// managed_lock/BreakRequest.cc and is not observed step by step (a
-// RequestLock also follows an incompatible lock or a locker that changed
-// on the recheck). The zombie then tries
-// three mutations on its lock-bearing connection; each must come back as the
-// OSD's raw blocklisted error and change nothing native clients read.
-//
-// Then that native owner is killed while it holds the lock. A Go client
-// dialed after the first handoff (the breaker) repeats librbd's break
-// sequence with existing primitives: it reads the locker, finds the lock
-// busy, waits until the dead owner's watch is no longer listed, blocklists
-// the locker's address with a MON command, breaks the header and object-map
-// locks, takes them, updates the object map and writes. A fresh native open
-// finally writes, closes and runs `rbd object-map check`.
-//
-// A third Go client (the observer) keeps a header watch through the whole
-// sequence, acknowledges every notification as a non-owner and supplies the
-// Go-side reads. Native librbd, librados, `osd blocklist ls` and `rbd
-// object-map check` are the independent oracles. Every lock, notify and
-// object-map encoding is the test-only consumer code of rbd_lock_test.go. The
-// product is unchanged. The break sequence follows v20.2.4 librbd
-// managed_lock/BreakRequest.cc (an owner is alive while a watcher has the
-// locker's address and handle; otherwise blocklist, then lock.break_lock), and
-// a blocklisted connection gets -EBLOCKLISTED (108) from PrimaryLogPG::do_op.
-// The fence covers the Go client, every OSD connection of it: like librados,
-// whose objecter shares one messenger and so one address across its OSD
-// sessions (librados/RadosClient.cc connect, msg/Messenger.cc
-// create_client_messenger), each Go client presents one address nonce on all
-// its OSD connections (control State.AddressNonce), so a later connection of
-// the zombie is refused too; only a new client, such as the breaker, is
-// served. Not covered: forced breaks, blocklist removal or expiry, lost break
-// replies, owners with journaling or snapshots, multi-OSD acting sets, and
-// IP-wide or range blocklist entries.
-
 const (
 	// rbdLockOwnerLossWatchTimeout is the header watch timeout of every Go
 	// watch here, in seconds: the OSD's default, which librbd's watch uses.
@@ -1077,6 +1032,51 @@ func waitRBDLockNotification(ctx context.Context, r *rbdLockResponder, from int,
 	}
 }
 
+// TestCephRBDLockOwnerLossIntegration hands an image's exclusive lock over
+// twice without a release, once in each direction, on a fresh image of the RBD
+// fixture with exclusive-lock, object-map and fast-diff.
+//
+// First a Go client (the zombie) takes the managed lock as librbd does and
+// then stops renewing its header watch: it sends nothing, but keeps its
+// connection and releases nothing. Native librbd, asked to write, sends a
+// RequestLock, and right after it the zombie's watch is still listed. Once
+// the OSD has expired the watch, the owner's address is blocklisted and
+// native librbd holds the header and object-map locks and writes. That
+// librbd asked because it found the watch listed, and blocklisted the
+// address before it broke the locks, is consistent with v20.2.4
+// managed_lock/BreakRequest.cc and is not observed step by step (a
+// RequestLock also follows an incompatible lock or a locker that changed
+// on the recheck). The zombie then tries
+// three mutations on its lock-bearing connection; each must come back as the
+// OSD's raw blocklisted error and change nothing native clients read.
+//
+// Then that native owner is killed while it holds the lock. A Go client
+// dialed after the first handoff (the breaker) repeats librbd's break
+// sequence with existing primitives: it reads the locker, finds the lock
+// busy, waits until the dead owner's watch is no longer listed, blocklists
+// the locker's address with a MON command, breaks the header and object-map
+// locks, takes them, updates the object map and writes. A fresh native open
+// finally writes, closes and runs `rbd object-map check`.
+//
+// A third Go client (the observer) keeps a header watch through the whole
+// sequence, acknowledges every notification as a non-owner and supplies the
+// Go-side reads. Native librbd, librados, `osd blocklist ls` and `rbd
+// object-map check` are the independent oracles. Every lock, notify and
+// object-map encoding is the test-only consumer code of rbd_lock_test.go. The
+// product is unchanged. The break sequence follows v20.2.4 librbd
+// managed_lock/BreakRequest.cc (an owner is alive while a watcher has the
+// locker's address and handle; otherwise blocklist, then lock.break_lock), and
+// a blocklisted connection gets -EBLOCKLISTED (108) from PrimaryLogPG::do_op.
+// The fence covers the Go client, every OSD connection of it: like librados,
+// whose objecter shares one messenger and so one address across its OSD
+// sessions (librados/RadosClient.cc connect, msg/Messenger.cc
+// create_client_messenger), each Go client presents one address nonce on all
+// its OSD connections (control State.AddressNonce), so a later connection of
+// the zombie is refused too; only a new client, such as the breaker, is
+// served. Not covered: forced breaks, blocklist removal or expiry, lost break
+// replies, owners with journaling or snapshots, multi-OSD acting sets, and
+// IP-wide or range blocklist entries.
+//
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdlockownerloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-lock-owner-loss
 //scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdlockownerloss key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-lock-owner-loss
 //scenario:covers RBD underlying I/O

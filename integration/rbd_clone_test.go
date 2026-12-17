@@ -28,39 +28,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// TestCephRBDCloneIntegration checks that the explicit OSD API carries the
-// Messenger I/O of a librbd clone (layering, clone format 2) against a parent
-// and clone created by native librbd in the RBD base fixture's owned pool:
-// the clone header's parent spec and overlap read with librbd's compound
-// class calls, never-written clone blocks read from the parent object at the
-// parent snapshot, a copy-up write in librbd's form (the guarded write that
-// fails with ENOENT, the parent read, then rbd.sparse_copyup with the write
-// in one vector, or a separate copy-up under an empty SnapContext once the
-// clone has a snapshot), the read-back of a native librbd copy-up, the OSD
-// clone state after a clone snapshot, and reads after a native flatten.
-// Native librbd and librados observe every step independently, and the
-// native clone write and flatten keep their Messenger request lines. The
-// restated forms follow v20.2.4 librbd image/RefreshRequest.cc,
-// io/ObjectRequest.cc, io/CopyupRequest.cc (prepare_copyup_data) and
-// operation/FlattenRequest.cc; cls_rbd sparse_copyup and copyup return 0
-// without writing when the object exists. librbd's copy-up input bytes appear
-// in no native log, so the comparison uses the input rebuilt from librbd's
-// logged extent map and the bytes native librados reads back. Not covered:
-// concurrent copy-ups, copy-on-read, object-map or exclusive-lock clones,
-// deep-flatten, clone v1, cross-pool or namespaced parents, overlap pruning
-// inside an object, and snapshot SPARSE_READ on EC pools.
-//
-// Everything RBD-specific below is test-only consumer logic: the striping
-// map, the parent fallback with overlap pruning, the copy-up construction,
-// class encodings and decodings, and the Messenger line parser. The product
-// carries raw class names, inputs and outputs, raw object bytes, the read
-// snapshot and the caller's SnapContext only. Encodings restate the pinned
-// cls/rbd/cls_rbd.cc, cls/rbd/cls_rbd_client.cc, cls/rbd/cls_rbd_types.cc,
-// include/encoding.h (std::optional), librbd/io/ObjectRequest.cc,
-// librbd/io/CopyupRequest.cc, librbd/io/Utils.cc, librbd/image/
-// RefreshRequest.cc, messages/MOSDOp.h, messages/MOSDOpReply.h and
-// osd/osd_types.cc (LGPL-2.1 references; no code copied).
-
 const (
 	// RBD_OPERATION_FEATURE_CLONE_PARENT and CLONE_CHILD
 	// (include/rbd/features.h): clone v2 sets them on the parent and the
@@ -746,6 +713,39 @@ func TestRBDCloneTestOnlyEncodings(t *testing.T) {
 	}
 }
 
+// TestCephRBDCloneIntegration checks that the explicit OSD API carries the
+// Messenger I/O of a librbd clone (layering, clone format 2) against a parent
+// and clone created by native librbd in the RBD base fixture's owned pool:
+// the clone header's parent spec and overlap read with librbd's compound
+// class calls, never-written clone blocks read from the parent object at the
+// parent snapshot, a copy-up write in librbd's form (the guarded write that
+// fails with ENOENT, the parent read, then rbd.sparse_copyup with the write
+// in one vector, or a separate copy-up under an empty SnapContext once the
+// clone has a snapshot), the read-back of a native librbd copy-up, the OSD
+// clone state after a clone snapshot, and reads after a native flatten.
+// Native librbd and librados observe every step independently, and the
+// native clone write and flatten keep their Messenger request lines. The
+// restated forms follow v20.2.4 librbd image/RefreshRequest.cc,
+// io/ObjectRequest.cc, io/CopyupRequest.cc (prepare_copyup_data) and
+// operation/FlattenRequest.cc; cls_rbd sparse_copyup and copyup return 0
+// without writing when the object exists. librbd's copy-up input bytes appear
+// in no native log, so the comparison uses the input rebuilt from librbd's
+// logged extent map and the bytes native librados reads back. Not covered:
+// concurrent copy-ups, copy-on-read, object-map or exclusive-lock clones,
+// deep-flatten, clone v1, cross-pool or namespaced parents, overlap pruning
+// inside an object, and snapshot SPARSE_READ on EC pools.
+//
+// Everything RBD-specific below is test-only consumer logic: the striping
+// map, the parent fallback with overlap pruning, the copy-up construction,
+// class encodings and decodings, and the Messenger line parser. The product
+// carries raw class names, inputs and outputs, raw object bytes, the read
+// snapshot and the caller's SnapContext only. Encodings restate the pinned
+// cls/rbd/cls_rbd.cc, cls/rbd/cls_rbd_client.cc, cls/rbd/cls_rbd_types.cc,
+// include/encoding.h (std::optional), librbd/io/ObjectRequest.cc,
+// librbd/io/CopyupRequest.cc, librbd/io/Utils.cc, librbd/image/
+// RefreshRequest.cc, messages/MOSDOp.h, messages/MOSDOpReply.h and
+// osd/osd_types.cc (LGPL-2.1 references; no code copied).
+//
 //scenario:covers RBD underlying I/O
 //fixture:isolated creates parent and clone images and snapshots in the fixture's RBD pool, flattens; none removed
 func TestCephRBDCloneIntegration(t *testing.T) {

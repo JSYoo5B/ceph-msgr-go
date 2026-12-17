@@ -17,6 +17,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
+// TestCephHostnameSeedIntegration checks authentication and command completion
+// through one resolvable monitor hostname.
+//
 //scenario:covers Messenger/CephX
 //fixture:shareable dials by hostname and reads status and pg stat only
 func TestCephHostnameSeedIntegration(t *testing.T) {
@@ -59,6 +62,9 @@ type genericHostnameConn struct {
 
 func (c *genericHostnameConn) RemoteAddr() net.Addr { return c.peer }
 
+// TestCephGenericHostnameSeedIntegration checks authentication through the
+// generic address form for a hostname pointing to a fixture monitor.
+//
 //scenario:covers Messenger/CephX
 //fixture:shareable dials through an aliased seed and reads status and pg stat only
 func TestCephGenericHostnameSeedIntegration(t *testing.T) {

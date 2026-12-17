@@ -146,6 +146,10 @@ func (o *crcOfferObserver) check(mon, mgr string) (int, error) {
 	return completed, nil
 }
 
+// TestCephCRCConnectionModeIntegration checks authentication and command
+// replies on explicitly selected CRC connections without testing secure
+// framing.
+//
 //scenario:covers Messenger/CephX
 //fixture:isolated sets a config-key; cleanup is registered after the set and ignores the result code; config-key is not checked
 func TestCephCRCConnectionModeIntegration(t *testing.T) {

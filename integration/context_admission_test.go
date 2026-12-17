@@ -34,6 +34,9 @@ func (ctx *snapshotAdmissionContext) Err() error {
 	return ctx.Context.Err()
 }
 
+// TestCephContextAdmissionIntegration checks reentrant context callbacks
+// against a known binary response under the configured admission limit.
+//
 //scenario:covers Messenger/CephX
 //fixture:isolated leaves a native-context-admission config-key that is never removed
 func TestCephContextAdmissionIntegration(t *testing.T) {

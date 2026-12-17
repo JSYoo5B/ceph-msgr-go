@@ -18,6 +18,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephMapWaitIntegration checks map progress while the sole command slot
+// is busy, using fixture membership changes as the trigger.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated adds and removes a spare MON with a settled election, then runs mgr fail; the MGR is not restored
 func TestCephMapWaitIntegration(t *testing.T) {

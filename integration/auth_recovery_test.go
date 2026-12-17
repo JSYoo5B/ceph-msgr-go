@@ -88,6 +88,9 @@ func TestAuthenticationRejectionOracle(t *testing.T) {
 	}
 }
 
+// TestCephRevokedCredentialRecoveryIntegration checks authentication after
+// revocation of one disposable identity during recovery.
+//
 //scenario:covers Messenger/CephX
 //fixture:isolated removes and re-imports the fixture's client.revocable from a test copy; auth is not in the start-state check
 func TestCephRevokedCredentialRecoveryIntegration(t *testing.T) {

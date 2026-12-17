@@ -77,6 +77,7 @@ const serviceMapFailureReportSelector = "^TestCephMonServiceMapLifecycleFailureR
 // selected.
 //
 //scenario:row mon-mgr.aes256k.ip4.t-monservicemaplifecyclefailurereport key=aes256k service=aes256k family=4 stress=
+//scenario:covers CLIENT to MON/MGR
 //fixture:isolated stops a MON, stops the MGRs' reports and restarts the MGRs; cleanup kills live holders
 func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapFailureReportSelector {

@@ -28,6 +28,16 @@ More text.
 
 
 class CoversCheckTest(unittest.TestCase):
+    def test_cover_must_belong_to_each_native_test(self):
+        path = "integration/example_test.go"
+        declaration = "//scenario:covers CLIENT to OSD\n"
+        function = "func TestCephExampleIntegration(t *testing.T) {}\n"
+        for gap in ("", "\n", "const unrelated = 1\n"):
+            with self.subTest(gap=gap):
+                missing = list(covers.missing_paths({path: declaration + gap + function}))
+                self.assertEqual(bool(missing), bool(gap))
+        self.assertEqual(len(list(covers.missing_paths({path: function}))), 1)
+
     def test_spec_paths_are_the_first_column_of_the_scope_table(self):
         self.assertEqual(covers.spec_paths(SPEC), ["Messenger/CephX", "CLIENT to OSD"])
         with self.assertRaises(ValueError):

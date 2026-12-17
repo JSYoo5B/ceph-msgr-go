@@ -28,45 +28,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// TestCephRBDExclusiveLockIntegration checks that the explicit OSD API
-// carries librbd's exclusive-lock protocol, against a third image created by
-// native librbd in the RBD base fixture's owned pool with the exclusive-lock,
-// object-map and fast-diff features. Native librbd holds the image open
-// read-write and owns the lock; Go reads the owner from lock.get_info and
-// LIST_WATCHERS, asks for the lock with a RequestLock notify on its own header
-// watch, takes the lock in librbd's managed-lock format once native librbd
-// releases it, announces itself with AcquiredLock, updates the object map and
-// writes a data object as librbd's writer would, and releases the lock
-// (object-map unlock, header unlock, ReleasedLock) when native librbd's next
-// write asks for it. Native librbd, librados and `rbd object-map check`
-// observe every step independently. Native librbd runs its default
-// exclusive_lock::AutomaticPolicy, which releases the lock on RequestLock
-// (StandardPolicy, after a manual lock, would answer -EROFS). Pinned
-// NotifyLockOwner::handle_notify tolerates an aggregate notify timeout when
-// exactly one non-empty acknowledgement is present and treats a missing or
-// empty owner acknowledgement as -ETIMEDOUT; the request_lock_release and
-// native_requests_lock_back cells omit, empty and answer acknowledgements
-// accordingly, and the native notifier's own logical result is not observed.
-// librbd's object-map update is one vector [lock.assert_locked,
-// rbd.object_map_update] (librbd/object_map/UpdateRequest.cc), sent as such.
-// Not covered: forced RequestLock or lock_break of a live owner,
-// duplicate-owner or error responses, more than two contenders, shared locks,
-// object maps with snapshots, and watch pings.
-//
-// Everything RBD-specific below is test-only consumer logic: the watch-notify
-// payloads, the lock-owner rules, the lock and object-map class encodings,
-// the BitVector decoding and the image layout. The product carries raw class
-// names, inputs and outputs, raw notify payloads and acknowledgements and raw
-// object bytes only. Encodings restate the pinned
-// librbd/WatchNotifyTypes.{h,cc}, librbd/watcher/Types.cc,
-// librbd/ImageWatcher.cc, librbd/image_watcher/NotifyLockOwner.cc,
-// librbd/ExclusiveLock.cc, librbd/managed_lock/{AcquireRequest,BreakRequest,
-// GetLockerRequest,ReleaseRequest}.cc, librbd/object_map/{LockRequest,
-// UnlockRequest,UpdateRequest,RefreshRequest}.cc, librbd/io/ObjectRequest.cc,
-// cls/lock/cls_lock_ops.h, cls/lock/cls_lock.cc, cls/rbd/cls_rbd.cc,
-// cls/rbd/cls_rbd_client.cc, common/bit_vector.hpp and include/rbd/
-// object_map_types.h (LGPL-2.1 references; no code copied).
-
 const (
 	// librbd watch_notify::NotifyOp.
 	rbdNotifyAcquiredLock = 0
@@ -1173,6 +1134,45 @@ func waitRBDLockState(ctx context.Context, path, phase string, finished <-chan s
 	}
 }
 
+// TestCephRBDExclusiveLockIntegration checks that the explicit OSD API
+// carries librbd's exclusive-lock protocol, against a third image created by
+// native librbd in the RBD base fixture's owned pool with the exclusive-lock,
+// object-map and fast-diff features. Native librbd holds the image open
+// read-write and owns the lock; Go reads the owner from lock.get_info and
+// LIST_WATCHERS, asks for the lock with a RequestLock notify on its own header
+// watch, takes the lock in librbd's managed-lock format once native librbd
+// releases it, announces itself with AcquiredLock, updates the object map and
+// writes a data object as librbd's writer would, and releases the lock
+// (object-map unlock, header unlock, ReleasedLock) when native librbd's next
+// write asks for it. Native librbd, librados and `rbd object-map check`
+// observe every step independently. Native librbd runs its default
+// exclusive_lock::AutomaticPolicy, which releases the lock on RequestLock
+// (StandardPolicy, after a manual lock, would answer -EROFS). Pinned
+// NotifyLockOwner::handle_notify tolerates an aggregate notify timeout when
+// exactly one non-empty acknowledgement is present and treats a missing or
+// empty owner acknowledgement as -ETIMEDOUT; the request_lock_release and
+// native_requests_lock_back cells omit, empty and answer acknowledgements
+// accordingly, and the native notifier's own logical result is not observed.
+// librbd's object-map update is one vector [lock.assert_locked,
+// rbd.object_map_update] (librbd/object_map/UpdateRequest.cc), sent as such.
+// Not covered: forced RequestLock or lock_break of a live owner,
+// duplicate-owner or error responses, more than two contenders, shared locks,
+// object maps with snapshots, and watch pings.
+//
+// Everything RBD-specific below is test-only consumer logic: the watch-notify
+// payloads, the lock-owner rules, the lock and object-map class encodings,
+// the BitVector decoding and the image layout. The product carries raw class
+// names, inputs and outputs, raw notify payloads and acknowledgements and raw
+// object bytes only. Encodings restate the pinned
+// librbd/WatchNotifyTypes.{h,cc}, librbd/watcher/Types.cc,
+// librbd/ImageWatcher.cc, librbd/image_watcher/NotifyLockOwner.cc,
+// librbd/ExclusiveLock.cc, librbd/managed_lock/{AcquireRequest,BreakRequest,
+// GetLockerRequest,ReleaseRequest}.cc, librbd/object_map/{LockRequest,
+// UnlockRequest,UpdateRequest,RefreshRequest}.cc, librbd/io/ObjectRequest.cc,
+// cls/lock/cls_lock_ops.h, cls/lock/cls_lock.cc, cls/rbd/cls_rbd.cc,
+// cls/rbd/cls_rbd_client.cc, common/bit_vector.hpp and include/rbd/
+// object_map_types.h (LGPL-2.1 references; no code copied).
+//
 //scenario:covers RBD underlying I/O
 //fixture:isolated creates an image and a Go set_id object in the fixture's RBD pool; leaves both, only lock/watch released
 func TestCephRBDExclusiveLockIntegration(t *testing.T) {

@@ -15,6 +15,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephManagerModulesIntegration compares module metadata with the
+// fixture's dependency failures for the installed modules.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated disables and enables iostat, then runs mgr fail; the active MGR is not restored
 func TestCephManagerModulesIntegration(t *testing.T) {

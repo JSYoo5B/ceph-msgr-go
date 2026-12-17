@@ -33,6 +33,7 @@ func TestCephOSDErasureSnapshotAndDegradedWriteIntegration(t *testing.T) {
 // The same on an optimized pool, whose partial-stripe write path and recovery
 // differ inside the OSDs; nothing differs on this client's wire.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated kills two OSDs; restart waits osd-ready clean (second start unchecked), no pg_temp proof
 func TestCephOSDErasureOptimizedSnapshotAndDegradedWriteIntegration(t *testing.T) {
 	erasureSnapshotScenario(t, erasureK2M1, true, "")

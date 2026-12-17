@@ -65,6 +65,7 @@ const serviceMapLifecycleHoldSelector = "^TestCephMonServiceMapLifecycleFailedMo
 // expired; TestRoutineRenewalPrefersAdmittedMonitor is the daemon-free check.
 //
 //scenario:row mon-mgr.aes256k.ip4.t-monservicemaplifecyclefailedmonhold key=aes256k service=aes256k family=4 stress=
+//scenario:covers CLIENT to MON/MGR
 //fixture:isolated cleanup kills live holders without proving their service map entries are gone; the service map is not checked
 func TestCephMonServiceMapLifecycleFailedMonHoldIntegration(t *testing.T) {
 	if selected := flag.Lookup("test.run"); selected == nil || selected.Value.String() != serviceMapLifecycleHoldSelector {

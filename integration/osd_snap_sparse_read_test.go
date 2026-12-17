@@ -36,6 +36,7 @@ import (
 // (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc). Not verified: a snap id in
 // the removed-snaps queue, EC pools and compound vectors.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated allocates self-managed snaps on the shared fixture pool, leaving its selfmanaged_snaps flag set
 func TestCephOSDSnapshotSparseReadIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_NATIVE_SPARSE_READ_ORACLE") != "1" {

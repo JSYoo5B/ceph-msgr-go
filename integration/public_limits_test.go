@@ -26,6 +26,9 @@ func (conn *publicLimitConn) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// TestCephPublicLimitErrorsIntegration exercises the configured frame bound
+// and checks public errors for oversized replies on the selected connection.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable oversized requests refused locally; reads and tells only
 func TestCephPublicLimitErrorsIntegration(t *testing.T) {

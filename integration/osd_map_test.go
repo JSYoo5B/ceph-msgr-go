@@ -20,6 +20,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephOSDMapDeliveryIntegration advances the map and checks the observed
+// epoch against the native OSD for the selected change.
+//
 //scenario:covers Daemon-to-daemon
 //fixture:shareable sets noout to advance the map and unsets it with a checked cleanup command; otherwise reads only
 func TestCephOSDMapDeliveryIntegration(t *testing.T) {

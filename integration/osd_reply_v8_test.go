@@ -118,6 +118,7 @@ func replyV8Omap(t *testing.T, state omapWriteState) map[string]string {
 // are never equated. ONDISK has the fixture store's semantics; a MemStore
 // success does not show restart durability.
 //
+//scenario:covers CLIENT to OSD
 //fixture:shareable writes owned UUID objects and native mirrors in the fixture pool; checked cleanup removes them
 func TestCephOSDReplyV8Integration(t *testing.T) {
 	if nativeProfile().OSDProfile != "replicated-pg-reply-v8" && nativeProfile().OSDProfile != "replicated-pg-request-v9-reply-v8" {

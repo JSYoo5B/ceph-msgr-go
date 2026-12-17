@@ -31,6 +31,9 @@ func (c *commandWriteProbe) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// TestCephManagerSetupFailoverIntegration checks setup recovery and the
+// observed balancer mode for a failover during connection establishment.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail; balancer mode restore is unverified and may leave an explicit config entry
 func TestCephManagerSetupFailoverIntegration(t *testing.T) {

@@ -87,6 +87,7 @@ func checkActualV9Prefix(t *testing.T, m message.Message, want v9RuntimeExpected
 // the Go ONDISK reply. Not verified: a nonempty OTEL trace, three-OSD v9,
 // mutation failover and MemStore restart durability.
 //
+//scenario:covers CLIENT to OSD
 //fixture:shareable writes one owned UUID object; checked cleanup removes it and verifies the fixture head unchanged
 func TestCephOSDRequestV9Integration(t *testing.T) {
 	if nativeProfile().OSDProfile != "replicated-pg-request-v9-reply-v8" {

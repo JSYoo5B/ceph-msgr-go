@@ -33,78 +33,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// TestCephRBDJournalIntegration checks that the explicit OSD API carries
-// librbd's image journal, against a fourth image created by native librbd in
-// the RBD base fixture's owned pool with the exclusive-lock and journaling
-// features. Go reads the journal header with cls_journal methods in the
-// vectors librbd's JournalMetadata and the rbd CLI send and decodes the
-// registered clients, commit positions and tags; it reads the journal data
-// objects and decodes the Entry framing (preamble, version, entry and tag
-// tids, payload, CRC-32C) and librbd's EventEntry payloads (AioWrite with its
-// data, AioDiscard); it registers its own journal client with
-// MirrorPeerClientMeta data and commits positions after each native batch as
-// a mirror-like consumer would; it watches the journal header while native
-// librbd writes and acknowledges librbd's header-update notifies; and it
-// takes the image's exclusive lock in librbd's managed-lock format, allocates
-// a local journal tag and appends two AioWrite entries in librbd's format,
-// one with `journal.append` (librbd's form when require_osd_release is
-// octopus or later) and one with `journal.guard_append` then APPEND (its
-// older compat form). Native librados `exec`, librados reads, `rbd journal
-// info`, `status` and `inspect` and a native librbd journal replay on lock
-// acquisition observe each step independently. Finally, in one bounded
-// concurrent session, native librbd keeps the image open read-write while
-// the exclusive lock goes native -> Go -> native through librbd's own lock
-// notifications: Go appends three entries under its own tag (two submitted
-// from concurrent goroutines; their wire overlap is not observed) while
-// native aio writes wait for the lock, applies them to the data objects and commits the image
-// client's position, and native librbd then appends its queued writes under
-// a new tag. The client cannot express FADVISE_DONTNEED, so the compat
-// append form sends APPEND without it (an OSD cache hint only).
-//
-// Simultaneous native and Go appends to one image journal do not exist in
-// a valid configuration at ceph/ceph/blob/v20.2.4/src/, so the session
-// records the ownership restriction instead of an overlap. librbd appends
-// only while it owns the exclusive lock: a write without the lock is
-// queued by exclusive_lock::ImageDispatch::needs_exclusive_lock
-// (librbd/exclusive_lock/ImageDispatch.cc); the journal is opened and its
-// local tag allocated only after the lock is acquired
-// (librbd/exclusive_lock/PostAcquireRequest.cc send_open_journal,
-// send_allocate_journal_tag); and a release flushes in-flight I/O and
-// closes the journal, flushing its appends, before it unlocks
-// (librbd/exclusive_lock/PreReleaseRequest.cc send_flush_io,
-// send_close_journal, then send_unlock). The lock is an exclusive
-// cls_lock on rbd_header.<id>, and cls_journal's append checks no lock
-// (see the guarded append below), so a second appender is excluded only
-// by that client protocol. A replay could not use one either:
-// journal::JournalPlayer replays one tag at a time and, when an entry of a
-// newer tag reaches the playback position, takes the older tag as ended
-// and prunes its later entries as stale (journal/JournalPlayer.cc
-// verify_playback_ready, prune_tag). The session observes the restriction:
-// right before Go's release every journal object of set 0 is its bytes at
-// Go's acquisition followed by Go's entries alone, every native aio write
-// was submitted before Go sent its unlock and completed after it, and the
-// native entries are under the tag allocated on reacquisition, whose
-// predecessor is Go's last entry. Queued lock waiting is not concurrent
-// execution: the original requirement of independent simultaneous native
-// and Go appenders is not met, and cannot be met with valid ownership.
-// Not covered: a Go consumer replaying or mirroring entries, object sets
-// beyond set 0, trimming, events other than AioWrite and AioDiscard, a
-// separate journal pool, more than one handoff cycle, native replay of Go
-// entries during a live reacquisition, and multi-OSD or EC pools.
-//
-// Everything journal-specific below is test-only consumer logic: the
-// cls_journal encodings, the Entry framing, the librbd EventEntry,
-// ClientData and TagData encodings, the commit-position rule, the tag
-// allocation and the append protocol. The product carries raw class names,
-// inputs and outputs, raw notify payloads and acknowledgements and raw object
-// bytes only. Encodings restate the pinned cls/journal/cls_journal.cc,
-// cls/journal/cls_journal_client.cc, cls/journal/cls_journal_types.cc,
-// journal/Entry.cc, journal/JournalMetadata.cc, journal/JournalRecorder.cc,
-// journal/ObjectRecorder.cc, journal/Journaler.cc, librbd/Journal.cc,
-// librbd/journal/CreateRequest.cc, librbd/journal/Types.{h,cc},
-// tools/rbd/action/Journal.cc and include/utime.h (LGPL-2.1 references; no
-// code copied).
-
 const (
 	// journal::Entry::preamble and its only version.
 	rbdJournalPreamble     = 0x3141592653589793
@@ -921,6 +849,78 @@ type rbdJournalTestEvidence struct {
 
 var rbdJournalInspectShutdownLine = regexp.MustCompile(`^\S+ [0-9a-f]+ -1 JournalMetadata: 0x[0-9a-f]+ failed to locate client: INSPECT$`)
 
+// TestCephRBDJournalIntegration checks that the explicit OSD API carries
+// librbd's image journal, against a fourth image created by native librbd in
+// the RBD base fixture's owned pool with the exclusive-lock and journaling
+// features. Go reads the journal header with cls_journal methods in the
+// vectors librbd's JournalMetadata and the rbd CLI send and decodes the
+// registered clients, commit positions and tags; it reads the journal data
+// objects and decodes the Entry framing (preamble, version, entry and tag
+// tids, payload, CRC-32C) and librbd's EventEntry payloads (AioWrite with its
+// data, AioDiscard); it registers its own journal client with
+// MirrorPeerClientMeta data and commits positions after each native batch as
+// a mirror-like consumer would; it watches the journal header while native
+// librbd writes and acknowledges librbd's header-update notifies; and it
+// takes the image's exclusive lock in librbd's managed-lock format, allocates
+// a local journal tag and appends two AioWrite entries in librbd's format,
+// one with `journal.append` (librbd's form when require_osd_release is
+// octopus or later) and one with `journal.guard_append` then APPEND (its
+// older compat form). Native librados `exec`, librados reads, `rbd journal
+// info`, `status` and `inspect` and a native librbd journal replay on lock
+// acquisition observe each step independently. Finally, in one bounded
+// concurrent session, native librbd keeps the image open read-write while
+// the exclusive lock goes native -> Go -> native through librbd's own lock
+// notifications: Go appends three entries under its own tag (two submitted
+// from concurrent goroutines; their wire overlap is not observed) while
+// native aio writes wait for the lock, applies them to the data objects and commits the image
+// client's position, and native librbd then appends its queued writes under
+// a new tag. The client cannot express FADVISE_DONTNEED, so the compat
+// append form sends APPEND without it (an OSD cache hint only).
+//
+// Simultaneous native and Go appends to one image journal do not exist in
+// a valid configuration at ceph/ceph/blob/v20.2.4/src/, so the session
+// records the ownership restriction instead of an overlap. librbd appends
+// only while it owns the exclusive lock: a write without the lock is
+// queued by exclusive_lock::ImageDispatch::needs_exclusive_lock
+// (librbd/exclusive_lock/ImageDispatch.cc); the journal is opened and its
+// local tag allocated only after the lock is acquired
+// (librbd/exclusive_lock/PostAcquireRequest.cc send_open_journal,
+// send_allocate_journal_tag); and a release flushes in-flight I/O and
+// closes the journal, flushing its appends, before it unlocks
+// (librbd/exclusive_lock/PreReleaseRequest.cc send_flush_io,
+// send_close_journal, then send_unlock). The lock is an exclusive
+// cls_lock on rbd_header.<id>, and cls_journal's append checks no lock
+// (see the guarded append below), so a second appender is excluded only
+// by that client protocol. A replay could not use one either:
+// journal::JournalPlayer replays one tag at a time and, when an entry of a
+// newer tag reaches the playback position, takes the older tag as ended
+// and prunes its later entries as stale (journal/JournalPlayer.cc
+// verify_playback_ready, prune_tag). The session observes the restriction:
+// right before Go's release every journal object of set 0 is its bytes at
+// Go's acquisition followed by Go's entries alone, every native aio write
+// was submitted before Go sent its unlock and completed after it, and the
+// native entries are under the tag allocated on reacquisition, whose
+// predecessor is Go's last entry. Queued lock waiting is not concurrent
+// execution: the original requirement of independent simultaneous native
+// and Go appenders is not met, and cannot be met with valid ownership.
+// Not covered: a Go consumer replaying or mirroring entries, object sets
+// beyond set 0, trimming, events other than AioWrite and AioDiscard, a
+// separate journal pool, more than one handoff cycle, native replay of Go
+// entries during a live reacquisition, and multi-OSD or EC pools.
+//
+// Everything journal-specific below is test-only consumer logic: the
+// cls_journal encodings, the Entry framing, the librbd EventEntry,
+// ClientData and TagData encodings, the commit-position rule, the tag
+// allocation and the append protocol. The product carries raw class names,
+// inputs and outputs, raw notify payloads and acknowledgements and raw object
+// bytes only. Encodings restate the pinned cls/journal/cls_journal.cc,
+// cls/journal/cls_journal_client.cc, cls/journal/cls_journal_types.cc,
+// journal/Entry.cc, journal/JournalMetadata.cc, journal/JournalRecorder.cc,
+// journal/ObjectRecorder.cc, journal/Journaler.cc, librbd/Journal.cc,
+// librbd/journal/CreateRequest.cc, librbd/journal/Types.{h,cc},
+// tools/rbd/action/Journal.cc and include/utime.h (LGPL-2.1 references; no
+// code copied).
+//
 //scenario:covers RBD underlying I/O
 //fixture:isolated creates a journaling image in the fixture's RBD pool and writes journal entries; image not removed
 func TestCephRBDJournalIntegration(t *testing.T) {

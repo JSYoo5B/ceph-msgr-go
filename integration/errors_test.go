@@ -17,6 +17,9 @@ import (
 	"time"
 )
 
+// TestCephRejectedKeyIntegration checks the server rejection code for one
+// incorrect credential without exercising key rotation.
+//
 //scenario:covers Messenger/CephX
 //fixture:shareable authentication with a corrupted key is refused; changes nothing
 func TestCephRejectedKeyIntegration(t *testing.T) {
@@ -48,6 +51,9 @@ func TestCephRejectedKeyIntegration(t *testing.T) {
 	}
 }
 
+// TestCephCommandErrorsAndBinaryOutputIntegration checks server status for an
+// unknown command and binary PG map output without interpreting the map.
+//
 //spec:live MON/MGR commands
 //scenario:covers CLIENT to MON/MGR
 //fixture:shareable unknown-command refusals and pg getmap reads only
@@ -73,6 +79,9 @@ func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {
 	}
 }
 
+// TestCephReadOnlyPermissionsIntegration verifies a read and a denied write
+// under the fixture identity, covering only its assigned caps.
+//
 //scenario:covers Messenger/CephX
 //fixture:shareable reads, plus config set and pg scrub refused with -13; changes nothing
 func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
@@ -117,6 +126,9 @@ func TestCephReadOnlyPermissionsIntegration(t *testing.T) {
 	}
 }
 
+// TestCephBinaryBulkInputIntegration reads back the binary config-key value
+// sent as bulk input, covering the disposable key only.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated writes config-key ceph-msgr-go-integration and never removes it
 func TestCephBinaryBulkInputIntegration(t *testing.T) {

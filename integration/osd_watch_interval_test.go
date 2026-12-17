@@ -22,6 +22,7 @@ import (
 // still shows the registration. An explicit RECONNECT on a newer connection
 // restores it and Ping succeeds again. Nothing is re-registered automatically.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated kills a replica OSD; recovery waits active+clean without a pg_temp proof and rewrites the fixture object
 func TestCephOSDWatchIntervalChangeIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") || isReplicatedPGFixtureProfile() {

@@ -30,6 +30,9 @@ func fixtureFDCount() int {
 	return len(entries)
 }
 
+// TestCephRepeatedShutdownUnderTrafficIntegration checks responses and close
+// outcomes during the configured shutdown cycles under concurrent traffic.
+//
 //scenario:covers Messenger/CephX
 //fixture:shareable sends status and pg stat reads while repeatedly closing its own clients
 func TestCephRepeatedShutdownUnderTrafficIntegration(t *testing.T) {

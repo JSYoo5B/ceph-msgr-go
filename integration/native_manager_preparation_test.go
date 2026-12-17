@@ -16,6 +16,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephNativeManagerPreparationIntegration checks native manager readiness
+// and standby state on the isolated preparation fixture before client traffic.
+//
 //scenario:suite mon-mgr.aes-svc-aes256k.ip4.native-mgr-preparation-1 key=aes service=aes256k family=4 stress= native_mgr_preparation=1
 //scenario:covers CLIENT to MON/MGR
 //scenario:covers Daemon-to-daemon

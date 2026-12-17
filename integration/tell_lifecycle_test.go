@@ -17,6 +17,9 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
+// TestCephTellRecoveryIntegration compares Tell replies after recovery with
+// the native version oracle for the selected targets.
+//
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated runs mgr fail on the active MGR; not restored
 func TestCephTellRecoveryIntegration(t *testing.T) {

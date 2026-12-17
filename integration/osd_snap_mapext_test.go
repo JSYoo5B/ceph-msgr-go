@@ -72,6 +72,7 @@ func mapExtRangeOracle(t *testing.T, ctx context.Context, object string, offset,
 // physical usage. Without the staged helper (CEPH_MSGR_TEST_MAPEXT_ORACLE) the
 // test skips and proves nothing. Not verified: EC and compounds.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated allocates self-managed snaps on the shared fixture pool, leaving its selfmanaged_snaps flag set
 func TestCephOSDSnapshotMapExtIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_NATIVE_MAPEXT_ORACLE") != "1" {

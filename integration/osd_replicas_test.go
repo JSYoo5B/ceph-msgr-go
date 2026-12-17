@@ -22,6 +22,7 @@ import (
 // read there returns the committed bytes with the original user version and
 // nanosecond mtime, while a second native read shows no further write.
 //
+//scenario:covers CLIENT to OSD
 //fixture:isolated kills and restarts the primary OSD; clean wait lacks a pg_temp proof; rewrites the fixture object unverified
 func TestCephOSDReplicasIntegration(t *testing.T) {
 	if !nativeProfile().blueStore("3") {

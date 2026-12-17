@@ -206,6 +206,9 @@ func TestCephOSDIOIntegration(t *testing.T) {
 	t.Logf("native stat2 and %d binary bytes matched; partial/EOF/ENOENT and eight concurrent requests passed", len(data))
 }
 
+// TestCephOSDRenewalIntegration checks an object read after ticket renewal and
+// the shutdown outcome on that OSD session.
+//
 //scenario:covers Messenger/CephX
 //fixture:shareable reads the fixture object and renews and closes client sessions only
 func TestCephOSDRenewalIntegration(t *testing.T) {
@@ -242,6 +245,9 @@ func TestCephOSDRenewalIntegration(t *testing.T) {
 	t.Log("OSD service ticket renewed; new session kept request identity and native read bytes; parent shutdown rejected later I/O")
 }
 
+// TestCephOSDUnsupportedFeaturesIntegration requires refusal of the injected
+// CRUSH requirement on the isolated legacy profile.
+//
 //scenario:covers Messenger/CephX
 //fixture:isolated sets crush tunables optimal and back to legacy without waiting for clean PGs or proving the baseline
 func TestCephOSDUnsupportedFeaturesIntegration(t *testing.T) {

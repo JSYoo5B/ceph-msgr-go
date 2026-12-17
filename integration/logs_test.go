@@ -65,6 +65,9 @@ func waitLogEntry(t *testing.T, ctx context.Context, stream *control.LogStream, 
 	}
 }
 
+// TestCephLogWatchIntegration checks subscription delivery against the native
+// log oracle and refusal of a duplicate watch on the same client.
+//
 //spec:live MON subscriptions
 //scenario:covers CLIENT to MON/MGR
 //fixture:isolated appends cluster log entries and reads log history from version 1; the start-state check omits the log

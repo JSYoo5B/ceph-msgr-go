@@ -17,6 +17,10 @@ import (
 	"time"
 )
 
+// TestCephOSDMutationCloseIntegration blocks reply delivery and checks
+// mutation outcomes against native state after Close without assuming
+// rollback.
+//
 //scenario:covers Messenger/CephX
 //fixture:isolated appends to the shared fixture object; recovery rewrites bytes and mtime only, version not restored
 func TestCephOSDMutationCloseIntegration(t *testing.T) {

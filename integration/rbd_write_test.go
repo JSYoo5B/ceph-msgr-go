@@ -28,30 +28,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// TestCephRBDWriteIntegration checks that the explicit OSD API carries the
-// Messenger I/O of an RBD writer, against a second image created by native
-// librbd in the RBD base fixture's owned pool: data-object writes under the
-// image's self-managed SnapContext (the OSD clones what the snapshot still
-// needs), rbd class header mutations (set_size, metadata_set), a lock-class
-// exclusive lock in librbd's managed-lock format, and a header-update notify
-// that librbd acknowledges and acts on. Native librbd and librados observe
-// every step independently. cls_lock stores the locker address in legacy form
-// while the OSD lists the Go watch as MSGR2; librbd compares the legacy
-// strings, so its managed-lock liveness rule holds for a Go owner. librbd
-// keeps a cached size after a foreign set_size until a header-update notify
-// (ImageState::refresh_if_required). Not covered: Go snapshot creation,
-// trim, discard, write-same or compare-and-write, break_lock and shared locks,
-// concurrent Go and librbd writers, and uncertain outcomes or daemon faults.
-//
-// Everything RBD-specific below is test-only consumer logic: the striping
-// map, the SnapContext taken from the header, class and lock encodings and
-// decodings, and the clone model. The product carries raw class names,
-// inputs and outputs, raw object bytes and the caller's SnapContext only.
-// Encodings restate the pinned cls/rbd/cls_rbd.cc, cls/lock/cls_lock_ops.h,
-// cls/lock/cls_lock_types.h, cls/lock/cls_lock.cc, msg/msg_types.h,
-// librbd/managed_lock/Utils.cc, librbd/io/ObjectRequest.cc and
-// librbd/WatchNotifyTypes.cc (LGPL-2.1 references; no code copied).
-
 const (
 	// RBD_LOCK_NAME (include/rbd_types.h) and the managed-lock tag and
 	// cookie prefix (librbd/managed_lock/Utils.cc).
@@ -610,6 +586,30 @@ func waitRBDWriteState(ctx context.Context, path, phase string, finished <-chan 
 	}
 }
 
+// TestCephRBDWriteIntegration checks that the explicit OSD API carries the
+// Messenger I/O of an RBD writer, against a second image created by native
+// librbd in the RBD base fixture's owned pool: data-object writes under the
+// image's self-managed SnapContext (the OSD clones what the snapshot still
+// needs), rbd class header mutations (set_size, metadata_set), a lock-class
+// exclusive lock in librbd's managed-lock format, and a header-update notify
+// that librbd acknowledges and acts on. Native librbd and librados observe
+// every step independently. cls_lock stores the locker address in legacy form
+// while the OSD lists the Go watch as MSGR2; librbd compares the legacy
+// strings, so its managed-lock liveness rule holds for a Go owner. librbd
+// keeps a cached size after a foreign set_size until a header-update notify
+// (ImageState::refresh_if_required). Not covered: Go snapshot creation,
+// trim, discard, write-same or compare-and-write, break_lock and shared locks,
+// concurrent Go and librbd writers, and uncertain outcomes or daemon faults.
+//
+// Everything RBD-specific below is test-only consumer logic: the striping
+// map, the SnapContext taken from the header, class and lock encodings and
+// decodings, and the clone model. The product carries raw class names,
+// inputs and outputs, raw object bytes and the caller's SnapContext only.
+// Encodings restate the pinned cls/rbd/cls_rbd.cc, cls/lock/cls_lock_ops.h,
+// cls/lock/cls_lock_types.h, cls/lock/cls_lock.cc, msg/msg_types.h,
+// librbd/managed_lock/Utils.cc, librbd/io/ObjectRequest.cc and
+// librbd/WatchNotifyTypes.cc (LGPL-2.1 references; no code copied).
+//
 //scenario:covers RBD underlying I/O
 //fixture:isolated creates and writes an image in the fixture's RBD pool, resizes and locks it; image not removed
 func TestCephRBDWriteIntegration(t *testing.T) {

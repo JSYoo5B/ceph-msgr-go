@@ -37,6 +37,9 @@ func mappedOracleEndpoints(t *testing.T, role string, endpoints []string, names 
 	return seen
 }
 
+// TestCephMappedAddressIntegration compares mapped address handling with the
+// native oracle on the configured IPv6 network.
+//
 //scenario:suite mon-mgr.aes256k.ip6.mapped-1 key=aes256k service=aes256k family=6 stress= mapped=1
 //scenario:covers Messenger/CephX
 //fixture:isolated its lifecycle subtest runs mgr fail; the active MGR is not restored
