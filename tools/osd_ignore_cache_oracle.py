@@ -18,7 +18,7 @@ import sys
 
 import osd_mutation_oracle as mutation
 
-COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
+from native_env import COMMIT
 NAMESPACE = "cache-probe"
 OBJECTS = ("miss", "write-normal", "write-ignore", "delete-normal", "delete-ignore")
 BASE = b"base\x00\xff\x80\ncache-proof"

@@ -16,12 +16,30 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 	// Offline vectors predate the CRUSH_V2 admission bit. Early request-only
 	// v8 vectors also predate HASHPSPOOL admission.
 	base := supported &^ (1 << 36)
-	for name, mask := range map[string]uint64{
+	mon, _ := handshakeFeatures(1, nil)
+	masks := map[string]uint64{
 		"OSDFeatures":                   base,
 		"replicatedPGV8Features":        base | (replicatedPGV8Features &^ (1 << 30)),
 		"replicatedPGReplyV8Features":   base | replicatedPGReplyV8Features,
 		"replicatedPGRequestV9Features": base | replicatedPGRequestV9Features,
-	} {
+		"MDSMonFeatures":                MDSMonFeatures,
+		"MDSOSDFeatures":                MDSOSDFeatures,
+		"MDSPeerFeatures":               MDSPeerFeatures,
+		"MgrOSDPeerFeatures":            MgrOSDPeerFeatures,
+		"MgrOSDPeerRequiredFeatures":    MgrOSDPeerRequiredFeatures,
+		"MonClientPeerFeatures":         MonClientPeerFeatures,
+		"MonMDSPeerFeatures":            MonMDSPeerFeatures,
+		"MonMgrPeerFeatures":            MonMgrPeerFeatures,
+		"MonOSDPeerFeatures":            MonOSDPeerFeatures,
+		"MonPeerFeatures":               MonPeerFeatures,
+		"OSDMonFeatures":                OSDMonFeatures,
+		"OSDPublicFeatures":             OSDPublicFeatures,
+		"offlineMonFeatures":            mon &^ (1 << 36),
+	}
+	if strings.Count(string(data), "constexpr std::uint64_t ") != len(masks) {
+		t.Fatal("native feature set differs from policy table")
+	}
+	for name, mask := range masks {
 		var bits []string
 		for i := 0; i < 64; i++ {
 			if mask>>i&1 != 0 {

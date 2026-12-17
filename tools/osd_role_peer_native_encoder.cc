@@ -17,6 +17,7 @@
 //   redirect), MOSDBackoff BLOCK and UNBLOCK, MWatchNotify NOTIFY,
 //   NOTIFY_COMPLETE and DISCONNECT, MCommandReply and MOSDMap 4/3.
 // All values are synthetic constants; none belongs to a cluster.
+#include "native_features.h"
 #include "common/ceph_argparse.h"
 #include "common/ceph_context.h"
 #include "common/common_init.h"
@@ -39,7 +40,7 @@ namespace {
 CephContext* context = nullptr;
 const char* fsid_text = "00112233-4455-6677-8899-aabbccddeeff";
 // Go session.OSDPublicFeatures: the OSD-role public session mask.
-const uint64_t public_features = 0x2f06040010a0bb36ULL;
+const uint64_t public_features = native_policy::OSDPublicFeatures;
 const uint64_t all_features = CEPH_FEATURES_ALL;
 
 void require(bool condition, const char* reason) {

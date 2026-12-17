@@ -12,11 +12,8 @@ import sys
 # https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/mon/OSDMonitor.cc#L4609
 # Native MON/OSD senders re-encode maps with canonical features intersected with
 # peer features; this oracle does not substitute Ceph's all-features mask.
-FEATURES = sum(1 << bit for bit in (1, 2, 4, 5, 8, 9, 15, 23, 28, 42, 57, 59, 61))
-# MON now negotiates the implemented PGID64 wire capability (9), but not the
-# OSD object-locator capability (8). PGPOOL3/OSDMAP_ENC/INCSUBOSDMAP remain absent.
-MON_FEATURES = (FEATURES & ~(1 << 8)) | sum(
-    1 << bit for bit in (18, 25, 41, 48, 58))
+from native_features import FEATURES as OSD_MASKS, MON_FEATURES
+FEATURES = OSD_MASKS[6]
 PEER_FEATURES = {"osd": FEATURES, "mon": MON_FEATURES}
 MAX_MAP_BYTES = 2**20
 # ceph-dencoder adds RESERVED itself before encoding. Its set_features parser

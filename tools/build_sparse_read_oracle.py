@@ -13,9 +13,8 @@ from pathlib import Path
 import re
 import subprocess
 
-COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
+from native_env import COMMIT, IMAGE
 COMPILER = "/opt/rh/gcc-toolset-14/root/usr/bin/g++"
-IMAGE = "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9"
 
 
 def sha256(path):
