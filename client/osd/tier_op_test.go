@@ -31,7 +31,7 @@ func tierTestRequest(code Opcode) Request {
 }
 
 func TestOSDTierOperationPreflight(t *testing.T) {
-	o := backoffUnitConnection()
+	o := preflightConnection()
 	// Tier operations need neither EnableOSDCachePools nor bit 35.
 	if o.client.options.EnableOSDCachePools || o.features&osdproto.FeatureCachePool != 0 {
 		t.Fatal("unit connection unexpectedly carries the cache-pool capability")
@@ -42,7 +42,7 @@ func TestOSDTierOperationPreflight(t *testing.T) {
 			t.Fatalf("%#x native shape refused: %v", code, err)
 		}
 	}
-	for _, r := range []Request{{Operations: []Operation{{Code: Read, Length: 1}}}, {Operations: []Operation{{Code: SetChunk}}}} {
+	for _, r := range []Request{{Operations: []Operation{{Code: Read, Length: 1}}}, {Operations: []Operation{setChunkTestOperation()}}} {
 		if err := o.checkOptions(r); err != nil {
 			t.Fatal("request without a tier operation changed", err)
 		}

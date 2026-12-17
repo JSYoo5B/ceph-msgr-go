@@ -105,7 +105,7 @@ func TestOSDChecksumCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 			}
 		})
 	}
-	o := backoffUnitConnection()
+	o := preflightConnection()
 	r := checksumCompoundInput()
 	r.Placement = &Placement{Erasure: true}
 	if err := o.checkOptions(r); !errors.Is(err, osdproto.ErrRequest) {

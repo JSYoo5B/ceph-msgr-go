@@ -186,16 +186,19 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 }
 
 func TestOSDEnforceSnapContextBoundAndFalsePreflight(t *testing.T) {
-	o := backoffUnitConnection()
+	o := preflightConnection()
 	r := Request{EnforceSnapContext: true, Operations: []Operation{{Code: WriteFull}}, SnapContext: SnapContext{Snapshots: make([]uint64, 1024)}}
 	if err := o.checkOptions(r); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("snapshot frame bound ignored", err)
 	}
 	r.EnforceSnapContext = false
-	if err := o.checkOptions(r); err != nil {
-		t.Fatal("false changed ordinary preflight", err)
+	if _, err := o.requestInput(r); err != nil {
+		t.Fatal("false changed ordinary input validation", err)
 	}
-	for _, ops := range [][]Operation{{{Code: WriteFull}}, {{Code: Rollback, Snapshot: 4}}, {{Code: Call, Class: ClassInput{Mode: CallWrite}}}} {
+	if err := o.checkOptions(r); !errors.Is(err, wire.ErrLimit) {
+		t.Fatal("oversized snapshot vector escaped the common frame limit", err)
+	}
+	for _, ops := range [][]Operation{{{Code: WriteFull}}, {{Code: Rollback, Snapshot: 4}}, {{Code: Call, Class: ClassInput{Class: "example", Method: "write", Mode: CallWrite, MaxOutputBytes: 64}}}} {
 		if err := o.checkOptions(Request{EnforceSnapContext: true, Operations: ops}); err != nil {
 			t.Fatal("valid writing mode refused", ops, err)
 		}

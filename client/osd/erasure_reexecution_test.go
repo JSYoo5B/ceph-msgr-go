@@ -40,7 +40,7 @@ func TestOSDErasureReexecutedVectorRefusedBeforeAdmission(t *testing.T) {
 	}
 	for name, ops := range refused {
 		t.Run(name, func(t *testing.T) {
-			o := backoffUnitConnection()
+			o := preflightConnection()
 			o.client.core.Calls = make(chan struct{}, 1)
 			o.client.core.Calls <- struct{}{}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -55,7 +55,7 @@ func TestOSDErasureReexecutedVectorRefusedBeforeAdmission(t *testing.T) {
 			}
 		})
 	}
-	o := backoffUnitConnection()
+	o := preflightConnection()
 	for name, ops := range admitted {
 		if err := o.checkOptions(request(ops, true)); err != nil {
 			t.Fatal("an admitted EC vector refused", name, err)

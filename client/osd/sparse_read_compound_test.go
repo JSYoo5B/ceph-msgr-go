@@ -100,7 +100,8 @@ func TestOSDSparseReadCompoundRefusesScopeBeforeSharedAdmission(t *testing.T) {
 			}
 		})
 	}
-	o := backoffUnitConnection()
+	o := preflightConnection()
+	o.client.options.MaxFrameSize = 16384
 	r := sparseReadCompoundInput()
 	r.Placement = &Placement{Erasure: true}
 	if err := o.checkOptions(r); !errors.Is(err, osdproto.ErrRequest) {
