@@ -252,7 +252,7 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) (err error) 
 		var failures []error
 		for _, address := range mapSnapshot.Addresses {
 			linked, release := c.LinkedContext(ctx)
-			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, policy.ServiceAuth{Authorizer: authorizer})
+			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, policy.PeerID(mapSnapshot.GlobalID), policy.ServiceAuth{Authorizer: authorizer})
 			release()
 			if err != nil {
 				if err := ctx.Err(); err != nil {

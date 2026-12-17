@@ -173,14 +173,10 @@ func (c *Core) LinkedContext(ctx context.Context) (context.Context, func()) {
 // clients, and both admit lossy clients without registering them
 // (src/ceph_mon.cc, src/mgr/DaemonServer.cc stateless_server), so their
 // source address fences nothing.
-func (c *Core) Open(ctx context.Context, endpoint string, address ceph.Address, role uint8, id uint64, auth messenger.Authenticator) (*messenger.Transport, error) {
+func (c *Core) Open(ctx context.Context, endpoint string, address ceph.Address, role uint8, peerID *uint64, auth messenger.Authenticator) (*messenger.Transport, error) {
 	conn, address, err := c.DialPeer(ctx, endpoint, address)
 	if err != nil {
 		return nil, err
-	}
-	var peerID *uint64
-	if role == uint8(ceph.EntityTypeOSD) || id != 0 {
-		peerID = &id
 	}
 	return policy.Handshake(ctx, conn, policy.DialOptions{Target: address,
 		Role:    role,
@@ -197,14 +193,10 @@ func (c *Core) Open(ctx context.Context, endpoint string, address ceph.Address, 
 // identifies as that instance, so an exact blocklist entry for its address
 // (a librbd lock break's entry from a lock record, or an MDS eviction's)
 // fences all of them, including those opened later by this client.
-func (c *Core) OpenInstance(ctx context.Context, endpoint string, address ceph.Address, role uint8, id uint64, auth messenger.Authenticator) (*messenger.Transport, error) {
+func (c *Core) OpenInstance(ctx context.Context, endpoint string, address ceph.Address, role uint8, peerID *uint64, auth messenger.Authenticator) (*messenger.Transport, error) {
 	conn, address, err := c.DialPeer(ctx, endpoint, address)
 	if err != nil {
 		return nil, err
-	}
-	var peerID *uint64
-	if role == uint8(ceph.EntityTypeOSD) || id != 0 {
-		peerID = &id
 	}
 	return policy.HandshakeInstance(ctx, conn, policy.DialOptions{Target: address,
 		Instance: c.Instance,

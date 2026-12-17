@@ -46,7 +46,7 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 		c.Mu.Lock()
 		attempt := monAttempt{target: candidateTarget, auth: connect.CopyAuth(c.Auth), authEpoch: c.MonMap.AuthEpoch, knownEpoch: c.MonMap.Epoch != 0, refreshedBefore: c.authRefreshed[candidateTarget.Endpoint], barrierRetried: barrierRetried[candidateTarget]}
 		c.Mu.Unlock()
-		transport, err := c.Open(linked, candidateTarget.Endpoint, candidateTarget.Address, 1, 0, c.Config.MonAuth(attempt.auth))
+		transport, err := c.Open(linked, candidateTarget.Endpoint, candidateTarget.Address, 1, nil, c.Config.MonAuth(attempt.auth))
 		if err != nil {
 			release()
 			failures = append(failures, err)

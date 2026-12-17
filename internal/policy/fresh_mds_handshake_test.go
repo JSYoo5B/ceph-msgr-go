@@ -21,13 +21,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
-// All optional policy seams are deliberately enabled. The MDS entry point must
-// retain its fixed masks regardless of authentication wrappers or OSD options.
-type mixedFreshMDSAuth struct{ ServiceAuth }
-
-func (mixedFreshMDSAuth) mdsMapsMON() bool        { return true }
-func (mixedFreshMDSAuth) replicatedPGV8MON() bool { return true }
-
 func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 	for _, kind := range []uint16{cephx.AES, cephx.AES256K} {
 		for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
@@ -66,10 +59,12 @@ func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 					defer cancel()
 					tr, err := HandshakeFreshMDS(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
 						Instance: nil,
-						Auth:     mixedFreshMDSAuth{auth},
-						Mode:     mode,
-						Limit:    4096,
-						Timeout:  time.Second}, rank)
+						Auth:     auth,
+						// A fresh MDS always uses its fixed masks.
+						Profile: Profile{MonMaps: true, MonPG: true, PG: true, Reply: true},
+						Mode:    mode,
+						Limit:   4096,
+						Timeout: time.Second}, rank)
 					if err != nil || tr == nil {
 						t.Fatal("fresh MDS handshake failed", err)
 					}

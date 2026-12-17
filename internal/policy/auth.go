@@ -74,7 +74,6 @@ func (a ServiceAuth) replicatedPGReplyV8() bool {
 	return a.ReplicatedPGReplyV8 || a.ReplicatedPGRequestV9
 }
 func (a ServiceAuth) replicatedPGRequestV9() bool { return a.ReplicatedPGRequestV9 }
-func (a ServiceAuth) osdCachePools() bool         { return a.OSDCachePools }
 
 func (a ServiceAuth) Method() uint32                { return ceph.AuthMethodCephX }
 func (a ServiceAuth) Initial() ([]byte, error)      { return a.Authorizer.Payload(nil) }
@@ -89,9 +88,6 @@ func (a ServiceAuth) entityType() uint8 {
 		return uint8(ceph.EntityTypeClient)
 	}
 	return a.entity
-}
-func (a ServiceAuth) clientIdentName() (uint64, bool) {
-	return a.rank, a.entity == uint8(ceph.EntityTypeMon)
 }
 
 // Profile contains only the capabilities selected for a single dial.

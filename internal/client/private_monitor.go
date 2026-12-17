@@ -49,7 +49,7 @@ func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid [16]byt
 	}
 	setup, release := c.LinkedContext(ctx)
 	defer release()
-	peerTransport, err := c.Open(setup, connect.DialAddress(address), address, 1, 0, c.Config.MonAuth(auth))
+	peerTransport, err := c.Open(setup, connect.DialAddress(address), address, 1, nil, c.Config.MonAuth(auth))
 	if err != nil {
 		return nil, err
 	}
