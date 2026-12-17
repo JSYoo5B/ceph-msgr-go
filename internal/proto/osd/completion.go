@@ -105,7 +105,8 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 			return errors.New("OSD successful vector contains a failed ordinary operation")
 		}
 		success := i < prefix && op.Result >= 0 && (reply.Result >= 0 || op.PayloadLength != 0)
-		rawFailure := !redirect && (requested.Code == ceph.OSDOpRead || requested.Code == ceph.OSDOpCall && op.Result < 0)
+		failedRead := requested.Code == ceph.OSDOpRead && i == prefix && requested.Flags&OpFailOK == 0
+		rawFailure := !redirect && op.Result < 0 && (failedRead || requested.Code == ceph.OSDOpCall && i <= prefix)
 		if !success && op.PayloadLength != 0 && !rawFailure {
 			return errFailedOutput
 		}

@@ -90,8 +90,11 @@
 //
 // Failed operations and redirects carry no output. Earlier successful
 // operations may retain output when a later operation fails the vector.
-// Two failures can retain bounded raw bytes. READ can fail its digest
-// check after reading data. CALL can retain the method's output. These
-// exceptions follow Ceph v20.2.4 PrimaryLogPG.cc (do_read, method output
-// length and RETURNVEC handling). Neither establishes successful completion.
+// Two failures can retain bounded raw bytes (Ceph v20.2.4,
+// src/osd/PrimaryLogPG.cc). A terminal failed READ can retain data from
+// do_read's asynchronous EC path. FillInVerifyExtent::finish sets -EIO
+// and zero length on a digest mismatch without clearing the output buffer
+// (lines 5398-5418, 5874-5894). A failed CALL can retain method output
+// (method output length and RETURNVEC handling, lines 6257 and 4287-4306).
+// Neither exception establishes successful completion.
 package osd

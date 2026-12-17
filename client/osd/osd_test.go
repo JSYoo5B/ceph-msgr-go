@@ -86,6 +86,10 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	t.Helper()
 	// Synthetic reply for lifetime/correlation tests, not an interoperability
 	// oracle. Independent native object results are checked by integration tests.
+	var data []byte
+	if code >= 0 {
+		data = []byte{42}
+	}
 	e := wire.Encoder{}
 	e.String("object")
 	e.U8(1)
@@ -104,7 +108,7 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	e.U64(1)
 	e.U64(0)
 	e.U32(0)
-	e.U32(1)
+	e.U32(uint32(len(data)))
 	e.U32(0)
 	e.U32(0)
 	e.U64(0)
@@ -126,7 +130,7 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	e.U64(0)
 	p.seq++
 	m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2,
-		Transaction: request.Transaction, Sequence: p.seq, Front: e.Data, Data: []byte{42}}
+		Transaction: request.Transaction, Sequence: p.seq, Front: e.Data, Data: data}
 	if err := p.writer.Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}

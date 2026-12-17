@@ -407,8 +407,9 @@ type Version struct {
 }
 
 // OperationResult preserves each operation's wire metadata and raw output.
-// Decoded output values are populated only after reply validation. On an
-// uncertain outcome use Data for diagnostics.
+// Connection.Request populates decoded values only after reply validation.
+// The daemon/mds ObjectSession.Request path can return unvalidated decoded
+// values on an uncertain outcome. In that case use only Data for diagnostics.
 // Read and CompareExtent may report a shorter Length at EOF. CompareExtent
 // compares bytes beyond EOF with zero without returning a payload.
 // Stat's bytes describe size and mtime; this layer does not convert them into a
