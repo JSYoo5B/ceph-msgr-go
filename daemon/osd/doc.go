@@ -19,42 +19,42 @@
 // (7f793731f1b39eb4f465e960113d2363c311b964). Files, each cited below by its
 // path and the function a fact comes from:
 //
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_osd.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mds.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/osd/ECMsgTypes.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/osd_types.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/mon_types.h
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Policy.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Message.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/osd/OSD.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/OSD.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/PG.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/PeeringState.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/ReplicatedBackend.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/osd_types.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/OSDMap.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/Watch.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/osd/scrubber/scrub_machine.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/scrubber/scrub_reservations.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/scrubber/pg_scrubber.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/MonCap.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mgr/ClusterState.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/auth/AuthRegistry.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/include/ceph_features.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/include/ceph_fs.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/include/encoding.h
-//   - https://github.com/ceph/ceph/tree/v20.2.4/src/messages (message
+//   - ceph/ceph/blob/v20.2.4/src/ceph_osd.cc,
+//     ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
+//     ceph/ceph/blob/v20.2.4/src/ceph_mds.cc
+//   - ceph/ceph/blob/v20.2.4/src/osd/ECMsgTypes.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/osd_types.h,
+//     ceph/ceph/blob/v20.2.4/src/mon/mon_types.h
+//   - ceph/ceph/blob/v20.2.4/src/msg/Policy.h,
+//     ceph/ceph/blob/v20.2.4/src/msg/Message.h,
+//     ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
+//   - ceph/ceph/blob/v20.2.4/src/osd/OSD.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/OSD.h,
+//     ceph/ceph/blob/v20.2.4/src/osd/PG.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/PeeringState.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/ReplicatedBackend.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/osd_types.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/OSDMap.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/Watch.cc
+//   - ceph/ceph/blob/v20.2.4/src/osd/scrubber/scrub_machine.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/scrubber/scrub_reservations.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/scrubber/pg_scrubber.cc
+//   - ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/MonCap.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc
+//   - ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
+//     ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc,
+//     ceph/ceph/blob/v20.2.4/src/mgr/ClusterState.cc
+//   - ceph/ceph/blob/v20.2.4/src/auth/AuthRegistry.cc
+//   - ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc
+//   - ceph/ceph/blob/v20.2.4/src/include/ceph_features.h,
+//     ceph/ceph/blob/v20.2.4/src/include/ceph_fs.h,
+//     ceph/ceph/blob/v20.2.4/src/include/encoding.h
+//   - ceph/ceph/tree/v20.2.4/src/messages (message
 //     headers, each named by its class)
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/common/options/global.yaml.in
+//   - ceph/ceph/blob/v20.2.4/src/common/options/global.yaml.in
 //
 // Paths below are relative to src/ of that tag.
 //
@@ -103,7 +103,7 @@
 //     connections per peer and direction; servers stateless_server(0), clients
 //     lossy_client(0); nothing required.
 //   - Client or OSD objecter to OSD: the peer dials ms_public under its
-//     default policy (part 4). librados connects with
+//     default policy. librados connects with
 //     lossy_client(OSDREPLYMUX) (librados::RadosClient::connect), so a stock
 //     client requires OSDREPLYMUX (bit 12) of the OSD; an OSD's own client
 //     traffic leaves through ms_objecter as osd.<id> under the same policy.
@@ -397,10 +397,10 @@
 //   - MBackfillReserve: 5/4; 3/3 to a session without RECOVERY_RESERVATION_2
 //     (24), with RELEASE, REVOKE and REVOKE_TOOFULL collapsed to
 //     REJECT_TOOFULL.
-//   - MOSDOp (part 4): 9/3; 8 to a session without the full SERVER_SQUID mask;
+//   - MOSDOp: 9/3; 8 to a session without the full SERVER_SQUID mask;
 //     7 without RESEND_ON_SPLIT; 6 without NEW_OSDOP_ENCODING; 1 without
 //     OBJECTLOCATOR (MOSDOp::encode_payload).
-//   - MOSDOpReply (part 4): 8/2; 6 to a session without
+//   - MOSDOpReply: 8/2; 6 to a session without
 //     NEW_OSDOPREPLY_ENCODING; 1 without PGID64.
 //   - MMonSubscribe (part 1): 3/1; 0 to a session without SUBSCRIBE2
 //     (messages/MMonSubscribe.h lines 80-81), which the base mask always
@@ -575,7 +575,7 @@
 //   - The hb dispatcher drops anything other than CEPH_MSG_PING and
 //     MSG_OSD_PING.
 //
-// # Peering and replication messages (part 2)
+// # Peering and replication messages
 //
 // All on the cluster session. Each entry gives the type, the admitted version,
 // the identity fields the library decodes, the nested state it carries raw,
@@ -701,7 +701,7 @@
 // osd_backfill_scan_max (64 and 512) bound a primary's scan intervals, not the
 // digest a peer returns. Every PushOp travels in the front segment.
 //
-// # Client operation traffic at an accepting OSD (part 4)
+// # Client operation traffic at an accepting OSD
 //
 // A Go OSD role that is up and in becomes the target of client operations for
 // its PGs, so it cannot serve any placement without this family. Clients and

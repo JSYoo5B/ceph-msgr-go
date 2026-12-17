@@ -151,8 +151,7 @@ type rbdMirrorReceipt struct {
 		DestinationGroups    []string        `json:"destination_groups"`
 		DestinationStderr    []string        `json:"destination_snapshot_stderr"`
 	} `json:"journal_group_snapshot"`
-	// JournalFault and Migration are the journal-mode phases' receipts
-	// (rbd_mirror_journal_test.go).
+	// JournalFault and Migration are the journal-mode phases' receipts.
 	JournalFault rbdMirrorJournalFault `json:"journal_fault"`
 	Migration    rbdMirrorMigration    `json:"migration"`
 	Cleanup      struct {

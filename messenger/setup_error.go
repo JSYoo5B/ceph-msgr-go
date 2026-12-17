@@ -14,8 +14,8 @@ var ErrSessionPolicy = errors.New("ceph messenger: incompatible session policy")
 // RetryableSetupError applies the bootstrap retry policy before commands are
 // admitted. Network errors, EOF, closed sockets and endpoint deadlines are
 // retryable. Every joined cause must qualify; caller cancellation and other
-// refusals are not retryable. Check the caller context before retrying,
-// since its deadline is indistinguishable from an endpoint deadline.
+// refusals are not retryable. Check ctx.Err first because a caller deadline
+// can have the same error as an endpoint timeout.
 func RetryableSetupError(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false

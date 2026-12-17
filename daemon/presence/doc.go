@@ -1,8 +1,7 @@
-// Package presence declares what the daemon roles (daemon/mgr, daemon/osd
-// and daemon/mds) expose of one daemon identity's presence on the cluster
-// messenger: the admitted Identity, the local State with its Tickets and
-// RotatingKeys, and the causes that end a daemon (ErrIdentityChanged,
-// TerminalError). The role-neutral core those roles build on, which
+// Package presence defines shared daemon session types, messages and MGR listeners.
+// MGR uses Identity and State. OSD and MDS declare their own identity and
+// state types. MON also uses shared presence types but owns its endpoint.
+// The internal core for MGR, OSD and MDS
 // authenticates the CephX principal, keeps its global ID, tickets and
 // rotating service secrets, renews and refreshes them on the MON session it
 // reconnects, and ends the acceptors and dialed sessions registered with

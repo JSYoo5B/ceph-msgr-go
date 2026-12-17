@@ -10,12 +10,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
-// MON-role sessions (protocol stage 3). Policies, from
+// MON-role sessions. Policies, from
 // ceph/ceph/blob/v20.2.4/src/ceph_mon.cc and
 // ceph/ceph/blob/v20.2.4/src/msg/Policy.h:
 //
 //   - MON peers: lossless_peer_reuse(SERVER_LUMINOUS), the Lossless sessions
-//     of lossless.go, in both directions, authenticated by a MON-peer
+//     of messenger.Lossless, in both directions, authenticated by a MON-peer
 //     authorizer (cephx.NewMonPeerAuthorizer, cephx.NewMonPeerVerifier).
 //   - Clients and every other peer type at an accepting MON: stateless
 //     servers (Accept), authenticated by the AUTH_MODE_MON exchange

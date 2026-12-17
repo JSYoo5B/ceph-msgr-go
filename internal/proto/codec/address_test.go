@@ -1,17 +1,19 @@
-package ceph
+package codec
 
 import (
 	"encoding/hex"
 	"net/netip"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestIPv4AddressFixture(t *testing.T) {
-	a := Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}
+	a := ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}
 	e := wire.Encoder{}
-	a.Encode(&e)
+	EncodeAddress(&e, a)
 	const want = "0101011c00000002000000070000001000000002000ce4c00002010000000000000000"
 	if hex.EncodeToString(e.Data) != want {
 		t.Fatalf("address %x", e.Data)
@@ -32,7 +34,7 @@ func TestIPv6AddressFixture(t *testing.T) {
 		t.Fatal(a, d.Err())
 	}
 	e := wire.Encoder{}
-	a.Encode(&e)
+	EncodeAddress(&e, a)
 	if hex.EncodeToString(e.Data) != fixture {
 		t.Fatal("IPv6 encoding")
 	}
@@ -55,13 +57,13 @@ func TestMappedIPv6AddressFixture(t *testing.T) {
 				t.Fatal(err)
 			}
 			d := wire.NewDecoder(p)
-			want := Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.1]:3300"), FlowInfo: tc.flow, ScopeID: tc.scope}
+			want := ceph.Address{Type: 2, Nonce: 7, Endpoint: netip.MustParseAddrPort("[::ffff:192.0.2.1]:3300"), FlowInfo: tc.flow, ScopeID: tc.scope}
 			a := DecodeAddress(d)
 			if a != want || d.Done() != nil {
 				t.Fatal("mapped IPv6 fixture lost its wire identity", a, d.Err())
 			}
 			e := wire.Encoder{}
-			a.Encode(&e)
+			EncodeAddress(&e, a)
 			if hex.EncodeToString(e.Data) != tc.fixture {
 				t.Fatalf("mapped IPv6 sockaddr changed on encode: %x", e.Data)
 			}

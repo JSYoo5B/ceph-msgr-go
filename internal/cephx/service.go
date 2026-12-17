@@ -51,7 +51,7 @@ import (
 // Only the presented secret ID is looked up, through the caller's exact-ID
 // lookup. The all-ones secret ID, which native code resolves through the
 // service's own keyring entry instead of the rotating set, is refused,
-// except by a MON-peer verifier (NewMonPeerVerifier, mon_peer.go), which
+// except by a MON-peer verifier (NewMonPeerVerifier), which
 // resolves it through the consumer's mon. secret and nothing else; an
 // unknown ID never selects another available key.
 

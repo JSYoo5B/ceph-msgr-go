@@ -16,13 +16,13 @@ import (
 )
 
 // The fenced-hold cells continue the replica hold of
-// rbd_journal_held_test.go: the subject's append is applied at the primary P
+// the RBD journal held tests: the subject's append is applied at the primary P
 // and waits there for a paused replica (or, on the erasure-coded journal
 // pool, a paused shard) when the subject is fenced. The fence is librbd's:
 // the exact address of the subject's lock record goes into the OSDMap
 // blocklist, as librbd/managed_lock/BreakRequest.cc send_blocklist does,
 // and the fixture waits until P's PG has a map with the entry, as
-// wait_for_osd_map does for the breaker (integration/fixture/rbd_journal_fenced.go).
+// wait_for_osd_map does for the breaker (the RBD journal fenced helpers).
 // The lock record itself is not removed then: every write to the image
 // header waits for the same paused member, so native librbd's later
 // acquisition breaks it.
@@ -61,12 +61,12 @@ import (
 // erasure-coded cell, the one stat used to probe the fence, and leaving the
 // lock removal to native librbd. Not covered: a fence that reaches the
 // primary before the append (that is the forced-break pending cell of
-// rbd_journal_forced_break_pending_test.go), several held appends of the
+// TestCephRBDJournalForcedBreakPendingIntegration), several held appends of the
 // fenced owner (the fenced pending cells), and IP-wide or range blocklist
 // entries.
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 
 // TestCephRBDJournalFencedHoldIntegration fences the subject while its
 // append waits at P. After a watch ping the subject leases a pause of the
@@ -156,7 +156,7 @@ type nativeRBDBlock struct {
 }
 
 // nativeRBDJournalFence and nativeRBDJournalAlign mirror the fixture's
-// fence and align-primary receipts (integration/fixture/rbd_journal_fenced.go).
+// fence and align-primary receipts (the RBD journal fenced helpers).
 type nativeRBDJournalFence struct {
 	Address         string                   `json:"address"`
 	OSD             int32                    `json:"osd"`
@@ -306,7 +306,7 @@ func rbdJournalFencedReceipt(t *testing.T, s rbdJournalHeldSteps, action, key st
 }
 
 // rbdJournalReadOnlyAction is the fixture's classification of an action as
-// read-only (integration/fixture/rbd_journal.go rbdJournalReadOnly).
+// read-only (rbdJournalReadOnly).
 func rbdJournalReadOnlyAction(action string) bool { return strings.HasPrefix(action, "observe-") }
 
 // rbdJournalFenceProbe is the one request that probes a fence on the held

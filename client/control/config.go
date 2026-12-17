@@ -45,7 +45,7 @@ type ConfigOptions struct {
 type ConfigStream struct {
 	watch monSnapshotWatch[ConfigStream]
 
-	// Protected by client.mu.
+	// Protected by client.Core.Mu.
 	pending map[string]string // nil means no unread map; an empty map is valid.
 }
 

@@ -2,6 +2,7 @@ package messenger
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -17,8 +18,8 @@ type clientIdentification struct {
 
 func (i clientIdentification) payload() []byte {
 	e := wire.Encoder{}
-	ceph.EncodeAddresses(&e, i.addresses)
-	i.target.Encode(&e)
+	codec.EncodeAddresses(&e, i.addresses)
+	codec.EncodeAddress(&e, i.target)
 	e.U64(i.name)
 	e.U64(i.globalSeq)
 	e.U64(i.supported)
@@ -34,7 +35,7 @@ type serverIdentification struct {
 }
 
 func decodeServerIdentification(d *wire.Decoder) (serverIdentification, error) {
-	i := serverIdentification{ceph.DecodeAddresses(d), d.U64(), d.U64(), d.U64(), d.U64(), d.U64(), d.U64()}
+	i := serverIdentification{codec.DecodeAddresses(d), d.U64(), d.U64(), d.U64(), d.U64(), d.U64(), d.U64()}
 	if err := d.Done(); err != nil {
 		return i, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
@@ -42,7 +43,7 @@ func decodeServerIdentification(d *wire.Decoder) (serverIdentification, error) {
 }
 func decodeReconnectRequest(d *wire.Decoder) (reconnectRequest, error) {
 	var rc reconnectRequest
-	rc.addresses = ceph.DecodeAddresses(d)
+	rc.addresses = codec.DecodeAddresses(d)
 	rc.clientCookie, rc.serverCookie = d.U64(), d.U64()
 	rc.globalSeq, rc.connectSeq, rc.messageSeq = d.U64(), d.U64(), d.U64()
 	if err := d.Done(); err != nil {
@@ -53,7 +54,7 @@ func decodeReconnectRequest(d *wire.Decoder) (reconnectRequest, error) {
 
 func (rc reconnectRequest) payload() []byte {
 	e := wire.Encoder{}
-	ceph.EncodeAddresses(&e, rc.addresses)
+	codec.EncodeAddresses(&e, rc.addresses)
 	e.U64(rc.clientCookie)
 	e.U64(rc.serverCookie)
 	e.U64(rc.globalSeq)

@@ -15,7 +15,7 @@ import (
 )
 
 // capOSDRoleControl admits the OSD daemon-role acceptance
-// (integration/osd_role_control_test.go) on the ordinary one-OSD container
+// (TestCephOSDRoleControlIntegration) on the ordinary one-OSD container
 // fixture. Its test creates an extra OSD identity with `osd new` and its own
 // osd.<id> key, boots it from a Go OSDDaemon whose endpoints are listeners
 // on the test host, has the stock osd.0 heartbeat it, marks it down through

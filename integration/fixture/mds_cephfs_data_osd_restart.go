@@ -12,7 +12,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 )
 
-// The persistence cell of the writeback recipes (issue #10 checkpoint 2)
+// The persistence cell of the writeback recipes
 // restarts the single owned OSD of the DATA fixture once, after the test
 // consumer recorded which object writes completed, and observes the objects
 // again. Two closed controls are admitted only by capability

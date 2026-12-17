@@ -23,7 +23,7 @@ var ErrManagerChanged = errors.New("ceph: active manager changed")
 // ErrMalformedMessage identifies invalid Messenger framing or message encoding.
 // A complete malformed payload may also wrap io.ErrUnexpectedEOF from decoding;
 // check this marker before treating that cause as a transient connection loss.
-// Started commands still have an messenger.OutcomeUnknownError and are never replayed.
+// Started commands still have a messenger.OutcomeUnknownError and are never replayed.
 var ErrMalformedMessage = message.ErrFrame
 
 // Options configures the client's identity, monitor endpoints, protocol
@@ -182,7 +182,7 @@ func (c *Client) MonCommand(ctx context.Context, command ceph.Command) (ceph.Res
 // ctx for an available MGR in the MgrMap and opening its session on demand.
 // Uncertainty, replay and server-code handling follow MonCommand; an active
 // MGR change after transmission starts reports ErrManagerChanged as the Cause
-// of an messenger.OutcomeUnknownError. While the MON admits the client and the
+// of a messenger.OutcomeUnknownError. While the MON admits the client and the
 // active MGR refuses its authorizer at every address, the authorizer is
 // presented again with backoff until ctx ends, as a stock client's messenger
 // does; any other setup failure is returned at once. Nothing is written before

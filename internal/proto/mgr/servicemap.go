@@ -3,7 +3,9 @@ package mgr
 import (
 	"bytes"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -80,7 +82,7 @@ func DecodeServiceMap(m message.Message, limit uint32) (result ServiceMap, err e
 		for j := 0; j < count && svc.Err() == nil; j++ {
 			daemonName := svc.String()
 			version, dm := svc.Struct(2)
-			daemon := ServiceDaemon{GID: dm.U64(), Address: ceph.DecodeAddress(dm), StartEpoch: dm.U32()}
+			daemon := ServiceDaemon{GID: dm.U64(), Address: codec.DecodeAddress(dm), StartEpoch: dm.U32()}
 			daemon.StartSec, daemon.StartNsec = dm.U32(), dm.U32()
 			daemon.Metadata = decodeStringMap(dm)
 			if version >= 2 {

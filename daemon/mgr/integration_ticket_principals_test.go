@@ -198,8 +198,8 @@ func stockPresent(ctx context.Context, admin *control.Client, d wipeMgrDump, add
 	return transport.Conn.Close()
 }
 
-// TestCephMgrTicketPrincipalsIntegration answers #139: can independently
-// authenticated MGR instances validate the same MGR service ticket? A CLIENT
+// TestCephMgrTicketPrincipalsIntegration asks whether independently
+// authenticated MGR instances validate the same MGR service ticket. A CLIENT
 // MGR service ticket is issued once by the stock MON to the admin
 // connection and retained; every authorizer of one cohort is built from
 // that one retained copy, so the presented ticket bytes are equal by

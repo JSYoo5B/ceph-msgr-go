@@ -3,8 +3,10 @@ package maps
 import (
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -12,6 +14,7 @@ import (
 // ErrRelease is ceph.ErrRelease.
 var ErrRelease = ceph.ErrRelease
 
+// Mon holds the decoded monitor map and release admission metadata.
 type Mon struct {
 	FSID           ceph.FSID
 	Epoch          uint32
@@ -60,7 +63,7 @@ func DecodeMon(front []byte) (Mon, error) {
 		name := p.String()
 		_, info := p.Struct(6)
 		infoName := info.String()
-		addrs := ceph.DecodeAddresses(info)
+		addrs := codec.DecodeAddresses(info)
 		p.Fail(info.Err())
 		if err := p.Err(); err != nil {
 			return Mon{}, err
@@ -143,6 +146,7 @@ func DecodeMon(front []byte) (Mon, error) {
 // prepare_beacon). It is the largest representable epoch, not a committed one.
 const NullMgrEpoch = ^uint32(0)
 
+// DecodeMgr reads a manager map. An error can leave a partial map that the caller must discard.
 func DecodeMgr(front []byte) (cephmaps.Mgr, error) {
 	var m cephmaps.Mgr
 	d := wire.NewDecoder(front)
@@ -154,7 +158,7 @@ func DecodeMgr(front []byte) (cephmaps.Mgr, error) {
 		return m, wire.ErrVersion
 	}
 	m.Epoch = p.U32()
-	all := ceph.DecodeAddresses(p)
+	all := codec.DecodeAddresses(p)
 	m.GlobalID = p.U64()
 	m.Available = p.Bool()
 	m.Name = p.String()
@@ -225,7 +229,7 @@ func DecodeMgr(front []byte) (cephmaps.Mgr, error) {
 	if v >= 11 {
 		n := p.Count(5, 65536) // address vectors, not MGR connection targets
 		for i := 0; i < n && p.Err() == nil; i++ {
-			addresses := ceph.DecodeAddresses(p)
+			addresses := codec.DecodeAddresses(p)
 			if p.Err() == nil {
 				m.Clients = append(m.Clients, cephmaps.MgrClient{Addresses: addresses})
 			}

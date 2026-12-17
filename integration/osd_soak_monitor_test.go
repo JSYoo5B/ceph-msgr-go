@@ -27,7 +27,7 @@ import (
 //     its own renewal. A lapse between two observations is caught without
 //     relying on the sampling: a renewed ticket's receipt time (its expiry
 //     less four times the quarter validity that separates expiry from
-//     RenewAfter, internal/cephx/auth.go) must not be later than the expiry
+//     RenewAfter, the auth helpers) must not be later than the expiry
 //     of the ticket it replaced. The longest interval between two
 //     observations of one worker is recorded and bounded by
 //     soakTicketGapLimit. The soak fixture issues 12 s AUTH and service

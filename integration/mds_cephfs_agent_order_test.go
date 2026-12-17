@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// TestCephFSCapAgentDefersPushAheadOfItsReply covers the ordering behind
-// #273. A GETATTR reply issues Fs on a directory (cap sequence 6); the MDS
+// TestCephFSCapAgentDefersPushAheadOfItsReply covers reply and revoke ordering. A GETATTR reply issues Fs on a directory (cap sequence 6); the MDS
 // then moves the directory's filelock back to mix and revokes Fs (sequence 7,
 // issue_seq 6). The reply reaches the consumer through Wait and the revoke
 // through the session events, so the agent may see the revoke first. Handled

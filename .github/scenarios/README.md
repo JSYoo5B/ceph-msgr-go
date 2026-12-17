@@ -572,7 +572,7 @@ their limits are listed in `ARCHITECTURES` of the trusted
 `tools/scenario_plan.py`; today that is `arch:arm64`, which runs the named
 rows on GitHub-hosted `ubuntu-24.04-arm`. A row never declares an
 architecture: the same row runs on either runner, from the same pinned
-multi-platform image. The Linux arm64 set of #306 is one request:
+multi-platform image. The Linux arm64 set is one request:
 
 ```
 /ci run arch:arm64 mon-mgr.aes256k.ip4 osd.aes256k.ip4.osd-store-bluestore mds-cephfs.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-suite-1c00e7

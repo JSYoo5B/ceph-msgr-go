@@ -5,10 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"strings"
@@ -16,13 +12,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Synthetic checks of the accepting handshake against this repository's
 // own initiating code, used as an OSD-typed peer. They establish the frame
-// order, refusals and identity binding of accept.go, not interoperability
+// order, refusals and identity binding of the accept helpers, not interoperability
 // with a stock daemon, which the native MGR acceptor test covers.
 
 type acceptFixture struct {
@@ -73,7 +75,7 @@ func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIde
 	}
 	if ident.reconnectFirst {
 		e := wire.Encoder{}
-		ceph.EncodeAddresses(&e, []ceph.Address{{Type: 2, Nonce: 5, Endpoint: netip.MustParseAddrPort("192.0.2.20:6801")}})
+		codec.EncodeAddresses(&e, []ceph.Address{{Type: 2, Nonce: 5, Endpoint: netip.MustParseAddrPort("192.0.2.20:6801")}})
 		for range 5 {
 			e.U64(1)
 		}
@@ -99,8 +101,8 @@ func (f *acceptFixture) osdPeer(conn net.Conn, mode ConnectionMode, ident osdIde
 		ident.required = 1<<0 | 1<<9 | 1<<13 | RequiredFeatures
 	}
 	e := wire.Encoder{}
-	ceph.EncodeAddresses(&e, ident.addresses)
-	target.Encode(&e)
+	codec.EncodeAddresses(&e, ident.addresses)
+	codec.EncodeAddress(&e, target)
 	e.U64(ident.id)
 	e.U64(11)
 	e.U64(ident.supported)
@@ -146,7 +148,7 @@ func TestAcceptAdmitsAnOSDPeerInEachModeAndKeyType(t *testing.T) {
 				t.Fatal(result.err)
 			}
 			d := wire.NewDecoder(reply.Segments[0])
-			addresses := ceph.DecodeAddresses(d)
+			addresses := codec.DecodeAddresses(d)
 			gid, gseq, supported, required, flags, cookie := d.U64(), d.U64(), d.U64(), d.U64(), d.U64(), d.U64()
 			if d.Done() != nil || len(addresses) != 1 || addresses[0] != f.address || gid != 9001 || gseq != 1 ||
 				supported != testMgrOSDFeatures || required != 0x0800000000200000 || flags != 1 || cookie != 0 {

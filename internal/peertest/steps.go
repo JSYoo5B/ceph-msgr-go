@@ -3,6 +3,7 @@ package peertest
 import (
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"net/netip"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -46,7 +47,7 @@ func (s *Script) Read(tag transport.Tag) ([]byte, error) {
 func (s *Script) Hello(role uint8, address ceph.Address, check func([]byte) error) error {
 	e := wire.Encoder{}
 	e.U8(role)
-	address.Encode(&e)
+	codec.EncodeAddress(&e, address)
 	if s.Client {
 		if err := s.Write(transport.Hello, e.Data); err != nil {
 			return err
@@ -58,7 +59,7 @@ func (s *Script) Hello(role uint8, address ceph.Address, check func([]byte) erro
 	}
 	d := wire.NewDecoder(p)
 	d.U8()
-	ceph.DecodeAddress(d)
+	codec.DecodeAddress(d)
 	if err := d.Done(); err != nil {
 		return err
 	}
@@ -105,7 +106,7 @@ func (s *Script) Accept(c Steps) error {
 			return fmt.Errorf("expected CLIENT_IDENT, got %d", f.Tag)
 		}
 		d := wire.NewDecoder(f.Segments[0])
-		i := Identity{Raw: f.Segments[0], Addresses: ceph.DecodeAddresses(d), Target: ceph.DecodeAddress(d)}
+		i := Identity{Raw: f.Segments[0], Addresses: codec.DecodeAddresses(d), Target: codec.DecodeAddress(d)}
 		i.Name, i.GlobalSeq, i.Supported, i.Required, i.Flags, i.Cookie = d.U64(), d.U64(), d.U64(), d.U64(), d.U64(), d.U64()
 		if err := d.Done(); err != nil {
 			return err
@@ -163,14 +164,14 @@ func (s *Script) compress(accept, refuse transport.CompressionAlgorithm) error {
 func (s *Script) WriteIdent(i Identity, addressWire []byte) error {
 	e := wire.Encoder{}
 	if addressWire == nil {
-		ceph.EncodeAddresses(&e, i.Addresses)
+		codec.EncodeAddresses(&e, i.Addresses)
 	} else {
 		e.Raw(addressWire)
 	}
 	tag := transport.ServerIdent
 	if s.Client {
 		tag = transport.ClientIdent
-		i.Target.Encode(&e)
+		codec.EncodeAddress(&e, i.Target)
 	}
 	for _, n := range []uint64{i.Name, i.GlobalSeq, i.Supported, i.Required, i.Flags, i.Cookie} {
 		e.U64(n)

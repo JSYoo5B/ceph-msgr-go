@@ -14,9 +14,9 @@ import (
 // Multi-chunk COPY_FROM and COPY_FROM2 from snapshots and removed heads of
 // an optimized erasure-coded source, and from an optimized erasure-coded
 // source onto an optimized erasure-coded destination of another width. The
-// barrier is holdAtChunk of osd_copyfrom_multichunk_sources_test.go; the
+// barrier is holdAtChunk of the OSD COPY_FROM multichunk sources tests; the
 // erasure-coded source and destination cells of
-// osd_erasure_copyfrom_sources_test.go and osd_erasure_copyfrom_chunks_test.go
+// the OSD erasure COPY_FROM sources tests and the OSD erasure COPY_FROM chunks tests
 // give the per-pool meanings. The pinned source (Ceph v20.2.4) adds:
 //
 //   - A write under a SnapContext newer than the head's snapset clones the
@@ -69,7 +69,7 @@ func (c copyErasureSnapshotCell) label() string {
 // source head is natively the write and the clone is unchanged.
 //
 // Removals between the chunks, unversioned or pinned, as the replicated
-// cells of osd_copyfrom_multichunk_mutations_test.go
+// cells of the OSD COPY_FROM multichunk mutations tests
 // (copyChunkSourceRemoval): a Go DELETE of a head without clones is -ENOENT
 // with per-op -EINPROGRESS and the seed kept; a Go DELETE of the head of a
 // snapshot source under its context leaves a whiteout and the clone, so the
@@ -276,9 +276,9 @@ func copyErasureToErasureAnswer(source string, copiedUser uint64) (int32, uint64
 // copy once without any source request ID.
 //
 // The same cells run on the k=3,m=1 to k=2,m=2 and k=4,m=2 to k=3,m=1 pairs
-// (osd_erasure_copyfrom_pairs_test.go). Daemon losses on these pairs are
-// exercised in osd_erasure_copyfrom_pair_loss_test.go and
-// osd_erasure_copyfrom_snapshot_loss_test.go. Other plugins and unoptimized
+// (the OSD erasure COPY_FROM pairs tests). Daemon losses on these pairs are
+// exercised in the OSD erasure COPY_FROM pair loss tests and
+// the OSD erasure COPY_FROM snapshot loss tests. Other plugins and unoptimized
 // pools remain outside these cells.
 //
 //scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasure key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width

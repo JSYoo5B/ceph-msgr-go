@@ -17,15 +17,25 @@ type AllocHintFlags uint32
 
 const (
 	AllocHintSequentialWrite AllocHintFlags = 1 << iota
+	// AllocHintRandomWrite hints that the object has the random write access pattern.
 	AllocHintRandomWrite
+	// AllocHintSequentialRead hints that the object has the sequential read access pattern.
 	AllocHintSequentialRead
+	// AllocHintRandomRead hints that the object has the random read access pattern.
 	AllocHintRandomRead
+	// AllocHintAppendOnly hints that the object has the append only access pattern.
 	AllocHintAppendOnly
+	// AllocHintImmutable hints that the object is immutable.
 	AllocHintImmutable
+	// AllocHintShortLived hints that the object is short lived.
 	AllocHintShortLived
+	// AllocHintLongLived hints that the object is long lived.
 	AllocHintLongLived
+	// AllocHintCompressible hints that the object is compressible.
 	AllocHintCompressible
+	// AllocHintIncompressible hints that the object is incompressible.
 	AllocHintIncompressible
+	// AllocHintLog hints that the object has the log access pattern.
 	AllocHintLog
 )
 

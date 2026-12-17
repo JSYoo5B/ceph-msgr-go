@@ -30,7 +30,7 @@ var (
 )
 
 // The baseline cells of TestCephOSDErasureOptimizedCopyFromErasureToErasureIntegration
-// (osd_erasure_copyfrom_snapshots_test.go) from an owned optimized isa
+// (the OSD erasure COPY_FROM snapshots tests) from an owned optimized isa
 // k=3,m=1 source onto an owned optimized isa k=2,m=2 destination on the
 // four-OSD topology. The destination stripe (8192 bytes) leaves the lowered
 // 32 KiB limit as it is, so every copy-get asserts a max of 32768, and the
@@ -49,7 +49,7 @@ func TestCephOSDErasureOptimizedK3M1ToK2M2CopyFromErasureToErasureIntegration(t 
 }
 
 // The loss cells of TestCephOSDErasureOptimizedCopyFromErasureToErasureLossIntegration
-// (osd_erasure_copyfrom_pair_loss_test.go) on the k=3,m=1 to k=2,m=2 pair:
+// (the OSD erasure COPY_FROM pair loss tests) on the k=3,m=1 to k=2,m=2 pair:
 // destination primary, shared non-primary shard and source primary lost
 // between two chunks of a head copy (the source primary also pinned), and
 // the destination primary, a destination replica or the frozen shard lost
@@ -99,7 +99,7 @@ func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureLossIntegratio
 
 // The snapshot cells of
 // TestCephOSDErasureOptimizedCopyFromErasureToErasureSnapshotLossIntegration
-// (osd_erasure_copyfrom_snapshot_loss_test.go) on the k=3,m=1 to k=2,m=2
+// (the OSD erasure COPY_FROM snapshot loss tests) on the k=3,m=1 to k=2,m=2
 // pair: a copy from a clone, unversioned and pinned to the clone's user
 // version, loses the destination primary, a shared non-primary shard or the
 // source primary between its two chunks, or the destination primary while
@@ -131,7 +131,7 @@ func TestCephOSDErasureOptimizedK4M2ToK3M1CopyFromErasureToErasureSnapshotLossIn
 
 // The shard captures of
 // TestCephOSDErasureOptimizedCopyFromErasureToErasureLossHistoryIntegration
-// (osd_erasure_copyfrom_loss_history_test.go) on the k=3,m=1 to k=2,m=2
+// (the OSD erasure COPY_FROM loss history tests) on the k=3,m=1 to k=2,m=2
 // pair: the destination primary of a head copy lost between two chunks and
 // in the held final transaction, the degraded PG captured twice before
 // recovery with the lost primary's own stopped store, and every shard

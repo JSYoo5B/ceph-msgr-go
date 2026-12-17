@@ -1,8 +1,10 @@
 package clienttest
 
 import (
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -30,7 +32,7 @@ func MonMapAuthEpoch(release uint8, fsid [16]byte, addresses []ceph.Address, epo
 	e.Struct(1, 1, features.Data)
 	info := wire.Encoder{}
 	info.String("a")
-	ceph.EncodeAddresses(&info, addresses)
+	codec.EncodeAddresses(&info, addresses)
 	e.U32(1)
 	e.String("a")
 	e.Struct(6, 1, info.Data)
@@ -77,7 +79,7 @@ func MgrMapAddresses(epoch uint32, id uint64, addresses []ceph.Address) []byte {
 func ManagerMap(epoch uint32, active uint64, available bool, addresses []ceph.Address, standbys ...uint64) []byte {
 	e := wire.Encoder{}
 	e.U32(epoch)
-	ceph.EncodeAddresses(&e, addresses)
+	codec.EncodeAddresses(&e, addresses)
 	e.U64(active)
 	if available {
 		e.U8(1)

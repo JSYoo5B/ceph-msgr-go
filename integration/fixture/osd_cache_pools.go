@@ -504,7 +504,7 @@ func (c *fixtureCluster) finishOSDCachePools(ctx context.Context) (result error)
 	return nil
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-cache-pools-command.json",

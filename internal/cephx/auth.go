@@ -34,6 +34,7 @@ const (
 // ErrTicket is ceph.ErrTicket.
 var ErrTicket = ceph.ErrTicket
 
+// Ticket holds the service session key and opaque ticket issued by the MON.
 type Ticket struct {
 	Key                 Key
 	SecretID            uint64
@@ -185,6 +186,8 @@ func (c *Client) validMask() bool {
 	}
 	return validServices(c.services)
 }
+
+// Initial returns the opening MON authentication payload for this identity.
 func (c *Client) Initial() []byte {
 	e := wire.Encoder{}
 	e.U8(authModeMon)
@@ -198,6 +201,8 @@ func randomUint64() (uint64, error) {
 	_, err := rand.Read(p[:])
 	return binary.LittleEndian.Uint64(p[:]), err
 }
+
+// Challenge answers the MON challenge or fails if the challenge or local proof is invalid.
 func (c *Client) Challenge(p []byte) ([]byte, error) {
 	d := wire.NewDecoder(p)
 	v := d.U8()
@@ -441,6 +446,7 @@ func (c *Client) Finish(globalID uint64, p []byte, requireConnectionSecret bool)
 	return auth.Key, append([]byte(nil), secret...), nil
 }
 
+// Authorizer owns a ticket snapshot for one service handshake across ticket renewals.
 type Authorizer struct {
 	ticket Ticket
 	base   []byte
@@ -477,7 +483,11 @@ func buildAuthorizer(id uint64, service uint32, t Ticket, nonce uint64, random i
 	t.encode(&e)
 	return &Authorizer{ticket: t, base: e.Data, nonce: nonce, random: random}
 }
+
+// Key returns the session key from the captured ticket.
 func (a *Authorizer) Key() Key { return a.ticket.Key }
+
+// Payload builds the initial proof for a nil challenge or answers a verified service challenge. Invalid challenges fail.
 func (a *Authorizer) Payload(challenge []byte) ([]byte, error) {
 	e := wire.Encoder{}
 	e.U8(2)

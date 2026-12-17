@@ -11,7 +11,7 @@ import (
 )
 
 // Ticket issuance, the sealing half of decodeTicketInfo and parseReplies,
-// used by the MON role (mon_peer.go, mon_server.go). Encodings, at the
+// used by the MON role. Encodings, at the
 // pinned tag:
 //
 //   - CryptoKey (ceph/ceph/blob/v20.2.4/src/auth/Crypto.cc CryptoKey::encode):

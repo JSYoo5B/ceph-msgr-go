@@ -1,5 +1,3 @@
-// Package clienttest holds the test doubles shared by the white-box tests of
-// the client core and of the packages built on it: synthetic MON and MGR
-// peers and the maps they serve. It is internal, so only tests of this module
-// use it.
+// Package clienttest supplies synthetic MON, MGR and MDS peers and maps
+// to client and daemon tests. Live cluster controls belong in internal/testcluster.
 package clienttest

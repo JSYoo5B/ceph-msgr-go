@@ -129,7 +129,7 @@ func soakExpectedTests(p profile) ([]string, error) {
 }
 
 // This workload verdict runs after owned fixture termination. It is not the
-// common successful-artifact manifest; shared bundle integration stays in #1.
+// common successful-artifact manifest.
 func finishSoakReceipts(project, out string, p profile, suiteErr, terminateErr error, terminationElapsed time.Duration) error {
 	if p.osdSoak == "" {
 		return nil

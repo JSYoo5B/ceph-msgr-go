@@ -22,7 +22,7 @@ import (
 // three-chunk OMAP source whose destination primary or third OSD is lost
 // before its last chunk, and head, versioned and snapshot sources that
 // change between two chunks. The barrier of
-// osd_copyfrom_multichunk_loss_test.go is generalized: instead of a held
+// the OSD COPY_FROM multichunk loss tests is generalized: instead of a held
 // source write, the source primary itself is frozen while each copy-get is
 // in flight, so the barrier can step one chunk at a time and holds a
 // snapshot source too. The pinned source (Ceph v20.2.4) gives it its
@@ -487,7 +487,7 @@ func omapDigest(t *testing.T, s omapWriteState) string {
 //
 // Not verified: EC destinations with OMAP (refused; the losses between
 // chunks on a four-OSD EC destination are in
-// osd_erasure_copyfrom_sources_test.go), the legacy one-PG pools when their
+// the OSD erasure COPY_FROM sources tests), the legacy one-PG pools when their
 // primaries coincide, a loss before this replicated primary's local commit
 // of the final copy transaction, and the OMAP of a replica, which is read
 // through the primary only.
@@ -684,8 +684,8 @@ func judgeSourceChange(snapshot bool, reply osd.Reply, tid, cloneUser uint64) er
 // fresh session reads the clone's bytes.
 //
 // OMAP edits and removals between chunks, pinned or not, are in
-// osd_copyfrom_multichunk_mutations_test.go, and EC sources and
-// destinations in osd_erasure_copyfrom_*_test.go. Not verified: the legacy
+// the OSD COPY_FROM multichunk mutations tests, and EC sources and
+// destinations in the OSD erasure COPY_FROM * tests. Not verified: the legacy
 // one-PG pools when their primaries coincide.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourcechange key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8

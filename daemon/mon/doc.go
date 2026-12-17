@@ -21,38 +21,38 @@
 // (7f793731f1b39eb4f465e960113d2363c311b964). Files, each cited below by its
 // path and the function a fact comes from:
 //
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_osd.cc and
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mds.cc (messenger
+//   - ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
+//     ceph/ceph/blob/v20.2.4/src/ceph_osd.cc and
+//     ceph/ceph/blob/v20.2.4/src/ceph_mds.cc (messenger
 //     policies)
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Policy.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Message.h and
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/Monitor.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/Elector.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/MonmapMonitor.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/AuthMonitor.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/MonitorDBStore.h
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/auth/Auth.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxServiceHandler.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxSessionHandler.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/mon_types.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/OSDMap.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osd/osd_types.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/msg_types.h
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/include/ceph_features.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/include/ceph_fs.h
-//   - https://github.com/ceph/ceph/tree/v20.2.4/src/messages (message
+//   - ceph/ceph/blob/v20.2.4/src/msg/Policy.h,
+//     ceph/ceph/blob/v20.2.4/src/msg/Message.h and
+//     ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
+//   - ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/Monitor.h,
+//     ceph/ceph/blob/v20.2.4/src/mon/Elector.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/MonmapMonitor.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/AuthMonitor.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/MonitorDBStore.h
+//   - ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc
+//   - ceph/ceph/blob/v20.2.4/src/auth/Auth.h,
+//     ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.h,
+//     ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxProtocol.cc,
+//     ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxServiceHandler.cc,
+//     ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxKeyServer.cc,
+//     ceph/ceph/blob/v20.2.4/src/auth/cephx/CephxSessionHandler.cc
+//   - ceph/ceph/blob/v20.2.4/src/librados/RadosClient.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/mon_types.h,
+//     ceph/ceph/blob/v20.2.4/src/osd/OSDMap.cc,
+//     ceph/ceph/blob/v20.2.4/src/osd/osd_types.cc,
+//     ceph/ceph/blob/v20.2.4/src/msg/msg_types.h
+//   - ceph/ceph/blob/v20.2.4/src/include/ceph_features.h,
+//     ceph/ceph/blob/v20.2.4/src/include/ceph_fs.h
+//   - ceph/ceph/tree/v20.2.4/src/messages (message
 //     headers, each named by its class)
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/common/options/mon.yaml.in,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/common/options/global.yaml.in,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/common/LogClient.cc
+//   - ceph/ceph/blob/v20.2.4/src/common/options/mon.yaml.in,
+//     ceph/ceph/blob/v20.2.4/src/common/options/global.yaml.in,
+//     ceph/ceph/blob/v20.2.4/src/common/LogClient.cc
 //
 // Paths below are relative to src/ of that tag.
 //

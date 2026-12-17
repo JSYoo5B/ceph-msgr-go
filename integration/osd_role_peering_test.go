@@ -31,7 +31,7 @@ import (
 )
 
 // osdRolePeeringAdmitted asks the fixture whether this run admits the
-// osd-role-peering capability (integration/fixture/osd_role_peering.go).
+// osd-role-peering capability (the OSD role peering helpers).
 func osdRolePeeringAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
 	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-peering-admission", "osd-role-peering-admission-completed", "osd-role-peering"); err != nil {

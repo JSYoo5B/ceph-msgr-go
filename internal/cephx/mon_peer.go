@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// MON-role authorizers (protocol stage 3): what a MON presents when it
+// MON-role authorizers: what a MON presents when it
 // connects to another MON or to a MGR, and what a MON accepts from another
 // MON. Source: Monitor::get_authorizer in
 // ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc, KeyServer::build_session_auth_info

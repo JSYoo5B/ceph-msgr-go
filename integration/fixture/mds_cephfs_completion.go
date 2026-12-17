@@ -199,13 +199,11 @@ type mdsCephFSCompletionPlan struct {
 	FencedPayloadHex string   `json:"fenced_payload_hex"`
 	ReconnectTimeout string   `json:"reconnect_timeout"`
 	SplitFiles       []string `json:"split_files"`
-	// Charmap is used only by the charmap acceptance (mds_cephfs_charmap.go).
+	// Charmap is used only by the charmap acceptance.
 	Charmap mdsCephFSCharmapPlan `json:"charmap"`
-	// Consumer is used only by the consumer-request acceptance
-	// (mds_cephfs_consumer.go).
+	// Consumer is used only by the consumer-request acceptance.
 	Consumer mdsCephFSConsumerPlan `json:"consumer"`
-	// Inode is used only by the inode-request acceptance
-	// (mds_cephfs_inode_requests.go).
+	// Inode is used only by the inode-request acceptance.
 	Inode mdsCephFSInodePlan `json:"inode"`
 }
 
@@ -1489,7 +1487,7 @@ func (c *fixtureCluster) mdsCephFSCompletionDaemonAct(ctx context.Context, id in
 // mdsCephFSCompletionApplyRuntime applies r's settings, or restores its
 // baseline, each read back from the daemon. debug_mds and debug_ms are
 // override.SetDebugLevel windows of the owned MDS; the other options keep the
-// native admin socket path (runtime_config.go). A restore goes through the
+// native admin socket path (the runtime config helpers). A restore goes through the
 // adapter that applied r, so its windows are restored by their own handles.
 func (c *fixtureCluster) mdsCephFSCompletionApplyRuntime(ctx context.Context, r *mdsCephFSCompletionRuntime, restore bool) error {
 	if r.config == nil {
@@ -2136,7 +2134,7 @@ func (c *fixtureCluster) mdsCephFSCompletionRestoreBlocklist(ctx context.Context
 	receipt.restore(ctx, "MDS CephFS completion", owner, c.mdsCephFSBlocklistOps(), fail)
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-completion-cleanup.json",

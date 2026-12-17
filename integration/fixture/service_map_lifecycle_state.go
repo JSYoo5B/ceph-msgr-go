@@ -18,12 +18,12 @@ import (
 )
 
 // service-map-lifecycle-state records, for the ServiceMap lifecycle cell
-// (client/control/integration_service_map_lifecycle_test.go), native observations
+// (the integration service map lifecycle tests), native observations
 // that do not go through the Go client under test:
 //
 //   - the MgrMap and the quorum with its leader, read through any MON;
 //   - the ServiceMap each MON holds, read from that MON alone: `status`
-//     over a handle bound to the MON's rank (service_map_mon_binding.go; the
+//     over a handle bound to the MON's rank (the service map MON binding helpers; the
 //     pinned ceph/ceph/blob/v20.2.4/src/mon/Monitor.cc handles `status` on a
 //     peon without forwarding it and dumps MgrStatMonitor's map), reduced to
 //     its epoch and the daemons of the ceph-msgr service. A read is kept as
@@ -41,7 +41,7 @@ import (
 // later session list compare only through their intervals.
 //
 // The fixture sets no debug level for this, and debug_auth stays at its
-// default, which prints no key (auth_bundle.go). The window starts before
+// default, which prints no key (the auth bundle helpers). The window starts before
 // the cell stops a MON, so elections, authentication refusals and the MGR's
 // MON hunting around the stop are kept even when the daemon's later log is
 // long. A native read that fails is recorded with its error; it never fails

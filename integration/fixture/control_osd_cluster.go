@@ -108,7 +108,7 @@ func (c *fixtureCluster) controlOSDSplitRequest(ctx context.Context, out string)
 
 var _ = defineControl("osd-split", frozenControlRank(35), (*fixtureCluster).controlOSDSplitRequest)
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-backoff-ack-input.json",

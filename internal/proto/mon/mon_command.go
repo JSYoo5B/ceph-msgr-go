@@ -48,6 +48,7 @@ func OSDMapSubscribe(next uint64, onetime bool, hostname string) message.Message
 	return message.Message{Type: ceph.SubscribeMessage, Version: 3, CompatVersion: 1, Priority: 127, Front: e.Data}
 }
 
+// Subscribe builds a continuous MON and MGR map subscription at the supplied epochs.
 func Subscribe(monEpoch, mgrEpoch uint32, hostname string) message.Message {
 	return subscribe(monEpoch, mgrEpoch, "", 0, hostname)
 }

@@ -106,25 +106,31 @@ func checkDocName(name *ast.Ident, doc *ast.CommentGroup, report func(*ast.Ident
 }
 
 func checkValueDocs(g *ast.GenDecl, documented map[string]bool, report func(*ast.Ident, string)) {
-	if g.Doc.Text() != "" {
-		return
-	}
+	enum := false
+	// An implicit const spec repeats both the type and the expression list.
+	var enumType ast.Expr
 	for _, spec := range g.Specs {
 		entry := spec.(*ast.ValueSpec)
-		if entry.Doc.Text() != "" || entry.Comment.Text() != "" {
-			return
+		if len(entry.Values) > 0 {
+			enum = false
+			enumType = entry.Type
+			if g.Tok == token.CONST {
+				for _, v := range entry.Values {
+					for n := range ast.Preorder(v) {
+						if id, ok := n.(*ast.Ident); ok && id.Name == "iota" {
+							enum = true
+						}
+					}
+				}
+			}
 		}
-	}
-	var typ ast.Expr
-	for _, spec := range g.Specs {
-		entry := spec.(*ast.ValueSpec)
-		// A continuation in a const group repeats both the previous
-		// expression list (often iota) and its explicit type, if present.
-		if g.Tok != token.CONST || len(entry.Values) != 0 {
-			typ = entry.Type
-		}
-		if id, ok := ast.Unparen(typ).(*ast.Ident); ok && documented[id.Name] {
+		if entry.Doc.Text() != "" || entry.Comment.Text() != "" || (g.Doc.Text() != "" && (enum || len(g.Specs) == 1)) {
 			continue
+		}
+		if enum {
+			if id, ok := ast.Unparen(enumType).(*ast.Ident); ok && documented[id.Name] {
+				continue
+			}
 		}
 		for _, id := range entry.Names {
 			if id.IsExported() {
@@ -155,7 +161,7 @@ func (private) Ignored(){}
 func Error(){}
 var MissingVar int
 var Typed Kind
-const (First Kind = iota; Next; MissingConst = 7)
+const (First Kind = iota; Next; Explicit Kind = iota; Last; MissingConst Kind = 7; AlsoMissing)
 const (FirstUntyped = iota; NextUntyped)
 // Values describes both entries.
 var (One int; Two int)
@@ -176,7 +182,7 @@ Four = 4)
 			missing = append(missing, id.Name)
 		}
 	})
-	if got := strings.Join(missing, " "); got != "MissingType MissingFunc MissingMethod Error MissingVar MissingConst FirstUntyped NextUntyped" {
+	if got := strings.Join(missing, " "); got != "MissingType MissingFunc MissingMethod Error MissingVar Typed MissingConst AlsoMissing FirstUntyped NextUntyped One Two Four" {
 		t.Errorf("missing docs: %s", got)
 	}
 	if got := strings.Join(stale, " "); got != "NewType Send" {

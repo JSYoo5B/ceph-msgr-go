@@ -66,8 +66,8 @@ func (m Messenger) String() string {
 	return "messenger" + strconv.Itoa(int(m))
 }
 
-// PeerIdentity is what one accepted public or cluster session
-// established.
+// PeerIdentity is what one accepted public session established. Cluster sessions
+// use ClusterIdentity.
 type PeerIdentity struct {
 	Messenger Messenger
 	// Generation is the SERVER_IDENT global sequence; the Authorize hook
@@ -81,13 +81,13 @@ type PeerIdentity struct {
 	PeerType      uint8
 	PeerID        uint64
 	IdentityBound bool
-	// Ticket fields.
+	// The ticket supplies the entity, IDs, expiration and capabilities.
 	Entity        string
 	GlobalID      uint64
 	SecretID      uint64
 	TicketExpires time.Time
 	Caps          presence.PeerCaps
-	// CLIENT_IDENT fields.
+	// CLIENT_IDENT supplies the addresses, target, sequence, masks and flags.
 	Addresses     []Address
 	Target        Address
 	PeerGlobalSeq uint64
@@ -205,7 +205,7 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 		offer := messenger.AcceptPeerFeatures{Supported: policy.OSDPublicFeatures, Required: messenger.RequiredFeatures}
 		peers = map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeClient): offer, uint8(ceph.EntityTypeOSD): offer}
 	case MessengerCluster:
-		return fail(errors.New("ceph: the OSD cluster messenger is lossless; use OSDDaemon.Cluster"))
+		return fail(errors.New("ceph: the OSD cluster messenger is lossless; use osd.Daemon.Cluster"))
 	default:
 		return fail(errors.New("ceph: unknown OSD messenger"))
 	}

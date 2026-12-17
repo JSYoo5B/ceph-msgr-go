@@ -19,14 +19,21 @@ const (
 
 // Lease actions (CEPH_MDS_LEASE_*) and snapshot operations (CEPH_SNAP_OP_*).
 const (
-	LeaseRevoke  uint8 = 1
+	// LeaseRevoke requests return of a dentry lease.
+	LeaseRevoke uint8 = 1
+	// LeaseRelease returns a dentry lease.
 	LeaseRelease uint8 = 2
-	LeaseRenew   uint8 = 3
+	// LeaseRenew requests a lease extension.
+	LeaseRenew uint8 = 3
 
-	SnapOpUpdate  uint32 = 0
-	SnapOpCreate  uint32 = 1
+	// SnapOpUpdate updates snapshot realm metadata.
+	SnapOpUpdate uint32 = 0
+	// SnapOpCreate signals snapshot creation.
+	SnapOpCreate uint32 = 1
+	// SnapOpDestroy signals snapshot deletion.
 	SnapOpDestroy uint32 = 2
-	SnapOpSplit   uint32 = 3
+	// SnapOpSplit announces a snapshot realm split.
+	SnapOpSplit uint32 = 3
 )
 
 // CapPeer is ceph_mds_cap_peer (EXPORT target or IMPORT source).

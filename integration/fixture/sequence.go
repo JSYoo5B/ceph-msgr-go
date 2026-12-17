@@ -31,7 +31,7 @@ import (
 // runs alone. The fixture runs every selected top-level test alone
 // (-test.run ^Name$), in row order, then suite order (api, daemon, client), then the
 // suite's listing order, each test once, and requires the start-state check
-// (start_state.go) to pass within sequenceStartStateBudget after every test
+// (the start state helpers) to pass within sequenceStartStateBudget after every test
 // before the next one runs and after the last one. A failed test or a failed
 // check stops the sequence; the check's failure is printed as
 // "Fixture start state after <suite>/<Test>: FAILED: ..." and the result gate
@@ -265,7 +265,7 @@ func sequenceRunner(c *fixtureCluster, out, proxy string, p profile, budget jobB
 	}
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	sequenceRecordFile,

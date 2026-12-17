@@ -8,16 +8,18 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
 	"slices"
 	"sync/atomic"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -143,12 +145,18 @@ type Compression uint32
 // The compression IDs include methods that can be identified on the wire
 // even when they cannot be negotiated by this implementation.
 const (
-	CompressionNone   = Compression(transport.CompAlgNone)
-	CompressionSnappy = Compression(transport.CompAlgSnappy)
-	CompressionZlib   = Compression(transport.CompAlgZlib)
-	CompressionZstd   = Compression(transport.CompAlgZstd)
-	CompressionLZ4    = Compression(transport.CompAlgLZ4)
-	CompressionBrotli = Compression(transport.CompAlgBrotli)
+	// CompressionNone denotes uncompressed frames.
+	CompressionNone = Compression(0)
+	// CompressionSnappy denotes Snappy compression.
+	CompressionSnappy = Compression(1)
+	// CompressionZlib denotes Zlib compression.
+	CompressionZlib = Compression(2)
+	// CompressionZstd denotes Zstd compression.
+	CompressionZstd = Compression(3)
+	// CompressionLZ4 denotes LZ4 compression.
+	CompressionLZ4 = Compression(4)
+	// CompressionBrotli denotes Brotli compression.
+	CompressionBrotli = Compression(5)
 )
 
 func init() {
@@ -319,6 +327,15 @@ type DialConfig struct {
 // signatures, compression negotiation, then CLIENT_IDENT and SERVER_IDENT
 // (or SESSION_RECONNECT). The context and Timeout govern only setup; a
 // successful connection has its deadline cleared and its owner closes it.
+//
+// Dial returns a *ceph.AuthenticationError for AUTH_BAD_METHOD without
+// trying a different method. It rejects AUTH_DONE if the selected mode
+// differs from the requested mode. IDENT_MISSING_FEATURES during initial
+// identification returns an error wrapping ceph.ErrFeatures.
+//
+// An unexpected tag ends the handshake with an error matching
+// message.ErrFrame, except that a different tag in place of AUTH_SIGNATURE
+// fails transcript verification with ceph.ErrAuthentication.
 func Dial(ctx context.Context, conn net.Conn, config DialConfig) (*Transport, error) {
 	if state := config.Resume; state != nil && (len(state.Addresses) == 0 || state.ClientCookie == 0 || state.ServerCookie == 0 || state.GlobalID == 0 || state.instance == nil) {
 		_ = conn.Close()
@@ -487,7 +504,7 @@ func authenticateChannel(conn io.ReadWriter, stage *string, target ceph.Address,
 func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uint8) (ceph.Address, error) {
 	hello := wire.Encoder{}
 	hello.U8(self)
-	target.Encode(&hello)
+	codec.EncodeAddress(&hello, target)
 	if err := c.write(transport.Hello, hello.Data); err != nil {
 		return ceph.Address{}, err
 	}
@@ -500,7 +517,7 @@ func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uin
 	}
 	hd := wire.NewDecoder(f.Segments[0])
 	peerRole := hd.U8()
-	myAddr := ceph.DecodeAddress(hd)
+	myAddr := codec.DecodeAddress(hd)
 	if err = hd.Done(); err != nil {
 		return ceph.Address{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}

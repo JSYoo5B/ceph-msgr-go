@@ -10,7 +10,7 @@ import (
 )
 
 // The MON watch streams of package control run the same tests from its own
-// stream_next_test.go; this package adds its OSD map stream.
+// the stream next tests; this package adds its OSD map stream.
 var nextStreamFixtures = map[string]clienttest.StreamFactory{
 	"OSD map": func(lifetime, ctx context.Context, cancel context.CancelFunc) clienttest.StreamCase {
 		c := &clientRef{core: &client.Core{Ctx: lifetime, Auth: &cephx.Client{}}}

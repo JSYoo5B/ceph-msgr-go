@@ -1009,7 +1009,7 @@ func ownedGoAuthID(token, authID string) bool {
 	return authID == "mds-cephfs-"+token || authID == "mds-cephfs-recovery-"+token
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-fcntl-recovery-results.json",

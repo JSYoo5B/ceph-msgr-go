@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// Every collected name is declared beside its control: diagnostics.go itself
+// Every collected name is declared beside its control: the diagnostics collector itself
 // names no receipt, and each declaration is a plain file name.
 func TestDiagnosticFilesAreDeclaredBesideTheirControls(t *testing.T) {
 	if len(diagnosticFiles) == 0 {

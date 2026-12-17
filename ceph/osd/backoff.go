@@ -8,7 +8,10 @@ package osd
 // MOSDBackoff operations (CEPH_OSD_BACKOFF_OP_*): an OSD sends BLOCK and
 // UNBLOCK, and a client acknowledges a BLOCK with ACK_BLOCK.
 const (
-	BackoffBlock    uint8 = 1
+	// BackoffBlock asks the client to pause requests in a range.
+	BackoffBlock uint8 = 1
+	// BackoffAckBlock acknowledges the blocked range.
 	BackoffAckBlock uint8 = 2
-	BackoffUnblock  uint8 = 3
+	// BackoffUnblock releases a blocked range.
+	BackoffUnblock uint8 = 3
 )

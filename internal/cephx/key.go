@@ -68,6 +68,7 @@ func FromKey(k ceph.Key) Key {
 	return key
 }
 
+// DecodeKey reads an owned key. Check d.Err for malformed or unsupported keys.
 func DecodeKey(d *wire.Decoder) Key {
 	typ := d.U16()
 	d.U32()
@@ -83,6 +84,7 @@ func DecodeKey(d *wire.Decoder) Key {
 	return Key{kind: typ, secret: append([]byte(nil), p...)}
 }
 
+// Signature returns a fresh HMAC-SHA256 over p.
 func (k Key) Signature(p []byte) []byte {
 	h := hmac.New(sha256.New, k.secret)
 	h.Write(p)
@@ -100,6 +102,7 @@ func (k Key) derive(usage uint32, kind byte, n int) []byte {
 	return h.Sum(nil)[:n]
 }
 
+// Encrypt returns CephX ciphertext for p under the selected key usage. Invalid keys and oversized inputs fail.
 func (k Key) Encrypt(usage uint32, p []byte) ([]byte, error) {
 	return k.encryptFrom(rand.Reader, usage, p)
 }
@@ -152,6 +155,7 @@ func (k Key) encrypt(usage uint32, p, conf []byte) ([]byte, error) {
 	}
 }
 
+// Decrypt recovers plaintext for the matching usage. Discard the result on key, size or integrity errors.
 func (k Key) Decrypt(usage uint32, p []byte) ([]byte, error) {
 	if len(p) > wire.DefaultLimit {
 		return nil, wire.ErrLimit
@@ -213,6 +217,8 @@ func (k Key) sealFrom(random io.Reader, usage uint32, payload []byte) ([]byte, e
 	e.Raw(payload)
 	return k.encryptFrom(random, usage, e.Data)
 }
+
+// Open decrypts a sealed payload and checks its version and magic before returning it.
 func (k Key) Open(usage uint32, ciphertext []byte) ([]byte, error) {
 	p, err := k.Decrypt(usage, ciphertext)
 	if err != nil {

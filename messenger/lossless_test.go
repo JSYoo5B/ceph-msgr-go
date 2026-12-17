@@ -21,7 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Synthetic checks of lossless.go between two Go MON-role endpoints over
+// Synthetic checks of messenger.Lossless between two Go MON-role endpoints over
 // loopback TCP, with real MON-peer authorizers. They establish the session
 // state machine (resumption, full reset, restart detection, generations,
 // send outcomes, bounds), not interoperability with a stock MON, which the

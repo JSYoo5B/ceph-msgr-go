@@ -106,7 +106,7 @@ it in.
 
 A long row is a row whose measured interval does not fit an ordinary job: a
 parameter value that LONG_ROW_MINUTES, this trusted file, lists (today
-osd_soak=60m, the 60-minute soak rows of #305). Its job runs it alone, never
+osd_soak=60m, the 60-minute soak rows). Its job runs it alone, never
 in a fixture sequence, and carries job_minutes, the job's budget in minutes,
 which native-scenarios.yml compares with the listed values for its
 timeout-minutes and the run step's deadline; every other job keeps the

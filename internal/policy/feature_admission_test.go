@@ -297,8 +297,7 @@ func TestFeatureBitTableMatchesTheAdvertisedProfiles(t *testing.T) {
 	}
 	// The MGR acceptor's SERVER_IDENT masks and the MON-role masks are
 	// advertised too. The MGR acceptor's and the MON-peer required masks
-	// are the native ones, bit 21 without the bit-57 marker (accept.go,
-	// daemon/mon/role.go), so only their supported masks are held to the marker
+	// are the native ones, bit 21 without the bit-57 marker, so only their supported masks are held to the marker
 	// rule. The MDS role's MON and MGR sessions and its messenger's MDS-peer,
 	// CLIENT and MGR command sessions follow.
 	advertisedOnly := []featureAdmissionProfile{

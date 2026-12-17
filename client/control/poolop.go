@@ -23,14 +23,16 @@ type PoolOpKind uint32
 const (
 	// PoolSnapshotCreate and PoolSnapshotRemove name a pool snapshot; they
 	// fail with EINVAL on a pool in self-managed snapshot mode.
-	PoolSnapshotCreate PoolOpKind = PoolOpKind(mon.PoolOpCreateSnap)
-	PoolSnapshotRemove PoolOpKind = PoolOpKind(mon.PoolOpDeleteSnap)
+	PoolSnapshotCreate PoolOpKind = PoolOpKind(0x11)
+	// PoolSnapshotRemove removes a named pool snapshot.
+	PoolSnapshotRemove PoolOpKind = PoolOpKind(0x12)
 	// SelfManagedSnapshotCreate allocates the next self-managed snapshot id
 	// and returns it in the reply data; SelfManagedSnapshotRemove deletes
 	// the id in PoolOpRequest.Snapshot. Both fail with EINVAL on a pool in
 	// pool-snapshot mode.
-	SelfManagedSnapshotCreate PoolOpKind = PoolOpKind(mon.PoolOpCreateUnmanagedSnap)
-	SelfManagedSnapshotRemove PoolOpKind = PoolOpKind(mon.PoolOpDeleteUnmanagedSnap)
+	SelfManagedSnapshotCreate PoolOpKind = PoolOpKind(0x21)
+	// SelfManagedSnapshotRemove removes a self-managed snapshot by ID.
+	SelfManagedSnapshotRemove PoolOpKind = PoolOpKind(0x22)
 )
 
 // MaxPoolSnapshotName bounds a pool snapshot name sent by PoolOp.
@@ -73,7 +75,7 @@ func (e *PoolOpError) Error() string { return fmt.Sprintf("ceph: pool op result 
 // command, notably self-managed snapshot id allocation for RBD). The paxos
 // version is zero, so the MON does not wait for a newer map first. ctx bounds
 // only the local wait: after transmission a cancelled wait or lost session
-// returns an messenger.OutcomeUnknownError, because the MON may have allocated the id
+// returns a messenger.OutcomeUnknownError, because the MON may have allocated the id
 // or changed the snapshot; the operation is never replayed. Allocating twice
 // allocates two ids. The MON requires its pool-op capabilities for the
 // identity (MON "osd" write, or the unmanaged-snapshot rule for self-managed

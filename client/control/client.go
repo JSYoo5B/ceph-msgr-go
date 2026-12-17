@@ -186,7 +186,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 
 // Close is idempotent and waits for all connection workers to exit. It fails
 // every MON, MGR, OSD and MDS session with messenger.ErrClosed, so a call whose
-// transmission had started returns an messenger.OutcomeUnknownError; Close does not
+// transmission had started returns a messenger.OutcomeUnknownError; Close does not
 // wait for or cancel remote execution. Active watches drain their accepted
 // data and then report messenger.ErrClosed, unless an earlier terminal cause already
 // ended them, and owned handles become unusable. Later calls return messenger.ErrClosed.

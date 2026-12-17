@@ -7,8 +7,7 @@ import (
 	"testing"
 )
 
-// Test-only consumer bookkeeping of the mixed-extent writeback recipe (issue
-// #10 checkpoint 2): a confirmed prefix A, an extent B with an unknown
+// Test-only consumer bookkeeping of the mixed-extent writeback recipe: a confirmed prefix A, an extent B with an unknown
 // outcome and a later confirmed extent C beyond B. Which size a metadata flush
 // may report is the consumer's decision; the product only carries the object
 // requests and cap messages.

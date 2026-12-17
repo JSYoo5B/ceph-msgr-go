@@ -3,7 +3,7 @@ package main
 import "context"
 
 // capOSDRoleClientTraffic admits the OSD role's client-traffic acceptance
-// (integration/osd_role_client_traffic_test.go) on the ordinary one-OSD
+// (TestCephOSDRoleClientTrafficIntegration) on the ordinary one-OSD
 // container fixture. Its test boots an extra OSD identity served by a Go
 // OSD daemon on the test host, places it under a CRUSH root and rule of its
 // own, creates a pool there and a second pool on the stock osd.0, sends

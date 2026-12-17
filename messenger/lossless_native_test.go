@@ -98,7 +98,7 @@ func TestLosslessFramesMatchNativeAssembly(t *testing.T) {
 		}
 		if claim != nil {
 			// A resumed session is answered with RECONNECT_OK and the
-			// last message sequence received (accept.go).
+			// last message sequence received.
 			answer = answerFrame{transport.SessionReconnectOK, u64Payload(claim.inSeq)}
 		}
 		got[name] = transport.Frame{Tag: answer.tag, Segments: [][]byte{answer.payload}}

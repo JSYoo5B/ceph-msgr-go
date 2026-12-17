@@ -12,7 +12,7 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 // and the three bits a stock OSD requires of its MGR (src/ceph_osd.cc
 // osd_required: UID 0, PGID64 9, OSDENC 13). OSDENC and PGID64 make the OSD
 // encode its MGR messages in their current form, the only form a decoder of
-// this repository reads (internal/proto/mgr pgstats.go); UID carries no field of
+// this repository reads (internal/proto/mgr PG statistics codecs); UID carries no field of
 // its own. Native MGR
 // advertises CEPH_FEATURES_ALL; promising every daemon encoding is not done
 // here.

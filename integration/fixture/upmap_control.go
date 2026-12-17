@@ -13,7 +13,7 @@ const upmapOracleTimeout = 150 * time.Second
 
 // capOSDLongTickets gives the placement-only upmap recipe, which can spend
 // tens of seconds in native controls, the long AUTH and service ticket
-// validity (provider.go fixtureTicketTTLs) on the explicit-PG three-OSD
+// validity (fixtureTicketTTLs) on the explicit-PG three-OSD
 // BlueStore fixture. Dedicated short or fractional ticket profiles keep
 // their own validity and do not support it.
 var capOSDLongTickets = defineCapability("osd-long-tickets",
@@ -35,7 +35,7 @@ func (c *fixtureCluster) upmapControl(ctx context.Context, out string, fields []
 	return publishAck(out, "osd-upmap-verify."+fields[0])
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-upmap-command.json",

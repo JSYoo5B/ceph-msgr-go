@@ -21,7 +21,7 @@ type MonitorElectionMember struct {
 }
 
 // MonitorElectionExpectation is what a test asks the fixture's settled
-// election barrier for (integration/fixture/monitor_election.go): the
+// election barrier for: the
 // cluster, the MON map epoch and members, the quorum names and the phase.
 // Label "baseline" is the full owned quorum before a fault, "degraded" the
 // majority that remains while the test holds the other MONs stopped or
@@ -98,7 +98,7 @@ func CheckMonitorElectionReceipt(data []byte, id string, expected MonitorElectio
 }
 
 // MonitorOutage is the fixture's native read of a complete MON outage
-// (integration/fixture/monitor_outage.go).
+// .
 type MonitorOutage struct {
 	SchemaVersion int       `json:"schema_version"`
 	RequestID     string    `json:"request_id"`

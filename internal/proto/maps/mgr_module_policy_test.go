@@ -3,12 +3,14 @@ package maps
 import (
 	"encoding/hex"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -21,7 +23,7 @@ func mgrModulePolicyLiteralFront(t *testing.T, version uint8, tail string) []byt
 	}
 	body := wire.Encoder{}
 	body.U32(8)
-	ceph.EncodeAddresses(&body, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:6800")}})
+	codec.EncodeAddresses(&body, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:6800")}})
 	body.U64(99)
 	body.U8(1)
 	body.String("active")

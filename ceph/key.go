@@ -11,7 +11,9 @@ import (
 // Key types of CryptoKey (ceph/ceph/blob/v20.2.4/src/auth/Crypto.h) that a
 // Key admits: CEPH_CRYPTO_AES and the Tentacle CEPH_CRYPTO_AES256KRB5.
 const (
-	KeyTypeAES     uint16 = 1
+	// KeyTypeAES identifies the AES CephX key format.
+	KeyTypeAES uint16 = 1
+	// KeyTypeAES256K identifies the AES256K CephX key format.
 	KeyTypeAES256K uint16 = 2
 )
 

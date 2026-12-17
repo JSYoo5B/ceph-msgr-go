@@ -14,11 +14,14 @@ import (
 type MapKind string
 
 const (
+	// OSDMapKind selects OSDMap version queries.
 	OSDMapKind MapKind = "osdmap"
+	// MonMapKind selects MonMap version queries.
 	MonMapKind MapKind = "monmap"
 	// MDSMapKind and FSMapKind both name the MON's filesystem map service.
 	MDSMapKind MapKind = "mdsmap"
-	FSMapKind  MapKind = "fsmap"
+	// FSMapKind selects FSMap version queries.
+	FSMapKind MapKind = "fsmap"
 )
 
 // MapVersionResult is the MON's committed version range for one map: Newest

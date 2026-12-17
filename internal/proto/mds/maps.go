@@ -2,8 +2,10 @@ package mds
 
 import (
 	"bytes"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -230,7 +232,7 @@ func decodeMDSMap(data []byte, limit uint32) (cephmds.MDSMap, error) {
 func decodeDaemon(d *wire.Decoder) cephmds.Daemon {
 	body := currentStruct(d, 10, 4)
 	result := cephmds.Daemon{GID: body.U64(), Name: body.String(), Rank: int32(body.U32()), Incarnation: int32(body.U32()), State: int32(body.U32()), StateSequence: body.U64()}
-	result.Addresses = ceph.DecodeAddresses(body)
+	result.Addresses = codec.DecodeAddresses(body)
 	result.LaggySince = decodeTime(body)
 	result.StandbyForRank = int32(body.U32())
 	result.StandbyForName = body.String()
