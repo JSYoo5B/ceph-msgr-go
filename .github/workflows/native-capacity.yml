@@ -1,0 +1,54 @@
+name: Native capacity
+on:
+  workflow_call:
+    inputs:
+      family:
+        type: string
+        required: true
+      demand:
+        description: JSON array of native job names or selected platform checks
+        type: string
+        required: true
+      batch:
+        type: number
+        default: 0
+    outputs:
+      permits:
+        value: ${{ jobs.allocate.outputs.permits }}
+
+jobs:
+  allocate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    cache-mode: read
+    permissions:
+      actions: read
+      contents: read
+    # Hold this only while publishing demand, never during native execution.
+    concurrency:
+      group: native-capacity-registration
+      cancel-in-progress: false
+      queue: max
+    outputs:
+      permits: ${{ steps.choose.outputs.permits }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: tools/native_capacity.py
+          sparse-checkout-cone-mode: false
+      - id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAMILY: ${{ inputs.family }}
+          DEMAND: ${{ inputs.demand }}
+          BATCH: ${{ inputs.batch }}
+        shell: bash
+        run: python3 tools/native_capacity.py | tee "$RUNNER_TEMP/demand" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.choose.outputs.marker }}
+          path: ${{ runner.temp }}/demand
+          retention-days: 1
+          if-no-files-found: error

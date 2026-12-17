@@ -49,38 +49,14 @@ class AutomaticNativeTests(unittest.TestCase):
             problems, _ = native_verdict.verdict(plan, [], "a" * 40, 1, 1)
             self.assertTrue(any("has no result" in problem for problem in problems))
 
-    def test_shared_slots_rotate_without_changing_the_matrix(self):
-        with patch.dict("os.environ", GITHUB_RUN_NUMBER="11"):
-            first = automatic.build("arm64", self.rows)["batches"][0]
-        with patch.dict("os.environ", GITHUB_RUN_NUMBER="12"):
-            second = automatic.build("arm64", self.rows)["batches"][0]
-        self.assertEqual(first["include"], second["include"])
-        self.assertCountEqual(first["slots"] + second["slots"], range(6))
-        batch = {"include": list(range(scenario_plan.MATRIX_JOB_LIMIT))}
-        scenario_plan.assign_slots(batch)
-        self.assertEqual(len(batch["slots"]), len(batch["include"]))
-        for start in range(0, len(batch["slots"]) - 5):
-            self.assertCountEqual(batch["slots"][start:start + 6], range(6))
-
-    def test_pending_limit_even_if_the_whole_matrix_queues(self):
-        # Each workflow queue admits one batch. Take the worst contribution
-        # to each runner slot independently over all sizes and rotations.
-        peaks = {}
-        for run in range(6):
-            with patch.dict("os.environ", GITHUB_RUN_NUMBER=str(run)):
-                for size in range(1, scenario_plan.MATRIX_JOB_LIMIT + 1):
-                    batch = {"include": range(size)}
-                    scenario_plan.assign_slots(batch)
-                    slots = batch["slots"]
-                    self.assertEqual(len(slots), size)
-                    self.assertTrue(set(slots) <= set(range(6)))
-                    queue = slots[0] if size <= 6 else ("large-a" if slots[0] < 3 else "large-b")
-                    counts = peaks.setdefault(queue, [0] * 6)
-                    for slot in range(6):
-                        counts[slot] = max(counts[slot], slots.count(slot))
-        self.assertEqual(len(peaks), 8)
-        for counts in zip(*peaks.values()):
-            self.assertLessEqual(sum(counts), 92)
+    def test_run_number_does_not_change_the_plan(self):
+        for selection in ("baseline", "arm64"):
+            with patch.dict("os.environ", GITHUB_RUN_NUMBER="11"):
+                first = automatic.build(selection, self.rows)
+            for number in ("12", "13"):
+                with patch.dict("os.environ", GITHUB_RUN_NUMBER=number):
+                    self.assertEqual(automatic.build(selection, self.rows), first)
+            self.assertEqual(set(first["batches"][0]), {"batch", "include"})
 
     def test_baseline_aggregate_truth_table(self):
         text = (WORKFLOWS / "native-baseline.yml").read_text()
@@ -118,7 +94,7 @@ class AutomaticNativeTests(unittest.TestCase):
         workflow = dict(jobs((WORKFLOWS / "automated-native.yml").read_text()))
         self.assertIn("tools/automatic_native.py", workflow["plan"])
         self.assertIn("native-scenarios.yml", workflow["ceph"])
-        self.assertIn("baseline: ${{ inputs.selection == 'baseline' }}", workflow["ceph"])
+        self.assertNotIn("baseline:", workflow["ceph"])
         self.assertIn("ref: ${{ github.sha }}", workflow["ceph"])
         self.assertIn("if: always()", workflow["verdict"])
         self.assertIn("tools/native_verdict.py", workflow["verdict"])

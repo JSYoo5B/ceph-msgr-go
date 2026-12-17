@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: rgw-native-${{ github.event.pull_request.number || github.ref }}
@@ -39,6 +40,14 @@ env:
   GOWORK: 'off'
 
 jobs:
+  capacity:
+    cache-mode: read
+    needs: checkpoints
+    uses: ./.github/workflows/native-capacity.yml
+    with:
+      family: rgw
+      demand: ${{ needs.checkpoints.outputs.tests }}
+
   checkpoints:
     name: List the checkpoints the result gate verifies
     runs-on: ubuntu-24.04
@@ -64,7 +73,7 @@ jobs:
   native:
     cache-mode: read
     name: ${{ matrix.test }}
-    needs: checkpoints
+    needs: [checkpoints, capacity]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -72,7 +81,7 @@ jobs:
       matrix:
         test: ${{ fromJSON(needs.checkpoints.outputs.tests) }}
     concurrency:
-      group: ceph-native-standalone
+      group: native-demand-${{ fromJSON(needs.capacity.outputs.permits)[strategy.job-index] }}
       cancel-in-progress: false
       queue: max
     steps:
