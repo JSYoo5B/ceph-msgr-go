@@ -151,7 +151,9 @@ python3 tools/fuzz_targets.py verify
 `validate` also runs the fixture's admission tests, so the tools need the
 fixture module's Go (1.26 or later). Docker integration runs on an
 authorized Linux runner. A reproduction runs one row (identifier `ID`) with
-the environment the catalog gives it, behind the native result gate:
+the environment the catalog gives it. This command only runs the fixture.
+Exit zero can include a skipped or missing test. For evidence, use the CI
+snapshot and verify steps in `native-scenarios.yml` as well.
 
 ```sh
 (
@@ -257,7 +259,7 @@ gh workflow run ci-command.yml --ref main \
 Dispatch `gh workflow run periodic.yml --ref main` for the default catalog
 (all except long rows) and every check suite. Every day at 03:17 UTC, the same
 workflow keeps every fixed check and samples up to 21 default native rows on main.
-That caps the native matrix at three waves of seven before fixture sharing.
+With six parallel jobs, 21 rows take four waves before fixture sharing.
 Eight of 21 slots go to the least observed rows, with random tie breaking.
 The remaining 13 are drawn uniformly without replacement from the rest.
 An absent history branch starts all counts at zero. Read errors stop planning.
@@ -564,7 +566,7 @@ It also checks platform-specific Go filenames and both versions of changed
 Go files for build constraints, architecture-dependent code and native
 scenario declarations.
 
-Native jobs run on `ubuntu-latest` (Linux amd64) unless the request chooses
+Native jobs run on `ubuntu-24.04` (Linux amd64) unless the request chooses
 another runner architecture with one `arch:` selector. The architectures and
 their limits are listed in `ARCHITECTURES` of the trusted
 `tools/scenario_plan.py`; today that is `arch:arm64`, which runs the named
@@ -737,7 +739,7 @@ branch. Conversely, a default branch from before that change cannot plan the
 rows of a revision that declares them.
 
 Only a same-repository pull request that changes nothing but `README.md`
-may skip basic and quality work under `tools/ci_change_plan.py`. The notices
+may skip Basic CI, Code quality and the native baseline under `tools/ci_change_plan.py`. The notices
 feed `tools/test_notices.py` and require checks. A skip is not success evidence.
 
 ## Required pull request checks
