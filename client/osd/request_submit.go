@@ -140,9 +140,9 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	if request.Placement != nil {
 		p := request.Placement.PG
 		if c.options.OSDProfile.RequestV9() {
-			m, err = osdproto.EncodeRequestV9(osdproto.V9Request{Request: input, PG: osdproto.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)
+			m, err = osdproto.EncodeRequestV9(osdproto.RoutedRequest{Request: input, PG: osdproto.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)
 		} else {
-			m, err = osdproto.EncodeRequestV8(osdproto.V8Request{Request: input, PG: osdproto.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)
+			m, err = osdproto.EncodeRequestV8(osdproto.RoutedRequest{Request: input, PG: osdproto.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)
 		}
 	} else {
 		m, err = osdproto.EncodeRequest(input, o.features, c.options.MaxFrameSize)

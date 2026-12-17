@@ -163,7 +163,7 @@ func TestSparseReadCompoundAggregateBudgets(t *testing.T) {
 	for version, encode := range map[string]func(Request, uint32) (message.Message, error){
 		"v6": func(r Request, n uint32) (message.Message, error) { return EncodeRequest(r, oracleFeatures, n) },
 		"v8": func(r Request, n uint32) (message.Message, error) {
-			return EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v8OracleFeatures, n)
+			return EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 1}, Shard: -1}, v8OracleFeatures, n)
 		},
 	} {
 		if _, err := encode(sparseReadCompoundRequest(many), 1000); !errors.Is(err, wire.ErrLimit) {
@@ -200,10 +200,10 @@ func TestSparseReadCompoundRequestScope(t *testing.T) {
 	if _, err := EncodeRequest(head, oracleFeatures, wire.DefaultLimit); err != nil {
 		t.Fatal("explicit head refused", err)
 	}
-	if _, err := EncodeRequestV8(V8Request{Request: sparseReadCompoundRequest(ops), PG: PG{Pool: 7, Seed: 1}, Shard: 0}, v8OracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+	if _, err := EncodeRequestV8(RoutedRequest{Request: sparseReadCompoundRequest(ops), PG: PG{Pool: 7, Seed: 1}, Shard: 0}, v8OracleFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("compound EC shard admitted", err)
 	}
-	if _, err := EncodeRequestV9(V9Request{Request: sparseReadCompoundRequest(ops), PG: PG{Pool: 7, Seed: 1}, Shard: 2}, v9UnitFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
+	if _, err := EncodeRequestV9(RoutedRequest{Request: sparseReadCompoundRequest(ops), PG: PG{Pool: 7, Seed: 1}, Shard: 2}, v9UnitFeatures, wire.DefaultLimit); !errors.Is(err, ErrRequest) {
 		t.Fatal("v9 compound EC shard admitted", err)
 	}
 }

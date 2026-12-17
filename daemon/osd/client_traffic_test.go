@@ -48,7 +48,7 @@ const allFeatures = policy.OSDPublicFeatures | 1<<35
 
 func testRequest(t *testing.T, features uint64, transaction uint64) message.Message {
 	t.Helper()
-	m, err := osdproto.EncodeRequestV9(osdproto.V9Request{PG: osdproto.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osdproto.Request{
+	m, err := osdproto.EncodeRequestV9(osdproto.RoutedRequest{PG: osdproto.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osdproto.Request{
 		ClientInc: 7, MapEpoch: 77, Locator: cephosd.Locator{Pool: 5, Namespace: "ns", Hash: -1}, Object: "go-obj", Hash: 0x8c3d2115,
 		Operations: []osdproto.Operation{{Code: ceph.OSDOpWrite, Offset: 4096, Length: 5, Data: []byte("hello")}, {Code: ceph.OSDOpRead, Length: 16}},
 	}}, features, 0)
@@ -188,7 +188,7 @@ func TestOSDPublicSessionAdmitsTheVersionsWrittenForItsFeatures(t *testing.T) {
 	}
 	// A reply needs NEW_OSDOPREPLY_ENCODING; maps need OSDENC.
 	client, server = publicTrafficSession(t, allFeatures&^(1<<58|1<<13|1<<49))
-	v8, err := osdproto.EncodeRequestV8(osdproto.V8Request{PG: osdproto.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osdproto.Request{
+	v8, err := osdproto.EncodeRequestV8(osdproto.RoutedRequest{PG: osdproto.PG{Pool: 5, Seed: 0x15}, Shard: -1, Request: osdproto.Request{
 		ClientInc: 7, MapEpoch: 77, Locator: cephosd.Locator{Pool: 5, Hash: -1}, Object: "o", Hash: 0x15,
 		Operations: []osdproto.Operation{{Code: ceph.OSDOpStat}}}}, allFeatures&^(1<<49), 0)
 	if err != nil {

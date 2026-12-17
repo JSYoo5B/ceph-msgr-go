@@ -1,10 +1,11 @@
 package osd
 
 import (
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -15,52 +16,110 @@ import (
 // Session.Call supplies the header TID; the default v6 reqid deliberately
 // lets the server derive identity from the authenticated peer and that TID.
 func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, error) {
-	if features&(featureObjectLocator|featurePGID64) != featureObjectLocator|featurePGID64 || features&featureNewOSDOp != 0 || features&featureNewOSDReply != 0 {
-		return message.Message{}, ErrFeatures
+	return encodeRouted(RoutedRequest{Request: r}, features, limit, 6)
+}
+
+// PreparedRequest retains the validated input until Encode. Callers must
+// keep borrowed operation and snapshot slices unchanged until then.
+type PreparedRequest struct {
+	r                                RoutedRequest
+	flags, snap, dataBytes, features uint64
+	limit                            uint32
+	version                          uint16
+}
+
+// PrepareRequest checks the selected envelope, operation policy and budgets
+// before allocating the wire message.
+func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint16) (PreparedRequest, error) {
+	switch version {
+	case 6:
+		if features&(featureObjectLocator|featurePGID64) != featureObjectLocator|featurePGID64 || features&featureNewOSDOp != 0 || features&featureNewOSDReply != 0 {
+			return PreparedRequest{}, ErrFeatures
+		}
+
+		r.Shard = -1
+		r.PG = PG{Pool: uint64(r.Locator.Pool), Seed: r.Hash}
+	case 8:
+		if features&(featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask) != featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask || features&featureServerSquidMask == featureServerSquidMask {
+			return PreparedRequest{}, ErrFeatures
+		}
+
+	case 9:
+		if !v9RequestFeatures(features) {
+			return PreparedRequest{}, ErrFeatures
+		}
+		if r.Shard != -1 {
+			return PreparedRequest{}, ErrRequest
+		}
+	default:
+		return PreparedRequest{}, ErrFeatures
 	}
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
-	if err := ValidateIgnoreCache(r, features); err != nil {
-		return message.Message{}, err
+	if err := ValidateIgnoreCache(r.Request, features); err != nil {
+		return PreparedRequest{}, err
 	}
-	if err := ValidateCacheRequest(r, features); err != nil {
-		return message.Message{}, err
+	if err := ValidateCacheRequest(r.Request, features); err != nil {
+		return PreparedRequest{}, err
 	}
-	if err := ValidateSetChunkRequest(r); err != nil {
-		return message.Message{}, err
+	if err := ValidateSetChunkRequest(r.Request); err != nil {
+		return PreparedRequest{}, err
 	}
-	if err := ValidateCopyFromRequest(r); err != nil {
-		return message.Message{}, err
+	if err := ValidateCopyFromRequest(r.Request); err != nil {
+		return PreparedRequest{}, err
 	}
-	if err := ValidateTierRequest(r); err != nil {
-		return message.Message{}, err
+	if err := ValidateTierRequest(r.Request); err != nil {
+		return PreparedRequest{}, err
 	}
-	if err := ValidateChecksumCompoundRequest(r); err != nil {
-		return message.Message{}, err
+	if err := ValidateChecksumCompoundRequest(r.Request); err != nil {
+		return PreparedRequest{}, err
 	}
-	if err := ValidateSparseReadCompoundRequest(r); err != nil {
-		return message.Message{}, err
+	if err := ValidateSparseReadCompoundRequest(r.Request); err != nil {
+		return PreparedRequest{}, err
 	}
-	if r.MapEpoch == 0 || r.Locator.Pool < 0 || r.Object == "" || r.Locator.Hash != -1 || len(r.Operations) == 0 || len(r.Operations) > MaxOperations {
-		return message.Message{}, ErrRequest
+	if (ChecksumCompound(r.Operations) || SparseReadCompound(r.Operations)) && r.Shard != -1 {
+		return PreparedRequest{}, ErrRequest
+	}
+	if ErasureReexecutedVector(r.Operations) && r.Shard != -1 {
+		return PreparedRequest{}, cephosd.ErrOperation
+	}
+	// A replica-directed read never names a shard: the pinned Objecter sends
+	// one to a replica only on a replicated pool (osdc/Objecter.cc
+	// _calc_target, pi->is_replicated()), and PrimaryLogPG::do_op serves it on
+	// any shard that is not the primary without that check.
+	if (r.BalanceReads || r.LocalizeReads) && r.Shard != -1 {
+		return PreparedRequest{}, cephosd.ErrOperation
+	}
+	if (r.IgnoreCache || IsSetChunk(r.Operations) || IsTierRequest(r.Operations)) && r.Shard != -1 {
+		return PreparedRequest{}, ErrRequest
+	}
+	if r.PG.Pool > math.MaxInt64 || r.PG.Pool != uint64(r.Locator.Pool) || r.Shard < -1 || r.MapEpoch == 0 || r.Locator.Pool < 0 || r.Object == "" || r.Locator.Hash != -1 || len(r.Operations) == 0 || len(r.Operations) > MaxOperations {
+		return PreparedRequest{}, ErrRequest
 	}
 	// Include all fixed fields and length prefixes before allocating the front.
-	const fixed = 41 + 4 + 4 + 4 + 8 + 12 + 6 + 8 + 4 + 4 + 4 + 8 + 17 + 4 + 2 + 8 + 8 + 4 + 4 + 8 + 6 + 21
-	frontBytes, err := boundedBytes(limit, fixed, uint64(len(r.Locator.Key)), uint64(len(r.Locator.Namespace)), uint64(len(r.Object)), uint64(len(r.Operations))*opWireSize, uint64(len(r.Snaps))*8)
+	fixed := uint64(0) + 41 + 4 + 4 + 4 + 8 + 12 + 6 + 8 + 4 + 4 + 4 + 8 + 17 + 4 + 2 + 8 + 8 + 4 + 4 + 8 + 6 + 21
+	if version != 6 {
+		fixed += 23
+	}
+	var traceBytes uint64
+	if version == 9 {
+		traceBytes = emptyOTELBytes
+	}
+	frontBytes, err := boundedBytes(limit, fixed, traceBytes, uint64(len(r.Locator.Key)), uint64(len(r.Locator.Namespace)), uint64(len(r.Object)), uint64(len(r.Operations))*opWireSize, uint64(len(r.Snaps))*8)
 	if err != nil {
-		return message.Message{}, err
+		return PreparedRequest{}, err
 	}
 	flags, dataBytes, err := ValidateOperations(r.Operations, limit)
 	if err != nil {
-		return message.Message{}, err
+		return PreparedRequest{}, err
 	}
 	if r.MTimeNanoseconds >= 1_000_000_000 || flags&FlagWrite == 0 && (r.MTimeSeconds != 0 || r.MTimeNanoseconds != 0) {
-		return message.Message{}, ErrRequest
+		return PreparedRequest{}, ErrRequest
 	}
-	snap, err := requestSnapshot(r, flags)
+	snap, err := requestSnapshot(r.Request, flags)
 	if err != nil {
-		return message.Message{}, err
+		return PreparedRequest{}, err
 	}
 	if r.OrderSnap {
 		flags |= FlagOrderSnap
@@ -68,19 +127,19 @@ func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, e
 	if r.EnforceSnapContext {
 		flags |= FlagEnforceSnapContext
 	}
-	full, err := requestFullFlags(r, flags)
+	full, err := requestFullFlags(r.Request, flags)
 	if err != nil {
-		return message.Message{}, err
+		return PreparedRequest{}, err
 	}
 	flags |= full
-	replica, err := requestReplicaFlags(r, flags)
+	replica, err := requestReplicaFlags(r.Request, flags)
 	if err != nil {
-		return message.Message{}, err
+		return PreparedRequest{}, err
 	}
 	flags |= replica
-	ordering, err := requestOrderingFlags(r, flags)
+	ordering, err := requestOrderingFlags(r.Request, flags)
 	if err != nil {
-		return message.Message{}, err
+		return PreparedRequest{}, err
 	}
 	flags |= ordering
 	if r.IgnoreCache {
@@ -90,33 +149,76 @@ func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, e
 		flags |= FlagIgnoreOverlay
 	}
 	if r.RetryAttempt < 0 || r.RetryAttempt > cephosd.MaxRetryAttempt {
-		return message.Message{}, ErrRequest
+		return PreparedRequest{}, ErrRequest
 	}
 	if r.RetryAttempt > 0 {
 		flags |= FlagRetry
 	}
 	if _, err := boundedBytes(limit, frontBytes, dataBytes); err != nil {
-		return message.Message{}, err
+		return PreparedRequest{}, err
 	}
 	replyBudget, err := boundedBytes(limit, 190, uint64(len(r.Object)), uint64(len(r.Operations))*(opWireSize+4))
 	if err != nil {
-		return message.Message{}, err
+		return PreparedRequest{}, err
 	}
 	if _, err := operationReplyBudget(limit, replyBudget, r.Operations); err != nil {
+		return PreparedRequest{}, err
+	}
+
+	return PreparedRequest{r: r, flags: flags, snap: snap, dataBytes: dataBytes, features: features, limit: limit, version: version}, nil
+}
+
+// Encode builds one complete message from a successful preparation.
+func (p PreparedRequest) Encode() (message.Message, error) {
+	r := p.r
+	e := requestFront(r, p.flags, p.version)
+	if err := encodeOperations(&e, r.Operations, p.limit); err != nil {
 		return message.Message{}, err
 	}
+	data := appendOperationData(make([]byte, 0, int(p.dataBytes)), r.Operations)
+	return finishRequest(e, r.Request, p.snap, p.features, p.version, data), nil
+}
+
+func requestFront(r RoutedRequest, flags uint64, version uint16) wire.Encoder {
 	e := wire.Encoder{}
-	e.U32(r.ClientInc)
-	e.U32(r.MapEpoch)
-	e.U32(uint32(flags | cephosd.FlagOnDisk | FlagReturnVec))
-	e.U32(r.MTimeSeconds)
-	e.U32(r.MTimeNanoseconds)
-	e.U64(0) // zero reassert_version.version.
-	e.U32(0) // zero reassert_version.epoch.
-	encodeLocator(&e, r.Locator)
-	encodePG(&e, PG{Pool: uint64(r.Locator.Pool), Seed: r.Hash})
+	if version == 6 {
+		e.U32(r.ClientInc)
+		e.U32(r.MapEpoch)
+		e.U32(uint32(flags | cephosd.FlagOnDisk | FlagReturnVec))
+		e.U32(r.MTimeSeconds)
+		e.U32(r.MTimeNanoseconds)
+		e.U64(0) // zero reassert_version.version.
+		e.U32(0) // zero reassert_version.epoch.
+		encodeLocator(&e, r.Locator)
+		encodePG(&e, r.PG)
+	} else {
+		encodeSPG(&e, r.PG, r.Shard)
+		e.U32(r.Hash)
+		e.U32(r.MapEpoch)
+		e.U32(uint32(flags | cephosd.FlagOnDisk | FlagReturnVec))
+		identity := wire.Encoder{}
+		identity.U8(0) // authenticated entity name is restored by the server.
+		identity.U64(0)
+		identity.U64(0) // header TID supplied by Session.Call.
+		identity.U32(r.ClientInc)
+		e.Struct(2, 2, identity.Data)
+		e.U64(0)
+		e.U64(0)
+		e.U64(0) // empty native trace; always present in v8.
+		if version == 9 {
+			encodeEmptyOTEL(&e)
+		}
+		e.U32(r.ClientInc)
+		e.U32(r.MTimeSeconds)
+		e.U32(r.MTimeNanoseconds)
+		encodeLocator(&e, r.Locator)
+
+	}
 	e.String(r.Object)
-	encodeOperations(&e, r.Operations, limit)
+	return e
+}
+
+func finishRequest(e wire.Encoder, r Request, snap, features uint64, version uint16, data []byte) message.Message {
 	e.U64(snap)
 	e.U64(r.SnapSeq)
 	e.U32(uint32(len(r.Snaps)))
@@ -125,14 +227,22 @@ func EncodeRequest(r Request, features uint64, limit uint32) (message.Message, e
 	}
 	e.U32(uint32(r.RetryAttempt)) // zero unless the caller explicitly resubmits.
 	e.U64(features)
-	identity := wire.Encoder{}
-	identity.U8(0) // default entity_name_t type.
-	identity.U64(0)
-	identity.U64(0) // derive TID from header, set by Session.Call.
-	identity.U32(0) // server restores client_inc for this default reqid.
-	e.Struct(2, 2, identity.Data)
-	data := appendOperationData(make([]byte, 0, int(dataBytes)), r.Operations)
-	return message.Message{Data: data, Type: ceph.OSDOpMessage, Version: 6, CompatVersion: 3, Priority: 127, Front: e.Data}, nil
+	if version == 6 {
+		identity := wire.Encoder{}
+		identity.U8(0) // default entity_name_t type.
+		identity.U64(0)
+		identity.U64(0) // derive TID from header, set by Session.Call.
+		identity.U32(0) // server restores client_inc for this default reqid.
+		e.Struct(2, 2, identity.Data)
+	}
+	return message.Message{Data: data, Type: ceph.OSDOpMessage, Version: version, CompatVersion: 3, Priority: 127, Front: e.Data}
+}
+func encodeRouted(r RoutedRequest, features uint64, limit uint32, version uint16) (message.Message, error) {
+	p, err := PrepareRequest(r, features, limit, version)
+	if err != nil {
+		return message.Message{}, err
+	}
+	return p.Encode()
 }
 
 func encodePG(e *wire.Encoder, pg PG) {

@@ -13,8 +13,8 @@ import (
 
 const v8OracleFeatures uint64 = oracleFeatures | featureNewOSDOp | featureResendOnSplitMask
 
-func nativeV8Request(kind string) V8Request {
-	r := V8Request{Request: Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "v8-codec", Hash: 0x11223344}, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}
+func nativeV8Request(kind string) RoutedRequest {
+	r := RoutedRequest{Request: Request{ClientInc: 1, MapEpoch: 11, Locator: cephosd.Locator{Pool: 7, Key: "route-key", Namespace: "tenant", Hash: -1}, Object: "v8-codec", Hash: 0x11223344}, PG: PG{Pool: 7, Seed: 0x44}, Shard: -1}
 	switch kind {
 	case "read":
 		r.Operations = []Operation{{Code: ceph.OSDOpStat}, {Code: ceph.OSDOpRead, Offset: 2, Length: 4}}
@@ -57,7 +57,7 @@ func TestV8RequestRejectsIncompleteIncarnationAndUnsupportedLayout(t *testing.T)
 }
 
 func TestV8RequestValidatesTargetSnapshotAndWholeFrameBudget(t *testing.T) {
-	for _, edit := range []func(*V8Request){func(r *V8Request) { r.PG.Pool++ }, func(r *V8Request) { r.PG.Pool = 1 << 63 }, func(r *V8Request) { r.Shard = -2 }, func(r *V8Request) { r.MapEpoch = 0 }, func(r *V8Request) { r.Locator.Hash = 0 }, func(r *V8Request) { r.Object = "" }, func(r *V8Request) { r.Operations = nil }, func(r *V8Request) { r.MTimeSeconds = 1 }, func(r *V8Request) { r.ReadSnap = SnapDir }, func(r *V8Request) { r.OrderSnap = true }} {
+	for _, edit := range []func(*RoutedRequest){func(r *RoutedRequest) { r.PG.Pool++ }, func(r *RoutedRequest) { r.PG.Pool = 1 << 63 }, func(r *RoutedRequest) { r.Shard = -2 }, func(r *RoutedRequest) { r.MapEpoch = 0 }, func(r *RoutedRequest) { r.Locator.Hash = 0 }, func(r *RoutedRequest) { r.Object = "" }, func(r *RoutedRequest) { r.Operations = nil }, func(r *RoutedRequest) { r.MTimeSeconds = 1 }, func(r *RoutedRequest) { r.ReadSnap = SnapDir }, func(r *RoutedRequest) { r.OrderSnap = true }} {
 		r := nativeV8Request("read")
 		edit(&r)
 		if _, err := EncodeRequestV8(r, v8OracleFeatures, wire.DefaultLimit); err == nil {

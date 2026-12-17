@@ -128,10 +128,10 @@ func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
 	}{
 		{"v6", func(r Request, n uint32) (message.Message, error) { return EncodeRequest(r, v6, n) }},
 		{"v8", func(r Request, n uint32) (message.Message, error) {
-			return EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 3}, Shard: -1}, v8, n)
+			return EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 3}, Shard: -1}, v8, n)
 		}},
 		{"v9", func(r Request, n uint32) (message.Message, error) {
-			return EncodeRequestV9(V9Request{Request: r, PG: PG{Pool: 7, Seed: 3}, Shard: -1}, v8|featureServerSquidMask, n)
+			return EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 3}, Shard: -1}, v8|featureServerSquidMask, n)
 		}},
 	}
 	for _, tc := range encoders {
@@ -166,7 +166,7 @@ func TestChecksumCompoundEncoderSeedsVersionsAndReplyBudget(t *testing.T) {
 			}
 		})
 	}
-	if _, err := EncodeRequestV8(V8Request{Request: base, PG: PG{Pool: 7, Seed: 3}, Shard: 0}, v8, 4096); !errors.Is(err, ErrRequest) {
+	if _, err := EncodeRequestV8(RoutedRequest{Request: base, PG: PG{Pool: 7, Seed: 3}, Shard: 0}, v8, 4096); !errors.Is(err, ErrRequest) {
 		t.Fatal("compound EC shard admitted", err)
 	}
 }

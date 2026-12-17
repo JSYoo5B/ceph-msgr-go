@@ -18,7 +18,7 @@ import (
 // length. The payload length covers every input byte appendOperationData
 // writes for the operation, including xattr names, class/method names and
 // copy-from metadata that precede the caller data.
-func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
+func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) error {
 	e.U16(uint16(len(ops)))
 	for _, op := range ops {
 		e.U16(op.Code)
@@ -31,7 +31,11 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 			payloadBytes = watchDataBytes(op)
 		}
 		if isOmapOperation(op.Code) {
-			payloadBytes, _ = omapInputBytes(op, limit)
+			var err error
+			payloadBytes, err = omapInputBytes(op, limit)
+			if err != nil {
+				return err
+			}
 		}
 		if op.Code == ceph.OSDOpSetChunk {
 			// The union stays zero; the indata carries the chunk.
@@ -70,6 +74,7 @@ func encodeOperations(e *wire.Encoder, ops []Operation, limit uint32) {
 		}
 		e.U32(uint32(payloadBytes))
 	}
+	return nil
 }
 
 // appendOperationData appends each operation's input bytes in vector order.

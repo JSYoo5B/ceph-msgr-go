@@ -97,9 +97,9 @@ func inventoryNativeRequest(t *testing.T, version uint16, shape string) (message
 	case 6:
 		return EncodeRequest(r, features, wire.DefaultLimit)
 	case 8:
-		return EncodeRequestV8(V8Request{Request: r, PG: pg, Shard: -1}, features, wire.DefaultLimit)
+		return EncodeRequestV8(RoutedRequest{Request: r, PG: pg, Shard: -1}, features, wire.DefaultLimit)
 	}
-	return EncodeRequestV9(V9Request{Request: r, PG: pg, Shard: -1}, features, wire.DefaultLimit)
+	return EncodeRequestV9(RoutedRequest{Request: r, PG: pg, Shard: -1}, features, wire.DefaultLimit)
 }
 
 // TestInventoryOperationsRetainFreshNativeRequests compares the 21 requests
