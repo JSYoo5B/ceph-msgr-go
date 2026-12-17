@@ -120,60 +120,11 @@ func encodeFilePath(e *wire.Encoder, p cephmds.FilePath) {
 // EncodeClientRequest. It exists for independent vector comparison and
 // synthetic peers; the MDS-side legacy head versions are not accepted.
 func DecodeClientRequest(m message.Message, limit uint32) (cephmds.ClientRequest, error) {
-	var r cephmds.ClientRequest
-	data := m.Data
-	m.Data = nil
-	raw, err := plainFront(m, ceph.ClientRequestMessage, 6, 1, limit)
-	if err != nil {
-		return r, err
+	r, err := decodeServerRequest(m, featureFSBTime, limit)
+	if err == nil && r.HeadVersion != RequestHeadVersion {
+		return cephmds.ClientRequest{}, wire.ErrVersion
 	}
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(raw))+uint64(len(data))+41 > uint64(limit) {
-		return r, wire.ErrLimit
-	}
-	r.Data = cloneOrNil(data)
-	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
-	if d.U16() != RequestHeadVersion {
-		d.Fail(wire.ErrVersion)
-	}
-	r.OldestClientTID, r.MDSMapEpoch, r.Flags = d.U64(), d.U32(), d.U32()
-	legacyRetry, legacyForward := d.U8(), d.U8()
-	releases := uint32(d.U16())
-	r.Op, r.CallerUID, r.CallerGID, r.Ino = d.U32(), d.U32(), d.U32(), d.U64()
-	copy(r.Args[:], d.Raw(cephmds.RequestArgsBytes))
-	r.Retry, r.Forward = d.U32(), d.U32()
-	if d.U32() != RequestHeadBytes || legacyRetry != uint8(r.Retry) || legacyForward != uint8(r.Forward) {
-		d.Fail(ErrRequest)
-	}
-	r.OwnerUID, r.OwnerGID = d.U32(), d.U32()
-	r.Path, r.Path2 = decodeFilePath(d), decodeFilePath(d)
-	if releases > MaxRequestReleases || uint64(releases)*requestReleaseBytes > uint64(d.Remaining()) {
-		d.Fail(wire.ErrLimit)
-		releases = 0
-	}
-	if releases != 0 {
-		r.Releases = make([]cephmds.RequestRelease, releases)
-	}
-	for i := range r.Releases {
-		rel := cephmds.RequestRelease{Ino: d.U64(), CapID: d.U64(), Caps: d.U32(), Wanted: d.U32(), Seq: d.U32(), IssueSeq: d.U32(), MSeq: d.U32(), DentrySeq: d.U32()}
-		rel.DentryName = string(d.Raw(d.U32()))
-		r.Releases[i] = rel
-	}
-	r.Stamp = decodeTime(d)
-	n := d.Count(8, MaxRequestGIDs)
-	if n != 0 {
-		r.GIDs = make([]uint64, n)
-	}
-	for i := range r.GIDs {
-		r.GIDs[i] = d.U64()
-	}
-	r.AlternateName, r.FscryptAuth, r.FscryptFile = cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes()), cloneOrNil(d.Bytes())
-	if err := d.Done(); err != nil {
-		return cephmds.ClientRequest{}, err
-	}
-	return r, nil
+	return r.ClientRequest, err
 }
 
 func decodeFilePath(d *wire.Decoder) cephmds.FilePath {

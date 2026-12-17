@@ -750,7 +750,7 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 			client.Of(c).Mu.Unlock()
 			stream, err := WatchMaps(ctx, c, 7, MapOptions{})
 			if counter == "watch" {
-				if !errors.Is(err, ErrMapEpochExhausted) {
+				if !errors.Is(err, ErrMapCounterExhausted) {
 					t.Fatal(err)
 				}
 			} else {
@@ -758,7 +758,7 @@ func TestMonMDSMapsLocalIdentityExhaustionAndClosedAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer cleanuptest.Close(stream)
-				if _, err := stream.Next(ctx); !errors.Is(err, ErrMapEpochExhausted) {
+				if _, err := stream.Next(ctx); !errors.Is(err, ErrMapCounterExhausted) {
 					t.Fatal(err)
 				}
 			}

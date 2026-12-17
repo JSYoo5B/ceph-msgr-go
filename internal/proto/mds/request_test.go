@@ -138,7 +138,7 @@ func TestDecodeTraceAndReaddir(t *testing.T) {
 	lease.Bytes(nil)
 	e.Struct(2, 1, lease.Data)
 	encodeTestInode(&e, 0x10000000001, "target")
-	trace, err := DecodeTrace(e.Data, true, true)
+	trace, err := DecodeTrace(e.Data, TraceShape{Dentry: true, Target: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,10 +153,10 @@ func TestDecodeTraceAndReaddir(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(xattrs, map[string][]byte{"user.a": {0, 1}}) {
 		t.Fatal("xattrs", xattrs, err)
 	}
-	if _, err := DecodeTrace(e.Data, true, false); err == nil {
+	if _, err := DecodeTrace(e.Data, TraceShape{Dentry: true, Target: false}); err == nil {
 		t.Fatal("trailing target accepted")
 	}
-	if _, err := DecodeTrace(nil, false, false); err != nil {
+	if _, err := DecodeTrace(nil, TraceShape{Dentry: false, Target: false}); err != nil {
 		t.Fatal("empty trace", err)
 	}
 	extra := wire.Encoder{}
@@ -172,7 +172,7 @@ func TestDecodeTraceAndReaddir(t *testing.T) {
 	}
 	bad := wire.Encoder{}
 	bad.Struct(1, 1, []byte{0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0})
-	if _, err := DecodeTrace(append(bad.Data, 0), false, false); err == nil {
+	if _, err := DecodeTrace(append(bad.Data, 0), TraceShape{Dentry: false, Target: false}); err == nil {
 		t.Fatal("trailing bytes accepted")
 	}
 }
@@ -233,7 +233,7 @@ func FuzzDecodeTrace(f *testing.F) {
 	encodeTestInode(&e, 1, "x")
 	f.Add(e.Data, false, true)
 	f.Fuzz(func(t *testing.T, raw []byte, dentry, target bool) {
-		_, _ = DecodeTrace(raw, dentry, target)
+		_, _ = DecodeTrace(raw, TraceShape{Dentry: dentry, Target: target})
 		_, _ = DecodeReaddir(raw)
 		_, _ = DecodeSnapTrace(raw)
 		_, _ = DecodeXattrs(raw)

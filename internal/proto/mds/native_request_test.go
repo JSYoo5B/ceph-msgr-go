@@ -543,7 +543,7 @@ func TestDecodeFreshNativeClientReplies(t *testing.T) {
 				t.Fatalf("reply head %+v, native receipt %+v", reply.ReplyHead, r)
 			}
 
-			trace, err := DecodeTrace(reply.Trace, reply.IsDentry, reply.IsTarget)
+			trace, err := DecodeTrace(reply.Trace, TraceShape{Dentry: reply.IsDentry, Target: reply.IsTarget})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -626,7 +626,7 @@ func TestNativeReplyTargetFieldsAreDistinctive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trace, err := DecodeTrace(reply.Trace, reply.IsDentry, reply.IsTarget)
+	trace, err := DecodeTrace(reply.Trace, TraceShape{Dentry: reply.IsDentry, Target: reply.IsTarget})
 	if err != nil {
 		t.Fatal(err)
 	}

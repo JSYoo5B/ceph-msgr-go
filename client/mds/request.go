@@ -107,7 +107,7 @@ type Reply struct {
 // DecodeTrace decodes the reply's trace using IsDentry and IsTarget to
 // select the records present on the wire.
 func (r Reply) DecodeTrace() (cephmds.Trace, error) {
-	return mdsproto.DecodeTrace(r.Trace, r.IsDentry, r.IsTarget)
+	return mdsproto.DecodeTrace(r.Trace, mdsproto.TraceShape{Dentry: r.IsDentry, Target: r.IsTarget})
 }
 
 // DecodeReaddir decodes the Extra blob of a successful readdir reply.

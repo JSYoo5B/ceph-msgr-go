@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -115,22 +116,29 @@ func serverLimit(limit uint32) uint32 {
 	return limit
 }
 
+type envelopeSpec struct {
+	typ          uint16
+	limit        uint32
+	middle, data bool
+	versions     [][2]uint16
+}
+
 // serverEnvelope checks a received message's frame size, type, segments
 // (middle and data only where the class writes them) and header version
 // before any field is read.
-func serverEnvelope(m message.Message, typ uint16, limit uint32, middle, data bool, versions ...[2]uint16) error {
-	if m.FrameSize() > uint64(serverLimit(limit)) {
+func serverEnvelope(m message.Message, spec envelopeSpec) error {
+	if m.FrameSize() > uint64(serverLimit(spec.limit)) {
 		return wire.ErrLimit
 	}
-	if m.Type != typ || !middle && len(m.Middle) != 0 || !data && len(m.Data) != 0 {
+	if m.Type != spec.typ || !spec.middle && len(m.Middle) != 0 || !spec.data && len(m.Data) != 0 {
 		return message.ErrFrame
 	}
-	for _, v := range versions {
+	for _, v := range spec.versions {
 		if m.Version == v[0] && m.CompatVersion == v[1] {
 			return nil
 		}
 	}
-	return serverVersion("type %#x header %d/%d", typ, m.Version, m.CompatVersion)
+	return serverVersion("type %#x header %d/%d", spec.typ, m.Version, m.CompatVersion)
 }
 
 // serverDecoded maps a body decoder's error: the envelope was already
@@ -144,8 +152,8 @@ func serverDecoded(err error) error {
 
 // serverMessage frames an encoded payload with the class's header after
 // checking the frame limit.
-func serverMessage(typ, version, compat uint16, tid uint64, front, middle, data []byte, limit uint32) (message.Message, error) {
-	m := message.Message{Type: typ, Priority: serverPriority, Version: version, CompatVersion: compat, Transaction: tid, Front: front, Middle: middle, Data: data}
+func serverMessage(m message.Message, limit uint32) (message.Message, error) {
+	m.Priority = serverPriority
 	if m.FrameSize() > uint64(serverLimit(limit)) {
 		return message.Message{}, serverContent("%w", wire.ErrLimit)
 	}

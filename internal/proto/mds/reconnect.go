@@ -2,10 +2,11 @@ package mds
 
 import (
 	"bytes"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -45,6 +46,15 @@ func EncodeReconnect(caps []cephmds.CapReconnect, realms []cephmds.RealmReconnec
 		if ordered[i-1].Ino == ordered[i].Ino {
 			return message.Message{}, ErrRequest
 		}
+	}
+	return EncodeOrderedReconnect(ordered, realms, more)
+}
+
+// EncodeOrderedReconnect writes a chunk of a globally sorted, unique inode list.
+// The caller checks ordering and uniqueness across all chunks before splitting.
+func EncodeOrderedReconnect(ordered []cephmds.CapReconnect, realms []cephmds.RealmReconnect, more bool) (message.Message, error) {
+	if len(ordered) > MaxReconnectCaps || len(realms) > MaxReconnectRealms {
+		return message.Message{}, wire.ErrLimit
 	}
 	e := wire.Encoder{}
 	encodeReconnectCaps(&e, ordered)
