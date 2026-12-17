@@ -8,9 +8,12 @@ import (
 // MOSDOpReply. They are native OSD flags, not Messenger ACKs; ONDISK is a
 // server completion report whose persistence depends on its store.
 const (
-	FlagAck     uint64 = 0x0001
+	// FlagAck identifies the Ack completion flag.
+	FlagAck uint64 = 0x0001
+	// FlagOnNVRAM identifies the OnNVRAM completion flag.
 	FlagOnNVRAM uint64 = 0x0002
-	FlagOnDisk  uint64 = 0x0004
+	// FlagOnDisk identifies the OnDisk completion flag.
+	FlagOnDisk uint64 = 0x0004
 )
 
 // NoSnap is CEPH_NOSNAP: the head snap id, and the head entry ID in a

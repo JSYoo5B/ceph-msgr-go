@@ -4,36 +4,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"maps"
 	"sync"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MaxServices bounds the service registrations one client holds open.
+// MaxServices bounds the service registrations one client holds open. Further opens return messenger.ErrLimitExceeded.
 const MaxServices = 16
 
 var (
 	// ErrDisabled means control.Options.EnableMgrService was not set.
 	ErrDisabled = errors.New("ceph: MGR service registration requires Options.EnableMgrService")
 	// ErrExists means this client already holds a registration for the
-	// same service and daemon name, or MaxServices are open. Nothing was sent.
+	// same service and daemon name. Nothing was sent.
 	ErrExists = errors.New("ceph: MGR service registration already open")
 	// ErrServiceClosed means the registration handle was closed or failed.
 	ErrServiceClosed = errors.New("ceph: MGR service registration closed")
-	// ErrOutcomeUnknown wraps a failure after the registration was
-	// queued: the MGR may or may not have registered the daemon. The library
-	// never opens a registration again on its own.
-	ErrOutcomeUnknown = errors.New("ceph: MGR service registration outcome unknown")
 	// ErrCloseUnconfirmed means the MGR's close acknowledgement was not
 	// received. The local connection is torn down, but the MGR may still list the
 	// daemon until its own beacon grace expires.
@@ -117,8 +111,10 @@ type Service struct {
 // a ServiceMap stream for visibility). Setup presents an MGR-refused authorizer
 // again as control.Client.MgrCommand does. ctx governs setup and that wait only:
 // ending it after a handle is returned does not affect the handle. After the
-// open is queued, cancellation or failure returns ErrOutcomeUnknown,
-// and the MGR may have registered the daemon.
+// open is queued, cancellation or failure returns *messenger.OutcomeUnknownError,
+// and the MGR may have registered the daemon. A registered service continues
+// sending on its bound MGR connection during MON recovery. A change of
+// manager or authenticated client identity ends the handle.
 func Open(ctx context.Context, owner *control.Client, options Options) (*Service, error) {
 	c := client.Of(owner)
 	if !c.Config.EnableMgrService {
@@ -148,10 +144,10 @@ func Open(ctx context.Context, owner *control.Client, options Options) (*Service
 	case <-svc.configured:
 		return svc, nil
 	case <-svc.done:
-		return nil, fmt.Errorf("%w: %w", ErrOutcomeUnknown, svc.Err())
+		return nil, &messenger.OutcomeUnknownError{Cause: svc.Err()}
 	case <-ctx.Done():
 		svc.fail(ctx.Err())
-		return nil, fmt.Errorf("%w: %w", ErrOutcomeUnknown, ctx.Err())
+		return nil, &messenger.OutcomeUnknownError{Cause: ctx.Err()}
 	}
 }
 
@@ -170,8 +166,11 @@ func reserveService(c *client.Core, svc *Service) error {
 		return messenger.ErrClosed
 	}
 	services := &registry(c).services
-	if services.Get(svc.key) != nil || services.Len() >= MaxServices {
+	if services.Get(svc.key) != nil {
 		return ErrExists
+	}
+	if services.Len() >= MaxServices {
+		return messenger.ErrLimitExceeded
 	}
 	services.Put(svc.key, svc)
 	return nil
@@ -206,97 +205,12 @@ func releaseService(c *client.Core, svc *Service) {
 
 // dialService opens a connection to the current active MGR for svc, bound
 // to that MGR's name, GID, addresses and the client's authenticated identity.
-func dialService(ctx context.Context, c *client.Core, svc *Service) (err error) {
-	release, err := c.BeginManagerSetup(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-	var refusal client.ManagerRefusal
-	defer func() { err = refusal.Ended(ctx, err) }()
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if _, err := c.Monitor(ctx); err != nil {
-			return err
-		}
-		c.Mu.Lock()
-		mapSnapshot, auth, changed := c.MgrMap, c.Auth, c.Changed
-		c.Mu.Unlock()
-		if !mapSnapshot.Available {
-			select {
-			case <-changed:
-				continue
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-c.Ctx.Done():
-				return messenger.ErrClosed
-			}
-		}
-		authorizer, err := auth.Authorizer(ceph.EntityTypeMgr)
-		if errors.Is(err, cephx.ErrTicket) {
-			c.WakeMonitor()
-			select {
-			case <-changed:
-				continue
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-c.Ctx.Done():
-				return messenger.ErrClosed
-			}
-		}
-		if err != nil {
-			return err
-		}
-		var failures []error
-		for _, address := range mapSnapshot.Addresses {
-			linked, release := c.LinkedContext(ctx)
-			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, mapSnapshot.GlobalID, policy.ServiceAuth{Authorizer: authorizer})
-			release()
-			if err != nil {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				failures = append(failures, err)
-				continue
-			}
-			svc.binding = client.BindManager(mapSnapshot, auth.GlobalID)
-			config := c.SessionConfig()
-			config.BeforeWrite = func(message.Message) error { return beforeWrite(c, svc.binding) }
-			svc.s = messenger.New(transport, config, svc.onMessage, func(err error) { svc.fail(err) })
-			c.Mu.Lock()
-			stale := c.Closed || c.AuthErr != nil || c.Auth.GlobalID != auth.GlobalID || !svc.binding.Matches(c.MgrMap, auth.GlobalID)
-			if !stale {
-				stale = !c.Attach(svc.s)
-			}
-			c.Mu.Unlock()
-			if stale {
-				svc.s.Fail(control.ErrManagerChanged)
-				return control.ErrManagerChanged
-			}
-			return nil
-		}
-		if len(failures) > 0 {
-			if err := c.AwaitManagerRefusal(ctx, changed, &refusal, failures); err != nil {
-				return err
-			}
-		}
-	}
-}
-
-func beforeWrite(c *client.Core, b client.ManagerBinding) error {
-	c.Mu.Lock()
-	defer c.Mu.Unlock()
-	switch {
-	case c.Closed:
-		return messenger.ErrClosed
-	case c.AuthErr != nil:
-		return c.AuthErr
-	case !b.Matches(c.MgrMap, c.Auth.GlobalID):
-		return control.ErrManagerChanged
-	}
-	return nil
+func dialService(ctx context.Context, c *client.Core, svc *Service) error {
+	return c.OpenManager(ctx, client.ManagerHooks{
+		Bind:    func(s *messenger.Session, b client.ManagerBinding) { svc.s, svc.binding = s, b },
+		Message: svc.onMessage, Close: svc.fail,
+		BeforeWrite: func(b client.ManagerBinding) error { return c.ManagerBeforeWrite(nil, b) },
+	})
 }
 
 // watchBinding fails the handle as soon as the active MGR identity or the

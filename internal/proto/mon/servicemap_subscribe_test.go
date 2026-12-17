@@ -3,11 +3,13 @@ package mon
 import (
 	"testing"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 func TestServiceMapSubscribeKeepsSortedKeys(t *testing.T) {
-	m := ServiceMapSubscribe(5, "host")
+	m := mustSubscribe(t, "host", ControlItems(cephmon.SubscribeItem{What: "servicemap", Start: 5})...)
 	d := wire.NewDecoder(m.Front)
 	if d.U32() != 3 {
 		t.Fatal("subscription count")

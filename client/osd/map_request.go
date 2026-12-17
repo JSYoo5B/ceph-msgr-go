@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync/atomic"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -56,14 +58,10 @@ func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest)
 			return MapBatch{}, fmt.Errorf("%w: invalid OSD map epoch range", cephosd.ErrRequest)
 		}
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return MapBatch{}, ctx.Err()
-	case <-c.core.Ctx.Done():
-		return MapBatch{}, messenger.ErrClosed
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
+		return MapBatch{}, err
 	}
+	defer c.core.ReleaseCall()
 	c.core.Mu.Lock()
 	if c.core.Closed {
 		c.core.Mu.Unlock()
@@ -120,7 +118,10 @@ func RequestMaps(ctx context.Context, owner *control.Client, request MapRequest)
 			defer func() { s.Fail(messenger.ErrClosed); s.Wait() }()
 			message := mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast)
 			if request == (MapRequest{}) {
-				message = mon.OSDMapSubscribe(0, true, c.options.Hostname)
+				message, err = mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap", Flags: 1}}, c.options.Hostname, c.options.MaxFrameSize)
+				if err != nil {
+					return MapBatch{}, err
+				}
 			}
 			armed.Store(true)
 			if err := s.Send(operation, message); err != nil {

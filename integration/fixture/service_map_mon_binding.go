@@ -12,7 +12,7 @@ import (
 )
 
 // The per-MON ServiceMap read of the lifecycle cell's native observations
-// (service_map_lifecycle_state.go) and its provenance control.
+// (the service map lifecycle state helpers) and its provenance control.
 //
 // tools/service_map_mon_binding_oracle.py reads `status` over a librados
 // handle that starts from the MonMap of one epoch and sets

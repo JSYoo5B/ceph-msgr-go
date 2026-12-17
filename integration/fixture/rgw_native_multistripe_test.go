@@ -27,7 +27,7 @@ const (
 // head plus tail RADOS objects, its manifest, S3 DELETE and the resulting
 // tail cleanup through the owned garbage-collection queue. S3 is only input.
 // No product API or S3 SDK is introduced. A catalog row with rgw_native=1
-// routes the trusted native workflow to this test (rgw_native_route.go).
+// routes the trusted native workflow to this test (the RGW native route helpers).
 //
 // The radosgw-admin manifest must cover the input exactly with a head (or a
 // metadata-only head sentinel) and tails of this bucket marker; a gap,

@@ -222,7 +222,8 @@ func TestOperationDecodingMatchesAcrossReplyVersions(t *testing.T) {
 		extra = append(extra, 0)
 		_, err6 := DecodeReply(message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2, Front: m.Front, Data: extra}, wire.DefaultLimit)
 		_, err8 := DecodeReplyV8(message.Message{Type: ceph.OSDOpReplyMessage, Version: 8, CompatVersion: 2, Front: v8Message.Front, Data: extra}, wire.DefaultLimit)
-		if err6 == nil || err8 == nil || !strings.HasPrefix(err6.Error(), "ceph osd reply operation data: ") || !strings.HasPrefix(err8.Error(), "ceph osd v8 reply operation data: ") {
+		framePrefix := message.ErrFrame.Error() + ": invalid OSD reply: "
+		if !errors.Is(err6, message.ErrFrame) || !errors.Is(err8, message.ErrFrame) || !strings.HasPrefix(err6.Error(), framePrefix+"ceph osd reply operation data: ") || !strings.HasPrefix(err8.Error(), framePrefix+"ceph osd v8 reply operation data: ") {
 			t.Fatal(name, "unassigned reply data accepted or lost its version context", err6, err8)
 		}
 	}

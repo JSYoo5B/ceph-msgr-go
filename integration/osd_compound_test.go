@@ -69,7 +69,7 @@ func TestCephOSDCompoundIntegration(t *testing.T) {
 	// then reads committed storage through pgbackend->objects_read_sync. STAT
 	// (6265-6284) returns staged size but pre-finish_ctx mtime. Transactions are
 	// submitted only after prepare_transaction succeeds (8968 onward).
-	// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc
+	// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc
 	// Independent C stat2/read before and after verify committed bytes/version.
 	// They are not a native reconstruction of this mixed READ/WRITE vector.
 	cases := []struct {

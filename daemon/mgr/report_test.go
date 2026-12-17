@@ -196,7 +196,7 @@ func (c stallConn) Read(p []byte) (int, error) {
 // daemon lock and withdraws it there: while Close is held after that record
 // and before any session fails, the unstarted report has already returned
 // ErrMonitorExpired wrapping messenger.ErrNotSent and messenger.ErrClosed, and a new report
-// is refused. A started one ends as an messenger.OutcomeUnknownError, never nil, and
+// is refused. A started one ends as a messenger.OutcomeUnknownError, never nil, and
 // the MON receives neither.
 func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	f := daemontest.NewFakeMon(t)

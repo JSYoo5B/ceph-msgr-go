@@ -10,7 +10,7 @@ import "testing"
 // apart from H with one `osd primary-temp` when CRUSH gave the journal PG
 // H's OSD (every shard keeps its slot); otherwise it changes nothing.
 //
-// The fence is the fenced hold's (rbd_journal_fenced_hold_test.go): the lock
+// The fence is the fenced hold's (the RBD journal fenced hold tests): the lock
 // record's exact address, H's connection's, goes into the OSDMap blocklist
 // and the fixture waits until P's PG has a map with the entry. The source at
 // ceph/ceph/blob/v20.2.4/src/ gives the expected native behaviour:
@@ -38,7 +38,7 @@ import "testing"
 // the multi-PG cells cover, and IP-wide or range blocklist entries.
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 
 // TestCephRBDJournalErasureFencedSpreadIntegration fences the subject while
 // its append waits at the erasure-coded journal PG's primary P on a

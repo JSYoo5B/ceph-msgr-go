@@ -112,7 +112,7 @@ type nativeMDSCephFSRestart struct {
 }
 
 // nativeMDSCephFSPause is the fixture's record of the runtime mds_log_pause on
-// the armed incarnation (see mds_cephfs_recovery.go in the fixture).
+// the armed incarnation (see the MDS CephFS recovery helpers in the fixture).
 type nativeMDSCephFSPause struct {
 	State           string `json:"state"`
 	RequestID       int64  `json:"request_id"`
@@ -847,8 +847,7 @@ func runCephFSRecovery(t *testing.T, recipe heldFlockRecipe) {
 		realms    = map[uint64]cephmds.SnapRealm{}
 		started   = time.Now()
 	)
-	// A cell's second client session and waiting acquire
-	// (mds_cephfs_heldlock_cells_test.go).
+	// A cell's second client session and waiting acquire.
 	var (
 		clientS             *control.Client
 		connS               *mds.Connection

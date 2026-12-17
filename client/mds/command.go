@@ -31,10 +31,9 @@ type CommandResult struct {
 // does not prevent native MDS command dispatch. Native allow_all command checks
 // can ignore an fsname restriction when UID/path are unrestricted, so the local
 // target and capability text do not establish filesystem permission isolation
-// (pinned mds/MDSDaemon.cc handle_command uses MDSAuthCaps::allow_all, and
-// mds/MDSAuthCaps.h is_match_all does not consider fs_name). MCommand and its
-// reply use the canonical header version 1/compat 1 that msg/Message.cc
-// encode normalizes a zero compat to. A compat 0 reply is refused. The
+// (MDSDaemon::handle_command uses MDSAuthCaps::allow_all, and
+// MDSAuthCaps::is_match_all does not consider fs_name). MCommand and its
+// reply use the canonical header version 1/compat 1 that Message::encode normalizes a zero compat to. A compat 0 reply is refused. The
 // JSON prefix key is case-sensitive, as for OSD commands.
 func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandResult, error) {
 	var result CommandResult

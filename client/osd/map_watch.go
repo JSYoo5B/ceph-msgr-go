@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
@@ -49,7 +50,7 @@ type MapStream struct {
 	startEpoch uint64
 	limit      uint64
 
-	// Protected by client.mu.
+	// Protected by core.Mu.
 	source, observed *messenger.Session
 	queue            []queuedOSDMap
 	bufferedBytes    uint64
@@ -121,7 +122,11 @@ func (s *MapStream) stopLocked(err error) bool {
 }
 
 func (s *MapStream) stop(err error) {
-	s.worker().Stop(err)
+	s.registration().PreserveFailure()
+	s.client.core.Mu.Lock()
+	s.stopLocked(err)
+	s.client.core.Mu.Unlock()
+	s.cancel()
 }
 
 // Close releases the watch slot and waits for its registration worker to exit.
@@ -157,11 +162,7 @@ func (c *clientRef) stopOSDMapForFailedSession(source *messenger.Session, err er
 	}
 	c.core.Mu.Lock()
 	watch := c.osdMaps().watch
-	if c.core.Mon == source && watch != nil && watch.observed == source {
-		if !watch.stopLocked(err) {
-			watch = nil
-		}
-	} else {
+	if watch != nil && !watch.registration().FailSourceLocked(source, err) {
 		watch = nil
 	}
 	c.core.Mu.Unlock()
@@ -170,16 +171,29 @@ func (c *clientRef) stopOSDMapForFailedSession(source *messenger.Session, err er
 	}
 }
 
-func (s *MapStream) run() { s.worker().Run() }
-func (s *MapStream) worker() *client.TargetWatch {
+func (s *MapStream) run() {
+	defer s.client.core.WG.Done()
+	defer close(s.done)
+	s.registration().Run(s.ctx)
+}
+func (s *MapStream) registration() client.Registration[uint64] {
 	c := s.client
-	nextEpoch := func() uint64 {
-		if s.hasEpoch {
-			return max(s.startEpoch, uint64(s.lastEpoch)+1)
-		}
-		return s.startEpoch
-	}
-	return &client.TargetWatch{Core: c.core, Context: s.ctx, Cancel: s.cancel, Done: s.done, Source: &s.source, Observed: &s.observed, Terminal: &s.terminal, Start: s.startEpoch, Next: nextEpoch, StopLocked: s.stopLocked, Active: func() bool { return c.osdMaps().watch == s }, Subscribe: func(next uint64) message.Message { return mon.OSDMapSubscribe(next, false, c.options.Hostname) }}
+	return client.Registration[uint64]{Core: c.core,
+		Terminal: &s.terminal,
+		Source:   &s.source, Observed: &s.observed,
+		ActiveLocked: func() bool { return c.osdMaps().watch == s },
+		StopLocked:   s.stopLocked, Stop: s.stop, Cancel: s.cancel,
+		PrepareLocked: func(monSession *messenger.Session) (uint64, error) {
+			next := s.startEpoch
+
+			if s.hasEpoch {
+				next = max(s.startEpoch, s.lastEpoch+1) // uint64 also represents MaxUint32 + 1.
+			}
+			return next, nil
+		},
+		Send: func(ctx context.Context, monSession *messenger.Session, next uint64) error {
+			return c.core.Subscribe(ctx, monSession, []cephmon.SubscribeItem{{What: "osdmap", Start: next}})
+		}}
 }
 
 func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message) error {
@@ -203,7 +217,7 @@ func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message
 	// A terminal source may still be inside delayed connection cleanup while
 	// a previously entered callback finishes. Do not accept its late data or
 	// let local overflow replace an already published fatal session cause.
-	// Error inspection can invoke caller code and stays outside client.mu.
+	// Error inspection can invoke caller code and stays outside core.Mu.
 	if previous := source.Err(); previous != nil {
 		c.stopOSDMapForFailedSession(source, previous)
 		return err // A late decode error cannot replace Session.Fail's winner.

@@ -16,8 +16,7 @@ import (
 	"time"
 )
 
-// Test-only consumer bookkeeping for interrupted OSD writeback (issue #10
-// checkpoint 2). The product only transports object requests and cap
+// Test-only consumer bookkeeping for interrupted OSD writeback. The product only transports object requests and cap
 // messages; which writes count as completed, which metadata may be flushed and
 // what recovery may resend are this consumer's decisions.
 

@@ -182,7 +182,7 @@ func (l *mgrClientLog) serveClient(ctx context.Context, p *presence.Peer, noecho
 // Listener.Accept call: Parked is closed when the call takes ctx.Done()
 // for the second time. Both calls take it once before their lock and again
 // in the select that blocks on the peer's (listener's) change signal and
-// ctx (daemon/presence/listener.go), so for a call that dequeues nothing the
+// ctx (the listener helpers), so for a call that dequeues nothing the
 // second Done is that select: the call is parked from then on and returns
 // only through it. A Next or Accept that took Done differently would leave
 // Parked open, and the bounded wait for it fails; it cannot report a call
@@ -486,7 +486,7 @@ func fsidString(f [16]byte) string {
 // global ID to its six verified requests and 10758 data bytes. Each phase
 // observes explicit empty-variant query withdrawal with fresh native I/O
 // and schema-fenced empty reports. See
-// mgr_perf_metrics_test.go and tools/osd_pool_mode_mgrperf_oracle.py.
+// the MGR perf metrics tests and tools/osd_pool_mode_mgrperf_oracle.py.
 //
 // Not verified here: MMgrUpdate (only a stock MON sends it, after its own
 // version changes; native vectors and synthetic tests cover it), MDS
@@ -556,7 +556,7 @@ func TestCephMgrDaemonMessagesIntegration(t *testing.T) {
 	var local netip.Addr
 	daemon, err := mgr.Dial(ctx, mgr.Options{
 		Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
-		ExpectedFSID: options.ExpectedFSID, ServiceTicketTTL: ttl,
+		ExpectedFSID: testcluster.DaemonFSID(options.ExpectedFSID), ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			conn, err := options.DialContext(ctx, network, endpoint)
 			if err == nil {

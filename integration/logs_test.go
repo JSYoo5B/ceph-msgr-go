@@ -5,10 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -16,6 +12,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func ordinaryLogFixture(t *testing.T) string {
@@ -94,7 +95,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 		t.Fatal("register log watch", err)
 	}
 	t.Cleanup(func() { _ = stream.Close() })
-	if _, err := c.WatchLogs(ctx, control.LogOptions{}); !errors.Is(err, control.ErrLogWatchActive) {
+	if _, err := c.WatchLogs(ctx, control.LogOptions{}); !errors.Is(err, control.ErrWatchActive) {
 		t.Fatal("second watch was admitted", err)
 	}
 	batch, entry := waitLogEntry(t, ctx, stream, oracle.Sentinel)
@@ -109,7 +110,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("native timestamp", err)
 	}
-	if batch.FSID != c.Snapshot().FSID || batch.Version == 0 || entry.NameType != 8 || entry.NameID != "test" || oracle.Entry.Name != "client.test" || entry.RankType != 8 || entry.RankNumber != rank || entry.Sequence != oracle.Entry.Sequence || entry.Priority != 1 || oracle.Entry.Priority != "[INF]" || entry.Channel != oracle.Entry.Channel || entry.Seconds != uint32(stamp.Unix()) || entry.Nanoseconds/1000 != uint32(stamp.Nanosecond())/1000 {
+	if batch.FSID != c.Snapshot().FSID || batch.Version == 0 || entry.NameType != 8 || entry.NameID != "test" || oracle.Entry.Name != "client.test" || entry.RankType != 8 || entry.RankNumber != rank || entry.Sequence != oracle.Entry.Sequence || entry.Priority != 1 || oracle.Entry.Priority != "[INF]" || entry.Channel != oracle.Entry.Channel || entry.Stamp.Seconds != uint32(stamp.Unix()) || entry.Stamp.Nanoseconds/1000 != uint32(stamp.Nanosecond())/1000 {
 		t.Fatal("native log identity, time or cursor disagrees", batch.Version, entry)
 	}
 	// Ceph's LogEntry dump stamp displays microseconds. The event retains raw
@@ -161,7 +162,7 @@ func TestCephLogWatchIntegration(t *testing.T) {
 	t.Cleanup(func() { _ = overflow.Close() })
 	// One entry plus its retained metadata exceeds the explicit 1KiB budget.
 	publishLogOnce(t, ctx, c, fmt.Sprintf("ceph-msgr-go-log-overflow-%d", time.Now().UnixNano()))
-	if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrLogOverflow) {
+	if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrWatchOverflow) {
 		t.Fatal("actual log buffer overflow was not explicit", err)
 	}
 	if err := fixtureRecoveryRead(ctx, c, false); err != nil {

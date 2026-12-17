@@ -5,6 +5,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -34,6 +35,7 @@ func fadviseFlags(code uint16) uint32 { return operationRules[code].flags & OpFa
 
 // ValidateOperations checks field ownership before any family-specific validation.
 func ValidateOperations(ops []Operation, limit uint32) (uint64, uint64, error) {
+	limit = codec.Limit(limit)
 	if len(ops) == 0 || len(ops) > MaxOperations {
 		return 0, 0, ErrRequest
 	}

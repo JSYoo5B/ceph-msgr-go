@@ -4,14 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -77,7 +79,7 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			fsid := [16]byte{1, 2, 3}
 			mgr := wire.Encoder{}
 			mgr.U32(7)
-			ceph.EncodeAddresses(&mgr, addresses[1:])
+			codec.EncodeAddresses(&mgr, addresses[1:])
 			mgr.U64(99)
 			mgr.U8(1)
 			mgr.String("a")

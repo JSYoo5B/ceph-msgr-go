@@ -24,7 +24,7 @@ import (
 // A ceph-mgr runs several MonClients, so a "(13) Permission denied" line in its
 // own log does not say which one was refused (ceph-testcontainers-go v0.3.0
 // docs/guides/messenger-client-fixtures.md, "MGR MonClients"). The gate
-// therefore attributes like the preparation backend (manager_preparation.go,
+// therefore attributes like the preparation backend (the manager preparation helpers,
 // managerActionOtherClient): an owned MGR counts as stale only when an owned
 // MON refused the reclaim of the GID its MgrMap registration holds, when it is
 // missing from the MgrMap, or when no owned MON holds its beacon session (con
@@ -200,7 +200,7 @@ func sameManagerMap(a, b ceph.ManagerStatus) bool {
 	return a.Epoch == b.Epoch && a.Available == b.Available && a.ActiveName == b.ActiveName && a.ActiveGID == b.ActiveGID && slices.Equal(a.Standbys, b.Standbys)
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"manager-keyring-gate.json",

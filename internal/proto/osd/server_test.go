@@ -11,7 +11,7 @@ import (
 )
 
 // Bounds and refusals of the accepting OSD's codecs on synthetic input;
-// native parity is server_native_test.go.
+// native parity is the server native tests.
 
 func serverTestRequest(t *testing.T) message.Message {
 	t.Helper()

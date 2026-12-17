@@ -47,7 +47,7 @@ func (o *Connection) Compression() string {
 
 // Connection is a client-owned, explicitly targeted lossy Messenger session
 // to one OSD. Open creates it and requires control.Options.EnableOSD
-// before control.Dial, plus an Target that the caller selected from its
+// before control.Dial, plus a Target that the caller selected from its
 // own cluster map.
 // The client calculates no placement, follows no redirect and resubmits no
 // request automatically; replies carry the wire placement and epoch fields
@@ -57,7 +57,7 @@ func (o *Connection) Compression() string {
 // Close by any holder ends it for all of them. A different address for an
 // open OSD ID fails with ErrTargetChanged until the old handle is closed.
 // Close releases the MaxOSDConnections slot and waits for cleanup; a request
-// whose transmission had started then returns an messenger.OutcomeUnknownError.
+// whose transmission had started then returns a messenger.OutcomeUnknownError.
 // control.Client.Close also ends the handle. A failed handle stays failed and is never
 // reconnected, and its requests are never replayed: Close it and call Open
 // again for a fresh connection.
@@ -76,16 +76,16 @@ type Connection struct {
 	cancel       context.CancelFunc
 	setupDone    chan struct{}
 	closeOnce    sync.Once
-	closed       bool // guarded by client.mu, as are session and setupErr
+	closed       bool // guarded by core.Mu, as are session and setupErr
 	session      *messenger.Session
 	setupErr     error
 	features     uint64
 	compression  messenger.Compression // negotiated onwire compression
 	globalID     uint64
-	watchState   *osdWatchState   // guarded by client.mu
-	backoffState *osdBackoffState // guarded by client.mu; inactive until writer gate is installed
+	watchState   *osdWatchState   // guarded by core.Mu
+	backoffState *osdBackoffState // guarded by core.Mu; inactive until writer gate is installed
 	generation   uint64
-	mapQueue     []queuedOSDMap // guarded by client.mu
+	mapQueue     []queuedOSDMap // guarded by core.Mu
 	mapBytes     uint64
 	mapTerminal  error
 	mapChanged   chan struct{}

@@ -4,27 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // What else a failed read of the ServiceMap lifecycle cell reports, beside
-// the later samples of integration_service_map_samples_test.go:
+// the later samples of the integration service map samples tests:
 //
 //   - the Go side at the failure: the MON the watch is registered on, the MON
 //     it last registered on, the client's MON session and its admission, the
 //     watch's terminal cause, the client's authentication refusal and the
 //     MgrMap the client last received;
 //   - the fixture's native observations at about the same time
-//     (integration/fixture/service_map_lifecycle_state.go): the MgrMap, the
+//     (the service map lifecycle state helpers): the MgrMap, the
 //     quorum and its leader, the ServiceMap each MON holds read over a handle
 //     bound to that MON (an unattributed or unavailable read is reported as
 //     such, without a map), the MON each MGR session and the Go client's
@@ -110,7 +111,7 @@ func (r serviceLifecycleReport) String() string {
 }
 
 // collect takes the observations report formats, in the same order. The
-// failure-report control (integration_service_map_failure_report_test.go)
+// failure-report control (the integration service map failure report tests)
 // checks them on a live failing read.
 func (cell *serviceLifecycleCell) collect(t *testing.T, label, token string, s serviceLifecycleSamples, accept func(control.ServiceMap) bool) serviceLifecycleReport {
 	t.Helper()
@@ -170,7 +171,7 @@ type serviceLifecycleGoState struct {
 func (cell *serviceLifecycleCell) goState() serviceLifecycleGoState {
 	c, w := cell.client, cell.watch
 	client.Of(c).Mu.Lock()
-	view := client.WatchOf(w)
+	view := control.WatchOf(w)
 	s := serviceLifecycleGoState{
 		At:     time.Now(),
 		Source: serviceLifecyclePeer(view.Source), Observed: serviceLifecyclePeer(view.Observed),
@@ -375,7 +376,7 @@ func (cell *serviceLifecycleCell) nativeReceipt(t *testing.T, label string) (n s
 }
 
 // The receipt is the fixture's serviceMapLifecycleStateReceipt
-// (integration/fixture/service_map_lifecycle_state.go); a field read under
+// (the service map lifecycle state helpers); a field read under
 // another name would be reported as zero.
 func TestServiceLifecycleNativeReport(t *testing.T) {
 	receipt := `{"label":"failed-recovery","since":"2026-12-02T03:09:30Z","until":"2026-12-02T03:16:00Z","observed_at":"2026-12-02T03:16:04Z","client_global_id":4410,

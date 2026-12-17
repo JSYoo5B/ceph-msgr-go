@@ -7,13 +7,13 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Client traffic at an accepting MDS (part 4 of the daemon/mds
-// contract): the opposite direction of every CLIENT<->MDS envelope this
+// Client traffic at an accepting MDS: the opposite direction of every CLIENT<->MDS envelope this
 // package already implements for the CLIENT side. DecodeClientInbound reads
 // what a client sends an MDS (MClientSession, MClientReconnect,
 // MClientReclaim, MClientRequest, MClientCaps, MClientCapRelease,
@@ -195,7 +195,8 @@ type ClientInbound struct {
 // delivers raw. features is the client session's negotiated feature mask.
 // Errors wrap ErrServerMessageVersion, message.ErrFrame, wire.ErrLimit or
 // ErrServerMessageContent.
-func DecodeClientInbound(m message.Message, features uint64, limit uint32) (ClientInbound, bool, error) {
+func DecodeClientInbound(m message.Message, features uint64, limit uint32) (inbound ClientInbound, known bool, decodeErr error) {
+	defer codec.WrapDecode("ClientInbound", &decodeErr)
 	in := ClientInbound{TID: m.Transaction}
 	var err error
 	switch m.Type {

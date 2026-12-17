@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect report-only structural review evidence in the read-only Code job.
+"""Collect report-only structural review evidence in the read-only Structural review evidence workflow.
 
 Build the existing tools once, inspect exact base/head archives, and retain raw
 measurements alongside a bounded summary. Nothing runs containers or changes a
@@ -437,7 +437,7 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     started = time.monotonic()
     status = "unavailable"
-    text, details = "Structural measurement unavailable; inspect the Code job. No clean result is inferred.\n", ""
+    text, details = "Structural measurement unavailable; inspect the Structural review evidence workflow. No clean result is inferred.\n", ""
     try:
         binary = shutil.which(args.golangci_lint)
         text, details, status = collect(args.base, args.head, output, binary)

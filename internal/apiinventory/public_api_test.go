@@ -1,11 +1,13 @@
 package apiinventory
 
 import (
+	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -13,82 +15,6 @@ import (
 // internalImport reports whether an import path names an internal package.
 func internalImport(path string) bool {
 	return strings.Contains("/"+path+"/", "/internal/")
-}
-
-// internalReexports lists the exported identifiers of f declared as a type
-// alias of a type expression that names an internal package, or as a const or
-// var whose value is an identifier of one. Such a declaration publishes an
-// internal identifier under a public name. A public constant of a public type
-// converted from an internal value (T(internal.X)) is a declaration of its
-// own and is not reported. A const without values is checked against the
-// expression list it inherits from its group.
-func internalReexports(fset *token.FileSet, f *ast.File) []string {
-	internal := map[string]bool{}
-	for _, im := range f.Imports {
-		path, err := strconv.Unquote(im.Path.Value)
-		if err != nil || !internalImport(path) {
-			continue
-		}
-		name := filepath.Base(path)
-		if im.Name != nil {
-			name = im.Name.Name
-		}
-		internal[name] = true
-	}
-	if len(internal) == 0 {
-		return nil
-	}
-	names := func(e ast.Expr) bool {
-		found := false
-		ast.Inspect(e, func(n ast.Node) bool {
-			if s, ok := n.(*ast.SelectorExpr); ok {
-				if x, ok := s.X.(*ast.Ident); ok && internal[x.Name] {
-					found = true
-				}
-			}
-			return !found
-		})
-		return found
-	}
-	var out []string
-	report := func(id *ast.Ident, kind string) {
-		out = append(out, fset.Position(id.Pos()).String()+": "+kind+" "+id.Name)
-	}
-	for _, d := range f.Decls {
-		g, ok := d.(*ast.GenDecl)
-		if !ok {
-			continue
-		}
-		// A const spec without values repeats the previous non-empty
-		// expression list of its group, so it re-exports what that list names.
-		var inherited []ast.Expr
-		for _, s := range g.Specs {
-			switch s := s.(type) {
-			case *ast.TypeSpec:
-				if s.Name.IsExported() && s.Assign.IsValid() && names(s.Type) {
-					report(s.Name, "type alias")
-				}
-			case *ast.ValueSpec:
-				values := s.Values
-				if g.Tok == token.CONST {
-					if len(values) == 0 {
-						values = inherited
-					} else {
-						inherited = values
-					}
-				}
-				for i, id := range s.Names {
-					if !id.IsExported() || i >= len(values) {
-						continue
-					}
-					if sel, ok := ast.Unparen(values[i]).(*ast.SelectorExpr); ok && names(sel) {
-						report(id, g.Tok.String())
-					}
-				}
-			}
-		}
-	}
-	return out
 }
 
 // productModuleFile reports whether mod, the contents of a go.mod file,
@@ -121,84 +47,129 @@ func TestProductModuleFileAcceptsEitherLineEnding(t *testing.T) {
 	}
 }
 
-// TestPublicPackagesReexportNoInternalIdentifier walks every package of the
-// product module outside internal/ (nested modules excluded) and fails on an
-// exported type alias, const or var that re-exports an identifier of an
-// internal package. Protocol data types are declared in the public ceph/*
-// packages instead, and internal code uses them.
-func TestPublicPackagesReexportNoInternalIdentifier(t *testing.T) {
-	files := 0
-	walkProductFiles(t, false, func(fset *token.FileSet, _ string, f *ast.File) {
-		files++
-		for _, r := range internalReexports(fset, f) {
-			t.Error(r)
-		}
-	})
-	if files < 100 {
-		t.Fatalf("walked only %d public files", files)
-	}
-}
-
-// TestInternalReexportsRefusesEachForm checks the scanner itself: every form
-// of re-export is reported, and public declarations that only use an internal
-// package are not.
-func TestInternalReexportsRefusesEachForm(t *testing.T) {
-	const src = `package p
-
-import (
-	"errors"
-
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-)
-
-type (
-	Reply      = osdproto.Reply
-	Replies    = []osdproto.Reply
-	Address    = ceph.Address
-	unexported = osdproto.Reply
-)
-
-type Own struct{ R osdproto.Reply }
-
-type Mode uint8
-
-const (
-	FlagAck        = osdproto.FlagAck
-	Typed   uint64 = (osdproto.FlagOnDisk)
-	Width          = 8
-	Own     Mode   = Mode(osdproto.XattrCompareU64)
-	private        = osdproto.FlagAck
-)
-
-const (
-	hidden = osdproto.MaxPGListFilterName
-	Repeated
-	Counted = iota
-	Next
-)
-
-var (
-	ErrFeatures = transport.ErrFeatures
-	ErrOwn      = errors.New("own")
-	Wrapped     = (transport.ErrFeatures)
-	Built       = osdproto.NewThing()
-)
-`
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "p.go", src, parser.SkipObjectResolution)
+// Resolve package initializers by object identity across files, including
+// dot imports, implicit const repetitions and instantiated functions.
+func internalReexports(t *testing.T, path string, fs *token.FileSet, files []*ast.File, imp types.Importer) []string {
+	t.Helper()
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
+	conf := types.Config{Importer: imp}
+	pkg, err := conf.Check(path, fs, files, info)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := internalReexports(fset, f)
-	want := []string{"type alias Reply", "type alias Replies", "const FlagAck", "const Typed", "const Repeated", "var ErrFeatures", "var Wrapped"}
-	if len(got) != len(want) {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-	for i := range want {
-		if !strings.HasSuffix(got[i], ": "+want[i]) {
-			t.Fatalf("got %q, want %q", got, want)
+	defs := map[types.Object]ast.Expr{}
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			g, ok := decl.(*ast.GenDecl)
+			if !ok {
+				continue
+			}
+			var values []ast.Expr
+			for _, sp := range g.Specs {
+				switch s := sp.(type) {
+				case *ast.TypeSpec:
+					if s.Assign.IsValid() {
+						defs[info.Defs[s.Name]] = s.Type
+					}
+				case *ast.ValueSpec:
+					if len(s.Values) > 0 || g.Tok != token.CONST {
+						values = s.Values
+					}
+					for i, id := range s.Names {
+						if len(values) > 0 {
+							defs[info.Defs[id]] = values[i%len(values)]
+						}
+					}
+				}
+			}
 		}
+	}
+	seen := map[types.Object]bool{}
+	var refers func(types.Object) bool
+	refers = func(o types.Object) bool {
+		if o == nil || o.Pkg() == nil {
+			return false
+		}
+		if internalImport(o.Pkg().Path()) {
+			return true
+		}
+		if seen[o] || defs[o] == nil {
+			return false
+		}
+		seen[o] = true
+		defer delete(seen, o)
+		for n := range ast.Preorder(defs[o]) {
+			if id, ok := n.(*ast.Ident); ok && refers(info.Uses[id]) {
+				return true
+			}
+		}
+		return false
+	}
+	var bad []string
+	for _, name := range pkg.Scope().Names() {
+		o := pkg.Scope().Lookup(name)
+		if o.Exported() && refers(o) {
+			bad = append(bad, fmt.Sprintf("%s: %s", fs.Position(o.Pos()), name))
+		}
+	}
+	return bad
+}
+
+func TestPublicPackagesReexportNoInternalIdentifier(t *testing.T) {
+	exports, public := moduleExports(t)
+	fs := token.NewFileSet()
+	imp := exportImporter(fs, exports)
+	for _, path := range public {
+		dir := filepath.Join("../..", strings.TrimPrefix(path, modulePath))
+		p, err := build.Default.ImportDir(dir, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var files []*ast.File
+		for _, name := range p.GoFiles {
+			f, err := parser.ParseFile(fs, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, f)
+		}
+		for _, bad := range internalReexports(t, path, fs, files, imp) {
+			t.Error(bad)
+		}
+	}
+}
+
+func TestInternalReexportsRefusesEachForm(t *testing.T) {
+	exports, _ := moduleExports(t)
+	fs := token.NewFileSet()
+	var files []*ast.File
+	for _, src := range []string{`package p
+ import . "github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+ var hidden=DecodeAddress
+ var Dot=DecodeAddresses
+ var Generic=Ascending[int]
+ var Closure=func(){_ = DecodeAddress}
+ `, `package p
+ import tr "github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+ var Indirect=hidden
+ type Alias=[]tr.Reader
+ const (private=tr.Revision1; Repeated)
+ var Wrapped=(tr.ReadBanner)
+ const Converted=uint64(tr.Revision1)
+ const Own=42
+ var Local=Own
+ `} {
+		f, err := parser.ParseFile(fs, "p.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	got := internalReexports(t, modulePath+"/p", fs, files, exportImporter(fs, exports))
+	for i, s := range got {
+		_, got[i], _ = strings.Cut(s, ": ")
+	}
+	if strings.Join(got, " ") != "Alias Closure Converted Dot Generic Indirect Repeated Wrapped" {
+		t.Fatal(got)
 	}
 }

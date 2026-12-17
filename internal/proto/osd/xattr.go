@@ -15,7 +15,7 @@ import (
 // Current Tentacle comparison operands are caller-left. STRING compares raw
 // bytes; U64 carries an eight-byte little-endian operand. Stored U64 values
 // are interpreted by the server as decimal text, never converted here.
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/include/rados.h#L503
+// The operand identifiers follow CEPH_OSD_CMPXATTR_OP values.
 const (
 	XattrCompareEqual        uint8 = 1
 	XattrCompareNotEqual     uint8 = 2
@@ -78,7 +78,7 @@ func validateXattrOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	if op.Code != ceph.OSDOpGetXattrs && (op.Xattr.Name == "" || strings.IndexByte(op.Xattr.Name, 0) >= 0) {
 		// Empty names alias the server's internal OI_ATTR "_"; BlueStore
 		// uses c_str() for attr names and can truncate an embedded NUL.
-		// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/osd_types.h#L5977
+		// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/osd_types.h#L5977
 		return 0, 0, ErrRequest
 	}
 	if op.Code != ceph.OSDOpCompareXattr && (op.Xattr.ComparisonOp != 0 || op.Xattr.ComparisonMode != 0) {

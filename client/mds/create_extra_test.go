@@ -15,7 +15,7 @@ import (
 
 // The reply method decodes both native forms of a created-inode extra and
 // keeps the raw ranges; the vectors are the native ones bound in
-// internal/proto/mds/native_create_extra_test.go plus a bare inode.
+// the native create extra tests plus a bare inode.
 func TestMDSReplyDecodeCreateExtra(t *testing.T) {
 	for name, tc := range map[string]struct {
 		hex  string

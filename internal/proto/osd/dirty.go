@@ -28,7 +28,7 @@ package osd
 // the vector's staged new_obs while make_writeable sets FLAG_DIRTY only after
 // the vector ran. The cache-tier agent paths that also emit them are left to a
 // later contract. The cache-tier
-// opcodes (cache_op.go) return -EINVAL on a pool that is not a cache tier.
-// SET_CHUNK (set_chunk.go) and the TIER_* operations (tier_op.go) are separate
+// opcodes return -EINVAL on a pool that is not a cache tier.
+// SET_CHUNK and the TIER_* operations are separate
 // manifest contracts, although TIER_FLUSH and TIER_EVICT clear the dirty flag
 // of the object they act on.

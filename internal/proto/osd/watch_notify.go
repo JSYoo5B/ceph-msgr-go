@@ -6,6 +6,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -33,6 +34,7 @@ func IsWatchOperation(code uint16) bool {
 }
 
 func validateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) {
+	limit = codec.Limit(limit)
 	if !IsWatchOperation(op.Code) {
 		return 0, 0, cephosd.ErrOperation
 	}
@@ -176,7 +178,8 @@ type WatchEvent struct {
 
 // DecodeWatchEvent accepts only the current Tentacle v3 event envelope and
 // keeps front notification bytes separate from completion message data.
-func DecodeWatchEvent(m message.Message, limit uint32) (WatchEvent, error) {
+func DecodeWatchEvent(m message.Message, limit uint32) (decoded WatchEvent, decodeErr error) {
+	defer codec.WrapDecode("WatchEvent", &decodeErr)
 	var event WatchEvent
 	if limit == 0 {
 		limit = wire.DefaultLimit

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -18,7 +19,8 @@ import (
 func DecodeReply(m message.Message, limit uint32) (Reply, error) {
 	return decodeReply(m, limit, 6)
 }
-func decodeReply(m message.Message, limit uint32, version uint16) (Reply, error) {
+func decodeReply(m message.Message, limit uint32, version uint16) (decoded Reply, decodeErr error) {
+	defer codec.WrapDecode("OSD reply", &decodeErr)
 	var r Reply
 	if limit == 0 {
 		limit = wire.DefaultLimit

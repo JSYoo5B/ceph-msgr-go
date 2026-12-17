@@ -15,14 +15,17 @@ const (
 	Compression  uint64 = 2
 )
 
+// Banner advertises supported and required Messenger revisions and options.
 type Banner struct{ Supported, Required uint64 }
 
+// Encode returns a newly allocated banner with both feature masks.
 func (b Banner) Encode() []byte {
 	p := append([]byte(BannerPrefix), 16, 0)
 	p = binary.LittleEndian.AppendUint64(p, b.Supported)
 	return binary.LittleEndian.AppendUint64(p, b.Required)
 }
 
+// ReadBanner reads a peer banner and returns ceph.ErrFeatures for incompatible masks.
 func ReadBanner(r io.Reader, local Banner) (Banner, error) {
 	var b Banner
 	p := make([]byte, 10)
@@ -48,6 +51,7 @@ func ReadBanner(r io.Reader, local Banner) (Banner, error) {
 	return b, nil
 }
 
+// WriteFull writes all of p or returns the first failure, including io.ErrShortWrite on stalled progress.
 func WriteFull(w io.Writer, p []byte) error {
 	for len(p) > 0 {
 		n, err := w.Write(p)

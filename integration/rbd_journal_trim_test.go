@@ -101,7 +101,7 @@ import (
 // replays, and more than one trimmed set.
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 //
 //scenario:row rbd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournaltrim key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-trim
 //scenario:row rbd.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-rbdjournaltrim key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=memstore osd_replicas=1 osd_profile=legacy-v6 rbd=1 capabilities=rbd-journal-trim
@@ -162,7 +162,7 @@ type rbdJournalTrimHeaderRead struct{ Method, InputHex string }
 
 // rbdJournalTrimHeaderReads are the header reads of a compared stage: the
 // mutable metadata, the client list and the two registered clients, with
-// the inputs native exec used (rbd_journal.go journal_calls).
+// the inputs native exec used (journal_calls).
 func rbdJournalTrimHeaderReads(oracle string) []rbdJournalTrimHeaderRead {
 	return []rbdJournalTrimHeaderRead{{"get_minimum_set", ""}, {"get_active_set", ""}, {"client_list", hex.EncodeToString(rbdJournalClientListInput())},
 		{"get_client", hex.EncodeToString(rbdString(""))}, {"get_client", hex.EncodeToString(rbdString(oracle))}}

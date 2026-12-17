@@ -4,17 +4,17 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// OSD-role control messages between an OSD and its MON and MGR (protocol
-// stage 3, daemon/osd part 1). Types are from
+// OSD-role control messages between an OSD and its MON and MGR. Types are from
 // ceph/ceph/blob/v20.2.4/src/msg/Message.h; layouts and header versions are
 // the pinned message headers named on each type. Each encoder writes the
 // header version the pinned Tentacle encoder writes on an OSD's MON session,
@@ -84,8 +84,9 @@ func checkAddresses(what string, addrs []ceph.Address) error {
 
 // OSDControl refuses the built message unless its front and the 41-byte
 // message header fit limit.
-func OSDControl(typ, version, compat uint16, e *wire.Encoder, limit uint32) (message.Message, error) {
-	m := message.Message{Type: typ, Version: version, CompatVersion: compat, Priority: 127, Front: e.Data}
+func OSDControl(h codec.Header, e *wire.Encoder, limit uint32) (message.Message, error) {
+	limit = codec.Limit(limit)
+	m := message.Message{Type: h.Type, Version: h.Version, CompatVersion: h.Compat, Priority: h.Priority, Front: e.Data}
 	if m.FrameSize() > uint64(limit) {
 		return message.Message{}, fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, wire.ErrLimit)
 	}
@@ -103,13 +104,13 @@ func EncodeOSDBoot(b cephosd.OSDBoot, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, b.PaxosVersion)
 	e.Raw(b.Superblock)
-	ceph.EncodeAddresses(&e, b.HBBackAddrs)
-	ceph.EncodeAddresses(&e, b.ClusterAddrs)
+	codec.EncodeAddresses(&e, b.HBBackAddrs)
+	codec.EncodeAddresses(&e, b.ClusterAddrs)
 	e.U32(b.BootEpoch)
-	ceph.EncodeAddresses(&e, b.HBFrontAddrs)
+	codec.EncodeAddresses(&e, b.HBFrontAddrs)
 	encodeSortedStringMap(&e, b.Metadata)
 	e.U64(b.OSDFeatures)
-	return OSDControl(ceph.OSDBootMessage, 7, 7, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDBootMessage, Version: 7, Compat: 7, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeOSDAlive builds MOSDAlive 1/1.
@@ -117,7 +118,7 @@ func EncodeOSDAlive(a cephosd.OSDAlive, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, a.PaxosVersion)
 	e.U32(a.Want)
-	return OSDControl(ceph.OSDAliveMessage, 1, 1, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDAliveMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeOSDFailure builds MOSDFailure 4/4.
@@ -129,11 +130,11 @@ func EncodeOSDFailure(f cephosd.OSDFailure, limit uint32) (message.Message, erro
 	codec.PaxosPrefix(&e, f.PaxosVersion)
 	e.Raw(f.FSID[:])
 	e.U32(uint32(f.TargetOSD))
-	ceph.EncodeAddresses(&e, f.TargetAddrs)
+	codec.EncodeAddresses(&e, f.TargetAddrs)
 	e.U32(f.Epoch)
 	e.U8(f.Flags)
 	e.U32(uint32(f.FailedFor))
-	return OSDControl(ceph.OSDFailureMessage, 4, 4, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDFailureMessage, Version: 4, Compat: 4, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeOSDMarkMeDown builds MOSDMarkMeDown 4/3.
@@ -145,11 +146,11 @@ func EncodeOSDMarkMeDown(m cephosd.OSDMarkMeDown, limit uint32) (message.Message
 	codec.PaxosPrefix(&e, m.PaxosVersion)
 	e.Raw(m.FSID[:])
 	e.U32(uint32(m.TargetOSD))
-	ceph.EncodeAddresses(&e, m.TargetAddrs)
+	codec.EncodeAddresses(&e, m.TargetAddrs)
 	e.U32(m.Epoch)
 	encodeBool(&e, m.RequestAck)
 	encodeBool(&e, m.DownAndDead)
-	return OSDControl(ceph.OSDMarkMeDownMessage, 4, 3, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDMarkMeDownMessage, Version: 4, Compat: 3, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeOSDMarkMeDead builds MOSDMarkMeDead 1/1.
@@ -159,7 +160,7 @@ func EncodeOSDMarkMeDead(m cephosd.OSDMarkMeDead, limit uint32) (message.Message
 	e.Raw(m.FSID[:])
 	e.U32(uint32(m.TargetOSD))
 	e.U32(m.Epoch)
-	return OSDControl(ceph.OSDMarkMeDeadMessage, 1, 1, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDMarkMeDeadMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeOSDFull builds MOSDFull 1/1.
@@ -168,7 +169,7 @@ func EncodeOSDFull(f cephosd.OSDFull, limit uint32) (message.Message, error) {
 	codec.PaxosPrefix(&e, f.PaxosVersion)
 	e.U32(f.MapEpoch)
 	e.U32(f.State)
-	return OSDControl(ceph.OSDFullMessage, 1, 1, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDFullMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeOSDBeacon builds MOSDBeacon 3/1. PGs is a vector: order and
@@ -186,7 +187,7 @@ func EncodeOSDBeacon(b cephosd.OSDBeacon, limit uint32) (message.Message, error)
 	e.U32(b.MinLastEpochClean)
 	codec.EncodeUTime(&e, b.LastPurgedSnapsScrub)
 	e.U32(uint32(b.ReportInterval))
-	return OSDControl(ceph.OSDBeaconMessage, 3, 1, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDBeaconMessage, Version: 3, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeOSDPGTemp builds MOSDPGTemp 2/1.
@@ -206,7 +207,7 @@ func EncodeOSDPGTemp(t cephosd.OSDPGTemp, limit uint32) (message.Message, error)
 		}
 	}
 	encodeBool(&e, t.Forced)
-	return OSDControl(ceph.OSDPGTempMessage, 2, 1, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDPGTempMessage, Version: 2, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeOSDPGCreated builds MOSDPGCreated 1/1.
@@ -214,7 +215,7 @@ func EncodeOSDPGCreated(c cephosd.OSDPGCreated, limit uint32) (message.Message, 
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, c.PaxosVersion)
 	EncodePGID(&e, c.PG)
-	return OSDControl(ceph.OSDPGCreatedMessage, 1, 1, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDPGCreatedMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeOSDPGReadyToMerge builds MOSDPGReadyToMerge 1/1.
@@ -227,7 +228,7 @@ func EncodeOSDPGReadyToMerge(r cephosd.OSDPGReadyToMerge, limit uint32) (message
 	e.U32(r.LastEpochStarted)
 	e.U32(r.LastEpochClean)
 	encodeBool(&e, r.Ready)
-	return OSDControl(ceph.OSDPGReadyToMergeMessage, 1, 1, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.OSDPGReadyToMergeMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // EncodeMonGetPurgedSnaps builds MMonGetPurgedSnaps 1/1.
@@ -236,17 +237,18 @@ func EncodeMonGetPurgedSnaps(g cephosd.MonGetPurgedSnaps, limit uint32) (message
 	codec.PaxosPrefix(&e, g.PaxosVersion)
 	e.U32(g.Start)
 	e.U32(g.Last)
-	return OSDControl(ceph.MonGetPurgedSnapsMessage, 1, 1, &e, limit)
+	return OSDControl(codec.Header{Type: ceph.MonGetPurgedSnapsMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }
 
 // exactDecoder admits exactly one header version and compat, an empty
 // middle and data segment, and a front within limit.
-func exactDecoder(m message.Message, typ, version, compat uint16, limit uint32) (*wire.Decoder, error) {
-	if m.Type != typ || len(m.Middle) != 0 || len(m.Data) != 0 {
+func exactDecoder(m message.Message, h codec.Header, limit uint32) (*wire.Decoder, error) {
+	limit = codec.Limit(limit)
+	if m.Type != h.Type || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return nil, message.ErrFrame
 	}
-	if m.Version != version || m.CompatVersion != compat {
-		return nil, fmt.Errorf("%w: header %d/%d, admitted %d/%d", wire.ErrVersion, m.Version, m.CompatVersion, version, compat)
+	if m.Version != h.Version || m.CompatVersion != h.Compat {
+		return nil, fmt.Errorf("%w: header %d/%d, admitted %d/%d", wire.ErrVersion, m.Version, m.CompatVersion, h.Version, h.Compat)
 	}
 	if uint64(len(m.Front)) > uint64(limit) {
 		return nil, wire.ErrLimit
@@ -257,14 +259,14 @@ func exactDecoder(m message.Message, typ, version, compat uint16, limit uint32) 
 // DecodeOSDMarkMeDown reads MOSDMarkMeDown 4/3, as a MON echoes it.
 func DecodeOSDMarkMeDown(m message.Message, limit uint32) (r cephosd.OSDMarkMeDown, err error) {
 	defer codec.WrapDecode("mark-me-down", &err)
-	d, err := exactDecoder(m, ceph.OSDMarkMeDownMessage, 4, 3, limit)
+	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDMarkMeDownMessage, Version: 4, Compat: 3}, limit)
 	if err != nil {
 		return r, err
 	}
 	r.PaxosVersion = codec.DecodePaxos(d)
 	copy(r.FSID[:], d.Raw(16))
 	r.TargetOSD = int32(d.U32())
-	r.TargetAddrs = ceph.DecodeAddresses(d)
+	r.TargetAddrs = codec.DecodeAddresses(d)
 	r.Epoch = d.U32()
 	r.RequestAck, r.DownAndDead = d.Bool(), d.Bool()
 	if err := d.Done(); err != nil {
@@ -277,7 +279,7 @@ func DecodeOSDMarkMeDown(m message.Message, limit uint32) (r cephosd.OSDMarkMeDo
 // pools and intervals are in their encoded (ascending key) order.
 func DecodeMonGetPurgedSnapsReply(m message.Message, limit uint32) (r cephosd.MonGetPurgedSnapsReply, err error) {
 	defer codec.WrapDecode("purged snapshots reply", &err)
-	d, err := exactDecoder(m, ceph.MonGetPurgedSnapsReplyMessage, 1, 1, limit)
+	d, err := exactDecoder(m, codec.Header{Type: ceph.MonGetPurgedSnapsReplyMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return r, err
 	}
@@ -306,7 +308,7 @@ func DecodeMonGetPurgedSnapsReply(m message.Message, limit uint32) (r cephosd.Mo
 // DecodeOSDPGCreate2 reads MOSDPGCreate2 2/1.
 func DecodeOSDPGCreate2(m message.Message, limit uint32) (c cephosd.OSDPGCreate2, err error) {
 	defer codec.WrapDecode("PG create", &err)
-	d, err := exactDecoder(m, ceph.OSDPGCreate2Message, 2, 1, limit)
+	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDPGCreate2Message, Version: 2, Compat: 1}, limit)
 	if err != nil {
 		return c, err
 	}
@@ -337,7 +339,7 @@ func decodeSPGIDs(d *wire.Decoder) []cephosd.SPGID {
 // DecodeOSDScrub2 reads MOSDScrub2 1/1.
 func DecodeOSDScrub2(m message.Message, limit uint32) (s cephosd.OSDScrub2, err error) {
 	defer codec.WrapDecode("scrub request", &err)
-	d, err := exactDecoder(m, ceph.OSDScrub2Message, 1, 1, limit)
+	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDScrub2Message, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return s, err
 	}
@@ -355,7 +357,7 @@ func DecodeOSDScrub2(m message.Message, limit uint32) (s cephosd.OSDScrub2, err 
 // form.
 func DecodeOSDForceRecovery(m message.Message, limit uint32) (f cephosd.OSDForceRecovery, err error) {
 	defer codec.WrapDecode("force recovery request", &err)
-	d, err := exactDecoder(m, ceph.OSDForceRecoveryMessage, 2, 2, limit)
+	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDForceRecoveryMessage, Version: 2, Compat: 2}, limit)
 	if err != nil {
 		return f, err
 	}

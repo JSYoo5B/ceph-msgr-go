@@ -45,7 +45,7 @@ func (m *heartbeatMap) osd(id int) (heartbeatMapState, bool) {
 }
 
 // heartbeatReceipt is the fixture's osd-heartbeat-receipt.json
-// (integration/fixture/osd_heartbeat.go): what the control saw, unjudged.
+// (the OSD heartbeat helpers): what the control saw, unjudged.
 type heartbeatReceipt struct {
 	Phase          string        `json:"phase"`
 	Target         int           `json:"target"`
@@ -282,7 +282,7 @@ func heartbeatControl(t *testing.T, ctx context.Context, action string, target i
 
 // TestCephOSDHeartbeatClusterNetworkIntegration replays the fixture
 // provider's cluster-network heartbeat recipe (ceph-testcontainers-go
-// v1.0.1, internal/integration/osd_heartbeat_topology_integration_helpers_test.go)
+// v1.0.1, the OSD heartbeat topology integration test helpers)
 // on this fixture's three BlueStore OSDs with a separate cluster network,
 // with Go I/O before, during and after the fault. An owned one-PG pool of
 // size 3 and min_size 2 gets four natively seeded objects and two Go writes.
@@ -415,7 +415,7 @@ func TestCephOSDHeartbeatClusterNetworkIntegration(t *testing.T) {
 // recipe logged on
 // quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9;
 // the other lines are the provider's parser sample
-// (internal/integration/osd_heartbeat_fixture_test.go, v1.0.1) with their
+// (the OSD heartbeat fixture tests, v1.0.1) with their
 // time stamps and the epoch changed to that run's.
 var heartbeatClusterLogSample = []string{
 	"2026-12-01T07:11:02.216817+0000 mon.a (mon.0) 179 : cluster [INF] osd.2 failed (root=default,host=osd-2) (2 reporters from different host after 29.000055 >= grace 20.000000)",

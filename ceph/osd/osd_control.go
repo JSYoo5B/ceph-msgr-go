@@ -43,8 +43,11 @@ type OSDAlive struct {
 
 // OSDFailure flags (MOSDFailure.h).
 const (
-	OSDFailureAlive     uint8 = 0
-	OSDFailureFailed    uint8 = 1
+	// OSDFailureAlive withdraws a failure report.
+	OSDFailureAlive uint8 = 0
+	// OSDFailureFailed reports a peer failure.
+	OSDFailureFailed uint8 = 1
+	// OSDFailureImmediate requests immediate failure handling.
 	OSDFailureImmediate uint8 = 2
 )
 

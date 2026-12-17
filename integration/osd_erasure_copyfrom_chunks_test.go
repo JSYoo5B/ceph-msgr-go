@@ -48,7 +48,7 @@ import (
 //     (generate_temp_object, 8954-8962), which every shard stores under that
 //     name (checkCopyTemp).
 //
-// The barrier is holdAtChunk of osd_copyfrom_multichunk_sources_test.go: the
+// The barrier is holdAtChunk of the OSD COPY_FROM multichunk sources tests: the
 // replicated source primary, which also holds a shard of the destination PG,
 // is frozen while a copy-get is in flight, pauserd is set before it is
 // resumed, and the next copy-get stays paused and unsent with one temporary

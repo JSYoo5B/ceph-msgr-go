@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -138,7 +140,7 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 	} else {
 		hello.U8(4)
 	}
-	c.Target.Encode(&hello)
+	codec.EncodeAddress(&hello, c.Target)
 	if err := write(transport.Hello, hello.Data); err != nil {
 		return fail(err)
 	}
@@ -226,8 +228,8 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 		return fail(fmt.Errorf("server signature: %v", err))
 	}
 	ident := wire.Encoder{}
-	ceph.EncodeAddresses(&ident, []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}})
-	c.Target.Encode(&ident)
+	codec.EncodeAddresses(&ident, []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}})
+	codec.EncodeAddress(&ident, c.Target)
 	switch {
 	case c.PeerType != 0:
 		ident.U64(c.GlobalID)

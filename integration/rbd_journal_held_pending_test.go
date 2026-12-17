@@ -19,7 +19,7 @@ import (
 )
 
 // The pending-append cells extend the held-request cells of
-// rbd_journal_held_test.go to several appends of the one Go lock owner that
+// the RBD journal held tests to several appends of the one Go lock owner that
 // are held in the cluster at once, each with its own recorded outcome and its
 // own native postcondition, and continue the dead-primary cell with a
 // primary that is started again. The appends are entries 0, 1, ... of the
@@ -52,15 +52,15 @@ import (
 // them is held for its map, which local wait is canceled, the paused
 // replica, the watch timeout of the restart cells and the nodown flag of the
 // pre-down restart cells. A fenced owner while several appends are held is
-// the fenced pending cells of rbd_journal_fenced_pending_test.go. Not
+// the fenced pending cells of the RBD journal fenced pending tests. Not
 // covered: a PG log trimmed past the entries, appends to several PGs of the
 // journal pool at once, and an erasure-coded pool in the restart cell whose
 // primary is marked down by its peers. The erasure rollback cell
-// (rbd_journal_erasure_rollback_test.go) forces the rolled-back branch this
+// (TestCephRBDJournalErasureRollbackIntegration) forces the rolled-back branch this
 // file's erasure-coded pre-down restart leaves to the cluster.
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 
 // TestCephRBDJournalPendingHoldIntegration holds three appends of the
 // subject at the primary P at once. Right after a watch ping the subject
@@ -290,7 +290,7 @@ var (
 
 // nativeRBDJournalOSDInfo, nativeRBDJournalKeepUp and
 // nativeRBDJournalPrimaryDead mirror the fixture's OSDMap entry, keep-up and
-// observe-primary-dead receipts (integration/fixture/rbd_journal_fenced.go).
+// observe-primary-dead receipts (the RBD journal fenced helpers).
 type nativeRBDJournalOSDInfo struct {
 	Epoch   uint32   `json:"epoch"`
 	OSD     int32    `json:"osd"`

@@ -117,5 +117,5 @@ func (c *fixtureCluster) controlMonitorOutageRequest(ctx context.Context, out st
 
 var _ = defineRequestControl("verify-monitor-outage", controlAfterRanked, (*fixtureCluster).controlMonitorOutageRequest)
 
-// saveMetadata (diagnostics.go) collects the last outage observation.
+// saveMetadata collects the last outage observation.
 var _ = collectDiagnosticFiles("monitor-outage.json")

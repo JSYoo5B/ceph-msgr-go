@@ -5,14 +5,16 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -161,7 +163,7 @@ func TestOversizedHelloTranscriptStopsBeforeAuthentication(t *testing.T) {
 		}
 		hello := wire.Encoder{}
 		hello.U8(1)
-		ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+		codec.EncodeAddress(&hello, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")})
 		// Extend the length-delimited address envelope with ignored fields.
 		// The framing and fields used by HELLO remain valid; the transcript
 		// limit must reject it before any authentication payload is sent.

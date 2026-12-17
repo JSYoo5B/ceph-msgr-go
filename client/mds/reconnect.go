@@ -88,7 +88,7 @@ type ReconnectState struct {
 // *SessionRejectedError. Only the caller's Resubmit and PendingCapFlushes
 // choices are admitted; nothing is selected automatically. ctx follows
 // OpenSession: after the first message is queued its expiry returns the
-// still-opening session with an messenger.OutcomeUnknownError. When selected cap
+// still-opening session with a messenger.OutcomeUnknownError. When selected cap
 // flushes entered the writer, a reconnect failure (including CLOSE/REJECT)
 // also preserves their unknown outcome and wraps the original typed cause.
 func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, state ReconnectState, options SessionOptions) (*Session, []*RequestCall, error) {
@@ -146,17 +146,12 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 	// Every resubmitted call holds a MaxInFlight slot like a new request.
 	acquired := 0
 	for range resends {
-		select {
-		case c.core.Calls <- struct{}{}:
+		if err = c.core.AcquireCall(ctx, nil); err == nil {
 			acquired++
 			continue
-		case <-ctx.Done():
-			err = ctx.Err()
-		case <-c.core.Ctx.Done():
-			err = messenger.ErrClosed
 		}
 		for range acquired {
-			<-c.core.Calls
+			c.core.ReleaseCall()
 		}
 		return nil, nil, err
 	}
@@ -168,7 +163,7 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 			call, err := session.submit(ctx, r.request, features, r.transaction)
 			if err != nil {
 				for range len(resends) - i - 1 {
-					<-c.core.Calls
+					c.core.ReleaseCall()
 				}
 				return err
 			}
@@ -185,7 +180,7 @@ func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, st
 			// beginSession can refuse before prepare transfers these slots
 			// to tracked calls. No call resolver owns them in that case.
 			for range acquired {
-				<-c.core.Calls
+				c.core.ReleaseCall()
 			}
 		}
 		var unknown *messenger.OutcomeUnknownError

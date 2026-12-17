@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// This file is the migration proof of the capability admission (issue #175).
+// This file is the migration proof of the capability admission.
 // It keeps the selector-keyed admission that the fixture used before, copied
 // from integration/fixture at e2d4b01 (loadProfile, fixtureTicketTTLs and the
 // admission predicates), and requires the capability admission to admit the
@@ -49,7 +49,7 @@ const (
 // legacyOwnedPoolModes are the owned-pool modes of the native oracle at
 // e2d4b01, in sorted order. The proof compares these modes only: a mode the
 // oracle gained later had no old admission, and its own tests prove where it
-// is admitted (osd_epoch_state_admission_test.go).
+// is admitted (the OSD epoch state admission tests).
 var legacyOwnedPoolModes = []string{"cleanup", "clusterstat", "create", "fullratios", "inconsistent", "mgrstate", "observe", "opsinflight", "osdflags", "pghistory",
 	"pginterval", "place", "poolinfo", "quota", "seed", "selfmanaged", "service", "servicecompare", "servicemetadata", "servicewatch", "shardhistory", "snapshot", "versions"}
 
@@ -686,8 +686,7 @@ func legacyModes(p profile, err error) admissionModes {
 	m.Auth, m.Service = legacyFixtureTicketTTLs(p)
 	m.Cleanup = legacyCleanupBudget(p)
 	// The one intended change since the migration: the soak devices apply to
-	// every admitted soak selection, a single workload as well as the pair
-	// (#305), where the legacy admission sized only the pair's selector.
+	// every admitted soak selection, a single workload as well as the pair, where the legacy admission sized only the pair's selector.
 	if p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "3" && p.osdSoak != "" {
 		m.BlockSize = fixtureOSDBlockSize(p)
 	}
@@ -722,7 +721,7 @@ func loadBoth(env map[string]string) (current, legacy admissionModes) {
 // historicalCatalogRows are the current catalog's rows of the migration, in
 // catalog order. A migration row that is gone or renamed fails the test: the
 // proof would otherwise shrink without notice. A migration row that was
-// partitioned into suite parts (suite_part.go) is its parts' configuration
+// partitioned into suite parts (the suite part helpers) is its parts' configuration
 // without suite_part, the row they were partitioned from, under its
 // original identifier; TestSuitePartsCoverTheirSelectionOnce requires its
 // parts to differ only in suite_part.

@@ -17,7 +17,7 @@ import (
 // session must not use that uuid itself. The MDS must advertise
 // RECLAIM_CLIENT. One reclaim may be pending per session. ctx bounds only the
 // local wait; after the message is sent a cancelled wait or session end
-// returns an messenger.OutcomeUnknownError because the target may already be evicted.
+// returns a messenger.OutcomeUnknownError because the target may already be evicted.
 func (s *Session) Reclaim(ctx context.Context, uuid string) (cephmds.ReclaimReply, error) {
 	if err := ctx.Err(); err != nil {
 		return cephmds.ReclaimReply{}, err

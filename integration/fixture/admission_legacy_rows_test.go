@@ -1,10 +1,10 @@
 package main
 
 // legacyHistoricalRows are the catalog rows of the capability migration (the
-// catalog when the capability admission of issue #175 merged, 6477aa3), the
+// catalog when the capability admission merged, 6477aa3), the
 // only rows whose modes the selector-keyed admission of e2d4b01 decided. They
 // are frozen: a row added later has no legacy admission to compare with and
-// never belongs here (see admission_equivalence_test.go).
+// never belongs here (see the admission equivalence tests).
 var legacyHistoricalRows = []string{
 	"mds-cephfs-capsend.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfscapsendrecovery",
 	"mds-cephfs-capsend.aes256k.ip6.container.osd-store-memstore.osd-replicas-1.osd-profile-legacy-v6.t-mdscephfscapsendrecovery",

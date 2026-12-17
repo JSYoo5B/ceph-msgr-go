@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net"
 	"net/netip"
 	"os"
@@ -134,7 +135,7 @@ func (b *breakAfterWrite) Write(p []byte) (int, error) {
 }
 
 // TestCephMDSRoleObjectTrafficIntegration runs the MDS role's object
-// traffic (part 3, daemon/mds/objects.go) against the stock OSD of the
+// traffic (part 3, mds.ObjectSession) against the stock OSD of the
 // one-OSD fixture, in a scratch namespace of the metadata pool of the owned
 // filesystem of mgr-peer-mds, as the daemon/mds contract's finite
 // fixture names.
@@ -263,7 +264,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	options := func(entity string) mds.Options {
 		return mds.Options{
 			Monitors: base.Monitors, Identity: entity, Key: keys[entity], ConnectionMode: base.ConnectionMode,
-			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses,
+			ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, Addresses: addresses,
 			DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 				conn, err := base.DialContext(ctx, network, endpoint)
 				if err != nil {

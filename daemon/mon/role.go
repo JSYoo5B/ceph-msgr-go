@@ -206,7 +206,7 @@ type EndpointOptions struct {
 	// MonSecret returns the current mon. secret, used to build this
 	// monitor's MON-peer authorizers and to verify a peer's.
 	MonSecret func() (ceph.Key, bool)
-	// PeerCaps and MonPeerTicketTTL are what this monitor's own MON
+	// MonPeerCaps and MonPeerTicketTTL are what this monitor's own MON
 	// service ticket carries (native: the mon. entity's mon caps and
 	// auth_service_ticket_ttl, default 1 h).
 	MonPeerCaps      PeerCaps
@@ -304,11 +304,16 @@ type SendState uint8
 // Messenger received it. Not sent and uncertain distinguish a discard before
 // any write from a discard without acknowledgement after a write.
 const (
-	SendQueued       = SendState(messenger.SendQueued)
-	SendWritten      = SendState(messenger.SendWritten)
+	// SendQueued corresponds to messenger.SendQueued.
+	SendQueued = SendState(messenger.SendQueued)
+	// SendWritten corresponds to messenger.SendWritten.
+	SendWritten = SendState(messenger.SendWritten)
+	// SendAcknowledged corresponds to messenger.SendAcknowledged.
 	SendAcknowledged = SendState(messenger.SendAcknowledged)
-	SendNotSent      = SendState(messenger.SendNotSent)
-	SendUncertain    = SendState(messenger.SendUncertain)
+	// SendNotSent corresponds to messenger.SendNotSent.
+	SendNotSent = SendState(messenger.SendNotSent)
+	// SendUncertain corresponds to messenger.SendUncertain.
+	SendUncertain = SendState(messenger.SendUncertain)
 )
 
 // Send is one send's handle.

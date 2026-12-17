@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,6 +12,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -92,7 +94,7 @@ type mgrServiceOpenOutcomeReceipt struct {
 // canceled on return keeps its handle: a later report is observed natively and
 // the close is acknowledged. Second, an open whose padded MMgrOpen was
 // written in full while every byte received afterwards was withheld returns
-// mgrservice.ErrOutcomeUnknown with the caller's deadline, and the native
+// *messenger.OutcomeUnknownError with the caller's deadline, and the native
 // service dump nonetheless lists the daemon with the padded metadata: an
 // unknown outcome includes a registered daemon. The library neither dials the
 // MGR again nor writes the open again; with no beacon the daemon expires on
@@ -200,7 +202,7 @@ func testMgrServiceOpenOutcomes(t *testing.T, ctx context.Context, c *control.Cl
 		default:
 		}
 		r.PaddedWritesIssued, r.PaddedWritesComplete = gate.issued.Load(), gate.complete.Load()
-		r.UnknownOutcome, r.DeadlineCause = errors.Is(err, mgrservice.ErrOutcomeUnknown), errors.Is(err, context.DeadlineExceeded)
+		r.UnknownOutcome, r.DeadlineCause = errors.As(err, new(*messenger.OutcomeUnknownError)), errors.Is(err, context.DeadlineExceeded)
 		if !r.UnknownOutcome || !r.DeadlineCause || r.PaddedWritesIssued != 1 || r.PaddedWritesComplete != 1 || !r.ReplyWithheld {
 			t.Fatal("open with a written MMgrOpen and withheld replies did not end as an unknown outcome", err, r)
 		}

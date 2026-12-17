@@ -5,6 +5,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -250,7 +251,7 @@ func decodeServerReclaim(m message.Message, limit uint32) (cephmds.Reclaim, erro
 	return r, nil
 }
 
-// maxReclaimAddresses is the address count ceph.DecodeAddresses admits.
+// maxReclaimAddresses is the address count codec.DecodeAddresses admits.
 const maxReclaimAddresses = 64
 
 // EncodeReclaimReply builds MClientReclaimReply 1/1 on a session with
@@ -276,6 +277,6 @@ func EncodeReclaimReply(r cephmds.ReclaimReply, features uint64, limit uint32) (
 	e := wire.Encoder{}
 	e.U32(uint32(r.Result))
 	e.U32(r.Epoch)
-	ceph.EncodeAddresses(&e, r.Addresses)
+	codec.EncodeAddresses(&e, r.Addresses)
 	return serverMessage(message.Message{Type: ceph.ClientReclaimReplyMessage, Version: 1, CompatVersion: 1, Front: e.Data}, limit)
 }

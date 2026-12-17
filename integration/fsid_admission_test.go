@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"os"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // fsidMismatch is the refusal Client.Dial reports for an authenticated
@@ -102,7 +103,7 @@ func TestFSIDMismatchCounter(t *testing.T) {
 func TestCephWrongFSIDIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	fsid := os.Getenv("CEPH_MSGR_FSID")
-	if len(fsid) != 36 || options.ExpectedFSID != fsid {
+	if len(fsid) != 36 || options.ExpectedFSID.String() != fsid {
 		t.Fatalf("the fixture exports no FSID: %q", fsid)
 	}
 	wrong := []byte(fsid)
@@ -111,7 +112,9 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 	} else {
 		wrong[0] = '0'
 	}
-	options.ExpectedFSID = string(wrong)
+	if err := options.ExpectedFSID.UnmarshalText([]byte(string(wrong))); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	started := time.Now()
@@ -126,7 +129,9 @@ func TestCephWrongFSIDIntegration(t *testing.T) {
 		t.Fatal("wrong FSID was not refused by MonMap admission", err)
 	}
 
-	options.ExpectedFSID = fsid
+	if err := options.ExpectedFSID.UnmarshalText([]byte(fsid)); err != nil {
+		t.Fatal(err)
+	}
 	c, err = control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("the fixture FSID was refused", err)

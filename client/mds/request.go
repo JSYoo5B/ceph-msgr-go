@@ -173,7 +173,7 @@ func (call *RequestCall) Wait(ctx context.Context) (Reply, error) {
 }
 
 // WaitSafe returns the safe reply. If the session ends after an unsafe reply
-// the journaled outcome is unknown and an messenger.OutcomeUnknownError is returned.
+// the journaled outcome is unknown and a messenger.OutcomeUnknownError is returned.
 func (call *RequestCall) WaitSafe(ctx context.Context) (Reply, error) {
 	return call.wait(ctx, true)
 }
@@ -238,7 +238,7 @@ func (s *Session) Submit(ctx context.Context, request Request) (*RequestCall, er
 	}
 	transaction, err := s.conn.client.nextMDSTransaction()
 	if err != nil {
-		<-s.conn.client.core.Calls
+		s.conn.client.core.ReleaseCall()
 		return nil, err
 	}
 	return s.submit(ctx, request, features, transaction)
@@ -254,14 +254,13 @@ func requestFeatures(features []byte) error {
 }
 
 func (s *Session) acquireSlot(ctx context.Context) error {
-	select {
-	case s.conn.client.core.Calls <- struct{}{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-s.done:
-		return s.Err()
+	err := s.conn.client.core.AcquireCall(ctx, s.done)
+	if errors.Is(err, messenger.ErrClosed) {
+		if cause := s.Err(); cause != nil {
+			return cause
+		}
 	}
+	return err
 }
 
 // submit registers and queues one request with an already allocated TID
@@ -269,7 +268,7 @@ func (s *Session) acquireSlot(ctx context.Context) error {
 func (s *Session) submit(ctx context.Context, request Request, features []byte, transaction uint64) (*RequestCall, error) {
 	m := s.conn
 	c := m.client
-	release := func() { <-c.core.Calls }
+	release := func() { c.core.ReleaseCall() }
 	if uint32(len(request.Releases)) > mdsproto.MaxRequestReleases || uint32(len(request.GIDs)) > mdsproto.MaxRequestGIDs {
 		release()
 		return nil, fmt.Errorf("ceph: MDS request releases or GIDs: %w", messenger.ErrLimitExceeded)
@@ -426,7 +425,7 @@ func (s *Session) resolveLocked(call *RequestCall, err error) {
 	}
 	call.resolved, call.err = true, err
 	delete(s.requests, call.transaction)
-	<-s.conn.client.core.Calls
+	s.conn.client.core.ReleaseCall()
 }
 
 // failRequestsLocked resolves every pending call when the session ends:

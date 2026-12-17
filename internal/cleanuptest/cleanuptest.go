@@ -1,4 +1,5 @@
 // Package cleanuptest provides best-effort teardown for tests and their peers.
+// Tests of shutdown must check errors directly.
 package cleanuptest
 
 import "io"

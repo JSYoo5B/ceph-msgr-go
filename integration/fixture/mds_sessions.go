@@ -1149,7 +1149,7 @@ func (c *fixtureCluster) mdsSessionsReconcile(ctx context.Context, receipt *mdsS
 	}
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-sessions-cleanup.json",

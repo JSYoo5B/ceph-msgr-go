@@ -86,14 +86,10 @@ type osdExchange struct {
 func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osdproto.Reply, error) {
 	var result Reply
 	c := o.client
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, osdproto.Reply{}, ctx.Err()
-	case <-o.ctx.Done():
-		return result, osdproto.Reply{}, messenger.ErrClosed
+	if err := c.core.AcquireCall(ctx, o.ctx.Done()); err != nil {
+		return result, osdproto.Reply{}, err
 	}
+	defer c.core.ReleaseCall()
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(o.ctx, cancel)
 	defer func() { stop(); cancel() }()

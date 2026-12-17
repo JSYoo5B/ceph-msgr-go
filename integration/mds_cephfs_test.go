@@ -335,7 +335,7 @@ type mdsCephFSResumeEvidence struct {
 // a live Tentacle MDS with a native LibCephFS oracle. One EnableMDS and
 // EnableCephFS client uses the explicit target of mds-cephfs-target.json and
 // never dials an OSD; every native receipt must name that target. The
-// test-only cap agent (mds_cephfs_agent_test.go) restates client/Client.cc for
+// test-only cap agent (TestCephFSCapAgentHelpers) restates client/Client.cc for
 // a client without data. A lossless resume, idle or with a request in flight,
 // must keep the session Open at the same GlobalID and ip:port/nonce.
 //

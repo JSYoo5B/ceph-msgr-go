@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-LIMIT = 21  # Three waves of seven before fixture sharing.
+LIMIT = 21  # Four waves at six parallel jobs before fixture sharing.
 
 
 def sample(ids, counts, rng):

@@ -55,7 +55,7 @@ import (
 // control: the OSD keeps running, CRUSH takes it out of the up set and the
 // new primary keeps it in the acting set as its last member. Primary
 // affinity is not used: a non-default affinity requires a client feature the
-// legacy-v6 client does not advertise (integration/fixture/rbd_journal.go).
+// legacy-v6 client does not advertise (the RBD journal helpers).
 
 // objecterRequestsOp is one op of the observed source in an OSD's internal
 // Objecter (tools/osd_objecter_requests_oracle.py source_ops).
@@ -409,7 +409,7 @@ func (r *copyPrimaryRecovery) kill(t *testing.T, ctx context.Context, osdID int3
 }
 
 // killFrozen SIGKILLs a frozen OSD while it is still paused: its lease ends
-// with kill (integration/fixture/daemon_lease.go), so the OSD runs none of
+// with kill (the daemon lease helpers), so the OSD runs none of
 // its own code again until restore starts it. It returns the exit code.
 func (r *copyPrimaryRecovery) killFrozen(t *testing.T, ctx context.Context, osdID int32) int {
 	t.Helper()

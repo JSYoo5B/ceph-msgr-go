@@ -3,6 +3,7 @@ package mon
 import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -19,7 +20,8 @@ func Ping() message.Message {
 // the native reply retains compat zero (the empty-payload normalization does
 // not run). Only that current producer envelope is accepted. The limit covers
 // the 41-byte message header and all segments before the returned copy is made.
-func PingReply(m message.Message, limit uint32) ([]byte, error) {
+func PingReply(m message.Message, limit uint32) (decoded []byte, decodeErr error) {
+	defer codec.WrapDecode("PingReply", &decodeErr)
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}

@@ -766,7 +766,7 @@ func (c *fixtureCluster) finishMDSCephFSPushConfig(ctx context.Context, receipt 
 	}
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-push-results.json",

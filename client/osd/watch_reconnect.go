@@ -28,7 +28,7 @@ var (
 type osdWatchRegistration struct {
 	client                  *clientRef
 	globalID                uint64
-	owner                   *WatchStream // guarded by client.mu, as are the following fields
+	owner                   *WatchStream // guarded by core.Mu, as are the following fields
 	lastSessionGeneration   uint64
 	generation              uint32
 	removed, removalUnknown bool

@@ -10,10 +10,10 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Synthetic checks of the MON-role CephX pieces (mon_peer.go,
-// mon_server.go) against this package's own client and verifier. They show
+// Synthetic checks of the MON-role CephX pieces (the MON peer helpers,
+// the MON server helpers) against this package's own client and verifier. They show
 // the halves agree with each other and refuse altered input; agreement with
-// native code is mon_role_native_test.go.
+// native code is the MON role native tests.
 
 func testKey(t *testing.T, kind uint16, fill byte) Key {
 	t.Helper()

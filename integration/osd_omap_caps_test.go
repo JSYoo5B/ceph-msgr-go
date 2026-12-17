@@ -25,7 +25,7 @@ import (
 // pages while every owned OSD enforces osd_max_omap_entries_per_request=3 and
 // osd_max_omap_bytes_per_request=32, set through the MON's central
 // configuration and restored to the exact prior entries
-// (integration/fixture/osd_limits.go). The pinned handlers clamp the
+// (the OSD limits helpers). The pinned handlers clamp the
 // requested count to the entry cap and stop before adding an entry once the
 // page holds the byte cap, so the first entry of a page is returned even when
 // it alone exceeds the cap; a stop inside the prefix sets the more byte, and

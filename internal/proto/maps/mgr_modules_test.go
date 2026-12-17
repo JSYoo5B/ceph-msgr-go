@@ -2,11 +2,13 @@ package maps
 
 import (
 	"encoding/hex"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"net/netip"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -65,7 +67,7 @@ func TestMgrModulesNativeLayout(t *testing.T) {
 			}
 			body := wire.Encoder{}
 			body.U32(8)
-			ceph.EncodeAddresses(&body, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:6800")}})
+			codec.EncodeAddresses(&body, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("[2001:db8::1]:6800")}})
 			body.U64(99)
 			body.U8(1)
 			body.String("active")

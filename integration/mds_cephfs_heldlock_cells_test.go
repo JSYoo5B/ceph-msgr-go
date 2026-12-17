@@ -12,7 +12,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 )
 
-// Held-lock recovery cells of the unsplit recovery recipe (issue #10): a lock
+// Held-lock recovery cells of the unsplit recovery recipe: a lock
 // request waiting across the restart and granted or interrupted on the new
 // incarnation, one owner's merged and split FCNTL ranges, locks of two client
 // sessions, a dirty locked inode, and the reconnect record without its lock
@@ -20,7 +20,7 @@ import (
 // metadata fixture, because the recipe performs the fixture's only owned MDS
 // restart, and each is its own acceptance result. The lock requests are raw
 // SETFILELOCK/GETFILELOCK arguments and the blobs the test-only builder of
-// mds_cephfs_heldflock_test.go; the product implements no lock policy.
+// the MDS CephFS heldflock tests; the product implements no lock policy.
 
 // heldLockStep is one SETFILELOCK of a recipe before the restart: an acquire
 // of Lock with its own type, or with Unlock an unlock of Lock's range.
@@ -350,7 +350,7 @@ type heldLockInFlightRead struct {
 }
 
 // nativeMDSCephFSLockInFlight is the fixture's read of the current rank-0
-// daemon's op tracker for one request (mds_cephfs_heldlocks.go).
+// daemon's op tracker for one request (the MDS CephFS heldlocks helpers).
 type nativeMDSCephFSLockInFlight struct {
 	GlobalID uint64                     `json:"global_id"`
 	TID      uint64                     `json:"tid"`

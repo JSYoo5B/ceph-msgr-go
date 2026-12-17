@@ -31,7 +31,7 @@ func (c *fixtureCluster) controlOSDTierOpRequest(ctx context.Context, out string
 
 var _ = defineControl("osd-tier-op", frozenControlRank(44), (*fixtureCluster).controlOSDTierOpRequest)
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-tier-evict-lost-reply.json",

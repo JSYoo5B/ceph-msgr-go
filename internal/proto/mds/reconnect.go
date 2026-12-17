@@ -6,6 +6,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -76,7 +77,8 @@ func EncodeOrderedReconnect(ordered []cephmds.CapReconnect, realms []cephmds.Rea
 
 // DecodeReconnect decodes the exact v5 layout EncodeReconnect produces
 // (vector comparison and synthetic MDS peers).
-func DecodeReconnect(m message.Message, limit uint32) ([]cephmds.CapReconnect, []cephmds.RealmReconnect, bool, error) {
+func DecodeReconnect(m message.Message, limit uint32) (caps []cephmds.CapReconnect, realms []cephmds.RealmReconnect, more bool, decodeErr error) {
+	defer codec.WrapDecode("Reconnect", &decodeErr)
 	if limit == 0 {
 		limit = wire.DefaultLimit
 	}
@@ -91,9 +93,9 @@ func DecodeReconnect(m message.Message, limit uint32) ([]cephmds.CapReconnect, [
 	}
 	raw := bytes.Clone(m.Data)
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
-	caps := decodeReconnectCaps(d)
+	caps = decodeReconnectCaps(d)
 	n := d.Count(6+24, MaxReconnectRealms)
-	var realms []cephmds.RealmReconnect
+
 	if n != 0 {
 		realms = make([]cephmds.RealmReconnect, n)
 	}
@@ -102,7 +104,7 @@ func DecodeReconnect(m message.Message, limit uint32) ([]cephmds.CapReconnect, [
 		realms[i] = cephmds.RealmReconnect{Ino: b.U64(), Seq: b.U64(), Parent: b.U64()}
 		d.Fail(b.Done())
 	}
-	more := d.Bool()
+	more = d.Bool()
 	if err := d.Done(); err != nil {
 		return nil, nil, false, err
 	}

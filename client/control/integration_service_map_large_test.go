@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"os"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"os"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -36,7 +37,7 @@ const (
 //
 //   - default limits: the map is admitted, and its daemon GID and every
 //     metadata value equal the native registration and the MON's own dump;
-//   - a 256 KiB watch budget: the watch alone ends with ErrServiceMapOverflow
+//   - a 256 KiB watch budget: the watch alone ends with ErrWatchOverflow
 //     after the maps it had accepted, while its client keeps working and a
 //     new watch with the default budget receives the same large map;
 //   - a 1 MiB MaxFrameSize: the MON session that carries the frame fails with
@@ -108,7 +109,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 	framedBaseline := waitServiceLifecycleMap(t, ctx, framedWatch, absent)
 	for {
 		client.Of(budgeted).Mu.Lock()
-		pending := client.WatchOf(budgetedWatch).Pending
+		pending := control.WatchOf(budgetedWatch).Pending
 		client.Of(budgeted).Mu.Unlock()
 		if pending {
 			break
@@ -123,10 +124,10 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		t.Fatal("the fixture's ordinary ServiceMap already exceeds the cell's budget", len(baseline.Raw))
 	}
 	client.Of(budgeted).Mu.Lock()
-	budgetedSource := client.WatchOf(budgetedWatch).Source
+	budgetedSource := control.WatchOf(budgetedWatch).Source
 	client.Of(budgeted).Mu.Unlock()
 	client.Of(framed).Mu.Lock()
-	framedSource := client.WatchOf(framedWatch).Source
+	framedSource := control.WatchOf(framedWatch).Source
 	client.Of(framed).Mu.Unlock()
 	if budgetedSource == nil || framedSource == nil {
 		t.Fatal("limited watches have no registered MON source")
@@ -189,7 +190,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 		}
 		drained++
 	}
-	if again, err := budgetedWatch.Next(ctx); overflow != control.ErrServiceMapOverflow || err != control.ErrServiceMapOverflow || again.Raw != nil || drained == 0 {
+	if again, err := budgetedWatch.Next(ctx); overflow != control.ErrWatchOverflow || err != control.ErrWatchOverflow || again.Raw != nil || drained == 0 {
 		t.Fatal("budget overflow was not the stable cause after the accepted maps", overflow, err, drained)
 	}
 	// Ticket renewal may have retired the source meanwhile; it must not have failed.
@@ -216,7 +217,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 			t.Fatal("frame-limited watch delivered the oversized map", m.Epoch, len(m.Raw))
 		}
 	}
-	if _, err := framedWatch.Next(ctx); !errors.Is(limit, messenger.ErrLimitExceeded) || errors.Is(limit, control.ErrServiceMapOverflow) || err != limit {
+	if _, err := framedWatch.Next(ctx); !errors.Is(limit, messenger.ErrLimitExceeded) || errors.Is(limit, control.ErrWatchOverflow) || err != limit {
 		t.Fatal("frame limit was not the stable session cause", limit, err)
 	}
 	requireServiceMapLargeClient(t, ctx, framed, identities[framed], "after the frame limit")
@@ -289,7 +290,7 @@ func TestCephMonServiceMapLargeMapIntegration(t *testing.T) {
 			t.Fatal("watch delivered a map above the collection cap", m.Epoch, len(m.Raw))
 		}
 	}
-	if _, err := admittedWatch.Next(ctx); !errors.Is(capped, messenger.ErrLimitExceeded) || !errors.Is(capped, control.ErrMalformedMessage) || errors.Is(capped, control.ErrServiceMapOverflow) || err != capped {
+	if _, err := admittedWatch.Next(ctx); !errors.Is(capped, messenger.ErrLimitExceeded) || !errors.Is(capped, message.ErrFrame) || errors.Is(capped, control.ErrWatchOverflow) || err != capped {
 		t.Fatal("collection cap was not the stable session cause", capped, err)
 	}
 	settleServiceMapLargeSession(admitted)

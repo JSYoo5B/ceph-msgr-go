@@ -17,6 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -452,7 +453,7 @@ func TestCephFSMessengerResumeKeepsSessionAndRequests(t *testing.T) {
 		t.Fatal("reconnect attempts", len(reconnects))
 	}
 	d := wire.NewDecoder(reconnects[0].Segments[0])
-	ceph.DecodeAddresses(d)
+	codec.DecodeAddresses(d)
 	clientCookie, serverCookie, _, connectSeq, inSeq := d.U64(), d.U64(), d.U64(), d.U64(), d.U64()
 	if clientCookie == 0 || serverCookie != 0x1020304050607080 || connectSeq != 1 || inSeq != first.seq {
 		t.Fatal("reconnect identity", clientCookie, serverCookie, connectSeq, inSeq, first.seq)

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The epoch-state controls of issue #9 came after the capability migration,
+// The epoch-state controls use separate admission,
 // so the legacy admission proof does not cover them; these are their own
 // proofs against the current admission.
 var osdEpochStateSelectors = []string{

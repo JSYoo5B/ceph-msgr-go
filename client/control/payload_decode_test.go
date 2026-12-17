@@ -4,10 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
 	"net/netip"
@@ -16,9 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -185,7 +186,7 @@ func TestCompleteMalformedMapsRetainProtocolAndDecodeCauses(t *testing.T) {
 func TestUnsupportedMonitorReleaseRemainsPolicyFailure(t *testing.T) {
 	c := &Client{core: &client.Core{Changed: make(chan struct{}), Mon: new(messenger.Session)}}
 	_, err := c.core.HandleMap(c.core.Mon, message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})})
-	if !errors.Is(err, maps.ErrRelease) || errors.Is(err, message.ErrFrame) || messenger.RetryableSetupError(err) {
+	if !errors.Is(err, ceph.ErrRelease) || errors.Is(err, message.ErrFrame) || messenger.RetryableSetupError(err) {
 		t.Fatal("valid older-release map was relabeled as corruption or transient loss", err)
 	}
 }
@@ -218,7 +219,7 @@ func TestBootstrapRetriesPartiallyTransmittedHandshakeFrame(t *testing.T) {
 			}
 			hello := wire.Encoder{}
 			hello.U8(1)
-			ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+			codec.EncodeAddress(&hello, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")})
 			var frame bytes.Buffer
 			if err := transport.NewWriter(&frame, 0).Write(transport.Frame{Tag: transport.Hello, Segments: [][]byte{hello.Data}}); err != nil {
 				peerDone <- err
