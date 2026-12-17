@@ -18,7 +18,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -168,7 +167,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 		Monitors: options.Monitors, Identity: options.Identity, Key: options.Key, Hostname: options.Hostname,
 		ConnectTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxFrameSize: options.MaxFrameSize, Mode: connect.Mode(options.ConnectionMode), DialContext: options.DialContext,
-		MonAuth:        c.monAuthenticator,
+		MonProfile:     policy.Profile{MonMaps: options.EnableMDSMaps, MonCache: options.EnableOSDCachePools, MonPG: options.EnableOSD && options.OSDProfile.ReplicatedPG()},
 		ManagerChanged: ErrManagerChanged, ManagerTargetChanged: ErrManagerTargetChanged, MonitorTargetChanged: ErrMonitorTargetChanged,
 		EnableMgrService: options.EnableMgrService,
 	}, auth, options.MaxInFlight)
@@ -180,12 +179,6 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 		return nil, err
 	}
 	return c, nil
-}
-
-// monAuthenticator returns the authenticator of every MON handshake of this
-// client: auth, with the MON admission features its options select.
-func (c *Client) monAuthenticator(auth *cephx.Client) messenger.Authenticator {
-	return policy.MonAuth{Client: auth, MDSMaps: c.options.EnableMDSMaps, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: c.options.EnableOSD && c.options.OSDProfile.ReplicatedPG()}
 }
 
 // Close is idempotent and waits for all connection workers to exit. It fails

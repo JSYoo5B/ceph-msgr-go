@@ -54,10 +54,10 @@ func newStreamCloseFixture(t *testing.T) *streamCloseFixture {
 	held := &clienttest.CleanupConn{Conn: clientConn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 	c := &Client{core: &client.Core{Ctx: base, Cancel: clientCancel, Changed: make(chan struct{}), Auth: &cephx.Client{Name: "client.unit", Tickets: make(map[uint32]cephx.Ticket)}, MonReady: true, Sessions: make(map[*messenger.Session]struct{})}}
 	var source *messenger.Session
-	source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) {
+	source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: func(err error) {
 		c.stopLogForFailedSession(source, err)
 		c.stopMonSnapshotsForFailedSession(source, err)
-	})
+	}})
 	c.core.Mon = source
 	// Reproduce attach's cleanup ownership without a reader/writer: any
 	// protocol worker may Fail a source before custom Conn.Close finishes.
@@ -128,7 +128,7 @@ func (f *streamCloseFixture) replaceSource(t *testing.T, updateObserved bool) {
 	t.Helper()
 	conn, peer := net.Pipe()
 	t.Cleanup(func() { _ = peer.Close() })
-	replacement := messenger.New(&messenger.Transport{Conn: conn}, messenger.Config{}, nil, nil)
+	replacement := messenger.New(&messenger.Transport{Conn: conn}, messenger.Config{})
 	f.client.core.Mu.Lock()
 	f.client.core.Mon = replacement
 	if updateObserved {

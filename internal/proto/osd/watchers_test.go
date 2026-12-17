@@ -85,22 +85,22 @@ func TestWatcherOperationAdmissionAndReplyBudget(t *testing.T) {
 	}
 	data := watcherBytes(2, false)
 	reply := OperationResult{Code: ceph.OSDOpListWatchers, PayloadLength: uint32(len(data)), Data: data}
-	if err := ValidateListWatchersReply(input, reply, true); err != nil {
+	if err := validateListWatchersReply(input, reply, outputPolicy{success: true}); err != nil {
 		t.Fatal(err)
 	}
 	small := input
 	small.ListWatchers.MaxOutputBytes = uint32(len(data) - 1)
-	if err := ValidateListWatchersReply(small, reply, true); err == nil {
+	if err := validateListWatchersReply(small, reply, outputPolicy{success: true}); err == nil {
 		t.Fatal("over-budget output accepted")
 	}
-	if err := ValidateListWatchersReply(input, reply, false); err == nil {
+	if err := validateListWatchersReply(input, reply, outputPolicy{success: false}); err == nil {
 		t.Fatal("failed listing output accepted")
 	}
 	reply = OperationResult{Code: ceph.OSDOpListWatchers}
-	if err := ValidateListWatchersReply(input, reply, false); err != nil {
+	if err := validateListWatchersReply(input, reply, outputPolicy{success: false}); err != nil {
 		t.Fatal("signed refusal rejected", err)
 	}
-	if err := ValidateListWatchersReply(input, reply, true); err == nil {
+	if err := validateListWatchersReply(input, reply, outputPolicy{success: true}); err == nil {
 		t.Fatal("success without listing accepted")
 	}
 	request := Request{MapEpoch: 11, Object: "object", Locator: cephosd.Locator{Pool: 7, Hash: -1}, Operations: []Operation{input}, ReadSnap: 3}

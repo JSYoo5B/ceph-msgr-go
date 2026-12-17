@@ -1,5 +1,7 @@
 package policy
 
+import "github.com/JSYoo5B/ceph-msgr-go/ceph"
+
 import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 // Feature masks of the MDS daemon role's MON, MGR and command sessions, its OSD sessions, its
@@ -35,12 +37,12 @@ import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 // track (OSD_CACHEPOOL for tiered pools, OSD_PRIMARY_AFFINITY and
 // SERVER_REEF for pg_upmap_primaries) are not advertised: a MON of such a
 // cluster answers IDENT_MISSING_FEATURES, a reported outcome.
-const MDSMonFeatures uint64 = Features | monAdmissionFeatures | 1<<0 | 1<<9 | 1<<16 | 1<<29 | 1<<30
+const MDSMonFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureMDSEnc | 1<<ceph.FeatureOSDHashPSPool
 
 // MDSMonRequiredFeatures is what the MDS role requires of its MON: the stock
 // MDS's UID and PGID64, MDSENC for the MMDSMap form it decodes, and
 // MSG_ADDR2.
-const MDSMonRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 | 1<<29
+const MDSMonRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureMDSEnc
 
 // MDSMgrFeatures is what the MDS role advertises on its MGR session:
 //
@@ -54,11 +56,11 @@ const MDSMonRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 |
 //     only a required peer feature in messenger policies (librados,
 //     neorados, a stock OSD's ms_objecter and the stock MDS default policy)
 //     and a member of CEPH_FEATURES_ALL; no encoder or decoder reads it.
-const MDSMgrFeatures uint64 = Features | 1<<12 | 1<<21
+const MDSMgrFeatures uint64 = Features | 1<<ceph.FeatureOSDReplyMux | 1<<ceph.FeatureServerLuminous
 
 // MDSMgrRequiredFeatures is what the MDS role requires of its MGR, as the
 // stock default policy does: OSDREPLYMUX, and MSG_ADDR2.
-const MDSMgrRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<12
+const MDSMgrRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.FeatureOSDReplyMux
 
 // MDSCommandMgrFeatures and MDSCommandMgrRequiredFeatures are the masks the
 // MDS messenger sends a MGR peer (a lossy command session): the MGR
@@ -88,12 +90,12 @@ const (
 // current map. No CRUSH bit is advertised here, not even the CRUSH_V2
 // admission bit the CLIENT OSD session carries: an OSD whose map requires one
 // answers IDENT_MISSING_FEATURES, a reported outcome.
-const MDSOSDFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<12
+const MDSOSDFeatures uint64 = Features | 1<<ceph.FeatureObjectLocator | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDReplyMux
 
 // MDSOSDRequiredFeatures is what the MDS role requires of an OSD: the stock
 // MDS's OSDREPLYMUX, the OBJECTLOCATOR and PGID64 the session's codecs need,
 // and MSG_ADDR2.
-const MDSOSDRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<8 | 1<<9 | 1<<12
+const MDSOSDRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.FeatureObjectLocator | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureOSDReplyMux
 
 // MDSPeerFeatures is what the MDS role advertises on its lossless sessions
 // with MDS peers, as connector and as acceptor. Beyond the base
@@ -112,12 +114,12 @@ const MDSOSDRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<8 | 1<<9 |
 //
 // No other bit selects an encoding of a cache or migrator message
 // (internal/proto/mds).
-const MDSPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<29
+const MDSPeerFeatures uint64 = Features | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureMDSEnc
 
 // MDSPeerRequiredFeatures is what the MDS role requires of an MDS peer: the
 // stock MDS's UID, PGID64 and MDSENC for the MMDSMap form it decodes, and
 // MSG_ADDR2. Every Tentacle MDS has them.
-const MDSPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 | 1<<29
+const MDSPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeatureMDSEnc
 
 // MDSClientFeatures is what the MDS role advertises in SERVER_IDENT to a
 // CLIENT peer (stateful_server). Beyond the base Features, each bit
@@ -135,7 +137,7 @@ const MDSPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 
 // stateful_server(0) requires nothing: a client without FLOCK or EXPORT_PEER
 // writes a form the decoder refuses, which ends its session, not the
 // handshake.
-const MDSClientFeatures uint64 = Features | 1<<3 | 1<<29 | 1<<37
+const MDSClientFeatures uint64 = Features | 1<<ceph.FeatureFlock | 1<<ceph.FeatureMDSEnc | 1<<ceph.FeatureExportPeer
 
 // MDSClientRequiredFeatures is what the MDS role requires of a CLIENT peer.
 const MDSClientRequiredFeatures uint64 = messenger.RequiredFeatures
@@ -157,4 +159,4 @@ const MDSClientRequiredFeatures uint64 = messenger.RequiredFeatures
 //     created inode number.
 //
 // The repository's own CephFS client requires all six of an MDS.
-const MDSClientContentFeatures uint64 = 1<<7 | 1<<26 | 1<<27 | 1<<40 | 1<<47 | 1<<58
+const MDSClientContentFeatures uint64 = 1<<ceph.FeatureDirLayoutHash | 1<<ceph.FeatureCreatePoolID | 1<<ceph.FeatureReplyCreateInode | 1<<ceph.FeatureMDSInlineData | 1<<ceph.FeatureMDSQuota | 1<<ceph.FeatureFSFileLayoutV2

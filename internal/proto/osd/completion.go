@@ -2,9 +2,14 @@ package osd
 
 import (
 	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 )
+
+type outputPolicy struct{ success bool }
+
+var errFailedOutput = errors.New("failed OSD operation returned output")
 
 // RequiresOnDisk reports the minimum completion bit for a successful reply.
 // Besides write-mode operations, SET_CHUNK, the cache flush/evict family and
@@ -34,22 +39,82 @@ func RequiresOnDisk(ops []Operation, mode uint64) bool {
 // are checked without their success output. The OSD client and the MDS
 // daemon role's object traffic validate every reply with it.
 func ValidateReply(input Request, reply Reply, redirect bool) error {
-	if reply.Object != input.Object || reply.PG.Pool != uint64(input.Locator.Pool) || reply.PG.Seed != input.Hash || reply.RetryAttempt != input.RetryAttempt || len(reply.Operations) != len(input.Operations) {
-		return errors.New("OSD reply does not match request identity or operations")
-	}
 	flags, _, err := ValidateOperations(input.Operations, ^uint32(0))
 	if err != nil {
 		return err
+	}
+	return validateCompletion(input, reply, redirect, flags)
+}
+
+// ValidateReply checks a response against the actual PG and completion mode
+// captured at preparation. The caller keeps the borrowed input unchanged.
+func (p PreparedRequest) ValidateReply(reply Reply, redirect bool) error {
+	input := p.r.Request
+	input.Hash = p.r.PG.Seed
+	return validateCompletion(input, reply, redirect, p.flags)
+}
+
+// clearedWriteOutput identifies a possible post-execution RETURNVEC
+// overflow. An ordinary guard can also return -EOVERFLOW, but it never
+// produces output. CALL retains the original output length in its union.
+func clearedWriteOutput(op OperationResult) bool {
+	if op.Result != -75 || op.PayloadLength != 0 {
+		return false
+	}
+	switch op.Code {
+	case ceph.OSDOpCall:
+		return op.Class.OutputLength != 0
+	case ceph.OSDOpRead:
+		return op.Length != 0
+	case ceph.OSDOpStat, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs,
+		ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues,
+		ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapGetHeader:
+		return true
+	}
+	return false
+}
+
+// outputPrefix bounds the operations whose output can be validated as
+// successful. PrimaryLogPG::do_osd_ops stops at an ordinary failure, but
+// execute_ctx checks write output sizes after all operations ran.
+func outputPrefix(input Request, reply Reply, redirect bool, flags uint64) int {
+	if redirect {
+		return 0
+	}
+	if reply.Result >= 0 {
+		return len(reply.Operations)
+	}
+	overflow := reply.Result == -75 && flags&FlagWrite != 0 && reply.Flags&FlagReturnVec != 0
+	cleared := false
+	for i, op := range reply.Operations {
+		if overflow && clearedWriteOutput(op) {
+			cleared = true
+			continue
+		}
+		if op.Result < 0 && input.Operations[i].Flags&OpFailOK == 0 {
+			return i
+		}
+	}
+	if cleared {
+		return len(reply.Operations)
+	}
+	return 0
+}
+
+func validateCompletion(input Request, reply Reply, redirect bool, flags uint64) error {
+	if reply.Object != input.Object || reply.PG.Pool != uint64(input.Locator.Pool) || reply.PG.Seed != input.Hash || reply.RetryAttempt != input.RetryAttempt || len(reply.Operations) != len(input.Operations) {
+		return errors.New("OSD reply does not match request identity or operations")
 	}
 	if !redirect && reply.Result >= 0 && RequiresOnDisk(input.Operations, flags) && !reply.OnDisk() {
 		return errors.New("OSD reply lacks requested ONDISK completion")
 	}
 	if !redirect && ChecksumCompound(input.Operations) {
-		return ValidateChecksumCompoundReply(input.Operations, reply)
+		return validateChecksumCompoundReply(input.Operations, reply)
 	}
 	if !redirect && SparseReadCompound(input.Operations) {
-		return ValidateSparseReadCompoundReply(input.Operations, reply)
+		return validateSparseReadCompoundReply(input.Operations, reply)
 	}
+	prefix := outputPrefix(input, reply, redirect, flags)
 	for i, requested := range input.Operations {
 		op := reply.Operations[i]
 		normalizedZero := requested.Code == ceph.OSDOpZero && op.Code == ceph.OSDOpTruncate
@@ -69,75 +134,80 @@ func ValidateReply(input Request, reply Reply, redirect bool) error {
 		// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc#L8205
 		// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc#L9188
 		// A successful dedup TIER_FLUSH is answered through reply_op_error
-		// and keeps the handler's per-op EAGAIN (TierFlushDeferredSuccess).
-		if !redirect && reply.Result >= 0 && op.Result < 0 && requested.Flags&OpFailOK == 0 && !TierFlushDeferredSuccess(input.Operations, reply.Result, op.Result) {
+		// and keeps the handler's per-op EAGAIN (tierFlushDeferredSuccess).
+		if !redirect && reply.Result >= 0 && op.Result < 0 && requested.Flags&OpFailOK == 0 && !tierFlushDeferredSuccess(input.Operations, reply.Result, op.Result) {
 			return errors.New("OSD successful vector contains a failed ordinary operation")
 		}
-		success := !redirect && reply.Result >= 0 && op.Result >= 0
+		success := i < prefix && op.Result >= 0 && (reply.Result >= 0 || op.PayloadLength != 0)
+		failedRead := requested.Code == ceph.OSDOpRead && i == prefix && requested.Flags&OpFailOK == 0
+		rawFailure := !redirect && op.Result < 0 && (failedRead || requested.Code == ceph.OSDOpCall && i <= prefix)
+		if !success && op.PayloadLength != 0 && !rawFailure {
+			return errFailedOutput
+		}
 		switch requested.Code {
 		case ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues, ceph.OSDOpOmapGetHeader, ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapCompare,
 			ceph.OSDOpOmapSetValues, ceph.OSDOpOmapSetHeader, ceph.OSDOpOmapClear, ceph.OSDOpOmapRemoveKeys, ceph.OSDOpOmapRemoveKeyRange:
-			if err := ValidateOmapReply(requested, op, success); err != nil {
+			if err := validateOmapReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs, ceph.OSDOpCompareXattr, ceph.OSDOpSetXattr, ceph.OSDOpRemoveXattr:
-			if err := ValidateXattrReply(requested, op, success); err != nil {
+			if err := validateXattrReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpCall:
-			if err := ValidateClassReply(requested, op); err != nil {
+			if err := validateClassReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpSetAllocHint:
-			if err := ValidateAllocHintReply(requested, op); err != nil {
+			if err := validateAllocHintReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpRollback:
-			if err := ValidateRollbackReply(requested, op); err != nil {
+			if err := validateRollbackReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpWatch, ceph.OSDOpNotify, ceph.OSDOpNotifyAck:
-			if err := ValidateWatchReply(requested, op, success); err != nil {
+			if err := validateWatchReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpSparseRead:
-			if err := ValidateSparseReadReply(requested, op, success); err != nil {
+			if err := validateSparseReadReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpMapExt:
-			if err := ValidateMapExtReply(requested, op, success); err != nil {
+			if err := validateMapExtReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpChecksum:
-			if err := ValidateChecksumReply(requested, op, success); err != nil {
+			if err := validateChecksumReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpListWatchers:
-			if err := ValidateListWatchersReply(requested, op, success); err != nil {
+			if err := validateListWatchersReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpWriteSame:
-			if err := ValidateWriteSameReply(requested, op); err != nil {
+			if err := validateWriteSameReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpCopyFrom, ceph.OSDOpCopyFrom2, ceph.OSDOpSetRedirect:
-			if err := ValidateCopyFromReply(requested, op); err != nil {
+			if err := validateCopyFromReply(requested, op); err != nil {
 				return err
 			}
 			continue
 		case ceph.OSDOpListSnaps:
-			if err := ValidateListSnapsReply(requested, op, success); err != nil {
+			if err := validateListSnapsReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err
 			}
 			continue

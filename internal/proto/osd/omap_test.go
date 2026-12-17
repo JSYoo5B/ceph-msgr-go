@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -154,7 +155,7 @@ func TestOmapSyntheticSuccessfulCollectionValidation(t *testing.T) {
 			data := xattrLiteral(t, tc.hex)
 			op := syntheticOmapReply(t, tc.op, data)
 			before := bytes.Clone(data)
-			if err := ValidateOmapReply(tc.op, op, true); err != nil {
+			if err := validateOmapReply(tc.op, op, outputPolicy{success: true}); err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(data, before) {
@@ -174,19 +175,19 @@ func TestOmapSyntheticMalformedOutputAndNegativeReply(t *testing.T) {
 		"01000000 00000000 00",                            // empty key excluded by empty cursor
 		"03000000 01000000 61 01000000 62 01000000 63 00", // exceeds requested count
 	} {
-		if err := ValidateOmapReply(request, syntheticOmapReply(t, request, xattrLiteral(t, literal)), true); err == nil {
+		if err := validateOmapReply(request, syntheticOmapReply(t, request, xattrLiteral(t, literal)), outputPolicy{success: true}); err == nil {
 			t.Fatal("malformed keys output admitted", literal)
 		}
 	}
 	values := Operation{Code: ceph.OSDOpOmapGetValues, Omap: cephosd.OmapInput{StartAfter: "a", Prefix: "b", MaxEntries: 1, MaxOutputBytes: 64}}
 	for _, literal := range []string{"01000000 01000000 61 00000000 00", "01000000 01000000 63 00000000 00", "01000000 01000000 62 ffffffff 00", "01000000 01000000 62 00000000"} {
-		if err := ValidateOmapReply(values, syntheticOmapReply(t, values, xattrLiteral(t, literal)), true); err == nil {
+		if err := validateOmapReply(values, syntheticOmapReply(t, values, xattrLiteral(t, literal)), outputPolicy{success: true}); err == nil {
 			t.Fatal("malformed filtered map admitted", literal)
 		}
 	}
 	bykeys := Operation{Code: ceph.OSDOpOmapGetValuesByKeys, Omap: cephosd.OmapInput{Keys: []string{"a"}, MaxOutputBytes: 64}}
 	for _, literal := range []string{"00000000 00", "01000000 01000000 62 00000000", "02000000 01000000 61 00000000 01000000 61 00000000"} {
-		if err := ValidateOmapReply(bykeys, syntheticOmapReply(t, bykeys, xattrLiteral(t, literal)), true); err == nil {
+		if err := validateOmapReply(bykeys, syntheticOmapReply(t, bykeys, xattrLiteral(t, literal)), outputPolicy{success: true}); err == nil {
 			t.Fatal("malformed bykeys map admitted", literal)
 		}
 	}
@@ -194,22 +195,22 @@ func TestOmapSyntheticMalformedOutputAndNegativeReply(t *testing.T) {
 	for _, edit := range []func(*OperationResult){func(r *OperationResult) { r.Offset = 1 }, func(r *OperationResult) { r.Length++ }, func(r *OperationResult) { r.TruncateSize = 1 }, func(r *OperationResult) { r.TruncateSequence = 1 }, func(r *OperationResult) { r.Xattr.NameLength = 1 }, func(r *OperationResult) { r.Code = ceph.OSDOpOmapGetValues }, func(r *OperationResult) { r.PayloadLength++ }} {
 		result := valid
 		edit(&result)
-		if err := ValidateOmapReply(request, result, true); err == nil {
+		if err := validateOmapReply(request, result, outputPolicy{success: true}); err == nil {
 			t.Fatal("contradictory union/payload accepted")
 		}
 	}
 	negative := syntheticOmapReply(t, request, nil)
 	negative.Result = -2
-	if err := ValidateOmapReply(request, negative, false); err != nil || negative.Result != -2 {
+	if err := validateOmapReply(request, negative, outputPolicy{success: false}); err != nil || negative.Result != -2 {
 		t.Fatal("known failure acquired invented collection requirement", err)
 	}
 	negative.Length = 0
-	if err := ValidateOmapReply(request, negative, false); err == nil {
+	if err := validateOmapReply(request, negative, outputPolicy{success: false}); err == nil {
 		t.Fatal("known failure lost union validation")
 	}
 	budget := request
 	budget.Omap.MaxOutputBytes = 5
-	if err := ValidateOmapReply(budget, syntheticOmapReply(t, budget, xattrLiteral(t, "01000000 01000000 61 00")), true); !errors.Is(err, wire.ErrLimit) {
+	if err := validateOmapReply(budget, syntheticOmapReply(t, budget, xattrLiteral(t, "01000000 01000000 61 00")), outputPolicy{success: true}); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("local output cap was ignored", err)
 	}
 }
@@ -242,6 +243,24 @@ func FuzzOmapReplyBounds(f *testing.F) {
 			request.Code = ceph.OSDOpOmapGetHeader
 		}
 		result := syntheticOmapReply(t, request, data)
-		_ = ValidateOmapReply(request, result, true)
+		_ = validateOmapReply(request, result, outputPolicy{success: true})
 	})
+}
+
+func TestMetadataOutputBeforeOrdinaryFailure(t *testing.T) {
+	for _, op := range []Operation{
+		{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 8}},
+		{Code: ceph.OSDOpOmapGetHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 8}},
+	} {
+		in := Request{Operations: []Operation{op, {Code: ceph.OSDOpAssertVersion, Version: 7}}}
+		reply := Reply{Result: -34, Operations: []OperationResult{{Code: op.Code, PayloadLength: 4, Data: make([]byte, 4)}, {Code: ceph.OSDOpAssertVersion, Length: 7, Result: -34}}}
+		if err := ValidateReply(in, reply, false); err != nil {
+			t.Errorf("%x: earlier output lost: %v", op.Code, err)
+		}
+		reply.Operations[0].Result = -34
+		reply.Operations[1].Result = 0
+		if !errors.Is(ValidateReply(in, reply, false), errFailedOutput) {
+			t.Errorf("%x: accepted output on failure", op.Code)
+		}
+	}
 }

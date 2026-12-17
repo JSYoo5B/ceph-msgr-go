@@ -2,10 +2,11 @@ package osd
 
 import (
 	"errors"
+	"math"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -36,7 +37,7 @@ func validateMapExtOperation(op Operation, limit uint32) error {
 	if op.Flags != 0 {
 		return cephosd.ErrOperation
 	}
-	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt.MaxOutputBytes < 4 || op.MapExt.MaxOutputBytes > limit {
+	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || len(op.Data) != 0 || op.MapExt.MaxOutputBytes < 4 || op.MapExt.MaxOutputBytes > limit {
 		return ErrRequest
 	}
 	return nil
@@ -67,9 +68,13 @@ func DecodeMapExt(data []byte) ([]cephosd.Extent, error) {
 	return extents, nil
 }
 
-// ValidateMapExtReply retains the requested extent union, bounds output and
+// validateMapExtReply retains the requested extent union, bounds output and
 // verifies that every returned logical range lies inside the requested range.
-func ValidateMapExtReply(requested Operation, reply OperationResult, success bool) error {
+func validateMapExtReply(requested Operation, reply OperationResult, policy outputPolicy) error {
+	success := policy.success
+	if !success && (len(reply.Data) != 0 || reply.PayloadLength != 0) {
+		return errFailedOutput
+	}
 	if requested.Code != ceph.OSDOpMapExt {
 		return cephosd.ErrOperation
 	}
@@ -77,9 +82,6 @@ func ValidateMapExtReply(requested Operation, reply OperationResult, success boo
 		return errors.New("OSD extent map reply differs from request or budget")
 	}
 	if !success {
-		if reply.PayloadLength != 0 {
-			return errors.New("OSD failed extent map returned output")
-		}
 		return nil
 	}
 	extents, err := DecodeMapExt(reply.Data)

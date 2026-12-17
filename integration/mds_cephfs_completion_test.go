@@ -6,11 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
 	"maps"
 	"os"
 	"path/filepath"
@@ -21,7 +16,12 @@ import (
 	"testing"
 	"time"
 
-	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/client/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/client/osd"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
@@ -987,7 +987,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		sessionD, agentD, gidD := delegSession(t, "deleg")
 		// The declaration does not make async requests available.
 		async := create(dirIno, "deleg-async")
-		async.Flags |= mdsproto.RequestFlagAsync
+		async.Flags |= cephmds.RequestFlagAsync
 		if call, err := sessionD.Submit(ctx, async); err == nil || call != nil {
 			t.Fatal("ASYNC create admitted on a DELEG_INO session")
 		}

@@ -324,7 +324,7 @@ func TestOSDMapFailureIsReadableBeforeDelayedConnectionCleanup(t *testing.T) {
 			osdBase, osdCancel := context.WithCancel(base)
 			o := &Connection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 			close(o.setupDone)
-			source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, o.stopMaps)
+			source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: o.stopMaps})
 			o.session = source
 			c.osdConns().conns.Put(0, o)
 			c.core.Sessions[source] = struct{}{}
@@ -416,7 +416,7 @@ func TestOSDMapCanceledConnectionWaitsForSessionFailure(t *testing.T) {
 	osdBase, osdCancel := context.WithCancel(base)
 	o := &Connection{client: c, ctx: osdBase, cancel: osdCancel, globalID: 42, setupDone: make(chan struct{}), mapChanged: make(chan struct{})}
 	close(o.setupDone)
-	source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, o.stopMaps)
+	source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: o.stopMaps})
 	o.session = source
 	c.osdConns().conns.Put(0, o)
 	c.core.Sessions[source] = struct{}{}

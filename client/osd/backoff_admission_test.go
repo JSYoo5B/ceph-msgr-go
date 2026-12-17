@@ -12,7 +12,7 @@ import (
 
 func backoffUnitRequest(t *testing.T, object cephosd.PGCursor, pg osdproto.PG, shard int8, epoch uint32, snap uint64) message.Message {
 	t.Helper()
-	m, err := osdproto.EncodeRequestV8(osdproto.V8Request{PG: pg, Shard: shard, Request: osdproto.Request{
+	m, err := osdproto.EncodeRequestV8(osdproto.RoutedRequest{PG: pg, Shard: shard, Request: osdproto.Request{
 		MapEpoch: epoch, Object: object.Object, Hash: object.Hash, ReadSnap: snap,
 		Locator:    cephosd.Locator{Pool: object.Pool, Key: object.Key, Namespace: object.Namespace, Hash: -1},
 		Operations: []osdproto.Operation{{Code: ceph.OSDOpStat}},

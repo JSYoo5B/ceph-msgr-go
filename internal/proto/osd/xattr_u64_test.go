@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -56,7 +57,7 @@ func TestXattrU64BoundedWireAndReply(t *testing.T) {
 		if got.Result != result || got.Xattr.ComparisonMode != XattrCompareU64 || got.Xattr.ValueLength != 8 || len(got.Data) != 0 {
 			t.Fatal("U64 reply metadata lost", got)
 		}
-		if err := ValidateXattrReply(op, got, result >= 0); err != nil {
+		if err := validateXattrReply(op, got, outputPolicy{success: result >= 0}); err != nil {
 			t.Fatal(err)
 		}
 	}

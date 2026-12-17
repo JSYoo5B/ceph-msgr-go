@@ -586,9 +586,9 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	consumer.mu.Lock()
 	mgrMap := *consumer.mgr
 	consumer.mu.Unlock()
-	var mgr *mds.ManagerSession
+	var mgr mds.ManagerSession
 	for attempt := 1; mgr == nil; attempt++ {
-		s, err := daemon.DialManager(ctx, mgrMap.ActiveGlobalID, mgrMap.ActiveAddresses)
+		s, err := daemon.DialManager(ctx, presence.ManagerDial{GlobalID: mgrMap.ActiveGlobalID, Addresses: mgrMap.ActiveAddresses})
 		if err != nil {
 			t.Fatal("MGR session", err)
 		}

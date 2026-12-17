@@ -35,7 +35,7 @@ func newAcceptFixture(t *testing.T, kind uint16, mode messenger.ConnectionMode) 
 	f.policy = messenger.AcceptPolicy{
 		Self: 0x10, ServerID: 9001, Addresses: []ceph.Address{f.address}, Mode: mode,
 		Peers:    map[uint8]messenger.AcceptPeerFeatures{4: {Supported: MgrOSDPeerFeatures, Required: MgrOSDPeerRequiredFeatures}},
-		Verifier: ServiceVerifier(ceph.EntityTypeMgr, f.Lookup), CheckIdentity: CheckIdentity(false),
+		Verifier: ServiceVerifier(ceph.EntityTypeMgr, f.Lookup), CheckIdentity: CheckIdentity(BindOSD),
 		HandshakeLimit: 64 << 10, MessageLimit: 1 << 20,
 		GlobalSeq: func() uint64 { f.mu.Lock(); defer f.mu.Unlock(); f.seq++; return f.seq },
 		Authorize: func(context.Context, messenger.AcceptedPeer) error { return nil },
@@ -52,7 +52,9 @@ type acceptResult struct {
 func (f *acceptFixture) accept(server net.Conn) chan acceptResult {
 	done := make(chan acceptResult, 1)
 	go func() {
-		transport, peer, err := messenger.Accept(context.Background(), server, f.policy, 3*time.Second)
+		policy := f.policy
+		policy.Timeout = 3 * time.Second
+		transport, peer, err := messenger.Accept(context.Background(), server, policy)
 		done <- acceptResult{transport, peer, err}
 	}()
 	return done
@@ -87,7 +89,13 @@ func dialDaemon(t *testing.T, f *acceptFixture, self DaemonIdentity) (*messenger
 	t.Helper()
 	client, server := messengertest.TCPPair(t)
 	done := f.accept(server)
-	transport, err := HandshakeDaemon(context.Background(), client, f.address, 0x10, 9001, ServiceAuth{Authorizer: f.Authorizer()}, self, messenger.CRCMode, 1<<20, 3*time.Second)
+	transport, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: f.address,
+		Role:    0x10,
+		PeerID:  PeerID(9001),
+		Auth:    ServiceAuth{Authorizer: f.Authorizer()},
+		Mode:    messenger.CRCMode,
+		Limit:   1 << 20,
+		Timeout: 3 * time.Second}, self)
 	return transport, <-done, err
 }
 
@@ -114,11 +122,11 @@ func TestHandshakeDaemonPresentsItsIdentity(t *testing.T) {
 	}
 }
 
-// CheckIdentity(true) admits an OSD presenting another OSD's numeric name
+// CheckIdentity(ReportOSD) admits an OSD presenting another OSD's numeric name
 // and says so; without it the same peer is refused.
 func TestAcceptReportsUnboundOSDIdentity(t *testing.T) {
 	f := newAcceptFixture(t, cephx.AES, messenger.CRCMode)
-	f.policy.CheckIdentity = CheckIdentity(true)
+	f.policy.CheckIdentity = CheckIdentity(ReportOSD)
 	transport, result, err := dialDaemon(t, f, daemonSelf(4))
 	if err != nil || result.err != nil {
 		t.Fatal(err, result.err)
@@ -130,7 +138,7 @@ func TestAcceptReportsUnboundOSDIdentity(t *testing.T) {
 	_ = result.transport.Conn.Close()
 
 	f = newAcceptFixture(t, cephx.AES, messenger.CRCMode)
-	f.policy.CheckIdentity = CheckIdentity(true)
+	f.policy.CheckIdentity = CheckIdentity(ReportOSD)
 	f.EntityID = "03"
 	if transport, result, _ = dialDaemon(t, f, daemonSelf(3)); transport != nil {
 		_ = transport.Conn.Close()
@@ -155,7 +163,13 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 		self := valid
 		mutate(&self)
 		client, server := net.Pipe()
-		_, err := HandshakeDaemon(context.Background(), client, ceph.Address{}, 4, 3, ServiceAuth{}, self, messenger.CRCMode, 1<<20, time.Second)
+		_, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: ceph.Address{},
+			Role:    4,
+			PeerID:  PeerID(3),
+			Auth:    ServiceAuth{},
+			Mode:    messenger.CRCMode,
+			Limit:   1 << 20,
+			Timeout: time.Second}, self)
 		if err == nil {
 			t.Fatalf("%s: admitted", name)
 		}

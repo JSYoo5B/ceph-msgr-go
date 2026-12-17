@@ -24,7 +24,7 @@ func TestMgrServiceOpenRetriesRefusedAuthorizer(t *testing.T) {
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if strings.HasSuffix(endpoint, ":6800") && refusals.Add(1) <= 2 {
 			client, peer := net.Pipe()
-			go messengertest.PeerUntilDisconnect(peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
+			messengertest.PeerUntilDisconnect(t, peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
 			return client, nil
 		}
 		return serve(ctx, network, endpoint)
@@ -56,7 +56,7 @@ func TestMgrServiceOpenKeepsRefusalAtContextEnd(t *testing.T) {
 		}
 		if dials.Add(1) == 1 {
 			client, peer := net.Pipe()
-			go messengertest.PeerUntilDisconnect(peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
+			messengertest.PeerUntilDisconnect(t, peer, messengertest.FixtureAuth{}, messengertest.PeerConfig{PeerRole: 16})
 			return client, nil
 		}
 		<-ctx.Done()

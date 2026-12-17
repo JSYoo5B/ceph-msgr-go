@@ -70,9 +70,6 @@ var (
 	ErrMessageType = errors.New("ceph: not a MON-role message type")
 )
 
-// EntityName is the entity name a MON-to-MON message carries.
-type EntityName = ceph.EntityName
-
 // PingRequest is a received CEPH_MSG_PING request (empty payload).
 type PingRequest struct{}
 
@@ -324,18 +321,70 @@ func encodeMessage(v any, features uint64, limit uint32) (message.Message, error
 	return message.Message{}, fmt.Errorf("%w: %T", ErrMessageType, v)
 }
 
-// SendMessage encodes m, one of the MON-role message values above, for the
-// negotiated features of the session of generation, and queues it as Send
-// does. transaction is the header TID: the request's for a reply native
-// code sends with it (MCommandReply, MMonCommandAck, MStatfsReply,
-// MPoolOpReply, MGetPoolStatsReply, MAuthReply), zero otherwise. A value of
-// another type is refused with ErrMessageType and an encoding the
-// session's features do not select with ceph.ErrMonMessageFeature, both
-// wrapped with messenger.ErrNotSent before anything is queued.
-func (p *Peer) SendMessage(ctx context.Context, generation, transaction uint64, m any) (*Send, error) {
+// Payload restricts outbound messages to the values the MON encoder supports.
+type Payload interface {
+	cephmon.MonProbe |
+		cephmon.MonSync |
+		cephmon.MonElection |
+		cephmon.MonPing |
+		cephmon.MonPaxos |
+		cephmon.MonJoin |
+		cephmon.MonForward |
+		cephmon.MonRoute |
+		cephmon.MonTimeCheck2 |
+		cephmon.MonScrub |
+		cephmon.MonGlobalID |
+		cephmon.MonUsedPendingKeys |
+		cephmon.MonHealthChecks |
+		cephmon.LogAck |
+		cephmon.MonAuthReply |
+		PingReply |
+		cephmon.MonSubscribeAck |
+		cephmon.MonCommandAck |
+		TellCommandReply |
+		cephmon.StatfsReplyResult |
+		cephmon.MonPoolOpReply |
+		cephmon.MonGetPoolStatsReply |
+		LogPush |
+		Config |
+		GetVersionReply |
+		MapPush |
+		cephmaps.OSDMessage |
+		cephmon.MonMDSMap |
+		FSMap |
+		MgrMap |
+		ServiceMap |
+		MgrDigest |
+		NVMeofGwMap |
+		cephosd.MonGetPurgedSnapsReply |
+		cephosd.OSDPGCreate2 |
+		cephosd.OSDMarkMeDown |
+		cephmds.Beacon |
+		cephmds.RemoveSnaps
+}
+
+// Outbound holds a message and its session and header correlation.
+// Use NewOutbound to supply the payload. A zero value has no message.
+type Outbound struct {
+	Generation  uint64
+	Transaction uint64
+	value       any
+}
+
+// NewOutbound retains value until SendMessage finishes encoding it.
+// Set Generation to the peer generation and Transaction to the request TID
+// for a correlated reply or zero for unsolicited traffic.
+func NewOutbound[T Payload](value T) Outbound { return Outbound{value: value} }
+
+// SendMessage encodes the typed value for this session's features and queues
+// it as Send does. Refusals before queuing wrap messenger.ErrNotSent and
+// ErrMessageType for an absent payload, messenger.ErrStaleGeneration for
+// a stale generation or ceph.ErrMonMessageFeature for missing features.
+func (p *Peer) SendMessage(ctx context.Context, out Outbound) (presence.Send, error) {
+	generation, transaction, m := out.Generation, out.Transaction, out.value
 	id := p.Identity()
 	if generation != id.Generation {
-		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, presence.ErrStaleGeneration)
+		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, messenger.ErrStaleGeneration)
 	}
 	data, err := encodeMessage(m, id.Features, p.endpoint.options.MaxFrameSize)
 	if err != nil {

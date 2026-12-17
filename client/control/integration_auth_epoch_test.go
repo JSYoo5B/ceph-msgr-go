@@ -710,7 +710,7 @@ func epochAttemptMatches(a epochMgrAttempt, expected epochTicketInstall, cycle i
 // interoperability or rotating-key generation. Reused SecretID/blob is deliberate.
 func epochParsedAuth(t *testing.T, previous *cephx.Client, manager bool) *cephx.Client {
 	t.Helper()
-	key, encoded := clienttest.CredentialKey()
+	key, encoded := clienttest.CredentialKey(t)
 	var c *cephx.Client
 	if previous == nil {
 		var err error

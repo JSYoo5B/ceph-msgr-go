@@ -5,11 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -223,10 +224,10 @@ func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
 			if got.CopyFrom != (CopyFromResult{Snap: cephosd.NoSnap, Version: op.CopyFrom.Version, Flags: CopyFromTruncateSequence}) || got.Result != result || got.Offset != 0 || got.Length != 0 {
 				t.Fatal("union not preserved", got)
 			}
-			if err := ValidateCopyFromReply(op, got); err != nil {
+			if err := validateCopyFromReply(op, got); err != nil {
 				t.Fatal(err)
 			}
-			if ValidateCopyFromReply(snapOp, got) == nil {
+			if validateCopyFromReply(snapOp, got) == nil {
 				t.Fatal("head echo accepted for a snapshot source")
 			}
 			for name, edit := range map[string]func(*OperationResult){
@@ -240,7 +241,7 @@ func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
 			} {
 				altered := got
 				edit(&altered)
-				if ValidateCopyFromReply(op, altered) == nil {
+				if validateCopyFromReply(op, altered) == nil {
 					t.Fatal("accepted altered", name)
 				}
 			}
@@ -251,7 +252,7 @@ func TestCopyFromReplyUnionEchoAndValidation(t *testing.T) {
 			t.Fatal("nonzero union padding", version, err)
 		}
 	}
-	if err := ValidateCopyFromReply(Operation{Code: ceph.OSDOpStat}, OperationResult{}); !errors.Is(err, cephosd.ErrOperation) {
+	if err := validateCopyFromReply(Operation{Code: ceph.OSDOpStat}, OperationResult{}); !errors.Is(err, cephosd.ErrOperation) {
 		t.Fatal(err)
 	}
 }

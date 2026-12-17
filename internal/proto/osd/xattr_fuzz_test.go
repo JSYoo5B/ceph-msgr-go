@@ -3,12 +3,13 @@ package osd
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 func FuzzXattrReplyDecode(f *testing.F) {
@@ -58,7 +59,7 @@ func FuzzXattrReplyDecode(f *testing.F) {
 			if !SupportedOperation(op.Code) || uint64(len(op.Data)) != uint64(op.PayloadLength) {
 				t.Fatal("accepted reply lost opcode/output boundary")
 			}
-			if IsXattrOperation(op.Code) {
+			if isXattrOperation(op.Code) {
 				if op.Offset != 0 || op.Length != 0 || op.TruncateSize != 0 || op.TruncateSequence != 0 {
 					t.Fatal("xattr metadata acquired fabricated extents")
 				}

@@ -18,7 +18,7 @@ func testSession(t *testing.T) (*Session, *transport.Reader, *transport.Writer) 
 	t.Helper()
 	client, peer := net.Pipe()
 	_ = peer.SetDeadline(time.Now().Add(3 * time.Second))
-	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second}, nil, nil)
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second})
 	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	return s, transport.NewReader(peer, 0), transport.NewWriter(peer, 0)
 }

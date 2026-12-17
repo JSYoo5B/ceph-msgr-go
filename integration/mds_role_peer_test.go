@@ -23,6 +23,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -160,9 +161,9 @@ func mdsPeerStale(m *cephmds.MDSMap, name uint64, addresses []ceph.Address, curr
 	}
 	switch {
 	case verdict == mdsPeerFresh:
-	case kind == mds.MapMessage:
+	case kind == ceph.MDSMapMessage:
 		verdict = mdsPeerReadMap
-	case kind == mds.CacheExpireMessage && sameVector:
+	case kind == ceph.MDSCacheExpireMessage && sameVector:
 		verdict = mdsPeerReadExpire
 	}
 	return verdict
@@ -341,7 +342,7 @@ type mdsPeerConsumer struct {
 	// breakIno (0 for none) with a transport break before it acks.
 	breakIno uint64
 	breaks   []string
-	sends    []*mds.Send
+	sends    []presence.Send
 	sendNote []string
 	errors   []error
 }
@@ -554,7 +555,7 @@ func (c *mdsPeerConsumer) resolve() *cephmds.Resolve {
 
 // send sends out to the peer at addresses, dialing it when no session
 // exists.
-func (c *mdsPeerConsumer) send(ctx context.Context, addresses []ceph.Address, what string, out cephmds.PeerMessage) *mds.Send {
+func (c *mdsPeerConsumer) send(ctx context.Context, addresses []ceph.Address, what string, out cephmds.PeerMessage) presence.Send {
 	c.t.Helper()
 	p, err := c.messenger.DialPeer(ctx, addresses)
 	if err != nil {
@@ -1154,7 +1155,7 @@ func TestMDSPeerStaleSourceRule(t *testing.T) {
 		Daemons: []cephmds.Daemon{{GID: 41, Rank: 0, State: mdsStateActive, Addresses: current}, {GID: 42, Rank: -1, State: mdsStateStandby}}}
 	same := slices.Clone(current)
 	old := []ceph.Address{{Type: 2, Nonce: 6, Endpoint: endpoint}}
-	resolve, expire, mdsMap := mds.ResolveMessage, mds.CacheExpireMessage, mds.MapMessage
+	resolve, expire, mdsMap := ceph.MDSResolveMessage, ceph.MDSCacheExpireMessage, ceph.MDSMapMessage
 	for _, c := range []struct {
 		name      string
 		m         *cephmds.MDSMap

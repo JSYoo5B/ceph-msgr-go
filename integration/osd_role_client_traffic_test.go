@@ -799,12 +799,12 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
-	bind := func(name string) (net.Listener, osd.Address) {
+	bind := func(name string) (net.Listener, ceph.Address) {
 		l, err := net.Listen("tcp4", net.JoinHostPort(address.String(), "0"))
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		return l, osd.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
+		return l, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
 	}
 	publicListener, public := bind("public")
 	defer cleanuptest.Close(publicListener)
@@ -818,7 +818,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 
 	daemon, err := osd.Dial(ctx, osd.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []osd.Address{public},
+		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
 		ServiceTicketTTL: ttl, DialContext: dial,
 	})
 	if err != nil {
@@ -844,10 +844,10 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	// Heartbeat listeners answer osd.0's pings.
 	start := time.Now()
 	upFrom := func() uint32 { return 0 }
-	advertised := map[osd.HeartbeatChannel]osd.Address{osd.HeartbeatBack: back, osd.HeartbeatFront: front}
+	advertised := map[osd.HeartbeatChannel]ceph.Address{osd.HeartbeatBack: back, osd.HeartbeatFront: front}
 	for channel, bound := range map[osd.HeartbeatChannel]net.Listener{osd.HeartbeatBack: backListener, osd.HeartbeatFront: frontListener} {
 		l, err := daemon.ListenHeartbeat(osd.HeartbeatListenerOptions{
-			Listener: bound, Channel: channel, Addresses: []osd.Address{advertised[channel]}, ConnectionMode: base.ConnectionMode,
+			Listener: bound, Channel: channel, Addresses: []ceph.Address{advertised[channel]}, ConnectionMode: base.ConnectionMode,
 			Authorize: func(_ context.Context, peer osd.HeartbeatIdentity) error {
 				if peer.Entity != "osd.0" || !peer.IdentityBound {
 					return errors.New("only the stock osd.0 is expected")
@@ -868,7 +868,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 		objects: map[string]*osdClientObject{}, watchers: map[string][]osdClientWatcher{}, notifies: map[uint64]*osdClientNotify{},
 		shared: map[uint64]uint32{}}
 	publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
-		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []osd.Address{public}, ConnectionMode: base.ConnectionMode,
+		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
 		Authorize: func(_ context.Context, peer osd.PeerIdentity) error {
 			if peer.Entity != "client.test" && peer.Entity != "osd.0" {
 				return errors.New("only client.test and the stock osd.0 are expected")
@@ -881,7 +881,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	}
 	go consumer.serve(publicPeers)
 	clusterPeers, err := daemon.Cluster(osd.ClusterOptions{
-		Listener: clusterListener, Addresses: []osd.Address{cluster}, ConnectionMode: base.ConnectionMode,
+		Listener: clusterListener, Addresses: []ceph.Address{cluster}, ConnectionMode: base.ConnectionMode,
 		Authorize: func(context.Context, osd.ClusterIdentity) error {
 			return errors.New("no cluster peer is expected")
 		},
@@ -894,7 +894,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 	// Boot.
 	held := store.newest()
 	if err := monitor.SendBoot(ctx, cephosd.OSDBoot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
-		HBBackAddrs: []osd.Address{back}, ClusterAddrs: []osd.Address{cluster}, HBFrontAddrs: []osd.Address{front},
+		HBBackAddrs: []ceph.Address{back}, ClusterAddrs: []ceph.Address{cluster}, HBFrontAddrs: []ceph.Address{front},
 		Metadata: map[string]string{"hostname": "go-osd-role", "osd_objectstore": "memstore"}, OSDFeatures: stockX.Features}); err != nil {
 		t.Fatal("boot", err)
 	}

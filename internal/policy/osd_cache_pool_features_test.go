@@ -18,16 +18,16 @@ func TestOSDCachePoolFeaturesAreOptInAndRoleIsolated(t *testing.T) {
 	for _, role := range []uint8{1, 2, 4, 16} {
 		for _, enabled := range []bool{false, true} {
 			for _, modern := range []int{0, 1, 2, 3} {
-				mon := MonAuth{OSDCachePools: enabled, ReplicatedPGV8: modern != 0, MDSMaps: true}
+				mon := Profile{MonCache: enabled, MonPG: modern != 0, MonMaps: true}
 				monBase := mon
-				monBase.OSDCachePools = false
-				service := ServiceAuth{OSDCachePools: enabled, ReplicatedPGV8: modern == 1, ReplicatedPGReplyV8: modern == 2, ReplicatedPGRequestV9: modern == 3}
+				monBase.MonCache = false
+				service := Profile{OSDCache: enabled, PG: modern == 1, Reply: modern == 2, Request: modern == 3}
 				serviceBase := service
-				serviceBase.OSDCachePools = false
+				serviceBase.OSDCache = false
 				for _, tc := range []struct {
-					auth, base messenger.Authenticator
+					auth, base Profile
 					target     uint8
-				}{{mon, monBase, 1}, {&mon, monBase, 1}, {service, serviceBase, 4}, {&service, serviceBase, 4}} {
+				}{{mon, monBase, 1}, {service, serviceBase, 4}} {
 					got, required := handshakeFeatures(role, tc.auth)
 					want, wantRequired := handshakeFeatures(role, tc.base)
 					if enabled && role == tc.target {
@@ -67,9 +67,9 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					}
 					var auth messenger.Authenticator
 					if role == 1 {
-						auth = replicatedPGV8MONHandshakeAuth{MonAuth: MonAuth{OSDCachePools: tc.optIn}, fixture: fixture}
+						auth = replicatedPGV8MONHandshakeAuth{fixture: fixture}
 					} else {
-						auth = replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{OSDCachePools: tc.optIn}, fixture: fixture}
+						auth = replicatedPGV8HandshakeAuth{fixture: fixture}
 					}
 					supported, required := featuresForRole(role), messenger.RequiredFeatures
 					if tc.peer {
@@ -89,7 +89,13 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					}()
 					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 					defer cancel()
-					tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, role, 0, auth, mode, 4096, time.Second)
+					tr, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+						Role:    role,
+						Profile: Profile{MonCache: role == 1 && tc.optIn, OSDCache: role == 4 && tc.optIn},
+						Auth:    auth,
+						Mode:    mode,
+						Limit:   4096,
+						Timeout: time.Second})
 					if tc.wantError {
 						if tr != nil {
 							_ = tr.Conn.Close()

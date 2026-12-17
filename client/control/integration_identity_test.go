@@ -41,7 +41,12 @@ func fixtureRejectsOldProof(ctx context.Context, options control.Options, initia
 		conn, err := options.DialContext(probe, "tcp", endpoint)
 		if err == nil {
 			var transport *messenger.Transport
-			transport, err = policy.Handshake(probe, conn, address, 1, 0, policy.MonAuth{Client: &candidate}, connect.Mode(options.ConnectionMode), options.MaxFrameSize, 3*time.Second)
+			transport, err = policy.Handshake(probe, conn, policy.DialOptions{Target: address,
+				Role:    1,
+				Auth:    policy.MonAuth{Client: &candidate},
+				Mode:    connect.Mode(options.ConnectionMode),
+				Limit:   options.MaxFrameSize,
+				Timeout: 3 * time.Second})
 			if transport != nil {
 				_ = transport.Conn.Close()
 			}

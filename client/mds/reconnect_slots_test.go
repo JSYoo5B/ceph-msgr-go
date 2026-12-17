@@ -19,7 +19,7 @@ import (
 func reconnectSlotFixture(t *testing.T, count, queued int) (*clientRef, *Connection, *Session, ReconnectState) {
 	t.Helper()
 	local, remote := net.Pipe()
-	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
+	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{})
 	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); _ = remote.Close(); transport.Wait() })
 	for range queued {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

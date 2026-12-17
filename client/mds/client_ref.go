@@ -129,17 +129,31 @@ func (c *clientRef) openFreshMDS(ctx context.Context, address ceph.Address, rank
 	// every OSD transport (client.Core.OpenInstance). Only this explicit MDS
 	// entry selects fresh stateful admission; ordinary sessions stay lossy.
 	if c.options.EnableCephFS {
-		return policy.HandshakeFreshCephFS(ctx, conn, address, rank, auth, connect.Mode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
+		return policy.HandshakeFreshCephFS(ctx, conn, policy.DialOptions{Target: address,
+			Instance: c.core.Instance,
+			Auth:     auth,
+			Mode:     connect.Mode(c.options.ConnectionMode),
+			Limit:    c.options.MaxFrameSize,
+			Timeout:  c.options.ConnectTimeout}, rank)
 	}
-	return policy.HandshakeFreshMDS(ctx, conn, address, rank, auth, connect.Mode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, c.core.Instance)
+	return policy.HandshakeFreshMDS(ctx, conn, policy.DialOptions{Target: address,
+		Instance: c.core.Instance,
+		Auth:     auth,
+		Mode:     connect.Mode(c.options.ConnectionMode),
+		Limit:    c.options.MaxFrameSize,
+		Timeout:  c.options.ConnectTimeout}, rank)
 }
 
 // resumeCephFS dials the same MDS address and resumes a stateful CephFS
 // Messenger session with SESSION_RECONNECT.
-func (c *clientRef) resumeCephFS(ctx context.Context, address ceph.Address, rank int32, auth messenger.Authenticator, state messenger.ResumeState) (*messenger.Transport, error) {
+func (c *clientRef) resumeCephFS(ctx context.Context, address ceph.Address, auth messenger.Authenticator, state messenger.ResumeState) (*messenger.Transport, error) {
 	conn, err := c.core.Config.DialContext(ctx, "tcp", connect.DialAddress(address))
 	if err != nil {
 		return nil, err
 	}
-	return policy.HandshakeResumeCephFS(ctx, conn, address, rank, auth, connect.Mode(c.options.ConnectionMode), c.options.MaxFrameSize, c.options.ConnectTimeout, state)
+	return policy.HandshakeResumeCephFS(ctx, conn, policy.DialOptions{Target: address,
+		Auth:    auth,
+		Mode:    connect.Mode(c.options.ConnectionMode),
+		Limit:   c.options.MaxFrameSize,
+		Timeout: c.options.ConnectTimeout}, state)
 }

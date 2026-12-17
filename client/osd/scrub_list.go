@@ -1,7 +1,10 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+
 	"context"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -42,14 +45,9 @@ func (o *Connection) ListInconsistent(ctx context.Context, request InconsistentR
 	input := osdproto.ScrubListRequest{ClientInc: request.ClientIncarnation, MapEpoch: request.MapEpoch, PG: osdproto.PG{Pool: request.PG.Pool, Seed: request.PG.Seed},
 		Erasure: request.PG.Erasure, Shard: primaryFirstShard(request.PG.Shard, request.PG.PrimaryFirst), Interval: request.Interval, Snapsets: request.Snapsets,
 		StartAfter: request.StartAfter, MaxReturn: request.MaxReturn, MaxOutputBytes: request.MaxOutputBytes}
-	encode := func(v9, v8 bool) (message.Message, error) {
-		switch {
-		case v9:
-			return osdproto.EncodeScrubListRequestV9(input, o.features, o.client.options.MaxFrameSize)
-		case v8:
-			return osdproto.EncodeScrubListRequestV8(input, o.features, o.client.options.MaxFrameSize)
-		}
-		return osdproto.EncodeScrubListRequest(input, o.features, o.client.options.MaxFrameSize)
+	encode := func(profile control.OSDProfile) (message.Message, error) {
+		fn := selectEncoder(profile, osdproto.EncodeScrubListRequest, osdproto.EncodeScrubListRequestV8, osdproto.EncodeScrubListRequestV9)
+		return fn(input, o.features, o.client.options.MaxFrameSize)
 	}
 	validate := func(decoded osdproto.Reply, redirect bool) error {
 		return osdproto.ValidateScrubListReply(input, decoded, redirect)

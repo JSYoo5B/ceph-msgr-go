@@ -127,7 +127,7 @@ func runMapVersionConnectedLoss(t *testing.T, action string) {
 	// Set ownership before the control call: a controller error cannot prove
 	// that the daemon is still running, so restoration remains mandatory.
 	stopped = true
-	if err := testcluster.ControlDaemon(ctx, controlDir, action, "mon", peon); err != nil {
+	if err := testcluster.ControlDaemon(ctx, controlDir, testcluster.DaemonAction(action), "mon", peon); err != nil {
 		t.Fatal(action+" the reply's connected MON", err)
 	}
 	if action == "kill" {

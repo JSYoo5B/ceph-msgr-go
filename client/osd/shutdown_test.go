@@ -35,7 +35,7 @@ func TestOSDConcurrentClientCloseWaitsForHandshakeCleanup(t *testing.T) {
 			return held, nil
 		}
 		client, server := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
+		clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
 		return client, nil
 	}
 	var c *control.Client

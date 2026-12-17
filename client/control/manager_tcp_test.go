@@ -91,8 +91,9 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			mgrMap := wire.Encoder{}
 			mgrMap.Struct(14, 6, mgr.Data)
 			for i := range listeners {
-				cfg := clienttest.Peer{FSID: fsid, Release: 20, Role: 1, Addresses: addresses[i : i+1]}
+				cfg := clienttest.Peer{Role: 1, Addresses: addresses[i : i+1]}
 				if i == 0 {
+					cfg.FSID = fsid
 					cfg.InitialMaps = func(send func(message.Message) error) error {
 						if err := send(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAddresses(20, fsid, addresses[:1])}); err != nil {
 							return err
@@ -119,7 +120,7 @@ func TestDefaultDialerManagerLoopbackTCP(t *testing.T) {
 			}
 			ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 			defer stop()
-			key, _ := clienttest.CredentialKey()
+			key, _ := clienttest.CredentialKey(t)
 			c, err := Dial(ctx, Options{
 				Monitors: []string{listeners[0].Addr().String()}, Identity: "client.test", Key: key,
 				ConnectTimeout: 3 * time.Second,

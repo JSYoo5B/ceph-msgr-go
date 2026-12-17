@@ -26,9 +26,9 @@ func setChunkEncode(r Request, version uint16, shard int8) error {
 	case 6:
 		_, err = EncodeRequest(r, setChunkFeatures[6], wire.DefaultLimit)
 	case 8:
-		_, err = EncodeRequestV8(V8Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shard}, setChunkFeatures[8], wire.DefaultLimit)
+		_, err = EncodeRequestV8(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shard}, setChunkFeatures[8], wire.DefaultLimit)
 	case 9:
-		_, err = EncodeRequestV9(V9Request{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shard}, setChunkFeatures[9], wire.DefaultLimit)
+		_, err = EncodeRequestV9(RoutedRequest{Request: r, PG: PG{Pool: 7, Seed: 0x44}, Shard: shard}, setChunkFeatures[9], wire.DefaultLimit)
 	}
 	return err
 }

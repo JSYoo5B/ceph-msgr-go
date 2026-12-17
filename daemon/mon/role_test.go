@@ -1,10 +1,10 @@
 package mon
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"net"
 	"slices"
 	"sync"
@@ -31,17 +31,7 @@ import (
 
 func monTestKey(t *testing.T, kind uint16, fill byte) ceph.Key {
 	t.Helper()
-	n := 16
-	if kind == cephx.AES256K {
-		n = 32
-	}
-	e := wire.Encoder{}
-	e.U16(kind)
-	e.U32(0)
-	e.U32(0)
-	e.U16(uint16(n))
-	e.Raw(bytes.Repeat([]byte{fill}, n))
-	k, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(e.Data))
+	k, err := ceph.ParseKey(base64.StdEncoding.EncodeToString(peertest.EncodedKey(kind, fill)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +149,13 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := slices.Clone([]ceph.Address{f.addr})[0]
-	tr, err := policy.Handshake(context.Background(), conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+	tr, err := policy.Handshake(context.Background(), conn, policy.DialOptions{Target: target,
+		Role:    1,
+		PeerID:  policy.PeerID(2),
+		Auth:    policy.MonAuth{Client: client},
+		Mode:    messenger.SecureMode,
+		Limit:   1 << 20,
+		Timeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +175,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	if err != nil || in.Type != ceph.PingMessage || in.Generation != id.Generation || in.Front[0] != 7 {
 		t.Fatalf("inbound %+v %v", in, err)
 	}
-	if _, err := p.Send(ctx, id.Generation+1, presence.OutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, presence.ErrStaleGeneration) {
+	if _, err := p.Send(ctx, id.Generation+1, presence.OutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, messenger.ErrStaleGeneration) {
 		t.Fatalf("stale send %v", err)
 	}
 	// An in-session request the handshake did not answer: rotating keys
@@ -198,7 +194,12 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	wrong, _ := cephx.NewClient("client.admin", cephx.FromKey(monTestKey(t, cephx.AES, 0x13)), 0)
 	conn, _ := net.Dial("tcp", f.addr.Endpoint.String())
 	target := slices.Clone([]ceph.Address{f.addr})[0]
-	_, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: wrong}, messenger.SecureMode, 1<<20, 5*time.Second)
+	_, err := policy.Handshake(context.Background(), conn, policy.DialOptions{Target: target,
+		Role:    1,
+		Auth:    policy.MonAuth{Client: wrong},
+		Mode:    messenger.SecureMode,
+		Limit:   1 << 20,
+		Timeout: 5 * time.Second})
 	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Code != cephx.CodeEACCES {
 		t.Fatalf("wrong key: %v", err)
@@ -212,7 +213,12 @@ func TestMonEndpointRecordsRefusalsWithoutKeyMaterial(t *testing.T) {
 	// No Authorize hook: an authenticated client is refused.
 	right, _ := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
 	conn, _ = net.Dial("tcp", f.addr.Endpoint.String())
-	if _, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: right}, messenger.SecureMode, 1<<20, 5*time.Second); err == nil {
+	if _, err := policy.Handshake(context.Background(), conn, policy.DialOptions{Target: target,
+		Role:    1,
+		Auth:    policy.MonAuth{Client: right},
+		Mode:    messenger.SecureMode,
+		Limit:   1 << 20,
+		Timeout: 5 * time.Second}); err == nil {
 		t.Fatal("unauthorized client admitted")
 	}
 	r, err = f.listener.WaitRefusal(ctx, r.Sequence)
@@ -246,7 +252,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 		if err := s.Result(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if state, _ := s.State(); state != SendAcknowledged {
+		if state, _ := s.State(); state != messenger.SendAcknowledged {
 			t.Fatalf("state %d", state)
 		}
 	}
@@ -259,8 +265,8 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	if m, err := pb.Next(ctx); err != nil || m.Front[0] != 2 || m.Generation != 1 {
 		t.Fatalf("%+v %v", m, err)
 	}
-	if resumes, resets := pa.State(); resumes != 1 || resets != 0 {
-		t.Fatalf("resumes %d resets %d", resumes, resets)
+	if state := pa.State(); state.Resumes != 1 || state.Resets != 0 {
+		t.Fatalf("state.Resumes %d state.Resets %d", state.Resumes, state.Resets)
 	}
 	if s := b.listener.State(); s.Accepted != 1 || s.Continued != 1 {
 		t.Fatalf("listener %+v", s)

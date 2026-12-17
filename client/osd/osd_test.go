@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -31,7 +32,7 @@ type osdTestPeer struct {
 	globalSeq uint64
 }
 
-func (p *osdTestPeer) serve() {
+func (p *osdTestPeer) serve(t testing.TB) {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
 	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 4,
@@ -42,6 +43,7 @@ func (p *osdTestPeer) serve() {
 		},
 		ClientGlobalSeq: func(globalSeq uint64) { p.globalSeq = globalSeq }})
 	if err != nil {
+		peertest.Check(t, err)
 		return
 	}
 	p.writer = w
@@ -86,6 +88,10 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	t.Helper()
 	// Synthetic reply for lifetime/correlation tests, not an interoperability
 	// oracle. Independent native object results are checked by integration tests.
+	var data []byte
+	if code >= 0 {
+		data = []byte{42}
+	}
 	e := wire.Encoder{}
 	e.String("object")
 	e.U8(1)
@@ -104,7 +110,7 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	e.U64(1)
 	e.U64(0)
 	e.U32(0)
-	e.U32(1)
+	e.U32(uint32(len(data)))
 	e.U32(0)
 	e.U32(0)
 	e.U64(0)
@@ -126,7 +132,7 @@ func (p *osdTestPeer) replyCode(t *testing.T, request message.Message, code int3
 	e.U64(0)
 	p.seq++
 	m := message.Message{Type: ceph.OSDOpReplyMessage, Version: 6, CompatVersion: 2,
-		Transaction: request.Transaction, Sequence: p.seq, Front: e.Data, Data: []byte{42}}
+		Transaction: request.Transaction, Sequence: p.seq, Front: e.Data, Data: data}
 	if err := p.writer.Write(transport.MessageFrame(m)); err != nil {
 		t.Fatal(err)
 	}
@@ -147,9 +153,9 @@ func osdTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.
 			dials.Add(1)
 			peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
 			peers <- peer
-			go peer.serve()
+			go peer.serve(t)
 		} else {
-			go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
+			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
 		}
 		return client, nil
 	}

@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -207,16 +208,16 @@ func TestOmapReadsAfterStagedOmapWritesAreRejected(t *testing.T) {
 func TestOmapHeaderAndWriteReplyValidation(t *testing.T) {
 	header := Operation{Code: ceph.OSDOpOmapGetHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 3}}
 	for _, data := range [][]byte{nil, {0}, {0, 0xff, 'H'}} {
-		if err := ValidateOmapReply(header, syntheticOmapReply(t, header, data), true); err != nil {
+		if err := validateOmapReply(header, syntheticOmapReply(t, header, data), outputPolicy{success: true}); err != nil {
 			t.Fatal("raw header output rejected", data, err)
 		}
 	}
-	if err := ValidateOmapReply(header, syntheticOmapReply(t, header, []byte{1, 2, 3, 4}), true); !errors.Is(err, wire.ErrLimit) {
+	if err := validateOmapReply(header, syntheticOmapReply(t, header, []byte{1, 2, 3, 4}), outputPolicy{success: true}); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("header local budget was ignored", err)
 	}
 	headerUnion := syntheticOmapReply(t, header, nil)
 	headerUnion.Length = 1
-	if err := ValidateOmapReply(header, headerUnion, true); err == nil {
+	if err := validateOmapReply(header, headerUnion, outputPolicy{success: true}); err == nil {
 		t.Fatal("header reply invented an input length")
 	}
 	for _, op := range []Operation{
@@ -226,12 +227,12 @@ func TestOmapHeaderAndWriteReplyValidation(t *testing.T) {
 		{Code: ceph.OSDOpOmapClear},
 	} {
 		valid := syntheticOmapReply(t, op, nil)
-		if err := ValidateOmapReply(op, valid, true); err != nil {
+		if err := validateOmapReply(op, valid, outputPolicy{success: true}); err != nil {
 			t.Fatal("successful OMAP mutation reply rejected", op.Code, err)
 		}
 		refused := valid
 		refused.Result = -2
-		if err := ValidateOmapReply(op, refused, false); err != nil {
+		if err := validateOmapReply(op, refused, outputPolicy{success: false}); err != nil {
 			t.Fatal("known OMAP mutation refusal rejected", op.Code, err)
 		}
 		for _, edit := range []func(*OperationResult){
@@ -243,7 +244,7 @@ func TestOmapHeaderAndWriteReplyValidation(t *testing.T) {
 		} {
 			result := valid
 			edit(&result)
-			if err := ValidateOmapReply(op, result, false); err == nil {
+			if err := validateOmapReply(op, result, outputPolicy{success: false}); err == nil {
 				t.Fatal("contradictory OMAP mutation reply accepted", op.Code)
 			}
 		}
@@ -297,11 +298,11 @@ func TestOmapRemoveKeyRangeEncodingAndAdmission(t *testing.T) {
 	}
 	op := Operation{Code: ceph.OSDOpOmapRemoveKeyRange, Omap: cephosd.OmapInput{RangeBegin: "a", RangeEnd: "b"}}
 	valid := syntheticOmapReply(t, op, nil)
-	if valid.Length != 10 || ValidateOmapReply(op, valid, true) != nil {
+	if valid.Length != 10 || validateOmapReply(op, valid, outputPolicy{success: true}) != nil {
 		t.Fatal("range removal reply union rejected", valid.Length)
 	}
 	valid.PayloadLength, valid.Data = 1, []byte{0}
-	if ValidateOmapReply(op, valid, true) == nil {
+	if validateOmapReply(op, valid, outputPolicy{success: true}) == nil {
 		t.Fatal("range removal reply returned data")
 	}
 }

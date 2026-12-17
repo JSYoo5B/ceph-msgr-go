@@ -3,10 +3,11 @@ package mds
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -19,7 +20,7 @@ func nativeReplyInodes(t *testing.T, name string) map[string]cephmds.InodeStat {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trace, err := DecodeTrace(reply.Trace, reply.IsDentry, reply.IsTarget)
+	trace, err := DecodeTrace(reply.Trace, TraceShape{Dentry: reply.IsDentry, Target: reply.IsTarget})
 	if err != nil {
 		t.Fatal(err)
 	}

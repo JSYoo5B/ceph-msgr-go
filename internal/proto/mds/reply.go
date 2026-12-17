@@ -25,12 +25,15 @@ const (
 	inodeStatVersion            = 8
 )
 
+// TraceShape selects the optional sections carried in a reply trace.
+type TraceShape struct{ Dentry, Target bool }
+
 // DecodeTrace decodes a REPLY_ENCODING trace blob in the native client order.
 // An empty trace is valid when neither record is present.
-func DecodeTrace(raw []byte, isDentry, isTarget bool) (cephmds.Trace, error) {
+func DecodeTrace(raw []byte, shape TraceShape) (cephmds.Trace, error) {
 	var t cephmds.Trace
 	d := wire.NewDecoderLimit(raw, uint32(len(raw)))
-	if isDentry {
+	if shape.Dentry {
 		dir := decodeInodeStat(d)
 		stat := decodeDirStat(d)
 		t.DirInode, t.Dir = &dir, &stat
@@ -38,7 +41,7 @@ func DecodeTrace(raw []byte, isDentry, isTarget bool) (cephmds.Trace, error) {
 		lease := decodeLeaseStat(d)
 		t.Lease = &lease
 	}
-	if isTarget {
+	if shape.Target {
 		target := decodeInodeStat(d)
 		t.Target = &target
 	}

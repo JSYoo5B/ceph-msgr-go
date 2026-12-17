@@ -65,7 +65,12 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 			},
 		})
 	}()
-	tr, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}, 1, 0, a, self, messenger.SecureMode, 4096, time.Second)
+	tr, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")},
+		Role:    1,
+		Auth:    a,
+		Mode:    messenger.SecureMode,
+		Limit:   4096,
+		Timeout: time.Second}, self)
 	if err != nil {
 		t.Fatal(err, <-peerDone)
 	}
@@ -95,7 +100,12 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 		self := good
 		mutate(&self)
 		client, server := net.Pipe()
-		if _, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, fixtureAuthData(), self, messenger.SecureMode, 4096, time.Second); err == nil {
+		if _, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+			Role:    1,
+			Auth:    fixtureAuthData(),
+			Mode:    messenger.SecureMode,
+			Limit:   4096,
+			Timeout: time.Second}, self); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		_ = server.Close()
@@ -107,7 +117,12 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentityOrAMissingRequirement(t *test
 	go func() {
 		peerDone <- handshakePeer(server, a, messengertest.PeerConfig{Mode: 2, ServerFlags: 1, ServerSupported: MDSMonFeatures &^ (1 << 29)})
 	}()
-	_, err := HandshakeDaemon(context.Background(), client, ceph.Address{Type: 2}, 1, 0, a, good, messenger.SecureMode, 4096, time.Second)
+	_, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+		Role:    1,
+		Auth:    a,
+		Mode:    messenger.SecureMode,
+		Limit:   4096,
+		Timeout: time.Second}, good)
 	if !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatalf("missing MDSENC: %v", err)
 	}

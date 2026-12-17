@@ -18,8 +18,8 @@ import (
 
 func mockOptions(t *testing.T, release byte, fsid [16]byte) Options {
 	t.Helper()
-	key, _ := clienttest.CredentialKey()
-	return Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
+	key, _ := clienttest.CredentialKey(t)
+	return Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(t, release, fsid)}
 }
 
 func TestSyntheticMONAndMGRCommandPath(t *testing.T) {

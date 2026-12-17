@@ -103,7 +103,7 @@ func TestHandshakeRejectsUnsupportedSessionFlags(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Logf("worker exited with %v", err)
 		}
-		if !errors.Is(err, ceph.ErrFeatures) {
+		if !errors.Is(err, ErrSessionPolicy) {
 			t.Fatalf("unimplemented session flags %#x were not rejected: %v", flags, err)
 		}
 	}

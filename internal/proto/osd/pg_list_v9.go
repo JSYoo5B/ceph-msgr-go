@@ -13,5 +13,5 @@ func EncodePGListRequestV9(r PGListRequest, features uint64, limit uint32) (mess
 	if !v9RequestFeatures(features) {
 		return message.Message{}, ErrFeatures
 	}
-	return encodeReplicatedPGList(r, features, limit, 9)
+	return encodePGList(r, features, limit, 9)
 }

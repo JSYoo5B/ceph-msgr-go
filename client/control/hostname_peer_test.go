@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -36,11 +37,12 @@ func (p *hostnameTestPeer) send(message message.Message) error {
 	return p.writer.Write(transport.MessageFrame(message))
 }
 
-func (p *hostnameTestPeer) serve() {
+func (p *hostnameTestPeer) serve(t testing.TB) {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
-	reader, writer, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
+	reader, writer, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1})
 	if err != nil {
+		peertest.Check(t, err)
 		return
 	}
 	p.writer = writer
@@ -100,7 +102,7 @@ func hostnameTestFixture(t *testing.T, hostname string) (*Client, context.Contex
 		all = append(all, peer)
 		mu.Unlock()
 		peers <- peer
-		go peer.serve()
+		go peer.serve(t)
 		return client, nil
 	}
 	client, err := Dial(ctx, options)

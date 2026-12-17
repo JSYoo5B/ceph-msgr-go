@@ -105,7 +105,7 @@ func ringFingerprint(d *Daemon, id uint64, probe []byte) ([]byte, bool) {
 type principalListener struct {
 	name       string
 	daemon     *Daemon
-	listener   *presence.Listener
+	listener   presence.Listener
 	advertised ceph.Address
 }
 
@@ -127,7 +127,13 @@ func principalPresent(t *testing.T, ctx context.Context, admin *control.Client, 
 	local = netip.AddrPortFrom(local.Addr().Unmap(), local.Port())
 	address := ceph.Address{Type: 2, Nonce: target.advertised.Nonce, Endpoint: target.advertised.Endpoint}
 	adminOptions := client.OptionsOf[control.Client, control.Options](admin)
-	transport, err := policy.Handshake(dial, conn, address, 16, target.daemon.Identity().GlobalID, policy.ServiceAuth{Authorizer: authorizer}, connect.Mode(adminOptions.ConnectionMode), adminOptions.MaxFrameSize, adminOptions.ConnectTimeout)
+	transport, err := policy.Handshake(dial, conn, policy.DialOptions{Target: address,
+		Role:    16,
+		PeerID:  policy.PeerID(target.daemon.Identity().GlobalID),
+		Auth:    policy.ServiceAuth{Authorizer: authorizer},
+		Mode:    connect.Mode(adminOptions.ConnectionMode),
+		Limit:   adminOptions.MaxFrameSize,
+		Timeout: adminOptions.ConnectTimeout})
 	if err == nil {
 		_ = transport.Conn.Close()
 		for {
@@ -185,7 +191,7 @@ func stockMgrAddress(t *testing.T, d wipeMgrDump) ceph.Address {
 func stockPresent(ctx context.Context, admin *control.Client, d wipeMgrDump, address ceph.Address, authorizer *cephx.Authorizer) error {
 	open, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
-	transport, err := client.Of(admin).Open(open, connect.DialAddress(address), address, 16, d.ActiveGID, policy.ServiceAuth{Authorizer: authorizer})
+	transport, err := client.Of(admin).Open(open, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: policy.PeerID(d.ActiveGID), Auth: policy.ServiceAuth{Authorizer: authorizer}})
 	if err != nil {
 		return err
 	}

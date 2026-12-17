@@ -40,7 +40,7 @@ func TestOSDErasureReexecutedVectorRefusedBeforeAdmission(t *testing.T) {
 	}
 	for name, ops := range refused {
 		t.Run(name, func(t *testing.T) {
-			o := backoffUnitConnection()
+			o := preflightConnection()
 			o.client.core.Calls = make(chan struct{}, 1)
 			o.client.core.Calls <- struct{}{}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -50,14 +50,14 @@ func TestOSDErasureReexecutedVectorRefusedBeforeAdmission(t *testing.T) {
 			if !errors.Is(err, cephosd.ErrOperation) || errors.As(err, &unknown) || got.Submission != (Submission{}) || o.client.osdConns().next.Load() != 0 || len(o.client.core.Calls) != 1 {
 				t.Fatal("an EC re-executed vector consumed shared admission or identity", got, err)
 			}
-			if err := o.validateErasureReexecution(request(ops, false)); err != nil {
+			if err := o.checkOptions(request(ops, false)); err != nil {
 				t.Fatal("the replicated vector refused", err)
 			}
 		})
 	}
-	o := backoffUnitConnection()
+	o := preflightConnection()
 	for name, ops := range admitted {
-		if err := o.validateErasureReexecution(request(ops, true)); err != nil {
+		if err := o.checkOptions(request(ops, true)); err != nil {
 			t.Fatal("an admitted EC vector refused", name, err)
 		}
 	}

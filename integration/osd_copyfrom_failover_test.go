@@ -90,7 +90,7 @@ func TestCephOSDCopyFromSourceFailoverIntegration(t *testing.T) {
 			}
 		}
 		for _, action := range []string{"kill", "start"} {
-			if err := testcluster.ControlDaemon(restore, dir, action, "osd", frozen); err != nil {
+			if err := testcluster.ControlDaemon(restore, dir, testcluster.DaemonAction(action), "osd", frozen); err != nil {
 				t.Error(action, err)
 				return
 			}
@@ -184,7 +184,7 @@ func TestCephOSDCopyFromDestinationCrashIntegration(t *testing.T) {
 		// The frozen daemon is restarted rather than thawed in place (see the
 		// source failover test); the killed one is started again.
 		for _, action := range []string{"kill", "start"} {
-			if err := testcluster.ControlDaemon(recover, dir, action, "osd", frozen); err != nil {
+			if err := testcluster.ControlDaemon(recover, dir, testcluster.DaemonAction(action), "osd", frozen); err != nil {
 				t.Error(action, err)
 				return
 			}

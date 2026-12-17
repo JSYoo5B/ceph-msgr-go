@@ -3,10 +3,11 @@ package osd
 import (
 	"bytes"
 	"encoding/binary"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -133,7 +134,7 @@ func TestWatchOperationsMatchFreshNative(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := ValidateWatchReply(op, reply.Operations[0], true); err != nil {
+			if err := validateWatchReply(op, reply.Operations[0], outputPolicy{success: true}); err != nil {
 				t.Fatal(err)
 			}
 		})

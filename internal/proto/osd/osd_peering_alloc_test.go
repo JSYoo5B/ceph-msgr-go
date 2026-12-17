@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"strings"
 	"testing"
 
@@ -16,7 +17,7 @@ func TestRepOpBoundsTheObjectBeforeBuildingIt(t *testing.T) {
 	} {
 		op := cephosd.OSDRepOp{Object: o}
 		var err error
-		if n := allocatedBytes(func() { _, err = EncodeOSDRepOp(op, 1024) }); n > 256<<10 {
+		if n := alloctest.Bytes(1, func() { _, err = EncodeOSDRepOp(op, 1024) }); n > 256<<10 {
 			t.Fatalf("%s: %d bytes allocated before the refusal", name, n)
 		}
 		if !errors.Is(err, wire.ErrLimit) || !errors.Is(err, cephosd.ErrOSDPeerContent) {

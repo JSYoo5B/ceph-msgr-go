@@ -19,7 +19,7 @@ import (
 // carries its rank, flags 0, a nonzero cookie and MonMgrcFeatures, and only
 // a LOSSY SERVER_IDENT is admitted.
 func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
-	mgrSecret := messengertest.Key(cephx.AES256K, 0x51)
+	mgrSecret := messengertest.Key(t, cephx.AES256K, 0x51)
 	for _, lossy := range []bool{true, false} {
 		client, server := messengertest.TCPPair(t)
 		target := ceph.Address{Type: 2, Nonce: 9, Endpoint: server.LocalAddr().(*net.TCPAddr).AddrPort()}
@@ -51,7 +51,8 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 		}
 		done := make(chan acceptResult, 1)
 		go func() {
-			tr, peer, err := messenger.Accept(context.Background(), server, policy, 3*time.Second)
+			policy.Timeout = 3 * time.Second
+			tr, peer, err := messenger.Accept(context.Background(), server, policy)
 			done <- acceptResult{tr, peer, err}
 		}()
 		authorizer, err := cephx.NewMonMgrAuthorizer(12, mgrSecret, cephx.AuthorizerTicket{Caps: "allow *", TTL: time.Hour})
@@ -62,10 +63,16 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tr, err := HandshakeMonMgrc(context.Background(), client, target, 4100, MonRoleAuth{Authorizer: authorizer, Rank: 2}, messenger.SecureMode, 1<<20, 3*time.Second, instance)
+		tr, err := HandshakeMonMgrc(context.Background(), client, DialOptions{Target: target,
+			Instance: instance,
+			PeerID:   PeerID(4100),
+			Auth:     MonRoleAuth(authorizer, 2),
+			Mode:     messenger.SecureMode,
+			Limit:    1 << 20,
+			Timeout:  3 * time.Second})
 		result := <-done
 		if !lossy {
-			if !errors.Is(err, ceph.ErrFeatures) {
+			if !errors.Is(err, messenger.ErrSessionPolicy) {
 				t.Fatalf("stateful MGR answer admitted: %v", err)
 			}
 			continue

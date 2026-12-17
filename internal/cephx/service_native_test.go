@@ -160,7 +160,7 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			random = append(random, confounder...)
 			random = append(random, nativeHex(t, m.ConnectionSecret)...)
 			random = append(random, confounder...)
-			v := NewServiceVerifier(ceph.EntityTypeMgr, lookup, secure)
+			v := NewServiceVerifier(ceph.EntityTypeMgr, lookup, ServiceOptions{Secure: secure})
 			v.random = bytes.NewReader(random)
 			challenge, done, err := v.Verify(first)
 			if err != nil || done {
@@ -212,7 +212,7 @@ func TestServiceVerifierMatchesTheNativeVerifier(t *testing.T) {
 			}
 			// The native response, replayed into a handshake with another
 			// challenge, is refused as natively.
-			replay := NewServiceVerifier(ceph.EntityTypeMgr, lookup, secure)
+			replay := NewServiceVerifier(ceph.EntityTypeMgr, lookup, ServiceOptions{Secure: secure})
 			replay.random = bytes.NewReader(append(binary.LittleEndian.AppendUint64(nil, m.ServerChallenge+2), confounder...))
 			if _, _, err := replay.Verify(first); err != nil {
 				t.Fatal(err)
@@ -244,7 +244,7 @@ func TestServiceVerifierRefusesWhatTheNativeVerifierRefuses(t *testing.T) {
 			if r.Accepted || r.Challenged {
 				t.Fatal(name, c, "native verifier admitted it")
 			}
-			v := NewServiceVerifier(ceph.EntityTypeMgr, func(id uint64) (Key, bool) { return service, id == 7 }, true)
+			v := NewServiceVerifier(ceph.EntityTypeMgr, func(id uint64) (Key, bool) { return service, id == 7 }, ServiceOptions{Secure: true})
 			if _, _, err := v.Verify(nativeHex(t, r.Authorizer)); refusalOf(t, err) != want[c] {
 				t.Errorf("%s %s: %v", name, c, err)
 			}

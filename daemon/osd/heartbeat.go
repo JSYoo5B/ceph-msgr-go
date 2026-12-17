@@ -3,6 +3,12 @@ package osd
 import (
 	"context"
 	"errors"
+	"net"
+	"net/netip"
+	"slices"
+	"strconv"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -10,11 +16,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"net"
-	"net/netip"
-	"slices"
-	"strconv"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -101,8 +102,8 @@ type HeartbeatIdentity struct {
 	TicketExpires time.Time
 	Caps          presence.PeerCaps
 	// CLIENT_IDENT fields of an accepted peer.
-	Addresses     []Address
-	Target        Address
+	Addresses     []ceph.Address
+	Target        ceph.Address
 	PeerGlobalSeq uint64
 	PeerSupported uint64
 	PeerRequired  uint64
@@ -167,7 +168,7 @@ func endpointOf(a net.Addr) netip.AddrPort {
 // at address (one of the peer's hb_back_addrs or hb_front_addrs),
 // presenting self as CLIENT_IDENT address vector (a stock heartbeat client
 // presents its unbound messenger's learned address). ctx bounds setup only.
-func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, peerID int32, address Address, self []Address) (*HeartbeatSession, error) {
+func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, peerID int32, address ceph.Address, self []ceph.Address) (*HeartbeatSession, error) {
 	if channel != HeartbeatBack && channel != HeartbeatFront {
 		return nil, errors.New("ceph: unknown heartbeat channel")
 	}
@@ -204,7 +205,7 @@ type HeartbeatListenerOptions struct {
 	// Addresses is the address vector this channel advertises, the
 	// hb_back_addrs or hb_front_addrs of the consumer's boot. A peer's
 	// CLIENT_IDENT target must belong to it.
-	Addresses      []Address
+	Addresses      []ceph.Address
 	ConnectionMode messenger.ConnectionMode
 	// Authorize admits or refuses each authenticated OSD peer (deny by
 	// default). A stock OSD refuses a ticket with empty or unparsable caps
@@ -230,14 +231,14 @@ type HeartbeatListenerState struct {
 	Err        error
 	Channel    HeartbeatChannel
 	Bound      net.Addr
-	Advertised []Address
+	Advertised []ceph.Address
 	Handshakes int
 	Peers      int
 	Pending    int
 	Accepted   uint64
 	Refused    uint64
 	Failed     uint64
-	Recent     []ListenerRefusal
+	Recent     []presence.ListenerRefusal
 }
 
 // HeartbeatListener accepts heartbeat sessions from OSD peers on one
@@ -276,7 +277,7 @@ func (o *Daemon) ListenHeartbeat(options HeartbeatListenerOptions) (*HeartbeatLi
 	limits := osdListenerLimits{MaxHandshakes: options.MaxHandshakes, MaxPeers: options.MaxPeers, MaxPendingPeers: options.MaxPendingPeers,
 		HandshakeTimeout: options.HandshakeTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, MaxFrameSize: options.MaxFrameSize}
 	d := o.core
-	if err := limits.resolve(d, "heartbeat"); err != nil {
+	if err := limits.resolve(d); err != nil {
 		return fail(err)
 	}
 	l := &HeartbeatListener{options: options}
@@ -288,7 +289,7 @@ func (o *Daemon) ListenHeartbeat(options HeartbeatListenerOptions) (*HeartbeatLi
 			Mode:           mode,
 			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
-			GlobalSeq: d.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true),
+			GlobalSeq: d.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD),
 		},
 		identify: l.identity,
 		admit:    checkOSDPeerID,
@@ -341,10 +342,10 @@ func (l *HeartbeatListener) Accept(ctx context.Context) (*HeartbeatSession, erro
 	return l.accept(ctx)
 }
 
-// NextRefusal returns the oldest kept refusal or failure record whose
+// WaitRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
-func (l *HeartbeatListener) NextRefusal(ctx context.Context, after uint64) (ListenerRefusal, error) {
+func (l *HeartbeatListener) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
 	return l.nextRefusal(ctx, after)
 }
 

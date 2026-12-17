@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -116,13 +117,13 @@ func TestOmapCompareReplyValidation(t *testing.T) {
 	if valid.Length != 18 {
 		t.Fatal("comparison input length differs from encoded map", valid.Length)
 	}
-	if err := ValidateOmapReply(op, valid, true); err != nil {
+	if err := validateOmapReply(op, valid, outputPolicy{success: true}); err != nil {
 		t.Fatal("successful comparison rejected", err)
 	}
 	for _, code := range []int32{-125, -2, -22} {
 		failed := valid
 		failed.Result = code
-		if err := ValidateOmapReply(op, failed, false); err != nil {
+		if err := validateOmapReply(op, failed, outputPolicy{success: false}); err != nil {
 			t.Fatal("known comparison result rejected", code, err)
 		}
 	}
@@ -134,7 +135,7 @@ func TestOmapCompareReplyValidation(t *testing.T) {
 	} {
 		result := valid
 		edit(&result)
-		if err := ValidateOmapReply(op, result, true); err == nil {
+		if err := validateOmapReply(op, result, outputPolicy{success: true}); err == nil {
 			t.Fatal("contradictory comparison reply accepted")
 		}
 	}

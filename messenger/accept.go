@@ -20,6 +20,8 @@ import (
 
 // AcceptPolicy is the fixed policy of one accepting endpoint.
 type AcceptPolicy struct {
+	// Timeout bounds the handshake and defaults to ten seconds.
+	Timeout time.Duration
 	// Self is this endpoint's entity type (HELLO), ServerID its numeric
 	// name (SERVER_IDENT gid), ServerEpoch the epoch of that name recorded
 	// as LinkIdentity.NameEpoch, and Addresses the exact address vector a
@@ -41,7 +43,7 @@ type AcceptPolicy struct {
 	// replaces it on the published transport.
 	HandshakeLimit, MessageLimit uint32
 	// GlobalSeq allocates the SERVER_IDENT global sequence once the peer is
-	// admitted; it identifies the published connection.
+	// admitted. It identifies the published connection. Zero signals exhaustion.
 	GlobalSeq func() uint64
 	// Authorize is the caller's admission decision on the authenticated and
 	// identified peer. It runs on the handshake goroutine without locks; a
@@ -90,8 +92,8 @@ type AcceptedPeer struct {
 	// Verifier is the plugin that authenticated the peer, kept for a
 	// session that continues its exchange (a MON's in-session CephX).
 	Verifier Verifier
-	// Link is the lossless session (AcceptPolicy.Lossless) the connection
-	// was handed to; Published reports that the connection created it.
+	// Link is the session that took the connection through Lossless or
+	// MoreLossless. Published reports that the connection created it.
 	Link      *Link
 	Published bool
 }
@@ -135,9 +137,11 @@ func (e *AcceptError) Error() string {
 }
 func (e *AcceptError) Unwrap() error { return e.Err }
 
-// ErrPeerIdentity refuses a peer whose HELLO, authentication and
-// CLIENT_IDENT do not name the same admitted entity.
-var ErrPeerIdentity = errors.New("ceph messenger: peer identity does not match its authentication")
+// ErrPeerIdentity reports an unexpected peer identity. Dial checks the
+// HELLO role and, when requested, the SERVER_IDENT numeric name. Accept
+// checks that HELLO, authentication and CLIENT_IDENT agree on the admitted
+// entity and that the peer addressed this endpoint.
+var ErrPeerIdentity = errors.New("ceph messenger: unexpected peer identity")
 
 // ErrModeRefused refuses a peer offering no connection mode this endpoint
 // allows, or another authentication method than its Verifier's.
@@ -147,13 +151,14 @@ const errnoEOPNOTSUPP int32 = -95
 const maxAcceptFrames = 8
 
 // Accept takes ownership of conn, closing it on failure, and runs the
-// accepting handshake under policy. ctx and timeout govern only the
+// accepting handshake under policy. ctx and policy.Timeout govern only the
 // handshake; a published transport has its deadline cleared and its owner
 // closes it. Failures are *AcceptError, returned with the peer fields
 // established before the failure (for a refusal record; never a session).
-// For a lossless peer the registry owns the connection on success.
-// Accept returns a nil transport and sets AcceptedPeer.Link.
-func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout time.Duration) (_ *Transport, _ AcceptedPeer, err error) {
+// When a registry in Lossless or MoreLossless accepts the peer type and
+// takes ownership of the connection, Accept returns a nil transport, the
+// peer with AcceptedPeer.Link set and a nil error.
+func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transport, _ AcceptedPeer, err error) {
 	stage := AcceptBanner
 	refused := false
 	ctx, cancelHandshake := context.WithCancel(ctx)
@@ -190,7 +195,10 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 	if len(policy.Peers) == 0 || len(policy.Addresses) == 0 || policy.Verifier == nil || policy.CheckIdentity == nil || policy.GlobalSeq == nil || policy.Authorize == nil {
 		return nil, AcceptedPeer{}, errors.New("ceph messenger: incomplete accept policy")
 	}
-	deadline := time.Now().Add(timeout)
+	if policy.Timeout == 0 {
+		policy.Timeout = 10 * time.Second
+	}
+	deadline := time.Now().Add(policy.Timeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
@@ -337,7 +345,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	lossless := a.lossless()
 	if lossless && (a.peer.PeerFlags&sessionFlagLossy != 0 || a.peer.PeerCookie == 0) {
 		*refused = true
-		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", ceph.ErrFeatures)
+		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", ErrSessionPolicy)
 	}
 	*stage = AcceptAuthorization
 	if err := a.policy.Authorize(ctx, a.peer); err != nil {
@@ -347,6 +355,9 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	*stage = AcceptIdentification
 	if !lossless {
 		a.peer.ServerGlobalSeq = a.policy.GlobalSeq()
+		if a.peer.ServerGlobalSeq == 0 {
+			return errGlobalSeqExhausted
+		}
 		return a.write(transport.ServerIdent, a.serverIdentPayload())
 	}
 	claim, answer, err := a.registry().clientIdent(a.peer)
@@ -608,12 +619,8 @@ func (a *acceptor) identify(refused *bool) error {
 				}
 				continue
 			}
-			codec.DecodeAddresses(d)
-			for range 5 {
-				d.U64() // client and server cookies, global, connect and message sequences
-			}
-			if err := d.Done(); err != nil {
-				return fmt.Errorf("%w: %w", message.ErrFrame, err)
+			if _, err := decodeReconnectRequest(d); err != nil {
+				return err
 			}
 			if err := a.write(transport.SessionReset, sessionResetPayload()); err != nil {
 				return err

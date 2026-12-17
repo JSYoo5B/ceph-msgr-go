@@ -3,7 +3,6 @@ package osd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -122,20 +121,7 @@ func (o *Connection) preflightWatchReconnect(request Request, cookie uint64) err
 		Operations: []osdproto.Operation{{Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: cookie, Action: cephosd.WatchReconnect}}},
 		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots,
 	}
-	var err error
-	if p := request.Placement; p != nil {
-		pg := osdproto.PG{Pool: p.PG.Pool, Seed: p.PG.Seed}
-		if o.client.options.OSDProfile.RequestV9() {
-			_, err = osdproto.EncodeRequestV9(osdproto.V9Request{Request: input, PG: pg, Shard: p.wireShard()}, o.features, o.client.options.MaxFrameSize)
-		} else {
-			_, err = osdproto.EncodeRequestV8(osdproto.V8Request{Request: input, PG: pg, Shard: p.wireShard()}, o.features, o.client.options.MaxFrameSize)
-		}
-	} else {
-		_, err = osdproto.EncodeRequest(input, o.features, o.client.options.MaxFrameSize)
-	}
-	if errors.Is(err, osdproto.ErrFeatures) {
-		return fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
-	}
+	_, err := o.prepare(input, request.Placement)
 	return err
 }
 

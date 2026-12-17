@@ -2,10 +2,11 @@ package osd
 
 import (
 	"bytes"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"net/netip"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -51,7 +52,7 @@ func TestDecodeFreshNativeWatchersReplies(t *testing.T) {
 				t.Fatal("native reply metadata lost", r)
 			}
 			op := r.Operations[0]
-			if err := ValidateListWatchersReply(watchersNativeRequest().Operations[0], op, tc.code == 0); err != nil {
+			if err := validateListWatchersReply(watchersNativeRequest().Operations[0], op, outputPolicy{success: tc.code == 0}); err != nil {
 				t.Fatal(err)
 			}
 			if tc.code < 0 {

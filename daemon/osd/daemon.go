@@ -5,6 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -19,12 +26,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"slices"
-	"strconv"
-	"strings"
-	"sync/atomic"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -74,14 +75,11 @@ import (
 
 // ErrInboundOverflow ends an OSD-role session whose undelivered inbound
 // messages exceeded the session's byte bound.
-var ErrInboundOverflow = errors.New("ceph: OSD role inbound queue exceeded its bound")
+var ErrInboundOverflow = fmt.Errorf("ceph: OSD role inbound queue exceeded its bound: %w", messenger.ErrLimitExceeded)
 
 // ErrMonitorExpired refuses a send through an MonitorSession whose MON
 // session has ended. It wraps messenger.ErrNotSent and the session's cause.
 var ErrMonitorExpired = errors.New("ceph: OSD daemon MON session handle expired")
-
-// Address is an entity_addr_t of an address vector.
-type Address = ceph.Address
 
 // Options configures Dial. Fields mean what they mean on
 // control.Options unless stated otherwise.
@@ -98,7 +96,7 @@ type Options struct {
 	// endpoint, presented in CLIENT_IDENT on every MON and MGR session.
 	// Each address needs a valid endpoint; the MON refuses a boot from a
 	// blank IP.
-	PublicAddresses  []Address
+	PublicAddresses  []ceph.Address
 	ServiceTicketTTL time.Duration
 	// MaxInboundBytes bounds each session's undelivered inbound messages
 	// (default 64 MiB, at least MaxFrameSize, at most 1 GiB). Each counts
@@ -169,7 +167,7 @@ type Daemon struct {
 	generations atomic.Uint64
 }
 
-func checkOSDAddresses(addresses []Address) error {
+func checkOSDAddresses(addresses []ceph.Address) error {
 	if len(addresses) == 0 || len(addresses) > 16 {
 		return errors.New("ceph: an OSD address vector needs 1 to 16 addresses")
 	}
@@ -460,8 +458,7 @@ func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.Subscrib
 	return m.monitor.Subscribe(ctx, items, osdContent)
 }
 
-// osdContent marks a refusal of a daemon encoder the OSD role shares with
-// the MDS role (internal/proto/mgr) as cephosd.ErrOSDControlContent.
+// osdContent marks subscription encoding refusals as cephosd.ErrOSDControlContent.
 func osdContent(err error) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, err)
@@ -470,8 +467,11 @@ func osdContent(err error) error {
 }
 
 // GetOSDMaps sends MMonGetOSDMap for inclusive full and incremental ranges.
-func (m *MonitorSession) GetOSDMaps(ctx context.Context, fullFirst, fullLast, incrementalFirst, incrementalLast uint32) error {
-	return m.send(ctx, mon.GetOSDMaps(fullFirst, fullLast, incrementalFirst, incrementalLast), nil)
+// Only MapRequest's fields apply here. Both ranges are sent verbatim,
+// without ordering checks. All zeros sends two 0..0 ranges and does
+// not select the client's latest-full-map operation.
+func (m *MonitorSession) GetOSDMaps(ctx context.Context, request osdclient.MapRequest) error {
+	return m.send(ctx, mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast), nil)
 }
 
 func (m *MonitorSession) limit() uint32 { return m.monitor.Limit() }

@@ -227,7 +227,7 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	} else if decoded, err := command.CommandReply(r, 1<<20); err != nil || decoded.Code != -22 || decoded.Message != "bad input" {
 		t.Fatal("reply content", decoded.Code, decoded.Message, err)
 	}
-	if err := mgr.Reply(context.Background(), 0, "", nil); !errors.Is(err, presence.ErrReplyDuplicate) {
+	if err := mgr.Reply(context.Background(), 0, "", nil); !errors.Is(err, presence.ErrReplyDuplicate) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("second reply", err)
 	}
 	// Two racing answers through one handle: exactly one is sent.
@@ -278,13 +278,18 @@ func TestMgrPeerCommandReplyIgnoresEditedMetadata(t *testing.T) {
 	copied := *received
 	copied.Family, copied.Transaction = presence.TellCommandFamily, 4
 	received.Family, received.Transaction = presence.TellCommandFamily, 5
+	refused, stop := context.WithCancel(t.Context())
+	stop()
+	if err := received.Reply(refused, 0, "ok", nil); !errors.Is(err, context.Canceled) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("canceled reply", err)
+	}
 	if err := copied.Reply(context.Background(), 0, "ok", nil); err != nil {
 		t.Fatal(err)
 	}
 	if r := o.Next(t); r.Type != ceph.MgrCommandReplyMessage || r.Transaction != 3 {
 		t.Fatal("reply correlation followed edited fields", r.Type, r.Transaction)
 	}
-	if err := received.Reply(context.Background(), 0, "again", nil); !errors.Is(err, presence.ErrReplyDuplicate) {
+	if err := received.Reply(context.Background(), 0, "again", nil); !errors.Is(err, presence.ErrReplyDuplicate) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("the original shares the copy's spent handle", err)
 	}
 }
@@ -340,7 +345,7 @@ func TestMgrPeerCloseAcknowledgementEchoesOnce(t *testing.T) {
 	if e := o.Next(t); e.Type != ceph.MgrCloseMessage || e.Version != 1 || e.CompatVersion != 1 || !bytes.Equal(e.Front, front) {
 		t.Fatal("echo on the wire", e)
 	}
-	if err := c.Acknowledge(context.Background()); !errors.Is(err, presence.ErrReplyDuplicate) {
+	if err := c.Acknowledge(context.Background()); !errors.Is(err, presence.ErrReplyDuplicate) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("second acknowledgement", err)
 	}
 }

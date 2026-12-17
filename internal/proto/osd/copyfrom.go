@@ -2,11 +2,12 @@ package osd
 
 import (
 	"errors"
+	"math"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -228,7 +229,7 @@ func copyFromTruncates(input CopyFromInput) bool {
 }
 
 func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, error) {
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Snap != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) {
+	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 		return 0, 0, ErrRequest
 	}
 	// FAILOK has no meaning for a standalone vector and EXCL is refused for
@@ -316,9 +317,9 @@ func decodeCopyFromUnion(d *wire.Decoder) CopyFromResult {
 	return r
 }
 
-// ValidateCopyFromReply requires the original union and no output on success
+// validateCopyFromReply requires the original union and no output on success
 // or failure: the daemon keeps the request union and returns no payload.
-func ValidateCopyFromReply(requested Operation, reply OperationResult) error {
+func validateCopyFromReply(requested Operation, reply OperationResult) error {
 	if !usesCopyFromUnion(requested.Code) {
 		return cephosd.ErrOperation
 	}

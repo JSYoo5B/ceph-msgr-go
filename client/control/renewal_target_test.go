@@ -21,6 +21,7 @@ import (
 // seed MON can be stopped so that each later dial to it consumes the whole
 // setup timeout, as a failed TCP dial to a stopped host can.
 type renewalTargetFixture struct {
+	t         *testing.T
 	mu        sync.Mutex
 	dials     []string
 	seedPeers []net.Conn
@@ -68,14 +69,14 @@ func (f *renewalTargetFixture) dial(ctx context.Context, _, endpoint string) (ne
 		{Type: 2, Endpoint: netip.MustParseAddrPort(renewalSeedMON)},
 		{Type: 2, Endpoint: netip.MustParseAddrPort(renewalOtherMON)},
 	}
-	cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, AuthTTL: 2 * time.Second, MgrTTL: 2 * time.Second,
+	cfg := clienttest.Peer{FSID: [16]byte{1}, Role: 1, AuthTTL: 2 * time.Second, MgrTTL: 2 * time.Second,
 		MonMap: clienttest.MonMapAddresses(20, [16]byte{1}, addresses),
 		AuthProof: func(previous, secretID uint64, ticket []byte) {
 			f.mu.Lock()
 			f.proofs = append(f.proofs, renewalProof{endpoint: endpoint, previousGlobalID: previous, oldSecretID: secretID, oldTicket: len(ticket) > 0})
 			f.mu.Unlock()
 		}}
-	go func() { _ = clienttest.Daemon(peer, cfg) }()
+	clienttest.DaemonUntilDisconnect(f.t, peer, cfg)
 	return client, nil
 }
 
@@ -92,7 +93,7 @@ func (f *renewalTargetFixture) reset() ([]string, []renewalProof) {
 // the client. A stopped earlier seed is only a fallback; dialing it first
 // would spend the setup timeout before every renewal.
 func TestRoutineRenewalPrefersAdmittedMonitor(t *testing.T) {
-	fixture := &renewalTargetFixture{}
+	fixture := &renewalTargetFixture{t: t}
 	installed := make(chan client.AuthIssuerObservation, 16)
 	hooks := &client.AuthTraceHooks{Installed: func(o client.AuthIssuerObservation, _ *cephx.Client) {
 		select {

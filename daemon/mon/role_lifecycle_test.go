@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"net"
 	"net/netip"
 	"slices"
@@ -15,7 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -48,7 +49,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ceph.Address, <-chan *messenge
 			out <- nil
 			return
 		}
-		tr, _, err := messenger.Accept(context.Background(), conn, messenger.AcceptPolicy{
+		tr, _, err := messenger.Accept(context.Background(), conn, messenger.AcceptPolicy{Timeout: 5 * time.Second,
 			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
 			Peers:          map[uint8]messenger.AcceptPeerFeatures{1: {Supported: policy.MgrClientPeerFeatures, Required: messenger.RequiredFeatures | 1 | 1<<9}},
 			Mode:           messenger.SecureMode,
@@ -61,7 +62,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ceph.Address, <-chan *messenge
 				}
 				return nil
 			},
-		}, 5*time.Second)
+		})
 		if err != nil {
 			t.Logf("synthetic MGR: %v", err)
 			_ = conn.Close()
@@ -161,11 +162,11 @@ func TestMonEndpointDialMonPublishesOnlyAdmittedSessions(t *testing.T) {
 	}
 }
 
-// Close ends a DialMon or a DialMgr still in its handshake and an
+// Close ends a DialMon or a DialManager still in its handshake and an
 // established mon-mgrc session before it returns, and refuses new dials
 // without I/O.
 func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
-	for _, kind := range []string{"DialMon", "DialMgr"} {
+	for _, kind := range []string{"DialMon", "DialManager"} {
 		t.Run(kind, func(t *testing.T) {
 			mgrSecret := monTestKey(t, cephx.AES256K, 0x52)
 			mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
@@ -192,8 +193,8 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			dial := MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}}
-			mgr, err := f.endpoint.DialMgr(ctx, dial)
+			dial := presence.ManagerDial{Addresses: []ceph.Address{mgrAddr}, GlobalID: 4100, SecretID: 12, Secret: mgrSecret, Caps: presence.PeerCaps{Text: "allow *"}}
+			mgr, err := f.endpoint.DialManager(ctx, dial)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -206,7 +207,7 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 				if kind == "DialMon" {
 					_, err = f.endpoint.DialMon(pending, []ceph.Address{silent})
 				} else {
-					_, err = f.endpoint.DialMgr(pending, MgrDial{Address: silent, SecretID: 12, Secret: mgrSecret})
+					_, err = f.endpoint.DialManager(pending, presence.ManagerDial{Addresses: []ceph.Address{silent}, SecretID: 12, Secret: mgrSecret})
 				}
 				done <- err
 			}()
@@ -234,8 +235,8 @@ func TestMonEndpointCloseEndsDialsAndMgrSessions(t *testing.T) {
 				t.Error("mon-mgrc session still open after Close returned")
 			}
 			n := dials.Load()
-			if _, err := f.endpoint.DialMgr(ctx, dial); !errors.Is(err, messenger.ErrClosed) || dials.Load() != n {
-				t.Errorf("DialMgr after Close: %v, %d dials", err, dials.Load()-n)
+			if _, err := f.endpoint.DialManager(ctx, dial); !errors.Is(err, messenger.ErrClosed) || dials.Load() != n {
+				t.Errorf("DialManager after Close: %v, %d dials", err, dials.Load()-n)
 			}
 			if _, err := f.endpoint.DialMon(ctx, []ceph.Address{mgrAddr}); !errors.Is(err, messenger.ErrClosed) || dials.Load() != n {
 				t.Errorf("DialMon after Close: %v, %d dials", err, dials.Load()-n)
@@ -279,7 +280,12 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 				out <- result{err: err}
 				return
 			}
-			tr, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+			tr, err := policy.Handshake(context.Background(), conn, policy.DialOptions{Target: target,
+				Role:    1,
+				Auth:    policy.MonAuth{Client: client},
+				Mode:    messenger.SecureMode,
+				Limit:   1 << 20,
+				Timeout: 5 * time.Second})
 			if tr != nil {
 				t.Cleanup(func() { _ = tr.Conn.Close() })
 			}
@@ -378,8 +384,8 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if m, err := pb.Next(ctx); err != nil || m.Front[0] != 9 {
 		t.Fatalf("%+v %v", m, err)
 	}
-	if resumes, resets := pa.State(); resumes != 0 || resets != 0 {
-		t.Fatalf("reconnected: resumes %d resets %d", resumes, resets)
+	if state := pa.State(); state.Resumes != 0 || state.Resets != 0 {
+		t.Fatalf("reconnected: state.Resumes %d state.Resets %d", state.Resumes, state.Resets)
 	}
 
 	client, err := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
@@ -390,7 +396,12 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, err := policy.Handshake(ctx, conn, slices.Clone([]ceph.Address{a.addr})[0], 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+	tr, err := policy.Handshake(ctx, conn, policy.DialOptions{Target: slices.Clone([]ceph.Address{a.addr})[0],
+		Role:    1,
+		Auth:    policy.MonAuth{Client: client},
+		Mode:    messenger.SecureMode,
+		Limit:   1 << 20,
+		Timeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +423,7 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 
 	mgrSecret := monTestKey(t, cephx.AES256K, 0x53)
 	mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
-	mgr, err := a.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
+	mgr, err := a.endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{mgrAddr}, GlobalID: 4100, SecretID: 12, Secret: mgrSecret, Caps: presence.PeerCaps{Text: "allow *"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,6 +442,23 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	}
 }
 
+func TestMonMgrOptionalID(t *testing.T) {
+	for _, id := range []uint64{0, 4100, 4101} {
+		secret := monTestKey(t, cephx.AES256K, 0x54)
+		addr, accepted := syntheticMgr(t, secret)
+		f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x46), &fixedKeyServer{}, admitMonPeer, func(*EndpointOptions) {})
+		_, err := f.endpoint.DialManager(t.Context(), presence.ManagerDial{Addresses: []ceph.Address{addr}, GlobalID: id, SecretID: 12, Secret: secret, Caps: presence.PeerCaps{Text: "allow *"}})
+		mgrTransport(t, accepted)
+		if id == 4101 {
+			if !errors.Is(err, messenger.ErrPeerIdentity) {
+				t.Fatalf("expected ID mismatch, got %v", err)
+			}
+		} else if err != nil {
+			t.Fatalf("expected ID %d: %v", id, err)
+		}
+	}
+}
+
 // A mon-mgrc session's undelivered inbound messages are bounded by the
 // endpoint's MaxBufferedMessages; overflow ends it.
 func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
@@ -439,7 +467,7 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 	f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x46), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) { o.MaxBufferedMessages = 1 })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
+	mgr, err := f.endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{mgrAddr}, GlobalID: 4100, SecretID: 12, Secret: mgrSecret, Caps: presence.PeerCaps{Text: "allow *"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +483,7 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("two undelivered messages did not overflow a bound of one")
 	}
-	if !errors.Is(mgr.Err(), ErrPeerOverflow) {
+	if !errors.Is(mgr.Err(), messenger.ErrLinkOverflow) {
 		t.Fatalf("ended with %v", mgr.Err())
 	}
 }
@@ -488,7 +516,13 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		target := slices.Clone([]ceph.Address{f.addr})[0]
-		tr, err := policy.Handshake(ctx, conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+		tr, err := policy.Handshake(ctx, conn, policy.DialOptions{Target: target,
+			Role:    1,
+			PeerID:  policy.PeerID(2),
+			Auth:    policy.MonAuth{Client: client},
+			Mode:    messenger.SecureMode,
+			Limit:   1 << 20,
+			Timeout: 5 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -506,7 +540,7 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 		mgrSecret := monTestKey(t, cephx.AES256K, 0x55)
 		mgrAddr, mgrAccepted := syntheticMgr(t, mgrSecret)
 		f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x48), &fixedKeyServer{}, admitMonPeer, func(o *EndpointOptions) { o.MaxFrameSize = frame })
-		mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
+		mgr, err := f.endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{mgrAddr}, GlobalID: 4100, SecretID: 12, Secret: mgrSecret, Caps: presence.PeerCaps{Text: "allow *"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -725,8 +759,8 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 	if m, err := r.p.Next(ctx); err != nil || m.Front[0] != 7 {
 		t.Fatalf("%+v %v", m, err)
 	}
-	if resumes, resets := pb.State(); resets != 0 {
-		t.Fatalf("crossed session reset (resumes %d resets %d)", resumes, resets)
+	if state := pb.State(); state.Resets != 0 {
+		t.Fatalf("crossed session reset (state.Resumes %d state.Resets %d)", state.Resumes, state.Resets)
 	}
 }
 
@@ -737,7 +771,7 @@ func TestMonMgrSessionCanceledNextKeepsTheMessage(t *testing.T) {
 	f := newMonRoleFixture(t, 0, monTestKey(t, cephx.AES256K, 0x47), &fixedKeyServer{}, admitMonPeer)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
+	mgr, err := f.endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{mgrAddr}, GlobalID: 4100, SecretID: 12, Secret: mgrSecret, Caps: presence.PeerCaps{Text: "allow *"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -824,7 +858,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	mgr, err := f.endpoint.DialMgr(ctx, MgrDial{Address: mgrAddr, MgrGID: 4100, SecretID: 12, Secret: mgrSecret, Caps: PeerCaps{Text: "allow *"}})
+	mgr, err := f.endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{mgrAddr}, GlobalID: 4100, SecretID: 12, Secret: mgrSecret, Caps: presence.PeerCaps{Text: "allow *"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -833,7 +867,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	const refused = 8
 	refuse := func(stage string, send func() error) {
 		t.Helper()
-		allocated := daemontest.AllocatedBytes(func() {
+		allocated := alloctest.Bytes(1, func() {
 			for range refused {
 				if err := send(); !errors.Is(err, messenger.ErrNotSent) {
 					t.Errorf("%s: %v", stage, err)

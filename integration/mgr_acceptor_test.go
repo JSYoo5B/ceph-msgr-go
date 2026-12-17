@@ -89,7 +89,7 @@ func (l *peerLog) firstMessage(t *testing.T, ctx context.Context) presence.Inbou
 
 // acceptOSD waits for the next published session and checks what does not
 // change between sessions of the stock osd.0.
-func acceptOSD(t *testing.T, ctx context.Context, listener *presence.Listener, label string, gid uint64, advertised ceph.Address, mode messenger.ConnectionMode, native []nativeMgrAddress) (*presence.Peer, *peerLog) {
+func acceptOSD(t *testing.T, ctx context.Context, listener presence.Listener, label string, gid uint64, advertised ceph.Address, mode messenger.ConnectionMode, native []nativeMgrAddress) (*presence.Peer, *peerLog) {
 	t.Helper()
 	wait, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -375,7 +375,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 
 	mode := base.ConnectionMode
 	var sessions []presence.PeerIdentity
-	accept := func(l *presence.Listener, label string) (*presence.Peer, *peerLog) {
+	accept := func(l presence.Listener, label string) (*presence.Peer, *peerLog) {
 		peer, log := acceptOSD(t, ctx, l, label, gid, advertised[0], mode, osdAddrs)
 		id := peer.Identity()
 		if len(sessions) > 0 {
@@ -570,7 +570,7 @@ func TestCephMgrAcceptorIntegration(t *testing.T) {
 // waitRefusalFrom returns the first refusal record after after that ok
 // selects. Stock MONs also open MGR sessions (their MgrClient) and are
 // refused at HELLO; their records are skipped here and counted at the end.
-func waitRefusalFrom(t *testing.T, ctx context.Context, listener *presence.Listener, after uint64, ok func(presence.ListenerRefusal) bool) presence.ListenerRefusal {
+func waitRefusalFrom(t *testing.T, ctx context.Context, listener presence.Listener, after uint64, ok func(presence.ListenerRefusal) bool) presence.ListenerRefusal {
 	t.Helper()
 	for {
 		r, err := listener.WaitRefusal(ctx, after)

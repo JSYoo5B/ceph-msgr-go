@@ -40,14 +40,18 @@ func cleanupClient(t *testing.T, mgr, malformed bool) (*Client, context.Context,
 		if targetMgr {
 			role, id = 16, 99
 		}
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id,
+		cfg := clienttest.Peer{Role: role, ID: id,
 			Command: func(message.Message) { commands.Add(1) },
 			Reply: func(m *message.Message) {
 				if malformed {
 					m.Front = m.Front[:len(m.Front)-1]
 				}
 			},
-		})
+		}
+		if role == 1 {
+			cfg.FSID, cfg.Release = [16]byte{1}, 20
+		}
+		clienttest.DaemonUntilDisconnect(t, peer, cfg)
 		if targetMgr == mgr && wrapped.CompareAndSwap(false, true) {
 			held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
 			connections <- held

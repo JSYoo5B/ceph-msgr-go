@@ -40,7 +40,7 @@ import (
 // mdsServiceTickets issues the extra tickets of one principal: a ticket per
 // service whose blob is real ticket info for the entity, sealed with
 // rotating secret 5.
-func mdsServiceTickets(t *testing.T, services []uint32, entityType uint32, entityID string, gid uint64) func(cephx.Key, []byte, time.Duration) ([]byte, error) {
+func mdsServiceTickets(services []uint32, entityType uint32, entityID string, gid uint64) func(cephx.Key, []byte, time.Duration) ([]byte, error) {
 	return func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
 		if ttl == 0 {
 			ttl = time.Hour
@@ -61,7 +61,11 @@ func mdsServiceTickets(t *testing.T, services []uint32, entityType uint32, entit
 			blob := wire.Encoder{}
 			blob.U8(1)
 			blob.U64(5)
-			blob.Bytes(daemontest.PeerTicketInfo(t, key, encoded, entityType, entityID, gid))
+			ticket, err := daemontest.PeerTicketInfo(key, encoded, entityType, entityID, gid)
+			if err != nil {
+				return nil, err
+			}
+			blob.Bytes(ticket)
 			out.U32(service)
 			out.U8(1)
 			out.Bytes(encrypted)
@@ -136,13 +140,13 @@ func startMDSNode(t *testing.T, name string, gid uint64, addresses []ceph.Addres
 	t.Helper()
 	f := newFakeMDSMon(t)
 	f.Name, f.Gids = name, []uint64{gid}
-	f.ExtraTickets = mdsServiceTickets(t, []uint32{ceph.EntityTypeMgr, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMon}, ceph.EntityTypeMDS, name, gid)
+	f.ExtraTickets = mdsServiceTickets([]uint32{ceph.EntityTypeMgr, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMon}, ceph.EntityTypeMDS, name, gid)
 	d := dialTestMDS(t, f, func(o *Options) {
 		o.Identity, o.Addresses = "mds."+name, addresses
 		o.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			if endpoint == daemontest.FakeMonEndpoint {
 				client, peer := net.Pipe()
-				go f.Serve(peer)
+				f.Serve(peer)
 				return client, nil
 			}
 			var dialer net.Dialer
@@ -293,7 +297,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := nextPeer(t, server)
-	if in.Content == nil || in.Content.FindIno == nil || in.Type != FindInoMessage || in.Generation != 1 ||
+	if in.Content == nil || in.Content.FindIno == nil || in.Type != ceph.MDSFindInoMessage || in.Generation != 1 ||
 		in.Content.FindIno.Ino != 0x100 || in.Content.FindIno.RequestTID != 7 {
 		t.Fatalf("find ino %+v", in)
 	}
@@ -326,7 +330,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	out = nextPeer(t, client)
-	if out.MDSMap == nil || out.Type != MapMessage || out.MDSMap.Epoch != 9 || out.MDSMap.SourceGeneration != 1 || out.MDSMap.FilesystemID != -1 {
+	if out.MDSMap == nil || out.Type != ceph.MDSMapMessage || out.MDSMap.Epoch != 9 || out.MDSMap.SourceGeneration != 1 || out.MDSMap.FilesystemID != -1 {
 		t.Fatalf("MMDSMap %+v", out)
 	}
 
@@ -341,7 +345,7 @@ func TestMDSPeerSessionsIdentifyAuthorizeAndExchange(t *testing.T) {
 	}
 	// A stale generation, an oversized frame (with its 41-byte header) and
 	// a canceled call are refused before any write.
-	if _, err := client.Send(daemontest.Bounded(t), 2, findIno(1, 1)); !errors.Is(err, presence.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := client.Send(daemontest.Bounded(t), 2, findIno(1, 1)); !errors.Is(err, messenger.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale generation", err)
 	}
 	huge := PeerOutbound{Raw: &presence.OutboundMessage{Type: 0x99, Version: 1, CompatVersion: 1, Front: make([]byte, 64<<10-41+1)}}
@@ -460,7 +464,7 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 	}
 	written, _ := carried.WrittenIn()
 	switch state, cause := carried.State(); state {
-	case SendAcknowledged:
+	case messenger.SendAcknowledged:
 		in := nextPeer(t, restarted)
 		if in.Content == nil || in.Content.FindIno.Ino != 5 || in.Generation != 1 {
 			t.Fatalf("carried message %+v", in)
@@ -471,8 +475,8 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 		if s := server.State(); s.Resets != 0 {
 			t.Fatalf("carried across a reset %+v", s)
 		}
-	case SendNotSent, SendUncertain:
-		if !errors.Is(cause, messenger.ErrPeerReset) || carried.AcknowledgedIn() != 0 || (state == SendNotSent) != (len(written) == 0) {
+	case messenger.SendNotSent, messenger.SendUncertain:
+		if !errors.Is(cause, messenger.ErrPeerReset) || carried.AcknowledgedIn() != 0 || (state == messenger.SendNotSent) != (len(written) == 0) {
 			t.Fatal("dropped outcome", state, cause, written)
 		}
 		if s := server.State(); s.Resets != 1 {
@@ -481,7 +485,7 @@ func TestMDSPeerRestartBeginsANewGeneration(t *testing.T) {
 	default:
 		t.Fatal("outcome", state, cause)
 	}
-	if _, err := server.Send(daemontest.Bounded(t), 1, findIno(6, 6)); !errors.Is(err, presence.ErrStaleGeneration) {
+	if _, err := server.Send(daemontest.Bounded(t), 1, findIno(6, 6)); !errors.Is(err, messenger.ErrStaleGeneration) {
 		t.Fatal("send for the replaced generation", err)
 	}
 	if _, err := server.Send(daemontest.Bounded(t), 2, findIno(7, 7)); err != nil {
@@ -520,7 +524,7 @@ func TestMDSPeerMessageKeepsItsArrivalIdentity(t *testing.T) {
 	case <-daemontest.Bounded(t).Done():
 		t.Fatal("the send has no outcome")
 	}
-	if state, cause := sent.State(); state != SendAcknowledged {
+	if state, cause := sent.State(); state != messenger.SendAcknowledged {
 		t.Fatal("first send", state, cause)
 	}
 	_ = p.b.messenger.Close()
@@ -582,7 +586,7 @@ func TestMDSPeerRefusesMalformedMessages(t *testing.T) {
 	front := wire.Encoder{}
 	front.U64(1)
 	front.U64(1)
-	bad, err := client.Send(daemontest.Bounded(t), 1, PeerOutbound{Raw: &presence.OutboundMessage{Type: FindInoMessage, Version: 2, CompatVersion: 1, Front: front.Data}})
+	bad, err := client.Send(daemontest.Bounded(t), 1, PeerOutbound{Raw: &presence.OutboundMessage{Type: ceph.MDSFindInoMessage, Version: 2, CompatVersion: 1, Front: front.Data}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,11 +700,11 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *control.Client {
 	t.Helper()
 	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableMDS, options.EnableCephFS, options.MaxMDSConnections, options.MaxInFlight = true, cephfs, 2, 4
-	tickets := mdsServiceTickets(t, []uint32{ceph.EntityTypeMgr, ceph.EntityTypeMDS}, ceph.EntityTypeClient, "test", 42)
+	tickets := mdsServiceTickets([]uint32{ceph.EntityTypeMgr, ceph.EntityTypeMDS}, ceph.EntityTypeClient, "test", 42)
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if endpoint == daemontest.FakeMonEndpoint {
 			client, server := net.Pipe()
-			go clienttest.MDSMonitorUntilDisconnect(server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
+			clienttest.MDSMonitorUntilDisconnect(t, server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
 			return client, nil
 		}
 		var dialer net.Dialer
@@ -828,9 +832,19 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 		string(in.Command.Input) != "in" || in.Command.Transaction != in.Transaction {
 		t.Fatalf("MCommand %+v", in)
 	}
+	refused, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := in.Command.Reply(refused, 0, "", nil); !errors.Is(err, context.Canceled) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("canceled reply", err)
+	}
 	if _, err := in.Command.Reply(ctx, 0, "", []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
+	duplicate := *in.Command
+	if _, err := duplicate.Reply(ctx, 0, "", nil); !errors.Is(err, presence.ErrReplyDuplicate) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("duplicate command reply", err)
+	}
+
 	if got := <-done; got.err != nil || string(got.r.Data) != "[]" {
 		t.Fatal("command result", got.r, got.err)
 	}
@@ -840,7 +854,7 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 	if _, err := s.Send(ctx, 1, cephmds.ClientOutbound{}); !errors.Is(err, cephmds.ErrServerMessageContent) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("empty outbound", err)
 	}
-	if _, err := s.Send(ctx, 2, open); !errors.Is(err, presence.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
+	if _, err := s.Send(ctx, 2, open); !errors.Is(err, messenger.ErrStaleGeneration) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale generation", err)
 	}
 
@@ -1076,7 +1090,7 @@ func TestMDSMessengerAdmission(t *testing.T) {
 	if _, err := mdsclient.Open(daemontest.Bounded(t), mdsMessengerClient(t, true), mdsclient.Target{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/32", addresses[0].Endpoint)}); err == nil {
 		t.Fatal("client admitted without AuthorizeClient")
 	}
-	if r, err := closed.messenger.NextRefusal(daemontest.Bounded(t), 0); err != nil || !r.Refused || !errors.Is(r.Err, ErrPeerDenied) || r.Entity != "client.test" {
+	if r, err := closed.messenger.WaitRefusal(daemontest.Bounded(t), 0); err != nil || !r.Refused || !errors.Is(r.Err, ErrPeerDenied) || r.Entity != "client.test" {
 		t.Fatal("refusal", r, err)
 	}
 
@@ -1101,7 +1115,7 @@ func TestMDSMessengerAdmission(t *testing.T) {
 		if err == nil {
 			t.Fatal("client beyond the bounds admitted")
 		}
-		r, err := limited.messenger.NextRefusal(daemontest.Bounded(t), after)
+		r, err := limited.messenger.WaitRefusal(daemontest.Bounded(t), after)
 		if err != nil || !errors.Is(r.Err, ErrSessionLimit) {
 			t.Fatal("refusal", r, err)
 		}
@@ -1165,7 +1179,7 @@ func TestMDSOpenRollbackAfterCleanup(t *testing.T) {
 			gate := &openAdmissionContext{Context: ctx, arrived: make(chan struct{}), resume: make(chan struct{})}
 			release := sync.OnceFunc(func() { close(gate.resume) })
 			defer release()
-			result := clienttest.Go(func() (*Send, error) {
+			result := clienttest.Go(func() (presence.Send, error) {
 				return s.Send(gate, gen, cephmds.ClientOutbound{Session: &cephmds.ClientSession{
 					Op: cephmds.SessionOpen, SupportedFeatures: mdsTestOpenFeatures, OldestClientTID: mdsproto.NoOldestClientTID,
 				}})

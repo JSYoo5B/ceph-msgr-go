@@ -3,16 +3,18 @@ package mds
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"reflect"
-	"strings"
-	"testing"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -275,11 +277,11 @@ func TestCephFSReconnectResubmitsChosenCallsFirst(t *testing.T) {
 		done <- result{s, calls, err}
 	}()
 	replay, err := mdsproto.DecodeClientRequest(peer2.next(t), 0)
-	if err != nil || replay.Flags&mdsproto.RequestFlagReplay == 0 || replay.Ino != 0x10000000009 || replay.Retry != 3 || len(replay.Releases) != 0 || replay.Op != cephmds.OpMkdir {
+	if err != nil || replay.Flags&cephmds.RequestFlagReplay == 0 || replay.Ino != 0x10000000009 || replay.Retry != 3 || len(replay.Releases) != 0 || replay.Op != cephmds.OpMkdir {
 		t.Fatal("replayed unsafe request", replay, err)
 	}
 	resend, err := mdsproto.DecodeClientRequest(peer2.next(t), 0)
-	if err != nil || resend.Flags&mdsproto.RequestFlagReplay != 0 || resend.Retry != 1 || resend.Op != cephmds.OpGetattr {
+	if err != nil || resend.Flags&cephmds.RequestFlagReplay != 0 || resend.Retry != 1 || resend.Op != cephmds.OpGetattr {
 		t.Fatal("resent unanswered request", resend, err)
 	}
 	for _, wanted := range reconnectTestCapFlushes() {
@@ -335,4 +337,58 @@ func TestCephFSReconnectCollectionLimitsApplyAcrossFragments(t *testing.T) {
 			t.Fatal("oversized total realm collection admitted", len(messages), err)
 		}
 	})
+}
+
+// Stop the second SendControl at its admission select. The first fragment
+// can reach the peer while later fragments are still pending.
+type reconnectAdmissionBarrier struct {
+	context.Context
+	calls   atomic.Int32
+	release chan struct{}
+}
+
+func (b *reconnectAdmissionBarrier) Done() <-chan struct{} {
+	if b.calls.Add(1) == 2 {
+		select {
+		case <-b.release:
+		case <-b.Context.Done():
+		}
+	}
+	return b.Context.Done()
+}
+
+func TestReconnectDenialAfterFirstFragment(t *testing.T) {
+	for _, op := range []uint32{mdsproto.SessionClose, mdsproto.SessionReject} {
+		c, lost, peers, ctx := lostCephFSSession(t, 4096)
+		m, err := Open(ctx, c, Target{FilesystemID: 7, Rank: 0, Address: "v2:192.0.2.1:6805/0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		peer := <-peers
+		state := ReconnectState{MaxMessageSize: 1024}
+		for i := range 6 {
+			state.Caps = append(state.Caps, cephmds.CapReconnect{Ino: uint64(i + 1), CapID: uint64(i + 1), Path: strings.Repeat("p", 600)})
+		}
+		barrier := &reconnectAdmissionBarrier{Context: ctx, release: make(chan struct{})}
+		result := make(chan error, 1)
+		go func() {
+			_, _, err := m.ReconnectSession(barrier, lost, state, SessionOptions{RenewInterval: time.Hour})
+			result <- err
+		}()
+		if _, _, more, err := mdsproto.DecodeReconnect(peer.next(t), 0); err != nil || !more {
+			t.Fatal("expected a partial reconnect", err)
+		}
+		client.Of(c).Mu.Lock()
+		opening := m.cephfs
+		client.Of(c).Mu.Unlock()
+		peer.send(t, mdsSessionReply(op, 0))
+		mdsAdmissionAwait(t, opening.done)
+		close(barrier.release)
+		err = <-result
+		var unknown *messenger.OutcomeUnknownError
+		var rejected *SessionRejectedError
+		if errors.As(err, &unknown) || op == mdsproto.SessionClose && !errors.Is(err, ErrSessionReconnectDenied) || op == mdsproto.SessionReject && !errors.As(err, &rejected) {
+			t.Fatalf("confirmed reconnect refusal %d: %v", op, err)
+		}
+	}
 }

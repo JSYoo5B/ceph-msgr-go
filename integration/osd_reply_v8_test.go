@@ -72,7 +72,7 @@ func checkReplyV8Vector(t *testing.T, reply osd.Reply, request osd.Request, rout
 	var joined []byte
 	for i, op := range reply.Operations {
 		wanted := request.Operations[i]
-		if op.Code != wanted.Code || op.Flags != uint32(wanted.Flags) || op.Result != results[i] || op.PayloadLength != uint32(len(op.Data)) {
+		if op.Code != wanted.Code || op.Flags != wanted.Flags || op.Result != results[i] || op.PayloadLength != uint32(len(op.Data)) {
 			t.Fatal("v8 packed operation/result/length differs", i, "opcode", op.Code, "flags", op.Flags, "result", op.Result, "expected", results[i], "payload", op.PayloadLength, "data length", len(op.Data))
 		}
 		joined = append(joined, op.Data...)

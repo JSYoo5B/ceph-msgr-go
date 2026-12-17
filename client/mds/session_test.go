@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"net"
 	"reflect"
 	"sync/atomic"
@@ -432,7 +433,7 @@ func TestMDSSessionAddressGuard(t *testing.T) {
 			peers <- peer
 			go peer.serve()
 		} else {
-			go func() { _ = mdsMockMonitor(server) }()
+			peertest.Run(t, server, func() error { return mdsMockMonitor(server) })
 		}
 		return client, nil
 	}

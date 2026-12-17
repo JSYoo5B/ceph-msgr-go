@@ -24,6 +24,7 @@ import (
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
@@ -117,7 +118,7 @@ type peeringReplica struct {
 	leases    int
 	repops    []peeringRepOp
 	raw       []uint16
-	sends     []*osd.ClusterSend
+	sends     []presence.Send
 	broke     bool
 }
 
@@ -135,7 +136,7 @@ func (r *peeringReplica) fail(format string, args ...any) {
 	r.mu.Unlock()
 }
 
-func (r *peeringReplica) sent(s *osd.ClusterSend, err error, what string) {
+func (r *peeringReplica) sent(s presence.Send, err error, what string) {
 	if err != nil {
 		r.fail("%s: %v", what, err)
 		return
@@ -183,7 +184,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 				r.fail("%v", err)
 				continue
 			}
-			s, err := m.ReplyQueryNotify(r.ctx, r.epoch(q.Query.EpochSent), info, r.past, 1) // PG_FEATURE_CLASSIC_ALL
+			s, err := m.ReplyQueryNotify(r.ctx, osd.QueryNotifyResponse{EpochSent: r.epoch(q.Query.EpochSent), Info: info, PastIntervals: r.past, PGFeatures: 1}) // PG_FEATURE_CLASSIC_ALL
 			r.sent(s, err, "notify")
 			r.mu.Lock()
 			r.notifies++
@@ -245,7 +246,7 @@ func (r *peeringReplica) peer(p *osd.ClusterPeer) {
 					return
 				}
 			}
-			s, err := m.ReplyRepOp(r.ctx, self, 0, r.epoch(op.MapEpoch), cephosd.OSDFlagOnDisk, op.Version)
+			s, err := m.ReplyRepOp(r.ctx, osd.RepOpResponse{From: self, Result: 0, MapEpoch: r.epoch(op.MapEpoch), AckType: cephosd.OSDFlagOnDisk, LastCompleteOnDisk: op.Version})
 			r.sent(s, err, "repop reply")
 		case m.UpdateLogMissing != nil:
 			s, err := m.ReplyUpdateLogMissing(r.ctx, -1, ceph.EVersion{})
@@ -418,12 +419,12 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	nonce := binary.LittleEndian.Uint32(nonceBytes[:])&0x3fffffff | 1
-	bind := func(name string) (net.Listener, osd.Address) {
+	bind := func(name string) (net.Listener, ceph.Address) {
 		l, err := net.Listen("tcp4", net.JoinHostPort(address.String(), "0"))
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		return l, osd.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
+		return l, ceph.Address{Type: 2, Nonce: nonce, Endpoint: netip.AddrPortFrom(address, uint16(l.Addr().(*net.TCPAddr).Port))}
 	}
 	publicListener, public := bind("public")
 	defer cleanuptest.Close(publicListener)
@@ -437,7 +438,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 
 	daemon, err := osd.Dial(ctx, osd.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []osd.Address{public},
+		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
 		ServiceTicketTTL: ttl, DialContext: dial,
 	})
 	if err != nil {
@@ -462,10 +463,10 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 
 	// Heartbeat listeners answer osd.0's pings.
 	start := time.Now()
-	advertised := map[osd.HeartbeatChannel]osd.Address{osd.HeartbeatBack: back, osd.HeartbeatFront: front}
+	advertised := map[osd.HeartbeatChannel]ceph.Address{osd.HeartbeatBack: back, osd.HeartbeatFront: front}
 	for channel, bound := range map[osd.HeartbeatChannel]net.Listener{osd.HeartbeatBack: backListener, osd.HeartbeatFront: frontListener} {
 		l, err := daemon.ListenHeartbeat(osd.HeartbeatListenerOptions{
-			Listener: bound, Channel: channel, Addresses: []osd.Address{advertised[channel]}, ConnectionMode: base.ConnectionMode,
+			Listener: bound, Channel: channel, Addresses: []ceph.Address{advertised[channel]}, ConnectionMode: base.ConnectionMode,
 			Authorize: func(_ context.Context, peer osd.HeartbeatIdentity) error {
 				if peer.Entity != "osd.0" || !peer.IdentityBound {
 					return errors.New("only the stock osd.0 is expected")
@@ -480,7 +481,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	}
 	// The public messenger admits nobody: the Go OSD is never primary.
 	publicPeers, err := daemon.ListenPeers(osd.PeerListenerOptions{
-		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []osd.Address{public}, ConnectionMode: base.ConnectionMode,
+		Listener: publicListener, Messenger: osd.MessengerPublic, Addresses: []ceph.Address{public}, ConnectionMode: base.ConnectionMode,
 		Authorize: func(context.Context, osd.PeerIdentity) error { return errors.New("no public peer is expected") },
 	})
 	if err != nil {
@@ -494,7 +495,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	var authorized []osd.ClusterIdentity
 	var authMu sync.Mutex
 	clusterPeers, err := daemon.Cluster(osd.ClusterOptions{
-		Listener: clusterListener, Addresses: []osd.Address{cluster}, ConnectionMode: base.ConnectionMode,
+		Listener: clusterListener, Addresses: []ceph.Address{cluster}, ConnectionMode: base.ConnectionMode,
 		Authorize: func(_ context.Context, peer osd.ClusterIdentity) error {
 			authMu.Lock()
 			authorized = append(authorized, peer)
@@ -514,7 +515,7 @@ func TestCephOSDRolePeeringIntegration(t *testing.T) {
 	// Boot.
 	held := store.newest()
 	if err := monitor.SendBoot(ctx, cephosd.OSDBoot{PaxosVersion: uint64(held), Superblock: encodeTestSuperblock(fsid, parseUUID(t, uuid), int32(id), held),
-		HBBackAddrs: []osd.Address{back}, ClusterAddrs: []osd.Address{cluster}, HBFrontAddrs: []osd.Address{front},
+		HBBackAddrs: []ceph.Address{back}, ClusterAddrs: []ceph.Address{cluster}, HBFrontAddrs: []ceph.Address{front},
 		Metadata: map[string]string{"hostname": "go-osd-role", "osd_objectstore": "memstore"}, OSDFeatures: stockX.Features}); err != nil {
 		t.Fatal("boot", err)
 	}

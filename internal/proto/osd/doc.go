@@ -88,4 +88,19 @@
 // complete incremental chain (src/osd/OSD.cc build_incremental_map_msg).
 // Without RADOS_BACKOFF the OSD may instead hold requests in its own queues,
 // so the absence of a backoff is no promise of prompt service.
+//
+// Failed operations and redirects carry no output. Earlier successful
+// operations may retain output when a later operation fails the vector.
+// For a write with RETURNVEC, the OSD checks each output size after
+// execution. It clears oversized outputs and reports -EOVERFLOW for those
+// operations and the vector. Other operations can retain validated output
+// on either side of the overflow, even though the transaction did not
+// commit (Ceph v20.2.4 src/osd/PrimaryLogPG.cc, lines 4287-4322).
+// Two failures can retain bounded raw bytes (Ceph v20.2.4,
+// src/osd/PrimaryLogPG.cc). A terminal failed READ can retain data from
+// do_read's asynchronous EC path. FillInVerifyExtent::finish sets -EIO
+// and zero length on a digest mismatch without clearing the output buffer
+// (lines 5398-5418, 5874-5894). A failed CALL can retain method output
+// (method output length and RETURNVEC handling, lines 6257 and 4287-4306).
+// Neither exception establishes successful completion.
 package osd

@@ -5,10 +5,11 @@ import (
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"reflect"
-	"runtime"
+
 	"strings"
 	"testing"
 
@@ -479,15 +480,12 @@ func TestEncodeServerSessionRefusesBeforeBuilding(t *testing.T) {
 	path := strings.Repeat("p", big)
 	refusedWithoutCopy := func(name string, encode func() error) {
 		t.Helper()
-		var before, after runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&before)
-		err := encode()
-		runtime.ReadMemStats(&after)
+		var err error
+		measured := alloctest.Bytes(1, func() { err = encode() })
 		if !errors.Is(err, cephmds.ErrServerMessageContent) || !errors.Is(err, wire.ErrLimit) {
 			t.Fatal(name, err)
 		}
-		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64<<10 {
+		if allocated := measured; allocated > 64<<10 {
 			t.Fatalf("%s: %d bytes allocated before the refusal", name, allocated)
 		}
 	}

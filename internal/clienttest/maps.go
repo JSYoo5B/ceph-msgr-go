@@ -72,16 +72,35 @@ func MgrMap(epoch uint32, id uint64, port uint16) []byte {
 // MgrMapAddresses returns a MgrMap message front whose available active MGR
 // "a" has GlobalID id and addresses.
 func MgrMapAddresses(epoch uint32, id uint64, addresses []ceph.Address) []byte {
+	return ManagerMap(epoch, id, true, addresses)
+}
+
+// ManagerMap encodes the active and standby entries of a scripted MgrMap.
+func ManagerMap(epoch uint32, active uint64, available bool, addresses []ceph.Address, standbys ...uint64) []byte {
 	e := wire.Encoder{}
 	e.U32(epoch)
 	codec.EncodeAddresses(&e, addresses)
-	e.U64(id)
-	e.U8(1)
+	e.U64(active)
+	if available {
+		e.U8(1)
+	} else {
+		e.U8(0)
+	}
 	e.String("a")
-	e.U32(0) // no standby managers
-	e.U32(0) // enabled modules
-	e.U32(0) // services
-	e.U32(0) // available modules
+	e.U32(uint32(len(standbys)))
+	for _, gid := range standbys {
+		e.U64(gid)
+		info := wire.Encoder{}
+		info.U64(gid)
+		info.String("x")
+		info.U32(0)
+		info.U32(0)
+		info.U64(0)
+		e.Struct(4, 1, info.Data)
+	}
+	e.U32(0)
+	e.U32(0)
+	e.U32(0)
 	MgrMapTail(&e)
 	out := wire.Encoder{}
 	out.Struct(14, 6, e.Data)

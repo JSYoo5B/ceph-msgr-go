@@ -2,6 +2,7 @@ package messenger
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"net"
 	"net/netip"
@@ -40,6 +41,30 @@ func decodeReconnect(f transport.Frame) (reconnectFields, error) {
 	return r, d.Done()
 }
 
+func TestResumeScriptObservesUnexpectedClientIdent(t *testing.T) {
+	auth, fixture, err := freshMDSAuthorizer(cephx.AES256K, SecureMode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, peer := net.Pipe()
+	t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
+	cfg := freshMDSPeerDefaults()
+	unexpected := errors.New("resume script received CLIENT_IDENT")
+	cfg.Reconnect = func(f transport.Frame, _ *transport.Reader, _ *transport.Writer) error {
+		if f.Tag != transport.ClientIdent {
+			return errors.New("expected the deliberately fresh identification")
+		}
+		return unexpected
+	}
+	done := make(chan error, 1)
+	go func() { done <- freshMDSPeer(peer, fixture, SecureMode, cfg) }()
+	tr, err := testFreshMDS(t.Context(), client, ceph.Address{Type: 2}, 0, auth, SecureMode, 4096, time.Second, nil)
+	_ = client.Close()
+	if peerErr := <-done; !errors.Is(peerErr, unexpected) || tr != nil || err == nil {
+		t.Fatalf("fresh identification bypassed resume hook: peer %v, dial %v, admitted %t", peerErr, err, tr != nil)
+	}
+}
+
 func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.9:0")}}, ClientCookie: 5, ServerCookie: 17, GlobalSeq: 100, ConnectSeq: 0, InSeq: 9, Features: testFeatures, GlobalID: 42}
 	nativeWait := messengertest.NativeWaitFrame(t)
@@ -75,6 +100,9 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 		}},
 		"reset": {answers: []func(reconnectFields) (transport.Tag, []byte){
 			func(reconnectFields) (transport.Tag, []byte) { return transport.SessionReset, []byte{1} },
+		}, err: ErrSessionReset},
+		"partial reset": {answers: []func(reconnectFields) (transport.Tag, []byte){
+			func(reconnectFields) (transport.Tag, []byte) { return transport.SessionReset, []byte{0} },
 		}, err: ErrSessionReset},
 		"wait": {answers: []func(reconnectFields) (transport.Tag, []byte){
 			func(reconnectFields) (transport.Tag, []byte) { return nativeWait.Tag, nativeWait.Segments[0] },
@@ -123,7 +151,10 @@ func TestResumeHandshakeFollowsRetriesAndReset(t *testing.T) {
 				}
 				_ = client.Close()
 				if err := <-done; err != nil {
-					t.Logf("worker exited with %v", err)
+					t.Fatal("resume peer", err)
+				}
+				if len(seen) != len(tc.answers) {
+					t.Fatalf("observed %d reconnects, want %d", len(seen), len(tc.answers))
 				}
 				return
 			}
@@ -167,7 +198,7 @@ func newResumableSession(t *testing.T, resume func(context.Context, ResumeState)
 	t.Helper()
 	client, peer := net.Pipe()
 	state := ResumeState{Addresses: []ceph.Address{{Type: 2, Nonce: 1}}, ClientCookie: 1, ServerCookie: 2, GlobalSeq: 3, GlobalID: 42}
-	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0), Resume: state}, Config{Replies: testReplies, WriteTimeout: time.Second, Resume: resume, ResumeTimeout: 2 * time.Second, MaxUnacked: maxUnacked}, nil, nil)
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0), Resume: state}, Config{Replies: testReplies, WriteTimeout: time.Second, Resume: resume, ResumeTimeout: 2 * time.Second, MaxUnacked: maxUnacked})
 	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	return s, resumablePeer{r: transport.NewReader(peer, 0), w: transport.NewWriter(peer, 0), c: peer}
 }
@@ -207,7 +238,10 @@ func TestStatefulSessionResumesAndRetransmitsUnacknowledged(t *testing.T) {
 	if err := first.w.Write(transport.MessageFrame(message.Message{Sequence: 1, Type: 22, Front: []byte{7}})); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	ack, err := first.r.Read()
+	if err != nil || ack.Tag != transport.Ack || len(ack.Segments) != 1 || len(ack.Segments[0]) != 8 || binary.LittleEndian.Uint64(ack.Segments[0]) != 1 {
+		t.Fatalf("delivery ACK: %v, %v", ack, err)
+	}
 	_ = first.c.Close()
 	second := <-next
 	// PeerSequence 1: the call frame arrived; the Send frame is retransmitted

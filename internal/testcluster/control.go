@@ -86,10 +86,16 @@ func RequestControlInput(ctx context.Context, control, request, response string,
 	return requestControl(ctx, control, request, response, inputs, args)
 }
 
+// DaemonAction names a fixture operation. Pauses and resumes use DaemonLease.
+type DaemonAction string
+
 // ControlDaemonInput is ControlDaemon for a request that carries input files
 // (RequestControlInput).
-func ControlDaemonInput(ctx context.Context, control, action, daemon, name string, inputs ...ControlInput) error {
-	return RequestControlInput(ctx, control, action+"-"+daemon, daemon+"-"+action, inputs, name)
+func ControlDaemonInput(ctx context.Context, control string, action DaemonAction, daemon, name string, inputs ...ControlInput) error {
+	if action == "pause" || action == "resume" {
+		return fmt.Errorf("a %s of %s.%s is a daemon lease (DaemonLease), not a daemon action", action, daemon, name)
+	}
+	return RequestControlInput(ctx, control, string(action)+"-"+daemon, daemon+"-"+string(action), inputs, name)
 }
 
 func requestControl(ctx context.Context, control, request, response string, inputs []ControlInput, args []string) error {
@@ -193,11 +199,8 @@ func RestartMonitor(ctx context.Context, control, name string) error {
 // verify and other actions of a control). A pause is not an action: it is a
 // fixture-owned lease (DaemonLease), and a pause or resume action is
 // refused here, since the fixture no longer serves one.
-func ControlDaemon(ctx context.Context, control, action, daemon, name string) error {
-	if action == "pause" || action == "resume" {
-		return fmt.Errorf("a %s of %s.%s is a daemon lease (DaemonLease), not a daemon action", action, daemon, name)
-	}
-	return RequestControl(ctx, control, action+"-"+daemon, daemon+"-"+action, name)
+func ControlDaemon(ctx context.Context, control string, action DaemonAction, daemon, name string) error {
+	return ControlDaemonInput(ctx, control, action, daemon, name)
 }
 
 // controlWorkerError returns the first recorded controller/oracle error file.

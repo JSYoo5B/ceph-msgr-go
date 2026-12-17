@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -38,7 +37,8 @@ import (
 type listenerFixture struct {
 	mon      *daemontest.FakeMon
 	daemon   *Daemon
-	listener *presence.Listener
+	bound    net.Listener
+	listener presence.Listener
 	address  ceph.Address
 	ring     cephx.Key
 }
@@ -57,7 +57,7 @@ func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listene
 		t.Fatal(err)
 	}
 	f.daemon = d
-	ring, _ := clienttest.CredentialKey()
+	ring, _ := clienttest.CredentialKey(t)
 	f.ring = cephx.FromKey(ring)
 	bound, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -66,6 +66,7 @@ func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listene
 	endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
 	f.address = ceph.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
 	options.Listener = bound
+	f.bound = bound
 	if options.Addresses == nil {
 		options.Addresses = []ceph.Address{{Type: 2, Nonce: 31, Endpoint: endpoint}}
 	}
@@ -260,7 +261,7 @@ func TestMgrListenerBoundsHandshakesAndIsolatesSlowPeers(t *testing.T) {
 	_ = osd.Conn.Close()
 }
 
-func waitListener(t *testing.T, l *presence.Listener, ok func(presence.ListenerState) bool) presence.ListenerState {
+func waitListener(t *testing.T, l presence.Listener, ok func(presence.ListenerState) bool) presence.ListenerState {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -318,14 +319,14 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 	pending, _ := f.osd(t, daemontest.OSDPeerConfig{Osd: 2}) // published, never accepted
 	waitListener(t, f.listener, func(s presence.ListenerState) bool { return s.Pending == 1 && s.Handshakes == 1 })
 	waits := make(chan error, 2)
-	go func() { _, err := peer.Next(ctx); waits <- err }()
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		_, _ = f.listener.Accept(ctx)
-		_, err := f.listener.Accept(ctx)
-		waits <- err
-	}()
-	time.Sleep(100 * time.Millisecond)
+	next, accept := newWaitContext(ctx), newWaitContext(ctx)
+	go func() { _, err := peer.Next(next); waits <- err }()
+	next.wait(t)
+	if _, err := f.listener.Accept(ctx); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, err := f.listener.Accept(accept); waits <- err }()
+	accept.wait(t)
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Add(1)
@@ -449,7 +450,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	refusal, err := f.listener.WaitRefusal(ctx, 0)
-	if err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: MGR peer or pending-session limit reached") {
+	if err != nil || refusal.Stage != "authorization" || !errors.Is(refusal.Err, presence.ErrPeerLimit) {
 		t.Fatal("pending limit", refusal, err)
 	}
 	if _, err := f.listener.Accept(ctx); err != nil {
@@ -469,7 +470,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	}
 	// The peer sees the refusal before the listener records it, so read
 	// the record before reading State.
-	if refusal, err := f.listener.WaitRefusal(ctx, refusal.Sequence); err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: MGR peer or pending-session limit reached") {
+	if refusal, err := f.listener.WaitRefusal(ctx, refusal.Sequence); err != nil || refusal.Stage != "authorization" || !errors.Is(refusal.Err, presence.ErrPeerLimit) {
 		t.Fatal("peer limit", refusal, err)
 	}
 	if s := f.listener.State(); s.Peers != 2 || s.Accepted != 2 || s.Refused != 2 {
@@ -533,3 +534,30 @@ func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 // rawOnlyType is a message type the peer delivers raw only (no MGR daemon
 // message has it).
 const rawOnlyType = 0x7f0
+
+type waitContext struct {
+	context.Context
+	ready chan struct{}
+	calls int
+}
+
+func newWaitContext(ctx context.Context) *waitContext {
+	return &waitContext{Context: ctx, ready: make(chan struct{})}
+}
+
+// Next and Accept obtain Done for the dequeue check and again in the wait select.
+func (c *waitContext) Done() <-chan struct{} {
+	c.calls++
+	if c.calls == 2 {
+		close(c.ready)
+	}
+	return c.Context.Done()
+}
+func (c *waitContext) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-c.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter did not reach its select")
+	}
+}

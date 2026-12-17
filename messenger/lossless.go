@@ -10,16 +10,31 @@ import (
 	"net"
 	"slices"
 	"sync"
-	"sync/atomic"
+
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
+
+// LosslessPolicy selects restart and connection ownership rules.
+type LosslessPolicy uint8
+
+const (
+	// PeerReuse resets retained messages when a peer restarts.
+	PeerReuse LosslessPolicy = iota
+	// PeerNoReset retains messages and answers changed cookies with a partial reset.
+	PeerNoReset
+	// StatefulServer only accepts connections and requires a nil Dial.
+	StatefulServer
+	// BoundServer also requires the same authenticated entity and global ID on resume.
+	BoundServer
+)
+
+func (p LosslessPolicy) server() bool { return p == StatefulServer || p == BoundServer }
 
 // LosslessConfig configures the lossless sessions of one endpoint.
 type LosslessConfig struct {
@@ -48,27 +63,24 @@ type LosslessConfig struct {
 	// Dial opens a connection to a peer's msgr2 address.
 	Dial func(ctx context.Context, address ceph.Address) (net.Conn, error)
 	// HandshakeTimeout bounds one outgoing connection attempt; WriteTimeout
-	// one frame write.
+	// one frame write. Both default to ten seconds.
 	HandshakeTimeout, WriteTimeout time.Duration
 	// KeepaliveInterval and KeepaliveTimeout: KEEPALIVE2 is sent every
 	// interval, and a transport that received nothing for the timeout
-	// faults.
+	// faults. Defaults are 15 and 45 seconds respectively.
 	KeepaliveInterval, KeepaliveTimeout time.Duration
 	// InitialBackoff and MaxBackoff pace reconnection (defaults 0.2 s and
 	// 15 s, native ms_initial_backoff and ms_max_backoff).
 	InitialBackoff, MaxBackoff time.Duration
-	// MaxQueued bounds a link's queued and unacknowledged messages;
+	// MaxQueued defaults to 1024 and bounds a link's queued and unacknowledged messages;
 	// MaxInboundMessages and MaxInboundBytes its undelivered inbound ones
 	// (defaults 64 and MessageLimit). Each inbound message counts its
 	// segments plus 64 bytes. The byte bound refuses a message only behind
 	// others: one that MessageLimit admitted is always queued when nothing
 	// is undelivered.
 	MaxQueued, MaxInboundMessages, MaxInboundBytes int
-	// NoResetCheck selects native lossless_peer instead of
-	// lossless_peer_reuse: a reconnect with a different client cookie is
-	// answered with a partial SESSION_RESET, and a peer restart keeps the
-	// session's queued and written messages.
-	NoResetCheck bool
+	// Policy defaults to PeerReuse.
+	Policy LosslessPolicy
 	// Decode, when set, decodes each new inbound message (owned segments)
 	// before it is acknowledged; its value is LinkMessage.Decoded and an
 	// error closes the link with ErrLinkMessageRefused. It runs on the
@@ -82,14 +94,6 @@ type LosslessConfig struct {
 	// method of it may be called); at most one of the two is set.
 	Decode        func(message.Message) (any, error)
 	DecodeSession func(*Link, LinkIdentity, message.Message) (any, error)
-	// ServerOnly selects native stateful_server: this endpoint never
-	// connects (see the package documentation). Dial must be nil and
-	// NoResetCheck false.
-	ServerOnly bool
-	// SameEntity refuses, without a frame, an accepted connection that
-	// would continue a link whose current session was accepted when its
-	// authentication names another entity or global ID (ErrPeerIdentity).
-	SameEntity bool
 }
 
 var (
@@ -110,18 +114,19 @@ var (
 	ErrLinkMessageRefused = errors.New("ceph messenger: lossless peer message refused")
 
 	errSuperseded = errors.New("ceph messenger: connection attempt superseded")
-	errLinkWait   = errors.New("ceph messenger: peer answered WAIT")
+	// ErrLinkWait means the peer asked this dial to yield to a competing connection.
+	ErrLinkWait = errors.New("ceph messenger: peer answered WAIT")
 )
 
 // Lossless holds the lossless sessions of one endpoint. It is safe for
 // concurrent use.
 type Lossless struct {
-	config    LosslessConfig
-	self      ceph.Address
-	globalSeq atomic.Uint64
-	ctx       context.Context
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
+	config   LosslessConfig
+	self     ceph.Address
+	instance *Instance
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
 
 	mu     sync.Mutex
 	links  map[ceph.Address]*Link
@@ -167,33 +172,27 @@ func NewLossless(config LosslessConfig) (*Lossless, error) {
 	if config.Decode != nil && config.DecodeSession != nil {
 		return nil, errors.New("ceph messenger: a lossless session has one decoder")
 	}
-	if config.ServerOnly && (config.Dial != nil || config.NoResetCheck) {
-		return nil, errors.New("ceph messenger: a server-only lossless session neither dials nor drops the reset check")
+	if config.MaxQueued < 0 || config.MaxInboundMessages < 0 {
+		return nil, errors.New("ceph messenger: negative lossless queue bound")
+	}
+	if config.Policy > BoundServer || (config.Policy.server() && config.Dial != nil) {
+		return nil, errors.New("ceph messenger: invalid lossless policy or server dialer")
 	}
 	config.Addresses = slices.Clone(config.Addresses)
 	r := &Lossless{config: config, self: msgr2Of(config.Addresses), links: make(map[ceph.Address]*Link)}
-	var seed [8]byte
-	if _, err := rand.Read(seed[:]); err != nil {
+	instance, err := NewInstance()
+	if err != nil {
 		return nil, err
 	}
-	r.globalSeq.Store(binary.LittleEndian.Uint64(seed[:]) >> 2)
+	r.instance = instance
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	return r, nil
 }
 
 // NextGlobalSeq takes the endpoint's next global sequence, as native
 // AsyncMessenger::get_global_seq does for every identification.
-func (r *Lossless) NextGlobalSeq() uint64 { return r.nextGlobalSeq(0) }
-
-func (r *Lossless) nextGlobalSeq(floor uint64) uint64 {
-	for {
-		current := r.globalSeq.Load()
-		next := max(current, floor) + 1
-		if r.globalSeq.CompareAndSwap(current, next) {
-			return next
-		}
-	}
-}
+// Zero signals exhaustion. Accept refuses it before sending SERVER_IDENT.
+func (r *Lossless) NextGlobalSeq() uint64 { seq, _ := r.instance.nextGlobalSeq(0); return seq }
 
 // LinkKey is the key a Lossless registry holds a peer's link under: the
 // msgr2 entry of its address vector, else its first entry. Callers that
@@ -482,6 +481,9 @@ func (l *Link) resetSessionLocked(cause error) {
 }
 
 func (l *Link) closeLocked(cause error) {
+	if cause == nil {
+		cause = ErrClosed
+	}
 	if l.state == linkClosed {
 		return
 	}
@@ -522,7 +524,7 @@ func (l *Link) faultLocked(attempt uint64) {
 	fromReady := l.state == linkReady
 	l.dropTransportLocked()
 	l.requeueLocked()
-	if len(l.queue) == 0 || l.reg.config.ServerOnly {
+	if len(l.queue) == 0 || l.reg.config.Policy.server() {
 		// Native policy.server goes to standby even with messages queued.
 		l.state = linkStandby
 		l.signal()
@@ -569,7 +571,7 @@ func (l *Link) redial(attempt uint64, afterWait bool) {
 		if owned, closed := l.attemptFailed(attempt, err, false); !owned || closed {
 			return
 		}
-		if errors.Is(err, errLinkWait) {
+		if errors.Is(err, ErrLinkWait) {
 			delay = cfg.MaxBackoff
 		} else {
 			delay = backoff
@@ -613,7 +615,7 @@ func (l *Link) attemptFailed(attempt uint64, err error, final bool) (owned, clos
 // terminalLinkError reports a failure that retrying cannot change.
 func terminalLinkError(err error) bool {
 	var refusal *ceph.AuthenticationError
-	return errors.As(err, &refusal) || errors.Is(err, ceph.ErrFeatures) || errors.Is(err, ErrClosed)
+	return errors.As(err, &refusal) || errors.Is(err, ceph.ErrFeatures) || errors.Is(err, ErrSessionPolicy) || errors.Is(err, errGlobalSeqExhausted) || errors.Is(err, ErrClosed)
 }
 
 func newCookie() (uint64, error) {
@@ -640,9 +642,10 @@ func newCookie() (uint64, error) {
 // as one that already existed (the acceptor admitted the peer). A link
 // that closes before it was admitted is replaced as if none existed. ctx
 // and Close both end the attempt and admit's context, and Close returns
-// only after the attempt has.
+// only after the attempt has. ErrLinkWait means a competing connection
+// won the race before this dial could publish a link.
 func (r *Lossless) Dial(ctx context.Context, target []ceph.Address, admit func(context.Context, LinkIdentity) error) (*Link, error) {
-	if r.config.ServerOnly {
+	if r.config.Policy.server() {
 		return nil, errors.New("ceph messenger: a server-only lossless session does not dial")
 	}
 	if len(target) == 0 || !msgr2Of(target).Endpoint.IsValid() {
@@ -753,7 +756,7 @@ func (r *Lossless) Live(addresses []ceph.Address) bool {
 // if one exists, with cause: its queued messages finish as not sent and its
 // written ones as uncertain, as native mark_down discards a connection's
 // queues. A later connection from or to the peer begins a new link. It
-// reports whether an open link was closed.
+// reports whether an open link was closed. A nil cause means ErrClosed.
 func (r *Lossless) MarkDown(addresses []ceph.Address, cause error) bool {
 	r.mu.Lock()
 	l := r.links[msgr2Of(addresses)]
@@ -902,7 +905,11 @@ func (l *Link) firstFrame(attempt uint64) (transport.Frame, error) {
 	if !l.ownsLocked(attempt) {
 		return transport.Frame{}, errSuperseded
 	}
-	l.globalSeq = l.reg.nextGlobalSeq(0)
+	var err error
+	l.globalSeq, err = l.reg.instance.nextGlobalSeq(0)
+	if err != nil {
+		return transport.Frame{}, err
+	}
 	if l.serverCookie != 0 {
 		return l.reconnectFrameLocked(), nil
 	}
@@ -910,14 +917,8 @@ func (l *Link) firstFrame(attempt uint64) (transport.Frame, error) {
 }
 
 func (l *Link) reconnectFrameLocked() transport.Frame {
-	e := wire.Encoder{}
-	codec.EncodeAddresses(&e, l.reg.config.Addresses)
-	e.U64(l.clientCookie)
-	e.U64(l.serverCookie)
-	e.U64(l.globalSeq)
-	e.U64(l.connectSeq)
-	e.U64(l.inSeq)
-	return transport.Frame{Tag: transport.SessionReconnect, Segments: [][]byte{e.Data}}
+	rc := reconnectRequest{l.reg.config.Addresses, l.clientCookie, l.serverCookie, l.globalSeq, l.connectSeq, l.inSeq}
+	return transport.Frame{Tag: transport.SessionReconnect, Segments: [][]byte{rc.payload()}}
 }
 
 func (l *Link) clientIdentLocked() (transport.Frame, error) {
@@ -935,16 +936,8 @@ func (l *Link) clientIdentLocked() (transport.Frame, error) {
 		name, epoch = cfg.NameOf()
 	}
 	l.identName, l.identEpoch = name, epoch
-	e := wire.Encoder{}
-	codec.EncodeAddresses(&e, cfg.Addresses)
-	codec.EncodeAddress(&e, l.target)
-	e.U64(name)
-	e.U64(l.globalSeq)
-	e.U64(cfg.Supported)
-	e.U64(cfg.Required)
-	e.U64(0)
-	e.U64(l.clientCookie)
-	return transport.Frame{Tag: transport.ClientIdent, Segments: [][]byte{e.Data}}, nil
+	ident := clientIdentification{cfg.Addresses, l.target, name, l.globalSeq, cfg.Supported, cfg.Required, 0, l.clientCookie}
+	return transport.Frame{Tag: transport.ClientIdent, Segments: [][]byte{ident.payload()}}, nil
 }
 
 // answer handles one frame answering CLIENT_IDENT or SESSION_RECONNECT:
@@ -960,18 +953,16 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 	}
 	switch f.Tag {
 	case transport.ServerIdent:
-		addresses := codec.DecodeAddresses(d)
-		gid, globalSeq := d.U64(), d.U64()
-		supported, required := d.U64(), d.U64()
-		flags, cookie := d.U64(), d.U64()
-		if err := d.Done(); err != nil {
-			return transport.Frame{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
+		id, err := decodeServerIdentification(d)
+		if err != nil {
+			return transport.Frame{}, nil, err
 		}
+		addresses, gid, globalSeq, supported, required, flags, cookie := id.addresses, id.name, id.globalSeq, id.supported, id.required, id.flags, id.cookie
 		if !slices.Contains(addresses, l.target) {
 			return transport.Frame{}, nil, fmt.Errorf("%w: server identification does not include the target", transport.ErrAuthentication)
 		}
 		if flags != 0 || cookie == 0 {
-			return transport.Frame{}, nil, fmt.Errorf("%w: a lossless session requires flags 0 and a server cookie, got flags %#x", ceph.ErrFeatures, flags)
+			return transport.Frame{}, nil, fmt.Errorf("%w: a lossless session requires flags 0 and a server cookie, got flags %#x", ErrSessionPolicy, flags)
 		}
 		if cfg.Required&^supported != 0 || required&^cfg.Supported != 0 {
 			return transport.Frame{}, nil, fmt.Errorf("%w: peer supports %#x, requires %#x", ceph.ErrFeatures, supported, required)
@@ -979,38 +970,29 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 		features := supported & cfg.Supported
 		l.pending = connectResult{serverCookie: cookie, identity: LinkIdentity{Dialed: true, PeerID: gid, Addresses: addresses, PeerGlobalSeq: globalSeq, Features: features, Name: l.identName, NameEpoch: l.identEpoch}}
 		return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: features}, nil
-	case transport.SessionReconnectOK:
-		seq := d.U64()
-		if err := d.Done(); err != nil {
-			return transport.Frame{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	case transport.SessionReconnectOK, transport.SessionRetry, transport.SessionRetryGlobal, transport.SessionReset:
+		reply, err := decodeReconnectAnswer(f.Tag, d, l.reg.instance, true)
+		if err != nil {
+			return transport.Frame{}, nil, err
 		}
-		if seq > l.sentUpToLocked() {
-			// Received more than was ever written: the attempt fails
-			// before any session state changes.
-			return transport.Frame{}, nil, fmt.Errorf("%w: reconnect acknowledges sequence %d, never written", message.ErrFrame, seq)
+		switch f.Tag {
+		case transport.SessionReconnectOK:
+			seq := reply.sequence
+			if seq > l.sentUpToLocked() {
+				// Received more than was ever written: the attempt fails
+				// before any session state changes.
+				return transport.Frame{}, nil, fmt.Errorf("%w: reconnect acknowledges sequence %d, never written", message.ErrFrame, seq)
+			}
+			l.pending = connectResult{resume: true, peerSeq: seq}
+			return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: l.identity.Features}, nil
+		case transport.SessionRetry:
+			l.connectSeq = reply.sequence
+			return l.reconnectFrameLocked(), nil, nil
+		case transport.SessionRetryGlobal:
+			l.globalSeq = reply.sequence
+			return l.reconnectFrameLocked(), nil, nil
 		}
-		l.pending = connectResult{resume: true, peerSeq: seq}
-		return transport.Frame{}, &Transport{GlobalID: channel.globalID, Features: l.identity.Features}, nil
-	case transport.SessionRetry:
-		seq := d.U64()
-		if err := d.Done(); err != nil || seq == ^uint64(0) {
-			return transport.Frame{}, nil, fmt.Errorf("%w: invalid session retry", message.ErrFrame)
-		}
-		l.connectSeq = seq + 1
-		return l.reconnectFrameLocked(), nil, nil
-	case transport.SessionRetryGlobal:
-		seq := d.U64()
-		if err := d.Done(); err != nil || seq == ^uint64(0) {
-			return transport.Frame{}, nil, fmt.Errorf("%w: invalid global session retry", message.ErrFrame)
-		}
-		l.globalSeq = l.reg.nextGlobalSeq(seq)
-		return l.reconnectFrameLocked(), nil, nil
-	case transport.SessionReset:
-		full := d.Bool()
-		if err := d.Done(); err != nil {
-			return transport.Frame{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
-		}
-		if full {
+		if reply.full {
 			l.resetSessionLocked(ErrPeerReset)
 		} else {
 			l.serverCookie, l.connectSeq, l.inSeq = 0, 0, 0
@@ -1023,7 +1005,7 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 		if err := d.Done(); err != nil {
 			return transport.Frame{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
 		}
-		return transport.Frame{}, nil, errLinkWait
+		return transport.Frame{}, nil, ErrLinkWait
 	case transport.IdentMissingFeatures:
 		missing := d.U64()
 		if err := d.Done(); err != nil {
@@ -1071,12 +1053,9 @@ type reconnectRequest struct {
 // reconnectLossless decides a SESSION_RECONNECT on an accepted connection:
 // resumed reports a claimed session (RECONNECT_OK follows).
 func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, error) {
-	var rc reconnectRequest
-	rc.addresses = codec.DecodeAddresses(d)
-	rc.clientCookie, rc.serverCookie = d.U64(), d.U64()
-	rc.globalSeq, rc.connectSeq, rc.messageSeq = d.U64(), d.U64(), d.U64()
-	if err := d.Done(); err != nil {
-		return false, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	rc, err := decodeReconnectRequest(d)
+	if err != nil {
+		return false, err
 	}
 	if len(rc.addresses) == 0 || rc.addresses[0] == (ceph.Address{}) {
 		return false, fmt.Errorf("%w: session reconnect has no address", message.ErrFrame)
@@ -1109,7 +1088,7 @@ func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, erro
 }
 
 // reconnect is native handle_reconnect; auth is the connection's verified
-// authentication (SameEntity).
+// authentication (BoundServer).
 func (r *Lossless) reconnect(rc reconnectRequest, auth PeerAuth) (*linkClaim, answerFrame, error) {
 	key := msgr2Of(rc.addresses)
 	r.mu.Lock()
@@ -1138,7 +1117,7 @@ func (r *Lossless) reconnect(rc reconnectRequest, auth PeerAuth) (*linkClaim, an
 	case l.clientCookie != rc.clientCookie:
 		// Native ResetFrame::Encode(policy.resetcheck).
 		full := byte(1)
-		if r.config.NoResetCheck {
+		if r.config.Policy == PeerNoReset {
 			full = 0
 		}
 		return nil, answerFrame{transport.SessionReset, []byte{full}}, nil
@@ -1148,7 +1127,7 @@ func (r *Lossless) reconnect(rc reconnectRequest, auth PeerAuth) (*linkClaim, an
 		return nil, answerFrame{transport.SessionRetryGlobal, u64Payload(l.peerGlobalSeq)}, nil
 	case l.connectSeq > rc.connectSeq:
 		return nil, answerFrame{transport.SessionRetry, u64Payload(l.connectSeq)}, nil
-	case l.connectSeq == rc.connectSeq && addrLess(r.self, key) && !r.config.ServerOnly:
+	case l.connectSeq == rc.connectSeq && addrLess(r.self, key) && !r.config.Policy.server():
 		return nil, answerFrame{transport.Wait, nil}, nil
 	case rc.messageSeq > l.sentUpToLocked():
 		// The peer claims messages this side never wrote: close the
@@ -1169,6 +1148,10 @@ func (r *Lossless) reconnect(rc reconnectRequest, auth PeerAuth) (*linkClaim, an
 // CLIENT_IDENT. A nil claim with a nil error is answered by the frame; a
 // nil claim with an error closes the connection without one.
 func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, error) {
+	seq, err := r.instance.nextGlobalSeq(0)
+	if err != nil {
+		return nil, answerFrame{}, err
+	}
 	key := msgr2Of(peer.Addresses)
 	r.mu.Lock()
 	if r.closed {
@@ -1214,10 +1197,10 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 			return nil, answerFrame{}, fmt.Errorf("%w: stale global sequence %d", ErrLosslessRace, peer.PeerGlobalSeq)
 		case l.serverCookie != 0 && cookieChanged:
 			restarted = true
-			if !r.config.NoResetCheck {
+			if r.config.Policy != PeerNoReset {
 				l.resetSessionLocked(ErrPeerReset)
 			}
-		case l.clientCookie == peer.PeerCookie, live, r.config.ServerOnly:
+		case l.clientCookie == peer.PeerCookie, live, r.config.Policy.server():
 			// Under policy.server the incoming connection wins a race.
 		case !addrLess(key, r.self):
 			return nil, answerFrame{transport.Wait, nil}, nil
@@ -1237,13 +1220,13 @@ func (r *Lossless) clientIdent(peer AcceptedPeer) (*linkClaim, answerFrame, erro
 	l.inSeq = 0
 	l.serverCookie = cookie
 	l.signal()
-	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, restarted: restarted, serverCookie: cookie, globalSeq: r.nextGlobalSeq(0)}, answerFrame{}, nil
+	return &linkClaim{link: l, attempt: l.attempt, fresh: fresh, admits: l.admitting, restarted: restarted, serverCookie: cookie, globalSeq: seq}, answerFrame{}, nil
 }
 
-// sameEntityLocked is the SameEntity check of an accepted connection
+// sameEntityLocked is the BoundServer check of an accepted connection
 // continuing l (l.mu held).
 func (r *Lossless) sameEntityLocked(l *Link, auth PeerAuth) error {
-	if !r.config.SameEntity || l.identity.Dialed || l.identity.Generation == 0 {
+	if r.config.Policy != BoundServer || l.identity.Dialed || l.identity.Generation == 0 {
 		return nil
 	}
 	held := l.identity.Auth
@@ -1581,7 +1564,7 @@ func (l *Link) Send(ctx context.Context, generation uint64, m message.Message) (
 		return nil, err
 	}
 	l.queue = append(l.queue, o)
-	if l.state == linkStandby && !l.reg.config.ServerOnly {
+	if l.state == linkStandby && !l.reg.config.Policy.server() {
 		if l.serverCookie != 0 {
 			l.connectSeq++
 		}
@@ -1679,7 +1662,7 @@ func (l *Link) Break() {
 func (l *Link) Close() { l.CloseWith(ErrClosed) }
 
 // CloseWith ends the link as Close does, with cause, unless it has
-// already closed.
+// already closed. A nil cause means ErrClosed.
 func (l *Link) CloseWith(cause error) {
 	l.mu.Lock()
 	l.closeLocked(cause)

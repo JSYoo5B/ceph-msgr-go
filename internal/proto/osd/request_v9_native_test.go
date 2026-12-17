@@ -46,7 +46,7 @@ func TestRequestV9MatchesFreshNativeCanonicalEncoder(t *testing.T) {
 			} else {
 				input := nativeV8Request(kind)
 				input.Object = "v9-codec"
-				got, err = EncodeRequestV9(V9Request(input), requestV9NativeFeatures, wire.DefaultLimit)
+				got, err = EncodeRequestV9(input, requestV9NativeFeatures, wire.DefaultLimit)
 			}
 			if err != nil {
 				t.Fatal(err)

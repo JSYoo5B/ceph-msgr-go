@@ -21,6 +21,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -125,11 +126,12 @@ type logTestOwnerKey struct{}
 // Authentication/framing reuse the existing synthetic peer. MLog bytes and
 // subscription observations are independent of the product log codec. One
 // writer owns server sequence numbers and secure nonces, including replies.
-func (p *logTestPeer) serve(early bool) {
+func (p *logTestPeer) serve(t testing.TB, early bool) {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1})
 	if err != nil {
+		peertest.Check(t, err)
 		return
 	}
 	type incoming struct {
@@ -304,7 +306,7 @@ func logTestFixture(t *testing.T, configure ...func(int, *logTestPeer)) (*Client
 		all = append(all, p)
 		mu.Unlock()
 		peers <- p
-		go p.serve(index != 0)
+		go p.serve(t, index != 0)
 		return client, nil
 	}
 	c, err := Dial(ctx, options)

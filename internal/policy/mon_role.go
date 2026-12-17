@@ -6,7 +6,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
@@ -85,52 +84,43 @@ import (
 
 const (
 	// MonPeerFeatures is what a MON-role endpoint advertises to a MON peer.
-	MonPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<14 | 1<<16 | 1<<20 | 1<<21 | 1<<31 | 1<<33 | 1<<39 | 1<<49 | 1<<50
+	MonPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureServerKraken | 1<<ceph.FeatureOSDRepOpMLCOD | 1<<ceph.FeatureServerPacific | 1<<ceph.FeatureServerLuminous | 1<<ceph.FeatureServerReef | 1<<ceph.FeatureServerQuincy | 1<<ceph.FeatureOSDMapEnc | 1<<ceph.FeatureServerSquid | 1<<ceph.FeatureServerTentacle
 	// MonPeerRequiredFeatures is SERVER_LUMINOUS (21) and MSG_ADDR2.
-	MonPeerRequiredFeatures uint64 = 1<<21 | messenger.RequiredFeatures
+	MonPeerRequiredFeatures uint64 = 1<<ceph.FeatureServerLuminous | messenger.RequiredFeatures
 	// MonClientPeerFeatures is what a MON acceptor advertises to a client.
-	MonClientPeerFeatures uint64 = Features | 1<<9 | 1<<11 | 1<<12 | 1<<13 | 1<<29
+	MonClientPeerFeatures uint64 = Features | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDReplyMux | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureMDSEnc
 	// MonClientPeerRequiredFeatures is the stateless_server(0) mask.
 	MonClientPeerRequiredFeatures uint64 = messenger.RequiredFeatures
 	// MonOSDPeerFeatures is what a MON acceptor advertises to an OSD.
-	MonOSDPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<0 | 1<<9 | 1<<11 | 1<<13
+	MonOSDPeerFeatures uint64 = Features | monAdmissionFeatures | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc
 	// MonMDSPeerFeatures is what a MON acceptor advertises to an MDS.
-	MonMDSPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<11 | 1<<13 | 1<<29
+	MonMDSPeerFeatures uint64 = Features | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc | 1<<ceph.FeatureMDSEnc
 	// MonMgrPeerFeatures is what a MON acceptor advertises to a MGR.
-	MonMgrPeerFeatures uint64 = Features | 1<<9 | 1<<11 | 1<<13
+	MonMgrPeerFeatures uint64 = Features | 1<<ceph.FeaturePGID64 | 1<<ceph.FeaturePGPool3 | 1<<ceph.FeatureOSDEnc
 	// MonMgrcFeatures is what the mon-mgrc messenger advertises to a MGR.
-	MonMgrcFeatures uint64 = Features | 1<<0 | 1<<9
+	MonMgrcFeatures uint64 = Features | 1<<ceph.FeatureUID | 1<<ceph.FeaturePGID64
 )
 
 // MonRoleAuth presents a MON-role authorizer (cephx.NewMonPeerAuthorizer or
 // cephx.NewMonMgrAuthorizer): HELLO entity type MON and the rank as the
 // CLIENT_IDENT numeric name, as a MON's messengers (entity MON(rank)) do.
-type MonRoleAuth struct {
-	Authorizer *cephx.Authorizer
-	Rank       uint64
-}
-
-func (a MonRoleAuth) entityType() uint8               { return uint8(ceph.EntityTypeMon) }
-func (a MonRoleAuth) clientIdentName() (uint64, bool) { return a.Rank, true }
-func (a MonRoleAuth) Method() uint32                  { return ceph.AuthMethodCephX }
-func (a MonRoleAuth) Initial() ([]byte, error)        { return a.Authorizer.Payload(nil) }
-func (a MonRoleAuth) More(p []byte) ([]byte, error)   { return a.Authorizer.Payload(p) }
-func (a MonRoleAuth) Done(_ uint64, p []byte, requireSecret bool) (messenger.SessionKey, []byte, error) {
-	secret, err := a.Authorizer.Finish(p, requireSecret)
-	return a.Authorizer.Key(), secret, err
+func MonRoleAuth(a *cephx.Authorizer, rank uint64) ServiceAuth {
+	return ServiceAuth{Authorizer: a, entity: uint8(ceph.EntityTypeMon), rank: rank}
 }
 
 // HandshakeMonMgrc connects the mon-mgrc messenger of instance to a MGR at
 // target: CLIENT_IDENT with flags 0, a nonzero cookie and MonMgrcFeatures,
-// admitted only by a LOSSY SERVER_IDENT. A nonzero mgrGID must equal the
+// admitted only by a LOSSY SERVER_IDENT. If set, o.PeerID must match the
 // SERVER_IDENT numeric name. It takes ownership of conn.
-func HandshakeMonMgrc(ctx context.Context, conn net.Conn, target ceph.Address, mgrGID uint64, auth MonRoleAuth, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance) (*messenger.Transport, error) {
-	if instance == nil || auth.Authorizer == nil {
+func HandshakeMonMgrc(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Transport, error) {
+	auth, ok := o.Auth.(ServiceAuth)
+	if o.Instance == nil || !ok || auth.Authorizer == nil || auth.entity != uint8(ceph.EntityTypeMon) {
 		_ = conn.Close()
-		return nil, errors.New("ceph messenger: mon-mgrc needs an instance and an authorizer")
+		return nil, errors.New("ceph messenger: mon-mgrc needs an instance and a MON authorizer")
 	}
-	config := lossyConfig(target, uint8(ceph.EntityTypeMgr), mgrGID, auth, mode, limit, timeout)
+	o.Role = uint8(ceph.EntityTypeMgr)
+	config := lossyConfig(o)
 	config.Supported, config.Required = MonMgrcFeatures, messenger.RequiredFeatures
-	config.Policy, config.Instance = messenger.DefaultClient, instance
+	config.Policy, config.Instance = messenger.DefaultClient, o.Instance
 	return messenger.Dial(ctx, conn, config)
 }

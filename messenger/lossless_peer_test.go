@@ -18,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
-// The lossless_peer policy (LosslessConfig.NoResetCheck), which OSD cluster
+// The lossless_peer policy (PeerNoReset), which OSD cluster
 // sessions use, between two Go endpoints of the MON-role harness: what
 // differs from lossless_peer_reuse is the answer to a reconnect with a
 // different client cookie (a partial reset) and a restarted peer that keeps
@@ -31,7 +31,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 	for _, noReset := range []bool{false, true} {
 		reg := func() *Lossless {
 			r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Addresses: []ceph.Address{low}, Supported: testPeerFeatures,
-				Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, NoResetCheck: noReset})
+				Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: map[bool]LosslessPolicy{true: PeerNoReset}[noReset]})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,11 +93,11 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 // osdPeerPair is two harness endpoints under lossless_peer; b's dials fail
 // while down is set, so its queued messages wait for a's next CLIENT_IDENT.
 func osdPeerPair(t *testing.T, seed byte) (a, b *monEndpoint, down *atomic.Bool) {
-	key := messengertest.Key(cephx.AES256K, seed)
+	key := messengertest.Key(t, cephx.AES256K, seed)
 	down = new(atomic.Bool)
-	a = newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.NoResetCheck = true })
+	a = newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.Policy = PeerNoReset })
 	b = newMonEndpoint(t, 1, key, func(c *LosslessConfig) {
-		c.NoResetCheck = true
+		c.Policy = PeerNoReset
 		dial := c.Dial
 		c.Dial = func(ctx context.Context, address ceph.Address) (net.Conn, error) {
 			if down.Load() {
@@ -150,7 +150,7 @@ func TestLosslessPeerRestartCarriesQueuedMessages(t *testing.T) {
 	}
 	// The restarted peer's global sequence is above the session's, as a
 	// peer whose global sequence survived its restart would present.
-	a.registry().globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
+	a.registry().instance.globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
 	la := a.dial(t, b)
 	if m := next(t, la); m.Generation != 1 || m.Message.Front[0] != 2 {
 		t.Fatalf("carried message %+v", m)
@@ -198,7 +198,7 @@ func TestLosslessPeerClearlyRestartedDropsTheQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.registry().globalSeq.Store(lb.State().Identity.PeerGlobalSeq / 2)
+	a.registry().instance.globalSeq.Store(lb.State().Identity.PeerGlobalSeq / 2)
 	la := a.dial(t, b)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -232,7 +232,7 @@ func TestLosslessDecodeRefusalEndsTheLink(t *testing.T) {
 			return fmt.Sprint(m.Front[0]), nil
 		}
 	}
-	a, b := newMonEndpoint(t, 0, messengertest.Key(cephx.AES, 0x53), nil), newMonEndpoint(t, 1, messengertest.Key(cephx.AES, 0x53), decode)
+	a, b := newMonEndpoint(t, 0, messengertest.Key(t, cephx.AES, 0x53), nil), newMonEndpoint(t, 1, messengertest.Key(t, cephx.AES, 0x53), decode)
 	la := a.dial(t, b)
 	lb := b.published(t)
 	sendAcked(t, la, ping(7))

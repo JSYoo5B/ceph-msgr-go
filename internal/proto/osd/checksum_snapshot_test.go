@@ -28,7 +28,7 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/v%d", operation.name, version), func(t *testing.T) {
 				r := nativeV8Request("checksum")
 				r.Operations = []Operation{operation.op}
-				encode := func(r V8Request) (message.Message, error) {
+				encode := func(r RoutedRequest) (message.Message, error) {
 					if version == 6 {
 						return EncodeRequest(r.Request, oracleFeatures, 1024)
 					}
@@ -69,14 +69,14 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 				}
 				for _, tc := range []struct {
 					name string
-					edit func(*V8Request)
+					edit func(*RoutedRequest)
 				}{
-					{"SNAPDIR", func(r *V8Request) { r.ReadSnap = SnapDir }},
-					{"write seq", func(r *V8Request) { r.SnapSeq = 4 }},
-					{"write snaps", func(r *V8Request) { r.Snaps = []uint64{4} }},
-					{"write context", func(r *V8Request) { r.SnapSeq, r.Snaps = 4, []uint64{4} }},
-					{"ORDERSNAP", func(r *V8Request) { r.OrderSnap = true }},
-					{"rollback union", func(r *V8Request) { r.Operations[0].Snap = 4 }},
+					{"SNAPDIR", func(r *RoutedRequest) { r.ReadSnap = SnapDir }},
+					{"write seq", func(r *RoutedRequest) { r.SnapSeq = 4 }},
+					{"write snaps", func(r *RoutedRequest) { r.Snaps = []uint64{4} }},
+					{"write context", func(r *RoutedRequest) { r.SnapSeq, r.Snaps = 4, []uint64{4} }},
+					{"ORDERSNAP", func(r *RoutedRequest) { r.OrderSnap = true }},
+					{"rollback union", func(r *RoutedRequest) { r.Operations[0].Snap = 4 }},
 				} {
 					bad := r
 					bad.ReadSnap = 4
@@ -99,7 +99,7 @@ func TestReadMetadataSnapshotWireAndRestrictions(t *testing.T) {
 					// still violates their request scope. MAPEXT remains standalone.
 					compoundError = ErrRequest
 				}
-				if _, err := encode(V8Request{Request: Request{MapEpoch: 11, Locator: r.Locator, Object: r.Object, Hash: r.Hash, ReadSnap: 4, Operations: []Operation{r.Operations[0], {Code: ceph.OSDOpStat}}}, PG: r.PG, Shard: -1}); !errors.Is(err, compoundError) {
+				if _, err := encode(RoutedRequest{Request: Request{MapEpoch: 11, Locator: r.Locator, Object: r.Object, Hash: r.Hash, ReadSnap: 4, Operations: []Operation{r.Operations[0], {Code: ceph.OSDOpStat}}}, PG: r.PG, Shard: -1}); !errors.Is(err, compoundError) {
 					t.Fatal("snapshot metadata compound admitted", err)
 				}
 			})

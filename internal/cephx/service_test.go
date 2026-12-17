@@ -109,7 +109,7 @@ func TestServiceVerifierCompletesTheNativeChallengeInBothModes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, secure)
+			v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, ServiceOptions{Secure: secure})
 			first, err := a.Payload(nil)
 			if err != nil {
 				t.Fatal(err)
@@ -188,7 +188,7 @@ func TestServiceVerifierRefusesForeignAndTamperedAuthorizers(t *testing.T) {
 			f := newServiceFixture(t, kind, osdTicket())
 			a, _ := f.client.Authorizer(ceph.EntityTypeMgr)
 			first, _ := a.Payload(nil)
-			v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, true)
+			v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, ServiceOptions{Secure: true})
 			reply, done, err := v.Verify(m.mutate(first))
 			if reply != nil || done || refusalOf(t, err) != m.want {
 				t.Errorf("%s/%d: reply %v done %v err %v", m.name, kind, reply != nil, done, err)
@@ -205,13 +205,13 @@ func TestServiceVerifierBindsTheResponseToItsOwnHandshake(t *testing.T) {
 	a, _ := f.client.Authorizer(ceph.EntityTypeMgr)
 	first, _ := a.Payload(nil)
 	// A response computed for another handshake's challenge is refused.
-	other := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, true)
+	other := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, ServiceOptions{Secure: true})
 	otherChallenge, _, err := other.Verify(first)
 	if err != nil {
 		t.Fatal(err)
 	}
 	replayed, _ := a.Payload(otherChallenge)
-	v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, true)
+	v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, ServiceOptions{Secure: true})
 	v.random = bytes.NewReader(bytes.Repeat([]byte{9}, 128))
 	if _, _, err := v.Verify(first); err != nil {
 		t.Fatal(err)
@@ -222,7 +222,7 @@ func TestServiceVerifierBindsTheResponseToItsOwnHandshake(t *testing.T) {
 	// Another authorizer (new nonce) of the same ticket cannot finish this
 	// handshake, nor can a first-round authorizer without the challenge.
 	for name, want := range map[string]AuthorizerRefusal{"new nonce": RefusedDifferentRequest, "no challenge": RefusedChallenge} {
-		v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, true)
+		v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, ServiceOptions{Secure: true})
 		challenge, _, err := v.Verify(first)
 		if err != nil {
 			t.Fatal(err)
@@ -244,7 +244,7 @@ func TestServiceVerifierBindsTheResponseToItsOwnHandshake(t *testing.T) {
 	g.client.Tickets[ceph.EntityTypeMgr] = Ticket{Key: a.Key(), SecretID: 7, Blob: g.client.Tickets[ceph.EntityTypeMgr].Blob, Expires: time.Now().Add(time.Hour)}
 	b, _ := g.client.Authorizer(ceph.EntityTypeMgr)
 	b.nonce = a.nonce
-	v = NewServiceVerifier(ceph.EntityTypeMgr, func(uint64) (Key, bool) { return f.service, true }, true)
+	v = NewServiceVerifier(ceph.EntityTypeMgr, func(uint64) (Key, bool) { return f.service, true }, ServiceOptions{Secure: true})
 	challenge, _, err := v.Verify(first)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +259,7 @@ func TestServiceVerifierKeepsCapsAndAllowAllApartAndFailsClosed(t *testing.T) {
 	complete := func(spec serviceTicketSpec) (PeerTicket, error) {
 		f := newServiceFixture(t, AES, spec)
 		a, _ := f.client.Authorizer(ceph.EntityTypeMgr)
-		v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, false)
+		v := NewServiceVerifier(ceph.EntityTypeMgr, f.lookup, ServiceOptions{Secure: false})
 		first, _ := a.Payload(nil)
 		challenge, _, err := v.Verify(first)
 		if err != nil {

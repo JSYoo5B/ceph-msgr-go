@@ -13,14 +13,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-func enforceSnapEncode(version int, r V8Request) (message.Message, error) {
+func enforceSnapEncode(version int, r RoutedRequest) (message.Message, error) {
 	switch version {
 	case 6:
 		return EncodeRequest(r.Request, oracleFeatures, 4096)
 	case 8:
 		return EncodeRequestV8(r, v8OracleFeatures, 4096)
 	case 9:
-		return EncodeRequestV9(V9Request(r), v9UnitFeatures, 4096)
+		return EncodeRequestV9(r, v9UnitFeatures, 4096)
 	default:
 		panic("unsupported test version")
 	}
@@ -89,40 +89,40 @@ func TestEnforceSnapContextFalseKeepsRetainedNativeBytes(t *testing.T) {
 		t.Fatal("default v8 native bytes changed", err)
 	}
 	r.Object = "v9-codec"
-	got, err = EncodeRequestV9(V9Request(r), requestV9NativeFeatures, wire.DefaultLimit)
+	got, err = EncodeRequestV9(r, requestV9NativeFeatures, wire.DefaultLimit)
 	if err != nil || !bytes.Equal(got.Front, requestV9NativeSegment(t, "request-v9-native-snapshot", "front")) || !bytes.Equal(got.Data, requestV9NativeSegment(t, "request-v9-native-snapshot", "data")) {
 		t.Fatal("default v9 native bytes changed", err)
 	}
 }
 
 func TestEnforceSnapContextRejectsIgnoredOrInvalidSnapshotInputs(t *testing.T) {
-	cases := map[string]func(*V8Request){
-		"read": func(r *V8Request) { r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: 1}} },
-		"stat": func(r *V8Request) { r.Operations = []Operation{{Code: ceph.OSDOpStat}} },
-		"metadata-read": func(r *V8Request) {
+	cases := map[string]func(*RoutedRequest){
+		"read": func(r *RoutedRequest) { r.Operations = []Operation{{Code: ceph.OSDOpRead, Length: 1}} },
+		"stat": func(r *RoutedRequest) { r.Operations = []Operation{{Code: ceph.OSDOpStat}} },
+		"metadata-read": func(r *RoutedRequest) {
 			r.Operations = []Operation{{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 8}}}
 		},
-		"list-snaps": func(r *V8Request) {
+		"list-snaps": func(r *RoutedRequest) {
 			r.Operations = []Operation{{Code: ceph.OSDOpListSnaps, ListSnaps: ListSnapsInput{MaxOutputBytes: 128}}}
 		},
-		"list-watchers": func(r *V8Request) {
+		"list-watchers": func(r *RoutedRequest) {
 			r.Operations = []Operation{{Code: ceph.OSDOpListWatchers, ListWatchers: ListWatchersInput{MaxOutputBytes: 128}}}
 		},
-		"read-call": func(r *V8Request) {
+		"read-call": func(r *RoutedRequest) {
 			r.Operations = []Operation{{Code: ceph.OSDOpCall, Class: ClassInput{Class: "hello", Method: "say_hello", Mode: ClassRead, MaxOutputBytes: 8}}}
 		},
-		"watch": func(r *V8Request) {
+		"watch": func(r *RoutedRequest) {
 			r.Operations = []Operation{{Code: ceph.OSDOpWatch, Watch: cephosd.WatchInput{Cookie: 1, Action: cephosd.WatchRegister}}}
 		},
-		"notify": func(r *V8Request) {
+		"notify": func(r *RoutedRequest) {
 			r.Operations = []Operation{{Code: ceph.OSDOpNotify, Watch: cephosd.WatchInput{Cookie: 1, ProtocolVersion: 1}}}
 		},
-		"notify-ack": func(r *V8Request) {
+		"notify-ack": func(r *RoutedRequest) {
 			r.Operations = []Operation{{Code: ceph.OSDOpNotifyAck, Watch: cephosd.WatchInput{Cookie: 1, NotifyID: 2}}}
 		},
-		"write-snapshot": func(r *V8Request) { r.ReadSnap = 3 },
-		"ascending":      func(r *V8Request) { r.SnapSeq, r.Snaps = 7, []uint64{5, 7} },
-		"above-sequence": func(r *V8Request) { r.SnapSeq, r.Snaps = 5, []uint64{7} },
+		"write-snapshot": func(r *RoutedRequest) { r.ReadSnap = 3 },
+		"ascending":      func(r *RoutedRequest) { r.SnapSeq, r.Snaps = 7, []uint64{5, 7} },
+		"above-sequence": func(r *RoutedRequest) { r.SnapSeq, r.Snaps = 5, []uint64{7} },
 	}
 	for name, edit := range cases {
 		for _, version := range []int{6, 8, 9} {

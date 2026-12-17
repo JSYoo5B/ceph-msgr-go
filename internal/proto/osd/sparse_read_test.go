@@ -3,11 +3,12 @@ package osd
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"math"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -89,7 +90,7 @@ func TestSparseReadMalformedAndReplyBounds(t *testing.T) {
 	}
 	requested := sparseReadNativeRequest().Operations[0]
 	reply := OperationResult{Code: ceph.OSDOpSparseRead, Offset: 3, Length: 13, PayloadLength: uint32(len(valid)), Data: valid}
-	if err := ValidateSparseReadReply(requested, reply, true); err != nil {
+	if err := validateSparseReadReply(requested, reply, outputPolicy{success: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, change := range []func(*OperationResult){
@@ -108,29 +109,29 @@ func TestSparseReadMalformedAndReplyBounds(t *testing.T) {
 	} {
 		bad := reply
 		change(&bad)
-		if err := ValidateSparseReadReply(requested, bad, true); err == nil {
+		if err := validateSparseReadReply(requested, bad, outputPolicy{success: true}); err == nil {
 			t.Fatal("invalid sparse reply accepted", bad)
 		}
 	}
 	small := requested
 	small.SparseRead.MaxOutputBytes = 8
-	if err := ValidateSparseReadReply(small, reply, true); err == nil {
+	if err := validateSparseReadReply(small, reply, outputPolicy{success: true}); err == nil {
 		t.Fatal("budget ignored")
 	}
-	if err := ValidateSparseReadReply(requested, reply, false); err == nil {
+	if err := validateSparseReadReply(requested, reply, outputPolicy{success: false}); err == nil {
 		t.Fatal("failed output accepted")
 	}
 	empty := OperationResult{Code: ceph.OSDOpSparseRead, Offset: 3, Length: 0, PayloadLength: 8, Data: sparseReadBytes(nil)}
-	if err := ValidateSparseReadReply(requested, empty, true); err != nil {
+	if err := validateSparseReadReply(requested, empty, outputPolicy{success: true}); err != nil {
 		t.Fatal(err)
 	}
 	empty.Data = nil
 	empty.PayloadLength = 0
-	if err := ValidateSparseReadReply(requested, empty, true); err == nil {
+	if err := validateSparseReadReply(requested, empty, outputPolicy{success: true}); err == nil {
 		t.Fatal("missing successful buffer accepted")
 	}
 	empty.Length = requested.Length
-	if err := ValidateSparseReadReply(requested, empty, false); err != nil {
+	if err := validateSparseReadReply(requested, empty, outputPolicy{success: false}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -173,7 +174,7 @@ func TestDecodeFreshNativeSparseReadReplies(t *testing.T) {
 			if r.Result != tc.code || r.Object != "sparse-read-codec" || r.PG != (PG{Pool: 7, Seed: 0x11223344}) || r.MapEpoch != 11 || r.UserVersion != 19 || r.Operations[0].Length != tc.length {
 				t.Fatal("native metadata lost", r)
 			}
-			if err := ValidateSparseReadReply(sparseReadNativeRequest().Operations[0], r.Operations[0], tc.code == 0); err != nil {
+			if err := validateSparseReadReply(sparseReadNativeRequest().Operations[0], r.Operations[0], outputPolicy{success: tc.code == 0}); err != nil {
 				t.Fatal(err)
 			}
 			if tc.code == 0 {

@@ -1,20 +1,25 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
+
+// ErrIdentityChanged means the authenticated client identity has changed.
+var ErrIdentityChanged = errors.New("ceph: OSD connection belongs to an earlier client identity")
 
 // ErrConnectionLimit means the client has no free OSD connection slot.
 var ErrConnectionLimit = errors.New("ceph: OSD connection limit reached")
@@ -25,7 +30,8 @@ var ErrTargetChanged = errors.New("ceph: OSD ID already has a different connecti
 // Target is chosen by the caller's routing layer. ID is the nonnegative OSD
 // number, including osd.0. Address is a numeric Messenger v2 IP:port with an
 // optional v2: prefix and /nonce suffix. IPv6 is bracketed; zones are unsupported.
-// The caller is responsible for obtaining this target from its cluster map.
+// Unlike stateful MDS targets, lossy OSD targets permit omitted nonces
+// and unspecified IPs. The caller selects a reachable address from its map.
 type Target struct {
 	ID      int32
 	Address string
@@ -108,120 +114,32 @@ func Open(ctx context.Context, owner *control.Client, target Target) (*Connectio
 	if err != nil || target.ID < 0 || !address.Endpoint.IsValid() {
 		return nil, errors.New("ceph: OSD target requires a nonnegative ID and numeric v2 address")
 	}
-	c.core.Mu.Lock()
-	if c.core.Closed {
-		c.core.Mu.Unlock()
-		return nil, messenger.ErrClosed
-	}
-	if held := c.osdConns().conns.Get(target.ID); held != nil {
-		if held.address != address {
-			c.core.Mu.Unlock()
-			return nil, ErrTargetChanged
-		}
-		c.core.Mu.Unlock()
-		select {
-		case <-held.setupDone:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-c.core.Ctx.Done():
-			return nil, messenger.ErrClosed
-		}
-		c.core.Mu.Lock()
-		defer c.core.Mu.Unlock()
-		if held.setupErr != nil {
-			return nil, held.setupErr
-		}
-		if c.core.Closed || held.closed {
-			return nil, messenger.ErrClosed
-		}
-		if err := held.session.Err(); err != nil {
-			return nil, err
-		}
-		return held, nil
-	}
-	if c.osdConns().conns.Len() >= c.options.MaxOSDConnections {
-		c.core.Mu.Unlock()
-		return nil, ErrConnectionLimit
-	}
-	generation, ok := c.osdConns().conns.NextGeneration()
-	if !ok {
-		c.core.Mu.Unlock()
-		return nil, errors.New("ceph: OSD connection generations exhausted")
-	}
-	base, cancel := context.WithCancel(c.core.Ctx)
-	o := &Connection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), mapChanged: make(chan struct{}), generation: generation}
-	c.osdConns().conns.Put(target.ID, o)
-	c.core.WG.Add(1)
-	c.core.Mu.Unlock()
-	defer c.core.WG.Done()
-	operation, stopOperation := context.WithCancel(ctx)
-	stop := context.AfterFunc(base, stopOperation)
-	defer func() { stop(); stopOperation() }()
-	err = o.open(operation)
-	c.core.Mu.Lock()
-	if err == nil && (c.core.Closed || o.closed) {
-		err = messenger.ErrClosed
-	}
-	o.setupErr = err
-	if err != nil {
-		c.osdConns().conns.Release(target.ID, o)
-	}
-	close(o.setupDone)
-	s := o.session
-	c.core.Mu.Unlock()
-	if err != nil {
-		cancel()
-		if s != nil {
-			s.Fail(err)
-			s.Wait()
-		}
-		return nil, c.core.NamedMonitorError(err)
-	}
-	return o, nil
-}
+	return client.OpenTarget(ctx, c.core, &c.osdConns().conns, target.ID, client.TargetOptions[Connection]{Address: address, Max: c.options.MaxOSDConnections, Changed: ErrTargetChanged, Limit: ErrConnectionLimit,
 
+		Create: func(base context.Context, cancel context.CancelFunc, generation uint64) *Connection {
+			return &Connection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), mapChanged: make(chan struct{}), generation: generation}
+		},
+		State: (*Connection).targetState, Setup: func(ctx context.Context, h *Connection) error { return h.open(ctx) }})
+}
+func (h *Connection) targetState() client.TargetState {
+	return client.TargetState{Address: h.address, Done: h.setupDone, Err: &h.setupErr, Closed: &h.closed, Session: &h.session, Once: &h.closeOnce, Cancel: h.cancel}
+}
 func (o *Connection) open(ctx context.Context) error {
 	c := o.client
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if _, err := c.core.Monitor(ctx); err != nil {
-			return err
-		}
-		c.core.Mu.Lock()
-		auth, changed := c.core.Auth, c.core.Changed
-		c.core.Mu.Unlock()
-		authorizer, err := auth.Authorizer(ceph.EntityTypeOSD)
-		if errors.Is(err, cephx.ErrTicket) {
-			c.core.WakeMonitor()
-			select {
-			case <-changed:
-				continue
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		if err != nil {
-			return err
-		}
-		linked, release := c.core.LinkedContext(ctx)
-		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, uint64(o.target.ID), policy.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: o.client.options.OSDProfile.ReplicatedPG(), ReplicatedPGReplyV8: o.client.options.OSDProfile.ReplyV8(), ReplicatedPGRequestV9: o.client.options.OSDProfile.RequestV9()})
-		release()
-		if err != nil {
-			return err
-		}
-		if tr.GlobalID != auth.GlobalID {
-			_ = tr.Conn.Close()
-			return fmt.Errorf("%w: OSD authenticated a different client identity", transport.ErrAuthentication)
-		}
+	return c.core.ConnectTarget(ctx, o.targetState(), ceph.EntityTypeOSD, func(linked context.Context, authorizer *cephx.Authorizer) (*messenger.Transport, error) {
+		return c.core.OpenInstance(linked, connect.DialAddress(o.address), policy.DialOptions{
+			Target: o.address, Role: uint8(ceph.EntityTypeOSD), PeerID: policy.PeerID(uint64(o.target.ID)),
+			Auth:    policy.ServiceAuth{Authorizer: authorizer},
+			Profile: policy.Profile{OSDCache: c.options.EnableOSDCachePools, PG: c.options.OSDProfile.ReplicatedPG(), Reply: c.options.OSDProfile.ReplyV8(), Request: c.options.OSDProfile.RequestV9()},
+		})
+	}, func(tr *messenger.Transport, id uint64) (*messenger.Session, func()) {
 		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextOSDTransaction
 		if o.client.options.OSDProfile.ReplicatedPG() {
 			config.BeforeWrite = o.beforeWriteBackoff
 		}
 		var s *messenger.Session
-		s = messenger.New(tr, config, func(m message.Message) error {
+		config.OnMessage = func(m message.Message) error {
 			if m.Type == ceph.OSDMapMessage {
 				return o.handleMap(s, m)
 			}
@@ -233,62 +151,28 @@ func (o *Connection) open(ctx context.Context) error {
 			}
 			// Other routing and backoff instructions remain unsupported.
 			return fmt.Errorf("%w: unsupported OSD control message %d", ceph.ErrFeatures, m.Type)
-		}, func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) })
-		c.core.Mu.Lock()
-		stale := c.core.Closed || o.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID
-		if !stale {
-			o.session, o.features, o.globalID, o.compression = s, tr.Features, auth.GlobalID, tr.Compression
+		}
+		config.OnClose = func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) }
+		s = messenger.New(tr, config)
+
+		return s, func() {
+			o.session, o.features, o.globalID, o.compression = s, tr.Features, id, tr.Compression
 			if o.client.options.OSDProfile.ReplicatedPG() {
 				b := o.backoffsLocked()
 				b.mu.Lock()
 				b.gateInstalled = true
 				b.mu.Unlock()
 			}
-			stale = !c.core.Attach(s)
 		}
-		c.core.Mu.Unlock()
-		if stale {
-			s.Fail(messenger.ErrClosed)
-			s.Wait()
-			return messenger.ErrClosed
-		}
-		return nil
-	}
+	})
 }
-
 func (c *clientRef) nextOSDTransaction() (uint64, error) {
-	for {
-		previous := c.osdConns().next.Load()
-		if previous == ^uint64(0) {
-			return 0, errors.New("ceph: OSD transaction IDs exhausted")
-		}
-		if c.osdConns().next.CompareAndSwap(previous, previous+1) {
-			return previous + 1, nil
-		}
-	}
+	return client.NextTargetTransaction(&c.osdConns().next)
 }
 
 // Close ends this shared handle for every holder, fails its session with
 // messenger.ErrClosed and waits for setup and transport cleanup. It is idempotent and
 // always returns nil.
 func (o *Connection) Close() error {
-	o.closeOnce.Do(func() {
-		c := o.client
-		c.core.Mu.Lock()
-		o.closed = true
-		c.core.Mu.Unlock()
-		o.cancel()
-		<-o.setupDone
-		c.core.Mu.Lock()
-		s := o.session
-		c.core.Mu.Unlock()
-		if s != nil {
-			s.Fail(messenger.ErrClosed)
-			s.Wait()
-		}
-		c.core.Mu.Lock()
-		c.osdConns().conns.Release(o.target.ID, o)
-		c.core.Mu.Unlock()
-	})
-	return nil
+	return client.CloseTarget(o.client.core, o.targetState(), func() { o.client.osdConns().conns.Release(o.target.ID, o) })
 }

@@ -431,6 +431,9 @@ type Version struct {
 }
 
 // OperationResult preserves each operation's wire metadata and raw output.
+// Connection.Request populates decoded values only after reply validation.
+// The daemon/mds ObjectSession.Request path can return unvalidated decoded
+// values on an uncertain outcome. In that case use only Data for diagnostics.
 // Read and CompareExtent may report a shorter Length at EOF. CompareExtent
 // compares bytes beyond EOF with zero without returning a payload.
 // Stat's bytes describe size and mtime; this layer does not convert them into a
@@ -444,7 +447,7 @@ type OperationResult struct {
 	// WriteSamePatternLength preserves the WRITESAME data_length union field.
 	WriteSamePatternLength       uint64
 	Code                         Opcode
-	Flags                        uint32
+	Flags                        OperationFlags
 	Offset, Length, TruncateSize uint64
 	TruncateSequence             uint32
 	PayloadLength                uint32
@@ -488,8 +491,9 @@ type Redirect struct {
 type Submission struct {
 	Transaction, GlobalID       uint64
 	ClientIncarnation, MapEpoch uint32
-	Attempt                     uint32
-	Placement                   *Placement
+	// Attempt is the signed retry count submitted on the wire.
+	Attempt   int32
+	Placement *Placement
 }
 
 // Reply preserves the server's completion metadata and operation outputs.

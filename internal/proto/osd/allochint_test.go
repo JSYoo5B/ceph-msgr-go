@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -60,12 +61,12 @@ func TestAllocHintSourceLiteralEncodingAndAdmission(t *testing.T) {
 func TestAllocHintReplyValidation(t *testing.T) {
 	op := Operation{Code: ceph.OSDOpSetAllocHint, AllocHint: AllocHintInput{ExpectedObjectSize: 4096, ExpectedWriteSize: 512, Flags: 2}}
 	valid := OperationResult{Code: ceph.OSDOpSetAllocHint, AllocHint: op.AllocHint}
-	if err := ValidateAllocHintReply(op, valid); err != nil {
+	if err := validateAllocHintReply(op, valid); err != nil {
 		t.Fatal(err)
 	}
 	refused := valid
 	refused.Result = -95
-	if err := ValidateAllocHintReply(op, refused); err != nil {
+	if err := validateAllocHintReply(op, refused); err != nil {
 		t.Fatal("known refusal rejected", err)
 	}
 	for _, edit := range []func(*OperationResult){
@@ -76,7 +77,7 @@ func TestAllocHintReplyValidation(t *testing.T) {
 	} {
 		result := valid
 		edit(&result)
-		if err := ValidateAllocHintReply(op, result); err == nil {
+		if err := validateAllocHintReply(op, result); err == nil {
 			t.Fatal("contradictory allocation hint reply accepted")
 		}
 	}

@@ -16,7 +16,10 @@ import (
 // without NEW_OSDOPREPLY_ENCODING. It retains raw bytes and per-operation
 // result/data metadata. Returned slices are owned by Reply.
 // A decoded redirect is returned with ErrRedirect; it is never followed.
-func DecodeReply(m message.Message, limit uint32) (decoded Reply, decodeErr error) {
+func DecodeReply(m message.Message, limit uint32) (Reply, error) {
+	return decodeReply(m, limit, 6)
+}
+func decodeReply(m message.Message, limit uint32, version uint16) (decoded Reply, decodeErr error) {
 	defer codec.WrapDecode("OSD reply", &decodeErr)
 	var r Reply
 	if limit == 0 {
@@ -29,7 +32,7 @@ func DecodeReply(m message.Message, limit uint32) (decoded Reply, decodeErr erro
 	if m.Type != ceph.OSDOpReplyMessage || len(m.Middle) != 0 {
 		return r, message.ErrFrame
 	}
-	if m.Version != 6 || m.CompatVersion != 2 {
+	if m.Version != version || m.CompatVersion != 2 {
 		return r, wire.ErrVersion
 	}
 	d := wire.NewDecoderLimit(r.RawFront, limit)
@@ -44,9 +47,22 @@ func DecodeReply(m message.Message, limit uint32) (decoded Reply, decodeErr erro
 	decodeOperationResults(d, r.Operations)
 	r.ReplayVersion = decodeVersion(d)
 	r.UserVersion = d.U64()
-	r.Redirect = decodeRedirect(d)
-	// MOSDOpReply::encode_payload always appends Message::encode_trace, even
-	// after selecting header version 6. Native decoding tolerates this suffix.
+	if version == 6 {
+		r.Redirect = decodeRedirect(d)
+	} else { // v8 alone replaces v6's always-present redirect structure with a bool
+		// and a conditional structure. The native empty locator uses pool -1.
+		r.Redirect = Redirect{Locator: cephosd.Locator{Pool: -1, Hash: -1}}
+		redirect := d.Bool()
+		if redirect {
+			r.Redirect = decodeRedirect(d)
+			// Current native encoding derives the flag from !redirect.empty().
+			if r.Redirect.Empty() {
+				d.Fail(message.ErrFrame)
+			}
+		}
+	}
+	// MOSDOpReply::encode_payload always appends Message::encode_trace,
+	// including when the selected header version is 6.
 	for i := range r.Trace {
 		r.Trace[i] = d.U64()
 	}
@@ -54,6 +70,9 @@ func DecodeReply(m message.Message, limit uint32) (decoded Reply, decodeErr erro
 		return r, err
 	}
 	if err := splitOperationData(r.RawData, limit, r.Operations); err != nil {
+		if version == 8 {
+			return r, fmt.Errorf("ceph osd v8 reply operation data: %w", err)
+		}
 		return r, fmt.Errorf("ceph osd reply operation data: %w", err)
 	}
 	if !r.Redirect.Empty() {

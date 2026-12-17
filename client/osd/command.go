@@ -1,16 +1,14 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 // CommandPG identifies an actual placement group selected by the caller's
@@ -51,7 +49,8 @@ var ErrCommandTarget = errors.New("ceph: OSD command target differs from its exp
 // -13. A JSON object containing "pgid" must use PGCommand. ctx governs the
 // local wait including MaxInFlight admission; cancellation after transmission
 // starts returns messenger.OutcomeUnknownError. Commands are never retried or resent
-// after reconnection, an EAGAIN reply or a map change.
+// after reconnection, an EAGAIN reply or a map change. The JSON key "prefix"
+// must be lowercase. Replies must use version 1 and compat 1.
 func (o *Connection) Command(ctx context.Context, command ceph.Command) (CommandResult, error) {
 	return o.command(ctx, command, nil)
 }
@@ -67,78 +66,24 @@ func (o *Connection) PGCommand(ctx context.Context, pg CommandPG, command ceph.C
 
 func (o *Connection) command(ctx context.Context, input ceph.Command, pg *CommandPG) (CommandResult, error) {
 	var result CommandResult
-	c := o.client
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	if c.core.Ctx.Err() != nil || o.ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
-	if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(c.options.MaxFrameSize) {
-		return result, fmt.Errorf("ceph: OSD command exceeds frame limit: %w", messenger.ErrLimitExceeded)
-	}
-	if err := c.core.AcquireCall(ctx, o.ctx.Done()); err != nil {
-		return result, err
-	}
-	defer c.core.ReleaseCall()
-	operation, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(o.ctx, cancel)
-	defer func() { stop(); cancel() }()
-	// A ready slot can race cancellation or Close. Check both lifetimes
-	// again before validating JSON or copying caller-owned bulk input.
-	if err := operation.Err(); err != nil {
-		return result, o.operationError(err)
-	}
-	var object map[string]json.RawMessage
-	var prefix string
-	if err := json.Unmarshal(input.JSON, &object); err != nil || object == nil || json.Unmarshal(object["prefix"], &prefix) != nil || strings.TrimSpace(prefix) == "" {
-		return result, errors.New("ceph: command JSON requires a string prefix")
-	}
-	if raw, ok := object["pgid"]; pg == nil && ok {
-		return result, fmt.Errorf("%w: pgid requires PGCommand", ErrCommandTarget)
-	} else if pg != nil {
-		var pgid string
-		if !ok || json.Unmarshal(raw, &pgid) != nil || pgid != fmt.Sprintf("%d.%x", pg.Pool, pg.Seed) || pg.Primary != o.target.ID {
-			return result, ErrCommandTarget
+	t := client.TargetTell{Core: o.client.core, Context: o.ctx, Session: o.session, Closed: &o.closed, Identity: o.globalID, IdentityError: ErrIdentityChanged, Limit: o.client.options.MaxFrameSize, OperationError: o.operationError, Validate: func(object map[string]json.RawMessage) error {
+		if raw, ok := object["pgid"]; pg == nil && ok {
+			return fmt.Errorf("%w: pgid requires PGCommand", ErrCommandTarget)
+		} else if pg != nil {
+			var pgid string
+			if !ok || json.Unmarshal(raw, &pgid) != nil || pgid != fmt.Sprintf("%d.%x", pg.Pool, pg.Seed) || pg.Primary != o.target.ID {
+				return ErrCommandTarget
+			}
 		}
-	}
-	if _, err := c.core.Monitor(operation); err != nil {
-		return result, o.operationError(err)
-	}
-	c.core.Mu.Lock()
-	s, closed, globalID, fsid := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID, c.core.FSID
-	c.core.Mu.Unlock()
-	if closed {
-		return result, messenger.ErrClosed
-	}
-	if globalID != o.globalID {
-		return result, errors.New("ceph: OSD connection belongs to an earlier client identity")
-	}
-	if fsid == [16]byte{} {
-		return result, errors.New("ceph: OSD command requires an authenticated cluster FSID")
-	}
-	request := command.TellCommand(fsid, []string{string(input.JSON)}, append([]byte(nil), input.Input...))
-	reply, err := s.Call(operation, request)
-	result.Submission = CommandSubmission{Transaction: reply.Transaction, GlobalID: o.globalID, OSD: o.target.ID}
-	if pg != nil {
-		copied := *pg
-		result.Submission.PG = &copied
-	}
-	if err != nil {
-		return result, o.operationError(err)
-	}
-	result.Result, err = command.CommandReply(reply, c.options.MaxFrameSize)
-	if err != nil {
-		// A received but undecodable reply does not establish whether the
-		// command ran. Keep raw output and retire the invalid OSD session.
-
-		cause := fmt.Errorf("%w: invalid OSD command reply: %w", message.ErrFrame, err)
-		s.Fail(cause)
-		return result, &messenger.OutcomeUnknownError{Cause: cause}
-	}
-
-	if result.Code < 0 {
-		return result, &ceph.CommandError{Code: result.Code, Message: result.Message}
-	}
-	return result, nil
+		return nil
+	}, Submitted: func(tid uint64) {
+		result.Submission = CommandSubmission{Transaction: tid, GlobalID: o.globalID, OSD: o.target.ID}
+		if pg != nil {
+			copied := *pg
+			result.Submission.PG = &copied
+		}
+	}}
+	var err error
+	result.Result, err = t.Call(ctx, input)
+	return result, err
 }

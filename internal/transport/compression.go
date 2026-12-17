@@ -160,24 +160,16 @@ func (r *Reader) decompressFrame(f *Frame, flags byte) error {
 // decoder's window is bounded, and DecodeAll never decodes past the capacity of
 // the destination, which decompressSegment sizes from the checked prefix.
 var (
-	zstdEncoder = sync.OnceValue(func() *zstd.Encoder {
-		e, err := zstd.NewWriter(nil,
+	zstdEncoder = sync.OnceValues(func() (*zstd.Encoder, error) {
+		return zstd.NewWriter(nil,
 			zstd.WithEncoderConcurrency(1),
 			zstd.WithEncoderLevel(zstd.SpeedDefault))
-		if err != nil {
-			panic(fmt.Sprintf("ceph messenger: zstd encoder: %v", err))
-		}
-		return e
 	})
-	zstdDecoder = sync.OnceValue(func() *zstd.Decoder {
-		d, err := zstd.NewReader(nil,
+	zstdDecoder = sync.OnceValues(func() (*zstd.Decoder, error) {
+		return zstd.NewReader(nil,
 			zstd.WithDecoderConcurrency(1),
 			zstd.WithDecoderMaxWindow(16<<20),
 			zstd.WithDecodeAllCapLimit(true))
-		if err != nil {
-			panic(fmt.Sprintf("ceph messenger: zstd decoder: %v", err))
-		}
-		return d
 	})
 )
 
@@ -193,7 +185,11 @@ func compressSegment(method CompressionAlgorithm, src []byte) ([]byte, error) {
 		// ZstdCompressor: a 4-byte little-endian original length, then a
 		// standard zstd frame.
 		out := binary.LittleEndian.AppendUint32(make([]byte, 0, 4+len(src)/2), uint32(len(src)))
-		return zstdEncoder().EncodeAll(src, out), nil
+		encoder, err := zstdEncoder()
+		if err != nil {
+			return nil, fmt.Errorf("%w: zstd encoder: %w", ErrCompression, err)
+		}
+		return encoder.EncodeAll(src, out), nil
 	default:
 		return nil, fmt.Errorf("%w: unsupported method %d", ErrCompression, method)
 	}
@@ -225,7 +221,11 @@ func decompressSegment(method CompressionAlgorithm, src []byte, max uint64) ([]b
 		if uint64(want) > max {
 			return nil, wire.ErrLimit
 		}
-		out, err := zstdDecoder().DecodeAll(src[4:], make([]byte, 0, want))
+		decoder, err := zstdDecoder()
+		if err != nil {
+			return nil, fmt.Errorf("%w: zstd decoder: %w", ErrCompression, err)
+		}
+		out, err := decoder.DecodeAll(src[4:], make([]byte, 0, want))
 		if err != nil {
 			return nil, fmt.Errorf("%w: zstd: %w", ErrCompression, err)
 		}

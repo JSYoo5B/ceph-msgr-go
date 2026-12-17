@@ -89,7 +89,7 @@ func TestMonPeerAuthorizerVerifiesOnlyAgainstMonSecret(t *testing.T) {
 		// lookup that would answer any ID.
 		any := func(uint64) (Key, bool) { return mon, true }
 		for _, service := range []uint32{ceph.EntityTypeMgr, ceph.EntityTypeOSD, ceph.EntityTypeMDS} {
-			v := NewServiceVerifier(service, any, true)
+			v := NewServiceVerifier(service, any, ServiceOptions{Secure: true})
 			first, _ := a.Payload(nil)
 			if _, _, err := v.Verify(first); !errors.As(err, &refusal) || (refusal.Reason != RefusedService && refusal.Reason != RefusedGeneralSecret) {
 				t.Fatalf("service %d: %v", service, err)
@@ -115,7 +115,7 @@ func TestMonMgrAuthorizerVerifiesAgainstRotatingSecret(t *testing.T) {
 	}
 	lookup := func(id uint64) (Key, bool) { return secret, id == 41 }
 	for _, secure := range []bool{true, false} {
-		ticket, err := runVerifier(t, a, NewServiceVerifier(ceph.EntityTypeMgr, lookup, secure))
+		ticket, err := runVerifier(t, a, NewServiceVerifier(ceph.EntityTypeMgr, lookup, ServiceOptions{Secure: secure}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -231,7 +231,7 @@ func TestMonAuthServerAnswersNativeShapedClient(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s := NewMonAuthServer(keys, secure, false)
+			s := NewMonAuthServer(keys, MonAuthOptions{Secure: secure, InsecureReclaim: false})
 			sessionKey, secret, err := monHandshake(t, c, s, secure)
 			if err != nil {
 				t.Fatalf("kind %d secure %v: %v", kind, secure, err)
@@ -261,7 +261,7 @@ func TestMonAuthServerAnswersNativeShapedClient(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			peer, err := runVerifier(t, a, NewServiceVerifier(ceph.EntityTypeMgr, func(id uint64) (Key, bool) { return mgr.Secret, id == mgr.ID }, true))
+			peer, err := runVerifier(t, a, NewServiceVerifier(ceph.EntityTypeMgr, func(id uint64) (Key, bool) { return mgr.Secret, id == mgr.ID }, ServiceOptions{Secure: true}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -344,35 +344,35 @@ func TestMonAuthServerRefusals(t *testing.T) {
 		return refusal.Code
 	}
 	// Mode, truncation and busy refusals in the first round.
-	if _, _, err := NewMonAuthServer(keys, true, false).Verify([]byte{1, 2}); code(err) != CodeEACCES {
+	if _, _, err := NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}).Verify([]byte{1, 2}); code(err) != CodeEACCES {
 		t.Fatal("authorizer mode accepted")
 	}
 	c, _ := NewClient("client.admin", entity, 0)
 	initial := c.Initial()
-	if _, _, err := NewMonAuthServer(keys, true, false).Verify(initial[:len(initial)-1]); code(err) != CodeEACCES {
+	if _, _, err := NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}).Verify(initial[:len(initial)-1]); code(err) != CodeEACCES {
 		t.Fatal("truncated request accepted")
 	}
-	if _, _, err := NewMonAuthServer(keys, true, false).Verify(nil); code(err) != CodeEACCES {
+	if _, _, err := NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}).Verify(nil); code(err) != CodeEACCES {
 		t.Fatal("empty payload accepted")
 	}
 	keys.busy = true
-	if _, _, err := NewMonAuthServer(keys, true, false).Verify(initial); code(err) != CodeEBUSY {
+	if _, _, err := NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}).Verify(initial); code(err) != CodeEBUSY {
 		t.Fatal("busy key server not reported")
 	}
 	keys.busy = false
 	// Wrong key and unknown entity in the second round.
 	wrong, _ := NewClient("client.admin", testKey(t, AES256K, 0x99), 0)
-	if _, _, err := monHandshake(t, wrong, NewMonAuthServer(keys, true, false), true); code(err) != CodeEACCES {
+	if _, _, err := monHandshake(t, wrong, NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}), true); code(err) != CodeEACCES {
 		t.Fatal("wrong key accepted")
 	}
 	unknown, _ := NewClient("client.nobody", entity, 0)
-	if _, _, err := monHandshake(t, unknown, NewMonAuthServer(keys, true, false), true); code(err) != CodeEACCES {
+	if _, _, err := monHandshake(t, unknown, NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}), true); code(err) != CodeEACCES {
 		t.Fatal("unknown entity accepted")
 	}
 	// Missing MON caps.
 	saved := keys.caps
 	keys.caps = map[ceph.EntityName]map[uint32]string{{Type: ceph.EntityTypeClient, ID: "admin"}: {ceph.EntityTypeMgr: "allow *"}}
-	if _, _, err := monHandshake(t, c, NewMonAuthServer(keys, true, false), true); code(err) != CodeEACCES {
+	if _, _, err := monHandshake(t, c, NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}), true); code(err) != CodeEACCES {
 		t.Fatal("empty MON caps accepted")
 	}
 	keys.caps = saved
@@ -380,7 +380,7 @@ func TestMonAuthServerRefusals(t *testing.T) {
 	pendingName := ceph.EntityName{Type: ceph.EntityTypeClient, ID: "admin"}
 	keys.entities[pendingName] = MonEntitySecrets{Secret: testKey(t, AES256K, 0x41), Pending: entity}
 	fresh, _ := NewClient("client.admin", entity, 0)
-	if _, _, err := monHandshake(t, fresh, NewMonAuthServer(keys, true, false), true); err != nil || len(keys.pending) != 1 {
+	if _, _, err := monHandshake(t, fresh, NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}), true); err != nil || len(keys.pending) != 1 {
 		t.Fatalf("pending key: %v %v", err, keys.pending)
 	}
 	keys.entities[pendingName] = MonEntitySecrets{Secret: entity}
@@ -388,16 +388,16 @@ func TestMonAuthServerRefusals(t *testing.T) {
 	// unless insecure reclaim is allowed for a legacy request.
 	reclaim, _ := NewClient("client.admin", entity, 0)
 	reclaim.GlobalID = 7
-	if _, _, err := monHandshake(t, reclaim, NewMonAuthServer(keys, true, false), true); code(err) != CodeEACCES {
+	if _, _, err := monHandshake(t, reclaim, NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}), true); code(err) != CodeEACCES {
 		t.Fatal("reclaim without a ticket accepted")
 	}
 	// A reclaim with the issued ticket succeeds and the new ticket blob is
 	// sealed with the old session key.
 	first, _ := NewClient("client.admin", entity, 0)
-	if _, _, err := monHandshake(t, first, NewMonAuthServer(keys, true, false), true); err != nil {
+	if _, _, err := monHandshake(t, first, NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}), true); err != nil {
 		t.Fatal(err)
 	}
-	again := NewMonAuthServer(keys, true, false)
+	again := NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false})
 	if _, _, err := monHandshake(t, first, again, true); err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func TestMonAuthServerRefusals(t *testing.T) {
 		t.Fatalf("reclaim status %v", again.GlobalIDStatus())
 	}
 	// Handshake requests other than the auth session key are refused.
-	s := NewMonAuthServer(keys, true, false)
+	s := NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false})
 	if _, _, err := s.Verify(initial); err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestMonAuthServerRefusals(t *testing.T) {
 		t.Fatal("rotating request completed a handshake")
 	}
 	// In-session requests need a completed session.
-	if _, status := NewMonAuthServer(keys, true, false).Handle(RotatingRequest()); status != CodeEACCES {
+	if _, status := NewMonAuthServer(keys, MonAuthOptions{Secure: true, InsecureReclaim: false}).Handle(RotatingRequest()); status != CodeEACCES {
 		t.Fatal("rotating request before authentication")
 	}
 }
@@ -435,5 +435,30 @@ func TestKeyringValueRoundTrips(t *testing.T) {
 	}
 	if _, err := (Key{}).KeyringValue(); !errors.Is(err, ErrKey) {
 		t.Fatal(err)
+	}
+}
+
+type fallbackKeys struct{ *testKeyServer }
+
+func (k fallbackKeys) Caps(_ ceph.EntityName, service uint32) (bool, string, bool) {
+	return true, "allow *", service == ceph.EntityTypeMon
+}
+func TestServiceTicketCapsLookup(t *testing.T) {
+	k, _ := newTestKeyServer(t, AES256K)
+	k.services[ceph.EntityTypeMon] = k.services[ceph.EntityTypeOSD]
+	s := NewMonAuthServer(fallbackKeys{k}, MonAuthOptions{Secure: true, InsecureReclaim: false})
+	parent := issuedTicket{Name: ceph.EntityName{Type: ceph.EntityTypeClient, ID: "admin"}, AllowAll: true, Caps: "allow *"}
+	tickets, missing, err := s.issue(ceph.EntityTypeMon|ceph.EntityTypeOSD, parent, AES256K, time.Now())
+	if err != nil || missing != 0 || len(tickets) != 2 {
+		t.Fatalf("issued %d, missing %d, err %v", len(tickets), missing, err)
+	}
+	for _, v := range tickets {
+		d := wire.NewDecoder(v.Blob)
+		d.U8()
+		d.U64()
+		ticket, _, err := decodeTicketInfo(k.services[v.Service].Secret, d.Bytes())
+		if d.Done() != nil || err != nil || ticket.AllowAll != (v.Service == ceph.EntityTypeMon) || (ticket.Caps == "") != (v.Service != ceph.EntityTypeMon) {
+			t.Fatalf("service %d ticket %+v, err %v", v.Service, ticket, err)
+		}
 	}
 }

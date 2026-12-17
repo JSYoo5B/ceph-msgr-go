@@ -28,7 +28,7 @@ func TestMonitorFailoverDoesNotReplayUncertainCommand(t *testing.T) {
 			secondary.Add(1)
 		}
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
 			if strings.Contains(string(m.Front), "drop") {
 				mutations.Add(1)
 			}
@@ -62,7 +62,7 @@ func TestRetirementTimeoutDoesNotReplayTransmittedMutation(t *testing.T) {
 	var mutations atomic.Int32
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
 			if strings.Contains(string(m.Front), "mutation") && mutations.Add(1) == 1 {
 				close(started)
 				<-release
@@ -138,7 +138,7 @@ func TestTicketRenewalDrainsPreviousMonitorRequests(t *testing.T) {
 	options.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 		client, peer := net.Pipe()
 		first := attempts.Add(1) == 1
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
 			if first && strings.Contains(string(m.Front), "delay") {
 				close(started)
 				<-release

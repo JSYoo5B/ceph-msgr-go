@@ -1,5 +1,5 @@
 // Package messenger is the msgr2.1 engine of this module: the connecting
-// handshake (Dial), the accepting one (Accept), the lossy Session and the
+// handshake (Dial), the accepting one (Accept), the optionally resumable Session and the
 // lossless sessions (Lossless), with the frame transport of
 // internal/transport beneath them.
 //
@@ -15,6 +15,16 @@
 // that run through it; use outside Ceph is unverified and is not a support
 // claim.
 //
+// Global sequences never wrap. A resumable Session refuses gaps because
+// its requests depend on uninterrupted delivery. Link accepts forward jumps
+// like native peers. After a restart or partial reset, a peer may retain
+// an unacknowledged message numbered above the new receive sequence.
+// Session retains request outcomes and cannot initiate a fresh identification
+// after a reset. Either reset ends its resume attempt. Link owns both sides
+// of connection races and can identify again after a partial reset, keeping
+// outbound messages. A full reset discards them. These ownership differences
+// require separate delivery loops around the shared handshake codecs.
+//
 // The outcomes it reports are shared by every package built on it:
 // ErrClosed, ErrNotSent, ErrKeepaliveTimeout, ErrLimitExceeded and
 // OutcomeUnknownError. ConnectionMode is the one connection mode type.
@@ -26,11 +36,11 @@
 // policies, from ceph/ceph/blob/v20.2.4/src/msg/Policy.h:
 // lossless_peer_reuse (not lossy, not server, standby, resetcheck), given by
 // ceph/ceph/blob/v20.2.4/src/ceph_mon.cc to MON peers; lossless_peer (the
-// same without resetcheck, LosslessConfig.NoResetCheck), given by
+// same without resetcheck, PeerNoReset), given by
 // ceph/ceph/blob/v20.2.4/src/ceph_osd.cc to OSD peers on the cluster
 // messenger and by ceph/ceph/blob/v20.2.4/src/ceph_mds.cc to MDS peers; and
 // stateful_server (not lossy, server, standby, resetcheck,
-// LosslessConfig.ServerOnly), given by ceph_mds.cc to CLIENT peers.
+// StatefulServer), given by ceph_mds.cc to CLIENT peers.
 // The Go implementation is independent.
 // Session behaviour was determined from Ceph v20.2.4
 // (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
@@ -137,7 +147,7 @@
 // (native discards its dispatch queue on reset_session; here they were
 // already handed over).
 //
-// Server side (ServerOnly), as native policy.server: the link never
+// Server side (StatefulServer), as native policy.server: the link never
 // connects. A fault requeues the written, unacknowledged messages and goes
 // to standby even with messages queued (native _fault), and a Send in
 // standby only queues; the queue is written once the peer's
@@ -148,7 +158,7 @@
 //
 // Stricter than native: an authentication refusal (AUTH_BAD_METHOD), an
 // IDENT_MISSING_FEATURES answer, a lossy SERVER_IDENT or a feature mismatch
-// closes the link instead of retrying forever. Under SameEntity an accepted
+// closes the link instead of retrying forever. Under BoundServer an accepted
 // connection that would continue a link whose current session was accepted
 // must authenticate the entity and global ID of that session; native looks
 // sessions up by the address vector alone.

@@ -23,12 +23,11 @@ func TestReplicatedPGReplyV8FeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 	for _, role := range []uint8{1, 2, 4, 16} {
 		for _, old := range []bool{false, true} {
 			for _, reply := range []bool{false, true} {
-				a := ServiceAuth{ReplicatedPGV8: old, ReplicatedPGReplyV8: reply}
-				if a.replicatedPGV8() != (old || reply) || a.replicatedPGReplyV8() != reply {
-					t.Fatal("profile selector did not include its base", old, reply)
-				}
-				for _, auth := range []messenger.Authenticator{a, &a, replicatedPGV8HandshakeAuth{ServiceAuth: a}} {
-					supported, required := handshakeFeatures(role, auth)
+				a := Profile{PG: old, Reply: reply}
+
+				for _, auth := range []messenger.Authenticator{ServiceAuth{}, &ServiceAuth{}, replicatedPGV8HandshakeAuth{}} {
+					cfg := lossyConfig(DialOptions{Role: role, Auth: auth, Profile: a})
+					supported, required := cfg.Supported, cfg.Required
 					wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 					if role == 4 && (old || reply) {
 						wantSupported |= replicatedPGV8Features
@@ -58,23 +57,23 @@ func TestReplicatedPGReplyV8HandshakeAdmission(t *testing.T) {
 	full := Features | profile
 	type scenario struct {
 		name                string
-		auth                ServiceAuth
+		selection           Profile
 		supported, required uint64
 		accept              bool
 	}
-	newAuth := ServiceAuth{ReplicatedPGReplyV8: true}
+	newProfile := Profile{Reply: true}
 	cases := []scenario{
-		{"new_reply_required", newAuth, full, messenger.RequiredFeatures | profile, true},
-		{"reply_missing", newAuth, full &^ (1 << 58), messenger.RequiredFeatures, false},
-		{"default_rejects_reply_requirement", ServiceAuth{}, full, messenger.RequiredFeatures | 1<<58, false},
-		{"old_rejects_reply_requirement", ServiceAuth{ReplicatedPGV8: true}, full, messenger.RequiredFeatures | 1<<58, false},
-		{"old_stays_old_when_reply_optional", ServiceAuth{ReplicatedPGV8: true}, full, messenger.RequiredFeatures, true},
+		{"new_reply_required", newProfile, full, messenger.RequiredFeatures | profile, true},
+		{"reply_missing", newProfile, full &^ (1 << 58), messenger.RequiredFeatures, false},
+		{"default_rejects_reply_requirement", Profile{}, full, messenger.RequiredFeatures | 1<<58, false},
+		{"old_rejects_reply_requirement", Profile{PG: true}, full, messenger.RequiredFeatures | 1<<58, false},
+		{"old_stays_old_when_reply_optional", Profile{PG: true}, full, messenger.RequiredFeatures, true},
 	}
 	for _, missing := range []uint{8, 9, 21, 30, 56, 57} {
-		cases = append(cases, scenario{fmt.Sprintf("base_missing%d", missing), newAuth, full &^ (uint64(1) << missing), messenger.RequiredFeatures, false})
+		cases = append(cases, scenario{fmt.Sprintf("base_missing%d", missing), newProfile, full &^ (uint64(1) << missing), messenger.RequiredFeatures, false})
 	}
 	for _, unsupported := range []uint{18, 25, 41, 48, 49} {
-		cases = append(cases, scenario{fmt.Sprintf("unsupported_required%d", unsupported), newAuth,
+		cases = append(cases, scenario{fmt.Sprintf("unsupported_required%d", unsupported), newProfile,
 			full | (uint64(1) << unsupported), messenger.RequiredFeatures | (uint64(1) << unsupported), false})
 	}
 	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
@@ -85,8 +84,8 @@ func TestReplicatedPGReplyV8HandshakeAdmission(t *testing.T) {
 				if mode == messenger.CRCMode {
 					fixture.Secret = nil
 				}
-				auth := replicatedPGV8HandshakeAuth{ServiceAuth: tc.auth, fixture: fixture}
-				advertised, _ := handshakeFeatures(4, auth)
+				auth := replicatedPGV8HandshakeAuth{fixture: fixture}
+				advertised, _ := handshakeFeatures(4, tc.selection)
 				done := make(chan error, 1)
 				go func() {
 					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{
@@ -112,7 +111,14 @@ func TestReplicatedPGReplyV8HandshakeAdmission(t *testing.T) {
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+					Role:    4,
+					PeerID:  PeerID(0),
+					Profile: tc.selection,
+					Auth:    auth,
+					Mode:    mode,
+					Limit:   4096,
+					Timeout: time.Second})
 				if peerTransport != nil {
 					_ = peerTransport.Conn.Close()
 				}
@@ -137,14 +143,21 @@ func TestReplicatedPGReplyV8HandshakeAdmission(t *testing.T) {
 func TestReplicatedPGReplyV8HandshakeDoesNotDowngradeSecurity(t *testing.T) {
 	client, peer := net.Pipe()
 	fixture := fixtureAuthData()
-	auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGReplyV8: true}, fixture: fixture}
+	auth := replicatedPGV8HandshakeAuth{fixture: fixture}
 	done := make(chan error, 1)
 	go func() {
 		done <- handshakePeer(peer, fixture, messengertest.PeerConfig{Mode: 1, OfferedMode: uint32(messenger.SecureMode), PeerRole: 4, ServerFlags: sessionFlagLossy,
 			IdentFeatures: func(uint64) error { return errors.New("security mismatch reached identification") },
 		})
 	}()
-	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, messenger.SecureMode, 4096, time.Second)
+	transport, err := Handshake(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+		Role:    4,
+		PeerID:  PeerID(0),
+		Profile: Profile{Reply: true},
+		Auth:    auth,
+		Mode:    messenger.SecureMode,
+		Limit:   4096,
+		Timeout: time.Second})
 	if transport != nil {
 		_ = transport.Conn.Close()
 		t.Fatal("secure reply profile silently downgraded")
@@ -166,7 +179,7 @@ func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *test
 				if mode == messenger.CRCMode {
 					fixture.Secret = nil
 				}
-				auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGReplyV8: true}, fixture: fixture}
+				auth := replicatedPGV8HandshakeAuth{fixture: fixture}
 				// MON already admits bit 58 for its own CRUSH policy. Requiring
 				// OSD's bit 21 there must still fail; MDS/MGR admit neither bit.
 				extra := uint64(1 << 58)
@@ -195,7 +208,13 @@ func TestReplicatedPGReplyV8HandshakeCannotEnableOSDFeaturesOnOtherRoles(t *test
 						},
 					})
 				}()
-				peerTransport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, role, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+					Role:    role,
+					Profile: Profile{Reply: true},
+					Auth:    auth,
+					Mode:    mode,
+					Limit:   4096,
+					Timeout: time.Second})
 				if peerTransport != nil {
 					_ = peerTransport.Conn.Close()
 				}

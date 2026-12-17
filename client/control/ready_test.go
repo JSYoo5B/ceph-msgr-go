@@ -30,12 +30,16 @@ func TestReadinessOpensManagerWithoutCommandsOrCommandSlots(t *testing.T) {
 			role, id = 16, 99
 			managers.Add(1)
 		}
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m message.Message) {
+		cfg := clienttest.Peer{Action: clienttest.ControlScript, Role: role, ID: id, Command: func(m message.Message) {
 			commands.Add(1)
 			if strings.Contains(string(m.Front), "block") {
 				close(blocked)
 			}
-		}})
+		}}
+		if role == 1 {
+			cfg.FSID, cfg.Release = [16]byte{1}, 20
+		}
+		clienttest.DaemonUntilDisconnect(t, peer, cfg)
 		return client, ctx.Err()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

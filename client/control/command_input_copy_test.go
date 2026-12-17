@@ -44,7 +44,11 @@ func TestCommandRoutesCopyCallerBytesOnlyAfterAdmission(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: role, ID: id, Command: func(m message.Message) { received <- m }})
+				cfg := clienttest.Peer{Role: role, ID: id, Command: func(m message.Message) { received <- m }}
+				if role == 1 {
+					cfg.FSID, cfg.Release = [16]byte{1}, 20
+				}
+				clienttest.DaemonUntilDisconnect(t, peer, cfg)
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
