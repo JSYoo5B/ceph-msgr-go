@@ -3,13 +3,14 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
@@ -39,6 +40,10 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 				t.Fatal(err)
 			}
 			peer.registrations(t, ctx, test.hostname, identity, "mgrdigest")
+			if _, err := client.WatchServiceMap(ctx, ServiceMapOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			peer.registrations(t, ctx, test.hostname, identity, "servicemap")
 
 			// Host selection must not turn these raw streams into an effective
 			// configuration loader or a JSON result interpreter.
@@ -118,13 +123,13 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 			client.core.Mu.Unlock()
 			client.core.WakeMonitor()
 			peer = hostnameTestNextPeer(t, ctx, peers)
-			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest")
+			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest", "servicemap")
 			if client.Snapshot().GlobalID != initialID {
 				t.Fatal("renewal changed client identity")
 			}
 			_ = peer.conn.Close()
 			peer = hostnameTestNextPeer(t, ctx, peers)
-			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest")
+			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest", "servicemap")
 			if err := peer.send(configTestMessage("recovered", "raw value\x00\xff")); err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +149,7 @@ func TestHostnameRequestLimitBeforeDial(t *testing.T) {
 		name, identity string
 		hostBytes      int
 	}{
-		{"subscription governs", "client.test", frameLimit - 109},
+		{"subscription governs", "client.test", frameLimit - 110},
 		{"getconfig governs", "client." + strings.Repeat("x", 900), frameLimit - (57 + 900)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
