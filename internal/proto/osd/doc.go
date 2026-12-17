@@ -90,6 +90,8 @@
 //
 // Failed operations and redirects carry no output. Earlier successful
 // operations may retain output when a later operation fails the vector.
-// CALL preserves bounded method output even on failure, as determined from
-// Ceph v20.2.4 PrimaryLogPG.cc (method output and RETURNVEC handling).
+// Two failures can retain bounded raw bytes. READ can fail its digest
+// check after reading data. CALL can retain the method's output. These
+// exceptions follow Ceph v20.2.4 PrimaryLogPG.cc (do_read, method output
+// length and RETURNVEC handling). Neither establishes successful completion.
 package osd

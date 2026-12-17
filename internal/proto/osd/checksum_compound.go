@@ -158,6 +158,9 @@ func validateChecksumCompoundReply(requested []Operation, reply Reply) error {
 			continue
 		}
 		success := terminal < 0 || i < terminal
+		if !success && requested.Code != ceph.OSDOpRead && op.PayloadLength != 0 {
+			return errFailedOutput
+		}
 		if requested.Code == ceph.OSDOpChecksum {
 			if err := validateChecksumReply(requested, op, outputPolicy{success: success}); err != nil {
 				return err

@@ -67,6 +67,20 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 	if !redirect && SparseReadCompound(input.Operations) {
 		return validateSparseReadCompoundReply(input.Operations, reply)
 	}
+	// PrimaryLogPG::do_osd_ops stops at the first ordinary failure.
+	// A zero result after that point is not evidence of execution.
+	prefix := len(reply.Operations)
+	if redirect || reply.Result < 0 {
+		prefix = 0
+		if !redirect {
+			for i, op := range reply.Operations {
+				if op.Result < 0 && input.Operations[i].Flags&OpFailOK == 0 {
+					prefix = i
+					break
+				}
+			}
+		}
+	}
 	for i, requested := range input.Operations {
 		op := reply.Operations[i]
 		normalizedZero := requested.Code == ceph.OSDOpZero && op.Code == ceph.OSDOpTruncate
@@ -90,8 +104,9 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 		if !redirect && reply.Result >= 0 && op.Result < 0 && requested.Flags&OpFailOK == 0 && !tierFlushDeferredSuccess(input.Operations, reply.Result, op.Result) {
 			return errors.New("OSD successful vector contains a failed ordinary operation")
 		}
-		success := !redirect && reply.Result >= 0 && op.Result >= 0
-		if (redirect || op.Result < 0) && op.PayloadLength != 0 && requested.Code != ceph.OSDOpCall {
+		success := i < prefix && op.Result >= 0 && (reply.Result >= 0 || op.PayloadLength != 0)
+		rawFailure := !redirect && (requested.Code == ceph.OSDOpRead || requested.Code == ceph.OSDOpCall && op.Result < 0)
+		if !success && op.PayloadLength != 0 && !rawFailure {
 			return errFailedOutput
 		}
 		switch requested.Code {

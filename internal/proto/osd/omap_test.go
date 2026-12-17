@@ -246,3 +246,21 @@ func FuzzOmapReplyBounds(f *testing.F) {
 		_ = validateOmapReply(request, result, outputPolicy{success: true})
 	})
 }
+
+func TestMetadataOutputBeforeOrdinaryFailure(t *testing.T) {
+	for _, op := range []Operation{
+		{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 8}},
+		{Code: ceph.OSDOpOmapGetHeader, Omap: cephosd.OmapInput{MaxOutputBytes: 8}},
+	} {
+		in := Request{Operations: []Operation{op, {Code: ceph.OSDOpAssertVersion, Version: 7}}}
+		reply := Reply{Result: -34, Operations: []OperationResult{{Code: op.Code, PayloadLength: 4, Data: make([]byte, 4)}, {Code: ceph.OSDOpAssertVersion, Length: 7, Result: -34}}}
+		if err := ValidateReply(in, reply, false); err != nil {
+			t.Errorf("%x: earlier output lost: %v", op.Code, err)
+		}
+		reply.Operations[0].Result = -34
+		reply.Operations[1].Result = 0
+		if !errors.Is(ValidateReply(in, reply, false), errFailedOutput) {
+			t.Errorf("%x: accepted output on failure", op.Code)
+		}
+	}
+}
