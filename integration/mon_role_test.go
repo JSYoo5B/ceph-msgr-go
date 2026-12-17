@@ -158,7 +158,7 @@ func pingMon(t *testing.T, ctx context.Context, peer *mon.Peer, generation uint6
 	if err := sent.Result(ctx); err != nil {
 		t.Fatal("MPing send outcome", err)
 	}
-	if state, _ := sent.State(); state != mon.SendAcknowledged {
+	if state, _ := sent.State(); state != messenger.SendAcknowledged {
 		t.Fatalf("MPing send state %d after the answer, want acknowledged", state)
 	}
 	return reply, pong
@@ -434,7 +434,8 @@ func TestCephMonRoleIntegration(t *testing.T) {
 		}
 		peer.Break()
 		reply, pong = pingMon(t, ctx, peer, peer.Identity().Generation)
-		resumes, resets := peer.State()
+		snapshot := peer.State()
+		resumes, resets := snapshot.Resumes, snapshot.Resets
 		after := peer.Identity()
 		if resumes+resets == 0 || pong.Status.Name != "a" || (resets == 0 && after.Generation != id.Generation) || (resets > 0 && after.Generation <= id.Generation) || reply.Generation != after.Generation {
 			t.Fatalf("mon.a after a forced break: resumes %d resets %d, generation %d -> %d, answer in %d", resumes, resets, id.Generation, after.Generation, reply.Generation)
@@ -510,8 +511,8 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr dump", "format": "json"}), &mgrMap); err != nil || !mgrMap.Available {
 		t.Fatal("native MgrMap", err)
 	}
-	mgrc, err := endpoint.DialMgr(ctx, mon.MgrDial{Address: msgr2Address(t, mgrMap.ActiveAddrs.Addrvec), MgrGID: mgrMap.ActiveGID,
-		SecretID: rotating.ID, Secret: mgrSecret, Caps: mon.PeerCaps{AllowAll: true}, TTL: time.Hour})
+	mgrc, err := endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{msgr2Address(t, mgrMap.ActiveAddrs.Addrvec)}, GlobalID: mgrMap.ActiveGID,
+		SecretID: rotating.ID, Secret: mgrSecret, Caps: presence.PeerCaps{AllowAll: true}, TTL: time.Hour})
 	if err != nil {
 		t.Fatalf("mon-mgrc session to mgr.%s: %v", mgrMap.ActiveName, err)
 	}

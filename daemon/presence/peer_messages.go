@@ -37,27 +37,32 @@ import (
 // received command (PeerCommand.Reply, in the family it came in, with its
 // TID). A close or command carries a reply handle bound to the connection
 // that received it and to the message family and TID it carried, captured
-// at receipt (editing the exported fields changes nothing). A handle answers at
-// most once: a second answer, also one racing the first, is refused with
-// ErrReplyDuplicate, and once its connection has ended (a replacement
-// connection of the same peer is another Peer with its own handles) it
-// is refused with ErrReplyExpired. Both are decided under the peer's
-// lock before anything is queued, so an answer after the connection's
-// terminal cause never reaches the writer. Sending outcomes are distinct:
-// nil means the frame was written to the socket (not that the peer
-// processed it); an error wrapping messenger.ErrNotSent means nothing was sent, and
-// the handle stays usable when the connection is still live (its ctx ended
-// first); a messenger.OutcomeUnknownError means the write started and then failed,
-// and the handle is spent. Nothing is ever resent on another connection: a
-// stock client resends its own pending commands, with the same TID, on its
-// new connection, which delivers them as new commands with new handles.
+// at receipt. Editing the exported fields does not change the handle.
+//
+// A handle answers at most once. Under the peer lock, an answer through a
+// spent or busy handle fails with ErrReplyDuplicate. An open handle whose
+// connection has ended fails with ErrReplyExpired. Both refusals wrap
+// messenger.ErrNotSent for this attempt. Neither reopens the handle.
+// If ctx ends before the original attempt starts writing, the caller can
+// retry on the same live connection after that attempt returns the context
+// error wrapped with messenger.ErrNotSent.
+//
+// A nil error means the frame was written to the socket. It does not
+// confirm processing by the peer. A messenger.OutcomeUnknownError means
+// the write started and its outcome is uncertain. Both spend the handle.
+// A stock client can resend its pending commands with the same TID on a
+// new connection. Each arrives as a new command with its own handle.
 
-// ErrReplyExpired refuses an answer whose connection has ended. It also
-// wraps messenger.ErrNotSent.
-var ErrReplyExpired = errors.New("ceph: MGR reply handle expired with its connection")
+// ErrReplyExpired identifies an answer refused because its connection
+// ended. The returned error also wraps messenger.ErrNotSent.
+var ErrReplyExpired = errors.New("ceph: reply handle expired with its connection")
 
-// ErrReplyDuplicate refuses a second answer through one handle.
-var ErrReplyDuplicate = errors.New("ceph: MGR reply already sent or in progress")
+// ErrReplyDuplicate identifies an answer refused because an earlier
+// answer is in progress or the handle is spent. The returned error also
+// wraps messenger.ErrNotSent for the duplicate attempt only. The refusal
+// never reopens the handle. Only the original attempt's outcome determines
+// whether the caller can retry.
+var ErrReplyDuplicate = errors.New("ceph: command or close reply already sent or in progress")
 
 // Command families a MGR receives: MMgrCommand (a client's mgr command)
 // and MCommand (a tell to this MGR). A reply goes back in the same family.
@@ -117,7 +122,7 @@ func (h *peerReply) answer(ctx context.Context, m message.Message) error {
 	switch {
 	case h.state != daemon.ReplyOpen:
 		p.mu.Unlock()
-		return ErrReplyDuplicate
+		return daemon.NotSent(ErrReplyDuplicate)
 	case p.err != nil:
 		cause := p.err
 		h.state = daemon.ReplyDone
@@ -153,6 +158,8 @@ func (h *peerReply) answer(ctx context.Context, m message.Message) error {
 // MMgrClose, byte for byte, back on its connection. A stock MgrClient
 // waits for it (up to mgr_client_service_daemon_unregister_timeout) before
 // it shuts down. Removing the daemon from any state is the consumer's.
+// A duplicate acknowledgement wraps ErrReplyDuplicate and messenger.ErrNotSent.
+// It does not reopen the handle or change the first acknowledgement's outcome.
 func (c *PeerClose) Acknowledge(ctx context.Context) error {
 	if c == nil || c.handle == nil {
 		return errors.New("ceph: no received MGR close to acknowledge")
@@ -170,14 +177,17 @@ func (c *PeerClose) Acknowledge(ctx context.Context) error {
 // received ones, captured by the handle; the Family and Transaction fields
 // are not read. A reply whose whole message (the 41-byte message header
 // included) exceeds MaxFrameSize is refused with an error wrapping
-// messenger.ErrNotSent and messenger.ErrLimitExceeded before anything is sent, and the handle
-// stays usable. Nothing is retried; see the outcomes above.
+// messenger.ErrNotSent and messenger.ErrLimitExceeded without changing
+// the handle. A duplicate wraps ErrReplyDuplicate and messenger.ErrNotSent
+// and does not reopen the handle. If the original attempt returns a context
+// error with messenger.ErrNotSent before writing, the caller may retry on
+// the same live connection. A completed or uncertain write is final.
 func (c *PeerCommand) Reply(ctx context.Context, result int32, status string, output []byte) error {
 	if c == nil || c.handle == nil {
-		return errors.New("ceph: no received MGR command to reply to")
+		return errors.New("ceph: no received command to reply to")
 	}
 	h := c.handle
-	m, err := command.CommandReplyFor(h.family, h.transaction, ceph.Result{Code: result, Message: status, Data: output}, h.peer.listener.options.MaxFrameSize)
+	m, err := command.CommandReplyFor(h.family, h.transaction, ceph.Result{Code: result, Message: status, Data: output}, h.peer.options.MaxFrameSize)
 	if err != nil {
 		return daemon.NotSent(err)
 	}

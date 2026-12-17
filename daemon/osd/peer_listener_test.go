@@ -27,11 +27,11 @@ import (
 type peerListenerFixture struct {
 	daemon   *Daemon
 	listener *PeerListener
-	address  Address
+	address  ceph.Address
 	ring     cephx.Key
 }
 
-func newPeerListenerFixture(t *testing.T, messenger Messenger, authorize func(context.Context, PeerIdentity) error) *peerListenerFixture {
+func newPeerListenerFixture(t *testing.T, messenger MessengerKind, authorize func(context.Context, PeerIdentity) error) *peerListenerFixture {
 	t.Helper()
 	f := &peerListenerFixture{daemon: dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")}
 	if _, err := f.daemon.WaitRotatingKeys(daemontest.Bounded(t), 0); err != nil {
@@ -46,8 +46,8 @@ func newPeerListenerFixture(t *testing.T, messenger Messenger, authorize func(co
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.address = Address{Type: 2, Nonce: 55, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
-	f.listener, err = f.daemon.ListenPeers(PeerListenerOptions{Listener: bound, Messenger: messenger, Addresses: []Address{f.address}, Authorize: authorize})
+	f.address = ceph.Address{Type: 2, Nonce: 55, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
+	f.listener, err = f.daemon.ListenPeers(PeerListenerOptions{Listener: bound, Messenger: messenger, Addresses: []ceph.Address{f.address}, Authorize: authorize})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	if _, err := denied.dial(t, daemontest.OSDPeerConfig{Client: true, GlobalID: 4100}); err == nil {
 		t.Fatal("a listener without Authorize admitted a peer")
 	}
-	refusal, err := denied.listener.NextRefusal(daemontest.Bounded(t), 0)
+	refusal, err := denied.listener.WaitRefusal(daemontest.Bounded(t), 0)
 	if err != nil || !refusal.Refused || refusal.Entity != "client.test" || !errors.Is(refusal.Err, ErrPeerDenied) {
 		t.Fatal("denial", refusal, err)
 	}
@@ -179,7 +179,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	if _, err := public.dial(t, daemontest.OSDPeerConfig{Client: true, GlobalID: 4100, IdentWrongID: true}); err == nil {
 		t.Fatal("a client naming another global ID was admitted")
 	}
-	refusal, err = public.listener.NextRefusal(daemontest.Bounded(t), 0)
+	refusal, err = public.listener.WaitRefusal(daemontest.Bounded(t), 0)
 	if err != nil || !refusal.Refused || refusal.Entity != "client.test" {
 		t.Fatal("identity refusal", refusal, err)
 	}
@@ -190,7 +190,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	if _, err := daemontest.DialOSDPeer(t, public.address.Endpoint.String(), c); err == nil {
 		t.Fatal("a foreign authorizer was admitted")
 	}
-	refusal, err = public.listener.NextRefusal(daemontest.Bounded(t), refusal.Sequence)
+	refusal, err = public.listener.WaitRefusal(daemontest.Bounded(t), refusal.Sequence)
 	if err != nil || refusal.Stage != string(messenger.AcceptAuthentication) || refusal.Entity != "" {
 		t.Fatal("authorizer refusal", refusal, err)
 	}
@@ -204,7 +204,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 
 func TestOSDPeerListenerValidatesItsOptions(t *testing.T) {
 	o := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
-	address := []Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
+	address := []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
 	for name, options := range map[string]PeerListenerOptions{
 		"no messenger": {Addresses: address},
 		"hb channel":   {Messenger: 3, Addresses: address},

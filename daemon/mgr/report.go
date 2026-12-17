@@ -67,8 +67,9 @@ type MonReport struct {
 // Daemon. Its identity is fixed when Monitor returns it.
 type MonitorSession struct {
 	daemon *Daemon
-	// monitor is the role-neutral part every daemon role's handle shares;
-	// MGR sessions queue nothing for it.
+	// inbox holds maps and digests shared by handles to this session only.
+	inbox *monSession
+	// monitor binds the handle to the admitted MON session.
 	monitor *daemoncore.MonitorSession[struct{}]
 }
 
@@ -80,7 +81,7 @@ func (d *Daemon) Monitor(ctx context.Context) (*MonitorSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &MonitorSession{daemon: d, monitor: monitor}, nil
+	return &MonitorSession{daemon: d, monitor: monitor, inbox: monitor.Delivery.(*monSession)}, nil
 }
 
 // Generation is the MON session's local admission count, as

@@ -618,7 +618,10 @@ func TestCephMgrSecureResetSpecimenIntegration(t *testing.T) {
 			current := beacon
 			beaconMu.Unlock()
 			send, stop := context.WithTimeout(context.Background(), 20*time.Second)
-			err := daemon.SendBeacon(send, current)
+			monitor, err := daemon.Monitor(send)
+			if err == nil {
+				err = monitor.SendBeacon(send, current)
+			}
 			stop()
 			if err != nil {
 				beaconMu.Lock()

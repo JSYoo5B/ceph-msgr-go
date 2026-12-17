@@ -105,7 +105,7 @@ func ringFingerprint(d *Daemon, id uint64, probe []byte) ([]byte, bool) {
 type principalListener struct {
 	name       string
 	daemon     *Daemon
-	listener   *presence.Listener
+	listener   presence.Listener
 	advertised ceph.Address
 }
 

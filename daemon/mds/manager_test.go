@@ -104,13 +104,13 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := d.DialManager(ctx, 0, nil); err == nil {
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 0, Addresses: nil}); err == nil {
 		t.Fatal("MGR session without a global ID")
 	}
-	if _, err := d.DialManager(ctx, 99, []ceph.Address{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 99, Addresses: []ceph.Address{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}}); err == nil {
 		t.Fatal("MGR session over a legacy address")
 	}
-	s, err := d.DialManager(ctx, 99, []ceph.Address{{Type: 2, Nonce: 3, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}})
+	s, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 99, Addresses: []ceph.Address{{Type: 2, Nonce: 3, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range []message.Message{configure, {Type: 0x705, Version: 1, Front: []byte{9}}, closeMessage} {
+	for _, m := range []message.Message{configure, {Type: 0x705, Version: 1, Front: []byte{9}}, {Type: ceph.MgrCommandReplyMessage, Transaction: 17, Version: 1, Front: []byte{7}}, closeMessage} {
 		if err := c.Push(m); err != nil {
 			t.Fatal(err)
 		}
@@ -206,6 +206,9 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 	if m := nextMDS(t, s.Next); m.Type != 0x705 || string(m.Front) != "\x09" || m.MgrConfigure != nil || m.MgrClose {
 		t.Fatalf("raw message %+v", m)
+	}
+	if m := nextMDS(t, s.Next); m.Type != ceph.MgrCommandReplyMessage || string(m.Front) != "\x07" {
+		t.Fatalf("raw reply %+v", m)
 	}
 	if m := nextMDS(t, s.Next); !m.MgrClose {
 		t.Fatalf("MMgrClose %+v", m)
@@ -224,7 +227,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if _, err := s.Next(ctx); !errors.Is(err, ErrPeerExpired) {
 		t.Fatal("next after Close", err)
 	}
-	if _, err := d.DialManager(ctx, 99, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 99, Addresses: []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}}); err == nil {
 		t.Fatal("MGR session after Close")
 	}
 }
@@ -282,7 +285,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	peerMGR, err := dial(daemontest.OSDPeerConfig{PeerType: uint8(ceph.EntityTypeMgr), GlobalID: 99})
 	if err != nil {
-		r, _ := n.NextRefusal(ctx, 3)
+		r, _ := n.WaitRefusal(ctx, 3)
 		t.Fatal(err, r)
 	}
 	defer cleanuptest.Close(peerMGR.Conn)
@@ -346,7 +349,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	// A dialer sees its refusal before the messenger records it, so read
 	// the three refusal records before reading State.
 	for after, refused := uint64(0), 0; refused < 3; {
-		r, err := n.NextRefusal(ctx, after)
+		r, err := n.WaitRefusal(ctx, after)
 		if err != nil {
 			t.Fatal("refusal records", refused, err)
 		}
@@ -399,7 +402,7 @@ func TestMDSDialManagerTriesTheAddressSnapshot(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := d.DialManager(ctx, 99, addresses); err == nil {
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 99, Addresses: addresses}); err == nil {
 		t.Fatal("MGR session over refused addresses")
 	}
 	mu.Lock()

@@ -2,7 +2,8 @@
 // OSD and CLIENT sessions of a manager daemon.
 //
 // Dial opens the MON control channel of a Daemon. MonitorSession binds
-// reports to a MON session. Daemon.Listen serves incoming connections
+// beacons, reports, MgrMaps and digests to one MON session.
+// Daemon.Listen serves incoming connections
 // through presence.Listener in daemon/presence.
 // Stock MON selects the active daemon, publishes the map and issues
 // keys; the consumer decides availability, beacon and report contents, which

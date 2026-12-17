@@ -118,9 +118,10 @@ var (
 	// ErrPeerDenied is the cause recorded for a peer an Authorize hook
 	// refused, or every peer of a type whose hook is not set.
 	ErrPeerDenied = errors.New("ceph: MDS messenger peer not authorized")
-	// ErrSessionLimit refuses a session beyond MaxPeers, MaxClients or
-	// MaxCommandPeers, or beyond their pending bounds.
-	ErrSessionLimit = errors.New("ceph: MDS messenger session limit reached")
+	// ErrSessionLimit wraps presence.ErrPeerLimit for MaxPeers, MaxClients
+	// and their pending bounds. Command peers exceeding MaxCommandPeers
+	// or MaxPendingCommandPeers report presence.ErrPeerLimit directly.
+	ErrSessionLimit = fmt.Errorf("%w: MDS messenger", presence.ErrPeerLimit)
 	// ErrMarkedDown ends the sessions MarkDown closed.
 	ErrMarkedDown = errors.New("ceph: MDS messenger address vector marked down")
 	// ErrMessengerRenamed ends the MDS-peer sessions a messenger-name
@@ -184,10 +185,6 @@ type MessengerOptions struct {
 	ClientContentFeatures bool
 }
 
-// MessengerRefusal records one accepted connection that did not begin
-// or continue a session. It carries no key material.
-type MessengerRefusal = presence.ListenerRefusal
-
 // MessengerState is a local snapshot.
 type MessengerState struct {
 	Closed     bool
@@ -204,7 +201,7 @@ type MessengerState struct {
 	// Command peers count in the command listener's state only.
 	Accepted, Continued uint64
 	Refused, Failed     uint64
-	Recent              []MessengerRefusal
+	Recent              []presence.ListenerRefusal
 }
 
 // mdsSlots bounds one kind of session: open (published) and pending ones,
@@ -224,7 +221,7 @@ type Messenger struct {
 	addresses []ceph.Address
 	peerLinks *messenger.Lossless
 	clients   *messenger.Lossless
-	commands  *presence.CommandListener
+	commands  *daemoncore.CommandListener
 	policy    messenger.AcceptPolicy
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -241,7 +238,7 @@ type Messenger struct {
 	changed        chan struct{}
 	closed         bool
 	failure        error
-	handshakes     int
+	admission      daemoncore.AdmissionLog
 	peerSlots      mdsSlots
 	clientSlots    mdsSlots
 	peers          map[*messenger.Link]*Peer
@@ -250,9 +247,6 @@ type Messenger struct {
 	pendingClients []*ClientSession
 	accepted       uint64
 	continued      uint64
-	refused        uint64
-	failed         uint64
-	recent         []MessengerRefusal
 
 	acceptor daemoncore.Acceptor
 }
@@ -274,33 +268,22 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		return fail(errors.New("ceph: invalid connection mode"))
 	}
 	d := m.core
-	if options.HandshakeTimeout == 0 {
-		options.HandshakeTimeout = 10 * time.Second
+	bounds := daemoncore.Bounds{
+		Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers,
+		Handshake: &options.HandshakeTimeout, Interval: &options.KeepaliveInterval, Timeout: &options.KeepaliveTimeout,
+		Frame: &options.MaxFrameSize,
+		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages,
 	}
-	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = d.Options().KeepaliveInterval
-	}
-	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = d.Options().KeepaliveTimeout
-	}
-	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = d.Options().MaxFrameSize
-	}
-	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 {
-		return fail(errors.New("ceph: frame limit must be between 1 KiB and 1 GiB"))
-	}
-	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize)
+	if err := bounds.Resolve(d.Options()); err != nil {
+		return fail(err)
 	}
 	for _, f := range []struct {
 		value      *int
 		def, limit int
 		name       string
 	}{
-		{&options.MaxHandshakes, 16, 1024, "MaxHandshakes"},
-		{&options.MaxPeers, 256, 65536, "MaxPeers"}, {&options.MaxClients, 1024, 65536, "MaxClients"},
+		{&options.MaxClients, 1024, 65536, "MaxClients"},
 		{&options.MaxCommandPeers, 64, 65536, "MaxCommandPeers"},
-		{&options.MaxBufferedMessages, 64, 4096, "MaxBufferedMessages"}, {&options.MaxQueuedMessages, 1024, 65536, "MaxQueuedMessages"},
 	} {
 		if *f.value == 0 {
 			*f.value = f.def
@@ -314,7 +297,6 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		def, open int
 		name      string
 	}{
-		{&options.MaxPendingPeers, 16, options.MaxPeers, "MaxPendingPeers"},
 		{&options.MaxPendingClients, 64, options.MaxClients, "MaxPendingClients"},
 		{&options.MaxPendingCommandPeers, 16, options.MaxCommandPeers, "MaxPendingCommandPeers"},
 	} {
@@ -324,10 +306,6 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		if *f.value < 1 || *f.value > f.open {
 			return fail(fmt.Errorf("ceph: %s must be between 1 and its open-session bound", f.name))
 		}
-	}
-	if options.MaxBufferedBytes < 1024 || options.MaxBufferedBytes > 1<<30 || options.HandshakeTimeout < 0 ||
-		options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return fail(errors.New("ceph: invalid MDS messenger bounds"))
 	}
 	addresses := m.role.addresses
 	n := &Messenger{daemon: m, options: options, addresses: addresses, changed: make(chan struct{}),
@@ -368,7 +346,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 	}
 	n.peerLinks, n.clients = peerLinks, clients
 	n.ctx, n.cancel = context.WithCancel(context.Background())
-	n.commands = presence.NewCommandListener(n.ctx, presence.ListenerOptions{
+	n.commands = daemoncore.NewCommandListener(n.ctx, presence.ListenerOptions{
 		Addresses: daemon.DetachedAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
 		HandshakeTimeout: options.HandshakeTimeout, MaxPeers: options.MaxCommandPeers, MaxPendingPeers: options.MaxPendingCommandPeers,
 		MaxBufferedMessages: options.MaxBufferedMessages, MaxBufferedBytes: options.MaxBufferedBytes, MaxFrameSize: options.MaxFrameSize,
@@ -439,17 +417,8 @@ func (n *Messenger) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, 
 
 func (n *Messenger) signal() { close(n.changed); n.changed = make(chan struct{}) } // mu held
 
-func (n *Messenger) record(r MessengerRefusal) { // mu held
-	if r.Refused {
-		n.refused++
-	} else {
-		n.failed++
-	}
-	r.Sequence = n.refused + n.failed
-	n.recent = append(n.recent, r)
-	if len(n.recent) > presence.MaxRecentRefusals {
-		n.recent = slices.Delete(n.recent, 0, len(n.recent)-presence.MaxRecentRefusals)
-	}
+func (n *Messenger) record(r presence.ListenerRefusal) {
+	n.admission.Record(r)
 	n.signal()
 }
 
@@ -462,19 +431,21 @@ func (n *Messenger) start() {
 // shutdown ends the messenger without blocking (daemoncore.Acceptor).
 func (n *Messenger) shutdown(cause error) {
 	n.mu.Lock()
-	if !n.closed {
-		n.closed = true
-		if n.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
-			n.failure = cause
-		}
+	if n.closed {
+		n.mu.Unlock()
+		return
 	}
+	n.closed = true
+	if n.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
+		n.failure = cause
+	}
+	n.wg.Add(1)
 	n.signal()
 	n.mu.Unlock()
 	n.cancel()
 	_ = n.options.Listener.Close()
 	n.commands.Shutdown(cause)
 	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
-	n.wg.Add(1)
 	go func() {
 		defer n.wg.Done()
 		n.peerLinks.Close()
@@ -495,36 +466,7 @@ func (n *Messenger) Close() error {
 }
 
 func (n *Messenger) serve() {
-	defer n.wg.Done()
-	for {
-		conn, err := n.options.Listener.Accept()
-		if err != nil {
-			n.mu.Lock()
-			if !n.closed && n.failure == nil {
-				n.failure = err
-			}
-			n.signal()
-			n.mu.Unlock()
-			n.commands.Shutdown(err)
-			return
-		}
-		n.mu.Lock()
-		if n.closed {
-			n.mu.Unlock()
-			_ = conn.Close()
-			return
-		}
-		if n.handshakes >= n.options.MaxHandshakes {
-			n.record(MessengerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
-			n.mu.Unlock()
-			_ = conn.Close()
-			continue
-		}
-		n.handshakes++
-		n.wg.Add(1)
-		n.mu.Unlock()
-		go n.handshake(conn)
-	}
+	n.admission.Serve(daemoncore.Loop{Listener: n.options.Listener, Max: n.options.MaxHandshakes, Mu: &n.mu, Workers: &n.wg, Closed: &n.closed, Failure: &n.failure, Signal: n.signal, Cancel: n.cancel, Handshake: n.handshake, OnFailure: n.commands.Shutdown})
 }
 
 // reserveLocked takes the slot of s for the peer whose link key is key, a
@@ -572,7 +514,7 @@ func (s *mdsSlots) full(open, pending int, accepted bool, key ceph.Address) erro
 
 func (n *Messenger) handshake(conn net.Conn) {
 	defer n.wg.Done()
-	remote := presence.RemoteOf(conn)
+	remote := daemoncore.RemoteOf(conn)
 	policy := n.policy
 	policy.ServerID, policy.ServerEpoch = n.daemon.role.nameOf()
 	var peerReserved, clientReserved, commandReserved bool
@@ -626,9 +568,9 @@ func (n *Messenger) handshake(conn net.Conn) {
 		err = n.commands.Finish(transport, peer, policy.ServerID, remote, commandReserved, err)
 		n.mu.Lock()
 		defer n.mu.Unlock()
-		n.handshakes--
+		n.admission.Finish()
 		if err != nil {
-			n.record(presence.AcceptRefusal(remote, peer, err))
+			n.record(daemoncore.AcceptRefusal(remote, peer, err))
 		} else {
 			n.signal()
 		}
@@ -636,7 +578,7 @@ func (n *Messenger) handshake(conn net.Conn) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.handshakes--
+	n.admission.Finish()
 	if peerReserved {
 		n.peerSlots.release(key)
 	}
@@ -666,7 +608,7 @@ func (n *Messenger) handshake(conn net.Conn) {
 		}
 	}
 	if err != nil {
-		n.record(presence.AcceptRefusal(remote, peer, err))
+		n.record(daemoncore.AcceptRefusal(remote, peer, err))
 		return
 	}
 	if !peer.Published {
@@ -934,29 +876,11 @@ func (n *Messenger) terminalLocked() error {
 	return nil
 }
 
-// NextRefusal returns the oldest kept refusal or failure record whose
+// WaitRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
-func (n *Messenger) NextRefusal(ctx context.Context, after uint64) (MessengerRefusal, error) {
-	for {
-		n.mu.Lock()
-		for _, r := range n.recent {
-			if r.Sequence > after {
-				n.mu.Unlock()
-				return r, nil
-			}
-		}
-		err, changed := n.terminalLocked(), n.changed
-		n.mu.Unlock()
-		if err != nil {
-			return MessengerRefusal{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return MessengerRefusal{}, ctx.Err()
-		}
-	}
+func (n *Messenger) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
+	return n.admission.Wait(ctx, after, &n.mu, n.terminalLocked, &n.changed)
 }
 
 // State returns a local snapshot.
@@ -966,31 +890,10 @@ func (n *Messenger) State() MessengerState {
 	defer n.mu.Unlock()
 	return MessengerState{
 		Closed: n.closed, Err: n.failure, Bound: n.options.Listener.Addr(), Advertised: daemon.DetachedAddresses(n.addresses),
-		Handshakes: n.handshakes, Peers: len(n.peers), PendingPeers: len(n.pendingPeers),
+		Handshakes: n.admission.Handshakes, Peers: len(n.peers), PendingPeers: len(n.pendingPeers),
 		Clients: len(n.sessions), PendingClients: len(n.pendingClients),
 		CommandPeers: commands.Peers, PendingCommandPeers: commands.Pending,
-		Accepted: n.accepted, Continued: n.continued, Refused: n.refused, Failed: n.failed, Recent: slices.Clone(n.recent),
-	}
-}
-
-// LinkState is a local snapshot of an MDS-peer or CLIENT session.
-type LinkState struct {
-	Closed, Ready bool
-	Err           error
-	Generation    uint64
-	// Resumes counts resumptions (RECONNECT_OK), Resets session resets.
-	Resumes, Resets uint64
-	// Queued and Unacked are the messages not yet written and those
-	// written and not acknowledged.
-	Queued, Unacked int
-	InSeq, OutSeq   uint64
-}
-
-func linkState(l *messenger.Link) LinkState {
-	s := l.State()
-	return LinkState{
-		Closed: s.Closed, Ready: s.Ready, Err: s.Err, Generation: s.Identity.Generation, Resumes: s.Resumes, Resets: s.Resets,
-		Queued: s.Queued, Unacked: s.Unacked, InSeq: s.InSeq, OutSeq: s.OutSeq,
+		Accepted: n.accepted, Continued: n.continued, Refused: n.admission.Refused, Failed: n.admission.Failed, Recent: slices.Clone(n.admission.Recent),
 	}
 }
 
@@ -1003,66 +906,14 @@ func mdsLinkExpired(ctx context.Context, err error) error {
 	return mdsPeerExpired(err)
 }
 
-// SendState is a send's outcome so far.
-type SendState uint8
-
-const (
-	// SendQueued: not yet written.
-	SendQueued = SendState(messenger.SendQueued)
-	// SendWritten: written at least once, not acknowledged.
-	SendWritten = SendState(messenger.SendWritten)
-	// SendAcknowledged: a msgr2 ACK of the peer covered it (final).
-	SendAcknowledged = SendState(messenger.SendAcknowledged)
-	// SendNotSent: discarded before any write (final).
-	SendNotSent = SendState(messenger.SendNotSent)
-	// SendUncertain: written, then discarded unacknowledged by a full
-	// session reset, MarkDown or Close (final).
-	SendUncertain = SendState(messenger.SendUncertain)
-)
-
-// Send is one queued message's handle on an MDS-peer or CLIENT session.
-// Acknowledged means the messenger of the peer instance holding the session
-// received it, not that the peer processed it.
-type Send struct {
-	outbound *messenger.Outbound
-}
-
-// Generation is the session generation the message was sent for.
-func (s *Send) Generation() uint64 { return s.outbound.Generation() }
-
-// State returns the outcome so far and, once final and not acknowledged,
-// its cause.
-func (s *Send) State() (SendState, error) {
-	state, err := s.outbound.State()
-	return SendState(state), err
-}
-
-// Done is closed once the outcome is final.
-func (s *Send) Done() <-chan struct{} { return s.outbound.Done() }
-
-// Result returns nil once acknowledged, an error wrapping messenger.ErrNotSent when
-// discarded before any write, or an *messenger.OutcomeUnknownError when written and
-// then discarded. ctx bounds only this call.
-func (s *Send) Result(ctx context.Context) error { return s.outbound.Result(ctx) }
-
-// WrittenIn returns the generations the message was written in, in order,
-// at most 32; more counts later ones. A write in a generation other than
-// AcknowledgedIn stays uncertain: that session's peer instance may have
-// received it.
-func (s *Send) WrittenIn() (generations []uint64, more uint64) { return s.outbound.WrittenIn() }
-
-// AcknowledgedIn is the generation whose peer acknowledged the message,
-// zero unless the outcome is SendAcknowledged.
-func (s *Send) AcknowledgedIn() uint64 { return s.outbound.AcknowledgedIn() }
-
 // sendLink queues data on l for generation, refused before any write as
 // messenger.Link.Send refuses it.
-func sendLink(ctx context.Context, l *messenger.Link, generation uint64, data message.Message) (*Send, error) {
+func sendLink(ctx context.Context, l *messenger.Link, generation uint64, data message.Message) (presence.Send, error) {
 	o, err := l.Send(ctx, generation, data)
 	if err != nil {
 		return nil, err
 	}
-	return &Send{outbound: o}, nil
+	return o, nil
 }
 
 // identityCaps is a verified ticket's caps.

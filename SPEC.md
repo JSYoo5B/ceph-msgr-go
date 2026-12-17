@@ -142,7 +142,7 @@ The index records neither completeness nor a passing run.
 | Messenger/CephX | `messenger`, `internal/transport`, `internal/proto`, `internal/cephx` and role masks in `internal/policy` | A wire feature does not establish a release family or every security and platform combination |
 | MON/MGR commands | `client/control.Client` and its named commands | No typed management layer, standby command routing or automatic mutation replay |
 | MGR service registration | Opt-in `client/mgrservice.Service` lifecycle | Selected recovery and bootstrap profiles only. Worker admission against client shutdown is synthetic. No repeated Configure broadcasts, empty metadata updates or implicit re-registration |
-| MGR daemon MON channel | `daemon/mgr.Daemon` and session-bound reports via `daemon/mgr.MonitorSession` | Live rotating-secret invalidation covers one service-key wipe. Stale replies racing invalidation are synthetic. Report progress, ServiceMaps, fields beyond the MON statfs projection and uncertain writes have only vector or synthetic coverage |
+| MGR daemon MON channel | `daemon/mgr.Daemon` and session-bound beacons, reports, maps and digests via `daemon/mgr.MonitorSession` | Live rotating-secret invalidation covers one service-key wipe. Stale replies racing invalidation are synthetic. Report progress, ServiceMaps, fields beyond the MON statfs projection and uncertain writes have only vector or synthetic coverage |
 | MGR acceptor | `daemon/mgr.Daemon.Listen`, `daemon/presence`, `messenger.Accept` and `internal/cephx.ServiceVerifier` | OSD and CLIENT peers only. Reset specimens force stateful identification on a lossy session. Stock MGR results do not establish MON or MDS peers or a VIP on the Go acceptor. Wrong service or secret ID, replay, tampering, refused features and partial writes have synthetic or vector coverage |
 | MON daemon role | `daemon/mon.Endpoint`, lossless sessions in `messenger`, authorizers and AUTH_MODE_MON in `internal/cephx`, messages in `internal/proto/mon` | Stock MON dialing first, WAIT, race and partial reset with a stock peer, another compat set or MonMap and IPv6 are unverified. Consumers own quorum, Paxos, elections and key serving |
 | MDS daemon MON/MGR control | `daemon/mds.Daemon`, session-bound MON reports, rank identity and MGR session | One owned filesystem. Standby-replay and feature claims beyond the stock MDS's are unverified. The MDS messenger handles tell and multi-rank sessions |
@@ -310,18 +310,17 @@ only `ceph`, `wire` and `message`, never each other.
 The daemon roles reach the control API through `client/control` and the OSD
 and MDS clients through `client/osd` and `client/mds`, and never import each
 other. OSD and MDS also use `client/mgrservice`. The roles share tickets, rotating
-keys, termination causes, the MGR-protocol listener and peer, MgrMap types
+keys, termination causes, the MGR-protocol listener and peer, the ManagerMap projection
+(active identity renamed and secondary addresses omitted)
 and cross-role messages through `daemon/presence`. Only MGR uses
 `presence.Identity` and `presence.State`. OSD and MDS each declare their
-own identity and state types. The
-role-neutral core of MGR, OSD and MDS is `internal/daemoncore`: one daemon
+own identity and state types. The shared `internal/daemoncore` manages one daemon
 identity's MON control channel with its CephX tickets and rotating-secret
 ring, the registry of the acceptors and sessions a role opens, and the
-role-neutral part of a role's MON session handle. Its constructor takes the
+shared admission loop and MON and MGR session handles. Its constructor takes the
 CephX principal directly, and the lock protocol between the core and the
 roles stays internal; a role holds its core in an unexported field, and the
-MGR-protocol listener reaches the core only through the
-`presence.ListenerHost` the role fills from it. The daemon roles share the
+MGR-protocol listener engine lives in `internal/daemoncore`. The daemon roles share the
 client packages' conversions between their public types and
 the codec types through `internal/clientconv`, which `client/osd` and
 `client/mds` fill at initialization, so those conversions stay unexported.

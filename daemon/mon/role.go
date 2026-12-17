@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -39,7 +40,7 @@ import (
 //     AUTH_MODE_MON CephX exchange, whose KeyServer state (entity secrets,
 //     caps, rotating secrets, global IDs) is the consumer's KeyServer.
 //     Refusals carry the native codes (-EACCES, -EOPNOTSUPP, -EBUSY).
-//   - MGR (DialMgr): the mon-mgrc session, authenticated by a ticket for
+//   - MGR (DialManager): the mon-mgrc session, authenticated by a ticket for
 //     mon. sealed with the MGR rotating secret the consumer supplies.
 //   - OSD, MDS and MGR messengers (Listen): stateless service sessions
 //     authenticated by AUTH_MODE_MON like clients, each advertised the
@@ -65,10 +66,10 @@ import (
 // stays across a resumption; a client's is its SERVER_IDENT global
 // sequence. Inbound messages are delivered in order with owned segments and
 // their generation; a resumption delivers none twice; undelivered messages
-// are bounded and overflow ends the peer with ErrPeerOverflow. A frame
+// are bounded and overflow ends the peer with messenger.ErrLinkOverflow. A frame
 // larger than MaxFrameSize is refused before it is read and ends the peer
 // with an error wrapping messenger.ErrLimitExceeded (a MON peer's also wraps
-// ErrPeerOverflow): the lossless session is not resumed, since the peer
+// messenger.ErrLinkOverflow): the lossless session is not resumed, since the peer
 // would write the same frame again.
 //
 // Sends (Peer.Send, MgrSession.Send) are refused before any write
@@ -79,7 +80,7 @@ import (
 // it, not that its handler ran), not sent when a reset or Close discarded
 // it before any write, and uncertain when it was written and then
 // discarded. A client session has no acknowledgement tracking: a send is
-// not sent or written (uncertain), as the stateless session reports it.
+// either refused before writing or uncertain once the write starts.
 //
 // Refusals and failures of accepted connections before publication are
 // kept as listener records without key, ticket or proof material; a dial
@@ -88,12 +89,8 @@ import (
 // context of every Authorize call in progress, and returns once they have
 // returned.
 
-// ErrPeerOverflow ends a client peer whose undelivered inbound messages
-// exceeded their bounds; a MON peer ends with the same cause, also when it
-// sent a frame larger than MaxFrameSize.
-var ErrPeerOverflow = messenger.ErrLinkOverflow
-
-var errPendingFull = errors.New("ceph: pending MON-role peer limit reached")
+var errPeersFull = fmt.Errorf("%w: MON open peers", presence.ErrPeerLimit)
+var errPendingFull = fmt.Errorf("%w: pending MON peers", presence.ErrPeerLimit)
 
 // ErrPeerDenied is the cause recorded for a peer the Authorize hook
 // refused, or every peer when no hook is set.
@@ -232,11 +229,18 @@ type EndpointOptions struct {
 	// inbound messages, each counting its segments plus 64 bytes. The byte
 	// bound refuses a message only behind others: one MaxFrameSize admitted
 	// is always queued when nothing is undelivered.
-	HandshakeTimeout    time.Duration // 10 s
-	MaxHandshakes       int           // 16
-	MaxPendingPeers     int           // 16
+	HandshakeTimeout time.Duration // 10 s
+	MaxHandshakes    int           // 16
+	// MaxPeers bounds endpoint-wide slots, including setup reservations
+	// (1..65536, default 256). Each accepted non-MON session (CLIENT, OSD, MDS
+	// or MGR) takes one slot. MON connections share one slot per
+	// messenger.LinkKey until the link ends. Closing the listener leaves
+	// MON links alive, even those still waiting for Accept. Peer.Close
+	// ends one link and Endpoint.Close ends all of them.
+	MaxPeers            int
+	MaxPendingPeers     int           // 1..MaxPeers, default min(16, MaxPeers).
 	MaxBufferedMessages int           // 64
-	MaxBufferedBytes    int           // MaxFrameSize
+	MaxBufferedBytes    int           // 1 KiB to 1 GiB, default MaxFrameSize.
 	MaxQueuedMessages   int           // 1024, per MON peer; also the sends in progress per client or MGR session
 	MaxFrameSize        uint32        // 16 MiB
 	KeepaliveInterval   time.Duration // 15 s
@@ -300,52 +304,24 @@ func (p *Peer) decoded(m InboundMessage) InboundMessage {
 	return m
 }
 
-// SendState is a send's outcome so far.
-type SendState uint8
-
-// A send progresses from queued to written. Acknowledged means the peer's
-// Messenger received it. Not sent and uncertain distinguish a discard before
-// any write from a discard without acknowledgement after a write.
-const (
-	// SendQueued corresponds to messenger.SendQueued.
-	SendQueued = SendState(messenger.SendQueued)
-	// SendWritten corresponds to messenger.SendWritten.
-	SendWritten = SendState(messenger.SendWritten)
-	// SendAcknowledged corresponds to messenger.SendAcknowledged.
-	SendAcknowledged = SendState(messenger.SendAcknowledged)
-	// SendNotSent corresponds to messenger.SendNotSent.
-	SendNotSent = SendState(messenger.SendNotSent)
-	// SendUncertain corresponds to messenger.SendUncertain.
-	SendUncertain = SendState(messenger.SendUncertain)
-)
-
-// Send is one send's handle.
-type Send struct {
-	outbound *messenger.Outbound
-	state    SendState
-	err      error
+// A lossy send returns only after Deliver has settled.
+type clientSend struct {
+	generation uint64
+	err        error
+	written    bool
 }
 
-// State returns the outcome so far and, once final and not acknowledged,
-// its cause.
-func (s *Send) State() (SendState, error) {
-	if s.outbound == nil {
-		return s.state, s.err
+func (s clientSend) Generation() uint64                  { return s.generation }
+func (s clientSend) Done() <-chan struct{}               { ch := make(chan struct{}); close(ch); return ch }
+func (s clientSend) State() (messenger.SendState, error) { return messenger.SendUncertain, s.err }
+func (s clientSend) Result(context.Context) error        { return s.err }
+func (s clientSend) WrittenIn() ([]uint64, uint64) {
+	if s.written {
+		return []uint64{s.generation}, 0
 	}
-	state, err := s.outbound.State()
-	return SendState(state), err
+	return nil, 0
 }
-
-// Result returns nil once acknowledged, an error wrapping messenger.ErrNotSent when
-// discarded before any write, or an *messenger.OutcomeUnknownError when written and
-// not acknowledged in the end (a client send's only written outcome). ctx
-// bounds only this wait.
-func (s *Send) Result(ctx context.Context) error {
-	if s.outbound == nil {
-		return s.err
-	}
-	return s.outbound.Result(ctx)
-}
+func (s clientSend) AcknowledgedIn() uint64 { return 0 }
 
 // Endpoint is one MON-role messenger. Its methods are safe for
 // concurrent use.
@@ -354,13 +330,15 @@ type Endpoint struct {
 	mode     messenger.ConnectionMode
 	lossless *messenger.Lossless
 
-	// ctx ends with Close; setups counts DialMgr calls in progress.
+	// ctx ends with Close; setups joins manager dials and link retirement.
 	ctx    context.Context
 	cancel context.CancelFunc
 	setups sync.WaitGroup
 
 	mu        sync.Mutex
 	closed    bool
+	slots     map[ceph.Address]int // Reservations and live links per lossless registry key.
+	clients   int                  // Includes client handshakes past admission.
 	peers     map[*messenger.Link]*Peer
 	listeners map[*Listener]struct{}
 	mgrs      map[*MgrSession]struct{}
@@ -389,41 +367,23 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	if options.MonPeerTicketTTL == 0 {
 		options.MonPeerTicketTTL = time.Hour
 	}
-	if options.HandshakeTimeout == 0 {
-		options.HandshakeTimeout = 10 * time.Second
+	bounds := daemoncore.Bounds{
+		Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers,
+		Handshake: &options.HandshakeTimeout, Interval: &options.KeepaliveInterval, Timeout: &options.KeepaliveTimeout,
+		Frame: &options.MaxFrameSize,
+		Bytes: &options.MaxBufferedBytes, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages,
 	}
-	if options.MaxFrameSize == 0 {
-		options.MaxFrameSize = 16 << 20
+	if err := bounds.Resolve(daemoncore.Options{KeepaliveInterval: 15 * time.Second, KeepaliveTimeout: 45 * time.Second, MaxFrameSize: 16 << 20}); err != nil {
+		return nil, err
 	}
-	if options.MaxBufferedBytes == 0 {
-		options.MaxBufferedBytes = int(options.MaxFrameSize)
-	}
-	if options.KeepaliveInterval == 0 {
-		options.KeepaliveInterval = 15 * time.Second
-	}
-	if options.KeepaliveTimeout == 0 {
-		options.KeepaliveTimeout = 45 * time.Second
-	}
-	for _, f := range []struct {
-		v        *int
-		def, max int
-	}{{&options.MaxHandshakes, 16, 1024}, {&options.MaxPendingPeers, 16, 65536}, {&options.MaxBufferedMessages, 64, 4096}, {&options.MaxQueuedMessages, 1024, 65536}} {
-		if *f.v == 0 {
-			*f.v = f.def
-		}
-		if *f.v < 1 || *f.v > f.max {
-			return nil, errors.New("ceph: MON endpoint bound out of range")
-		}
-	}
-	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 || options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.MonPeerTicketTTL < 0 ||
-		options.KeepaliveInterval < 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
-		return nil, errors.New("ceph: invalid MON endpoint bounds")
+	if options.MonPeerTicketTTL < 0 {
+		return nil, errors.New("ceph: invalid MON peer ticket TTL")
 	}
 	if options.Dial == nil {
 		var d net.Dialer
 		options.Dial = d.DialContext
 	}
-	e := &Endpoint{options: options, mode: mode, peers: make(map[*messenger.Link]*Peer), listeners: make(map[*Listener]struct{}), mgrs: make(map[*MgrSession]struct{})}
+	e := &Endpoint{options: options, mode: mode, slots: make(map[ceph.Address]int), peers: make(map[*messenger.Link]*Peer), listeners: make(map[*Listener]struct{}), mgrs: make(map[*MgrSession]struct{})}
 	lossless, err := messenger.NewLossless(messenger.LosslessConfig{
 		Self: uint8(ceph.EntityTypeMon), PeerType: uint8(ceph.EntityTypeMon), Name: options.Rank,
 		Addresses: slices.Clone(options.Addresses), Supported: policy.MonPeerFeatures, Required: policy.MonPeerRequiredFeatures,
@@ -461,8 +421,40 @@ func (e *Endpoint) monSecret() (cephx.Key, bool) {
 	return cephx.FromKey(k), ok
 }
 
-// peerFor returns the published Peer of a link, creating it.
-func (e *Endpoint) peerFor(l *messenger.Link) (*Peer, error) {
+// Simultaneous dials, accepts and reconnects for the same lossless link
+// share one slot. The link takes its own reference before setup returns.
+func (e *Endpoint) reserveMon(key ceph.Address) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return messenger.ErrClosed
+	}
+	if e.slots[key] == 0 && len(e.slots)+e.clients >= e.options.MaxPeers {
+		return errPeersFull
+	}
+	e.slots[key]++
+	return nil
+}
+
+func (e *Endpoint) releaseMon(key ceph.Address, link *messenger.Link) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if link != nil {
+		// Close and the Done watcher race to retire the link.
+		if e.peers[link] == nil {
+			return
+		}
+		delete(e.peers, link)
+	}
+	e.slots[key]--
+	if e.slots[key] == 0 {
+		delete(e.slots, key)
+	}
+}
+
+// peerFor retains one slot reference per admitted link, even if a crossed
+// dial ends without returning the Peer to its caller.
+func (e *Endpoint) peerFor(l *messenger.Link, key ceph.Address) (*Peer, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -471,8 +463,15 @@ func (e *Endpoint) peerFor(l *messenger.Link) (*Peer, error) {
 	}
 	p := e.peers[l]
 	if p == nil {
-		p = &Peer{endpoint: e, link: l}
+		e.slots[key]++
+		p = &Peer{endpoint: e, link: l, key: key}
 		e.peers[l] = p
+		e.setups.Add(1)
+		go func() {
+			defer e.setups.Done()
+			<-l.Done()
+			e.releaseMon(key, l)
+		}()
 	}
 	return p, nil
 }
@@ -484,9 +483,22 @@ func (e *Endpoint) peerFor(l *messenger.Link) (*Peer, error) {
 // call establishes is published only after Authorize admitted its
 // identity (Generation 0, Dialed set; the presented rank is not
 // authenticated); a refusal, or no Authorize, closes it and is returned
-// wrapping ErrPeerDenied.
+// wrapping ErrPeerDenied. A new link reserves a slot before dialing.
+// The vector must contain a valid msgr2 endpoint. A new key at MaxPeers
+// returns an error wrapping presence.ErrPeerLimit. If an incoming connection
+// takes over a canceled dial, the admitted link retains its slot. A later
+// DialMon for that key returns the link's Peer.
 func (e *Endpoint) DialMon(ctx context.Context, addresses []ceph.Address) (*Peer, error) {
-	l, err := e.lossless.Dial(ctx, slices.Clone(addresses), func(ctx context.Context, id messenger.LinkIdentity) error {
+	addresses = slices.Clone(addresses)
+	key := messenger.LinkKey(addresses)
+	if key.Type != 2 || !key.Endpoint.IsValid() {
+		return nil, errors.New("ceph: MON peer needs a msgr2 address with an endpoint")
+	}
+	if err := e.reserveMon(key); err != nil {
+		return nil, err
+	}
+	defer e.releaseMon(key, nil)
+	l, err := e.lossless.Dial(ctx, addresses, func(ctx context.Context, id messenger.LinkIdentity) error {
 		if e.options.Authorize == nil {
 			return ErrPeerDenied
 		}
@@ -500,7 +512,7 @@ func (e *Endpoint) DialMon(ctx context.Context, addresses []ceph.Address) (*Peer
 	if err != nil {
 		return nil, err
 	}
-	return e.peerFor(l)
+	return e.peerFor(l, key)
 }
 
 // Close is idempotent: it closes every listener, session (MON peer,
@@ -536,6 +548,7 @@ func (e *Endpoint) Close() error {
 // Peer is one published session: a MON peer's lossless session, which
 // outlives its transports, or a client's stateless one.
 type Peer struct {
+	key      ceph.Address
 	endpoint *Endpoint
 	link     *messenger.Link
 
@@ -621,8 +634,10 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 
 // Send queues m for the session of generation (see the package comment).
 // ctx bounds only the decision to queue (a MON peer) or the write's start
-// (a client).
-func (p *Peer) Send(ctx context.Context, generation uint64, m presence.OutboundMessage) (*Send, error) {
+// (a client). For a client, WrittenIn reports the generation only for
+// a complete write. A partial write can leave WrittenIn empty with
+// SendUncertain because the connection does not track acknowledgements.
+func (p *Peer) Send(ctx context.Context, generation uint64, m presence.OutboundMessage) (presence.Send, error) {
 	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
 	if p.link != nil {
@@ -630,10 +645,10 @@ func (p *Peer) Send(ctx context.Context, generation uint64, m presence.OutboundM
 		if err != nil {
 			return nil, err
 		}
-		return &Send{outbound: o}, nil
+		return o, nil
 	}
 	if generation != p.identity.Generation {
-		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, presence.ErrStaleGeneration)
+		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, messenger.ErrStaleGeneration)
 	}
 	if err := frameFits(data, p.endpoint.options.MaxFrameSize); err != nil {
 		return nil, err
@@ -647,11 +662,11 @@ func (p *Peer) Send(ctx context.Context, generation uint64, m presence.OutboundM
 	err = p.session.Deliver(ctx, data)
 	switch {
 	case err == nil:
-		return &Send{state: SendUncertain, err: &messenger.OutcomeUnknownError{Cause: errors.New("ceph: written to a client session without acknowledgement tracking")}}, nil
+		return clientSend{generation: generation, written: true, err: &messenger.OutcomeUnknownError{Cause: errors.New("ceph: written to a client session without acknowledgement tracking")}}, nil
 	case errors.Is(err, messenger.ErrNotSent):
 		return nil, err
 	}
-	return &Send{state: SendUncertain, err: err}, nil
+	return clientSend{generation: generation, err: err}, nil
 }
 
 // CephX answers one in-session CephX request of a client (the auth_payload
@@ -694,13 +709,13 @@ func (p *Peer) Err() error {
 	return p.session.Err()
 }
 
-// State reports a MON peer's session counters (zero for a client).
-func (p *Peer) State() (resumes, resets uint64) {
-	if p.link == nil {
-		return 0, 0
+// State reports lossless counters or the client session's generation and status.
+func (p *Peer) State() presence.LinkState {
+	if p.link != nil {
+		return daemoncore.LinkState(p.link)
 	}
-	s := p.link.State()
-	return s.Resumes, s.Resets
+	err := p.session.Err()
+	return presence.LinkState{Generation: p.identity.Generation, Closed: err != nil, Ready: err == nil, Err: err}
 }
 
 // Close is idempotent and ends the session; a MON peer's queued messages
@@ -708,9 +723,7 @@ func (p *Peer) State() (resumes, resets uint64) {
 func (p *Peer) Close() error {
 	if p.link != nil {
 		p.link.Close()
-		p.endpoint.mu.Lock()
-		delete(p.endpoint.peers, p.link)
-		p.endpoint.mu.Unlock()
+		p.endpoint.releaseMon(p.key, p.link)
 		return nil
 	}
 	p.session.Fail(messenger.ErrClosed)
@@ -727,7 +740,7 @@ func (p *Peer) enqueue(m message.Message) error {
 	}
 	options := p.endpoint.options
 	if len(p.queue) >= options.MaxBufferedMessages || len(p.queue) > 0 && p.bytes+size > options.MaxBufferedBytes {
-		return fmt.Errorf("%w: %w", ErrPeerOverflow, wire.ErrLimit)
+		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
 	}
 	p.queue = append(p.queue, InboundMessage{
 		Generation: p.identity.Generation, Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
@@ -751,34 +764,25 @@ func (p *Peer) closed(err error) {
 	p.mu.Unlock()
 }
 
-// ListenerRefusal is one connection that did not become a published
-// session: refused deliberately or failed. It carries no key material.
-type ListenerRefusal struct {
-	Sequence uint64
-	Time     time.Time
-	Remote   netip.AddrPort
-	Stage    string
-	Refused  bool
-	Reason   string
-	Entity   string
-	Err      error
-}
-
 // ListenerState is a local view without I/O.
 type ListenerState struct {
 	Closed     bool
 	Err        error
 	Bound      net.Addr
 	Handshakes int
-	Pending    int
-	Accepted   uint64 // Published sessions (new MON-peer sessions and clients).
-	Continued  uint64 // Connections that continued an existing MON-peer session.
-	Refused    uint64
-	Failed     uint64
-	Recent     []ListenerRefusal
+	// Open counts endpoint-wide MaxPeers slots including reservations.
+	// It counts each accepted non-MON session and each MON messenger.LinkKey once.
+	// A MON slot survives listener closure until the link ends.
+	Open      int
+	Pending   int
+	Accepted  uint64 // Published sessions (new MON-peer sessions and clients).
+	Continued uint64 // Connections that reused a MON link, including crossed dials.
+	Refused   uint64
+	Failed    uint64
+	Recent    []presence.ListenerRefusal
 }
 
-// Listener accepts connections for a Endpoint. Its methods are safe
+// Listener accepts connections for an Endpoint. Its methods are safe
 // for concurrent use.
 type Listener struct {
 	endpoint *Endpoint
@@ -788,11 +792,11 @@ type Listener struct {
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 
-	mu         sync.Mutex
-	changed    chan struct{}
-	closed     bool
-	failure    error
-	handshakes int
+	mu        sync.Mutex
+	changed   chan struct{}
+	closed    bool
+	failure   error
+	admission daemoncore.AdmissionLog
 	// reserved counts handshakes holding a pending slot from admission to
 	// publication, so len(pending)+reserved never exceeds MaxPendingPeers.
 	reserved  int
@@ -800,9 +804,6 @@ type Listener struct {
 	clients   map[*Peer]struct{}
 	accepted  uint64
 	continued uint64
-	refused   uint64
-	failed    uint64
-	recent    []ListenerRefusal
 }
 
 // Listen starts accepting on listener, which the consumer bound and Listen
@@ -863,51 +864,13 @@ func checkIdentity(p messenger.AcceptedPeer) error {
 
 func (l *Listener) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
 
-func (l *Listener) record(r ListenerRefusal) { // mu held
-	if r.Refused {
-		l.refused++
-	} else {
-		l.failed++
-	}
-	r.Sequence = l.refused + l.failed
-	l.recent = append(l.recent, r)
-	if len(l.recent) > presence.MaxRecentRefusals {
-		l.recent = slices.Delete(l.recent, 0, len(l.recent)-presence.MaxRecentRefusals)
-	}
+func (l *Listener) record(r presence.ListenerRefusal) {
+	l.admission.Record(r)
 	l.signal()
 }
 
 func (l *Listener) serve() {
-	defer l.wg.Done()
-	for {
-		conn, err := l.listener.Accept()
-		if err != nil {
-			l.mu.Lock()
-			if !l.closed && l.failure == nil {
-				l.failure = err
-			}
-			l.signal()
-			l.mu.Unlock()
-			l.cancel()
-			return
-		}
-		l.mu.Lock()
-		if l.closed {
-			l.mu.Unlock()
-			_ = conn.Close()
-			return
-		}
-		if l.handshakes >= l.endpoint.options.MaxHandshakes {
-			l.record(ListenerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
-			l.mu.Unlock()
-			_ = conn.Close()
-			continue
-		}
-		l.handshakes++
-		l.wg.Add(1)
-		l.mu.Unlock()
-		go l.handshake(conn)
-	}
+	l.admission.Serve(daemoncore.Loop{Listener: l.listener, Max: l.endpoint.options.MaxHandshakes, Mu: &l.mu, Workers: &l.wg, Closed: &l.closed, Failure: &l.failure, Signal: l.signal, Cancel: l.cancel, Handshake: l.handshake})
 }
 
 func (l *Listener) identity(peer messenger.AcceptedPeer, remote netip.AddrPort) PeerIdentity {
@@ -926,12 +889,26 @@ func (l *Listener) identity(peer messenger.AcceptedPeer, remote netip.AddrPort) 
 
 func (l *Listener) handshake(conn net.Conn) {
 	defer l.wg.Done()
-	remote := presence.RemoteOf(conn)
+	remote := daemoncore.RemoteOf(conn)
 	accept := l.policy
-	// A peer that may publish a new session reserves a pending slot until
-	// it is published or fails. A MON peer with a live session continues
-	// it without one (it publishes nothing); should that session close
-	// before the claim, publication rechecks the bound.
+	// Before SERVER_IDENT, Authorize reserves an endpoint slot for the
+	// MON's lossless key. A continuing link shares its existing slot.
+	// The first successful setup takes the link's own reference to that slot.
+	//
+	// The listener separately reserves pending queue space for new
+	// sessions. A live MON link skips that reservation. If it ends before
+	// the claim, publication checks MaxPendingPeers for its replacement.
+	var monKey *ceph.Address
+	clientSlot := false
+	release := func() { l.endpoint.mu.Lock(); l.endpoint.clients--; l.endpoint.mu.Unlock() }
+	defer func() {
+		if monKey != nil {
+			l.endpoint.releaseMon(*monKey, nil)
+		}
+		if clientSlot {
+			release()
+		}
+	}()
 	reserved := false
 	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		if peer.PeerType != uint8(ceph.EntityTypeMon) || !l.endpoint.lossless.Live(peer.Addresses) {
@@ -943,6 +920,24 @@ func (l *Listener) handshake(conn net.Conn) {
 			l.mu.Unlock()
 			if !reserved {
 				return errPendingFull
+			}
+		}
+		if peer.PeerType == uint8(ceph.EntityTypeMon) {
+			key := messenger.LinkKey(peer.Addresses)
+			if err := l.endpoint.reserveMon(key); err != nil {
+				return err
+			}
+			monKey = &key
+		} else {
+			e := l.endpoint
+			e.mu.Lock()
+			if e.clients+len(e.slots) < e.options.MaxPeers {
+				e.clients++
+				clientSlot = true
+			}
+			e.mu.Unlock()
+			if !clientSlot {
+				return errPeersFull
 			}
 		}
 		if l.endpoint.options.Authorize == nil {
@@ -959,22 +954,25 @@ func (l *Listener) handshake(conn net.Conn) {
 	transport, peer, err := messenger.Accept(l.ctx, conn, accept)
 	var published *Peer
 	if err == nil && peer.Link != nil {
-		if !peer.Published {
+		// A crossed CLIENT_IDENT can complete the first admission of a
+		// dialed link after the dialer has canceled. Retain the link's
+		// slot even when the listener has no new Peer to enqueue.
+		published, err = l.endpoint.peerFor(peer.Link, messenger.LinkKey(peer.Addresses))
+		if err == nil && !peer.Published {
 			l.mu.Lock()
 			if reserved {
 				l.reserved--
 			}
-			l.handshakes--
+			l.admission.Finish()
 			l.continued++
 			l.signal()
 			l.mu.Unlock()
 			return
 		}
-		published, err = l.endpoint.peerFor(peer.Link)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.handshakes--
+	l.admission.Finish()
 	if reserved {
 		l.reserved--
 	}
@@ -992,15 +990,7 @@ func (l *Listener) handshake(conn net.Conn) {
 		err = &messenger.AcceptError{Stage: "admission", Err: cause}
 	}
 	if err != nil {
-		refusal := ListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-		var accept *messenger.AcceptError
-		if errors.As(err, &accept) {
-			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
-		}
-		if policy.PeerTicket(peer.Auth).EntityType != 0 {
-			refusal.Entity = ceph.EntityName{Type: policy.PeerTicket(peer.Auth).EntityType, ID: policy.PeerTicket(peer.Auth).EntityID}.String()
-		}
-		l.record(refusal)
+		l.record(daemoncore.AcceptRefusal(remote, peer, err))
 		return
 	}
 	if published == nil {
@@ -1010,6 +1000,7 @@ func (l *Listener) handshake(conn net.Conn) {
 		config.OnMessage = p.enqueue
 		config.OnClose = p.closed
 		p.session = messenger.New(transport, config)
+		clientSlot = false
 		l.clients[p] = struct{}{}
 		l.wg.Add(1)
 		go func() {
@@ -1018,6 +1009,7 @@ func (l *Listener) handshake(conn net.Conn) {
 			p.session.Wait()
 			l.mu.Lock()
 			delete(l.clients, p)
+			release()
 			l.mu.Unlock()
 		}()
 		p.session.Start()
@@ -1073,35 +1065,20 @@ func (l *Listener) terminalLocked() error {
 
 // WaitRefusal returns the oldest kept record whose Sequence exceeds after,
 // waiting under ctx. Only the latest 32 records are kept.
-func (l *Listener) WaitRefusal(ctx context.Context, after uint64) (ListenerRefusal, error) {
-	for {
-		l.mu.Lock()
-		for _, r := range l.recent {
-			if r.Sequence > after {
-				l.mu.Unlock()
-				return r, nil
-			}
-		}
-		err, changed := l.terminalLocked(), l.changed
-		l.mu.Unlock()
-		if err != nil {
-			return ListenerRefusal{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return ListenerRefusal{}, ctx.Err()
-		}
-	}
+func (l *Listener) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
+	return l.admission.Wait(ctx, after, &l.mu, l.terminalLocked, &l.changed)
 }
 
 // State returns a local snapshot.
 func (l *Listener) State() ListenerState {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return ListenerState{
-		Closed: l.closed, Err: l.failure, Bound: l.listener.Addr(), Handshakes: l.handshakes, Pending: len(l.pending),
-		Accepted: l.accepted, Continued: l.continued, Refused: l.refused, Failed: l.failed, Recent: slices.Clone(l.recent),
+	l.endpoint.mu.Lock()
+	open := len(l.endpoint.slots) + l.endpoint.clients
+	l.endpoint.mu.Unlock()
+	return ListenerState{Open: open,
+		Closed: l.closed, Err: l.failure, Bound: l.listener.Addr(), Handshakes: l.admission.Handshakes, Pending: len(l.pending),
+		Accepted: l.accepted, Continued: l.continued, Refused: l.admission.Refused, Failed: l.admission.Failed, Recent: slices.Clone(l.admission.Recent),
 	}
 }
 
@@ -1129,25 +1106,10 @@ func (l *Listener) Close() error {
 	return nil
 }
 
-// MgrDial is one mon-mgrc connection to a MGR.
-type MgrDial struct {
-	// Address is the MGR's msgr2 address (MgrMap); MgrGID, when nonzero,
-	// must be its SERVER_IDENT numeric name.
-	Address ceph.Address
-	MgrGID  uint64
-	// SecretID and Secret are the MGR rotating secret the ticket is sealed
-	// with (native: the KeyServer's current MGR secret); Caps and TTL what
-	// the ticket carries.
-	SecretID uint64
-	Secret   ceph.Key
-	Caps     PeerCaps
-	TTL      time.Duration
-}
-
 // MgrSession is the lossy mon-mgrc session to a MGR. Its undelivered
 // inbound messages are bounded by MaxBufferedMessages and
 // MaxBufferedBytes, as a client's are; overflow ends it with
-// ErrPeerOverflow.
+// messenger.ErrLinkOverflow.
 type MgrSession struct {
 	endpoint *Endpoint
 	session  *messenger.Session
@@ -1162,9 +1124,9 @@ type MgrSession struct {
 	err      error
 }
 
-// DialMgr connects the mon-mgrc messenger to a MGR (see MgrDial). ctx
+// DialManager connects the mon-mgrc messenger to a MGR (see presence.ManagerDial). ctx
 // and Close both end the dial; the session it returns ends with Close.
-func (e *Endpoint) DialMgr(ctx context.Context, dial MgrDial) (*MgrSession, error) {
+func (e *Endpoint) DialManager(ctx context.Context, dial presence.ManagerDial) (*MgrSession, error) {
 	e.mu.Lock()
 	if e.closed {
 		e.mu.Unlock()
@@ -1176,14 +1138,27 @@ func (e *Endpoint) DialMgr(ctx context.Context, dial MgrDial) (*MgrSession, erro
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(e.ctx, cancel)()
-	s, err := e.dialMgr(ctx, dial)
+	var s *MgrSession
+	var err error
+	for _, target := range slices.Clone(dial.Addresses) {
+		if target.Type != 2 {
+			continue
+		}
+		s, err = e.dialMgr(ctx, dial, target)
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+	}
+	if err == nil && s == nil {
+		err = errors.New("ceph: no msgr2 MGR address")
+	}
 	if err != nil && e.ctx.Err() != nil && !errors.Is(err, messenger.ErrClosed) {
 		err = fmt.Errorf("%w: %w", messenger.ErrClosed, err)
 	}
 	return s, err
 }
 
-func (e *Endpoint) dialMgr(ctx context.Context, dial MgrDial) (*MgrSession, error) {
+func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, target ceph.Address) (*MgrSession, error) {
 	if dial.TTL == 0 {
 		dial.TTL = time.Hour
 	}
@@ -1195,14 +1170,14 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial MgrDial) (*MgrSession, erro
 	if err != nil {
 		return nil, err
 	}
-	target := dial.Address
+
 	conn, err := e.options.Dial(ctx, "tcp", target.Endpoint.String())
 	if err != nil {
 		return nil, err
 	}
 	var peerID *uint64
-	if dial.MgrGID != 0 {
-		peerID = policy.PeerID(dial.MgrGID)
+	if dial.GlobalID != 0 {
+		peerID = policy.PeerID(dial.GlobalID)
 	}
 	t, err := policy.HandshakeMonMgrc(ctx, conn, policy.DialOptions{Target: target,
 		Instance: instance,
@@ -1238,7 +1213,7 @@ func (s *MgrSession) enqueue(m message.Message) error {
 	defer s.mu.Unlock()
 	options := s.endpoint.options
 	if len(s.queue) >= options.MaxBufferedMessages || len(s.queue) > 0 && s.bytes+size > options.MaxBufferedBytes {
-		return fmt.Errorf("%w: %w", ErrPeerOverflow, wire.ErrLimit)
+		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
 	}
 	s.queue = append(s.queue, InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)})
