@@ -159,59 +159,11 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 	}
 	v.rounds++
 	d := wire.NewDecoder(payload)
-	version := d.U8()
-	globalID := d.U64()
-	service := d.U32()
-	ticketVersion := d.U8()
-	secretID := d.U64()
-	blob := d.Bytes()
-	if d.Err() != nil {
-		return nil, false, refuse(RefusedMalformed)
-	}
-	if version != 1 || ticketVersion != 1 {
-		return nil, false, refuse(RefusedVersion)
-	}
-	prefix := payload[:len(payload)-d.Remaining()]
-	if service != v.service {
-		return nil, false, refuse(RefusedService)
-	}
-	var serviceKey Key
-	var ok bool
-	if secretID == allOnesSecretID {
-		if v.general == nil || v.service != ceph.EntityTypeMon {
-			return nil, false, refuse(RefusedGeneralSecret)
-		}
-		serviceKey, ok = v.general()
-	} else {
-		serviceKey, ok = v.lookup(secretID)
-	}
-	if !ok {
-		return nil, false, refuse(RefusedUnknownSecret)
-	}
-	ticket, sessionKey, err := decodeTicketInfo(serviceKey, blob)
+	a, err := v.decodeAuthorizer(d, true)
 	if err != nil {
 		return nil, false, err
 	}
-	ticket.SecretID = secretID
-	if ticket.GlobalID != globalID {
-		return nil, false, refuse(RefusedGlobalID)
-	}
-	ciphertext := d.Bytes()
-	if err := d.Done(); err != nil {
-		return nil, false, refuse(RefusedMalformed)
-	}
-	plain, err := sessionKey.Open(usageAuthorize, ciphertext)
-	if err != nil {
-		return nil, false, refuse(RefusedAuthorize)
-	}
-	a := wire.NewDecoder(plain)
-	authorizeVersion := a.U8()
-	nonce := a.U64()
-	haveChallenge := a.Bool()
-	plusOne := a.U64()
-	if a.Done() != nil || authorizeVersion != 2 {
-		return nil, false, refuse(RefusedAuthorize)
-	}
+	prefix, nonce, sessionKey := payload[:a.prefixLen], a.nonce, a.key
 	if v.rounds == 1 {
 		// Native answers every first round with a fresh challenge, also one
 		// whose authorize claims a challenge it was never given.
@@ -233,7 +185,7 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 	if !bytes.Equal(prefix, v.prefix) || nonce != v.nonce {
 		return nil, false, refuse(RefusedDifferentRequest)
 	}
-	if !v.challenged || !haveChallenge || plusOne != v.challenge+1 {
+	if !v.challenged || !a.haveChallenge || a.plusOne != v.challenge+1 {
 		return nil, false, refuse(RefusedChallenge)
 	}
 	e := wire.Encoder{}
@@ -256,7 +208,7 @@ func (v *ServiceVerifier) Verify(payload []byte) (reply []byte, done bool, err e
 	}
 	out := wire.Encoder{}
 	out.Bytes(sealed)
-	v.ticket, v.sessionKey, v.done = ticket, sessionKey, true
+	v.ticket, v.sessionKey, v.done = a.ticket, sessionKey, true
 	return out.Data, true, nil
 }
 
@@ -310,4 +262,72 @@ func decodeTicketInfo(serviceKey Key, blob []byte) (PeerTicket, Key, error) {
 		t.Caps = string(text)
 	}
 	return t, sessionKey, nil
+}
+
+type decodedAuthorizer struct {
+	ticket        PeerTicket
+	key           Key
+	prefixLen     int
+	nonce         uint64
+	haveChallenge bool
+	plusOne       uint64
+}
+
+// In-session requests append a service mask after the proof.
+func (v *ServiceVerifier) decodeAuthorizer(d *wire.Decoder, whole bool) (decodedAuthorizer, error) {
+	initial := d.Remaining()
+	version := d.U8()
+	globalID := d.U64()
+	service := d.U32()
+	ticketVersion := d.U8()
+	secretID := d.U64()
+	blob := d.Bytes()
+	if d.Err() != nil {
+		return decodedAuthorizer{}, refuse(RefusedMalformed)
+	}
+	if version != 1 || ticketVersion != 1 {
+		return decodedAuthorizer{}, refuse(RefusedVersion)
+	}
+	startLen := initial - d.Remaining()
+	if service != v.service {
+		return decodedAuthorizer{}, refuse(RefusedService)
+	}
+	var serviceKey Key
+	var ok bool
+	if secretID == allOnesSecretID {
+		if v.general == nil || v.service != ceph.EntityTypeMon {
+			return decodedAuthorizer{}, refuse(RefusedGeneralSecret)
+		}
+		serviceKey, ok = v.general()
+	} else {
+		serviceKey, ok = v.lookup(secretID)
+	}
+	if !ok {
+		return decodedAuthorizer{}, refuse(RefusedUnknownSecret)
+	}
+	ticket, sessionKey, err := decodeTicketInfo(serviceKey, blob)
+	if err != nil {
+		return decodedAuthorizer{}, err
+	}
+	ticket.SecretID = secretID
+	if ticket.GlobalID != globalID {
+		return decodedAuthorizer{}, refuse(RefusedGlobalID)
+	}
+	ciphertext := d.Bytes()
+	if d.Err() != nil || (whole && d.Done() != nil) {
+		return decodedAuthorizer{}, refuse(RefusedMalformed)
+	}
+	plain, err := sessionKey.Open(usageAuthorize, ciphertext)
+	if err != nil {
+		return decodedAuthorizer{}, refuse(RefusedAuthorize)
+	}
+	a := wire.NewDecoder(plain)
+	authorizeVersion := a.U8()
+	nonce := a.U64()
+	haveChallenge := a.Bool()
+	plusOne := a.U64()
+	if a.Done() != nil || authorizeVersion != 2 {
+		return decodedAuthorizer{}, refuse(RefusedAuthorize)
+	}
+	return decodedAuthorizer{ticket, sessionKey, startLen, nonce, haveChallenge, plusOne}, nil
 }

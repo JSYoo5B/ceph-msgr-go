@@ -6,8 +6,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"io"
 	"time"
-
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // MON-role authorizers (protocol stage 3): what a MON presents when it
@@ -86,15 +84,8 @@ func newSelfAuthorizer(random io.Reader, now time.Time, service uint32, secret K
 		return nil, err
 	}
 	issued := issuedTicket{Name: MonName, Created: now, Expires: now.Add(ticket.TTL), AllowAll: ticket.AllowAll, Caps: ticket.Caps}
-	blob, err := sealTicketBlob(random, secret, secretID, issued, sessionKey)
+	opaque, err := sealTicketInfo(random, secret, issued, sessionKey)
 	if err != nil {
-		return nil, err
-	}
-	d := wire.NewDecoder(blob)
-	d.U8()
-	d.U64()
-	opaque := d.Bytes()
-	if err := d.Done(); err != nil {
 		return nil, err
 	}
 	var p [8]byte
@@ -103,12 +94,7 @@ func newSelfAuthorizer(random io.Reader, now time.Time, service uint32, secret K
 	}
 	nonce := binary.LittleEndian.Uint64(p[:])
 	t := Ticket{Key: sessionKey, SecretID: secretID, Blob: opaque, Expires: issued.Expires}
-	e := wire.Encoder{}
-	e.U8(1)
-	e.U64(0)
-	e.U32(service)
-	t.encode(&e)
-	return &Authorizer{ticket: t, base: e.Data, nonce: nonce, random: random}, nil
+	return buildAuthorizer(0, service, t, nonce, random), nil
 }
 
 // MonSecretLookup returns the consumer's current mon. secret, or false.
