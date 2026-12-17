@@ -16,7 +16,7 @@ import (
 )
 
 // Assemble the pinned MMonCommandAck/MMgrCommandReply payload layout directly,
-// rather than using CommandMessage or the command reply decoder as an oracle.
+// rather than using the command builders or the command reply decoder as an oracle.
 func commandReplyPayload(mon bool, code int32, status string, commands ...string) []byte {
 	var front []byte
 	if mon {

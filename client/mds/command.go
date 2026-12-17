@@ -91,10 +91,6 @@ func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandRe
 		return result, errors.New("ceph: MDS command requires an authenticated cluster FSID")
 	}
 	request := command.TellCommand(fsid, []string{string(input.JSON)}, append([]byte(nil), input.Input...))
-	// Message::encode normalizes the native MCommand constructor's unset compat
-	// value to its version on a fresh payload. Use that exact current wire header
-	// here without changing other Tell users' independently selected contracts.
-	request.CompatVersion = 1
 	reply, err := s.Call(operation, request)
 	result.Submission = CommandSubmission{Transaction: reply.Transaction, GlobalID: m.globalID, ConnectionGeneration: m.generation, Target: m.target}
 	if err != nil {

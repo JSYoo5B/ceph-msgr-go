@@ -345,7 +345,8 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 			c.Mu.Unlock()
 			return nil, nil
 		}
-		changed := !BindManager(c.MgrMap, c.Auth.GlobalID).Matches(mgr, c.Auth.GlobalID)
+		// Only the map changes in this comparison. Identity changes retire sessions separately.
+		changed := !BindManager(c.MgrMap, 0).Matches(mgr, 0)
 		old := c.Mgr
 		if changed {
 			c.Mgr = nil

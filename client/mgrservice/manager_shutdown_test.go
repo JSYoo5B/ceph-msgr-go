@@ -86,11 +86,6 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 			select {
 			case err := <-called:
 				want := messenger.ErrClosed
-				if kind == "service" {
-					// Service setup preserves the canceled handshake error;
-					// command setup rechecks the closed client before returning.
-					want = context.Canceled
-				}
 				var unknown *messenger.OutcomeUnknownError
 				if !errors.Is(err, want) || errors.As(err, &unknown) {
 					t.Fatal("unsubmitted MGR call lost its known closed outcome", err)

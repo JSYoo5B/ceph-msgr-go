@@ -23,8 +23,7 @@
 // Packages of this module obtain the core of a *control.Client through Of and
 // its resolved options through OptionsOf; package control installs the
 // accessor, which, being internal, is unreachable from other modules.
-// WatchOf describes the registration of a MON watch stream for the native
-// tests that follow one across MON changes.
+// Registration follows MON replacement for all client watch streams.
 //
 // Mu guards the core's mutable state and the state registered kinds keep
 // beside it, so one critical section can check the MON session, the

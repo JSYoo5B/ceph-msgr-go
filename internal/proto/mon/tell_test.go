@@ -25,7 +25,7 @@ func TestTellCommandEmptyVectorStillCarriesAuthenticatedFSID(t *testing.T) {
 // Pinned Ceph 7f793731f1b39eb4f465e960113d2363c311b964:
 // src/messages/MCommandReply.h:49-58 encodes int32 code + string status.
 // MSG_COMMAND_REPLY=98, TID lives in Message's header, and raw output is data.
-// This vector is independent of CommandMessage, TellCommand and wire.Encoder.
+// This vector is independent of the command builders, TellCommand and wire.Encoder.
 func TestTellReplyPinnedVector(t *testing.T) {
 	header := []byte{
 		9, 0, 0, 0, 0, 0, 0, 0, // sequence

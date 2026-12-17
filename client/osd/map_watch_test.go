@@ -48,7 +48,7 @@ type monOSDMapsTestPeer struct {
 	errors        chan error
 }
 
-// The peer observes MMonSubscribe independently of OSDMapSubscribe and uses
+// The peer observes MMonSubscribe independently of the subscription encoder and uses
 // the MOSDMap reference envelope helper from osd_maps_test.go. Authentication
 // and framing share the synthetic peer; real Ceph remains the wire oracle.
 func (p *monOSDMapsTestPeer) serve(early bool) {
