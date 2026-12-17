@@ -54,7 +54,7 @@ import (
 
 // ErrReplyExpired refuses an answer whose connection has ended. It also
 // wraps messenger.ErrNotSent.
-var ErrReplyExpired = errors.New("ceph: MGR reply handle expired with its connection")
+var ErrReplyExpired = errors.New("ceph: reply handle expired with its connection")
 
 // ErrReplyDuplicate refuses a second answer through one handle.
 var ErrReplyDuplicate = errors.New("ceph: command or close reply already sent or in progress")
@@ -115,7 +115,7 @@ func (h *peerReply) answer(ctx context.Context, m message.Message) error {
 	switch {
 	case h.state != daemon.ReplyOpen:
 		p.mu.Unlock()
-		return ErrReplyDuplicate
+		return daemon.NotSent(ErrReplyDuplicate)
 	case p.err != nil:
 		cause := p.err
 		h.state = daemon.ReplyDone
@@ -172,7 +172,7 @@ func (c *PeerClose) Acknowledge(ctx context.Context) error {
 // stays usable. Nothing is retried; see the outcomes above.
 func (c *PeerCommand) Reply(ctx context.Context, result int32, status string, output []byte) error {
 	if c == nil || c.handle == nil {
-		return errors.New("ceph: no received MGR command to reply to")
+		return errors.New("ceph: no received command to reply to")
 	}
 	h := c.handle
 	m, err := command.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.options.MaxFrameSize)

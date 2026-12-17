@@ -828,6 +828,11 @@ func TestMDSClientSessionServesTheGoCephFSClient(t *testing.T) {
 		string(in.Command.Input) != "in" || in.Command.Transaction != in.Transaction {
 		t.Fatalf("MCommand %+v", in)
 	}
+	refused, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := in.Command.Reply(refused, 0, "", nil); !errors.Is(err, context.Canceled) || !errors.Is(err, messenger.ErrNotSent) {
+		t.Fatal("canceled reply", err)
+	}
 	if _, err := in.Command.Reply(ctx, 0, "", []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
