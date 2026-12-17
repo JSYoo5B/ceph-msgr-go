@@ -3,14 +3,15 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -167,7 +168,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	if _, err := denied.dial(t, daemontest.OSDPeerConfig{Client: true, GlobalID: 4100}); err == nil {
 		t.Fatal("a listener without Authorize admitted a peer")
 	}
-	refusal, err := denied.listener.NextRefusal(daemontest.Bounded(t), 0)
+	refusal, err := denied.listener.WaitRefusal(daemontest.Bounded(t), 0)
 	if err != nil || !refusal.Refused || refusal.Entity != "client.test" || !errors.Is(refusal.Err, ErrPeerDenied) {
 		t.Fatal("denial", refusal, err)
 	}
@@ -177,7 +178,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	if _, err := public.dial(t, daemontest.OSDPeerConfig{Client: true, GlobalID: 4100, IdentWrongID: true}); err == nil {
 		t.Fatal("a client naming another global ID was admitted")
 	}
-	refusal, err = public.listener.NextRefusal(daemontest.Bounded(t), 0)
+	refusal, err = public.listener.WaitRefusal(daemontest.Bounded(t), 0)
 	if err != nil || !refusal.Refused || refusal.Entity != "client.test" {
 		t.Fatal("identity refusal", refusal, err)
 	}
@@ -188,7 +189,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 	if _, err := daemontest.DialOSDPeer(t, public.address.Endpoint.String(), c); err == nil {
 		t.Fatal("a foreign authorizer was admitted")
 	}
-	refusal, err = public.listener.NextRefusal(daemontest.Bounded(t), refusal.Sequence)
+	refusal, err = public.listener.WaitRefusal(daemontest.Bounded(t), refusal.Sequence)
 	if err != nil || refusal.Stage != string(messenger.AcceptAuthentication) || refusal.Entity != "" {
 		t.Fatal("authorizer refusal", refusal, err)
 	}

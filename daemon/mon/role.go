@@ -14,6 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -399,16 +400,8 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	if options.KeepaliveTimeout == 0 {
 		options.KeepaliveTimeout = 45 * time.Second
 	}
-	for _, f := range []struct {
-		v        *int
-		def, max int
-	}{{&options.MaxPeers, 256, 65536}, {&options.MaxHandshakes, 16, 1024}, {&options.MaxPendingPeers, 16, 65536}, {&options.MaxBufferedMessages, 64, 4096}, {&options.MaxQueuedMessages, 1024, 65536}} {
-		if *f.v == 0 {
-			*f.v = f.def
-		}
-		if *f.v < 1 || *f.v > f.max {
-			return nil, errors.New("ceph: MON endpoint bound out of range")
-		}
+	if err := (daemoncore.Bounds{Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages}).Resolve(); err != nil {
+		return nil, err
 	}
 	if options.MaxFrameSize < 1024 || options.MaxFrameSize > 1<<30 || options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.MonPeerTicketTTL < 0 ||
 		options.KeepaliveInterval < 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
@@ -752,19 +745,6 @@ func (p *Peer) closed(err error) {
 	p.mu.Unlock()
 }
 
-// ListenerRefusal is one connection that did not become a published
-// session: refused deliberately or failed. It carries no key material.
-type ListenerRefusal struct {
-	Sequence uint64
-	Time     time.Time
-	Remote   netip.AddrPort
-	Stage    string
-	Refused  bool
-	Reason   string
-	Entity   string
-	Err      error
-}
-
 // ListenerState is a local view without I/O.
 type ListenerState struct {
 	Closed     bool
@@ -777,7 +757,7 @@ type ListenerState struct {
 	Continued  uint64 // Connections that continued an existing MON-peer session.
 	Refused    uint64
 	Failed     uint64
-	Recent     []ListenerRefusal
+	Recent     []presence.ListenerRefusal
 }
 
 // Listener accepts connections for a Endpoint. Its methods are safe
@@ -790,11 +770,11 @@ type Listener struct {
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 
-	mu         sync.Mutex
-	changed    chan struct{}
-	closed     bool
-	failure    error
-	handshakes int
+	mu        sync.Mutex
+	changed   chan struct{}
+	closed    bool
+	failure   error
+	admission daemoncore.AdmissionLog
 	// reserved counts handshakes holding a pending slot from admission to
 	// publication, so len(pending)+reserved never exceeds MaxPendingPeers.
 	reserved  int
@@ -802,9 +782,6 @@ type Listener struct {
 	clients   map[*Peer]struct{}
 	accepted  uint64
 	continued uint64
-	refused   uint64
-	failed    uint64
-	recent    []ListenerRefusal
 }
 
 // Listen starts accepting on listener, which the consumer bound and Listen
@@ -865,51 +842,13 @@ func checkIdentity(p messenger.AcceptedPeer) error {
 
 func (l *Listener) signal() { close(l.changed); l.changed = make(chan struct{}) } // mu held
 
-func (l *Listener) record(r ListenerRefusal) { // mu held
-	if r.Refused {
-		l.refused++
-	} else {
-		l.failed++
-	}
-	r.Sequence = l.refused + l.failed
-	l.recent = append(l.recent, r)
-	if len(l.recent) > presence.MaxRecentRefusals {
-		l.recent = slices.Delete(l.recent, 0, len(l.recent)-presence.MaxRecentRefusals)
-	}
+func (l *Listener) record(r presence.ListenerRefusal) {
+	l.admission.Record(r)
 	l.signal()
 }
 
 func (l *Listener) serve() {
-	defer l.wg.Done()
-	for {
-		conn, err := l.listener.Accept()
-		if err != nil {
-			l.mu.Lock()
-			if !l.closed && l.failure == nil {
-				l.failure = err
-			}
-			l.signal()
-			l.mu.Unlock()
-			l.cancel()
-			return
-		}
-		l.mu.Lock()
-		if l.closed {
-			l.mu.Unlock()
-			_ = conn.Close()
-			return
-		}
-		if l.handshakes >= l.endpoint.options.MaxHandshakes {
-			l.record(ListenerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
-			l.mu.Unlock()
-			_ = conn.Close()
-			continue
-		}
-		l.handshakes++
-		l.wg.Add(1)
-		l.mu.Unlock()
-		go l.handshake(conn)
-	}
+	l.admission.Serve(daemoncore.Loop{Listener: l.listener, Max: l.endpoint.options.MaxHandshakes, Mu: &l.mu, Workers: &l.wg, Closed: &l.closed, Failure: &l.failure, Signal: l.signal, Cancel: l.cancel, Handshake: l.handshake})
 }
 
 func (l *Listener) identity(peer messenger.AcceptedPeer, remote netip.AddrPort) PeerIdentity {
@@ -928,7 +867,7 @@ func (l *Listener) identity(peer messenger.AcceptedPeer, remote netip.AddrPort) 
 
 func (l *Listener) handshake(conn net.Conn) {
 	defer l.wg.Done()
-	remote := presence.RemoteOf(conn)
+	remote := daemoncore.RemoteOf(conn)
 	accept := l.policy
 	// A peer that may publish a new session reserves a pending slot until
 	// it is published or fails. A MON peer with a live session continues
@@ -984,7 +923,7 @@ func (l *Listener) handshake(conn net.Conn) {
 			if reserved {
 				l.reserved--
 			}
-			l.handshakes--
+			l.admission.Finish()
 			l.continued++
 			l.signal()
 			l.mu.Unlock()
@@ -997,7 +936,7 @@ func (l *Listener) handshake(conn net.Conn) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.handshakes--
+	l.admission.Finish()
 	if reserved {
 		l.reserved--
 	}
@@ -1015,15 +954,7 @@ func (l *Listener) handshake(conn net.Conn) {
 		err = &messenger.AcceptError{Stage: "admission", Err: cause}
 	}
 	if err != nil {
-		refusal := ListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-		var accept *messenger.AcceptError
-		if errors.As(err, &accept) {
-			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
-		}
-		if policy.PeerTicket(peer.Auth).EntityType != 0 {
-			refusal.Entity = ceph.EntityName{Type: policy.PeerTicket(peer.Auth).EntityType, ID: policy.PeerTicket(peer.Auth).EntityID}.String()
-		}
-		l.record(refusal)
+		l.record(daemoncore.AcceptRefusal(remote, peer, err))
 		return
 	}
 	if published == nil {
@@ -1096,26 +1027,8 @@ func (l *Listener) terminalLocked() error {
 
 // WaitRefusal returns the oldest kept record whose Sequence exceeds after,
 // waiting under ctx. Only the latest 32 records are kept.
-func (l *Listener) WaitRefusal(ctx context.Context, after uint64) (ListenerRefusal, error) {
-	for {
-		l.mu.Lock()
-		for _, r := range l.recent {
-			if r.Sequence > after {
-				l.mu.Unlock()
-				return r, nil
-			}
-		}
-		err, changed := l.terminalLocked(), l.changed
-		l.mu.Unlock()
-		if err != nil {
-			return ListenerRefusal{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return ListenerRefusal{}, ctx.Err()
-		}
-	}
+func (l *Listener) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
+	return l.admission.Wait(ctx, after, &l.mu, l.terminalLocked, &l.changed)
 }
 
 // State returns a local snapshot.
@@ -1126,8 +1039,8 @@ func (l *Listener) State() ListenerState {
 	open := len(l.endpoint.peers) + l.endpoint.clients
 	l.endpoint.mu.Unlock()
 	return ListenerState{Open: open,
-		Closed: l.closed, Err: l.failure, Bound: l.listener.Addr(), Handshakes: l.handshakes, Pending: len(l.pending),
-		Accepted: l.accepted, Continued: l.continued, Refused: l.refused, Failed: l.failed, Recent: slices.Clone(l.recent),
+		Closed: l.closed, Err: l.failure, Bound: l.listener.Addr(), Handshakes: l.admission.Handshakes, Pending: len(l.pending),
+		Accepted: l.accepted, Continued: l.continued, Refused: l.admission.Refused, Failed: l.admission.Failed, Recent: slices.Clone(l.admission.Recent),
 	}
 }
 

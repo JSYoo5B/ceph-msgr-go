@@ -593,9 +593,9 @@ func (d *Daemon) Close() error { return d.core.Close() }
 // its workers: a Listen racing the daemon's Close or failure either returns
 // messenger.ErrClosed or a listener that the daemon has closed, never one whose
 // worker outlives the daemon's Close.
-func (d *Daemon) Listen(options presence.ListenerOptions) (*presence.Listener, error) {
+func (d *Daemon) Listen(options presence.ListenerOptions) (presence.Listener, error) {
 	gid := d.core.Identity().GlobalID
-	role := presence.ListenerRole{
+	role := daemoncore.ListenerRole{
 		Self: uint8(ceph.EntityTypeMgr), ServerID: func() uint64 { return gid },
 		Peers: map[uint8]messenger.AcceptPeerFeatures{
 			uint8(ceph.EntityTypeOSD):    {Supported: policy.MgrOSDPeerFeatures, Required: policy.MgrOSDPeerRequiredFeatures},
@@ -603,12 +603,12 @@ func (d *Daemon) Listen(options presence.ListenerOptions) (*presence.Listener, e
 		},
 	}
 	core := d.core.Options()
-	host := presence.ListenerHost{
+	host := daemoncore.ListenerHost{
 		Verifier: policy.ServiceVerifier(ceph.EntityTypeMgr, d.core.RotatingKey), GlobalSeq: d.core.NextGlobalSeq,
 		KeepaliveInterval: core.KeepaliveInterval, KeepaliveTimeout: core.KeepaliveTimeout, MaxFrameSize: core.MaxFrameSize,
 		Acceptor: d.core.Register,
 	}
-	l, err := presence.Listen(host, options, role)
+	l, err := daemoncore.Listen(host, options, role)
 	if err != nil {
 		return nil, err
 	}

@@ -235,7 +235,7 @@ func TestOSDDaemonRefusesContentThePinnedEncoderCannotWrite(t *testing.T) {
 
 // testManager is a Go MGR daemon of a FakeMon, listening on loopback and
 // admitting every peer, for the OSD's MGR session.
-func testManager(t *testing.T) (*mgr.Daemon, *presence.Listener) {
+func testManager(t *testing.T) (*mgr.Daemon, presence.Listener) {
 	t.Helper()
 	o := daemontest.NewFakeMon(t).Options()
 	d, err := mgr.Dial(context.Background(), mgr.Options{Monitors: o.Monitors, Identity: o.Identity, Key: o.Key, ConnectTimeout: o.ConnectTimeout,
@@ -485,7 +485,7 @@ func TestOSDHeartbeatListenerReportsAnUnboundIdentityAndRecordsRefusals(t *testi
 	if _, err := denied.client.DialHeartbeat(daemontest.Bounded(t), HeartbeatBack, 3, denied.address, testHeartbeatSelf); err == nil {
 		t.Fatal("a listener without Authorize admitted a peer")
 	}
-	refusal, err := denied.listener.NextRefusal(daemontest.Bounded(t), 0)
+	refusal, err := denied.listener.WaitRefusal(daemontest.Bounded(t), 0)
 	if err != nil || !refusal.Refused || refusal.Entity != "osd.7" || !errors.Is(refusal.Err, ErrPeerDenied) {
 		t.Fatal("refusal", refusal, err)
 	}

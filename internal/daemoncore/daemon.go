@@ -54,7 +54,7 @@ func daemonFatal(err error) bool {
 
 // errDaemonAuthReplyTimeout retires a MON session that left an MAuth
 // unanswered past its deadline (daemonAuthRequest.deadline).
-var errDaemonAuthReplyTimeout = errors.New("ceph: MON did not answer an MGR daemon auth request")
+var errDaemonAuthReplyTimeout = errors.New("ceph: MON did not answer a daemon auth request")
 
 // Options configures the MON control channel every daemon role
 // shares. Fields mean what they mean on control.Options unless stated
@@ -574,7 +574,7 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	old := d.mon
 	d.mon, d.monReady, d.monEndpoint, d.pending = s, false, target.Endpoint, nil
 	d.monInbound, d.monFeatures = delivery.Queue, transport.Features
-	d.expireSendsLocked(s, errors.New("ceph: MGR daemon MON session replaced"))
+	d.expireSendsLocked(s, errors.New("ceph: daemon MON session replaced"))
 	d.sessions[s] = struct{}{}
 	s.Start()
 	d.wg.Add(1)
@@ -589,7 +589,7 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	d.SignalLocked()
 	d.mu.Unlock()
 	if old != nil {
-		old.Fail(errors.New("ceph: MGR daemon MON session replaced"))
+		old.Fail(errors.New("ceph: daemon MON session replaced"))
 	}
 	subscribe, err := d.role.MonitorSubscribe(d.options.Hostname, d.options.MaxFrameSize)
 	if err != nil {
@@ -619,7 +619,7 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 			// The session's own cause, which sessionClosed classified.
 			return err
 		}
-		return errors.New("ceph: MGR daemon MON session lost during admission")
+		return errors.New("ceph: daemon MON session lost during admission")
 	}
 	if d.identity.GlobalID == 0 {
 		d.identity.GlobalID = transport.GlobalID

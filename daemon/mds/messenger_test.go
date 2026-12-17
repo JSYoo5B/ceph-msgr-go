@@ -4,6 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -14,13 +22,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"net/netip"
-	"slices"
-	"strings"
-	"sync"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -1075,7 +1076,7 @@ func TestMDSMessengerAdmission(t *testing.T) {
 	if _, err := mdsclient.Open(daemontest.Bounded(t), mdsMessengerClient(t, true), mdsclient.Target{FilesystemID: 7, Address: fmt.Sprintf("v2:%s/32", addresses[0].Endpoint)}); err == nil {
 		t.Fatal("client admitted without AuthorizeClient")
 	}
-	if r, err := closed.messenger.NextRefusal(daemontest.Bounded(t), 0); err != nil || !r.Refused || !errors.Is(r.Err, ErrPeerDenied) || r.Entity != "client.test" {
+	if r, err := closed.messenger.WaitRefusal(daemontest.Bounded(t), 0); err != nil || !r.Refused || !errors.Is(r.Err, ErrPeerDenied) || r.Entity != "client.test" {
 		t.Fatal("refusal", r, err)
 	}
 
@@ -1100,7 +1101,7 @@ func TestMDSMessengerAdmission(t *testing.T) {
 		if err == nil {
 			t.Fatal("client beyond the bounds admitted")
 		}
-		r, err := limited.messenger.NextRefusal(daemontest.Bounded(t), after)
+		r, err := limited.messenger.WaitRefusal(daemontest.Bounded(t), after)
 		if err != nil || !errors.Is(r.Err, ErrSessionLimit) {
 			t.Fatal("refusal", r, err)
 		}

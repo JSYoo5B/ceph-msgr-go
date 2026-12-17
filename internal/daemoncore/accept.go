@@ -1,0 +1,161 @@
+package daemoncore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+)
+
+// RemoteOf returns the remote TCP endpoint with IPv4-mapped addresses
+// unmapped, or the zero value for other address types.
+func RemoteOf(conn net.Conn) netip.AddrPort {
+	if tcp, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+		endpoint := tcp.AddrPort()
+		return netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
+	}
+	return netip.AddrPort{}
+}
+
+// AcceptRefusal is the record of a handshake that ended with err.
+func AcceptRefusal(remote netip.AddrPort, peer messenger.AcceptedPeer, err error) presence.ListenerRefusal {
+	refusal := presence.ListenerRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
+	var accept *messenger.AcceptError
+	if errors.As(err, &accept) {
+		refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
+	}
+	if policy.PeerTicket(peer.Auth).EntityType != 0 {
+		refusal.Entity = ceph.EntityName{Type: policy.PeerTicket(peer.Auth).EntityType, ID: policy.PeerTicket(peer.Auth).EntityID}.String()
+	}
+	return refusal
+}
+
+// AdmissionLog is protected by the owning listener's mutex. Handshake completion
+// releases the slot under the same lock as publication.
+type AdmissionLog struct {
+	Handshakes      int
+	Refused, Failed uint64
+	Recent          []presence.ListenerRefusal
+}
+
+func (a *AdmissionLog) Record(r presence.ListenerRefusal) {
+	if r.Refused {
+		a.Refused++
+	} else {
+		a.Failed++
+	}
+	r.Sequence = a.Refused + a.Failed
+	a.Recent = append(a.Recent, r)
+	if len(a.Recent) > 32 {
+		a.Recent = slices.Delete(a.Recent, 0, 1)
+	}
+}
+func (a *AdmissionLog) Finish() { a.Handshakes-- }
+
+type Loop struct {
+	Listener  net.Listener
+	Max       int
+	Mu        *sync.Mutex
+	Workers   *sync.WaitGroup
+	Closed    *bool
+	Failure   *error
+	Signal    func()
+	Cancel    context.CancelFunc
+	OnFailure func(error)
+	Handshake func(net.Conn)
+}
+
+func (a *AdmissionLog) Serve(l Loop) {
+	defer l.Workers.Done()
+	for {
+		conn, err := l.Listener.Accept()
+		l.Mu.Lock()
+		if err != nil {
+			if !*l.Closed && *l.Failure == nil {
+				*l.Failure = err
+			}
+			l.Signal()
+			l.Mu.Unlock()
+			l.Cancel()
+			if l.OnFailure != nil {
+				l.OnFailure(err)
+			}
+			return
+		}
+		if *l.Closed {
+			l.Mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		if a.Handshakes >= l.Max {
+			a.Record(presence.ListenerRefusal{Time: time.Now(), Remote: RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
+			l.Signal()
+			l.Mu.Unlock()
+			_ = conn.Close()
+			continue
+		}
+		a.Handshakes++
+		l.Workers.Add(1)
+		l.Mu.Unlock()
+		go l.Handshake(conn)
+	}
+}
+func (a *AdmissionLog) Wait(ctx context.Context, after uint64, mu *sync.Mutex, terminal func() error, changed *chan struct{}) (presence.ListenerRefusal, error) {
+	for {
+		mu.Lock()
+		for _, r := range a.Recent {
+			if r.Sequence > after {
+				mu.Unlock()
+				return r, nil
+			}
+		}
+		err, ch := terminal(), *changed
+		mu.Unlock()
+		if err != nil {
+			return presence.ListenerRefusal{}, err
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return presence.ListenerRefusal{}, ctx.Err()
+		}
+	}
+}
+
+type Bounds struct{ Handshakes, Peers, Pending, Buffered, Queued *int }
+
+func (b Bounds) Resolve() error {
+	for _, f := range []struct {
+		v        *int
+		def, max int
+		name     string
+	}{
+		{b.Handshakes, 16, 1024, "MaxHandshakes"}, {b.Peers, 256, 65536, "MaxPeers"}, {b.Buffered, 64, 4096, "MaxBufferedMessages"}, {b.Queued, 1024, 65536, "MaxQueuedMessages"},
+	} {
+		if f.v == nil {
+			continue
+		}
+		if *f.v == 0 {
+			*f.v = f.def
+		}
+		if *f.v < 1 || *f.v > f.max {
+			return fmt.Errorf("ceph: %s must be between 1 and %d", f.name, f.max)
+		}
+	}
+	if *b.Pending == 0 {
+		*b.Pending = min(16, *b.Peers)
+	}
+	if *b.Pending < 1 || *b.Pending > *b.Peers {
+		return errors.New("ceph: MaxPendingPeers must be between 1 and MaxPeers")
+	}
+	return nil
+}

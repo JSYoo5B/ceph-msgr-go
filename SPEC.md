@@ -299,16 +299,15 @@ The daemon roles reach the control API through `client/control` and the OSD
 and MDS clients through `client/osd` and `client/mds`, and never import each
 other; what more than one role exposes (the admitted identity, the local
 state with its tickets and rotating keys, the causes that end a daemon, the
-MGR-protocol listener and peer, the MgrMap types and the messages one role
+MGR-protocol listener and peer, the ManagerMap projection (active identity renamed and addresses flattened) and the messages one role
 sends and another receives) is declared in `daemon/presence`. The
 role-neutral core they stand on is `internal/daemoncore`: one daemon
 identity's MON control channel with its CephX tickets and rotating-secret
 ring, the registry of the acceptors and sessions a role opens, and the
-role-neutral part of a role's MON session handle. Its constructor takes the
+shared admission loop and MON and MGR session handles. Its constructor takes the
 CephX principal directly, and the lock protocol between the core and the
 roles stays internal; a role holds its core in an unexported field, and the
-MGR-protocol listener reaches the core only through the
-`presence.ListenerHost` the role fills from it. The daemon roles share the
+MGR-protocol listener engine lives in `internal/daemoncore`. The daemon roles share the
 client packages' conversions between their public types and
 the codec types through `internal/clientconv`, which `client/osd` and
 `client/mds` fill at initialization, so those conversions stay unexported.

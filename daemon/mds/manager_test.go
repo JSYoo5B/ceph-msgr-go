@@ -3,6 +3,14 @@ package mds
 import (
 	"context"
 	"errors"
+	"net"
+	"net/netip"
+	"reflect"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -14,13 +22,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"net/netip"
-	"reflect"
-	"slices"
-	"sync"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -279,7 +280,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	peerMGR, err := dial(daemontest.OSDPeerConfig{PeerType: uint8(ceph.EntityTypeMgr), GlobalID: 99})
 	if err != nil {
-		r, _ := n.NextRefusal(ctx, 3)
+		r, _ := n.WaitRefusal(ctx, 3)
 		t.Fatal(err, r)
 	}
 	defer cleanuptest.Close(peerMGR.Conn)
@@ -343,7 +344,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	// A dialer sees its refusal before the messenger records it, so read
 	// the three refusal records before reading State.
 	for after, refused := uint64(0), 0; refused < 3; {
-		r, err := n.NextRefusal(ctx, after)
+		r, err := n.WaitRefusal(ctx, after)
 		if err != nil {
 			t.Fatal("refusal records", refused, err)
 		}

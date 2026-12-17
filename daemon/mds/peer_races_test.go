@@ -3,14 +3,15 @@ package mds
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"net"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 )
 
 // pausedHook is an AuthorizePeer hook that holds its first call until
@@ -316,7 +317,7 @@ func testRenameEndsAnAcceptedEstablishment(t *testing.T, renames []uint64) {
 			t.Fatalf("AcceptPeer returned a session presenting name %d epoch %d, not %+v", id.Name, id.NameEpoch, *current)
 		}
 	}
-	r, err := a.messenger.NextRefusal(daemontest.Bounded(t), 0)
+	r, err := a.messenger.WaitRefusal(daemontest.Bounded(t), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

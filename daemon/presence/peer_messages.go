@@ -175,7 +175,7 @@ func (c *PeerCommand) Reply(ctx context.Context, result int32, status string, ou
 		return errors.New("ceph: no received MGR command to reply to")
 	}
 	h := c.handle
-	m, err := command.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.listener.options.MaxFrameSize)
+	m, err := command.CommandReplyFor(h.family, h.transaction, result, status, output, h.peer.options.MaxFrameSize)
 	if err != nil {
 		return daemon.NotSent(err)
 	}

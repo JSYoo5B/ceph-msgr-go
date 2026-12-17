@@ -4,17 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -177,10 +178,6 @@ func (id ClusterIdentity) clone() ClusterIdentity {
 	return id
 }
 
-// ClusterRefusal records one accepted connection that did not begin or
-// continue a session. It carries no key material.
-type ClusterRefusal = ListenerRefusal
-
 // ClusterState is a local snapshot.
 type ClusterState struct {
 	Closed     bool
@@ -194,7 +191,7 @@ type ClusterState struct {
 	// accepted connections that continued an existing peer.
 	Accepted, Continued uint64
 	Refused, Failed     uint64
-	Recent              []ClusterRefusal
+	Recent              []presence.ListenerRefusal
 }
 
 // Cluster is this OSD's cluster messenger. Its methods are safe for
@@ -208,19 +205,16 @@ type Cluster struct {
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
 
-	mu         sync.Mutex
-	changed    chan struct{}
-	closed     bool
-	failure    error
-	handshakes int
-	reserved   map[ceph.Address]int
-	peers      map[*messenger.Link]*ClusterPeer
-	pending    []*ClusterPeer
-	accepted   uint64
-	continued  uint64
-	refused    uint64
-	failed     uint64
-	recent     []ClusterRefusal
+	mu        sync.Mutex
+	changed   chan struct{}
+	closed    bool
+	failure   error
+	admission daemoncore.AdmissionLog
+	reserved  map[ceph.Address]int
+	peers     map[*messenger.Link]*ClusterPeer
+	pending   []*ClusterPeer
+	accepted  uint64
+	continued uint64
 
 	acceptor daemoncore.Acceptor
 }
@@ -267,26 +261,8 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	if options.MaxBufferedBytes == 0 {
 		options.MaxBufferedBytes = int(options.MaxFrameSize)
 	}
-	for _, f := range []struct {
-		value      *int
-		def, limit int
-		name       string
-	}{
-		{&options.MaxHandshakes, 16, 1024, "MaxHandshakes"}, {&options.MaxPeers, 256, 65536, "MaxPeers"},
-		{&options.MaxBufferedMessages, 64, 4096, "MaxBufferedMessages"}, {&options.MaxQueuedMessages, 1024, 65536, "MaxQueuedMessages"},
-	} {
-		if *f.value == 0 {
-			*f.value = f.def
-		}
-		if *f.value < 1 || *f.value > f.limit {
-			return fail(fmt.Errorf("ceph: %s must be between 1 and %d", f.name, f.limit))
-		}
-	}
-	if options.MaxPendingPeers == 0 {
-		options.MaxPendingPeers = min(16, options.MaxPeers)
-	}
-	if options.MaxPendingPeers < 1 || options.MaxPendingPeers > options.MaxPeers {
-		return fail(errors.New("ceph: MaxPendingPeers must be between 1 and MaxPeers"))
+	if err := (daemoncore.Bounds{Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages}).Resolve(); err != nil {
+		return fail(err)
 	}
 	if options.MaxBufferedBytes < 1024 || options.HandshakeTimeout < 0 || options.KeepaliveInterval <= 0 || options.KeepaliveTimeout <= options.KeepaliveInterval {
 		return fail(errors.New("ceph: invalid OSD cluster bounds"))
@@ -338,17 +314,8 @@ func (c *Cluster) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, er
 
 func (c *Cluster) signal() { close(c.changed); c.changed = make(chan struct{}) } // mu held
 
-func (c *Cluster) record(r ClusterRefusal) { // mu held
-	if r.Refused {
-		c.refused++
-	} else {
-		c.failed++
-	}
-	r.Sequence = c.refused + c.failed
-	c.recent = append(c.recent, r)
-	if len(c.recent) > presence.MaxRecentRefusals {
-		c.recent = slices.Delete(c.recent, 0, len(c.recent)-presence.MaxRecentRefusals)
-	}
+func (c *Cluster) record(r presence.ListenerRefusal) {
+	c.admission.Record(r)
 	c.signal()
 }
 
@@ -399,35 +366,7 @@ func (c *Cluster) Close() error {
 }
 
 func (c *Cluster) serve() {
-	defer c.wg.Done()
-	for {
-		conn, err := c.options.Listener.Accept()
-		if err != nil {
-			c.mu.Lock()
-			if !c.closed && c.failure == nil {
-				c.failure = err
-			}
-			c.signal()
-			c.mu.Unlock()
-			return
-		}
-		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
-			_ = conn.Close()
-			return
-		}
-		if c.handshakes >= c.options.MaxHandshakes {
-			c.record(ClusterRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
-			c.mu.Unlock()
-			_ = conn.Close()
-			continue
-		}
-		c.handshakes++
-		c.wg.Add(1)
-		c.mu.Unlock()
-		go c.handshake(conn)
-	}
+	c.admission.Serve(daemoncore.Loop{Listener: c.options.Listener, Max: c.options.MaxHandshakes, Mu: &c.mu, Workers: &c.wg, Closed: &c.closed, Failure: &c.failure, Signal: c.signal, Cancel: c.cancel, Handshake: c.handshake})
 }
 
 func (c *Cluster) acceptedIdentity(peer messenger.AcceptedPeer, remote netip.AddrPort) ClusterIdentity {
@@ -502,7 +441,7 @@ func (c *Cluster) releaseLocked(key ceph.Address) {
 
 func (c *Cluster) handshake(conn net.Conn) {
 	defer c.wg.Done()
-	remote := presence.RemoteOf(conn)
+	remote := daemoncore.RemoteOf(conn)
 	accept := c.policy
 	reserved := false
 	var key ceph.Address
@@ -531,7 +470,7 @@ func (c *Cluster) handshake(conn net.Conn) {
 	_, peer, err := messenger.Accept(c.ctx, conn, accept, c.options.HandshakeTimeout)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.handshakes--
+	c.admission.Finish()
 	if reserved {
 		c.releaseLocked(key)
 	}
@@ -559,15 +498,7 @@ func (c *Cluster) handshake(conn net.Conn) {
 		}
 	}
 	if err != nil {
-		refusal := ClusterRefusal{Time: time.Now(), Remote: remote, Reason: err.Error(), Err: err}
-		var accept *messenger.AcceptError
-		if errors.As(err, &accept) {
-			refusal.Stage, refusal.Refused, refusal.Reason = string(accept.Stage), accept.Refused, accept.Err.Error()
-		}
-		if policy.PeerTicket(peer.Auth).EntityID != "" {
-			refusal.Entity = ceph.EntityName{Type: policy.PeerTicket(peer.Auth).EntityType, ID: policy.PeerTicket(peer.Auth).EntityID}.String()
-		}
-		c.record(refusal)
+		c.record(daemoncore.AcceptRefusal(remote, peer, err))
 		return
 	}
 	if !peer.Published {
@@ -721,29 +652,11 @@ func (c *Cluster) terminalLocked() error {
 	return nil
 }
 
-// NextRefusal returns the oldest kept refusal or failure record whose
+// WaitRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
-func (c *Cluster) NextRefusal(ctx context.Context, after uint64) (ClusterRefusal, error) {
-	for {
-		c.mu.Lock()
-		for _, r := range c.recent {
-			if r.Sequence > after {
-				c.mu.Unlock()
-				return r, nil
-			}
-		}
-		err, changed := c.terminalLocked(), c.changed
-		c.mu.Unlock()
-		if err != nil {
-			return ClusterRefusal{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return ClusterRefusal{}, ctx.Err()
-		}
-	}
+func (c *Cluster) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
+	return c.admission.Wait(ctx, after, &c.mu, c.terminalLocked, &c.changed)
 }
 
 // State returns a local snapshot.
@@ -751,9 +664,9 @@ func (c *Cluster) State() ClusterState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := ClusterState{
-		Closed: c.closed, Err: c.failure, Advertised: slices.Clone(c.options.Addresses), Handshakes: c.handshakes,
+		Closed: c.closed, Err: c.failure, Advertised: slices.Clone(c.options.Addresses), Handshakes: c.admission.Handshakes,
 		Peers: len(c.peers), Pending: len(c.pending), Accepted: c.accepted, Continued: c.continued,
-		Refused: c.refused, Failed: c.failed, Recent: slices.Clone(c.recent),
+		Refused: c.admission.Refused, Failed: c.admission.Failed, Recent: slices.Clone(c.admission.Recent),
 	}
 	if c.options.Listener != nil {
 		s.Bound = c.options.Listener.Addr()

@@ -16,7 +16,7 @@ import (
 // different global ID than the one it was admitted with: a MON assigned a
 // new ID on reconnection or in a renewal reply. The consumer starts a new
 // lifecycle; work fenced by the old global ID stays fenced.
-var ErrIdentityChanged = errors.New("ceph: MGR daemon global ID changed")
+var ErrIdentityChanged = errors.New("ceph: daemon global ID changed")
 
 // TerminalError marks a MON session cause that ends the daemon because
 // every other MON session would meet it again: a MonMap of another cluster,

@@ -36,7 +36,8 @@ import (
 type listenerFixture struct {
 	mon      *daemontest.FakeMon
 	daemon   *Daemon
-	listener *presence.Listener
+	bound    net.Listener
+	listener presence.Listener
 	address  ceph.Address
 	ring     cephx.Key
 }
@@ -64,6 +65,7 @@ func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listene
 	endpoint := bound.Addr().(*net.TCPAddr).AddrPort()
 	f.address = ceph.Address{Type: 2, Nonce: 31, Endpoint: endpoint}
 	options.Listener = bound
+	f.bound = bound
 	if options.Addresses == nil {
 		options.Addresses = []ceph.Address{{Type: 2, Nonce: 31, Endpoint: endpoint}}
 	}
@@ -258,7 +260,7 @@ func TestMgrListenerBoundsHandshakesAndIsolatesSlowPeers(t *testing.T) {
 	_ = osd.Conn.Close()
 }
 
-func waitListener(t *testing.T, l *presence.Listener, ok func(presence.ListenerState) bool) presence.ListenerState {
+func waitListener(t *testing.T, l presence.Listener, ok func(presence.ListenerState) bool) presence.ListenerState {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -447,7 +449,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	refusal, err := f.listener.WaitRefusal(ctx, 0)
-	if err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: MGR peer or pending-session limit reached") {
+	if err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: peer or pending-session limit reached") {
 		t.Fatal("pending limit", refusal, err)
 	}
 	if _, err := f.listener.Accept(ctx); err != nil {
@@ -467,7 +469,7 @@ func TestMgrListenerRefusesPeersBeyondItsLimitsBeforeServerIdent(t *testing.T) {
 	}
 	// The peer sees the refusal before the listener records it, so read
 	// the record before reading State.
-	if refusal, err := f.listener.WaitRefusal(ctx, refusal.Sequence); err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: MGR peer or pending-session limit reached") {
+	if refusal, err := f.listener.WaitRefusal(ctx, refusal.Sequence); err != nil || refusal.Stage != "authorization" || refusal.Err == nil || !strings.HasSuffix(refusal.Err.Error(), ": ceph: peer or pending-session limit reached") {
 		t.Fatal("peer limit", refusal, err)
 	}
 	if s := f.listener.State(); s.Peers != 2 || s.Accepted != 2 || s.Refused != 2 {

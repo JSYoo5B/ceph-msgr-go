@@ -3,6 +3,12 @@ package osd
 import (
 	"context"
 	"errors"
+	"net"
+	"net/netip"
+	"slices"
+	"strconv"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
@@ -10,11 +16,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
-	"net"
-	"net/netip"
-	"slices"
-	"strconv"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -237,7 +238,7 @@ type HeartbeatListenerState struct {
 	Accepted   uint64
 	Refused    uint64
 	Failed     uint64
-	Recent     []ListenerRefusal
+	Recent     []presence.ListenerRefusal
 }
 
 // HeartbeatListener accepts heartbeat sessions from OSD peers on one
@@ -341,10 +342,10 @@ func (l *HeartbeatListener) Accept(ctx context.Context) (*HeartbeatSession, erro
 	return l.accept(ctx)
 }
 
-// NextRefusal returns the oldest kept refusal or failure record whose
+// WaitRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
-func (l *HeartbeatListener) NextRefusal(ctx context.Context, after uint64) (ListenerRefusal, error) {
+func (l *HeartbeatListener) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
 	return l.nextRefusal(ctx, after)
 }
 

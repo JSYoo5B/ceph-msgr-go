@@ -3,16 +3,17 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -176,7 +177,7 @@ type PeerListenerState struct {
 	Accepted   uint64
 	Refused    uint64
 	Failed     uint64
-	Recent     []ListenerRefusal
+	Recent     []presence.ListenerRefusal
 }
 
 // PeerListener accepts public sessions. Its methods are safe
@@ -275,10 +276,10 @@ func (l *PeerListener) Accept(ctx context.Context) (*PeerSession, error) {
 	return l.accept(ctx)
 }
 
-// NextRefusal returns the oldest kept refusal or failure record whose
+// WaitRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
-func (l *PeerListener) NextRefusal(ctx context.Context, after uint64) (ListenerRefusal, error) {
+func (l *PeerListener) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
 	return l.nextRefusal(ctx, after)
 }
 

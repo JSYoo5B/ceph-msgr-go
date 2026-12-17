@@ -10,8 +10,8 @@
 // decides no role's behavior.
 //
 // The package also declares what more than one role shares: the listener
-// of MGR-protocol sessions (Listener, Peer and CommandListener), the
-// ManagerMap projection of a MgrMap, and the message types one role sends
+// of MGR-protocol sessions (Listener and Peer), the
+// ManagerMap projection of a MgrMap with renamed active identity and flattened addresses, and the message types one role sends
 // and another receives. Addresses, MgrMap standbys and beacon clients use
 // the ceph and ceph/maps types. A role's own messages, options and errors
 // stay in its package.

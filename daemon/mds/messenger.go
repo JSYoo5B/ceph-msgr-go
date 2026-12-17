@@ -4,16 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"slices"
+	"sync"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"slices"
-	"sync"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -183,10 +184,6 @@ type MessengerOptions struct {
 	ClientContentFeatures bool
 }
 
-// MessengerRefusal records one accepted connection that did not begin
-// or continue a session. It carries no key material.
-type MessengerRefusal = presence.ListenerRefusal
-
 // MessengerState is a local snapshot.
 type MessengerState struct {
 	Closed     bool
@@ -203,7 +200,7 @@ type MessengerState struct {
 	// Command peers count in the command listener's state only.
 	Accepted, Continued uint64
 	Refused, Failed     uint64
-	Recent              []MessengerRefusal
+	Recent              []presence.ListenerRefusal
 }
 
 // mdsSlots bounds one kind of session: open (published) and pending ones,
@@ -223,7 +220,7 @@ type Messenger struct {
 	addresses []ceph.Address
 	peerLinks *messenger.Lossless
 	clients   *messenger.Lossless
-	commands  *presence.CommandListener
+	commands  *daemoncore.CommandListener
 	policy    messenger.AcceptPolicy
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -240,7 +237,7 @@ type Messenger struct {
 	changed        chan struct{}
 	closed         bool
 	failure        error
-	handshakes     int
+	admission      daemoncore.AdmissionLog
 	peerSlots      mdsSlots
 	clientSlots    mdsSlots
 	peers          map[*messenger.Link]*Peer
@@ -249,9 +246,6 @@ type Messenger struct {
 	pendingClients []*ClientSession
 	accepted       uint64
 	continued      uint64
-	refused        uint64
-	failed         uint64
-	recent         []MessengerRefusal
 
 	acceptor daemoncore.Acceptor
 }
@@ -291,15 +285,17 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 	if options.MaxBufferedBytes == 0 {
 		options.MaxBufferedBytes = int(options.MaxFrameSize)
 	}
+	if err := (daemoncore.Bounds{Handshakes: &options.MaxHandshakes, Peers: &options.MaxPeers, Pending: &options.MaxPendingPeers, Buffered: &options.MaxBufferedMessages, Queued: &options.MaxQueuedMessages}).Resolve(); err != nil {
+		return fail(err)
+	}
 	for _, f := range []struct {
 		value      *int
 		def, limit int
 		name       string
 	}{
-		{&options.MaxHandshakes, 16, 1024, "MaxHandshakes"},
-		{&options.MaxPeers, 256, 65536, "MaxPeers"}, {&options.MaxClients, 1024, 65536, "MaxClients"},
+
+		{&options.MaxClients, 1024, 65536, "MaxClients"},
 		{&options.MaxCommandPeers, 64, 65536, "MaxCommandPeers"},
-		{&options.MaxBufferedMessages, 64, 4096, "MaxBufferedMessages"}, {&options.MaxQueuedMessages, 1024, 65536, "MaxQueuedMessages"},
 	} {
 		if *f.value == 0 {
 			*f.value = f.def
@@ -313,7 +309,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		def, open int
 		name      string
 	}{
-		{&options.MaxPendingPeers, 16, options.MaxPeers, "MaxPendingPeers"},
+
 		{&options.MaxPendingClients, 64, options.MaxClients, "MaxPendingClients"},
 		{&options.MaxPendingCommandPeers, 16, options.MaxCommandPeers, "MaxPendingCommandPeers"},
 	} {
@@ -367,7 +363,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 	}
 	n.peerLinks, n.clients = peerLinks, clients
 	n.ctx, n.cancel = context.WithCancel(context.Background())
-	n.commands = presence.NewCommandListener(n.ctx, presence.ListenerOptions{
+	n.commands = daemoncore.NewCommandListener(n.ctx, presence.ListenerOptions{
 		Addresses: daemon.DetachedAddresses(addresses), ConnectionMode: options.ConnectionMode, Authorize: options.AuthorizeCommand,
 		HandshakeTimeout: options.HandshakeTimeout, MaxPeers: options.MaxCommandPeers, MaxPendingPeers: options.MaxPendingCommandPeers,
 		MaxBufferedMessages: options.MaxBufferedMessages, MaxBufferedBytes: options.MaxBufferedBytes, MaxFrameSize: options.MaxFrameSize,
@@ -438,17 +434,8 @@ func (n *Messenger) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, 
 
 func (n *Messenger) signal() { close(n.changed); n.changed = make(chan struct{}) } // mu held
 
-func (n *Messenger) record(r MessengerRefusal) { // mu held
-	if r.Refused {
-		n.refused++
-	} else {
-		n.failed++
-	}
-	r.Sequence = n.refused + n.failed
-	n.recent = append(n.recent, r)
-	if len(n.recent) > presence.MaxRecentRefusals {
-		n.recent = slices.Delete(n.recent, 0, len(n.recent)-presence.MaxRecentRefusals)
-	}
+func (n *Messenger) record(r presence.ListenerRefusal) {
+	n.admission.Record(r)
 	n.signal()
 }
 
@@ -499,36 +486,7 @@ func (n *Messenger) Close() error {
 }
 
 func (n *Messenger) serve() {
-	defer n.wg.Done()
-	for {
-		conn, err := n.options.Listener.Accept()
-		if err != nil {
-			n.mu.Lock()
-			if !n.closed && n.failure == nil {
-				n.failure = err
-			}
-			n.signal()
-			n.mu.Unlock()
-			n.commands.Shutdown(err)
-			return
-		}
-		n.mu.Lock()
-		if n.closed {
-			n.mu.Unlock()
-			_ = conn.Close()
-			return
-		}
-		if n.handshakes >= n.options.MaxHandshakes {
-			n.record(MessengerRefusal{Time: time.Now(), Remote: presence.RemoteOf(conn), Stage: "admission", Refused: true, Reason: "too many concurrent handshakes"})
-			n.mu.Unlock()
-			_ = conn.Close()
-			continue
-		}
-		n.handshakes++
-		n.wg.Add(1)
-		n.mu.Unlock()
-		go n.handshake(conn)
-	}
+	n.admission.Serve(daemoncore.Loop{Listener: n.options.Listener, Max: n.options.MaxHandshakes, Mu: &n.mu, Workers: &n.wg, Closed: &n.closed, Failure: &n.failure, Signal: n.signal, Cancel: n.cancel, Handshake: n.handshake, OnFailure: n.commands.Shutdown})
 }
 
 // reserveLocked takes the slot of s for the peer whose link key is key, a
@@ -576,7 +534,7 @@ func (s *mdsSlots) full(open, pending int, accepted bool, key ceph.Address) erro
 
 func (n *Messenger) handshake(conn net.Conn) {
 	defer n.wg.Done()
-	remote := presence.RemoteOf(conn)
+	remote := daemoncore.RemoteOf(conn)
 	policy := n.policy
 	policy.ServerID, policy.ServerEpoch = n.daemon.role.nameOf()
 	var peerReserved, clientReserved, commandReserved bool
@@ -629,9 +587,9 @@ func (n *Messenger) handshake(conn net.Conn) {
 		err = n.commands.Finish(transport, peer, policy.ServerID, remote, commandReserved, err)
 		n.mu.Lock()
 		defer n.mu.Unlock()
-		n.handshakes--
+		n.admission.Finish()
 		if err != nil {
-			n.record(presence.AcceptRefusal(remote, peer, err))
+			n.record(daemoncore.AcceptRefusal(remote, peer, err))
 		} else {
 			n.signal()
 		}
@@ -639,7 +597,7 @@ func (n *Messenger) handshake(conn net.Conn) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.handshakes--
+	n.admission.Finish()
 	if peerReserved {
 		n.peerSlots.release(key)
 	}
@@ -669,7 +627,7 @@ func (n *Messenger) handshake(conn net.Conn) {
 		}
 	}
 	if err != nil {
-		n.record(presence.AcceptRefusal(remote, peer, err))
+		n.record(daemoncore.AcceptRefusal(remote, peer, err))
 		return
 	}
 	if !peer.Published {
@@ -937,29 +895,11 @@ func (n *Messenger) terminalLocked() error {
 	return nil
 }
 
-// NextRefusal returns the oldest kept refusal or failure record whose
+// WaitRefusal returns the oldest kept refusal or failure record whose
 // Sequence exceeds after, blocking under ctx for one. Only the latest 32
 // records are kept.
-func (n *Messenger) NextRefusal(ctx context.Context, after uint64) (MessengerRefusal, error) {
-	for {
-		n.mu.Lock()
-		for _, r := range n.recent {
-			if r.Sequence > after {
-				n.mu.Unlock()
-				return r, nil
-			}
-		}
-		err, changed := n.terminalLocked(), n.changed
-		n.mu.Unlock()
-		if err != nil {
-			return MessengerRefusal{}, err
-		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return MessengerRefusal{}, ctx.Err()
-		}
-	}
+func (n *Messenger) WaitRefusal(ctx context.Context, after uint64) (presence.ListenerRefusal, error) {
+	return n.admission.Wait(ctx, after, &n.mu, n.terminalLocked, &n.changed)
 }
 
 // State returns a local snapshot.
@@ -969,10 +909,10 @@ func (n *Messenger) State() MessengerState {
 	defer n.mu.Unlock()
 	return MessengerState{
 		Closed: n.closed, Err: n.failure, Bound: n.options.Listener.Addr(), Advertised: daemon.DetachedAddresses(n.addresses),
-		Handshakes: n.handshakes, Peers: len(n.peers), PendingPeers: len(n.pendingPeers),
+		Handshakes: n.admission.Handshakes, Peers: len(n.peers), PendingPeers: len(n.pendingPeers),
 		Clients: len(n.sessions), PendingClients: len(n.pendingClients),
 		CommandPeers: commands.Peers, PendingCommandPeers: commands.Pending,
-		Accepted: n.accepted, Continued: n.continued, Refused: n.refused, Failed: n.failed, Recent: slices.Clone(n.recent),
+		Accepted: n.accepted, Continued: n.continued, Refused: n.admission.Refused, Failed: n.admission.Failed, Recent: slices.Clone(n.admission.Recent),
 	}
 }
 

@@ -1691,7 +1691,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 		_ = ghost.Close()
 		t.Fatal("the Go cluster messenger admitted a peer without UID")
 	}
-	clusterRefusal, err := clusterPeers.NextRefusal(ctx, clusterRefusals)
+	clusterRefusal, err := clusterPeers.WaitRefusal(ctx, clusterRefusals)
 	if err != nil || !clusterRefusal.Refused || clusterRefusal.Entity != ghostEntity || clusterRefusal.Stage != "session identification" {
 		_ = ghost.Close()
 		t.Fatalf("Go cluster messenger refusal of %s: %+v %v", ghostEntity, clusterRefusal, err)
