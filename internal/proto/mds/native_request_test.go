@@ -14,7 +14,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -659,7 +658,11 @@ func TestNativeRequestProvenanceMatchesCurrentSourcesAndSegments(t *testing.T) {
 		t.Fatal("native request proof lacks pinned source, cleanup or decoder")
 	}
 	for _, producer := range []struct{ hash, file string }{{proof.Wrapper, "mds_request_native_encoder.cc"}, {proof.Driver, "mds_request_native_encoder.py"}, {proof.Launcher, "mds_request_native_encoder.py"}} {
-		if prototest.EncoderDigest(t, "../../../tools/"+producer.file) != producer.hash {
+		raw, err := os.ReadFile("../../../tools/" + producer.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if producer.hash != fmt.Sprintf("%x", sha256.Sum256(raw)) {
 			t.Fatal("native request producer hash differs", producer.file)
 		}
 	}
