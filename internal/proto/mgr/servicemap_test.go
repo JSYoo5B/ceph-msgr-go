@@ -2,9 +2,11 @@ package mgr
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -23,7 +25,7 @@ func encodeStringMap(e *wire.Encoder, m map[string]string, keys []string) {
 func serviceMapFront(daemonVersion uint8) []byte {
 	daemon := wire.Encoder{}
 	daemon.U64(4242)
-	ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.5:0")}.Encode(&daemon)
+	codec.EncodeAddress(&daemon, ceph.Address{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("192.0.2.5:0")})
 	daemon.U32(9)
 	daemon.U32(1700000000)
 	daemon.U32(5)
@@ -87,13 +89,13 @@ func TestUnspecifiedAddressFamilyIsNoEndpoint(t *testing.T) {
 		return e.Data
 	}
 	d := wire.NewDecoder(encode(make([]byte, 16)))
-	if a := ceph.DecodeAddress(d); d.Done() != nil || a.Endpoint.IsValid() {
+	if a := codec.DecodeAddress(d); d.Done() != nil || a.Endpoint.IsValid() {
 		t.Fatal("zero AF_UNSPEC sockaddr not accepted as no endpoint", a, d.Err())
 	}
 	bad := make([]byte, 16)
 	bad[5] = 1
 	d = wire.NewDecoder(encode(bad))
-	if ceph.DecodeAddress(d); d.Err() == nil {
+	if codec.DecodeAddress(d); d.Err() == nil {
 		t.Fatal("nonzero AF_UNSPEC sockaddr accepted")
 	}
 }

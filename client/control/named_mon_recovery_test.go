@@ -5,10 +5,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"net/netip"
 	"reflect"
@@ -16,8 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -95,7 +95,7 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 			case "FSID":
 				want = transport.ErrAuthentication
 			case "release":
-				want = maps.ErrRelease
+				want = ceph.ErrRelease
 			case "header":
 				want = wire.ErrVersion
 			case "truncated":
@@ -108,7 +108,7 @@ func TestNamedMonitorAdmissionRejectsInvalidTargetBeforeTell(t *testing.T) {
 			if !errors.Is(err, want) || p.tellCount.Load() != 0 || f.namedDials.Load() != 1 || !reflect.DeepEqual(before, f.c.Snapshot()) {
 				t.Fatal("invalid directed admission changed the primary or transmitted Tell", failure, err, p.tellCount.Load(), before, f.c.Snapshot())
 			}
-			if (failure == "header" || failure == "truncated") && !errors.Is(err, ErrMalformedMessage) {
+			if (failure == "header" || failure == "truncated") && !errors.Is(err, message.ErrFrame) {
 				t.Fatal("invalid named map lost message/decode provenance", err)
 			}
 			namedTestPrimaryHealthy(t, f)
@@ -215,7 +215,7 @@ func TestNamedMonitorMalformedRepliesPreserveRawOutputWithoutReplay(t *testing.T
 			if mode == "compatibility" {
 				cause = wire.ErrVersion
 			}
-			if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, cause) || !bytes.Equal(result.Data, input) {
+			if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || !errors.Is(err, cause) || !bytes.Equal(result.Data, input) {
 				t.Fatal("malformed named reply lost raw data or unknown/protocol cause", result, err)
 			}
 			p := namedTestTarget(t, f)

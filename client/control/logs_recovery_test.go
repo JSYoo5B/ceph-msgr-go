@@ -4,18 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -109,7 +109,7 @@ func TestLogWatchOverflowIsTerminalAndDoesNotBlockCommands(t *testing.T) {
 				}
 				logTestBatch(t, ctx, stream, uint64(i), entries...)
 			}
-			logTestTerminal(t, ctx, stream, ErrLogOverflow)
+			logTestTerminal(t, ctx, stream, ErrWatchOverflow)
 			logTestBarrier(t, ctx, c)
 		})
 	}
@@ -188,13 +188,13 @@ func TestLogWatchMalformedPayloadFailsStartedCommand(t *testing.T) {
 			select {
 			case err := <-result:
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, message.ErrFrame) {
+				if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || !errors.Is(err, message.ErrFrame) {
 					t.Fatal("malformed current MON log hid started command uncertainty/provenance", err)
 				}
 			case <-ctx.Done():
 				t.Fatal("malformed log did not fail the pending command", ctx.Err())
 			}
-			logTestTerminal(t, ctx, stream, ErrMalformedMessage)
+			logTestTerminal(t, ctx, stream, message.ErrFrame)
 			if err := c.WaitMonReady(ctx); err != nil {
 				t.Fatal("ordinary MON recovery after malformed log", err)
 			}
@@ -416,7 +416,7 @@ func TestLogWatchRestoredMonitorReregistersWhenWorkerMissedCandidate(t *testing.
 		t.Fatal("log worker did not reach the controlled admission boundary", ctx.Err())
 	}
 	operation := context.WithValue(ctx, logTestOwnerKey{}, owner)
-	if err := c.core.ConnectMonitor(operation); !errors.Is(err, maps.ErrRelease) {
+	if err := c.core.ConnectMonitor(operation); !errors.Is(err, ceph.ErrRelease) {
 		t.Fatal("candidate did not fail its explicit release admission", err)
 	}
 	c.core.Mu.Lock()

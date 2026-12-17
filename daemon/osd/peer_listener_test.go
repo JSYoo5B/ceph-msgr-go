@@ -11,6 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -76,7 +77,7 @@ func allowPeer(context.Context, PeerIdentity) error { return nil }
 func serverIdentFeatures(t *testing.T, frame transport.Frame) (id, supported, required, flags uint64) {
 	t.Helper()
 	d := wire.NewDecoder(frame.Segments[0])
-	ceph.DecodeAddresses(d)
+	codec.DecodeAddresses(d)
 	id = d.U64()
 	d.U64() // global sequence
 	supported, required, flags = d.U64(), d.U64(), d.U64()

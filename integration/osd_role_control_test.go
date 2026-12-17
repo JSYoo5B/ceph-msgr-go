@@ -40,7 +40,7 @@ import (
 )
 
 // osdRoleAdmitted asks the fixture whether this run admits the
-// osd-role-control capability (integration/fixture/osd_role_control.go).
+// osd-role-control capability (the OSD role control helpers).
 func osdRoleAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
 	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-admission", "osd-role-admission-completed", "osd-role"); err != nil {
@@ -58,7 +58,7 @@ func osdRoleAdmitted(t *testing.T, ctx context.Context, controlDir string) bool 
 }
 
 // osdRoleMONLogCounts is the fixture's osd-role-mon-log receipt
-// (integration/fixture/osd_role_control.go): counts of the MON log lines
+// (the OSD role control helpers): counts of the MON log lines
 // for the subject OSD and the stock osd.0. Counts only grow.
 type osdRoleMONLogCounts struct {
 	Label          string `json:"label"`
@@ -999,7 +999,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	daemonOptions := func(entity string, key ceph.Key, public ceph.Address) osd.Options {
 		return osd.Options{
 			Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-			ExpectedFSID: base.ExpectedFSID, Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
+			ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
 			ServiceTicketTTL: ttl, DialContext: dial,
 		}
 	}

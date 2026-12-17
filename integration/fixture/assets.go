@@ -124,7 +124,7 @@ func goBuild(ctx context.Context, project, goos, goarch, cgo string, args ...str
 	return cmd.Run()
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mapext-range-oracle-provenance.json",

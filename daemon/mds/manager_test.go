@@ -31,7 +31,7 @@ import (
 
 // The MDS role's MGR session and the MDS messenger's MGR command path
 // against synthetic peers
-// (see daemon_test.go for what these tests do and do not check).
+// (see the daemon tests for what these tests do and do not check).
 
 // fakeMDSMgr is a synthetic MGR accepting the MDS role's MGR sessions.
 type fakeMDSMgr struct {
@@ -142,7 +142,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 	// A report whose packed values do not match its declarations is
 	// refused and its declarations are not recorded as sent.
-	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(1, 2)}); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(1, 2)}); !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("mismatched report", err)
 	}
 	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Packed: packed()}); err != nil {
@@ -152,7 +152,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	// declarations as they were: a value for a path the MGR never saw
 	// declared is still refused.
 	badMetric := cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7), MetricReport: &cephmgr.MgrMetricPayload{Type: 7, Payload: []byte{1, 1, 0, 0, 0, 0}}}
-	if err := s.SendReport(ctx, badMetric); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if err := s.SendReport(ctx, badMetric); !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("encoder refusal", err)
 	}
 	canceled, cancel := context.WithCancel(context.Background())
@@ -160,7 +160,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if err := s.SendReport(canceled, cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
-	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Packed: packed(7)}); !errors.Is(err, codec.ErrDaemonClientContent) {
+	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Packed: packed(7)}); !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("an unsent declaration was kept", err)
 	}
 	if err := s.SendReport(ctx, cephmgr.MgrDaemonReport{DaemonName: "a", Declare: []cephmgr.MgrPerfCounterType{{Path: "mds.x", Type: 2}}, Packed: packed(7)}); err != nil {
@@ -288,7 +288,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	defer cleanuptest.Close(peerMGR.Conn)
 	server := wire.NewDecoder(peerMGR.Server.Segments[0])
-	ceph.DecodeAddresses(server)
+	codec.DecodeAddresses(server)
 	if name := server.U64(); name != 3 {
 		t.Fatal("SERVER_IDENT names the messenger name", name)
 	}
@@ -338,9 +338,9 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		code, status, err := command.CommandReply(m, 1<<20)
-		if m.Type != ceph.TellCommandReplyMessage || m.Transaction != 12 || err != nil || code != -13 || status != "denied" || string(m.Data) != "out" {
-			t.Fatalf("MCommandReply %+v %d %q %v", m, code, status, err)
+		decoded, err := command.CommandReply(m, 1<<20)
+		if m.Type != ceph.TellCommandReplyMessage || m.Transaction != 12 || err != nil || decoded.Code != -13 || decoded.Message != "denied" || string(m.Data) != "out" {
+			t.Fatalf("MCommandReply %+v %d %q %v", m, decoded.Code, decoded.Message, err)
 		}
 		break
 	}

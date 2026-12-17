@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strconv"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -67,7 +68,7 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 			p.registration(t, ctx, c.options.Identity)
 		},
 		message: func(n int) message.Message { return configTestMessage("value", strconv.Itoa(n)) },
-		active:  ErrConfigWatchActive, closed: ErrConfigStreamClosed,
+		active:  ErrWatchActive, closed: ErrStreamClosed,
 	},
 	"digest": {
 		watch: func(c *Client, ctx context.Context) (snapshotWatchHandle, error) {
@@ -84,7 +85,7 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 			digestTestRegistration(t, ctx, p)
 		},
 		message: func(n int) message.Message { return digestTestMessage(strconv.Itoa(n), "") },
-		active:  ErrDigestWatchActive, closed: ErrDigestStreamClosed,
+		active:  ErrWatchActive, closed: ErrStreamClosed,
 	},
 	"service map": {
 		watch: func(c *Client, ctx context.Context) (snapshotWatchHandle, error) {
@@ -104,7 +105,7 @@ var snapshotWatchCases = map[string]snapshotWatchCase{
 			serviceMapTestRegistration(t, ctx, p)
 		},
 		message: func(n int) message.Message { return serviceMapTestMessage(uint32(n)) },
-		active:  ErrServiceMapWatchActive, closed: ErrServiceMapStreamClosed,
+		active:  ErrWatchActive, closed: ErrStreamClosed,
 	},
 }
 

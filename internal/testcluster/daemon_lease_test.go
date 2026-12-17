@@ -47,7 +47,7 @@ func acknowledge(t *testing.T, dir string, l *DaemonLease, r DaemonLeaseRecord) 
 }
 
 // The pause and end requests are the exact lines the fixture parses
-// (integration/fixture/daemon_lease_test.go publishPause and publishEnd
+// (the daemon lease tests publishPause and publishEnd
 // write the same text), each in its own envelope.
 func TestDaemonLeaseRequestsKeepTheFixtureWireFormat(t *testing.T) {
 	dir := t.TempDir()

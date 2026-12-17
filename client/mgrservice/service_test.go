@@ -6,17 +6,18 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"net"
-	"strings"
-	"sync"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -24,7 +25,7 @@ import (
 
 // serviceMGR is a synthetic MGR for service registration. It shares the Go
 // frame codec, so it checks client behavior and routing, not wire compatibility;
-// the byte layouts are pinned separately in internal/proto/mgr/mgr_service_test.go.
+// the byte layouts are pinned separately in the MGR service tests.
 type serviceMGR struct {
 	mu        sync.Mutex
 	received  []message.Message
@@ -246,7 +247,7 @@ func TestMgrServiceUnavailableWaitIsKnownBeforeSendAndReleasesReservation(t *tes
 			}
 			select {
 			case err := <-result:
-				if !errors.Is(err, want) || errors.Is(err, ErrOutcomeUnknown) {
+				if !errors.Is(err, want) || errors.As(err, new(*messenger.OutcomeUnknownError)) {
 					t.Fatal("unavailable wait classification", err)
 				}
 			case <-ctx.Done():
@@ -298,7 +299,7 @@ func TestMgrServiceDuplicateAndBoundAreRefusedBeforeSending(t *testing.T) {
 		}
 		open = append(open, s)
 	}
-	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "over", DisableBeacon: true}); !errors.Is(err, ErrExists) {
+	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "over", DisableBeacon: true}); !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrExists) {
 		t.Fatal("bound:", err)
 	}
 	_ = first.Close(ctx)
@@ -344,7 +345,7 @@ func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
 	c, ctx := dialClient(t, silent)
 	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
-	if _, err := Open(short, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := Open(short, c, Options{Service: "svc", Daemon: "d1"}); !errors.As(err, new(*messenger.OutcomeUnknownError)) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("silent MGR:", err)
 	}
 	if len(silent.messages(ceph.MgrOpenMessage)) != 1 {
@@ -377,7 +378,7 @@ func TestMgrServiceUnconfirmedOpenAndCloseKeepUncertainty(t *testing.T) {
 func TestMgrServiceFailsWhenTheConnectionOrActiveManagerEnds(t *testing.T) {
 	dropping := &serviceMGR{closeConn: true}
 	c, ctx := dialClient(t, dropping)
-	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"}); !errors.Is(err, ErrOutcomeUnknown) {
+	if _, err := Open(ctx, c, Options{Service: "svc", Daemon: "d1"}); !errors.As(err, new(*messenger.OutcomeUnknownError)) {
 		t.Fatal("dropped connection:", err)
 	}
 

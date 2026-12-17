@@ -55,7 +55,7 @@ cluster.
 
 `env ID` prints one `export NAME=value` line for every fixture input the
 native workflow forwards for the row's job (native_env.py, with its
-fallbacks), so a documented reproduction runs a row as CI does:
+fallbacks), so a local run can use the same inputs. This does not check test results:
 
   (
     env_lines=$(python3 tools/scenario_plan.py env ID) &&
@@ -106,7 +106,7 @@ it in.
 
 A long row is a row whose measured interval does not fit an ordinary job: a
 parameter value that LONG_ROW_MINUTES, this trusted file, lists (today
-osd_soak=60m, the 60-minute soak rows of #305). Its job runs it alone, never
+osd_soak=60m, the 60-minute soak rows). Its job runs it alone, never
 in a fixture sequence, and carries job_minutes, the job's budget in minutes,
 which native-scenarios.yml compares with the listed values for its
 timeout-minutes and the run step's deadline; every other job keeps the
@@ -896,163 +896,188 @@ def fixed_entries(document):
             for job in document.get("fixed_jobs", [])]
 
 
+def command_validate(args):
+    problems = scenario_declarations.stray_declarations(ROOT)
+    try:
+        document = scenario_catalog.load(ROOT)
+    except scenario_catalog.CatalogError as error:
+        for problem in problems + str(error).splitlines():
+            print(problem, file=sys.stderr)
+        return 1
+    scenarios = document["scenarios"]
+    listing, routed_listing = suite_tests(), routed_tests()
+    tests, declared = sharing_sources.test_declarations(sharing_sources.tree_sources(ROOT))
+    admitted, selectors = fixture_admission(planned=[job for job in matrix(
+        scenarios, tests)["include"] if "test_sequence" in job], rows=scenarios)
+    shared, values = fixture_values(scenarios, selectors, tests, listing, routed_listing)
+    problems += (validate_catalog(scenarios)
+                 + fixed_job_problems(document, CHECKS_WORKFLOW.read_text(encoding="utf-8"))
+                 + selector_problems(scenarios, listing, routed_listing)
+                 + reproduction_problems([(str(path.relative_to(ROOT)), path.read_text(encoding="utf-8"))
+                                          for path in documentation_files()], scenarios)
+                 + admitted + declared + shared + sharing_problems(scenarios, values))
+    # A new check is a module of tools/scenario_checks, not a call here.
+    problems += scenario_checks.run(scenario_checks.ScenarioContext(
+        root=ROOT, document=document, scenarios=scenarios, listing=listing, routed_listing=routed_listing,
+        sharing=tests, selectors=selectors, values=values))
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    if problems:
+        return 1
+    long_rows = sum(1 for entry in scenarios if long_row_minutes(entry["params"]))
+    print("catalog valid: %d scenarios, %d in default coverage and %d long rows planned only by identifier,"
+          " selecting existing tests, admitted by the fixture, each with a fixture sharing value"
+          % (len(scenarios), len(scenarios) - long_rows, long_rows))
+    return 0
+
+
+def command_rows(args):
+    print(json.dumps(planned_rows(load_catalog())))
+    return 0
+
+
+def command_sharing(args):
+    scenarios = load_catalog()
+    tests, problems = sharing_sources.test_declarations(sharing_sources.tree_sources(ROOT))
+    admitted, selectors = fixture_admission(rows=scenarios)
+    shared, values = fixture_values(scenarios, selectors, tests, suite_tests(), routed_tests())
+    problems += admitted + shared + sharing_problems(scenarios, values)
+    if problems:
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        return 1
+    groups = sharing_groups(scenarios, values)
+    planned = jobs(scenarios, tests)
+    for params, shareable, isolated in groups:
+        print("configuration %s" % json.dumps(params, sort_keys=True))
+        for sid in shareable:
+            print("  shareable %s" % sid)
+        for sid in isolated:
+            print("  isolated  %s" % sid)
+    shareable_rows = sum(len(group[1]) for group in groups)
+    print("%d rows: %d shareable, %d isolated; %d configurations, %d with more than one shareable row"
+          % (len(scenarios), shareable_rows, len(scenarios) - shareable_rows, len(groups),
+             sum(1 for group in groups if len(group[1]) > 1)))
+    sequences = [job for job in planned if len(job) > 1]
+    print("default coverage: %d rows in %d jobs, %d of them fixture sequences of %s rows"
+          % (len(scenarios), len(planned), len(sequences), "+".join(str(len(job)) for job in sequences) or "no"))
+    return 0
+
+
+def command_list(args):
+    document = load_catalog_document(args.revision)
+    for entry in document["scenarios"] + fixed_entries(document):
+        print(entry["id"])
+    return 0
+
+
+def command_env(args):
+    scenarios = load_catalog(args.revision)
+    problems = validate_catalog(scenarios)
+    if problems:
+        raise PlanError("; ".join(problems))
+    by_id = {entry["id"]: entry for entry in scenarios}
+    for sid in args.id:
+        if sid not in by_id:
+            raise PlanError("unknown scenario %r" % sid)
+    if len(set(args.id)) != len(args.id):
+        raise PlanError("a scenario is named twice")
+    planned = jobs([entry for entry in scenarios if entry["id"] in args.id], plan_sources(args.revision))
+    if len(planned) != 1:
+        raise PlanError("the rows %s do not form one fixture sequence (%d jobs)" % (" ".join(args.id), len(planned)))
+    try:
+        forwarded = native_env.environment(job_parameters(planned[0]))
+    except native_env.ForwardingError as error:
+        raise PlanError(str(error)) from None
+    for name, value in forwarded.items():
+        print("export %s=%s" % (name, shlex.quote(value)))
+    return 0
+
+
+def command_plan(args):
+    architecture, selectors = request_architecture(args.select)
+    document = plan_document(args.revision, selectors)
+    scenarios = document["scenarios"]
+    # A request of check suites only reads no row (plan_document).
+    problems = ((validate_catalog(scenarios) if scenarios or not fixed_only(selectors, document["fixed_jobs"]) else [])
+                + fixed_job_problems(document, CHECKS_WORKFLOW.read_text(encoding="utf-8")))
+    if problems:
+        raise PlanError("; ".join(problems))
+    vocabulary = scenarios + fixed_entries(document)
+    if architecture:
+        problems = architecture_problems(architecture, selectors, vocabulary)
+        if problems:
+            raise PlanError("; ".join(problems))
+    entries, explanation = select(vocabulary, selectors)
+    for line in explanation:
+        print(line, file=sys.stderr)
+    print("selected %d of %d scenarios/checks" % (len(entries), len(vocabulary)), file=sys.stderr)
+    # Sharing declarations are read only when a row is selected; an
+    # architecture request groups nothing, one fixture per job.
+    native = any("check" not in entry["params"] for entry in entries)
+    if architecture:
+        planned = on_architecture(matrix(entries, None), architecture)
+        print("on %s (%s): %d jobs of at most %d" % (architecture, ARCHITECTURES[architecture][0],
+              len(planned["include"]), ARCHITECTURES[architecture][1]), file=sys.stderr)
+    else:
+        planned = matrix(entries, plan_sources(args.revision) if native else {})
+    sequences = [job for job in planned["include"] if "test_sequence" in job]
+    for job in sequences:
+        print("fixture sequence of %s rows: %s" % (job["sequence_rows"], job["scenarios"]), file=sys.stderr)
+    print("%d native jobs" % len(planned["include"]), file=sys.stderr)
+    document = dispatch(planned)
+    for batch in document["batches"]:
+        assign_slots(batch)
+    print("%d batches of at most %d jobs: %s" % (len(document["batches"]), MATRIX_JOB_LIMIT, " ".join(
+        str(len(chunk["include"])) for chunk in document["batches"]) or "none"), file=sys.stderr)
+    problems = batch_problems(document, planned["include"])
+    if problems:
+        raise PlanError("; ".join(problems))
+    text = json.dumps(document, separators=(",", ":"))
+    if len(text.encode("utf-8")) + 1 > PLAN_OUTPUT_LIMIT:
+        raise PlanError("the plan is %d bytes, more than a job output's %d" % (len(text.encode("utf-8")) + 1, PLAN_OUTPUT_LIMIT))
+    print(text)
+    return 0
+
+
+def command_outputs(args):
+    try:
+        document = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise PlanError("the plan is unreadable: %s" % error) from None
+    if not isinstance(document, dict):
+        raise PlanError("the plan is not a plan object")
+    for name, value in controller_outputs(document):
+        print("%s=%s" % (name, value))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("validate")
+    sub.add_parser("validate").set_defaults(run=command_validate)
     listing = sub.add_parser("list")
+    listing.set_defaults(run=command_list)
     listing.add_argument("--revision")
     plan = sub.add_parser("plan")
+    plan.set_defaults(run=command_plan)
     plan.add_argument("--select", action="append", required=True)
     plan.add_argument("--revision")
     outputs = sub.add_parser("outputs")
+    outputs.set_defaults(run=command_outputs)
     outputs.add_argument("plan")
-    sub.add_parser("sharing")
-    sub.add_parser("rows")
+    sub.add_parser("sharing").set_defaults(run=command_sharing)
+    sub.add_parser("rows").set_defaults(run=command_rows)
     env = sub.add_parser("env")
+    env.set_defaults(run=command_env)
     env.add_argument("id", nargs="+")
     env.add_argument("--revision")
     args = parser.parse_args(argv)
     try:
-        if args.command == "validate":
-            problems = scenario_declarations.stray_declarations(ROOT)
-            try:
-                document = scenario_catalog.load(ROOT)
-            except scenario_catalog.CatalogError as error:
-                for problem in problems + str(error).splitlines():
-                    print(problem, file=sys.stderr)
-                return 1
-            scenarios = document["scenarios"]
-            listing, routed_listing = suite_tests(), routed_tests()
-            tests, declared = sharing_sources.test_declarations(sharing_sources.tree_sources(ROOT))
-            admitted, selectors = fixture_admission(planned=[job for job in matrix(
-                scenarios, tests)["include"] if "test_sequence" in job], rows=scenarios)
-            shared, values = fixture_values(scenarios, selectors, tests, listing, routed_listing)
-            problems += (validate_catalog(scenarios)
-                         + fixed_job_problems(document, CHECKS_WORKFLOW.read_text(encoding="utf-8"))
-                         + selector_problems(scenarios, listing, routed_listing)
-                         + reproduction_problems([(str(path.relative_to(ROOT)), path.read_text(encoding="utf-8"))
-                                                  for path in documentation_files()], scenarios)
-                         + admitted + declared + shared + sharing_problems(scenarios, values))
-            # A new check is a module of tools/scenario_checks, not a call here.
-            problems += scenario_checks.run(scenario_checks.ScenarioContext(
-                root=ROOT, document=document, scenarios=scenarios, listing=listing, routed_listing=routed_listing,
-                sharing=tests, selectors=selectors, values=values))
-            for problem in problems:
-                print(problem, file=sys.stderr)
-            if problems:
-                return 1
-            long_rows = sum(1 for entry in scenarios if long_row_minutes(entry["params"]))
-            print("catalog valid: %d scenarios, %d in default coverage and %d long rows planned only by identifier,"
-                  " selecting existing tests, admitted by the fixture, each with a fixture sharing value"
-                  % (len(scenarios), len(scenarios) - long_rows, long_rows))
-        elif args.command == "rows":
-            print(json.dumps(planned_rows(load_catalog())))
-        elif args.command == "sharing":
-            scenarios = load_catalog()
-            tests, problems = sharing_sources.test_declarations(sharing_sources.tree_sources(ROOT))
-            admitted, selectors = fixture_admission(rows=scenarios)
-            shared, values = fixture_values(scenarios, selectors, tests, suite_tests(), routed_tests())
-            problems += admitted + shared + sharing_problems(scenarios, values)
-            if problems:
-                for problem in problems:
-                    print(problem, file=sys.stderr)
-                return 1
-            groups = sharing_groups(scenarios, values)
-            planned = jobs(scenarios, tests)
-            for params, shareable, isolated in groups:
-                print("configuration %s" % json.dumps(params, sort_keys=True))
-                for sid in shareable:
-                    print("  shareable %s" % sid)
-                for sid in isolated:
-                    print("  isolated  %s" % sid)
-            shareable_rows = sum(len(group[1]) for group in groups)
-            print("%d rows: %d shareable, %d isolated; %d configurations, %d with more than one shareable row"
-                  % (len(scenarios), shareable_rows, len(scenarios) - shareable_rows, len(groups),
-                     sum(1 for group in groups if len(group[1]) > 1)))
-            sequences = [job for job in planned if len(job) > 1]
-            print("default coverage: %d rows in %d jobs, %d of them fixture sequences of %s rows"
-                  % (len(scenarios), len(planned), len(sequences), "+".join(str(len(job)) for job in sequences) or "no"))
-        elif args.command == "list":
-            document = load_catalog_document(args.revision)
-            for entry in document["scenarios"] + fixed_entries(document):
-                print(entry["id"])
-        elif args.command == "env":
-            scenarios = load_catalog(args.revision)
-            problems = validate_catalog(scenarios)
-            if problems:
-                raise PlanError("; ".join(problems))
-            by_id = {entry["id"]: entry for entry in scenarios}
-            for sid in args.id:
-                if sid not in by_id:
-                    raise PlanError("unknown scenario %r" % sid)
-            if len(set(args.id)) != len(args.id):
-                raise PlanError("a scenario is named twice")
-            planned = jobs([entry for entry in scenarios if entry["id"] in args.id], plan_sources(args.revision))
-            if len(planned) != 1:
-                raise PlanError("the rows %s do not form one fixture sequence (%d jobs)" % (" ".join(args.id), len(planned)))
-            try:
-                forwarded = native_env.environment(job_parameters(planned[0]))
-            except native_env.ForwardingError as error:
-                raise PlanError(str(error)) from None
-            for name, value in forwarded.items():
-                print("export %s=%s" % (name, shlex.quote(value)))
-        elif args.command == "plan":
-            architecture, selectors = request_architecture(args.select)
-            document = plan_document(args.revision, selectors)
-            scenarios = document["scenarios"]
-            # A request of check suites only reads no row (plan_document).
-            problems = ((validate_catalog(scenarios) if scenarios or not fixed_only(selectors, document["fixed_jobs"]) else [])
-                        + fixed_job_problems(document, CHECKS_WORKFLOW.read_text(encoding="utf-8")))
-            if problems:
-                raise PlanError("; ".join(problems))
-            vocabulary = scenarios + fixed_entries(document)
-            if architecture:
-                problems = architecture_problems(architecture, selectors, vocabulary)
-                if problems:
-                    raise PlanError("; ".join(problems))
-            entries, explanation = select(vocabulary, selectors)
-            for line in explanation:
-                print(line, file=sys.stderr)
-            print("selected %d of %d scenarios/checks" % (len(entries), len(vocabulary)), file=sys.stderr)
-            # Sharing declarations are read only when a row is selected; an
-            # architecture request groups nothing, one fixture per job.
-            native = any("check" not in entry["params"] for entry in entries)
-            if architecture:
-                planned = on_architecture(matrix(entries, None), architecture)
-                print("on %s (%s): %d jobs of at most %d" % (architecture, ARCHITECTURES[architecture][0],
-                      len(planned["include"]), ARCHITECTURES[architecture][1]), file=sys.stderr)
-            else:
-                planned = matrix(entries, plan_sources(args.revision) if native else {})
-            sequences = [job for job in planned["include"] if "test_sequence" in job]
-            for job in sequences:
-                print("fixture sequence of %s rows: %s" % (job["sequence_rows"], job["scenarios"]), file=sys.stderr)
-            print("%d native jobs" % len(planned["include"]), file=sys.stderr)
-            document = dispatch(planned)
-            for batch in document["batches"]:
-                assign_slots(batch)
-            print("%d batches of at most %d jobs: %s" % (len(document["batches"]), MATRIX_JOB_LIMIT, " ".join(
-                str(len(chunk["include"])) for chunk in document["batches"]) or "none"), file=sys.stderr)
-            problems = batch_problems(document, planned["include"])
-            if problems:
-                raise PlanError("; ".join(problems))
-            text = json.dumps(document, separators=(",", ":"))
-            if len(text.encode("utf-8")) + 1 > PLAN_OUTPUT_LIMIT:
-                raise PlanError("the plan is %d bytes, more than a job output's %d" % (len(text.encode("utf-8")) + 1, PLAN_OUTPUT_LIMIT))
-            print(text)
-        elif args.command == "outputs":
-            try:
-                document = json.loads(Path(args.plan).read_text(encoding="utf-8"))
-            except (OSError, ValueError) as error:
-                raise PlanError("the plan is unreadable: %s" % error) from None
-            if not isinstance(document, dict):
-                raise PlanError("the plan is not a plan object")
-            for name, value in controller_outputs(document):
-                print("%s=%s" % (name, value))
+        return args.run(args)
     except PlanError as error:
         print("scenario_plan: %s" % error, file=sys.stderr)
         return 2
-    return 0
 
 
 if __name__ == "__main__":

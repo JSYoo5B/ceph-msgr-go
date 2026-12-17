@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
@@ -131,7 +133,7 @@ func TestMgrListenerPublishesIdentifiedPeersAndDeliversOwnedMessages(t *testing.
 			t.Fatal("AUTH_DONE global ID", osd.Gid)
 		}
 		d := wire.NewDecoder(osd.Server.Segments[0])
-		addresses := ceph.DecodeAddresses(d)
+		addresses := codec.DecodeAddresses(d)
 		if len(addresses) != 1 || addresses[0] != f.address || d.U64() != 4242 || d.U64() != 1 {
 			t.Fatal("SERVER_IDENT identity", addresses)
 		}

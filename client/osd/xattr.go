@@ -6,11 +6,16 @@ import (
 )
 
 const (
-	GetXattr     Opcode = Opcode(ceph.OSDOpGetXattr)
-	GetXattrs    Opcode = Opcode(ceph.OSDOpGetXattrs)
+	// GetXattr selects ceph.OSDOpGetXattr in a request vector.
+	GetXattr Opcode = Opcode(ceph.OSDOpGetXattr)
+	// GetXattrs selects ceph.OSDOpGetXattrs in a request vector.
+	GetXattrs Opcode = Opcode(ceph.OSDOpGetXattrs)
+	// CompareXattr selects ceph.OSDOpCompareXattr in a request vector.
 	CompareXattr Opcode = Opcode(ceph.OSDOpCompareXattr)
-	SetXattr     Opcode = Opcode(ceph.OSDOpSetXattr)
-	RemoveXattr  Opcode = Opcode(ceph.OSDOpRemoveXattr)
+	// SetXattr selects ceph.OSDOpSetXattr in a request vector.
+	SetXattr Opcode = Opcode(ceph.OSDOpSetXattr)
+	// RemoveXattr selects ceph.OSDOpRemoveXattr in a request vector.
+	RemoveXattr Opcode = Opcode(ceph.OSDOpRemoveXattr)
 )
 
 // XattrComparison compares the caller's operand on the left against the
@@ -20,12 +25,18 @@ const (
 type XattrComparison uint8
 
 const (
-	XattrEqual        XattrComparison = 1
-	XattrNotEqual     XattrComparison = 2
-	XattrGreater      XattrComparison = 3
+	// XattrEqual selects equal comparison for extended attributes.
+	XattrEqual XattrComparison = 1
+	// XattrNotEqual selects not equal comparison for extended attributes.
+	XattrNotEqual XattrComparison = 2
+	// XattrGreater selects greater comparison for extended attributes.
+	XattrGreater XattrComparison = 3
+	// XattrGreaterEqual selects greater equal comparison for extended attributes.
 	XattrGreaterEqual XattrComparison = 4
-	XattrLess         XattrComparison = 5
-	XattrLessEqual    XattrComparison = 6
+	// XattrLess selects less comparison for extended attributes.
+	XattrLess XattrComparison = 5
+	// XattrLessEqual selects less equal comparison for extended attributes.
+	XattrLessEqual XattrComparison = 6
 )
 
 // XattrMode selects the native CMPXATTR operand format. CompareXattr
@@ -33,8 +44,10 @@ const (
 type XattrMode uint8
 
 const (
-	XattrString XattrMode = XattrMode(osdproto.XattrCompareString)
-	XattrU64    XattrMode = XattrMode(osdproto.XattrCompareU64)
+	// XattrString selects string comparison for extended attributes.
+	XattrString XattrMode = XattrMode(1)
+	// XattrU64 selects u64 comparison for extended attributes.
+	XattrU64 XattrMode = XattrMode(2)
 )
 
 // XattrInput is the active union only for the five xattr opcodes. Name is

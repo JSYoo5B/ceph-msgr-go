@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -37,7 +39,7 @@ func publicLimitKnown(t *testing.T, result ceph.Result, err, want error) {
 	t.Helper()
 	var unknown *messenger.OutcomeUnknownError
 	var server *ceph.CommandError
-	if !errors.Is(err, want) || errors.As(err, &unknown) || errors.As(err, &server) || errors.Is(err, ErrMalformedMessage) || len(result.Data) != 0 || result.Code != 0 || result.Message != "" {
+	if !errors.Is(err, want) || errors.As(err, &unknown) || errors.As(err, &server) || errors.Is(err, message.ErrFrame) || len(result.Data) != 0 || result.Code != 0 || result.Message != "" {
 		t.Fatalf("local refusal lost its known outcome or error class: want=%v err=%v data-length=%d", want, err, len(result.Data))
 	}
 	if errors.Is(err, messenger.ErrLimitExceeded) != (want == messenger.ErrLimitExceeded) {

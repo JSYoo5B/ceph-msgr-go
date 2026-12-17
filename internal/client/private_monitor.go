@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"slices"
-	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -40,7 +41,7 @@ func (c *Core) NamedMonitorError(err error) error {
 // admitted, handle (when not nil) receives every other message. Its
 // authentication never replaces the primary credentials. The core owns the
 // returned session until it ends.
-func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address, handle func(message.Message) error) (_ *messenger.Session, err error) {
+func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid ceph.FSID, address ceph.Address, handle func(message.Message) error) (_ *messenger.Session, err error) {
 	// Tentacle's directed Tell connections start a full MON CephX exchange
 	// with global ID zero. Their private credentials never replace c.Auth.
 	auth, err := cephx.NewClient(c.Config.Identity, cephx.FromKey(c.Config.Key), 0)
@@ -68,7 +69,7 @@ func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid [16]byt
 		}
 		mon, err := maps.DecodeMon(m.Front)
 		if err != nil {
-			if errors.Is(err, maps.ErrRelease) {
+			if errors.Is(err, ceph.ErrRelease) {
 				return err
 			}
 			return fmt.Errorf("%w: invalid named MON map: %w", message.ErrFrame, err)

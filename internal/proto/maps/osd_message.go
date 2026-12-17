@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -21,7 +22,8 @@ const MaxOSDMapBlobs = 4096
 // does not add support for Ceph release families earlier than Tentacle.
 // Reference: Ceph 20.2.4, commit 7f793731f1b39eb4f465e960113d2363c311b964,
 // src/messages/MOSDMap.h. Its LGPL-2.1 source is not copied here.
-func DecodeOSDMessage(m message.Message, limit uint32) (cephmaps.OSDMessage, error) {
+func DecodeOSDMessage(m message.Message, limit uint32) (decoded cephmaps.OSDMessage, decodeErr error) {
+	defer codec.WrapDecode("OSDMessage", &decodeErr)
 	var result cephmaps.OSDMessage
 	if limit == 0 {
 		limit = wire.DefaultLimit

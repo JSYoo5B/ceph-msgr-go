@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 
@@ -15,7 +16,8 @@ import (
 // without NEW_OSDOPREPLY_ENCODING. It retains raw bytes and per-operation
 // result/data metadata. Returned slices are owned by Reply.
 // A decoded redirect is returned with ErrRedirect; it is never followed.
-func DecodeReply(m message.Message, limit uint32) (Reply, error) {
+func DecodeReply(m message.Message, limit uint32) (decoded Reply, decodeErr error) {
+	defer codec.WrapDecode("OSD reply", &decodeErr)
 	var r Reply
 	if limit == 0 {
 		limit = wire.DefaultLimit

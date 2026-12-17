@@ -13,8 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MDS daemon-role inter-rank messages (part 2 of the daemon/mds
-// contract): every message of the MDCache port (0x2xx) and the Migrator port
+// MDS daemon-role inter-rank messages: every message of the MDCache port (0x2xx) and the Migrator port
 // (0x4xx) that MDSRank::handle_message dispatches, in both directions, and
 // the MMDSMap a rank sends a peer before its first message.
 //
@@ -618,7 +617,7 @@ func EncodePeerMessage(p cephmds.PeerMessage, limit uint32) (message.Message, er
 // SERVER_NAUTILUS mask, so MMDSMap::encode_payload does not re-encode it);
 // anything else is refused with ErrPeerMessageContent. DecodeMDSMapMessage
 // reads the result.
-func EncodeMDSMapMessage(fsid [16]byte, rawMap []byte, mapFSName string, limit uint32) (message.Message, error) {
+func EncodeMDSMapMessage(fsid ceph.FSID, rawMap []byte, mapFSName string, limit uint32) (message.Message, error) {
 	if err := peerWithin(limit, rawMap, []byte(mapFSName)); err != nil {
 		return message.Message{}, err
 	}

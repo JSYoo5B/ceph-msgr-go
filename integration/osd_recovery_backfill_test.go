@@ -22,7 +22,7 @@ import (
 // Which native path brings an OSD that missed writes up to date: log-based
 // recovery or backfill. The recipe is the fixture provider's
 // TestOSDRecoveryAndBackfillReceipts (ceph-testcontainers-go v1.0.1,
-// internal/integration/osd_recovery_receipt_integration_helpers_test.go),
+// the OSD recovery receipt integration test helpers),
 // replayed on this repository's fixture with Go writes and reads. The pinned
 // source (Ceph v20.2.4) gives the native behaviour:
 //
@@ -626,7 +626,7 @@ func TestCephOSDErasureRecoveryBackfillIntegration(t *testing.T) {
 // Held queries in the projection of mode pgrecovery, with the values of the
 // provider recipe's native samples on quay.io/ceph/ceph:v20.2.4
 // (ceph-testcontainers-go v1.0.1,
-// internal/integration/osd_recovery_receipt_fixture_test.go): a replicated
+// the OSD recovery receipt fixture tests): a replicated
 // size-2 pool whose osd.0 stopped at 16'20 (log) and 19'25 (backfill), and a
 // k=2,m=1 pool whose shard 1 on osd.2 stopped at 20'20 and 23'25.
 const (

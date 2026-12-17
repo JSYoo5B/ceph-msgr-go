@@ -108,7 +108,7 @@ import (
 // session with an error wrapping messenger.ErrLimitExceeded. MDS-peer and CLIENT
 // messages are decoded on receipt, before they are acknowledged.
 // A refusal ends the session with an
-// error wrapping ErrMalformedMessage and the message is neither
+// error wrapping message.ErrFrame and the message is neither
 // acknowledged nor delivered.
 //
 // Nothing is sent on the consumer's behalf: no MDSMap share, no session

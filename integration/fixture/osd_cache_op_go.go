@@ -51,7 +51,7 @@ func (c *fixtureCluster) cacheOpGoNative(ctx context.Context, phase, label strin
 	})
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-cache-op-go-command.json",

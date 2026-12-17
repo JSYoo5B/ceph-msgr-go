@@ -20,7 +20,7 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
-// The MDS peer of the stock MGRs (issue #141) is a stock MDS of an owned
+// The MDS peer of the stock MGRs is a stock MDS of an owned
 // filesystem on the one-OSD, two-MGR container fixture: a stock MDS's
 // MgrClient connects to the active MGR like the OSD's, which
 // mgr-handshake-log then reads from the MDS's own container log. The

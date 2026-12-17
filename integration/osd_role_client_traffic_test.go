@@ -35,7 +35,7 @@ import (
 
 // osdRoleClientAdmitted asks the fixture whether this run admits the
 // osd-role-client-traffic capability
-// (integration/fixture/osd_role_client_traffic.go).
+// (the OSD role client traffic helpers).
 func osdRoleClientAdmitted(t *testing.T, ctx context.Context, controlDir string) bool {
 	t.Helper()
 	if err := testcluster.RequestControl(ctx, controlDir, "osd-role-client-admission", "osd-role-client-admission-completed", "osd-role-client"); err != nil {
@@ -655,7 +655,7 @@ type osdClientResult struct {
 // rewrites a shard; a peer without SERVER_TENTACLE gets the shard as sent),
 // tiered pools (OSD_CACHEPOOL is not advertised), and MOSDOp 8 from a live
 // peer (Tentacle peers negotiate SERVER_SQUID; MOSDOp 8 is native-vector
-// evidence in internal/proto/osd server_native_test.go).
+// evidence in internal/proto/osd the server native tests).
 //
 // Pinned sources: ceph/ceph/blob/v20.2.4/src/osd/OSD.cc (ms_fast_dispatch,
 // handle_command), ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc
@@ -818,7 +818,7 @@ func TestCephOSDRoleClientTrafficIntegration(t *testing.T) {
 
 	daemon, err := osd.Dial(ctx, osd.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-		ExpectedFSID: base.ExpectedFSID, Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
+		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []ceph.Address{public},
 		ServiceTicketTTL: ttl, DialContext: dial,
 	})
 	if err != nil {

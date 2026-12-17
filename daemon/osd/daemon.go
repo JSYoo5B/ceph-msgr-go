@@ -157,9 +157,6 @@ func (r *presenceRole) MonitorSubscribe(hostname string, limit uint32) (message.
 	return daemoncore.SubscribeMonMap(hostname, limit)
 }
 
-// uint8(ceph.EntityTypeOSD) and uint8(ceph.EntityTypeMon) are CEPH_ENTITY_TYPE_OSD and _MON.
-const ()
-
 // Daemon is one OSD identity's MON control channel. Its methods are safe
 // for concurrent use. Close releases its connection and worker.
 type Daemon struct {

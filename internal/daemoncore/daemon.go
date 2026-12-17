@@ -24,7 +24,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// The daemon-role core (protocol stage 3, SPEC.md "Protocol stages"): one
+// The daemon-role core: one
 // daemon identity's presence on the cluster messenger, which every daemon
 // role builds on. A Daemon authenticates a named principal to stock MON as
 // its role's entity type, keeps the MON-assigned global ID, holds the
@@ -49,7 +49,7 @@ func daemonFatal(err error) bool {
 	var rejection *ceph.AuthenticationError
 	var terminal *presence.TerminalError
 	return errors.As(err, &rejection) || errors.As(err, &terminal) || errors.Is(err, presence.ErrIdentityChanged) ||
-		errors.Is(err, maps.ErrRelease)
+		errors.Is(err, ceph.ErrRelease)
 }
 
 // errDaemonAuthReplyTimeout retires a MON session that left an MAuth
@@ -818,7 +818,7 @@ func (h *daemonSession) handle(m message.Message) error {
 	}
 	mon, err := maps.DecodeMon(m.Front)
 	if err != nil {
-		if errors.Is(err, maps.ErrRelease) {
+		if errors.Is(err, ceph.ErrRelease) {
 			return err
 		}
 		return &presence.TerminalError{Err: fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)}
@@ -1128,7 +1128,7 @@ func (d *Daemon) expireSendsLocked(keep *messenger.Session, cause error) {
 // recorded is withdrawn under that lock, so nothing is written on a session
 // after its end was recorded. Outcomes: nil once the frame was written to
 // the socket; an error wrapping messenger.ErrNotSent (expire applied, for a
-// withdrawn send) when it never started; an messenger.OutcomeUnknownError
+// withdrawn send) when it never started; a messenger.OutcomeUnknownError
 // when the write started and then failed or was abandoned. Nothing is
 // retried or moved to another session. It serves every daemon role's MON
 // session handles.

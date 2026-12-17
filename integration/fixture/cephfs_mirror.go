@@ -23,7 +23,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 )
 
-// The CephFS mirror path-recovery checkpoint (issue #14, task T3) runs the
+// The CephFS mirror path-recovery checkpoint runs the
 // provider's released cephfs/mirror recipe (ceph-testcontainers-go)
 // with the fixture's single-BlueStore cluster as the source: an owned source
 // filesystem there, an owned destination cluster with its own filesystem, and
@@ -1042,7 +1042,7 @@ func (s *cephFSMirrorScope) cephFSMirrorDestinationFiles(ctx context.Context, na
 	return parseCephFSMirrorListing(out)
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's control and of the test when they exist.
 var _ = collectDiagnosticFiles(
 	cephFSMirrorAdmission,

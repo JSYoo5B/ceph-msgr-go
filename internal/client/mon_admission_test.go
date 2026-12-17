@@ -2,10 +2,11 @@ package client
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -100,7 +101,7 @@ func TestMonAdmissionRejectedOrStaleCandidatePublishesNothing(t *testing.T) {
 		if err := a.handle(early); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})}); !errors.Is(err, maps.ErrRelease) {
+		if err := a.handle(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMap(19, [16]byte{1})}); !errors.Is(err, ceph.ErrRelease) {
 			t.Fatal("pre-Tentacle candidate lost its release cause", err)
 		}
 		if monAdmissionReady(a) || a.bufferedMgr != nil || c.MgrMap.Epoch != 0 {

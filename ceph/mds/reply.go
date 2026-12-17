@@ -26,7 +26,7 @@ type FragSplit struct {
 // InodeStat is the REPLY_ENCODING InodeStat (struct v8/compat1). Xattrs keeps
 // the raw xattr blob (an encoded map, or a zero count); OptionalMetadata keeps
 // the raw optmetadata multiton envelope payload, the option vector that
-// DecodeOptionalMetadata reads.
+// client/mds.DecodeOptionalMetadata reads.
 type InodeStat struct {
 	Ino, SnapID                              uint64
 	Rdev                                     uint32

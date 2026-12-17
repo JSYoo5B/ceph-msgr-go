@@ -78,7 +78,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .go-cache-locator
           persist-credentials: false
-          sparse-checkout: tools/go_cache.py
+          sparse-checkout: |
+            tools/go_cache.py
+            .github/actions/go-cache-*/action.yml
+            .github/scripts/ryuk.go
           sparse-checkout-cone-mode: false
       # The Python tools list Go tests in every module, and the fixture module
       # needs Go 1.26 or later. They run first with Go 1.27.x; the product
@@ -89,18 +92,11 @@ jobs:
           cache: false
       # One restore of the module and build caches both toolchains share,
       # before any step runs Go (tools/go_cache.py).
-      - name: Locate the Go caches
-        id: go_cache
-        run: |
-          "$DIAGNOSTIC_PYTHON" .go-cache-locator/tools/go_cache.py locate platform-unit-${{ matrix.go }}
-          rm -rf .go-cache-locator
       - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache
+        uses: ./.go-cache-locator/.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: platform-unit-${{ matrix.go }}
       # The suite includes the merge proof, whose nested runs keep their
       # whole output (go test -json events) outside its removed tree.
       - name: Test CI diagnostic tools
@@ -146,11 +142,15 @@ jobs:
       - name: Enforce pure-Go product dependency policy
         run: '"$DIAGNOSTIC_PYTHON" tools/product_dependencies.py'
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache_save
+        if: steps.go_cache.outputs.writable == 'true'
+        uses: ./.go-cache-locator/.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
+      - shell: bash
+        if: always()
+        run: rm -rf .go-cache-locator
       - name: Preserve failed Go test events
         if: failure() && steps.unit_tests.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -192,25 +192,21 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .go-cache-locator
           persist-credentials: false
-          sparse-checkout: tools/go_cache.py
+          sparse-checkout: |
+            tools/go_cache.py
+            .github/actions/go-cache-*/action.yml
+            .github/scripts/ryuk.go
           sparse-checkout-cone-mode: false
       # Keep the Go 1.26+ Testcontainers module outside the product's Go 1.25 checks.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache: false
-      - name: Locate the Go caches
-        id: go_cache
-        run: |
-          python3 .go-cache-locator/tools/go_cache.py locate platform-fixture-tools
-          rm -rf .go-cache-locator
       - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache
+        uses: ./.go-cache-locator/.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: platform-fixture-tools
       - name: Download fixture-only dependencies
         run: go -C integration/fixture mod download
       - name: Test fixture development tools without a running cluster
@@ -218,11 +214,15 @@ jobs:
       - name: Vet fixture development tools
         run: go -C integration/fixture vet -mod=readonly ./...
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache_save
+        if: steps.go_cache.outputs.writable == 'true'
+        uses: ./.go-cache-locator/.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
+      - shell: bash
+        if: always()
+        run: rm -rf .go-cache-locator
 
   # Race detector with actual Tentacle MON and MGR sessions.
   race:
@@ -256,6 +256,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             tools/go_cache.py
+            .github/actions/go-cache-*/action.yml
+            .github/scripts/ryuk.go
             tools/native_pull.py
           sparse-checkout-cone-mode: false
       - name: Recheck the release queue before preparing native dependencies
@@ -268,19 +270,15 @@ jobs:
         with:
           go-version: '1.27.x'
           cache: false
-      - name: Locate the Go caches
-        id: go_cache
-        run: |
-          python3 .go-cache-locator/tools/go_cache.py locate platform-race
-          cp .go-cache-locator/tools/native_pull.py "$RUNNER_TEMP/"
-          rm -rf .go-cache-locator
       - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache
+        uses: ./.go-cache-locator/.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: platform-race
+      - name: Stage the reaper image helper
+        run: |
+          cp .go-cache-locator/.github/scripts/ryuk.go "$RUNNER_TEMP/"
+          cp .go-cache-locator/tools/native_pull.py "$RUNNER_TEMP/"
       - name: Download fixture-only dependencies
         run: go -C integration/fixture mod download
       # Docker Hub pulls of the reaper occasionally fail; Testcontainers
@@ -288,7 +286,8 @@ jobs:
       - name: Pre-pull the Testcontainers reaper image
         timeout-minutes: 5
         run: |
-          python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull testcontainers/ryuk:0.14.0 --directory "$RUNNER_TEMP"
+          ryuk=$(go -C integration/fixture run -mod=readonly "$RUNNER_TEMP/ryuk.go")
+          python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull "$ryuk" --directory "$RUNNER_TEMP"
       - name: Stop before starting a fixture during release coverage
         if: inputs.yield_to_release
         env:
@@ -308,11 +307,15 @@ jobs:
           CEPH_MSGR_TEST_RACE: '1'
           CEPH_MSGR_TEST_DIAGNOSTICS: ${{ runner.temp }}/ceph-diagnostics
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache_save
+        if: steps.go_cache.outputs.writable == 'true'
+        uses: ./.go-cache-locator/.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
+      - shell: bash
+        if: always()
+        run: rm -rf .go-cache-locator
       - name: Preserve failed Ceph race test logs and crash metadata
         if: failure() && steps.race_ceph.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -374,24 +377,20 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .go-cache-locator
           persist-credentials: false
-          sparse-checkout: tools/go_cache.py
+          sparse-checkout: |
+            tools/go_cache.py
+            .github/actions/go-cache-*/action.yml
+            .github/scripts/ryuk.go
           sparse-checkout-cone-mode: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache: false
-      - name: Locate the Go caches
-        id: go_cache
-        run: |
-          python3 .go-cache-locator/tools/go_cache.py locate platform-fuzz
-          rm -rf .go-cache-locator
       - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache
+        uses: ./.go-cache-locator/.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: platform-fuzz
       - name: Test development crash metadata selection
         id: tools_suite
         timeout-minutes: 20
@@ -411,11 +410,15 @@ jobs:
         timeout-minutes: 20
         run: python3 tools/fuzz_targets.py run --output "$RUNNER_TEMP/fuzz-results"
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache_save
+        if: steps.go_cache.outputs.writable == 'true'
+        uses: ./.go-cache-locator/.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
+      - shell: bash
+        if: always()
+        run: rm -rf .go-cache-locator
       - name: Preserve fuzz execution evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -463,7 +466,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .go-cache-locator
           persist-credentials: false
-          sparse-checkout: tools/go_cache.py
+          sparse-checkout: |
+            tools/go_cache.py
+            .github/actions/go-cache-*/action.yml
+            .github/scripts/ryuk.go
           sparse-checkout-cone-mode: false
       - name: Recheck the release queue before preparing native dependencies
         if: inputs.yield_to_release
@@ -475,19 +481,11 @@ jobs:
         with:
           go-version: '1.27.x'
           cache: false
-      - name: Locate the Go caches
-        id: go_cache
-        shell: bash
-        run: |
-          python .go-cache-locator/tools/go_cache.py locate platform-windows-ceph
-          rm -rf .go-cache-locator
       - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache
+        uses: ./.go-cache-locator/.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: platform-windows-ceph
       - name: Download fixture-only dependencies
         run: go -C integration/fixture mod download
       # A stalled download or wsl.exe import once consumed the whole job
@@ -551,11 +549,15 @@ jobs:
         timeout-minutes: 40
         run: python tools/windows_interop.py --distro $env:CEPH_MSGR_WSL_DISTRO --diagnostics "$env:RUNNER_TEMP/ceph-windows-diagnostics"
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache_save
+        if: steps.go_cache.outputs.writable == 'true'
+        uses: ./.go-cache-locator/.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
+      - shell: bash
+        if: always()
+        run: rm -rf .go-cache-locator
       - name: Remove dedicated WSL fixture
         if: always() && env.CEPH_MSGR_WSL_DISTRO != ''
         run: |

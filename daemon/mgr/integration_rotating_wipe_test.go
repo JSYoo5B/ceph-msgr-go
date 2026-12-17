@@ -127,7 +127,7 @@ func wipeIDs(keys presence.RotatingKeys) []uint64 {
 }
 
 // TestCephMgrDaemonRotatingWipeIntegration is the native auth-epoch
-// invalidation cell of Daemon (#133): one `auth wipe-rotating-service-keys`
+// invalidation cell of Daemon: one `auth wipe-rotating-service-keys`
 // on a disposable one-OSD, two-MGR fixture whose service keys are never
 // restored.
 //
@@ -239,7 +239,7 @@ func TestCephMgrDaemonRotatingWipeIntegration(t *testing.T) {
 	var local netip.Addr
 	daemon, err := Dial(ctx, Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
+		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			conn, err := base.DialContext(ctx, network, endpoint)
 			if err == nil {

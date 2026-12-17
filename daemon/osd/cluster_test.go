@@ -13,8 +13,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
@@ -361,7 +361,7 @@ func TestOSDClusterPeerRestartBeginsANewGeneration(t *testing.T) {
 
 // A part-2 message the pinned encoder would not write is refused on
 // receipt: not acknowledged, and the peer ends wrapping
-// ErrMalformedMessage. The sender's handle is uncertain.
+// message.ErrFrame. The sender's handle is uncertain.
 //
 //spec:unit OSD daemon peering and replication messages
 func TestOSDClusterRefusesMalformedPeeringMessages(t *testing.T) {
@@ -378,7 +378,7 @@ func TestOSDClusterRefusesMalformedPeeringMessages(t *testing.T) {
 		t.Fatalf("first message %+v", in)
 	}
 	_, err = server.Next(daemontest.Bounded(t))
-	if !errors.Is(err, ErrPeerExpired) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, cephosd.ErrOSDPeerVersion) {
+	if !errors.Is(err, ErrPeerExpired) || !errors.Is(err, message.ErrFrame) || !errors.Is(err, cephosd.ErrOSDPeerVersion) {
 		t.Fatal("refused message", err)
 	}
 	var unknown *messenger.OutcomeUnknownError

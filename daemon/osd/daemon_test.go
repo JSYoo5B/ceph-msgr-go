@@ -22,7 +22,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	mgrproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
@@ -536,7 +535,7 @@ func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := mon.SubscribeItems([]cephmon.SubscribeItem{{What: "osdmap"}, {What: "osdmap"}}, "", 0)
-	if err := osdContent(err); !errors.Is(err, cephosd.ErrOSDControlContent) || !errors.Is(err, codec.ErrDaemonClientContent) {
+	if err := osdContent(err); !errors.Is(err, cephosd.ErrOSDControlContent) || !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("subscribe refusal", err)
 	}
 	_, err = mgrproto.EncodeMgrDaemonOpen("3", make([]byte, 1024), nil, 1024)

@@ -1,11 +1,11 @@
 package main
 
-// saveMetadata (diagnostics.go) collects the public receipts of the pinned
-// chunk-mutation tests (integration/osd_copyfrom_multichunk_mutations_test.go),
+// saveMetadata collects the public receipts of the pinned
+// chunk-mutation tests (the OSD COPY_FROM multichunk mutations tests),
 // the erasure-coded destination widths
-// (integration/osd_erasure_copyfrom_chunks_test.go) and the erasure-coded
+// (the OSD erasure COPY_FROM chunks tests) and the erasure-coded
 // source and destination-loss tests
-// (integration/osd_erasure_copyfrom_sources_test.go) when they exist.
+// (the OSD erasure COPY_FROM sources tests) when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-copyfrom-chunk-pinned-omap-edit-results.json",
 	"osd-copyfrom-chunk-pinned-source-removal-results.json",

@@ -27,7 +27,7 @@ import (
 
 // The mgr-vip control lets one test move a fixture-owned IPv4 address (the
 // VIP) between the network namespaces of the two stock MGR containers and
-// point those MGRs' public_addr at it (#140).
+// point those MGRs' public_addr at it.
 //
 // Pinned ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc: a stock MGR binds
 // its daemon server only when it becomes active, with the address
@@ -40,7 +40,7 @@ import (
 // The helper that changes a namespace is an idle container that joins the
 // MGR container's network namespace with only NET_ADMIN, the mechanism the
 // provider uses for its zone routes (ceph-testcontainers-go v1.0.1
-// ceph/zone_boundary.go); the stock Ceph image has no ip(8), so the helper
+// the zone boundary helpers); the stock Ceph image has no ip(8), so the helper
 // runs the provider's netem helper image, pinned to the digest of its
 // extension-netem-v1 manifest list, which ships iproute2. A Docker stop and
 // start gives a container a new namespace, so a helper belongs to one start

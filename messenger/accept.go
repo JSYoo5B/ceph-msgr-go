@@ -5,67 +5,18 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"slices"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// Accepting msgr2.1 handshake of a daemon role (protocol stage 3).
-//
-// Accept implements the server handshake independently in Go.
-// Protocol behaviour was determined from Ceph v20.2.4
-// (7f793731f1b39eb4f465e960113d2363c311b964, LGPL-2.1),
-// the accepting path of ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
-// (_handle_peer_banner_payload, handle_hello, handle_auth_request,
-// _handle_auth_request, finish_auth, handle_auth_signature,
-// handle_compression_request, handle_client_ident, handle_reconnect and
-// send_server_ident) for the one policy implemented: a stateless (lossy)
-// server, as src/mgr/DaemonServer.cc gives OSD peers of a MGR
-// (Policy::stateless_server(CEPH_FEATURE_SERVER_LUMINOUS)) and, by default,
-// its clients (Policy::stateless_server(0)); each admitted peer type has its
-// own required mask.
-//
-// Frame order on the accepting side: banner out, peer banner in, HELLO out
-// (this entity type and the peer's socket address, type msgr2, nonce 0),
-// peer HELLO in, AUTH_REQUEST in, AUTH_REPLY_MORE out and AUTH_REQUEST_MORE
-// in (the verifier's rounds, a challenge for CephX), AUTH_DONE out (the
-// authenticated global ID, the selected mode, the verifier's reply), the
-// secure frame mode installed in
-// the accepting direction (read nonce from bytes 28..40 of the connection
-// secret, write nonce from 16..28), AUTH_SIGNATURE out over the received
-// transcript and in over the sent one, COMPRESSION_REQUEST in and
-// COMPRESSION_DONE out when the peer banner offers compression,
-// CLIENT_IDENT in and SERVER_IDENT out. Every byte from the banners through
-// AUTH_DONE is recorded, within 1 MiB per direction, for the signatures.
-//
-// Refusals: a method other than the verifier's or a peer offering no mode
-// this acceptor allows gets AUTH_BAD_METHOD with -EOPNOTSUPP, a verifier's
-// refusal (AuthRefusal) AUTH_BAD_METHOD with its code (both with the
-// verifier's method and the one allowed mode allowed), a CLIENT_IDENT lacking a required feature
-// IDENT_MISSING_FEATURES with the missing mask, and SESSION_RECONNECT, which
-// a lossy server never resumes, SESSION_RESET with full reset. Native code
-// writes each of these and returns to reading; so does Accept, which then
-// ends the handshake with that refusal when the peer closes, sends anything
-// else or the deadline passes. A CLIENT_IDENT without addresses or whose
-// target is not one of this acceptor's addresses ends the handshake without
-// a frame, as native does. Compression is never selected: COMPRESSION_DONE
-// always declines, which is also the stock daemon default.
-//
-// Stricter than native, for identity binding: the peer's HELLO entity type
-// must be an admitted peer type, the policy's CheckIdentity decides what the
-// HELLO type, the authenticated entity and the CLIENT_IDENT numeric ID must
-// agree on (internal/policy binds them for the Ceph roles), and a
-// CLIENT_IDENT requiring a feature this acceptor does not
-// support is refused without a frame (native ignores the peer's required
-// mask). The caller's authorization runs last, before SERVER_IDENT; a denial
-// ends the handshake without a frame. No transport is published before
-// SERVER_IDENT is written.
 
 // AcceptPolicy is the fixed policy of one accepting endpoint.
 type AcceptPolicy struct {
@@ -149,13 +100,20 @@ type AcceptedPeer struct {
 type AcceptStage string
 
 const (
-	AcceptBanner         AcceptStage = "banner"
-	AcceptHello          AcceptStage = "hello"
+	// AcceptBanner identifies the banner stage of the handshake.
+	AcceptBanner AcceptStage = "banner"
+	// AcceptHello identifies the hello stage of the handshake.
+	AcceptHello AcceptStage = "hello"
+	// AcceptAuthentication identifies the authentication stage of the handshake.
 	AcceptAuthentication AcceptStage = "authentication"
-	AcceptSignature      AcceptStage = "signature"
-	AcceptCompression    AcceptStage = "compression negotiation"
+	// AcceptSignature identifies the signature stage of the handshake.
+	AcceptSignature AcceptStage = "signature"
+	// AcceptCompression identifies the compression negotiation stage of the handshake.
+	AcceptCompression AcceptStage = "compression negotiation"
+	// AcceptIdentification identifies the session identification stage of the handshake.
 	AcceptIdentification AcceptStage = "session identification"
-	AcceptAuthorization  AcceptStage = "authorization"
+	// AcceptAuthorization identifies the authorization stage of the handshake.
+	AcceptAuthorization AcceptStage = "authorization"
 )
 
 // AcceptError is the single terminal cause of a refused or failed accepted
@@ -193,6 +151,8 @@ const maxAcceptFrames = 8
 // handshake; a published transport has its deadline cleared and its owner
 // closes it. Failures are *AcceptError, returned with the peer fields
 // established before the failure (for a refusal record; never a session).
+// For a lossless peer the registry owns the connection on success.
+// Accept returns a nil transport and sets AcceptedPeer.Link.
 func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout time.Duration) (_ *Transport, _ AcceptedPeer, err error) {
 	stage := AcceptBanner
 	refused := false
@@ -342,7 +302,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	}
 	d := wire.NewDecoder(f.Segments[0])
 	a.peer.PeerType = d.U8()
-	a.peer.SeenAs = ceph.DecodeAddress(d)
+	a.peer.SeenAs = codec.DecodeAddress(d)
 	if err := d.Done(); err != nil {
 		return fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
@@ -436,13 +396,13 @@ func u64Payload(v uint64) []byte {
 func (a *acceptor) helloPayload() []byte {
 	e := wire.Encoder{}
 	e.U8(a.policy.Self)
-	a.socketPeer.Encode(&e)
+	codec.EncodeAddress(&e, a.socketPeer)
 	return e.Data
 }
 
 func (a *acceptor) serverIdentPayload() []byte {
 	e := wire.Encoder{}
-	ceph.EncodeAddresses(&e, a.policy.Addresses)
+	codec.EncodeAddresses(&e, a.policy.Addresses)
 	e.U64(a.policy.ServerID)
 	e.U64(a.peer.ServerGlobalSeq)
 	e.U64(a.masks.Supported)
@@ -648,7 +608,7 @@ func (a *acceptor) identify(refused *bool) error {
 				}
 				continue
 			}
-			ceph.DecodeAddresses(d)
+			codec.DecodeAddresses(d)
 			for range 5 {
 				d.U64() // client and server cookies, global, connect and message sequences
 			}
@@ -667,8 +627,8 @@ func (a *acceptor) identify(refused *bool) error {
 			return fmt.Errorf("%w: tag %d during identification", message.ErrFrame, f.Tag)
 		}
 		p := &a.peer
-		p.Addresses = ceph.DecodeAddresses(d)
-		p.Target = ceph.DecodeAddress(d)
+		p.Addresses = codec.DecodeAddresses(d)
+		p.Target = codec.DecodeAddress(d)
 		p.PeerID, p.PeerGlobalSeq = d.U64(), d.U64()
 		p.PeerSupported, p.PeerRequired = d.U64(), d.U64()
 		p.PeerFlags, p.PeerCookie = d.U64(), d.U64()

@@ -16,8 +16,8 @@ import (
 
 // Source-derived synthetic controls exercise dispatch and uncertainty only.
 // They are not native payload encoder vectors or live interoperability proof.
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MWatchNotify.h#L58
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MOSDBackoff.h#L54
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MWatchNotify.h#L58
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MOSDBackoff.h#L54
 func unsupportedOSDControl(typ uint16) message.Message {
 	e := wire.Encoder{}
 	if typ == 44 {

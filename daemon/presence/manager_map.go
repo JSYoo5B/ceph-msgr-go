@@ -21,7 +21,7 @@ type ManagerMap struct {
 	EnabledModules       []string
 	Services             map[string]string
 	AvailableModules     []cephmaps.ModuleInfo
-	ActiveChange         [2]uint32 // utime_t seconds and nanoseconds
+	ActiveChange         ceph.UTime // utime_t seconds and nanoseconds
 	AlwaysOnModules      map[uint32][]string
 	ActiveFeatures       uint64
 	LastFailureOSDEpoch  uint32

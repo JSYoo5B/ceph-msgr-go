@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -132,11 +133,12 @@ func encodeFilePath(e *wire.Encoder, p cephmds.FilePath) {
 // DecodeClientRequest decodes the exact current layout produced by
 // EncodeClientRequest. It exists for independent vector comparison and
 // synthetic peers; the MDS-side legacy head versions are not accepted.
-func DecodeClientRequest(m message.Message, limit uint32) (cephmds.ClientRequest, error) {
+func DecodeClientRequest(m message.Message, limit uint32) (decoded cephmds.ClientRequest, decodeErr error) {
+	defer codec.WrapDecode("ClientRequest", &decodeErr)
 	var r cephmds.ClientRequest
 	data := m.Data
 	m.Data = nil
-	raw, err := plainFront(m, ceph.ClientRequestMessage, 6, 1, limit)
+	raw, err := frameFront(m, codec.Header{Type: ceph.ClientRequestMessage, Version: 6, Compat: 1}, limit)
 	if err != nil {
 		return r, err
 	}
@@ -203,28 +205,11 @@ func cloneOrNil(b []byte) []byte {
 	return bytes.Clone(b)
 }
 
-// plainFront validates the envelope of a message whose payload is entirely
-// in the front segment.
-func plainFront(m message.Message, typ, version, compat uint16, limit uint32) ([]byte, error) {
-	if limit == 0 {
-		limit = wire.DefaultLimit
-	}
-	if uint64(len(m.Front))+uint64(len(m.Middle))+uint64(len(m.Data))+41 > uint64(limit) {
-		return nil, wire.ErrLimit
-	}
-	if m.Type != typ || len(m.Middle) != 0 || len(m.Data) != 0 {
-		return nil, message.ErrFrame
-	}
-	if m.Version != version || m.CompatVersion != compat {
-		return nil, wire.ErrVersion
-	}
-	return bytes.Clone(m.Front), nil
-}
-
 // DecodeRequestForward accepts the native constructor's header (version 1,
 // compat 1 after canonical encode normalization).
-func DecodeRequestForward(m message.Message, limit uint32) (cephmds.RequestForward, error) {
-	raw, err := plainFront(m, ceph.ClientRequestForwardMessage, 1, 1, limit)
+func DecodeRequestForward(m message.Message, limit uint32) (decoded cephmds.RequestForward, decodeErr error) {
+	defer codec.WrapDecode("RequestForward", &decodeErr)
+	raw, err := frameFront(m, codec.Header{Type: ceph.ClientRequestForwardMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return cephmds.RequestForward{}, err
 	}
@@ -238,9 +223,10 @@ func DecodeRequestForward(m message.Message, limit uint32) (cephmds.RequestForwa
 
 // DecodeClientReply decodes the reply envelope. Pinned MClientReply uses the
 // default header version/compat (1/1 after canonical encode normalization).
-func DecodeClientReply(m message.Message, limit uint32) (cephmds.ClientReply, error) {
+func DecodeClientReply(m message.Message, limit uint32) (decoded cephmds.ClientReply, decodeErr error) {
+	defer codec.WrapDecode("ClientReply", &decodeErr)
 	var r cephmds.ClientReply
-	raw, err := plainFront(m, ceph.ClientReplyMessage, 1, 1, limit)
+	raw, err := frameFront(m, codec.Header{Type: ceph.ClientReplyMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return r, err
 	}

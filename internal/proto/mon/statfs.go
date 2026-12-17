@@ -18,7 +18,7 @@ import (
 // cluster total, as librados cluster_stat does; otherwise the pool's figures,
 // as libcephfs statfs does for a data pool. The header TID is assigned by
 // Session.Call and echoed by the reply.
-func Statfs(fsid [16]byte, dataPool *int64) message.Message {
+func Statfs(fsid ceph.FSID, dataPool *int64) message.Message {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, 0)
 	e.Raw(fsid[:])
@@ -32,7 +32,8 @@ func Statfs(fsid [16]byte, dataPool *int64) message.Message {
 }
 
 // DecodeStatfsReply decodes a reply and refuses any size but the packed 56 bytes.
-func DecodeStatfsReply(m message.Message, limit uint32) (cephmon.StatfsReplyResult, error) {
+func DecodeStatfsReply(m message.Message, limit uint32) (decoded cephmon.StatfsReplyResult, decodeErr error) {
+	defer codec.WrapDecode("StatfsReply", &decodeErr)
 	var r cephmon.StatfsReplyResult
 	if limit == 0 {
 		limit = wire.DefaultLimit

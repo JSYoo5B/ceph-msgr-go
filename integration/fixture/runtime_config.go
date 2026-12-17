@@ -30,8 +30,7 @@ import (
 //   - Any other MDS option, such as mds_log_pause or ms_blackhole_client, goes
 //     through the caller's native MDS admin socket path as the same set and
 //     get. SetDebugLevel admits only debug levels, and the provider decided
-//     against a generic fault-setting primitive
-//     (JSYoo5B/ceph-testcontainers-go#539).
+//     against a generic fault-setting primitive.
 //
 // A step that fails ends the call: no step is retried and no later step is
 // issued, so an uncertain outcome stays with the caller's receipt. Restoring

@@ -3,17 +3,19 @@ package messenger
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
 	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -34,7 +36,7 @@ func decodeReconnect(f transport.Frame) (reconnectFields, error) {
 		return reconnectFields{}, errors.New("expected SESSION_RECONNECT")
 	}
 	d := wire.NewDecoder(f.Segments[0])
-	r := reconnectFields{addresses: ceph.DecodeAddresses(d), client: d.U64(), server: d.U64(), global: d.U64(), connect: d.U64(), message: d.U64()}
+	r := reconnectFields{addresses: codec.DecodeAddresses(d), client: d.U64(), server: d.U64(), global: d.U64(), connect: d.U64(), message: d.U64()}
 	return r, d.Done()
 }
 

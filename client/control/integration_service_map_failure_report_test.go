@@ -6,11 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +14,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -29,7 +30,7 @@ const serviceMapFailureReportSelector = "^TestCephMonServiceMapLifecycleFailureR
 
 // TestCephMonServiceMapLifecycleFailureReportIntegration is the control of
 // the ServiceMap lifecycle cell's failure report
-// (integration_service_map_state_test.go): the report must hold its
+// (the integration service map state tests): the report must hold its
 // independent observations when a lifecycle read actually fails on a live
 // cluster, not only in the cluster-free tests of its formatting.
 //
@@ -38,7 +39,7 @@ const serviceMapFailureReportSelector = "^TestCephMonServiceMapLifecycleFailureR
 // and the same watch registered on another MON. It then stops the MGRs'
 // ticks, which send their reports and beacons, while they keep serving
 // clients, and lets the MONs keep the silent MGRs
-// (integration/fixture/service_map_report_freeze.go), so no report carries
+// (the service map report freeze helpers), so no report carries
 // a newer ServiceMap to a MON, and starts holder B. B registers with the
 // active MGR, but no MON publishes it. The cell's recovery read, a newer map
 // holding A and B, therefore fails, at the control's own 45-second bound
@@ -130,7 +131,7 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 		return serviceLifecyclePresent(m, nativeA, readyA)
 	})
 	client.Of(c).Mu.Lock()
-	old := client.WatchOf(watch).Source
+	old := control.WatchOf(watch).Source
 	client.Of(c).Mu.Unlock()
 	if old == nil || old.Err() != nil {
 		t.Fatal("watch has no live registered MON source")
@@ -193,7 +194,7 @@ func TestCephMonServiceMapLifecycleFailureReportIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.Of(c).Mu.Lock()
-	current := client.WatchOf(watch).Source
+	current := control.WatchOf(watch).Source
 	client.Of(c).Mu.Unlock()
 	_, currentRole, err := testcluster.SplitPeer(current.RemoteAddr().String())
 	if err != nil || currentRole == role {

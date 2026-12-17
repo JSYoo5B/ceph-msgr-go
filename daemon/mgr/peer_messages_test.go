@@ -119,7 +119,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := p.Next(ctx); !errors.Is(err, mgrproto.ErrMgrCounterSchema) {
+	if _, err := p.Next(ctx); !errors.Is(err, cephmgr.ErrMgrCounterSchema) {
 		t.Fatal("cause", err)
 	}
 	if err := p.Configure(context.Background(), cephmgr.MgrConfigureData{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
@@ -158,7 +158,7 @@ func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 	o.Message(t, report(9, "i"))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := p.Next(ctx); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, mgrproto.ErrMgrCounterSchemaLimit) {
+	if _, err := p.Next(ctx); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, cephmgr.ErrMgrCounterSchemaLimit) {
 		t.Fatal("cause", err)
 	}
 	if err := p.Configure(context.Background(), cephmgr.MgrConfigureData{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
@@ -224,8 +224,8 @@ func TestMgrPeerCommandRepliesAreBoundToFamilyTIDAndConnection(t *testing.T) {
 	}
 	if r := o.Next(t); r.Type != ceph.MgrCommandReplyMessage || r.Transaction != 5 || !bytes.Equal(r.Data, []byte{9, 8}) {
 		t.Fatal("MMgrCommandReply on the wire", r)
-	} else if code, status, err := command.CommandReply(r, 1<<20); err != nil || code != -22 || status != "bad input" {
-		t.Fatal("reply content", code, status, err)
+	} else if decoded, err := command.CommandReply(r, 1<<20); err != nil || decoded.Code != -22 || decoded.Message != "bad input" {
+		t.Fatal("reply content", decoded.Code, decoded.Message, err)
 	}
 	if err := mgr.Reply(context.Background(), 0, "", nil); !errors.Is(err, presence.ErrReplyDuplicate) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("second reply", err)

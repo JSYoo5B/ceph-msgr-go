@@ -302,7 +302,7 @@ func (c *fixtureCluster) copyFromErrorControl(ctx context.Context, out string, f
 	return publishAck(out, "osd-copyfrom-error."+fields[0])
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-copyfrom-chunk-omap-edit-results.json",

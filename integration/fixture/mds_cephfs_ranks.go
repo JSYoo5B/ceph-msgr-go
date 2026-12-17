@@ -34,7 +34,7 @@ import (
 // mds/Migrator.cc, mds/MDSRank.cc (command_get_subtrees, perf counters,
 // forward_message_mds), mds/Server.cc (handle_set_vxattr ceph.dir.pin) and
 // mon/MDSMonitor.cc (fail_mds_gid) at mdsFreshSource (LGPL-2.1 references; no
-// code copied). The pin recipe follows JSYoo5B/ceph-testcontainers-go#48.
+// code copied).
 //
 // A stored pin is policy, not placement: placement requires the pinned rank's
 // get subtrees to show it authoritative, and restoring -1 removes the pin
@@ -70,8 +70,7 @@ type mdsCephFSRanksPlan struct {
 	InflightFiles []string `json:"inflight_files,omitempty"`
 	Replayed      string   `json:"replayed,omitempty"`
 	ReplayedFiles []string `json:"replayed_files,omitempty"`
-	// Charmap is the two-rank plan's charmap directory
-	// (mds_cephfs_ranks_charmap.go); the standby-replay extension has none.
+	// Charmap is the two-rank plan's charmap directory; the standby-replay extension has none.
 	Charmap *mdsCephFSRanksCharmapPlan `json:"charmap,omitempty"`
 }
 
@@ -649,8 +648,7 @@ type mdsCephFSRanksNative struct {
 	Pin            *string          `json:"pin,omitempty"`
 	PinSet         *string          `json:"pin_set,omitempty"`
 	Entries        []mdsCephFSEntry `json:"entries,omitempty"`
-	// Flock is the held-lock takeover's nonblocking FLOCK probe
-	// (mds_cephfs_ranks_flock.go).
+	// Flock is the held-lock takeover's nonblocking FLOCK probe.
 	Flock *mdsCephFSFlockProbe `json:"flock,omitempty"`
 }
 
@@ -1404,7 +1402,7 @@ func (c *fixtureCluster) mdsCephFSRanksAct(ctx context.Context, id int64, action
 // mdsCephFSRanksPin changes one owned directory's export pin, or restores the
 // value read before its first owned change. The prior value is read with a
 // fresh mount, the change is made by another mount that then shuts down, and
-// a third fresh mount reads it back (#48: the setting mount's own readback
+// a third fresh mount reads it back (the setting mount's own readback
 // is not evidence). The change is one-shot and never reissued.
 func (c *fixtureCluster) mdsCephFSRanksPin(ctx context.Context, id int64, action mdsCephFSRanksAction, result *mdsCephFSRanksResult) error {
 	x := c.mdsCephFSRanks
@@ -2174,7 +2172,7 @@ func (x *mdsCephFSRanksScope) blockOwner(entry mdsSessionsBlock, armedGone bool)
 	return "", nil
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-ranks-cleanup.json",

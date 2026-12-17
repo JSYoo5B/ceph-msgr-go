@@ -2,23 +2,24 @@ package mgr
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"maps"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MGR-side daemon messages (protocol stage 3, SPEC.md "Protocol stages"):
+// MGR-side daemon messages:
 // what a MGR daemon role receives from the daemons and clients connected to
 // it, and what it sends back. Wire authority, pinned Ceph v20.2.4
 // 7f793731f1b39eb4f465e960113d2363c311b964:
 // ceph/ceph/blob/v20.2.4/src/messages/MMgrOpen.h, MMgrUpdate.h, MMgrReport.h
 // (PerfCounterType), MMgrClose.h, MMgrConfigure.h, MMgrCommand.h,
-// MMgrCommandReply.h, MCommand.h, MCommandReply.h and MPGStats.h (pgstats.go);
+// MMgrCommandReply.h, MCommand.h, MCommandReply.h and MPGStats.h (PG statistics codecs);
 // ceph/ceph/blob/v20.2.4/src/mgr/MetricTypes.h, OSDPerfMetricTypes.h and
 // DaemonHealthMetric.h for the nested metric types;
 // ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc (_send_report: how packed
@@ -28,23 +29,13 @@ import (
 // The decoders read exactly the fields of each header version the pinned
 // decode_payload reads, check every count against the remaining bytes and
 // require the front to be consumed. A nested versioned structure of the
-// version this file knows must be consumed exactly; one of a newer version
-// whose compat this file meets has its appended tail skipped, as
+// version the decoder knows must be consumed exactly; one of a newer version
+// whose compat the decoder supports has its appended tail skipped, as
 // DECODE_FINISH does. Nothing is interpreted: which daemon a message
 // belongs to, what a counter or a PG statistic means, and every reply are
 // the consumer's. The OSD performance-metric queries, limits and reports
 // and the metric payload variants are kept opaque, each as its complete
 // length-delimited encoding, whose boundary the decoder proves.
-
-// ErrMgrCounterSchema is ceph/mgr ErrMgrCounterSchema: packed counters that
-// do not match the declarations of their connection.
-var ErrMgrCounterSchema = cephmgr.ErrMgrCounterSchema
-
-// ErrMgrCounterSchemaLimit refuses a report whose new declarations would
-// take one connection's retained counter types past MaxMgrCounterSchemaTypes
-// or MaxMgrCounterSchemaPathBytes. It is ceph/mgr ErrMgrCounterSchemaLimit;
-// the refusal also wraps wire.ErrLimit.
-var ErrMgrCounterSchemaLimit = cephmgr.ErrMgrCounterSchemaLimit
 
 // The retained counter-type bounds of one connection (MgrCounterSchema).
 const (
@@ -84,7 +75,7 @@ func decodeOptionalStringMap(d *wire.Decoder) map[string]string {
 // receives it. The data segment carries nothing and must be empty.
 func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOpen, err error) {
 	defer codec.WrapDecode("MGR open", &err)
-	d, err := codec.FrontDecoder(m, ceph.MgrOpenMessage, 1, 3, limit)
+	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrOpenMessage, Version: 3, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return o, err
 	}
@@ -114,7 +105,7 @@ func DecodeMgrDaemonOpen(m message.Message, limit uint32) (o cephmgr.MgrDaemonOp
 // DecodeMgrDaemonUpdate reads MMgrUpdate versions 1 and 2.
 func DecodeMgrDaemonUpdate(m message.Message, limit uint32) (u cephmgr.MgrDaemonUpdate, err error) {
 	defer codec.WrapDecode("MGR update", &err)
-	d, err := codec.FrontDecoder(m, ceph.MgrUpdateMessage, 1, 2, limit)
+	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrUpdateMessage, Version: 2, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return u, err
 	}
@@ -157,7 +148,7 @@ func MgrCloseEcho(c MgrDaemonClose) (message.Message, error) {
 }
 
 func decodePerfCounterType(d *wire.Decoder) cephmgr.MgrPerfCounterType {
-	v, p := codec.Structure(d, 3)
+	v, p := d.Struct(3)
 	t := cephmgr.MgrPerfCounterType{Version: v, Priority: 5}
 	t.Path, t.Description, t.Nick = p.String(), p.String(), p.String()
 	t.Type = p.U8()
@@ -172,7 +163,7 @@ func decodePerfCounterType(d *wire.Decoder) cephmgr.MgrPerfCounterType {
 }
 
 func decodeHealthMetric(d *wire.Decoder) cephmgr.MgrHealthMetric {
-	v, p := codec.Structure(d, 1)
+	v, p := d.Struct(1)
 	h := cephmgr.MgrHealthMetric{Type: p.U8(), Value: p.U64()}
 	codec.End(d, v, 1, p)
 	return h
@@ -201,7 +192,7 @@ func decodeMetricPayload(d *wire.Decoder) *cephmgr.MgrMetricPayload {
 // MgrCounterSchema reads the packed values.
 func DecodeMgrDaemonReport(m message.Message, limit uint32) (r cephmgr.MgrDaemonReport, err error) {
 	defer codec.WrapDecode("MGR report", &err)
-	d, err := codec.FrontDecoder(m, ceph.MgrReportMessage, 1, 9, limit)
+	d, err := codec.FrontDecoder(m, codec.Header{Type: ceph.MgrReportMessage, Version: 9, Compat: 1, Data: true}, limit)
 	if err != nil {
 		return r, err
 	}
@@ -273,7 +264,7 @@ func DecodeMgrDaemonReport(m message.Message, limit uint32) (r cephmgr.MgrDaemon
 // nick, priority or unit), and the retained paths, withdrawn ones
 // included, may not exceed MaxMgrCounterSchemaTypes entries or
 // MaxMgrCounterSchemaPathBytes path bytes. A report whose new paths would
-// pass either bound is refused with ErrMgrCounterSchemaLimit before any of
+// pass either bound is refused with cephmgr.ErrMgrCounterSchemaLimit before any of
 // its declarations are committed, so the previous schema stays intact; as
 // for any failed report, the connection then ends. Within the bound a
 // known path keeps its first type. Native keeps every type ever declared
@@ -325,7 +316,7 @@ func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounte
 	}
 	if len(types)+len(added) > MaxMgrCounterSchemaTypes || s.pathBytes+addedBytes > MaxMgrCounterSchemaPathBytes {
 		return nil, fmt.Errorf("%w: %d retained and %d new counter types, %d and %d path bytes: %w",
-			ErrMgrCounterSchemaLimit, len(types), len(added), s.pathBytes, addedBytes, wire.ErrLimit)
+			cephmgr.ErrMgrCounterSchemaLimit, len(types), len(added), s.pathBytes, addedBytes, wire.ErrLimit)
 	}
 	declared := make(map[string]struct{}, len(s.declared)+len(r.Declare))
 	for p := range s.declared {
@@ -360,14 +351,14 @@ func (s *MgrCounterSchema) Apply(r cephmgr.MgrDaemonReport) ([]cephmgr.MgrCounte
 		values = append(values, v)
 	}
 	if err := d.Done(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrMgrCounterSchema, err)
+		return nil, fmt.Errorf("%w: %w", cephmgr.ErrMgrCounterSchema, err)
 	}
 	if err := packed.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %d paths: %w", ErrMgrCounterSchema, len(paths), err)
+		return nil, fmt.Errorf("%w: %d paths: %w", cephmgr.ErrMgrCounterSchema, len(paths), err)
 	}
 	if version <= 1 {
 		if err := packed.Done(); err != nil {
-			return nil, fmt.Errorf("%w: %d paths: %w", ErrMgrCounterSchema, len(paths), err)
+			return nil, fmt.Errorf("%w: %d paths: %w", cephmgr.ErrMgrCounterSchema, len(paths), err)
 		}
 	}
 	if len(added) != 0 {
@@ -402,6 +393,7 @@ func checkLimits(b []byte) bool {
 // should_encode does, an MDS metric configuration is sent as absent to a
 // peer whose negotiated features lack SERVER_PACIFIC.
 func EncodeMgrConfigure(c cephmgr.MgrConfigureData, peerFeatures uint64, limit uint32) (message.Message, error) {
+	limit = codec.Limit(limit)
 	// The caller's queries and configuration are bounded before any of
 	// their bytes is copied: the front holds at least these. Each query
 	// counts at least its minimal encoding (a 6-byte structure envelope and

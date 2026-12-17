@@ -88,7 +88,7 @@ type mdsPeerDecoded struct {
 
 // decodeMDSPeer decodes each cache and migrator message, and MMDSMap, on
 // receipt, before it is acknowledged (LosslessConfig.Decode): a refusal
-// ends the peer, wrapping ErrMalformedMessage. Other types are delivered
+// ends the peer, wrapping message.ErrFrame. Other types are delivered
 // raw (nil).
 func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
 	return func(m message.Message) (any, error) {
@@ -111,7 +111,7 @@ func decodeMDSPeer(limit uint32) func(message.Message) (any, error) {
 	}
 }
 
-// malformed wraps a decoder's refusal in ErrMalformedMessage.
+// malformed wraps a decoder's refusal in message.ErrFrame.
 func malformed(err error) error {
 	if errors.Is(err, message.ErrFrame) {
 		return err

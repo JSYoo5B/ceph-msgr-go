@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/mgr"
@@ -318,7 +320,7 @@ func readConnectorHello(conn net.Conn) connectorHello {
 	}
 	d := wire.NewDecoder(frame.Segments[0])
 	h.Entity, h.HasEntity = d.U8(), true
-	h.Target = ceph.DecodeAddress(d)
+	h.Target = codec.DecodeAddress(d)
 	h.Err = d.Done()
 	return h
 }
@@ -411,7 +413,7 @@ func awaitOSDHello(ctx context.Context, in <-chan connectorHello, want ceph.Addr
 // renewals are counted. No key material is logged. Finally the stopped
 // daemons restart and a stock MGR is active and available again.
 //
-// It does not verify accepting the OSD session (#135), service authorizers
+// It does not verify accepting the OSD session, service authorizers
 // or MGR reports, VIP addresses, IPv6 or CRC mode, or the auth-epoch
 // invalidation path (daemon/mgr TestCephMgrDaemonRotatingWipeIntegration has
 // its own isolated fixture). The fixture's ticket TTL is
@@ -488,7 +490,7 @@ func TestCephMgrDaemonControlIntegration(t *testing.T) {
 	var local netip.Addr
 	options := mgr.Options{
 		Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-		ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl,
+		ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl,
 		DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			conn, err := base.DialContext(ctx, network, endpoint)
 			if err == nil {

@@ -27,7 +27,7 @@ import (
 // data pool. Its bounded daemon-local journal, client-blackhole and debug overrides are
 // restored or
 // verified discarded after one explicitly armed rank-0 restart (see
-// mds_cephfs_data_runtime.go and mds_cephfs_data_restart.go). Native
+// the MDS CephFS data runtime helpers and fixture.newMDSCephFSDataRestart). Native
 // behavior relied upon: client/Client.cc and libcephfs (striped reads and
 // writes, truncate, getxattr/setxattr/removexattr of the layout virtual
 // xattrs), mds/Server.cc (handle_client_setvxattr ceph.dir.layout set and
@@ -539,17 +539,16 @@ type mdsCephFSDataScope struct {
 	runtime                []*mdsCephFSDataRuntime
 	flushJournal           *mdsCephFSDataFlushJournal
 	// osdDrop is the current OSD client-drop override of the writeback-fence
-	// recipe (mds_cephfs_data_writeback.go); osdDropHistory holds earlier,
+	// recipe; osdDropHistory holds earlier,
 	// restored drops of the same run.
 	osdDrop        *mdsCephFSDataOSDDrop
 	osdDropHistory []*mdsCephFSDataOSDDrop
 	// osdRuntime is the owned OSD's runtime config adapter, which keeps the
-	// drop's debug_ms window until its restore (runtime_config.go).
+	// drop's debug_ms window until its restore.
 	osdRuntime *runtimeConfig
 	// reader is the writeback-fence recipe's background native reader.
 	reader *mdsCephFSDataReaderRun
-	// osdRestart is the one OSD restart of the persistence cell
-	// (mds_cephfs_data_osd_restart.go).
+	// osdRestart is the one OSD restart of the persistence cell.
 	osdRestart   *mdsCephFSDataOSDRestart
 	logMark      int
 	logMarkGID   uint64
@@ -1237,7 +1236,7 @@ func (c *fixtureCluster) finishMDSCephFSData(ctx context.Context) error {
 	return errors.Join(errors.Join(errs...), writeMDSFreshJSON(x.out, "mds-cephfs-data-cleanup.json", receipt))
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-data-cleanup.json",

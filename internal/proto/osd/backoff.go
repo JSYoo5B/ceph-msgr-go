@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math/bits"
 	"strings"
@@ -199,7 +200,8 @@ func decodeBackoffCursor(d *wire.Decoder, raw []byte) cephosd.PGCursor {
 // DecodeBackoff owns RawFront and the two cursor Raw views. Current pinned
 // envelopes are accepted exactly: future compatible hobject fields could
 // change gate ordering and require separate source/interop verification.
-func DecodeBackoff(m message.Message, limit uint32) (Backoff, error) {
+func DecodeBackoff(m message.Message, limit uint32) (decoded Backoff, decodeErr error) {
+	defer codec.WrapDecode("Backoff", &decodeErr)
 	var b Backoff
 	if limit == 0 {
 		limit = wire.DefaultLimit

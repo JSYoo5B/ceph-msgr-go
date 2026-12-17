@@ -3,13 +3,14 @@ package control_test
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 )
 
 type monOutcomeSink struct {
@@ -25,7 +26,7 @@ func (c monOutcomeSink) Write(p []byte) (int, error) {
 }
 
 func TestMonOutcomeProbeBindsCRCRequestAndPartialWrite(t *testing.T) {
-	message := command.CommandMessage(false, [16]byte{1}, []string{`{"prefix":"config-key set","key":"owned"}`}, []byte{0, 0xff})
+	message := command.MonCommand([16]byte{1}, []string{`{"prefix":"config-key set","key":"owned"}`}, []byte{0, 0xff})
 	message.Transaction, message.Sequence = 19, 7
 	var encoded bytes.Buffer
 	if err := transport.NewWriter(&encoded, 128<<10).Write(transport.MessageFrame(message)); err != nil {
@@ -47,7 +48,7 @@ func TestMonOutcomeProbeBindsCRCRequestAndPartialWrite(t *testing.T) {
 }
 
 func TestMonOutcomeProbeRejectsCRCFrameCorruption(t *testing.T) {
-	message := command.CommandMessage(false, [16]byte{1}, []string{`{"prefix":"status"}`}, nil)
+	message := command.MonCommand([16]byte{1}, []string{`{"prefix":"status"}`}, nil)
 	var encoded bytes.Buffer
 	if err := transport.NewWriter(&encoded, 128<<10).Write(transport.MessageFrame(message)); err != nil {
 		t.Fatal(err)

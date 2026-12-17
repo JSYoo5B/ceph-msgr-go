@@ -23,44 +23,44 @@
 // (7f793731f1b39eb4f465e960113d2363c311b964). Files, each cited below by its
 // path and the function a fact comes from:
 //
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mds.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_osd.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/ceph_fuse.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/client/Client.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/cephfs_features.h
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Policy.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/Message.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MDSDaemon.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MDSRank.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/Beacon.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MDSMap.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/FSMap.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MDCache.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/Migrator.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/Server.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/Locker.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MDBalancer.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MetricAggregator.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MetricsHandler.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MDSPinger.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MDSRankQuiesce.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/MDSTableClient.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/SnapServer.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/StrayManager.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mds/mdstypes.h
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/osdc/Objecter.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osdc/Journaler.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/osdc/Filer.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/mon/MDSMonitor.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc
-//   - https://github.com/ceph/ceph/blob/v20.2.4/src/include/ceph_features.h,
-//     https://github.com/ceph/ceph/blob/v20.2.4/src/include/ceph_fs.h
-//   - https://github.com/ceph/ceph/tree/v20.2.4/src/messages (message
+//   - ceph/ceph/blob/v20.2.4/src/ceph_mds.cc,
+//     ceph/ceph/blob/v20.2.4/src/ceph_mon.cc,
+//     ceph/ceph/blob/v20.2.4/src/ceph_osd.cc,
+//     ceph/ceph/blob/v20.2.4/src/ceph_fuse.cc
+//   - ceph/ceph/blob/v20.2.4/src/client/Client.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/cephfs_features.h
+//   - ceph/ceph/blob/v20.2.4/src/msg/Policy.h,
+//     ceph/ceph/blob/v20.2.4/src/msg/Message.h,
+//     ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc
+//   - ceph/ceph/blob/v20.2.4/src/mds/MDSDaemon.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/MDSRank.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/Beacon.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/MDSMap.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/FSMap.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/MDCache.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/Migrator.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/Server.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/Locker.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/MDBalancer.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/MetricAggregator.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/MetricsHandler.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/MDSPinger.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/MDSRankQuiesce.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/MDSTableClient.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/SnapServer.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/StrayManager.cc,
+//     ceph/ceph/blob/v20.2.4/src/mds/mdstypes.h
+//   - ceph/ceph/blob/v20.2.4/src/osdc/Objecter.cc,
+//     ceph/ceph/blob/v20.2.4/src/osdc/Journaler.cc,
+//     ceph/ceph/blob/v20.2.4/src/osdc/Filer.cc
+//   - ceph/ceph/blob/v20.2.4/src/mon/MDSMonitor.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/OSDMonitor.cc,
+//     ceph/ceph/blob/v20.2.4/src/mon/MonClient.cc
+//   - ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc,
+//     ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc
+//   - ceph/ceph/blob/v20.2.4/src/include/ceph_features.h,
+//     ceph/ceph/blob/v20.2.4/src/include/ceph_fs.h
+//   - ceph/ceph/tree/v20.2.4/src/messages (message
 //     headers, each named by its class; MOSDOp.h for the OSD request
 //     identity)
 //
@@ -98,10 +98,10 @@
 //   - MDS to MGR: daemon open, reports and configuration (part 1).
 //   - MDS to MDS: either rank dials the other's MDSMap address
 //     (MDSRank::send_message_mds through messenger->connect_to); inter-rank
-//     migration and recovery (part 2) and coordination (part 5).
+//     migration and recovery and coordination (part 5).
 //   - MDS to OSD: the Objecter's journal and metadata object operations (part
 //     3).
-//   - CLIENT to MDS: sessions, requests and capabilities (part 4).
+//   - CLIENT to MDS: sessions, requests and capabilities.
 //
 // # Session continuations
 //
@@ -310,12 +310,12 @@
 // version as "version/compat". The messages of this inventory whose version
 // depends on features or content are:
 //
-//   - MClientCaps (part 4), 12/1: MClientCaps::encode_payload writes 1 to a
+//   - MClientCaps, 12/1: MClientCaps::encode_payload writes 1 to a
 //     session without FLOCK (3), 2 to one without EXPORT_PEER (37) and 12
 //     otherwise (messages/MClientCaps.h lines 286-331). Part 4 negotiates both
 //     bits and admits 12; it admits 1 or 2 only once it implements those
 //     forms.
-//   - MClientSession (part 4), 7/1, selected by content: encode_payload writes
+//   - MClientSession, 7/1, selected by content: encode_payload writes
 //     1 whenever metadata and supported_features are both empty and 7
 //     otherwise (messages/MClientSession.h lines 96-111). Both are admitted in
 //     both directions. A stock client's session open carries metadata (7) and
@@ -323,7 +323,7 @@
 //     and notify replies set supported_features (7; mds/Server.cc lines 661,
 //     956, 1113 and 1674), a reject carries an error_string in metadata (7) or
 //     nothing (1), and its renewcaps and flushmsg messages carry neither (1).
-//   - MClientReconnect (part 4), 5/4: a stock client sends 5 when the MDS
+//   - MClientReconnect, 5/4: a stock client sends 5 when the MDS
 //     session's CephFS features include MULTI_RECONNECT (12,
 //     mds/cephfs_features.h); otherwise it calls set_encoding_version(0)
 //     (client/Client.cc lines 3317 and 3378) and the encoder writes 3 to a

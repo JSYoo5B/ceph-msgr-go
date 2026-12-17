@@ -15,6 +15,10 @@ import (
 // Paths passed to visit are slash-separated and relative to the module.
 func walkProductFiles(t *testing.T, includeInternal bool, visit func(*token.FileSet, string, *ast.File)) *token.FileSet {
 	t.Helper()
+	return walkModuleFiles(t, includeInternal, false, visit)
+}
+
+func walkModuleFiles(t *testing.T, includeInternal, tests bool, visit func(*token.FileSet, string, *ast.File)) *token.FileSet {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +47,7 @@ func walkProductFiles(t *testing.T, includeInternal bool, visit func(*token.File
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if !strings.HasSuffix(path, ".go") || (!tests && strings.HasSuffix(path, "_test.go")) {
 			return nil
 		}
 		rel, err := filepath.Rel(root, path)

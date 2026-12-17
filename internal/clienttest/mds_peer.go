@@ -63,7 +63,7 @@ func AuthenticateMDS(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Wri
 	}
 	hello := wire.Encoder{}
 	hello.U8(cfg.Role)
-	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+	codec.EncodeAddress(&hello, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")})
 	if err := write(transport.Hello, hello.Data); err != nil {
 		return nil, nil, err
 	}
@@ -304,8 +304,8 @@ func AuthenticateMDS(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Wri
 	}
 	p = f.Segments[0]
 	clientIdent := wire.NewDecoder(p)
-	clientAddresses := ceph.DecodeAddresses(clientIdent)
-	target := ceph.DecodeAddress(clientIdent)
+	clientAddresses := codec.DecodeAddresses(clientIdent)
+	target := codec.DecodeAddress(clientIdent)
 	if cfg.ClientAddresses != nil {
 		cfg.ClientAddresses(clientAddresses)
 	}
@@ -336,7 +336,7 @@ func AuthenticateMDS(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Wri
 		addresses = []ceph.Address{target}
 	}
 	ident := wire.Encoder{}
-	ceph.EncodeAddresses(&ident, addresses)
+	codec.EncodeAddresses(&ident, addresses)
 	ident.U64(cfg.ID)
 	ident.U64(1)
 	features := policy.Features

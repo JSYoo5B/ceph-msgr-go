@@ -3,8 +3,8 @@ package integration_test
 import "testing"
 
 // The fenced pending cells join the fenced hold of
-// rbd_journal_fenced_hold_test.go and the pending hold of
-// rbd_journal_held_pending_test.go: three appends of the Go lock owner,
+// the RBD journal fenced hold tests and the pending hold of
+// the RBD journal held pending tests: three appends of the Go lock owner,
 // entries 0, 1 and 2 of its tag in journal objects 0, 1 and 2, are applied
 // at the primary P and wait there for one paused member when the owner is
 // fenced. The fence is the fenced hold's: the lock record's exact address
@@ -33,13 +33,13 @@ import "testing"
 // primary override of the erasure-coded cell, the one stat used to probe the
 // fence and leaving the lock removal to native librbd. A fence that reaches P
 // between appends is the fenced-between cells
-// (rbd_journal_fenced_between_test.go), and appends on a connection other
-// than the lock's the fenced spread cell (rbd_journal_fenced_spread_test.go).
+// (the RBD journal fenced between tests), and appends on a connection other
+// than the lock's the fenced spread cell (TestCephRBDJournalErasureFencedSpreadIntegration).
 // Appends to several PGs of the journal pool at once are the multi-PG
-// cells' (rbd_journal_multi_pg_test.go).
+// cells' (the RBD journal multi PG tests).
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 
 // TestCephRBDJournalFencedPendingHoldIntegration fences the subject while
 // three of its appends wait at P. After a watch ping the subject leases a

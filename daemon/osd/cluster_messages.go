@@ -24,7 +24,7 @@ var (
 
 // decodeOSDCluster decodes each part-2 message on receipt, before it is
 // acknowledged (LosslessConfig.Decode): a refusal ends the peer, wrapping
-// ErrMalformedMessage. Other types are delivered raw (nil).
+// message.ErrFrame. Other types are delivered raw (nil).
 func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
 	return func(m message.Message) (v any, err error) {
 		switch m.Type {

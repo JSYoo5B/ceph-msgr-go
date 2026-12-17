@@ -4,14 +4,15 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -59,7 +60,7 @@ func TestDecodeLogIndependentVectorPreservesMetadata(t *testing.T) {
 				{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.1:33300")},
 				{Type: 2, Nonce: 10, Endpoint: netip.MustParseAddrPort("[::ffff:127.0.0.1]:36800"), FlowInfo: 0x12345678, ScopeID: 23},
 			},
-			Seconds: 1700000000, Nanoseconds: 123456789, Sequence: 9,
+			Stamp: ceph.UTime{Seconds: 1700000000, Nanoseconds: 123456789}, Sequence: 9,
 			Priority: 65535, Message: "\xff\x00hello\n", Channel: "audit",
 		}},
 	}
@@ -135,7 +136,7 @@ func TestDecodeLogCompatibleExtensionsAndRawTimestamp(t *testing.T) {
 	front = append(front, 0xaa, 0xbb)
 	binary.LittleEndian.PutUint32(front[153:], ^uint32(0))
 	batch, err := DecodeLog(message.Message{Type: ceph.LogMessage, Version: 2, CompatVersion: 1, Front: front}, 4096)
-	if err != nil || len(batch.Entries) != 1 || batch.Entries[0].Message != "\xff\x00hello\n" || batch.Entries[0].Nanoseconds != ^uint32(0) {
+	if err != nil || len(batch.Entries) != 1 || batch.Entries[0].Message != "\xff\x00hello\n" || batch.Entries[0].Stamp.Nanoseconds != ^uint32(0) {
 		t.Fatal("compatible envelope extension or raw timestamp was normalized/rejected", batch, err)
 	}
 }
@@ -170,7 +171,7 @@ func TestDecodeLogEmptyAndDefaultSourceEntries(t *testing.T) {
 }
 
 func TestLogSubscribeIndependentVector(t *testing.T) {
-	m := LogSubscribe("info", 0x1122334455667788, "")
+	m := mustSubscribe(t, "", ControlItems(cephmon.SubscribeItem{What: "log-info", Start: 0x1122334455667788})...)
 	want := logLiteral(t, `
 03000000
 08000000 6c6f672d696e666f 8877665544332211 00
@@ -181,7 +182,7 @@ func TestLogSubscribeIndependentVector(t *testing.T) {
 	if m.Type != ceph.SubscribeMessage || m.Version != 3 || m.CompatVersion != 1 || m.Priority != 127 || m.Transaction != 0 || !reflect.DeepEqual(m.Front, want) || len(m.Middle) != 0 || len(m.Data) != 0 {
 		t.Fatal("continuous log subscription lost lexical order, full cursor or map subscriptions", m)
 	}
-	plain := Subscribe(0x11223344, 0x55667788, "")
+	plain := mustSubscribe(t, "", cephmon.SubscribeItem{What: "monmap", Start: 0x11223344}, cephmon.SubscribeItem{What: "mgrmap", Start: 0x55667788})
 	want = logLiteral(t, `
 02000000
 06000000 6d67726d6170 8877665500000000 00

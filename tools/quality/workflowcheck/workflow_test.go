@@ -176,7 +176,11 @@ func cacheProblems(files map[string]workflow) []string {
 				access = grant
 			}
 			check := func(ref string) bool {
-				other := ref != "" && ref != own && (ref != input || selected)
+				// Only automatic PR callers select their base. Those calls are
+				// read-only. Writable periodic calls resolve to own.
+				const automatic = "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.workflow_sha }}"
+				automaticGate := name == "./.github/workflows/native-scenarios.yml" && ref == automatic
+				other := ref != "" && ref != own && !automaticGate && (ref != input || selected)
 				if other && access&save != 0 {
 					problems = append(problems, where+": selected revision needs cache-mode: read")
 				}
