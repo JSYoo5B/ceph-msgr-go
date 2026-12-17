@@ -656,6 +656,16 @@ own workflow revision. The PR can still edit workflow YAML and runs code in
 the test job. Review workflow changes directly, including tool selection
 and how results reach the verdict. These checks do not isolate hostile code.
 
+The required `Native baseline` check blocks a merge if the base planner
+cannot read the declarations, find the baseline row or match its exact
+test selector. The same applies if the base gate rejects the fixture
+output. Editing the planner or gate in the same PR cannot help. Stage
+incompatible changes across PRs. For a baseline rename, first add the new
+row and test alongside the old ones, then switch the planner, then remove
+the old ones. For a declaration or output format change, first land a
+reader that accepts both forms, then switch the producer, then retire the
+old format.
+
 The request controller runs trusted code from the default branch. It records
 the pull request head once, plans that revision's rows from its Git objects
 as text (`scenario_plan.py plan --revision`) without checking it out or
