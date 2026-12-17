@@ -66,8 +66,8 @@ func ValidateReply(input Request, reply Reply, redirect bool) error {
 		// Tentacle stops a vector on an ordinary failed operation. Only
 		// FAILOK can retain a negative per-op result in a successful vector.
 		// A contradictory success is not an execution/durability receipt.
-		// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc#L8205
-		// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc#L9188
+		// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc#L8205
+		// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/PrimaryLogPG.cc#L9188
 		// A successful dedup TIER_FLUSH is answered through reply_op_error
 		// and keeps the handler's per-op EAGAIN (TierFlushDeferredSuccess).
 		if !redirect && reply.Result >= 0 && op.Result < 0 && requested.Flags&OpFailOK == 0 && !TierFlushDeferredSuccess(input.Operations, reply.Result, op.Result) {

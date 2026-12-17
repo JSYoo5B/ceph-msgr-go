@@ -38,7 +38,7 @@ import (
 // journaled in rbd-base-owned.json before it is issued and is never
 // reissued; both images go with the owned pool at cleanup. Clone layout,
 // class encodings and the copy-up construction stay in the test-only
-// consumer (integration/rbd_clone_test.go). Native behavior relied upon:
+// consumer (the RBD clone tests). Native behavior relied upon:
 // librbd/api/Image.cc and image/CloneRequest.cc (clone v2), image/
 // AttachChildRequest.cc, image/RefreshRequest.cc (parent_get,
 // parent_overlap_get, enable_sparse_copyup), io/ObjectRequest.cc,
@@ -885,7 +885,7 @@ func (c *fixtureCluster) rbdCloneControl(ctx context.Context, out string, fields
 
 var _ = defineRequestControl("rbd-clone", frozenControlRank(14), (*fixtureCluster).rbdCloneControl)
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-clone-flatten.json",

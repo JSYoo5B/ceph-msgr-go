@@ -64,7 +64,7 @@ func validateClassOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	}
 	// The builder assigns u8 lengths, which would silently truncate longer
 	// names; the OSD opens the class through c_str(), so NUL is refused too.
-	// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/ClassHandler.cc#L97
+	// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/osd/ClassHandler.cc#L97
 	input := op.Class
 	if input.Class == "" || input.Method == "" || len(input.Class) > maxClassName || len(input.Method) > maxClassName ||
 		strings.IndexByte(input.Class, 0) >= 0 || strings.IndexByte(input.Method, 0) >= 0 {

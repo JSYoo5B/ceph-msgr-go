@@ -17,8 +17,8 @@ import (
 // The journal-mode phases of the RBD mirror checkpoint
 // (TestCephRBDMirrorPathRecoveryIntegration): a fault of the journal path
 // and its recovery, and a migration while the daemon runs. Their receipts
-// mirror the fixture's (integration/fixture/rbd_mirror_journal.go); the
-// journal encodings are the test-only ones of rbd_journal_test.go.
+// mirror the fixture's (the RBD mirror journal helpers); the
+// journal encodings are the test-only ones of the RBD journal tests.
 
 // rbdMirrorJournalPosition mirrors one object position of `rbd journal
 // status`.

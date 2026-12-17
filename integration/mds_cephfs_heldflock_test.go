@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-// Held whole-file FLOCK across an owned MDS restart (issue #10). The blob
+// Held whole-file FLOCK across an owned MDS restart. The blob
 // builder and probe checks below are test-only consumer code: the product
 // carries mds.CapReconnect.Flock as opaque bytes and implements no lock policy.
 
@@ -128,7 +128,7 @@ type heldFlockRecipe struct {
 	// lock is acquired once, in order.
 	Steps []heldLockStep
 	// Waiter, when set, is a blocking acquire submitted after Steps that
-	// waits behind Locks across the restart (mds_cephfs_heldlock_cells_test.go).
+	// waits behind Locks across the restart.
 	Waiter *heldLockWaiter
 	// DirtySize, when nonzero, makes the lock inode dirty across the restart:
 	// a pending UPDATE of that size precedes MClientReconnect.
@@ -592,7 +592,7 @@ type heldFlockEvidence struct {
 	// another lock held.
 	GetBetween          [][]cephfsFilelock
 	MDSBefore, MDSAfter nativeMDSCephFSDaemon
-	// Cell holds a cell's additions (mds_cephfs_heldlock_cells_test.go).
+	// Cell holds a cell's additions.
 	Cell *heldLockCellEvidence `json:",omitempty"`
 	// AcquireTIDInHistoricOps is whether an original acquire TID appears in
 	// the one bounded dump_historic_ops snapshot read right after adoption.

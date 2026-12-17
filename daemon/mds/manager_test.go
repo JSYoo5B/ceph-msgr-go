@@ -31,7 +31,7 @@ import (
 
 // The MDS role's MGR session and the MDS messenger's MGR command path
 // against synthetic peers
-// (see daemon_test.go for what these tests do and do not check).
+// (see the daemon tests for what these tests do and do not check).
 
 // fakeMDSMgr is a synthetic MGR accepting the MDS role's MGR sessions.
 type fakeMDSMgr struct {

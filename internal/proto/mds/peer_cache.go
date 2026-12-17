@@ -7,7 +7,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MDCache port codecs (peer_messages.go states the shared envelope, feature
+// MDCache port codecs (the peer message contract states the shared envelope, feature
 // and raw-field rules). Each message keeps the field order of its pinned
 // encode_payload.
 

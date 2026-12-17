@@ -21,7 +21,7 @@ import (
 // a Go client's first cold MGR authentication was refused, the Go test freezes
 // what it expects and asks the fixture to observe what the stock images can
 // show around that rejection. It follows the ceph-testcontainers-go v0.3.0
-// recipe (MIT, internal/integration/auth_first_failure_integration_helpers_test.go
+// recipe (MIT, the auth first failure integration helpers tests
 // collectAuthFirstFailureBundle/classifyAuthBundle/checkAuthBundleSecrecy and
 // docs/guides/messenger-client-fixtures.md "Authentication first-failure
 // bundle"); the code here is written for this fixture.
@@ -726,7 +726,7 @@ func (c *fixtureCluster) collectAuthBundleControl(ctx context.Context, out, id, 
 	return os.Rename(temporary, filepath.Join(out, authBundleFile))
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"auth-first-failure-bundle.json",

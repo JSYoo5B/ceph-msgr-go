@@ -20,7 +20,7 @@ import (
 )
 
 // Backoffs of an optimized isa pool that the epoch-state controls in
-// osd_erasure_epoch_state_test.go leave open: a PG-wide BLOCK from a primary
+// the OSD erasure epoch state tests leave open: a PG-wide BLOCK from a primary
 // that leads under a primary-first pg_temp, and an object-scope BLOCK of an
 // object that a returned shard is missing. Both read the native op history
 // for the ACK. Pinned source (Ceph v20.2.4):

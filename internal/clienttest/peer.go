@@ -96,7 +96,7 @@ func Ticket(key cephx.Key, encoded []byte, service uint32, validity time.Duratio
 }
 
 // ServiceTickets encodes the extra tickets of every requested non-AUTH
-// service: MGR first, as the original mock did, then OSD, MON and MDS.
+// service: MGR first, then OSD, MON and MDS.
 func ServiceTickets(key cephx.Key, encoded []byte, services uint32, validity time.Duration) ([]byte, error) {
 	extra, err := Ticket(key, encoded, ceph.EntityTypeMgr, validity)
 	if err != nil {

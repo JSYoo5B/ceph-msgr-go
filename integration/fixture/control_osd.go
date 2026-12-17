@@ -151,7 +151,7 @@ func (c *fixtureCluster) controlOSDEpochRequest(ctx context.Context, out string)
 
 var _ = defineControl("osd-epoch", frozenControlRank(60), (*fixtureCluster).controlOSDEpochRequest)
 
-// saveMetadata (diagnostics.go) collects these public receipts when they
+// saveMetadata collects these public receipts when they
 // exist: the OSD map control's, and those of OSD tests on the ordinary OSD
 // fixture that have no control of their own.
 var _ = collectDiagnosticFiles(

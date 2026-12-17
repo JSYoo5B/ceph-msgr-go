@@ -15,7 +15,7 @@ import (
 // The expected bytes below are written out from the pinned MMgrOpen.h,
 // MMgrUpdate.h, MMgrReport.h, MMgrClose.h and MMgrConfigure.h encode_payload
 // order, independently of the encoder under test. They are source-derived, not
-// native daemon output; mgr_service_native_test.go compares native vectors.
+// native daemon output; TestMgrServiceNativeVectors compares native vectors.
 
 func strMap(pairs ...string) []byte {
 	out := prototest.LE32(uint32(len(pairs) / 2))

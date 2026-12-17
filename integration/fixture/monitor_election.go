@@ -361,7 +361,7 @@ func (c *fixtureCluster) settleMonitorElection(ctx context.Context, out, id, inp
 	return nil
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"monitor-election-history.jsonl",

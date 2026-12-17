@@ -38,9 +38,9 @@ import (
 // without judging the watch. Every failed read of the watch or of that
 // session is reported with the Go watch's state, native observations of the
 // MgrMap, the quorum, each MON's ServiceMap and sessions and the MON and MGR
-// logs around the stop (integration_service_map_state_test.go), and later
+// logs around the stop (the integration service map state tests), and later
 // samples of a fresh MON session and of the MGR's received map
-// (integration_service_map_samples_test.go), with each holder's process
+// (the integration service map samples tests), with each holder's process
 // state; it names no cause. A recovered watch records the same observations.
 // Each holder's lifetime cap must outlast the cell's 6-minute bound, so a
 // holder never ends a registration the cell still requires.

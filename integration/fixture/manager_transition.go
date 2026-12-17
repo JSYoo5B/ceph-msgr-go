@@ -19,7 +19,7 @@ import (
 // MgrMap that still lists the pre-stop GIDs says nothing about the restarted
 // processes. The control therefore acknowledges only a MGR transition receipt
 // (after the ceph-testcontainers-go v0.3.0 recipe, MIT,
-// internal/integration/manager_transition_integration_helpers_test.go
+// the manager transition integration helpers tests
 // classifyMgrSample, and docs/guides/messenger-client-fixtures.md "MGR
 // transition receipt"; the code here is written for this fixture): before the
 // stop it freezes each MGR's GID, container ID and start time; after the start
@@ -396,7 +396,7 @@ func (c *fixtureCluster) restartManagersWithReceipt(ctx context.Context, out, id
 	return write(awaitTransition(ctx, backend, &receipt, transitionDeadline))
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mgr-transition-receipt.json",

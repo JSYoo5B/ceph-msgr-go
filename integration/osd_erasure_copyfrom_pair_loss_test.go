@@ -35,7 +35,7 @@ type copyErasurePairLossReceipt struct {
 	SnapID uint64 `json:"snap_id,omitempty"`
 	Clone  string `json:"clone,omitempty"`
 	// ShardHistory is the offline capture of every acting shard's own log
-	// after recovery (osd_erasure_copyfrom_loss_history_test.go).
+	// after recovery.
 	ShardHistory []copyLossShardReceipt `json:"shard_history,omitempty"`
 	// DegradedHistory are the offline captures of the degraded PG before
 	// recovery (copyLossDegradedHistory).
@@ -135,7 +135,7 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // chunk is let through while an earlier partial-page write of the
 // destination PG waits for a read from a frozen data shard, which holds the
 // PG's one EC write queue (copyErasureHeldCommitLoss,
-// osd_erasure_copyfrom_sources_test.go). The source is named so that the
+// the OSD erasure COPY_FROM sources tests). The source is named so that the
 // frozen OSD holds none of its data shards, so the copy's own source read
 // never touches it. The copy and the blocker end as unknown outcomes, the
 // seed and the blocker's seed are kept, and one explicit resubmission
@@ -143,13 +143,13 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // ECCommon::cache_ready (src/osd/ECCommon.cc:773-916), so no shard
 // transaction of the copy exists when the primary is lost; a replicated
 // destination needs the BlueStore commit stall of
-// osd_copyfrom_precommit_test.go instead. The same hold runs with the copy
+// the OSD COPY_FROM precommit tests instead. The same hold runs with the copy
 // pinned to the source write, which the resubmission keeps, and with a
 // destination replica or the frozen shard itself lost instead of the
 // primary, each unversioned and pinned: the copy and the blocker are
 // requeued until the PG peers (with the frozen OSD, or without it once it
 // is SIGKILLed while still paused), and are then answered once at attempt 0
-// (osd_erasure_copyfrom_held_test.go).
+// (the OSD erasure COPY_FROM held tests).
 //
 // These are the same cancellation and temporary-object rules exercised by
 // copyErasureChunkLoss (Ceph v20.2.4, src/osd/PrimaryLogPG.cc on_change,
@@ -158,16 +158,16 @@ func copyErasurePairHeadLossCells() []copyErasurePairLossCell {
 // compare bytes/xattrs/version/mtime, inspect the serving primary's PG log and
 // check a fresh-session read plus delayed native readback after recovery.
 // Those live PG-log observations do not prove every shard's history; the
-// offline per-shard capture of osd_erasure_copyfrom_loss_history_test.go
+// offline per-shard capture of the OSD erasure COPY_FROM loss history tests
 // does that for the two destination-primary losses.
 //
 // After recovery both pool placements are checked again, source and destination
 // are read natively and every destination shard is free of temporary objects.
 // Publication follows cleanup and retains the chunk-setting restore readback.
 // The fixture restores owned daemon/flag state and removes both pools/profiles.
-// The same cells run on two more width pairs (osd_erasure_copyfrom_pairs_test.go),
+// The same cells run on two more width pairs (the OSD erasure COPY_FROM pairs tests),
 // and copies from a snapshot on this pair in
-// osd_erasure_copyfrom_snapshot_loss_test.go.
+// the OSD erasure COPY_FROM snapshot loss tests.
 //
 //scenario:row osd.aes256k.ip4.container.osd-store-bluestore.osd-replicas-4.osd-profile-replicated-pg-v8.t-osderasureoptimizedcopyfromerasuretoerasureloss key=aes256k service=aes256k family=4 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=4 osd_profile=replicated-pg-v8 capabilities=osd-erasure-width,osd-frozen-tickets
 //scenario:covers CLIENT to OSD

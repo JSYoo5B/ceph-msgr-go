@@ -401,7 +401,7 @@ func awaitOSDHello(ctx context.Context, in <-chan connectorHello, want ceph.Addr
 // renewals are counted. No key material is logged. Finally the stopped
 // daemons restart and a stock MGR is active and available again.
 //
-// It does not verify accepting the OSD session (#135), service authorizers
+// It does not verify accepting the OSD session, service authorizers
 // or MGR reports, VIP addresses, IPv6 or CRC mode, or the auth-epoch
 // invalidation path (daemon/mgr TestCephMgrDaemonRotatingWipeIntegration has
 // its own isolated fixture). The fixture's ticket TTL is

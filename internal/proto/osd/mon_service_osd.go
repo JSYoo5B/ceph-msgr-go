@@ -13,7 +13,7 @@ import (
 )
 
 // OSD control messages at an accepting MON (daemon/mon part 3): the
-// MON-side decoders of what the OSD role's encoders in osd_control.go write
+// MON-side decoders of what the OSD role's encoders in internal/proto/osd write
 // (the same structures and header versions), and the encoders of the MON's
 // MOSDPGCreate2 and MMonGetPurgedSnapsReply, whose OSD-side decoders are
 // there too. The MON's acknowledgement of MOSDMarkMeDown is EncodeOSDMarkMeDown

@@ -52,7 +52,7 @@ func (c *fixtureCluster) controlMDSMapsRequest(ctx context.Context, out string) 
 
 var _ = defineControl("mds-maps", frozenControlRank(34), (*fixtureCluster).controlMDSMapsRequest)
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-maps-command.json",

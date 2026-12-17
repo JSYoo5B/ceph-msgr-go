@@ -11,7 +11,7 @@ import (
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 )
 
-// Held-lock cells of the split reconnect recipe (issue #10): FCNTL ranges in
+// Held-lock cells of the split reconnect recipe: FCNTL ranges in
 // a split reconnect, several locks per fragment over three or more fragments
 // with a multi-record blob, and a connection loss between two fragments.
 // Each runs runCephFSSplitReconnect on a fresh completion fixture and is its
@@ -116,7 +116,7 @@ func TestCephMDSCephFSHeldFlockSplitDenseIntegration(t *testing.T) {
 // with the reconnect's connection cut between fragments. The test's own dial
 // of the replacement passes the first reconnect fragment once the daemon
 // connection accepted all of it and refuses the next write unsent, closing
-// the connection (mds_cephfs_split_cut_test.go). On the crc row both writes
+// the connection (TestCephFSSplitCutRefusesTheSecondFragment). On the crc row both writes
 // are decoded: the passed one is the first MClientReconnect, marked "more",
 // the refused one the MClientReconnect of the next sequence, and their
 // inodes must equal the first two fragments of the replacement's

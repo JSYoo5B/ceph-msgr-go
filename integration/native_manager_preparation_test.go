@@ -65,8 +65,7 @@ func TestCephNativeManagerPreparationIntegration(t *testing.T) {
 	t.Logf("resumed native standby mgr.%s", name)
 	// On resume the beacon MonClient's overdue tick finds no keepalive ack
 	// within mon_client_ping_timeout and reopens its session, presenting the
-	// expired AUTH ticket to reclaim the paused GID; every MON refuses it
-	// (fixture osd_frozen_tickets.go). Its overdue beacon timer can fire
+	// expired AUTH ticket to reclaim the paused GID; every MON refuses it. Its overdue beacon timer can fire
 	// first and send one beacon on the old session, which re-registers the
 	// paused GID (MgrMonitor::prepare_beacon); once the session is reopened
 	// no further beacon leaves (pinned
@@ -199,7 +198,7 @@ func checkManagerRestoration(receipts []byte, name string, paused uint64, observ
 	return managerBranchReregistered, nil
 }
 
-// The fixture's receipt actions (integration/fixture/manager_preparation.go)
+// The fixture's receipt actions (the manager preparation helpers)
 // and the two restoration branches checkManagerRestoration accepts.
 const (
 	managerRestoreMissing     = "restore missing native daemon before independent failover"
@@ -209,7 +208,7 @@ const (
 )
 
 // managerPauseObservation is the fixture's mgr-auth receipt
-// (integration/fixture/manager_pause_observation.go).
+// (the manager pause observation helpers).
 type managerPauseObservation struct {
 	Started      time.Time `json:"started"`
 	Finished     time.Time `json:"finished"`

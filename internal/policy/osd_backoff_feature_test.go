@@ -17,7 +17,7 @@ import (
 // RADOS_BACKOFF shares bit 21/incarnation 2 with RESEND_ON_SPLIT,
 // OSDMAP_PG_UPMAP and CRUSH_CHOOSE_ARGS. Test the peer requirement at the
 // actual role-4 handshake boundary; decoding controls cannot justify this bit.
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/include/ceph_features.h#L114
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/include/ceph_features.h#L114
 func TestOSDHandshakeRejectsCombinedBackoffRequirementBeforeApplication(t *testing.T) {
 	const backoffMask = uint64(1<<21 | 1<<57)
 	client, peer := net.Pipe()

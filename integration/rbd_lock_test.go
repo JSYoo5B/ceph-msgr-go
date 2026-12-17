@@ -432,13 +432,13 @@ func rbdLockLockInputFor(cookie, tag string) []byte {
 }
 
 // rbdLockWrongCookie is the cookie of the negative object-map update: librbd
-// locks the object map with an empty cookie (integration/fixture/rbd_lock.go
+// locks the object map with an empty cookie (the RBD lock helpers
 // sends the same native vector).
 const rbdLockWrongCookie = "ceph-msgr-wrong-cookie"
 
 // rbdLockSetIDNames are the id objects and image ids of the librbd-form
 // id-object creation by native setup ("native") and by Go ("go"); neither
-// names an image (integration/fixture/rbd_lock.go).
+// names an image (the RBD lock helpers).
 func rbdLockSetIDNames(token, who string) (object, id string) {
 	prefix := map[string]string{"native": "f00d", "go": "beef"}[who]
 	return "rbd_id.ceph-msgr-setid-" + who + "-" + token, prefix + token[:8]

@@ -291,7 +291,7 @@ func ciProfile(row ciScenario) (profile, error) {
 	return loadEnvironmentProfile(environ)
 }
 
-// ciSuiteTestFiles returns the paths of the _test.go files of the suite
+// ciSuiteTestFiles returns the paths of the test files of the suite
 // package pkg under root that the build context selects (CGO disabled, as the
 // listing in TestCINativeCompiledInventory): the internal and the external
 // test package, without files a build constraint excludes.
@@ -321,7 +321,7 @@ func ciSuiteTestFiles(root, pkg string) ([]string, error) {
 // product's API (integration), client (client/control) and daemon
 // (daemon/mgr) suites run on the controller's own fixture; the RGW checkpoints of this
 // module (label fixture) start their own cluster, and only a row with
-// rgw_native=1 routes to them (rgw_native_route.go).
+// rgw_native=1 routes to them (the RGW native route helpers).
 type ciNativeSuite struct {
 	label, dir string
 	native     *regexp.Regexp
@@ -358,7 +358,7 @@ func ciRoutedSuite(label string) bool {
 }
 
 // ciNativeSources maps each native test to its declaring file. The files are
-// the _test.go files the build context selects (CGO disabled, as the listing
+// the test files the build context selects (CGO disabled, as the listing
 // in TestCINativeCompiledInventory), parsed by Go's parser; that test pairs
 // the names with go test -list, which decides which tests exist.
 func ciNativeSources(root string) (map[string]string, error) {
@@ -435,7 +435,7 @@ func ciSelection(sources map[string]string, scenarios []ciScenario) ([]ciTestSel
 			problems = append(problems, fmt.Sprintf("%s: %v", scenario.ID, err))
 			continue
 		}
-		// A suite part (suite_part.go) runs its part of the selection only.
+		// A suite part runs its part of the selection only.
 		var part map[string]bool
 		if k, n, _ := p.suitePart(); k != 0 {
 			if part, err = ciSuitePartNames(p.testRun, k, n); err != nil {

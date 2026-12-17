@@ -15,8 +15,7 @@ const Features uint64 = 1<<1 | 1<<2 | 1<<4 | 1<<5 | 1<<15 | 1<<23 | 1<<28 | 1<<4
 // CrushWrapper::is_v2_rule); see crushV2AdmissionFeature.
 const monAdmissionFeatures uint64 = 1<<18 | 1<<25 | 1<<41 | 1<<48 | 1<<58 | crushV2AdmissionFeature
 
-// crushV2AdmissionFeature is include/ceph_features.h CRUSH_V2. By explicit
-// user policy (2026-10-17) it is the one CRUSH bit also advertised on OSD
+// crushV2AdmissionFeature is include/ceph_features.h CRUSH_V2. It is the one CRUSH bit also advertised on OSD
 // connections: MONs and OSDs refuse every client lacking it once the OSDMap
 // holds an erasure-code rule, even for replicated-pool I/O. It is admission
 // only; this client computes no CRUSH placement of any rule version.

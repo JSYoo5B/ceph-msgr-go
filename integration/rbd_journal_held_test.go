@@ -36,7 +36,7 @@ import (
 // history's same_interval_since, same_up_since and same_primary_since, and
 // each peer's last update), the OSDMap's down OSDs, and one OSD's
 // `dump_ops_in_flight` with the events its op tracker recorded
-// (integration/fixture/rbd_journal_held.go). The source at
+// (the RBD journal held helpers). The source at
 // ceph/ceph/blob/v20.2.4/src/ gives the expected native behaviour:
 //
 //   - PrimaryLogPG::execute_ctx and issue_repop apply a write on the
@@ -60,13 +60,13 @@ import (
 // instead of handing it over. The journaling image has no object map, so no
 // object-map or data companion request travels with the append. Several
 // pending appends and a primary that is started again are the cells of
-// rbd_journal_held_pending_test.go, an erasure-coded journal pool that of
+// the RBD journal held pending tests, an erasure-coded journal pool that of
 // TestCephRBDJournalErasureHoldIntegration, and an owner fenced while its
-// append is held those of rbd_journal_fenced_hold_test.go. Not covered: a PG
+// append is held those of the RBD journal fenced hold tests. Not covered: a PG
 // log trimmed past the entry.
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 
 // TestCephRBDJournalReplicaHoldIntegration holds the subject's append in the
 // replicated write pipeline. Right after a watch ping the subject leases a
@@ -353,7 +353,7 @@ func rbdJournalHeldPlan(mode string) (stages, order []string) {
 }
 
 // nativeRBDJournalPGQuery, nativeRBDJournalHeldOp and nativeRBDJournalHeldRead
-// mirror the fixture's held-request reads (rbd_journal_held.go).
+// mirror the fixture's held-request reads (the RBD journal held helpers).
 type nativeRBDJournalPGQuery struct {
 	State             string  `json:"state"`
 	Epoch             uint32  `json:"epoch"`
@@ -431,7 +431,7 @@ type rbdJournalHeld struct {
 	// placement of journal object 0 named them before the append; Replica
 	// is the member that was paused (-1 when none was).
 	Primary, Replica int32
-	// Multi is the multi-PG modes' own part (rbd_journal_multi_pg_test.go).
+	// Multi is the multi-PG modes' own part.
 	Multi    *rbdJournalMultiPG
 	GoActing []int32
 	// The fixture's reads; Settled in the replica-hold and held
@@ -450,9 +450,9 @@ type rbdJournalHeld struct {
 	// The subject's connection that carried the append, by dial order.
 	AppendConnection int
 	// Pending is set in the pending-append modes
-	// (rbd_journal_held_pending_test.go) only, Fenced in the fenced-hold
-	// modes (rbd_journal_fenced_hold_test.go) only; the fenced pending modes
-	// (rbd_journal_fenced_pending_test.go) set both.
+	// only, Fenced in the fenced-hold
+	// modes only; the fenced pending modes
+	// set both.
 	Pending *rbdJournalHeldPending
 	Fenced  *rbdJournalFenced
 	// The handoff after a change or death of the primary: the watch

@@ -24,7 +24,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// The daemon-role core (protocol stage 3, SPEC.md "Protocol stages"): one
+// The daemon-role core: one
 // daemon identity's presence on the cluster messenger, which every daemon
 // role builds on. A Daemon authenticates a named principal to stock MON as
 // its role's entity type, keeps the MON-assigned global ID, holds the

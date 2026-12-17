@@ -384,7 +384,7 @@ func (c *secureIdentConn) rewriteServerIdent(frameBytes []byte) ([]byte, error) 
 }
 
 // secureSpecimenEvent is the part of a mgr-handshake-log event (control
-// integration/fixture/mgr_handshake_log.go) the specimen reads.
+// the MGR handshake log helpers) the specimen reads.
 type secureSpecimenEvent struct {
 	Line         int    `json:"line"`
 	Time         string `json:"time"`
@@ -474,7 +474,7 @@ func secureSpecimenSteps(events []secureSpecimenEvent, claimed secureSpecimenEve
 }
 
 // TestCephMgrSecureResetSpecimenIntegration is the reset specimen of
-// TestCephMgrPeerResetIntegration (#141) in secure mode: a stock OSD decodes
+// TestCephMgrPeerResetIntegration in secure mode: a stock OSD decodes
 // a SESSION_RESET that the Go MGR acceptor writes in a secure frame. The
 // stock MGRs stop, a Go Daemon (scoped mgr.<id> principal) becomes the
 // active MGR, and secureIdentListener rewrites the first SERVER_IDENT it

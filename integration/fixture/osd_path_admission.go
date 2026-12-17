@@ -10,7 +10,7 @@ import (
 
 // capOSDRecoveryPaths admits the log-recovery and backfill attribution of
 // one owned one-PG pool on the three BlueStore OSDs
-// (integration/osd_recovery_backfill_test.go). The fixture itself changes
+// (the OSD recovery backfill tests). The fixture itself changes
 // nothing for it: the test stops and starts OSDs through the daemon control,
 // holds norecover and nobackfill and bounds the PG log through the owned-pool
 // oracle, and restores each. The capability keeps those steps out of the
