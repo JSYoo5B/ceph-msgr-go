@@ -1,0 +1,54 @@
+name: Restore Go caches
+description: Locate both caches once and authorize a later save for the tested revision
+inputs:
+  family:
+    description: Cache family
+    required: true
+  record:
+    description: Record a census before compilation
+    default: 'false'
+outputs:
+  key:
+    description: Exact key
+    value: ${{ steps.go_cache.outputs.key }}
+  path:
+    description: Module and build cache paths
+    value: ${{ steps.go_cache.outputs.path }}
+  writable:
+    description: Allow a successful job to publish a new entry
+    value: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' }}
+  locate:
+    description: Locator outcome
+    value: ${{ steps.go_cache.outcome }}
+  restore:
+    description: Restore outcome
+    value: ${{ steps.go_cache_restore.outcome }}
+  record:
+    description: Census outcome
+    value: ${{ steps.go_cache_record.outcome }}
+runs:
+  using: composite
+  steps:
+    - name: Locate the Go caches
+      id: go_cache
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+      run: |
+        python=python3
+        if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+        "$python" "$GITHUB_ACTION_PATH/../../../tools/go_cache.py" locate "$FAMILY"
+    - name: Restore the Go caches
+      id: go_cache_restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go_cache.outputs.path }}
+        key: ${{ steps.go_cache.outputs.key }}
+        restore-keys: ${{ steps.go_cache.outputs.prefix }}
+    - name: Record the restored Go caches
+      id: go_cache_record
+      if: inputs.record == 'true'
+      shell: bash
+      env:
+        GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
+      run: python3 "$GITHUB_ACTION_PATH/../../../tools/go_cache.py" census record "$RUNNER_TEMP/go-cache-census.json"

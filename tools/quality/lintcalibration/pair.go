@@ -187,6 +187,21 @@ func loadRaw(data []byte) (*report, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("raw collection JSON has trailing data")
 	}
+	rep, err := validateHeader(raw)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := decodeCounts(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateLocations(raw, rep, counts); err != nil {
+		return nil, err
+	}
+	return rep, nil
+}
+
+func validateHeader(raw rawReport) (*report, error) {
 	if raw.Schema == nil || *raw.Schema != schema {
 		return nil, fmt.Errorf("raw collection schema is not %q", schema)
 	}
@@ -220,6 +235,10 @@ func loadRaw(data []byte) (*report, error) {
 	if raw.Counts == nil || raw.Total == nil || raw.Overlaps == nil || raw.Locations == nil {
 		return nil, errors.New("raw collection lacks diagnostics_per_linter, diagnostics_total, overlapping_locations or locations")
 	}
+	return rep, nil
+}
+
+func decodeCounts(raw rawReport) (map[string]int, error) {
 	var rawCounts map[string]*int
 	if err := json.Unmarshal(raw.Counts, &rawCounts); err != nil || rawCounts == nil {
 		return nil, errors.New("raw collection diagnostics_per_linter is not an object of counts")
@@ -231,9 +250,13 @@ func loadRaw(data []byte) (*report, error) {
 		}
 		counts[k] = *v
 	}
+	return counts, nil
+}
+
+func validateLocations(raw rawReport, rep *report, counts map[string]int) error {
 	var locs []rawLocation
 	if err := json.Unmarshal(raw.Locations, &locs); err != nil {
-		return nil, fmt.Errorf("raw collection locations: %w", err)
+		return fmt.Errorf("raw collection locations: %w", err)
 	}
 	want := map[string]int{}
 	for _, l := range metricLinters {
@@ -242,32 +265,9 @@ func loadRaw(data []byte) (*report, error) {
 	seen := map[string]bool{}
 	overlaps := 0
 	for i, rl := range locs {
-		if rl.File == nil || *rl.File == "" || rl.Line == nil || *rl.Line < 1 || rl.Test == nil || rl.Overlap == nil || rl.Diagnostics == nil || len(*rl.Diagnostics) == 0 {
-			return nil, fmt.Errorf("raw collection location %d lacks file, line, test_file, overlap or a non-empty diagnostics list", i)
-		}
-		key := fmt.Sprintf("%s:%d", *rl.File, *rl.Line)
-		if seen[key] {
-			return nil, fmt.Errorf("raw collection lists location %s twice", key)
-		}
-		seen[key] = true
-		if *rl.Test != strings.HasSuffix(*rl.File, "_test.go") {
-			return nil, fmt.Errorf("raw collection location %s has an inconsistent test_file flag", key)
-		}
-		loc := location{File: *rl.File, Line: *rl.Line, Test: *rl.Test, Overlap: *rl.Overlap}
-		linters := map[string]bool{}
-		for j, rd := range *rl.Diagnostics {
-			if rd.Linter == nil || rd.Message == nil || rd.Column == nil || *rd.Column < 0 {
-				return nil, fmt.Errorf("raw collection location %s diagnostic %d lacks linter, message or non-negative column", key, j)
-			}
-			if _, ok := want[*rd.Linter]; !ok {
-				return nil, fmt.Errorf("raw collection location %s diagnostic %d is from unexpected linter %q", key, j, *rd.Linter)
-			}
-			want[*rd.Linter]++
-			linters[*rd.Linter] = true
-			loc.Diagnostics = append(loc.Diagnostics, diagnostic{Linter: *rd.Linter, Message: *rd.Message, Column: *rd.Column})
-		}
-		if *rl.Overlap != (len(linters) > 1) {
-			return nil, fmt.Errorf("raw collection location %s has an inconsistent overlap flag", key)
+		loc, err := validateLocation(i, rl, seen, want)
+		if err != nil {
+			return err
 		}
 		if *rl.Overlap {
 			overlaps++
@@ -276,11 +276,42 @@ func loadRaw(data []byte) (*report, error) {
 		rep.Locations = append(rep.Locations, loc)
 	}
 	if !equalCounts(counts, want) || *raw.Total != rep.Total || *raw.Overlaps != overlaps {
-		return nil, errors.New("raw collection counts disagree with its locations")
+		return errors.New("raw collection counts disagree with its locations")
 	}
 	rep.Counts = want
 	rep.OverlapLocation = overlaps
-	return rep, nil
+	return nil
+}
+
+func validateLocation(i int, rl rawLocation, seen map[string]bool, want map[string]int) (location, error) {
+	if rl.File == nil || *rl.File == "" || rl.Line == nil || *rl.Line < 1 || rl.Test == nil || rl.Overlap == nil || rl.Diagnostics == nil || len(*rl.Diagnostics) == 0 {
+		return location{}, fmt.Errorf("raw collection location %d lacks file, line, test_file, overlap or a non-empty diagnostics list", i)
+	}
+	key := fmt.Sprintf("%s:%d", *rl.File, *rl.Line)
+	if seen[key] {
+		return location{}, fmt.Errorf("raw collection lists location %s twice", key)
+	}
+	seen[key] = true
+	if *rl.Test != strings.HasSuffix(*rl.File, "_test.go") {
+		return location{}, fmt.Errorf("raw collection location %s has an inconsistent test_file flag", key)
+	}
+	loc := location{File: *rl.File, Line: *rl.Line, Test: *rl.Test, Overlap: *rl.Overlap}
+	linters := map[string]bool{}
+	for j, rd := range *rl.Diagnostics {
+		if rd.Linter == nil || rd.Message == nil || rd.Column == nil || *rd.Column < 0 {
+			return location{}, fmt.Errorf("raw collection location %s diagnostic %d lacks linter, message or non-negative column", key, j)
+		}
+		if _, ok := want[*rd.Linter]; !ok {
+			return location{}, fmt.Errorf("raw collection location %s diagnostic %d is from unexpected linter %q", key, j, *rd.Linter)
+		}
+		want[*rd.Linter]++
+		linters[*rd.Linter] = true
+		loc.Diagnostics = append(loc.Diagnostics, diagnostic{Linter: *rd.Linter, Message: *rd.Message, Column: *rd.Column})
+	}
+	if *rl.Overlap != (len(linters) > 1) {
+		return location{}, fmt.Errorf("raw collection location %s has an inconsistent overlap flag", key)
+	}
+	return loc, nil
 }
 
 func decodeList(raw json.RawMessage, name string, dst *[]string) error {

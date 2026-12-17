@@ -15,7 +15,7 @@ import subprocess
 import scenario_catalog
 
 ROOT = Path(__file__).resolve().parent.parent
-UNREAD_DOCS = frozenset({"README.md", "THIRD_PARTY_NOTICES.md"})
+UNREAD_DOCS = frozenset({"README.md"})
 SELF = {"tools/ci_change_plan.py", "tools/test_ci_change_plan.py"}
 SHA = re.compile(r"[a-f0-9]{40}\Z")
 
@@ -58,11 +58,22 @@ def documentation_consumers(root):
     construction; expanding the allowlist still requires source review.
     """
     consumers = set()
-    names = git(root, "ls-tree", "-r", "--name-only", "HEAD").decode().splitlines()
+    # Limit blob reads to candidates even on large checkouts.
+    patterns = [arg for literal in sorted(UNREAD_DOCS | {"//go:embed"}) for arg in ("-e", literal)]
+    search = subprocess.run(["git", "grep", "-l", "-z", "-F", *patterns,
+                             "HEAD", "--", "*.go", "*.py", "*.sh", "*.yml", "*.yaml"],
+                            cwd=root, capture_output=True, timeout=30)
+    if search.returncode == 1:
+        return consumers
+    search.check_returncode()
+    names = [item.removeprefix("HEAD:") for item in search.stdout.decode().split("\0") if item]
     for name in names:
-        if name in SELF or Path(name).suffix not in {".go", ".py", ".sh", ".yml", ".yaml"}:
+        if name in SELF:
             continue
         data = git(root, "show", "HEAD:" + name).decode("utf-8")
+        # Exclude only the audited, fully qualified scenario guide. An
+        # ambiguous basename elsewhere still disables the exemption.
+        data = data.replace(' / ".github" / "scenarios" / "README.md"', '')
         for doc in UNREAD_DOCS:
             if re.search(r"[\"'`]" + re.escape(doc) + r"[\"'`]", data):
                 consumers.add(doc)
