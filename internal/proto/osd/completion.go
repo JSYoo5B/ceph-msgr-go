@@ -54,6 +54,53 @@ func (p PreparedRequest) ValidateReply(reply Reply, redirect bool) error {
 	return validateCompletion(input, reply, redirect, p.flags)
 }
 
+// clearedWriteOutput identifies a possible post-execution RETURNVEC
+// overflow. An ordinary guard can also return -EOVERFLOW, but it never
+// produces output. CALL retains the original output length in its union.
+func clearedWriteOutput(op OperationResult) bool {
+	if op.Result != -75 || op.PayloadLength != 0 {
+		return false
+	}
+	switch op.Code {
+	case ceph.OSDOpCall:
+		return op.Class.OutputLength != 0
+	case ceph.OSDOpRead:
+		return op.Length != 0
+	case ceph.OSDOpStat, ceph.OSDOpGetXattr, ceph.OSDOpGetXattrs,
+		ceph.OSDOpOmapGetKeys, ceph.OSDOpOmapGetValues,
+		ceph.OSDOpOmapGetValuesByKeys, ceph.OSDOpOmapGetHeader:
+		return true
+	}
+	return false
+}
+
+// outputPrefix bounds the operations whose output can be validated as
+// successful. PrimaryLogPG::do_osd_ops stops at an ordinary failure, but
+// execute_ctx checks write output sizes after all operations ran.
+func outputPrefix(input Request, reply Reply, redirect bool, flags uint64) int {
+	if redirect {
+		return 0
+	}
+	if reply.Result >= 0 {
+		return len(reply.Operations)
+	}
+	overflow := reply.Result == -75 && flags&FlagWrite != 0 && reply.Flags&FlagReturnVec != 0
+	cleared := false
+	for i, op := range reply.Operations {
+		if overflow && clearedWriteOutput(op) {
+			cleared = true
+			continue
+		}
+		if op.Result < 0 && input.Operations[i].Flags&OpFailOK == 0 {
+			return i
+		}
+	}
+	if cleared {
+		return len(reply.Operations)
+	}
+	return 0
+}
+
 func validateCompletion(input Request, reply Reply, redirect bool, flags uint64) error {
 	if reply.Object != input.Object || reply.PG.Pool != uint64(input.Locator.Pool) || reply.PG.Seed != input.Hash || reply.RetryAttempt != input.RetryAttempt || len(reply.Operations) != len(input.Operations) {
 		return errors.New("OSD reply does not match request identity or operations")
@@ -67,20 +114,7 @@ func validateCompletion(input Request, reply Reply, redirect bool, flags uint64)
 	if !redirect && SparseReadCompound(input.Operations) {
 		return validateSparseReadCompoundReply(input.Operations, reply)
 	}
-	// PrimaryLogPG::do_osd_ops stops at the first ordinary failure.
-	// A zero result after that point is not evidence of execution.
-	prefix := len(reply.Operations)
-	if redirect || reply.Result < 0 {
-		prefix = 0
-		if !redirect {
-			for i, op := range reply.Operations {
-				if op.Result < 0 && input.Operations[i].Flags&OpFailOK == 0 {
-					prefix = i
-					break
-				}
-			}
-		}
-	}
+	prefix := outputPrefix(input, reply, redirect, flags)
 	for i, requested := range input.Operations {
 		op := reply.Operations[i]
 		normalizedZero := requested.Code == ceph.OSDOpZero && op.Code == ceph.OSDOpTruncate

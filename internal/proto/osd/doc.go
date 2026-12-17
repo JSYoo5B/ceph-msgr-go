@@ -91,6 +91,11 @@
 //
 // Failed operations and redirects carry no output. Earlier successful
 // operations may retain output when a later operation fails the vector.
+// For a write with RETURNVEC, the OSD checks each output size after
+// execution. It clears oversized outputs and reports -EOVERFLOW for those
+// operations and the vector. Other operations can retain validated output
+// on either side of the overflow, even though the transaction did not
+// commit (Ceph v20.2.4 src/osd/PrimaryLogPG.cc, lines 4287-4322).
 // Two failures can retain bounded raw bytes (Ceph v20.2.4,
 // src/osd/PrimaryLogPG.cc). A terminal failed READ can retain data from
 // do_read's asynchronous EC path. FillInVerifyExtent::finish sets -EIO
