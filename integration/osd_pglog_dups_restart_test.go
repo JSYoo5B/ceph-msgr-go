@@ -381,7 +381,7 @@ func TestDupRestartProfileSkip(t *testing.T) {
 		cmd.Env = append(os.Environ(), "CEPH_MSGR_CONTROL_DIR="+dir, "CEPH_MSGR_TEST_OSD_STORE="+store, "CEPH_MSGR_TEST_OSD_REPLICAS=4", "CEPH_MSGR_NATIVE_SHARD_HISTORY=0")
 		out, err := cmd.CombinedOutput()
 		if err != nil || !bytes.Contains(out, []byte("--- SKIP: "+name+" ")) || bytes.Contains(out, []byte(name+"/")) {
-			t.Fatalf("expected only a parent skip for %s: %v\\n%s", store, err, out)
+			t.Fatalf("expected only a parent skip for %s: %v\n%s", store, err, out)
 		}
 		if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
 			t.Fatal("unexpected restart evidence", files, err)

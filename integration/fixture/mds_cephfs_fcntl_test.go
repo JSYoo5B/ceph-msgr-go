@@ -68,11 +68,10 @@ func TestMDSCephFSHeldFcntlCapabilityAdmission(t *testing.T) {
 	}
 }
 
-// Only the FCNTL acceptance's rows declare it. Over every row
-// topology combined with every row's selector, with its declaration and
-// without one, the FCNTL probe is admitted exactly where mds-held-fcntl is
-// declared on a fresh metadata fixture, and then only for the exact test
-// selected; the declaration on any other topology is refused.
+// Only the FCNTL acceptance rows declare mds-held-fcntl. The test pairs
+// every row topology with every selector, with and without its declared
+// capabilities. Admission requires a fresh metadata fixture, the exact
+// FCNTL selector and the mds-held-fcntl declaration.
 func TestMDSCephFSHeldFcntlAdmissionOverTheCatalog(t *testing.T) {
 	rows := ciRepositoryCatalog(t)
 	declares := func(capabilities string) bool {

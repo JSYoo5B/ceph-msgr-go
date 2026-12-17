@@ -79,9 +79,9 @@ func TestCephCommandErrorsAndBinaryOutputIntegration(t *testing.T) {
 	}
 }
 
-// TestCephReadOnlyPermissionsIntegration checks MON and MGR read results and
-// denied writes using the separate client.readonly key. The refusals apply
-// only to the capabilities assigned to that identity.
+// TestCephReadOnlyPermissionsIntegration checks that MON and MGR reads
+// succeed and writes return -13 with the separate client.readonly key.
+// The refusals apply only to the capabilities assigned to that identity.
 //
 //scenario:covers Messenger/CephX
 //fixture:shareable reads, plus config set and pg scrub refused with -13; changes nothing

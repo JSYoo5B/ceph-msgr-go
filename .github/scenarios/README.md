@@ -42,6 +42,9 @@ no list, count or file of another area:
   table the test gives native evidence for (or a single `//native:no-path`
   for a fixture-only control that establishes no product path), and last its
   `//fixture:shareable <reason>` or `//fixture:isolated <reason>` line.
+  Keep the fixture-only marker outside the `//scenario:` namespace. The
+  trusted base planner rejects unknown directives in that namespace even
+  when the pull request updates its own validator.
 - `integration/fixture/<name>.go`: the capability of a test-specific fixture
   mode, `defineCapability` beside the mode, which the row declares as
   `capabilities=<name>`. On a fixture with its own default selection the row
@@ -680,8 +683,9 @@ optional tests passed; before its first suite runs, the fixture announces
 the tests each suite run selects. Every announced top-level test needs a
 PASS or SKIP so a truncated suite reports the tests it did not reach.
 An indented subtest SKIP or FAIL rejects the run even if its parent passes.
-Check profile eligibility before starting any cells. Separate trusted jobs publish the request's status; a
-failed, canceled, skipped or missing selected suite never becomes a pass.
+Check profile eligibility before starting any cells. Separate trusted jobs
+publish the request's status. A failed, canceled, skipped or missing selected
+suite never becomes a pass.
 A row's fixture inputs need no workflow change: the trusted
 `tools/native_env.py` forwards each row parameter as `CEPH_MSGR_TEST_<NAME>`
 to the runner step only, so a pull request's new input runs in that pull
