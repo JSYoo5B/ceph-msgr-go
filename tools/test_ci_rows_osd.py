@@ -71,7 +71,7 @@ class OSDRowsTest(ci_row_catalog.RowsTestCase):
         for name in ("TestCephOSDCommandsIntegration", "TestCephOSDCommandCrashIntegration"):
             self.assertIsNotNone(broad.search(name))
         crash = (ROOT / "integration" / "osd_command_crash_test.go").read_text(encoding="utf-8")
-        self.assertIn('os.Getenv("CEPH_MSGR_TEST_OSD_STORE") != "bluestore"', crash)
+        self.assertIn('nativeProfile().OSDStore != "bluestore"', crash)
 
     def test_copyfrom_late_error_row_is_exclusive_single_bluestore(self):
         rows = [row for row in self.rows if row.get("test_run") == COPY_FROM_LATE_ERROR_SELECTOR]
