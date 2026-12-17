@@ -107,10 +107,13 @@ func checkDocName(name *ast.Ident, doc *ast.CommentGroup, report func(*ast.Ident
 
 func checkValueDocs(g *ast.GenDecl, documented map[string]bool, report func(*ast.Ident, string)) {
 	enum := false
+	// An implicit const spec repeats both the type and the expression list.
+	var enumType ast.Expr
 	for _, spec := range g.Specs {
 		entry := spec.(*ast.ValueSpec)
 		if len(entry.Values) > 0 {
 			enum = false
+			enumType = entry.Type
 			if g.Tok == token.CONST {
 				for _, v := range entry.Values {
 					for n := range ast.Preorder(v) {
@@ -125,7 +128,7 @@ func checkValueDocs(g *ast.GenDecl, documented map[string]bool, report func(*ast
 			continue
 		}
 		if enum {
-			if id, ok := entry.Type.(*ast.Ident); ok && documented[id.Name] {
+			if id, ok := ast.Unparen(enumType).(*ast.Ident); ok && documented[id.Name] {
 				continue
 			}
 		}
@@ -158,7 +161,7 @@ func (private) Ignored(){}
 func Error(){}
 var MissingVar int
 var Typed Kind
-const (First Kind = iota; Next; MissingConst = 7)
+const (First Kind = iota; Next; Explicit Kind = iota; Last; MissingConst Kind = 7; AlsoMissing)
 const (FirstUntyped = iota; NextUntyped)
 // Values describes both entries.
 var (One int; Two int)
@@ -179,7 +182,7 @@ Four = 4)
 			missing = append(missing, id.Name)
 		}
 	})
-	if got := strings.Join(missing, " "); got != "MissingType MissingFunc MissingMethod Error MissingVar Typed Next MissingConst FirstUntyped NextUntyped One Two Four" {
+	if got := strings.Join(missing, " "); got != "MissingType MissingFunc MissingMethod Error MissingVar Typed MissingConst AlsoMissing FirstUntyped NextUntyped One Two Four" {
 		t.Errorf("missing docs: %s", got)
 	}
 	if got := strings.Join(stale, " "); got != "NewType Send" {
