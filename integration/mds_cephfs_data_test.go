@@ -1181,9 +1181,8 @@ func runCephMDSCephFSDataAcceptance(t *testing.T, recipe cephfsDataRestartRecipe
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_DATA=1 for owned native CephFS data acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCephFS == "1" || nativeProfile().MDSCephFSRanks == "1" ||
-		nativeProfile().MDSCephFSCompletion == "1" || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" ||
-		nativeProfile().OSDProfile != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCephFS == "1" || nativeProfile().MDSCephFSRanks == "1" ||
+		nativeProfile().MDSCephFSCompletion == "1" || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" {
 		t.Fatal("CephFS data acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)

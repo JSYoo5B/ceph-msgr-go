@@ -12,7 +12,7 @@ import (
 type testProfile struct {
 	ConnectionMode       string
 	KeyType              string
-	MappedIpv6           string
+	MappedIPv6           string
 	MDSCephFS            string
 	MDSCephFSCompletion  string
 	MDSCephFSData        string
@@ -37,7 +37,7 @@ type testProfile struct {
 	RBD                  string
 	ServiceCipher        string
 	ShortTickets         string
-	SourceSha            string
+	SourceSHA            string
 }
 
 // Read at the point of use so tests can override the environment.
@@ -45,7 +45,7 @@ func nativeProfile() testProfile {
 	return testProfile{
 		ConnectionMode:       os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE"),
 		KeyType:              os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"),
-		MappedIpv6:           os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6"),
+		MappedIPv6:           os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6"),
 		MDSCephFS:            os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS"),
 		MDSCephFSCompletion:  os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION"),
 		MDSCephFSData:        os.Getenv("CEPH_MSGR_TEST_MDS_CEPHFS_DATA"),
@@ -70,9 +70,14 @@ func nativeProfile() testProfile {
 		RBD:                  os.Getenv("CEPH_MSGR_TEST_RBD"),
 		ServiceCipher:        os.Getenv("CEPH_MSGR_TEST_SERVICE_CIPHER"),
 		ShortTickets:         os.Getenv("CEPH_MSGR_TEST_SHORT_TICKETS"),
-		SourceSha:            os.Getenv("CEPH_MSGR_TEST_SOURCE_SHA"),
+		SourceSHA:            os.Getenv("CEPH_MSGR_TEST_SOURCE_SHA"),
 	}
 }
+
+func (p testProfile) freshLegacyMDS() bool {
+	return p.MDSFresh == "1" && p.OSDProfile == "legacy-v6"
+}
+
 func (p testProfile) blueStore(topology string) bool {
 	return p.OSDReplicas == topology && p.OSDStore == "bluestore"
 }
@@ -100,6 +105,7 @@ func pollAgain(deadline time.Time, interval time.Duration) bool {
 	time.Sleep(min(remaining, interval))
 	return time.Now().Before(deadline)
 }
+
 func waitFor(t *testing.T, ctx context.Context, label string, ok func() bool) {
 	t.Helper()
 	for !ok() {

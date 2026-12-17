@@ -165,8 +165,8 @@ func TestCephMDSCephFSRanksReplayIntegration(t *testing.T) {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_RANKS=1 and CEPH_MSGR_TEST_MDS_CEPHFS_RANKS_REPLAY=1 for owned standby-replay CephFS acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || nativeProfile().MDSCephFSRanks != "1" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCommands == "1" ||
-		nativeProfile().MDSSessions == "1" || nativeProfile().MDSCephFS == "1" || nativeProfile().OSDProfile != "legacy-v6" {
+	if dir == "" || nativeProfile().MDSCephFSRanks != "1" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCommands == "1" ||
+		nativeProfile().MDSSessions == "1" || nativeProfile().MDSCephFS == "1" {
 		t.Fatal("standby-replay CephFS acceptance requires its owned three-rank fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)

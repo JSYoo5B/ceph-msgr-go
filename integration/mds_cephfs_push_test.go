@@ -225,7 +225,7 @@ func TestCephMDSCephFSPushIntegration(t *testing.T) {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS=1 for owned native CephFS push acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" || nativeProfile().OSDProfile != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" {
 		t.Fatal("CephFS push acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)

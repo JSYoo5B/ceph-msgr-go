@@ -227,7 +227,7 @@ func TestCephMDSCephFSInodeRequestsIntegration(t *testing.T) {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned CephFS inode-request acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().OSDProfile != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() {
 		t.Fatal("inode-request acceptance requires the owned completion fixture")
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)

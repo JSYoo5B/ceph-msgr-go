@@ -17,7 +17,7 @@ import (
 )
 
 func testMappedAddressLifecycle(t *testing.T) {
-	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().MappedIpv6 != "1" || nativeProfile().Proxy != "" {
+	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().MappedIPv6 != "1" || nativeProfile().Proxy != "" {
 		t.Skip("requires the container-local mapped Ceph fixture")
 	}
 	if nativeProfile().MGRCount != "2" {

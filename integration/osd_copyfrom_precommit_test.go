@@ -365,11 +365,9 @@ func (g *copyStallGuard) stop(ctx context.Context) {
 // publishAfterCleanups registers publish as a cleanup of the subtest t; it
 // must be its first registration, so that it runs after every cleanup
 // registered later (they run in reverse) and publishes the receipt fields
-// those cleanups write. A skipped subtest publishes nothing.
+// those cleanups write.
 func publishAfterCleanups(t *testing.T, publish func()) {
-	t.Cleanup(func() {
-		publish()
-	})
+	t.Cleanup(publish)
 }
 
 // For COPY_FROM and COPY_FROM2, an unversioned copy of a 64 KiB source from

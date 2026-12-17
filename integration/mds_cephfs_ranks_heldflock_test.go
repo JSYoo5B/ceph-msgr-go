@@ -80,7 +80,7 @@ func TestCephMDSCephFSRanksHeldFlockTakeoverIntegration(t *testing.T) {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_RANKS=1 for owned held-lock standby takeover acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCephFSRanksReplay == "1" || nativeProfile().OSDProfile != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCephFSRanksReplay == "1" {
 		t.Fatal("held-lock standby takeover requires its owned legacy/no-HASHPSPOOL two-rank fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)

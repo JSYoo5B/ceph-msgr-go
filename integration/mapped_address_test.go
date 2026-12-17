@@ -45,7 +45,7 @@ func mappedOracleEndpoints(t *testing.T, role string, endpoints []string, names 
 //fixture:isolated its lifecycle subtest runs mgr fail; the active MGR is not restored
 func TestCephMappedAddressIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || nativeProfile().MappedIpv6 != "1" || nativeProfile().Proxy != "" {
+	if controlDir == "" || nativeProfile().MappedIPv6 != "1" || nativeProfile().Proxy != "" {
 		t.Skip("requires the container-local mapped Ceph fixture")
 	}
 	metadata, err := os.ReadFile(filepath.Join(controlDir, "mapped-oracle-summary.json"))

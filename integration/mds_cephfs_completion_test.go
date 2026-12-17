@@ -536,8 +536,8 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_COMPLETION=1 for owned native CephFS completion acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCephFS == "1" || nativeProfile().MDSCephFSRanks == "1" ||
-		nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" || nativeProfile().OSDProfile != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCephFS == "1" || nativeProfile().MDSCephFSRanks == "1" ||
+		nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" {
 		t.Fatal("CephFS completion acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
@@ -1744,7 +1744,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		// its percentage until the next owned restart.
 		leaf("delegation_percentage_restored", func(t *testing.T) {
 			if !consistent {
-				t.Skip("an owned restart is pending; the override is left to the fixture cleanup")
+				t.Fatal("an owned restart is pending; the override is left to the fixture cleanup")
 			}
 			off := req(t, "deleg-zero-off")
 			facts["delegation_percentage_restored"] = off.Central
@@ -1758,7 +1758,7 @@ func TestCephMDSCephFSCompletionIntegration(t *testing.T) {
 		begin := time.Now()
 		defer func() { caseTimes["cleanup_unlink_release_close"] = time.Since(begin).Milliseconds() }()
 		if !consistent {
-			t.Skip("an owned restart is pending; cleanup is left to the fixture")
+			t.Fatal("an owned restart is pending; cleanup is left to the fixture")
 		}
 		s, a, gid := sessionE, agentE, gidE
 		if s == nil || s.Status().State != mds.SessionOpen {

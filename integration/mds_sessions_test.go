@@ -307,7 +307,7 @@ func TestCephMDSSessionsIntegration(t *testing.T) {
 		t.Skip("set CEPH_MSGR_TEST_MDS_SESSIONS=1 for owned native CephFS session acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCommands == "1" || nativeProfile().OSDProfile != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCommands == "1" {
 		t.Fatal("MDS-only session acceptance requires its owned legacy/no-HASHPSPOOL fixture")
 	}
 	var oracle nativeMDSSessionsOracle

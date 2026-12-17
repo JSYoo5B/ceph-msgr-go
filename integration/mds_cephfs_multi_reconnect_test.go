@@ -46,7 +46,7 @@ func TestCephMDSCephFSMultiReconnectIntegration(t *testing.T) {
 // (mds_cephfs_heldflock_split_test.go).
 func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().OSDProfile != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() {
 		t.Fatal("split reconnect requires the owned completion fixture")
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 6*time.Minute)

@@ -652,8 +652,8 @@ func TestCephMDSCephFSRanksIntegration(t *testing.T) {
 		t.Skip("set CEPH_MSGR_TEST_MDS_CEPHFS_RANKS=1 for owned multi-rank CephFS acceptance")
 	}
 	dir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if dir == "" || nativeProfile().MDSFresh != "1" || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" ||
-		nativeProfile().MDSCephFS == "1" || nativeProfile().MDSCephFSRanksReplay == "1" || nativeProfile().OSDProfile != "legacy-v6" {
+	if dir == "" || !nativeProfile().freshLegacyMDS() || nativeProfile().MDSCommands == "1" || nativeProfile().MDSSessions == "1" ||
+		nativeProfile().MDSCephFS == "1" || nativeProfile().MDSCephFSRanksReplay == "1" {
 		t.Fatal("multi-rank CephFS acceptance requires its owned legacy/no-HASHPSPOOL two-rank fixture")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)

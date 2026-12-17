@@ -28,7 +28,7 @@ type tellVersion struct {
 //fixture:shareable version tells and reads; the read-only client gets a -13 refusal
 func TestCephTellIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || nativeProfile().MGRCount != "2" || nativeProfile().MappedIpv6 == "1" {
+	if controlDir == "" || nativeProfile().MGRCount != "2" || nativeProfile().MappedIPv6 == "1" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
 	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS"} {
