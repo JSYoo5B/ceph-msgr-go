@@ -414,74 +414,73 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 		{name: "reconnect FSID", reconnect: true, fsid: other, cause: isFSIDMismatch},
 		{name: "reconnect release", reconnect: true, release: 19, cause: isReleaseRejection},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				f := daemontest.NewFakeMon(t)
-				release, fsid := test.release, test.fsid
-				if release == 0 {
-					release = 20
-				}
-				if fsid == [16]byte{} {
-					fsid = f.Fsid
-				}
-				if test.reconnect {
-					f.MonMap = func(index int) (uint8, [16]byte) {
-						if index == 0 {
-							return 20, f.Fsid
-						}
-						return release, fsid
+		run := func(t *testing.T) {
+			f := daemontest.NewFakeMon(t)
+			release, fsid := test.release, test.fsid
+			if release == 0 {
+				release = 20
+			}
+			if fsid == [16]byte{} {
+				fsid = f.Fsid
+			}
+			if test.reconnect {
+				f.MonMap = func(index int) (uint8, [16]byte) {
+					if index == 0 {
+						return 20, f.Fsid
 					}
+					return release, fsid
 				}
-				opts := mgrOptions(f)
-				dial := opts.DialContext
-				var attempts atomic.Int32
-				opts.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-					attempts.Add(1)
-					return dial(ctx, network, addr)
-				}
-				d, err := Dial(context.Background(), opts)
-				if err != nil {
+			}
+			opts := mgrOptions(f)
+			dial := opts.DialContext
+			var attempts atomic.Int32
+			opts.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				attempts.Add(1)
+				return dial(ctx, network, addr)
+			}
+			d, err := Dial(context.Background(), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanuptest.Close(d)
+			c := f.Next(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case test.reconnect:
+				_ = c.Conn.Close()
+			case test.message != nil:
+				if err := c.Push(*test.message); err != nil {
 					t.Fatal(err)
 				}
-				defer cleanuptest.Close(d)
-				c := f.Next(t)
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				if _, err := d.WaitRotatingKeys(ctx, 0); err != nil {
+			default:
+				if err := c.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
 					t.Fatal(err)
 				}
-				switch {
-				case test.reconnect:
-					_ = c.Conn.Close()
-				case test.message != nil:
-					if err := c.Push(*test.message); err != nil {
-						t.Fatal(err)
-					}
-				default:
-					if err := c.Push(message.Message{Type: ceph.MonMapMessage, Front: clienttest.MonMapAuthEpoch(release, fsid, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:3300")}}, 2, 0)}); err != nil {
-						t.Fatal(err)
-					}
-				}
-				state := waitDaemon(t, d, func(s State) bool { return s.Err != nil })
-				if !test.cause(state.Err) {
-					t.Fatal("terminal cause", state.Err)
-				}
-				if _, err := d.NextMgrMap(ctx); !test.cause(err) {
-					t.Fatal("waits do not report the cause", err)
-				}
-				// Let a retry run before Close can cancel it.
-				<-time.After(2 * time.Second)
-				synctest.Wait()
-				sessions := int(attempts.Load())
-				want := 1
-				if test.reconnect {
-					want = 2
-				}
-				if sessions != want {
-					t.Fatalf("%d MON dial attempts, want %d", sessions, want)
-				}
-			})
-		})
+			}
+			state := waitDaemon(t, d, func(s State) bool { return s.Err != nil })
+			if !test.cause(state.Err) {
+				t.Fatal("terminal cause", state.Err)
+			}
+			if _, err := d.NextMgrMap(ctx); !test.cause(err) {
+				t.Fatal("waits do not report the cause", err)
+			}
+			// Let a retry run before Close can cancel it.
+			<-time.After(2 * time.Second)
+			synctest.Wait()
+			sessions := int(attempts.Load())
+			want := 1
+			if test.reconnect {
+				want = 2
+			}
+			if sessions != want {
+				t.Fatalf("%d MON dial attempts, want %d", sessions, want)
+			}
+		}
+		t.Run(test.name, func(t *testing.T) { synctest.Test(t, run) })
 	}
 }
 
