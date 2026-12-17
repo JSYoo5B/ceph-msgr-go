@@ -698,7 +698,7 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 			go func() { batch, err := RequestMaps(ctx, c, request); returned <- result{batch, err} }()
 			private := monOSDMapsTestNextPeer(t, ctx, peers)
 			admission := private.nextRequest(t, ctx, 5)
-			if admission.Transaction != 0 || admission.Version != 1 || admission.CompatVersion != 0 || len(admission.Front) != 0 {
+			if admission.Transaction != 0 || admission.Version != 1 || admission.CompatVersion != 1 || len(admission.Front) != 0 {
 				t.Fatal("private request did not independently admit its MON", admission)
 			}
 			if profile == "latest" {
@@ -719,7 +719,7 @@ func TestMonOSDMapRequestPrivateIsolationPreservesPartialAndEmptyReplies(t *test
 				for _, bound := range []uint32{7, 10, 11, 20} {
 					want = binary.LittleEndian.AppendUint32(want, bound)
 				}
-				if control.Transaction != 0 || control.Version != 1 || control.CompatVersion != 0 || !bytes.Equal(control.Front, want) || len(control.Middle) != 0 || len(control.Data) != 0 {
+				if control.Transaction != 0 || control.Version != 1 || control.CompatVersion != 1 || !bytes.Equal(control.Front, want) || len(control.Middle) != 0 || len(control.Data) != 0 {
 					t.Fatal("private range request changed native bounds or added TID correlation", control)
 				}
 			}

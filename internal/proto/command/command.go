@@ -73,7 +73,7 @@ func CommandMessage(mgr bool, fsid [16]byte, commands []string, input []byte) me
 	for _, cmd := range commands {
 		e.String(cmd)
 	}
-	return message.Message{Type: typ, Version: 1, Front: e.Data, Data: input, Priority: 127}
+	return message.Message{Type: typ, Version: 1, CompatVersion: 1, Front: e.Data, Data: input, Priority: 127}
 }
 
 // TellCommand encodes Tentacle's daemon-local MCommand. The caller supplies
@@ -85,7 +85,7 @@ func TellCommand(fsid [16]byte, commands []string, input []byte) message.Message
 	for _, command := range commands {
 		e.String(command)
 	}
-	return message.Message{Type: ceph.TellCommandMessage, Version: 1, Front: e.Data, Data: input, Priority: 127}
+	return message.Message{Type: ceph.TellCommandMessage, Version: 1, CompatVersion: 1, Front: e.Data, Data: input, Priority: 127}
 }
 
 func CommandReply(m message.Message, limit uint32) (int32, string, error) {

@@ -18,7 +18,7 @@ func MonGetVersion(handle uint64, what string) message.Message {
 	e := wire.Encoder{}
 	e.U64(handle)
 	e.String(what)
-	return message.Message{Type: ceph.MonGetVersionMessage, Version: 1, Front: e.Data, Priority: 127}
+	return message.Message{Type: ceph.MonGetVersionMessage, Version: 1, CompatVersion: 1, Front: e.Data, Priority: 127}
 }
 
 // MonGetVersionReplyResult is the decoded reply: the echoed handle, the

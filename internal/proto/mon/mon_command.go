@@ -3,10 +3,11 @@ package mon
 import (
 	"cmp"
 	"fmt"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -15,7 +16,7 @@ import (
 // GetMonMap requests a one-time MonMap without creating map subscriptions.
 // Tentacle's MMonGetMap has the default version-1 header and no payload.
 func GetMonMap() message.Message {
-	return message.Message{Type: ceph.MonGetMapMessage, Version: 1, Priority: 127}
+	return message.Message{Type: ceph.MonGetMapMessage, Version: 1, CompatVersion: 1, Priority: 127}
 }
 
 // GetOSDMaps requests inclusive full/incremental ranges. Tentacle returns one
@@ -27,7 +28,7 @@ func GetOSDMaps(fullFirst, fullLast, incrementalFirst, incrementalLast uint32) m
 	e.U32(fullLast)
 	e.U32(incrementalFirst)
 	e.U32(incrementalLast)
-	return message.Message{Type: ceph.MonGetOSDMapMessage, Version: 1, Priority: 127, Front: e.Data}
+	return message.Message{Type: ceph.MonGetOSDMapMessage, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data}
 }
 
 // OSDMapSubscribe updates only osdmap. Other subscriptions on the connection

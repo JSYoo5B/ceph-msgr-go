@@ -13,9 +13,9 @@ const (
 	// MonMapMessage is received; header compat above 1 is refused, and the inner
 	// map envelope carries its own version.
 	MonMapMessage uint16 = 4
-	// MonGetMapMessage is sent with header 1/0.
+	// MonGetMapMessage is sent with header 1/1.
 	MonGetMapMessage uint16 = 5
-	// MonGetOSDMapMessage is sent with header 1/0.
+	// MonGetOSDMapMessage is sent with header 1/1.
 	MonGetOSDMapMessage uint16 = 6
 	// SubscribeMessage is sent with header 3/1.
 	SubscribeMessage uint16 = 15
@@ -37,12 +37,12 @@ const (
 	// OSDOpReplyMessage is received with header exactly 6/2 (base) or 8/2
 	// (reply-v8 profile).
 	OSDOpReplyMessage uint16 = 43
-	// MonCommandMessage is sent with header 1/0.
+	// MonCommandMessage is sent with header 1/1.
 	MonCommandMessage uint16 = 50
 	// MonCommandReplyMessage is received with header compat at most 1 and
 	// matched by type and transaction.
 	MonCommandReplyMessage uint16 = 51
-	// TellCommandMessage is sent and received: sent with header 1/0 (MCommand
+	// TellCommandMessage is sent and received: sent with header 1/1 (MCommand
 	// to a MON, MGR, OSD or MDS); received by the MGR daemon role with header
 	// version at least 1 and compat at most 1 (DecodeMgrCommandRequest).
 	TellCommandMessage uint16 = 97
@@ -55,7 +55,7 @@ const (
 	MgrBeaconMessage uint16 = 0x703
 	// MgrMapMessage is received; header compat above 1 is refused.
 	MgrMapMessage uint16 = 0x704
-	// MgrCommandMessage is sent and received: sent with header 1/0; received
+	// MgrCommandMessage is sent and received: sent with header 1/1; received
 	// by the MGR daemon role with header version at least 1 and compat at most
 	// 1 (DecodeMgrCommandRequest).
 	MgrCommandMessage uint16 = 0x709
@@ -341,7 +341,7 @@ const (
 	// StatfsReplyMessage is received without an additional header-version check;
 	// the front must be exactly 56 bytes and middle and data empty.
 	StatfsReplyMessage uint16 = 14
-	// MonGetVersionMessage is sent with header 1/0.
+	// MonGetVersionMessage is sent with header 1/1.
 	MonGetVersionMessage uint16 = 19
 	// MonGetVersionReplyMessage is received with header version 1 or 2, no
 	// additional compat guard, and empty middle and data.

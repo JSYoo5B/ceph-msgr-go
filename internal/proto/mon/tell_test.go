@@ -3,10 +3,11 @@ package mon
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -32,12 +33,12 @@ func TestTellReplyPinnedVector(t *testing.T) {
 		98, 0, 127, 0, 1, 0, // type, priority, version
 		0, 0, 0, 0, 0, 0, // data offset and reserved
 		0, 0, 0, 0, 0, 0, 0, 0, // ACK sequence
-		1, 0, 0, 0, 0, // complete flag, compatibility, reserved
+		1, 1, 0, 0, 0, // complete flag, compatibility, reserved
 	}
 	front := []byte{0xea, 0xff, 0xff, 0xff, 5, 0, 0, 0, 'b', 'a', 'd', 0, 0xff}
 	data := []byte{0, 0xff, 0x7a, 0}
 	m, err := message.Decode([][]byte{header, front, nil, data})
-	if err != nil || m.Transaction != 0x0807060504030201 || m.Sequence != 9 || m.Type != 98 || m.Version != 1 || m.CompatVersion != 0 {
+	if err != nil || m.Transaction != 0x0807060504030201 || m.Sequence != 9 || m.Type != 98 || m.Version != 1 || m.CompatVersion != 1 {
 		t.Fatalf("pinned reply header lost identity: message=%+v err=%v", m, err)
 	}
 	code, status, err := command.CommandReply(m, 1024)

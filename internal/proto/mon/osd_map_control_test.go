@@ -9,7 +9,7 @@ import (
 )
 
 // Literal payloads follow the fixed Tentacle C++ fields, without the product
-// encoder/decoder constructing expected bytes. Type 6 has a default v1/compat0
+// encoder/decoder constructing expected bytes. Type 6 has a wire v1/compat1
 // header and an 18-byte Paxos prefix followed by four inclusive uint32 bounds.
 // https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MMonGetOSDMap.h#L75
 // https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/PaxosServiceMessage.h#L36
@@ -30,7 +30,7 @@ func TestGetOSDMapsIndependentVectors(t *testing.T) {
 			if !bytes.Equal(m.Front, want) || len(m.Front) != 34 {
 				t.Fatal("OSD map ranges changed their Paxos prefix or inclusive field order", m.Front)
 			}
-			checkOSDMapControlHeader(t, m, 6, 1, 0, `0000000000000000 0000000000000000 0600 7f00 0100 00000000 0000 0000000000000000 01 0000 0000`)
+			checkOSDMapControlHeader(t, m, 6, 1, 1, `0000000000000000 0000000000000000 0600 7f00 0100 00000000 0000 0000000000000000 01 0100 0000`)
 		})
 	}
 }
