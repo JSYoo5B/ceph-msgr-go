@@ -466,7 +466,10 @@ Before fan-out, `native-capacity.yml` briefly serializes registration.
 It reads the names of demand artifacts from in-progress runs and publishes
 its own choice before releasing the registration lock. No fixture, batch
 or verdict runs under that lock. The allocator prefers unused permits,
-randomizes ties and then favors the least loaded permits at saturation.
+randomizes ties and favors the fewest advertised job entries at saturation.
+Each marker records job count and permit order so even the remainder of
+an uneven batch counts toward the correct queues. These estimates include
+completed jobs until the batch is replaced or the run finishes.
 It ignores run-number parity. A run's newest scenario batch replaces its
 previous demand. Platform demand is independent of that batch.
 
@@ -476,9 +479,12 @@ standalone RGW, takes one of the same 32 exclusive permits before GitHub
 assigns a runner. A scenario matrix keeps its six-job fan-out to limit
 simultaneous fixture builds and image pulls. A full 256-job matrix adds
 at most 43 entries per chosen permit. Each group allows 100 pending jobs
-with `queue: max`. Excess arrivals can be cancelled by GitHub.
+with `queue: max`. The allocator cannot guarantee a pending queue bound.
+Overlapping batches can exceed that limit and GitHub can cancel excess jobs.
 The automatic workflows still supersede older runs per PR.
 
+If the snapshot fails, returns malformed data or exceeds its 60-second
+budget, registration warns and places jobs randomly within the same limit.
 Artifact visibility affects placement only. A stale snapshot, an individual
 job rerun or a permit chosen at saturation can cause a collision even if
 another permit later becomes free. GitHub does not migrate queued jobs.
