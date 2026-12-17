@@ -52,7 +52,6 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
-      actions: read
       contents: read
       pull-requests: write
       statuses: write
@@ -246,6 +245,7 @@ jobs:
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.native == 'true'
     permissions:
+      actions: read
       contents: read
     # One call per batch; one batch at a time keeps the request within one
     # batch's max-parallel of native jobs.
