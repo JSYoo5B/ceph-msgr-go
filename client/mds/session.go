@@ -207,7 +207,8 @@ type Session struct {
 	closeSent bool
 	// queued records that REQUEST_OPEN entered the ordered writer; from then on
 	// the MDS may hold the session even if the transport ends.
-	queued bool
+	queued    bool
+	admitting bool
 	// requests tracks submitted CephFS metadata requests by TID.
 	requests map[uint64]*RequestCall
 	// requestAdmission serializes metadata request and REQUEST_CLOSE queue

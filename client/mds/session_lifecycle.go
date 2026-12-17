@@ -102,12 +102,7 @@ func (m *Connection) beginSession(ctx context.Context, options SessionOptions, m
 	// Admission only: after success each queued message is ordered before
 	// every later message even if ctx ends.
 	for _, message := range messages {
-		session.mu.Lock()
-		err := s.SendControl(ctx, message)
-		if err == nil {
-			session.queued = true
-		}
-		session.mu.Unlock()
+		err := session.admitOpening(func() error { return s.SendControl(ctx, message) })
 		if err == nil {
 			continue
 		}
@@ -284,7 +279,7 @@ func (s *Session) finish(state SessionState, err error, unresolved bool) {
 // REQUEST_OPEN was queued may exist remotely and becomes unresolved.
 func (s *Session) lost(cause error) {
 	s.mu.Lock()
-	queued := s.queued
+	queued := s.queued || s.admitting
 	s.mu.Unlock()
 	s.finish(SessionLost, cause, queued)
 }
@@ -299,4 +294,23 @@ func (m *Connection) mdsTransportEnded(cause error) {
 	if s != nil {
 		s.lost(cause)
 	}
+}
+
+// A transport loss during admission cannot distinguish a queued write
+// from a writer still waiting for space. Keep that address unresolved.
+func (s *Session) admitOpening(send func() error) error {
+	s.mu.Lock()
+	if s.state.terminal() {
+		err := s.err
+		s.mu.Unlock()
+		return err
+	}
+	s.admitting = true
+	s.mu.Unlock()
+	err := send()
+	s.mu.Lock()
+	s.admitting = false
+	s.queued = s.queued || err == nil
+	s.mu.Unlock()
+	return err
 }
