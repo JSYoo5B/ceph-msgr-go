@@ -37,6 +37,14 @@ env:
 # fixed check of the scenario catalog (tools/scenario_catalog.py), which
 # `/ci run <job>` and the periodic run select by that name.
 jobs:
+  capacity:
+    cache-mode: read
+    if: ${{ contains(fromJSON(inputs.matrix).fixed, 'race') || contains(fromJSON(inputs.matrix).fixed, 'windows-ceph') }}
+    uses: ./.github/workflows/native-capacity.yml
+    with:
+      family: platform
+      demand: ${{ toJSON(fromJSON(inputs.matrix).fixed) }}
+
   # Go unit tests on Linux, macOS and Windows with Go 1.25 and 1.27, vet and the pure-Go dependency policy.
   unit:
     if: contains(fromJSON(inputs.matrix).fixed, 'unit')
@@ -227,13 +235,14 @@ jobs:
   # Race detector with actual Tentacle MON and MGR sessions.
   race:
     if: contains(fromJSON(inputs.matrix).fixed, 'race')
+    needs: capacity
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       GOTOOLCHAIN: local
       GOWORK: 'off'
     concurrency:
-      group: ceph-native-standalone
+      group: native-demand-${{ fromJSON(needs.capacity.outputs.permits)[0] }}
       cancel-in-progress: false
       queue: max
     steps:
@@ -432,6 +441,7 @@ jobs:
   windows-ceph:
     if: contains(fromJSON(inputs.matrix).fixed, 'windows-ceph')
     name: Windows native Ceph 20.2.4 (MON/MGR, OSD and MDS sessions over the IPv4 relay)
+    needs: capacity
     runs-on: windows-2025
     # The WSL import, the three fixtures and a reserve for the other steps
     # (tools/test_platform_windows_budget.py).
@@ -445,7 +455,7 @@ jobs:
       GOWORK: 'off'
       PYTHONIOENCODING: utf-8
     concurrency:
-      group: ceph-native-standalone
+      group: native-demand-${{ fromJSON(needs.capacity.outputs.permits)[1] }}
       cancel-in-progress: false
       queue: max
     steps:

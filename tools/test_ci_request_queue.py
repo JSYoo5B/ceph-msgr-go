@@ -54,7 +54,7 @@ class QueueTests(unittest.TestCase):
         self.assertNotIn("runs-on", serve)
         self.assertIn("    concurrency:\n      group: %s\n      cancel-in-progress: false\n      queue: max\n"
                       % workflow_lint.GROUP, serve)
-        self.assertIn("    permissions:\n      contents: read\n      pull-requests: write\n      statuses: write\n", serve)
+        self.assertIn("    permissions:\n      actions: read\n      contents: read\n      pull-requests: write\n      statuses: write\n", serve)
         self.assertIn("      selectors: ${{ inputs.selectors || '' }}\n", serve)
         self.assertIn("      pull_request: ${{ inputs.pull_request || '' }}\n", serve)
         # The /ci filter decides before the queue: other comments skip serve

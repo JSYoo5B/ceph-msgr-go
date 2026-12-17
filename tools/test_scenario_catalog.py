@@ -34,7 +34,10 @@ class RepositoryCatalogTests(unittest.TestCase):
         jobs = catalog.load()["fixed_jobs"]
         self.assertTrue(jobs)
         self.assertEqual(jobs, [{"id": job["id"], "job": job["id"]} for job in jobs])
-        self.assertEqual(text.count("contains(fromJSON(inputs.matrix).fixed, "), len(jobs))
+        # Registration follows both native checks without becoming selectable.
+        registration = "    if: ${{ contains(fromJSON(inputs.matrix).fixed, 'race') || contains(fromJSON(inputs.matrix).fixed, 'windows-ceph') }}"
+        self.assertEqual(text.count(registration), 1)
+        self.assertEqual(text.replace(registration, "").count("contains(fromJSON(inputs.matrix).fixed, "), len(jobs))
         self.assertEqual(catalog.fixed_jobs(WORKFLOW), [{"id": "unit", "job": "unit"}])
         with self.assertRaises(catalog.CatalogError) as raised:
             catalog.fixed_jobs(WORKFLOW.replace("fixed, 'unit'", "fixed, 'race'"))

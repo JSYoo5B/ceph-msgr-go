@@ -52,6 +52,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
+      actions: read
       contents: read
       pull-requests: write
       statuses: write
@@ -296,6 +297,7 @@ jobs:
     needs: request
     if: needs.request.outputs.accepted == 'true' && needs.request.outputs.has_checks == 'true'
     permissions:
+      actions: read
       contents: read
     uses: ./.github/workflows/platform-checks.yml
     with:

@@ -88,7 +88,7 @@ class Planning(unittest.TestCase):
             with self.subTest(case=case), self.assertRaises(ValueError):
                 release.validate_scope(altered, self.catalog)
         expected = release.expected_names(plan, 1, release.planner.CHECKS_WORKFLOW.read_text())
-        self.assertEqual(len(expected), len(self.catalog["scenarios"]) + 3 + 12 + 2)
+        self.assertEqual(len(expected), len(self.catalog["scenarios"]) + 3 + 12 + 2 + 1 + len(plan["batches"]))
 
     def test_candidate_windows_rows_match_the_qualification_set(self):
         source = (release.planner.ROOT / "tools/windows_interop.py").read_bytes()

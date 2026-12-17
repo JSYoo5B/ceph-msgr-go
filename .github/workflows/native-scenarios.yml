@@ -25,16 +25,12 @@ on:
         description: Permit one retry of ordinary failed parent tests during candidate qualification
         type: boolean
         default: false
-      baseline:
-        description: Reserve the required PR baseline slot
-        type: boolean
-        default: false
       campaign:
         description: Short name for a qualification batch or replay observation
         type: string
         default: ''
       matrix:
-        description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include", "slots"}
+        description: One nonempty batch of the plan tools/scenario_plan.py produces, {"batch", "include"}
         required: true
         type: string
       ref:
@@ -53,29 +49,26 @@ on:
         type: string
         default: '14'
 
-# Bound queue depth even if GitHub queues every matrix job before applying
-# max-parallel. Two large calls contribute at most 2 * ceil(256 / 6) jobs
-# per slot. Six calls of up to six jobs add at most one each (92 total).
-# Baselines have a separate call queue and a separate runner slot.
-concurrency:
-  group: ceph-native-call-${{ inputs.baseline && 'baseline' || fromJSON(inputs.matrix).include[6] && (fromJSON(inputs.matrix).slots[0] < 3 && 'large-a' || 'large-b') || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[0]] || 1 }}
-  cancel-in-progress: false
-  queue: max
-
-# Callers supply contents: read. Periodic also grants actions: read
-# for the release check after leaving the concurrency queue.
-
 defaults:
   run:
     shell: bash
 
 jobs:
+  capacity:
+    cache-mode: read
+    uses: ./.github/workflows/native-capacity.yml
+    with:
+      family: scenario
+      demand: ${{ toJSON(fromJSON(inputs.matrix).include.*.scenario) }}
+      batch: ${{ fromJSON(inputs.matrix).batch }}
+
   ceph:
     name: ${{ inputs.campaign && matrix.scenario || matrix.rgw_native == '1' && format('RGW-native-fixture {0} (Ceph 20.2.4 pinned image, {1}/{2}, secure, IPv{3}, container, fixed checkpoint cluster MON=1, MGR={4}, OSD=1 BlueStore, gateway=1)', matrix.scenario, matrix.key, matrix.service, matrix.family, matrix.managers || '1') || format('{0}{1}{2}Ceph {3} ({4}/{5}, {6}, IPv{7}, MGR={8}, {9}, expiry={10}, idle={11}, auth-epoch={12}, short-tickets={13}, mode-rejection={14}, mapped={15}, OSD={16}, profile={17}, store={18}, replicas={19}, native-mgr-preparation={20}, race={21}{22}){23}{24}', matrix.mon_ping == '1' && 'MON-ping ' || '', matrix.osd_cache_pools == '1' && 'OSD-cache-pools ' || '', matrix.mgr_service == '1' && 'MGR-service ' || '', matrix.release || '20.2.4', matrix.key, matrix.service, matrix.mode || 'secure', matrix.family, matrix.managers || '2', matrix.runtime || 'container', matrix.expiry || '0', matrix.idle || '0', matrix.auth_epoch || '0', matrix.short_tickets || '0', matrix.mode_rejection || 'none', matrix.mapped || '0', matrix.osd || '0', matrix.osd_profile || 'legacy-v6', matrix.osd_store || 'memstore', matrix.osd_replicas || '1', matrix.native_mgr_preparation || '0', matrix.race || '0', matrix.osd_soak && format(', soak={0}', matrix.osd_soak) || '', matrix.rbd == '1' && ' RBD-base' || (matrix.mds_cephfs_ranks_replay == '1' && ' MDS-cephfs-ranks-replay' || (matrix.mds_cephfs_ranks == '1' && ' MDS-cephfs-ranks' || (matrix.mds_cephfs_completion == '1' && ' MDS-cephfs-completion' || (matrix.mds_cephfs_data == '1' && ' MDS-cephfs-data' || (matrix.mds_cephfs == '1' && ' MDS-cephfs' || (matrix.mds_sessions == '1' && ' MDS-sessions' || (matrix.mds_commands == '1' && ' MDS-commands' || (matrix.mds_fresh == '1' && ' MDS-fresh' || '')))))))), matrix.test_sequence && format(' sequence of {0} rows', matrix.sequence_rows) || (matrix.suite_part && format(' suite part {0}', matrix.suite_part) || '')) }}
     # An architecture request's jobs carry the planner's arch
     # (scenario_plan.py ARCHITECTURES); only the labels listed here are
     # honored, every other job keeps ubuntu-24.04
     # (tools/test_scenario_plan_architectures.py).
+    needs: capacity
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     # A fixture sequence runs up to eight rows' tests on one fixture. A long
     # row's job carries the planner's job_minutes (scenario_plan.py
@@ -92,10 +85,8 @@ jobs:
       max-parallel: 6
       matrix:
         include: ${{ fromJSON(inputs.matrix).include }}
-    # Resolve only to the baseline or one of six fixed groups. A plan
-    # cannot introduce another group by supplying an arbitrary slot.
     concurrency:
-      group: ceph-native-${{ inputs.baseline && 'baseline' || fromJSON('[1,2,3,4,5,6]')[fromJSON(inputs.matrix).slots[strategy.job-index]] || 1 }}
+      group: native-demand-${{ fromJSON(needs.capacity.outputs.permits)[strategy.job-index] }}
       cancel-in-progress: false
       queue: max
     steps:
