@@ -112,7 +112,9 @@ type Service struct {
 // again as control.Client.MgrCommand does. ctx governs setup and that wait only:
 // ending it after a handle is returned does not affect the handle. After the
 // open is queued, cancellation or failure returns *messenger.OutcomeUnknownError,
-// and the MGR may have registered the daemon.
+// and the MGR may have registered the daemon. A registered service continues
+// sending on its bound MGR connection during MON recovery. A change of
+// manager or authenticated client identity ends the handle.
 func Open(ctx context.Context, owner *control.Client, options Options) (*Service, error) {
 	c := client.Of(owner)
 	if !c.Config.EnableMgrService {

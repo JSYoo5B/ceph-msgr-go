@@ -303,7 +303,10 @@ func (c *Core) ManagerBeforeWrite(s *messenger.Session, b ManagerBinding) error 
 	if (s != nil && c.Mgr != s) || !b.Matches(c.MgrMap, c.Auth.GlobalID) {
 		return c.Config.ManagerChanged
 	}
-	if !c.MonReady || c.Mon == nil || c.Mon.Err() != nil {
+	// Only a command Call can retry ErrRetired. Dedicated service controls
+	// are queued without a delivery waiter and keep using their bound MGR
+	// across a MON recovery until the binding or authentication changes.
+	if s != nil && (!c.MonReady || c.Mon == nil || c.Mon.Err() != nil) {
 		return messenger.ErrRetired
 	}
 	return nil
