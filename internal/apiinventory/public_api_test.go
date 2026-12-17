@@ -52,7 +52,7 @@ func TestProductModuleFileAcceptsEitherLineEnding(t *testing.T) {
 func internalReexports(t *testing.T, path string, fs *token.FileSet, files []*ast.File, imp types.Importer) []string {
 	t.Helper()
 	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
-	conf := types.Config{Importer: imp, IgnoreFuncBodies: true, DisableUnusedImportCheck: true}
+	conf := types.Config{Importer: imp}
 	pkg, err := conf.Check(path, fs, files, info)
 	if err != nil {
 		t.Fatal(err)
@@ -148,12 +148,14 @@ func TestInternalReexportsRefusesEachForm(t *testing.T) {
  var hidden=DecodeAddress
  var Dot=DecodeAddresses
  var Generic=Ascending[int]
+ var Closure=func(){_ = DecodeAddress}
  `, `package p
  import tr "github.com/JSYoo5B/ceph-msgr-go/internal/transport"
  var Indirect=hidden
  type Alias=[]tr.Reader
  const (private=tr.Revision1; Repeated)
  var Wrapped=(tr.ReadBanner)
+ const Converted=uint64(tr.Revision1)
  const Own=42
  var Local=Own
  `} {
@@ -167,7 +169,7 @@ func TestInternalReexportsRefusesEachForm(t *testing.T) {
 	for i, s := range got {
 		_, got[i], _ = strings.Cut(s, ": ")
 	}
-	if strings.Join(got, " ") != "Alias Dot Generic Indirect Repeated Wrapped" {
+	if strings.Join(got, " ") != "Alias Closure Converted Dot Generic Indirect Repeated Wrapped" {
 		t.Fatal(got)
 	}
 }

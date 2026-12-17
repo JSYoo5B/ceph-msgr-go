@@ -282,7 +282,7 @@ func heartbeatControl(t *testing.T, ctx context.Context, action string, target i
 
 // TestCephOSDHeartbeatClusterNetworkIntegration replays the fixture
 // provider's cluster-network heartbeat recipe (ceph-testcontainers-go
-// v1.0.1, the OSD heartbeat topology integration helpers tests)
+// v1.0.1, the OSD heartbeat topology integration test helpers)
 // on this fixture's three BlueStore OSDs with a separate cluster network,
 // with Go I/O before, during and after the fault. An owned one-PG pool of
 // size 3 and min_size 2 gets four natively seeded objects and two Go writes.

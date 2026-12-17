@@ -413,7 +413,7 @@ func init() {
 }
 
 // checkNativeOracleWorker stops the loop once the native oracle worker that
-// the provider helpers launches has recorded a failure.
+// the provider launches has recorded a failure.
 func (c *fixtureCluster) checkNativeOracleWorker(_ context.Context, out string) error {
 	if fileExists(filepath.Join(out, "native-oracles.error")) {
 		return errors.New("native oracle worker failed; inspect native-oracles.log")

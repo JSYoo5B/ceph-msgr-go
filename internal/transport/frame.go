@@ -13,53 +13,54 @@ import (
 // Frame numbers were determined from Ceph v20.2.4 src/msg/async/frames_v2.h
 // (commit 7f793731f1b39eb4f465e960113d2363c311b964).
 
-// Tag identifies the payload of an msgr2.1 frame.
+// Tag identifies the payload of an msgr2.1 frame. Directions below
+// are relative to the connecting endpoint.
 type Tag uint8
 
 const (
-	// Hello exchanges entity type and socket address.
+	// Hello (banner exchange) is sent and received with entity type and socket address.
 	Hello Tag = iota + 1
-	// AuthRequest begins authentication with a method and mode offer.
+	// AuthRequest (authentication) is sent with the authentication method and mode offer.
 	AuthRequest
-	// AuthBadMethod reports a rejected authentication attempt.
+	// AuthBadMethod (authentication) is received with the authentication refusal code.
 	AuthBadMethod
-	// AuthReplyMore carries a challenge.
+	// AuthReplyMore (authentication) is received with a challenge.
 	AuthReplyMore
-	// AuthRequestMore continues an authentication exchange.
+	// AuthRequestMore (authentication) is sent with a challenge response.
 	AuthRequestMore
-	// AuthDone reports the selected mode and authenticated identity.
+	// AuthDone (authentication) is received with the selected mode and authenticated identity.
 	AuthDone
-	// AuthSignature authenticates the handshake transcript.
+	// AuthSignature (authentication) is sent and received with a transcript signature.
 	AuthSignature
-	// ClientIdent presents the connecting endpoint and its features.
+	// ClientIdent (identification) is sent with the connecting endpoint and its features.
 	ClientIdent
-	// ServerIdent presents the accepting endpoint and its features.
+	// ServerIdent (identification) is received with the accepting endpoint and its features.
 	ServerIdent
-	// IdentMissingFeatures reports unmet session feature requirements.
+	// IdentMissingFeatures (identification) is received with unmet feature requirements.
 	IdentMissingFeatures
-	// SessionReconnect requests resumption using session cookies.
+	// SessionReconnect (resume) is sent with session cookies to request resumption.
 	SessionReconnect
-	// SessionReset requests a partial or full reset.
+	// SessionReset (resume) is received with a full or partial reset indication.
 	SessionReset
-	// SessionRetry requests a higher connect sequence.
+	// SessionRetry (resume) is received to request a higher connect sequence.
 	SessionRetry
-	// SessionRetryGlobal requests a higher global sequence.
+	// SessionRetryGlobal (resume) is received to request a higher global sequence.
 	SessionRetryGlobal
-	// SessionReconnectOK confirms resumption and reports receive progress.
+	// SessionReconnectOK (resume) is received with the receive sequence on successful resumption.
 	SessionReconnectOK
-	// Wait defers connection establishment.
+	// Wait (resume) is received to defer establishment.
 	Wait
-	// Message carries a message header and payload segments.
+	// Message (established) is sent and received with a message header and payload segments.
 	Message
-	// Keepalive carries a timestamp probe.
+	// Keepalive (established) is sent and received with a timestamp probe.
 	Keepalive
-	// KeepaliveAck echoes the probe timestamp.
+	// KeepaliveAck (established) is received and sent to echo a probe timestamp.
 	KeepaliveAck
-	// Ack reports receive sequence progress.
+	// Ack (established) is sent and received with receive sequence progress.
 	Ack
-	// CompressionRequest offers compression methods.
+	// CompressionRequest (post-auth) is sent with a compression offer.
 	CompressionRequest
-	// CompressionDone reports the compression selection.
+	// CompressionDone (post-auth) is received with the compression selection.
 	CompressionDone
 )
 

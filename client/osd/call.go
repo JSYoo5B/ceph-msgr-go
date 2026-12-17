@@ -27,9 +27,9 @@ const (
 // method input. Class and Method are 1-255 bytes without NUL. Mode is
 // required. MaxOutputBytes is a positive local receipt budget, not a remote
 // limit. FailOK preserves a failed CALL result and allows subsequent operations. A CALL may follow guards,
-// reads, a non-FAILOK Create and read-mode CALLs in the same vector, the
+// reads, a non-FAILOK Create and non-FAILOK read-mode CALLs in the same vector, the
 // native forms of an exclusive create before a class initializer and of a
-// lock assertion (read mode) before a class update. A CALL after a write-mode
+// lock assertion (read mode) before a class update. A CALL after a FAILOK or write-mode
 // CALL or any other staged write, and any read or guard after a CALL, is
 // rejected with cephosd.ErrOperation: a method's data reads take their
 // length and full-object digest from the transaction's staged state but their

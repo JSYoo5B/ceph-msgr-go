@@ -22,7 +22,7 @@ import (
 // Which native path brings an OSD that missed writes up to date: log-based
 // recovery or backfill. The recipe is the fixture provider's
 // TestOSDRecoveryAndBackfillReceipts (ceph-testcontainers-go v1.0.1,
-// the OSD recovery receipt integration helpers tests),
+// the OSD recovery receipt integration test helpers),
 // replayed on this repository's fixture with Go writes and reads. The pinned
 // source (Ceph v20.2.4) gives the native behaviour:
 //

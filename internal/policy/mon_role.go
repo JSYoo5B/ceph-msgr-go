@@ -11,7 +11,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
-// MON-role sessions (protocol stage 3). Policies, from
+// MON-role sessions. Policies, from
 // ceph/ceph/blob/v20.2.4/src/ceph_mon.cc and
 // ceph/ceph/blob/v20.2.4/src/msg/Policy.h:
 //

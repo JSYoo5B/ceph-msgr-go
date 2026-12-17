@@ -42,7 +42,7 @@ type profile struct {
 	modeRejection, connectionMode, mappedIPv6, osd, osdStore, osdReplicas string
 	stressDuration, testRun, testTimeout, diagnostics                     string
 	// capabilities are the declared fixture capabilities in canonical
-	// (sorted, comma-separated) form; the capability helpers admits their modes.
+	// (sorted, comma-separated) form; the capability helpers admit their modes.
 	capabilities string
 	// defaultRun is the selection of the fixture this profile starts, which
 	// testRun equals unless a capability admits one exact test instead.

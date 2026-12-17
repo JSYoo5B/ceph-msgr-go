@@ -14,7 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MON-to-MON messages (daemon/mon part 2, "MON-to-MON messages").
+// MON-to-MON messages.
 // Types are from ceph/ceph/blob/v20.2.4/src/msg/Message.h; layouts and
 // header versions are the pinned message headers named on each type
 // (ceph/ceph/blob/v20.2.4/src/messages/). Codec rules shared with the

@@ -124,7 +124,7 @@
 // peer may have received them.
 //
 // Inbound messages are kept in order, bounded in count and bytes; a
-// sequence at or below in_seq (one written again after a resumption) is
+// sequence gap is accepted. A sequence at or below in_seq (one written again after a resumption) is
 // acknowledged and not delivered twice. Overflow closes the link with
 // ErrLinkOverflow after the messages already accepted, and so does a frame
 // larger than MessageLimit, which the reader refuses before reading it
