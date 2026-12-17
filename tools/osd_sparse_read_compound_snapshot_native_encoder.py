@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Closed snapshot SPARSE_READ/READ compound request oracle using unchanged native SDK helpers.
+"""Closed snapshot SPARSE_READ/READ compound request oracle using the shared native SDK.
 
 Development only: pinned LGPL-2.1 Ceph codecs and official generated config.
 This produces request wire evidence for the compound at a read snapshot, not
@@ -8,18 +8,12 @@ compound producer (osd_sparse_read_compound_native_encoder.py) and the other
 producers, drivers and proofs are unchanged.
 """
 import argparse
-import contextlib
 import hashlib
 import json
-import os
 import pathlib
-import platform
 import struct
-import sys
 
-import mon_ping_native_encoder as sdk
-import osd_ignore_cache_native_encoder as helpers
-from osd_ignore_cache_native_encoder import CaptureProof, check_binding, digest, original_sources
+import native_builder as sdk
 
 TARGET = "osd_sparse_read_compound_snapshot_native_encoder"
 from native_features import FEATURES
@@ -122,69 +116,10 @@ def collect(output):
 
 
 def build(root, wrapper):
-    if platform.machine() != "x86_64":
-        raise RuntimeError("this retained oracle requires the owned Linux amd64 SDK cache")
-    shared = pathlib.Path(sdk.__file__).resolve()
-    mping = shared.with_suffix(".cc")
-    if (wrapper.parent != shared.parent or pathlib.Path(helpers.__file__).resolve().parent != shared.parent
-            or not wrapper.is_file() or not mping.is_file()):
-        raise RuntimeError("new and shared native sources must be explicit siblings")
-    checkout = root / ("ceph-" + sdk.COMMIT)
-    cmake = checkout / "src/CMakeLists.txt"
-    check_binding(cmake, "mon_ping_native_encoder", mping)
-    check_binding(cmake, TARGET, wrapper)
-    capture = CaptureProof(sys.stdout)
-    with contextlib.redirect_stdout(capture):
-        sdk.build(root, mping)
-    base = capture.proof
-    if not base or base["build_architecture"] != "x86_64":
-        raise RuntimeError("shared SDK build did not provide fresh architecture/source proof")
-    sources = original_sources(root, checkout)
-    if not check_binding(cmake, TARGET, wrapper):
-        with cmake.open("a") as out:
-            out.write("\nif(EXISTS " + str(wrapper) + ")\nadd_executable(" + TARGET + " " + str(wrapper) + ")\n"
-                      "target_link_libraries(" + TARGET + " PRIVATE ceph-common ${ceph_common_deps})\n"
-                      "target_compile_features(" + TARGET + " PRIVATE cxx_std_20)\nendif()\n")
-    builddir = root / "build"
-    environment = dict(os.environ)
-    environment["PATH"] = "/opt/rh/gcc-toolset-14/root/usr/bin:" + environment["PATH"]
-    environment["LD_LIBRARY_PATH"] = str(builddir / "lib") + ":/opt/rh/gcc-toolset-14/root/usr/lib64"
-    sdk.command(["cmake", "-S", str(checkout), "-B", str(builddir)], root, "sparse-read-compound-snapshot-cmake", environment)
-    config, cache = builddir / "include/acconfig.h", builddir / "CMakeCache.txt"
-    if b"/* #undef HAVE_JAEGER */" not in config.read_bytes() or b"WITH_JAEGER:BOOL=OFF\n" not in cache.read_bytes():
-        raise RuntimeError("official native SDK does not prove WITH_JAEGER=OFF")
-    os.utime(wrapper, None)
-    sdk.command(["cmake", "--build", str(builddir), "--target", TARGET, "-j4"], root, "sparse-read-compound-snapshot-compilation", environment)
-    units = [item for item in json.loads((builddir / "compile_commands.json").read_text()) if item["file"] == str(wrapper)]
-    if len(units) != 1:
-        raise RuntimeError("native compile database does not bind the exact wrapper")
-    binary, library = builddir / ("bin/" + TARGET), builddir / "lib/libceph-common.so.2"
-    for path in (binary, library):
-        h = path.read_bytes()[:20]
-        if h[:6] != b"\x7fELF\x02\x01" or int.from_bytes(h[18:20], "little") != 62:
-            raise RuntimeError("native ELF is not amd64: " + str(path))
-    loader = sdk.command(["ldd", str(binary)], root, "sparse-read-compound-snapshot-loader", environment)
-    common = next((line for line in loader.splitlines() if "libceph-common.so" in line), "")
-    if "=> " + str(builddir / "lib") + "/" not in common:
-        raise RuntimeError("native encoder loads an unrelated ceph-common")
-    output = root / "encoded-sparse-read-compound-snapshot"
-    if output.exists():
-        raise RuntimeError("preserve earlier native output; use a new output path/cache copy")
-    sdk.command([str(binary), str(output)], root, "sparse-read-compound-snapshot-native-encoding", environment)
-    if original_sources(root, checkout) != sources:
-        raise RuntimeError("native source changed during build")
-    result = dict(base)
-    result.update(wrapper_sha256=digest(wrapper), build_driver_sha256=digest(pathlib.Path(__file__)),
-                  shared_build_driver_sha256=digest(shared), shared_wrapper_sha256=digest(mping),
-                  helper_build_driver_sha256=digest(pathlib.Path(helpers.__file__)),
-                  binary_sha256=digest(binary), native_library_sha256=digest(library),
-                  compiler_binary_sha256=digest(pathlib.Path("/opt/rh/gcc-toolset-14/root/usr/bin/g++")),
-                  generated_config_sha256=digest(config), cmake_cache_sha256=digest(cache),
-                  source_files_sha256=sources, loader_audit=loader, fixtures=collect(output),
-                  sdk_tracing=dict(cmake_option="WITH_JAEGER=OFF", have_jaeger=False),
+    result, output = sdk.build_role(root, wrapper, __file__, TARGET, "encoded-sparse-read-compound-snapshot", audit=sdk.original_sources)
+    result.update(fixtures=collect(output),
                   producer_contract="6 fresh canonical MOSDOp requests: v6/v8/v9 x 2 fixed SPARSE_READ/READ compound layouts with native last-op fadvise hints at read snap 5 and CEPH_MAXSNAP, no SnapContext, replicated NO_SHARD, default features, no constructed replies or server execution claim",
                   status="native canonical encoder and separate fresh decoder verified; offline envelope projection, not live ProtocolV2 execution")
-    result.pop("launcher_sha256", None)
     print(json.dumps(result), flush=True)
 
 

@@ -11,7 +11,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATA = ROOT / "internal/proto/osd/testdata"
-COMMIT = "7f793731f1b39eb4f465e960113d2363c311b964"
+from native_env import COMMIT
 
 
 def fixture(name, segment):
@@ -91,9 +91,7 @@ class NativeOmapCodecFixtures(unittest.TestCase):
             self.assertIs(self.proof[field], True)
         for field, source in (("wrapper_sha256", "tools/osd_omap_native_encoder.cc"),
                               ("build_driver_sha256", "tools/osd_omap_native_encoder.py")):
-            pin = json.loads((ROOT / "tools/encoder_sources.json").read_text())[pathlib.Path(source).name]
-            self.assertEqual(self.proof[field], pin["original"])
-            self.assertEqual(hashlib.sha256((ROOT / source).read_bytes()).hexdigest(), pin["current"])
+            self.assertEqual(hashlib.sha256((ROOT / source).read_bytes()).hexdigest(), self.proof[field])
         for name, recorded in self.proof["fixtures"].items():
             for segment in ("front", "data", "header"):
                 raw = fixture(name, segment)

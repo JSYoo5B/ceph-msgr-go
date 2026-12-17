@@ -5,7 +5,7 @@ import tarfile
 import tempfile
 import unittest
 
-import osd_ignore_cache_native_encoder as helpers
+import native_builder as helpers
 import osd_inventory_native_encoder as encoder
 
 

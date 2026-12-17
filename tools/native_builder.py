@@ -15,6 +15,43 @@ import subprocess
 import tarfile
 import urllib.request
 
+SOURCE_FILES = ("src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rados.h",
+                "src/include/ceph_features.h", "src/msg/Message.h", "src/msg/Message.cc",
+                "src/msg/async/frames_v2.h", "src/common/tracer.h")
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def register_target(cmake, target, wrapper, sources):
+    """Register the owned executable once or refuse a different cached binding."""
+    inputs = [str(wrapper), *("${CMAKE_SOURCE_DIR}/" + path for path in sources)]
+    block = (f"if(EXISTS {wrapper})\n"
+             f"add_executable({target} {' '.join(inputs)})\n"
+             f"target_link_libraries({target} PRIVATE ceph-common ${{ceph_common_deps}})\n"
+             f"target_compile_features({target} PRIVATE cxx_std_20)\nendif()\n")
+    text = cmake.read_text()
+    bindings = re.findall(r"add_executable\(\s*" + re.escape(target) + r"(?:\s|\))", text)
+    if bindings:
+        if len(bindings) != 1 or block not in text:
+            raise RuntimeError("cached wrapper target differs from the owned SDK block: " + target)
+        return
+    with cmake.open("a") as out:
+        out.write("\n" + block)
+
+
+def original_sources(root, checkout):
+    result = {}
+    with tarfile.open(root / "source.tar.gz", "r:gz") as archive:
+        for relative in SOURCE_FILES:
+            archived = archive.extractfile("ceph-" + COMMIT + "/" + relative)
+            if archived is None or archived.read() != (checkout / relative).read_bytes():
+                raise RuntimeError("native producer source differs from official archive: " + relative)
+            result[relative] = digest(checkout / relative)
+    return result
+
+
 def command(argv, cwd, label, env=None):
     (cwd / "stage.txt").write_text(label + "\n")
     print("STEP " + label, flush=True)
@@ -50,7 +87,10 @@ class NativeBuild(NamedTuple):
             "generated_config_sha256": hashlib.sha256(self.config.read_bytes()).hexdigest(),
             "wrapper_sha256": hashlib.sha256(wrapper.read_bytes()).hexdigest(),
             "build_driver_sha256": hashlib.sha256(pathlib.Path(driver).read_bytes()).hexdigest(),
-            "sdk_builder_sha256": hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+            "bootstrap_sources_sha256": {
+                name: digest(pathlib.Path(__file__).with_name(name))
+                for name in ("native_builder.py", "native_env.py", "native_features.h", "native_features.py")
+            },
             "binary_sha256": hashlib.sha256(self.binary.read_bytes()).hexdigest(),
             "native_library_sha256": hashlib.sha256((self.builddir / "lib/libceph-common.so.2").read_bytes()).hexdigest(),
             "native_library": "ceph-common built from the same pinned source and official generated configuration as the wrapper",
@@ -58,7 +98,7 @@ class NativeBuild(NamedTuple):
         }
 
 
-def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_config=None, jobs=2):
+def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_config=None, jobs=2, unique_output=False, sources=()):
     if not pathlib.Path("/.dockerenv").is_file():
         raise RuntimeError("native development packages may only be installed in an owned disposable Docker container")
     root.mkdir(parents=True, exist_ok=True)
@@ -171,13 +211,7 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
                                 "archive_sha256": hashlib.sha256(tar.read_bytes()).hexdigest()}
     # Add only our independent test wrapper target to the disposable checkout.
     # All native classes/encoders remain the unchanged pinned implementation.
-    if "add_executable(" + build_target not in (checkout / "src/CMakeLists.txt").read_text():
-        with (checkout / "src/CMakeLists.txt").open("a") as cmake:
-            cmake.write("\nif(EXISTS " + str(wrapper) + ")\n")
-            cmake.write("add_executable(" + build_target + " " + str(wrapper) + ")\n")
-            cmake.write("target_link_libraries(" + build_target + " PRIVATE ceph-common ${ceph_common_deps})\n")
-            cmake.write("target_compile_features(" + build_target + " PRIVATE cxx_std_20)\n")
-            cmake.write("endif()\n")
+    register_target(checkout / "src/CMakeLists.txt", build_target, wrapper, sources)
 
     builddir = root / "build"
     options = ["WITH_TESTS", "WITH_RADOSGW", "WITH_RBD", "WITH_MDS", "WITH_KRBD",
@@ -203,10 +237,13 @@ def build_sdk(root, wrapper, build_target, output_name, *, run=command, check_co
     # Container copy can assign an older archive timestamp than an existing
     # cached object. Force only this owned wrapper source to be newer so the
     # claimed wrapper digest always corresponds to an actual fresh compile.
+    units = json.loads((builddir / "compile_commands.json").read_text())
+    if sum(item["file"] == str(wrapper) for item in units) != 1:
+        raise RuntimeError("native compile database does not bind the exact wrapper")
     os.utime(wrapper, None)
     run(["cmake", "--build", str(builddir), "--target", build_target, "-j" + str(jobs)], root, "native-encoder-compilation", environment)
     output = (pathlib.Path(tempfile.mkdtemp(prefix=output_name+"-", dir=root))
-              if check_config else root / output_name)
+              if unique_output else root / output_name)
     environment["LD_LIBRARY_PATH"] = str(builddir / "lib") + ":/opt/rh/gcc-toolset-14/root/usr/lib64"
     binary = builddir / ("bin/" + build_target)
     loader = run(["ldd", str(binary)], root, "native-loader-audit", environment)
@@ -255,6 +292,8 @@ def build(root, wrapper, build_target, output_name, status, *, driver, count=5,
               "offline_transport_inputs": {"sequence": 1, "ack_sequence": 3, "priority": "CEPH_MSG_PRIO_DEFAULT", "message_crc_flags": "MSG_CRC_ALL"},
               "status": status,
               "fixtures": fixtures}
+    if wrapper.with_suffix(".py") != pathlib.Path(driver):
+        result["launcher_sha256"] = digest(wrapper.with_suffix(".py"))
     if decode:
         result["native_payload_decoder_verified"] = True
     # The final stdout line remains the CLI receipt. In-process callers use the
@@ -270,3 +309,41 @@ def main(driver, target, output, status, **options):
     parser.add_argument("--wrapper", type=pathlib.Path, required=True)
     args = parser.parse_args()
     build(args.work.resolve(), args.wrapper.resolve(), target, output, status, driver=driver, **options)
+
+
+def build_role(root, wrapper, driver, target, output_name, *extra, audit=None, sources=()):
+    """Run a fresh role or request encoder with a checked SDK and source set."""
+    if wrapper.parent != pathlib.Path(driver).resolve().parent or wrapper.name != target + ".cc":
+        raise RuntimeError("use the matching wrapper beside the native driver")
+    if audit and platform.machine() != "x86_64":
+        raise RuntimeError("the request oracle requires an amd64 SDK")
+    if (root / output_name).exists():
+        raise RuntimeError("use a fresh output directory; stale vectors must not be reused")
+    checkout = root / ("ceph-" + COMMIT)
+    before = {}
+
+    def check(config, cache):
+        if b"/* #undef HAVE_JAEGER */" not in config.read_bytes() or b"WITH_JAEGER:BOOL=OFF\n" not in cache.read_bytes():
+            raise RuntimeError("official native SDK does not prove WITH_JAEGER=OFF")
+        before.update(audit(root, checkout))
+
+    built = build_sdk(root, wrapper, target, output_name, jobs=4, sources=sources,
+                      check_config=check if audit else None)
+    output = root / output_name
+    command([str(built.binary), str(output), *map(str, extra)], root, target + "-encode", built.environment)
+    result = built.receipt(wrapper, driver)
+    result.pop("loader_audit")
+    result.update(build_architecture=built.machine,
+                  header_proof_scope="native Message envelope settings and MessageFrame serialization of an explicit offline header2 projection; not ProtocolV2 live session execution",
+                  offline_transport_inputs={"sequence": 1, "ack_sequence": 3, "priority": "CEPH_MSG_PRIO_DEFAULT", "message_crc_flags": "MSG_CRC_ALL"})
+    if audit:
+        if audit(root, checkout) != before:
+            raise RuntimeError("native source changed during build")
+        result.update(source_files_sha256=before, native_message_header_verified=True,
+                      native_payload_encoder_verified=True, native_payload_decoder_verified=True,
+                      canonical_message_encode_verified=True,
+                      compiler_binary_sha256=digest(pathlib.Path(built.compiler)),
+                      cmake_cache_sha256=digest(built.builddir / "CMakeCache.txt"),
+                      loader_audit=built.loader,
+                      sdk_tracing=dict(cmake_option="WITH_JAEGER=OFF", have_jaeger=False))
+    return result, output

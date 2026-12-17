@@ -96,7 +96,7 @@ def collect_native_fixtures(output):
 
 
 def build(root, wrapper, build_target="osd_request_v9_native_encoder", output_name="encoded-request-v9", status=None):
-    built = build_sdk(root, wrapper, build_target, output_name, check_config=off_sdk_proof, run=command)
+    built = build_sdk(root, wrapper, build_target, output_name, unique_output=True, check_config=off_sdk_proof, run=command)
     output = built.output
     checkout = root / ("ceph-" + COMMIT)
     command([str(built.binary), str(output)], root, "native-direct-encoding", built.environment)
