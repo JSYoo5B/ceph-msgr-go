@@ -52,7 +52,7 @@ func (v cephxVerifier) Peer() messenger.PeerAuth {
 	return TicketAuth(t)
 }
 
-func (v cephxVerifier) SessionKey() messenger.SessionKey { return v.server.SessionKey() }
+func (v cephxVerifier) SessionKey() messenger.SessionKey { return signingKey(v.server.SessionKey()) }
 func (v cephxVerifier) ConnectionSecret() []byte         { return v.server.ConnectionSecret() }
 
 // ServiceVerifier is the AcceptPolicy.Verifier of a daemon accepting CephX
@@ -107,4 +107,11 @@ func MonAuthServer(peer messenger.AcceptedPeer) *cephx.MonAuthServer {
 	}
 	server, _ := v.server.(*cephx.MonAuthServer)
 	return server
+}
+
+func signingKey(k cephx.Key) messenger.SessionKey {
+	if k.Type() != cephx.AES && k.Type() != cephx.AES256K {
+		return nil
+	}
+	return k
 }

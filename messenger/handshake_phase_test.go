@@ -210,7 +210,7 @@ func TestHandshakeIdentificationAndResumePhasesFollowAuthenticatedChannel(t *tes
 				cause    error
 				text     string
 			}{
-				{"resume with another identity", 43, 0, transport.ErrAuthentication, "different client identity"},
+				{"resume with another identity", 43, 0, transport.ErrAuthentication, "different identity"},
 				{"resume reset", 42, transport.SessionReset, ErrSessionReset, ""},
 				{"resume wait", 42, transport.Wait, message.ErrFrame, "wait"},
 			} {

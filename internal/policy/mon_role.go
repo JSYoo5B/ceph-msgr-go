@@ -117,7 +117,7 @@ func (a MonRoleAuth) Initial() ([]byte, error)        { return a.Authorizer.Payl
 func (a MonRoleAuth) More(p []byte) ([]byte, error)   { return a.Authorizer.Payload(p) }
 func (a MonRoleAuth) Done(_ uint64, p []byte, requireSecret bool) (messenger.SessionKey, []byte, error) {
 	secret, err := a.Authorizer.Finish(p, requireSecret)
-	return a.Authorizer.Key(), secret, err
+	return signingKey(a.Authorizer.Key()), secret, err
 }
 
 // HandshakeMonMgrc connects the mon-mgrc messenger of instance to a MGR at

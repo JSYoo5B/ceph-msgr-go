@@ -7,10 +7,15 @@ import (
 	"net"
 )
 
+// ErrSessionPolicy reports incompatible session flags or cookies. A session
+// with this policy cannot resume after such a refusal.
+var ErrSessionPolicy = errors.New("ceph messenger: incompatible session policy")
+
 // RetryableSetupError applies the bootstrap retry policy before commands are
 // admitted. Network errors, EOF, closed sockets and endpoint deadlines are
 // retryable. Every joined cause must qualify; caller cancellation and other
-// refusals are not retryable.
+// refusals are not retryable. Check the caller context before retrying,
+// since its deadline is indistinguishable from an endpoint deadline.
 func RetryableSetupError(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false

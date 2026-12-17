@@ -21,5 +21,5 @@ func (a OSDRoleAuth) Initial() ([]byte, error)      { return a.Authorizer.Payloa
 func (a OSDRoleAuth) More(p []byte) ([]byte, error) { return a.Authorizer.Payload(p) }
 func (a OSDRoleAuth) Done(_ uint64, p []byte, requireSecret bool) (messenger.SessionKey, []byte, error) {
 	secret, err := a.Authorizer.Finish(p, requireSecret)
-	return a.Authorizer.Key(), secret, err
+	return signingKey(a.Authorizer.Key()), secret, err
 }

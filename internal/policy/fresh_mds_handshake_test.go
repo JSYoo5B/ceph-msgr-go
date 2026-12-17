@@ -99,10 +99,10 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 		{"rank_zero_is_checked", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 1 }, nil},
 		{"rank_mismatch", 1, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 0 }, nil},
 		{"gid_is_not_rank", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Rank = 42 }, nil},
-		{"zero_cookie", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Cookie = 0 }, ceph.ErrFeatures},
-		{"lossy_server", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 1 }, ceph.ErrFeatures},
-		{"unknown_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 2 }, ceph.ErrFeatures},
-		{"mixed_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 3 }, ceph.ErrFeatures},
+		{"zero_cookie", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Cookie = 0 }, messenger.ErrSessionPolicy},
+		{"lossy_server", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 1 }, messenger.ErrSessionPolicy},
+		{"unknown_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 2 }, messenger.ErrSessionPolicy},
+		{"mixed_server_flags", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Flags = 3 }, messenger.ErrSessionPolicy},
 		{"missing_MSG_ADDR2", 0, func(c *messengertest.FreshMDSPeerConfig) { c.Supported &^= 1 << 59 }, ceph.ErrFeatures},
 		{"empty_addresses", 0, func(c *messengertest.FreshMDSPeerConfig) {
 			c.Addresses = func(ceph.Address) []ceph.Address { return nil }
@@ -300,7 +300,7 @@ func TestFreshMDSDoesNotChangeOriginalHandshakeLossyPolicy(t *testing.T) {
 			})
 		}()
 		tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 2, 0, fixture, mode, 4096, time.Second)
-		if tr != nil || !errors.Is(err, ceph.ErrFeatures) {
+		if tr != nil || !errors.Is(err, messenger.ErrSessionPolicy) {
 			t.Fatal("ordinary Handshake admitted stateful ServerIdent", err)
 		}
 		if err := <-done; err != nil {

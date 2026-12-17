@@ -241,7 +241,8 @@ var (
 	ErrLinkMessageRefused = errors.New("ceph messenger: lossless peer message refused")
 
 	errSuperseded = errors.New("ceph messenger: connection attempt superseded")
-	errLinkWait   = errors.New("ceph messenger: peer answered WAIT")
+	// ErrLinkWait means the peer asked this dial to yield to a competing connection.
+	ErrLinkWait = errors.New("ceph messenger: peer answered WAIT")
 )
 
 // Lossless holds the lossless sessions of one endpoint. It is safe for
@@ -613,6 +614,9 @@ func (l *Link) resetSessionLocked(cause error) {
 }
 
 func (l *Link) closeLocked(cause error) {
+	if cause == nil {
+		cause = ErrClosed
+	}
 	if l.state == linkClosed {
 		return
 	}
@@ -700,7 +704,7 @@ func (l *Link) redial(attempt uint64, afterWait bool) {
 		if owned, closed := l.attemptFailed(attempt, err, false); !owned || closed {
 			return
 		}
-		if errors.Is(err, errLinkWait) {
+		if errors.Is(err, ErrLinkWait) {
 			delay = cfg.MaxBackoff
 		} else {
 			delay = backoff
@@ -744,7 +748,7 @@ func (l *Link) attemptFailed(attempt uint64, err error, final bool) (owned, clos
 // terminalLinkError reports a failure that retrying cannot change.
 func terminalLinkError(err error) bool {
 	var refusal *ceph.AuthenticationError
-	return errors.As(err, &refusal) || errors.Is(err, ceph.ErrFeatures) || errors.Is(err, ErrClosed)
+	return errors.As(err, &refusal) || errors.Is(err, ceph.ErrFeatures) || errors.Is(err, ErrSessionPolicy) || errors.Is(err, ErrClosed)
 }
 
 func newCookie() (uint64, error) {
@@ -1102,7 +1106,7 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 			return transport.Frame{}, nil, fmt.Errorf("%w: server identification does not include the target", transport.ErrAuthentication)
 		}
 		if flags != 0 || cookie == 0 {
-			return transport.Frame{}, nil, fmt.Errorf("%w: a lossless session requires flags 0 and a server cookie, got flags %#x", ceph.ErrFeatures, flags)
+			return transport.Frame{}, nil, fmt.Errorf("%w: a lossless session requires flags 0 and a server cookie, got flags %#x", ErrSessionPolicy, flags)
 		}
 		if cfg.Required&^supported != 0 || required&^cfg.Supported != 0 {
 			return transport.Frame{}, nil, fmt.Errorf("%w: peer supports %#x, requires %#x", ceph.ErrFeatures, supported, required)
@@ -1154,7 +1158,7 @@ func (l *Link) answer(attempt uint64, f transport.Frame, channel *authenticatedC
 		if err := d.Done(); err != nil {
 			return transport.Frame{}, nil, fmt.Errorf("%w: %w", message.ErrFrame, err)
 		}
-		return transport.Frame{}, nil, errLinkWait
+		return transport.Frame{}, nil, ErrLinkWait
 	case transport.IdentMissingFeatures:
 		missing := d.U64()
 		if err := d.Done(); err != nil {

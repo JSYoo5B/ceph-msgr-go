@@ -178,7 +178,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 				var tr *Transport
 				request, tr, err = out.answer(out.attempt, check(t, name, reply.Bytes()), channel)
 				if name == "wait" {
-					if !errors.Is(err, errLinkWait) || tr != nil {
+					if !errors.Is(err, ErrLinkWait) || tr != nil {
 						t.Fatal("WAIT did not stop dial", err)
 					}
 					return

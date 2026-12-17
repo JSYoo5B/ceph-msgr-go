@@ -377,7 +377,7 @@ func (a *acceptor) run(ctx context.Context, stage *AcceptStage, refused *bool) e
 	lossless := a.lossless()
 	if lossless && (a.peer.PeerFlags&sessionFlagLossy != 0 || a.peer.PeerCookie == 0) {
 		*refused = true
-		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", ceph.ErrFeatures)
+		return fmt.Errorf("%w: a lossless peer identifies with flags 0 and a nonzero cookie", ErrSessionPolicy)
 	}
 	*stage = AcceptAuthorization
 	if err := a.policy.Authorize(ctx, a.peer); err != nil {

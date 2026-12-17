@@ -21,5 +21,5 @@ func (a MDSRoleAuth) Initial() ([]byte, error)      { return a.Authorizer.Payloa
 func (a MDSRoleAuth) More(p []byte) ([]byte, error) { return a.Authorizer.Payload(p) }
 func (a MDSRoleAuth) Done(_ uint64, p []byte, requireSecret bool) (messenger.SessionKey, []byte, error) {
 	secret, err := a.Authorizer.Finish(p, requireSecret)
-	return a.Authorizer.Key(), secret, err
+	return signingKey(a.Authorizer.Key()), secret, err
 }

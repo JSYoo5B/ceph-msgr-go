@@ -679,7 +679,7 @@ func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode) (transp
 func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admission, error) {
 	*stage = "session reconnect"
 	if c.globalID != state.GlobalID {
-		return admission{}, fmt.Errorf("%w: resumed MDS authenticated a different client identity", transport.ErrAuthentication)
+		return admission{}, fmt.Errorf("%w: resumed session authenticated a different identity", transport.ErrAuthentication)
 	}
 	resumed, peerSequence, err := reconnect(c.r, c.write, state)
 	if err != nil {
@@ -803,15 +803,15 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 		// A MGR's DaemonServer answers a MON lossy_client: the session is
 		// lossy from here, as native handle_server_ident makes it.
 		if serverFlags != sessionFlagLossy {
-			return admission{}, fmt.Errorf("%w: mon-mgrc requires a lossy MGR session, got flags %#x", ceph.ErrFeatures, serverFlags)
+			return admission{}, fmt.Errorf("%w: policy requires a lossy session, got flags %#x", ErrSessionPolicy, serverFlags)
 		}
 	case StatefulClient:
 		if serverFlags != 0 || serverCookie == 0 {
-			return admission{}, fmt.Errorf("%w: fresh MDS requires stateful flags 0 and a nonzero server cookie", ceph.ErrFeatures)
+			return admission{}, fmt.Errorf("%w: fresh session requires stateful flags 0 and a nonzero server cookie", ErrSessionPolicy)
 		}
 	default:
 		if serverFlags != sessionFlagLossy {
-			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", ceph.ErrFeatures, serverFlags)
+			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", ErrSessionPolicy, serverFlags)
 		}
 	}
 	admitted := admission{features: supported & supportedFeatures}
