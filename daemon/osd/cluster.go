@@ -363,12 +363,17 @@ func (c *Cluster) start() {
 // shutdown ends the cluster without blocking (daemoncore.Acceptor).
 func (c *Cluster) shutdown(cause error) {
 	c.mu.Lock()
-	if !c.closed {
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	{
 		c.closed = true
 		if c.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
 			c.failure = cause
 		}
 	}
+	c.wg.Add(1)
 	c.signal()
 	c.mu.Unlock()
 	c.cancel()
@@ -376,7 +381,7 @@ func (c *Cluster) shutdown(cause error) {
 		_ = c.options.Listener.Close()
 	}
 	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
-	c.wg.Add(1)
+
 	go func() {
 		defer c.wg.Done()
 		c.lossless.Close()

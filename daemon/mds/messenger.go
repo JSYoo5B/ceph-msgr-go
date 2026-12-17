@@ -461,19 +461,24 @@ func (n *Messenger) start() {
 // shutdown ends the messenger without blocking (daemoncore.Acceptor).
 func (n *Messenger) shutdown(cause error) {
 	n.mu.Lock()
-	if !n.closed {
+	if n.closed {
+		n.mu.Unlock()
+		return
+	}
+	{
 		n.closed = true
 		if n.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
 			n.failure = cause
 		}
 	}
+	n.wg.Add(1)
 	n.signal()
 	n.mu.Unlock()
 	n.cancel()
 	_ = n.options.Listener.Close()
 	n.commands.Shutdown(cause)
 	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
-	n.wg.Add(1)
+
 	go func() {
 		defer n.wg.Done()
 		n.peerLinks.Close()
