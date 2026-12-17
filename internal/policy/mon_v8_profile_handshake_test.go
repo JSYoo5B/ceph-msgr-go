@@ -32,7 +32,7 @@ func TestReplicatedPGV8MONProfileAddsOnlyOptInHashPSPool(t *testing.T) {
 	for _, role := range []uint8{1, 4, 16} {
 		for _, enabled := range []bool{false, true} {
 			for _, auth := range []messenger.Authenticator{MonAuth{ReplicatedPGV8: enabled}, &MonAuth{ReplicatedPGV8: enabled}} {
-				supported, required := handshakeFeatures(role, auth)
+				supported, required := handshakeFeatures(role, testProfile(auth))
 				wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 				if role == 1 && enabled {
 					wantSupported |= hashPSPool
@@ -100,7 +100,13 @@ func TestReplicatedPGV8MONHandshakeRequiresHashPSPoolWithoutDefaultDowngrade(t *
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 1, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+					Role:    1,
+					Profile: testProfile(auth),
+					Auth:    auth,
+					Mode:    mode,
+					Limit:   4096,
+					Timeout: time.Second})
 				if tc.wantError {
 					if peerTransport != nil {
 						_ = peerTransport.Conn.Close()

@@ -27,10 +27,6 @@ type MonAuth struct {
 	OSDCachePools bool
 }
 
-func (a MonAuth) replicatedPGV8MON() bool { return a.ReplicatedPGV8 }
-func (a MonAuth) mdsMapsMON() bool        { return a.MDSMaps }
-func (a MonAuth) osdCachePoolsMON() bool  { return a.OSDCachePools }
-
 // entityType is this identity's HELLO entity type: CLIENT (8) for client.*
 // and MGR (0x10) for a MGR daemon identity, which a MON then treats as that
 // daemon's session (ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc HELLO).
@@ -52,6 +48,8 @@ func (a MonAuth) Done(id uint64, p []byte, requireSecret bool) (messenger.Sessio
 // ServiceAuth is a CephX service authorizer (cephx.Client.Authorizer) of a
 // client, with the OSD profile selections of the client's options.
 type ServiceAuth struct {
+	entity     uint8
+	rank       uint64
 	Authorizer *cephx.Authorizer
 	// ReplicatedPGV8 selects the fixed caller-targeted replicated PG profile
 	// on OSD connections only. It never accepts an arbitrary feature mask or
@@ -84,4 +82,32 @@ func (a ServiceAuth) More(p []byte) ([]byte, error) { return a.Authorizer.Payloa
 func (a ServiceAuth) Done(_ uint64, p []byte, requireSecret bool) (messenger.SessionKey, []byte, error) {
 	secret, err := a.Authorizer.Finish(p, requireSecret)
 	return signingKey(a.Authorizer.Key()), secret, err
+}
+
+func (a ServiceAuth) entityType() uint8 {
+	if a.entity == 0 {
+		return uint8(ceph.EntityTypeClient)
+	}
+	return a.entity
+}
+func (a ServiceAuth) clientIdentName() (uint64, bool) {
+	return a.rank, a.entity == uint8(ceph.EntityTypeMon)
+}
+
+// Profile contains only the capabilities selected for a single dial.
+type Profile struct{ MonPG, MonMaps, MonCache, OSDCache, PG, Reply, Request bool }
+
+// ClientProfile collects explicit selections from the client's concrete options.
+func ClientProfile(auth messenger.Authenticator) Profile {
+	switch a := auth.(type) {
+	case *MonAuth:
+		return ClientProfile(*a)
+	case *ServiceAuth:
+		return ClientProfile(*a)
+	case MonAuth:
+		return Profile{MonPG: a.ReplicatedPGV8, MonMaps: a.MDSMaps, MonCache: a.OSDCachePools}
+	case ServiceAuth:
+		return Profile{OSDCache: a.OSDCachePools, PG: a.replicatedPGV8(), Reply: a.replicatedPGReplyV8(), Request: a.ReplicatedPGRequestV9}
+	}
+	return Profile{}
 }

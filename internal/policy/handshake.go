@@ -11,12 +11,22 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// The handshake variants of the Ceph roles, as messenger.DialConfig: the
-// feature masks of the role and profile (handshakeFeatures), the HELLO
-// entity type and CLIENT_IDENT numeric name the authenticator presents, the
-// session policy, and the daemon ID check: SERVER_IDENT's numeric name must
-// be the expected ID for an OSD (role 4), for a stateful MDS session and
-// whenever the expected ID is nonzero.
+// DialOptions describes a single attempt. A nil PeerID skips numeric
+// verification. A pointer to zero checks the peer is exactly zero.
+type DialOptions struct {
+	Target   ceph.Address
+	Role     uint8
+	PeerID   *uint64
+	Auth     messenger.Authenticator
+	Profile  Profile
+	Mode     messenger.ConnectionMode
+	Limit    uint32
+	Timeout  time.Duration
+	Instance *messenger.Instance
+}
+
+// PeerID requests an exact numeric identity check, including zero.
+func PeerID(id uint64) *uint64 { return &id }
 
 // helloType is the HELLO entity type an authenticator presents: its role's
 // (entityType), otherwise CLIENT.
@@ -28,51 +38,37 @@ func helloType(auth messenger.Authenticator) uint8 {
 }
 
 // lossyConfig is the lossy identification of auth toward a peer of role.
-func lossyConfig(target ceph.Address, role uint8, expectedID uint64, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration) messenger.DialConfig {
-	supported, required := handshakeFeatures(role, auth)
-	var peerID *uint64
-	if role == uint8(ceph.EntityTypeOSD) || expectedID != 0 {
-		peerID = &expectedID
-	}
-	config := messenger.DialConfig{
-		Target: target, PeerType: role, PeerID: peerID,
-		Self: helloType(auth), Supported: supported, Required: required, Policy: messenger.LossyClient,
-		Auth: auth, Mode: mode, Limit: limit, Timeout: timeout,
-	}
-	if named, ok := auth.(interface{ clientIdentName() (uint64, bool) }); ok {
-		if name, present := named.clientIdentName(); present {
-			config.Name = &name
-		}
+func lossyConfig(o DialOptions) messenger.DialConfig {
+	supported, required := handshakeFeatures(o.Role, o.Profile)
+	config := messenger.DialConfig{Target: o.Target, PeerType: o.Role, PeerID: o.PeerID, Self: helloType(o.Auth), Supported: supported, Required: required, Policy: messenger.LossyClient, Auth: o.Auth, Mode: o.Mode, Limit: o.Limit, Timeout: o.Timeout, Instance: o.Instance}
+	if a, ok := o.Auth.(ServiceAuth); ok && a.entity == uint8(ceph.EntityTypeMon) {
+		config.Name = &a.rank
 	}
 	return config
 }
-
-// freshMDSConfig is a fresh stateful identification toward an active MDS
-// rank with the given masks; a role authenticator's numeric name applies as
-// on a lossy session.
-func freshMDSConfig(target ceph.Address, rank int32, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance, supported, required uint64) messenger.DialConfig {
-	config := lossyConfig(target, uint8(ceph.EntityTypeMDS), uint64(rank), auth, mode, limit, timeout)
-	id := uint64(rank)
-	config.PeerID, config.Policy, config.Instance = &id, messenger.StatefulClient, instance
+func freshMDSConfig(o DialOptions, rank int32, supported, required uint64) messenger.DialConfig {
+	o.Role = uint8(ceph.EntityTypeMDS)
+	config := lossyConfig(o)
+	config.PeerID, config.Policy = PeerID(uint64(rank)), messenger.StatefulClient
 	config.Supported, config.Required = supported, required
 	return config
 }
 
 // Handshake takes ownership of conn, closing it on failure. The context and
 // deadline govern only setup; a successful connection has its deadline cleared.
-func Handshake(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration) (*messenger.Transport, error) {
-	return messenger.Dial(ctx, conn, lossyConfig(target, role, expectedID, auth, mode, limit, timeout))
+func Handshake(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Transport, error) {
+	return messenger.Dial(ctx, conn, lossyConfig(o))
 }
 
 // HandshakeInstance is Handshake identifying as instance: its nonce and its
 // next global sequence. instance must not be nil.
-func HandshakeInstance(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance) (*messenger.Transport, error) {
-	if instance == nil {
+func HandshakeInstance(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Transport, error) {
+	if o.Instance == nil {
 		_ = conn.Close()
 		return nil, errors.New("ceph messenger: client instance required")
 	}
-	config := lossyConfig(target, role, expectedID, auth, mode, limit, timeout)
-	config.Instance = instance
+	config := lossyConfig(o)
+	config.Instance = o.Instance
 	return messenger.Dial(ctx, conn, config)
 }
 
@@ -92,25 +88,25 @@ func HandshakeInstance(ctx context.Context, conn net.Conn, target ceph.Address, 
 //
 // A non-nil instance supplies the address nonce and global sequence; nil
 // samples a nonce for this transport alone.
-func HandshakeFreshMDS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance) (*messenger.Transport, error) {
+func HandshakeFreshMDS(ctx context.Context, conn net.Conn, o DialOptions, rank int32) (*messenger.Transport, error) {
 	if rank < 0 {
 		_ = conn.Close()
 		return nil, errors.New("ceph messenger: fresh MDS connection requires a nonnegative active rank")
 	}
 	// Never offer MON/OSD policy extensions, even if an authentication
 	// wrapper exposes their seams.
-	return messenger.Dial(ctx, conn, freshMDSConfig(target, rank, auth, mode, limit, timeout, instance, Features, messenger.RequiredFeatures))
+	return messenger.Dial(ctx, conn, freshMDSConfig(o, rank, Features, messenger.RequiredFeatures))
 }
 
 // HandshakeFreshCephFS is HandshakeFreshMDS for a CephFS client profile. The
 // MDS must support every CephFSFeatures bit; a server lacking one is refused
 // before any CephFS message, instead of falling back to older encodings.
-func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance) (*messenger.Transport, error) {
+func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, o DialOptions, rank int32) (*messenger.Transport, error) {
 	if rank < 0 {
 		_ = conn.Close()
 		return nil, errors.New("ceph messenger: fresh MDS connection requires a nonnegative active rank")
 	}
-	return messenger.Dial(ctx, conn, freshMDSConfig(target, rank, auth, mode, limit, timeout, instance, CephFSFeatures, CephFSFeatures&^Features|messenger.RequiredFeatures))
+	return messenger.Dial(ctx, conn, freshMDSConfig(o, rank, CephFSFeatures, CephFSFeatures&^Features|messenger.RequiredFeatures))
 }
 
 // HandshakeResumeCephFS authenticates a new connection to the same MDS and
@@ -125,13 +121,8 @@ func HandshakeFreshCephFS(ctx context.Context, conn net.Conn, target ceph.Addres
 // The frame is the pinned src/msg/async/frames_v2.h ReconnectFrame; the server
 // finds the existing connection by the address vector and nonce
 // (ProtocolV2::handle_reconnect).
-func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, state messenger.ResumeState) (*messenger.Transport, error) {
-	if rank < 0 {
-		_ = conn.Close()
-		return nil, errors.New("ceph messenger: incomplete stateful MDS resume state")
-	}
-	config := freshMDSConfig(target, rank, auth, mode, limit, timeout, nil, CephFSFeatures, CephFSFeatures&^Features|messenger.RequiredFeatures)
-	config.Resume = &state
+func HandshakeResumeCephFS(ctx context.Context, conn net.Conn, o DialOptions, state messenger.ResumeState) (*messenger.Transport, error) {
+	config := messenger.DialConfig{Target: o.Target, PeerType: uint8(ceph.EntityTypeMDS), Self: helloType(o.Auth), Auth: o.Auth, Mode: o.Mode, Limit: o.Limit, Timeout: o.Timeout, Policy: messenger.StatefulClient, Resume: &state}
 	return messenger.Dial(ctx, conn, config)
 }
 
@@ -162,12 +153,12 @@ type DaemonIdentity struct {
 // sequence is self.Instance's next value, or sampled for this connection
 // when self.Instance is nil. Nothing of self is inferred from the HELLO
 // exchange or the socket.
-func HandshakeDaemon(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth messenger.Authenticator, self DaemonIdentity, mode messenger.ConnectionMode, limit uint32, timeout time.Duration) (*messenger.Transport, error) {
+func HandshakeDaemon(ctx context.Context, conn net.Conn, o DialOptions, self DaemonIdentity) (*messenger.Transport, error) {
 	if self.EntityType == 0 || len(self.Addresses) == 0 || self.Required&messenger.RequiredFeatures != messenger.RequiredFeatures || self.Required&^self.Supported != 0 {
 		_ = conn.Close()
 		return nil, errors.New("ceph messenger: invalid daemon identity")
 	}
-	config := lossyConfig(target, role, expectedID, auth, mode, limit, timeout)
+	config := lossyConfig(o)
 	config.Self, config.Name = self.EntityType, &self.ID
 	config.Addresses, config.Supported, config.Required, config.Instance = slices.Clone(self.Addresses), self.Supported, self.Required, self.Instance
 	return messenger.Dial(ctx, conn, config)

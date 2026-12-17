@@ -316,7 +316,13 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial fixture MON once", err)
 	}
-	mon, err := policy.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, policy.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
+	mon, err := policy.Handshake(ctx, monConn, policy.DialOptions{Target: ceph.Address{Type: 2, Endpoint: monAddress},
+		Role:    1,
+		Profile: policy.Profile{MonPG: isReplicatedPGFixtureProfile()},
+		Auth:    policy.MonAuth{Client: auth},
+		Mode:    mode,
+		Limit:   mdsFreshLimit,
+		Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatal("authenticate dedicated MDS fresh identity with MON", err)
 	}
@@ -342,7 +348,12 @@ func TestCephMDSFreshIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial owned active MDS once", err)
 	}
-	mds, err := policy.HandshakeFreshMDS(ctx, mdsConn, target, oracle.MDS.Rank, policy.ServiceAuth{Authorizer: authorizer}, mode, mdsFreshLimit, 10*time.Second, nil)
+	mds, err := policy.HandshakeFreshMDS(ctx, mdsConn, policy.DialOptions{Target: target,
+		Instance: nil,
+		Auth:     policy.ServiceAuth{Authorizer: authorizer},
+		Mode:     mode,
+		Limit:    mdsFreshLimit,
+		Timeout:  10 * time.Second}, oracle.MDS.Rank)
 	if err != nil {
 		t.Fatal("authenticate fresh MDS Messenger connection", err)
 	}

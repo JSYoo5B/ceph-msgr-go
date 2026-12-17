@@ -64,7 +64,12 @@ func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 					go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
 					ctx, cancel := context.WithCancel(context.Background())
 					defer cancel()
-					tr, err := HandshakeFreshMDS(ctx, client, ceph.Address{Type: 2}, rank, mixedFreshMDSAuth{auth}, mode, 4096, time.Second, nil)
+					tr, err := HandshakeFreshMDS(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+						Instance: nil,
+						Auth:     mixedFreshMDSAuth{auth},
+						Mode:     mode,
+						Limit:    4096,
+						Timeout:  time.Second}, rank)
 					if err != nil || tr == nil {
 						t.Fatal("fresh MDS handshake failed", err)
 					}
@@ -146,7 +151,12 @@ func TestFreshMDSHandshakeRejectsUnimplementedAdmission(t *testing.T) {
 				tc.edit(&cfg)
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
-				tr, err := HandshakeFreshMDS(context.Background(), client, ceph.Address{Type: 2}, tc.rank, auth, mode, 4096, time.Second, nil)
+				tr, err := HandshakeFreshMDS(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+					Instance: nil,
+					Auth:     auth,
+					Mode:     mode,
+					Limit:    4096,
+					Timeout:  time.Second}, tc.rank)
 				if tr != nil || err == nil || (tc.want != nil && !errors.Is(err, tc.want)) {
 					t.Error("invalid admission returned a transport or wrong failure class", err)
 				}
@@ -181,7 +191,12 @@ func TestFreshMDSHandshakeRefusesEveryRecoveryControl(t *testing.T) {
 				}
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
-				tr, err := HandshakeFreshMDS(context.Background(), client, ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
+				tr, err := HandshakeFreshMDS(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+					Instance: nil,
+					Auth:     auth,
+					Mode:     mode,
+					Limit:    4096,
+					Timeout:  time.Second}, 0)
 				if tr != nil || !errors.Is(err, message.ErrFrame) {
 					t.Fatal("recovery control was accepted", err)
 				}
@@ -214,7 +229,12 @@ func TestFreshMDSHandshakePinsModeAndSecretRequirements(t *testing.T) {
 					}
 					done := make(chan error, 1)
 					go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
-					tr, err := HandshakeFreshMDS(context.Background(), client, ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
+					tr, err := HandshakeFreshMDS(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+						Instance: nil,
+						Auth:     auth,
+						Mode:     mode,
+						Limit:    4096,
+						Timeout:  time.Second}, 0)
 					if tr != nil {
 						_ = tr.Conn.Close()
 					}
@@ -257,7 +277,12 @@ func TestFreshMDSEstablishedSessionRefusesRecoveryWithoutApplicationTraffic(t *t
 				}
 				done := make(chan error, 1)
 				go func() { done <- freshMDSPeer(peer, fixture, mode, cfg) }()
-				tr, err := HandshakeFreshMDS(context.Background(), client, ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil)
+				tr, err := HandshakeFreshMDS(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+					Instance: nil,
+					Auth:     auth,
+					Mode:     mode,
+					Limit:    4096,
+					Timeout:  time.Second}, 0)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -299,7 +324,12 @@ func TestFreshMDSDoesNotChangeOriginalHandshakeLossyPolicy(t *testing.T) {
 				},
 			})
 		}()
-		tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 2, 0, fixture, mode, 4096, time.Second)
+		tr, err := Handshake(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+			Role:    2,
+			Auth:    fixture,
+			Mode:    mode,
+			Limit:   4096,
+			Timeout: time.Second})
 		if tr != nil || !errors.Is(err, messenger.ErrSessionPolicy) {
 			t.Fatal("ordinary Handshake admitted stateful ServerIdent", err)
 		}

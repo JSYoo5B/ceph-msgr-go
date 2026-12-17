@@ -25,7 +25,7 @@ func TestReplicatedPGRequestV9FeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 	}
 	for _, role := range []uint8{1, 2, 4, 16} {
 		for _, auth := range []messenger.Authenticator{a, &a, replicatedPGV8HandshakeAuth{ServiceAuth: a}} {
-			got, required := handshakeFeatures(role, auth)
+			got, required := handshakeFeatures(role, testProfile(auth))
 			want, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 			if role == 4 {
 				want |= profile
@@ -40,7 +40,7 @@ func TestReplicatedPGRequestV9FeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 		}
 	}
 	for _, a := range []ServiceAuth{{}, {ReplicatedPGV8: true}, {ReplicatedPGReplyV8: true}} {
-		got, required := handshakeFeatures(4, a)
+		got, required := handshakeFeatures(4, testProfile(a))
 		if got&(1<<49) != 0 || required&(1<<49) != 0 {
 			t.Fatal("older fixed profile gained v9")
 		}
@@ -68,7 +68,7 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 					fixture.Secret = nil
 				}
 				auth := replicatedPGV8HandshakeAuth{ServiceAuth: tc.auth, fixture: fixture}
-				advertised, _ := handshakeFeatures(4, auth)
+				advertised, _ := handshakeFeatures(4, testProfile(auth))
 				done := make(chan error, 1)
 				go func() {
 					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: 4, ServerFlags: sessionFlagLossy, ServerSupported: tc.supported, ServerRequired: tc.required, IdentFeatures: func(bits uint64) error {
@@ -89,7 +89,14 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				tr, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+					Role:    4,
+					PeerID:  PeerID(0),
+					Profile: testProfile(auth),
+					Auth:    auth,
+					Mode:    mode,
+					Limit:   4096,
+					Timeout: time.Second})
 				if tr != nil {
 					_ = tr.Conn.Close()
 				}

@@ -35,7 +35,7 @@ func TestMDSMapFeaturePolicyAddsOnlyMDSENCOnOptInMON(t *testing.T) {
 				mon := MonAuth{MDSMaps: enabled, ReplicatedPGV8: pgV8}
 				embedded := mdsMapHandshakeAuth{MonAuth: mon}
 				for _, auth := range []messenger.Authenticator{mon, &mon, embedded, &embedded} {
-					gotSupported, gotRequired := handshakeFeatures(role, auth)
+					gotSupported, gotRequired := handshakeFeatures(role, testProfile(auth))
 					wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 					if role == 1 {
 						if enabled {
@@ -104,7 +104,13 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 1, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+					Role:    1,
+					Profile: testProfile(auth),
+					Auth:    auth,
+					Mode:    mode,
+					Limit:   4096,
+					Timeout: time.Second})
 				want := featuresForRole(1)
 				if tc.enabled {
 					want |= mdsENC

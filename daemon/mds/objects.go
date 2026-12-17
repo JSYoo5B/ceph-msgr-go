@@ -157,7 +157,13 @@ func (m *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*ObjectSession
 	}
 	self := m.role.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
 	self.Instance = m.objectInstance
-	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
+		Role:    uint8(ceph.EntityTypeOSD),
+		PeerID:  policy.PeerID(uint64(target.ID)),
+		Auth:    policy.ServiceAuth{Authorizer: authorizer},
+		Mode:    connect.Mode(options.ConnectionMode),
+		Limit:   options.MaxFrameSize,
+		Timeout: options.ConnectTimeout}, self)
 	if err != nil {
 		return nil, err
 	}

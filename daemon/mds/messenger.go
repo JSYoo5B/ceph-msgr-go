@@ -429,7 +429,7 @@ func (m *Daemon) peerAuthenticator() (messenger.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return policy.MDSRoleAuth{Authorizer: a}, nil
+	return policy.MDSRoleAuth(a), nil
 }
 
 func (n *Messenger) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {

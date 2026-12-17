@@ -127,7 +127,13 @@ func principalPresent(t *testing.T, ctx context.Context, admin *control.Client, 
 	local = netip.AddrPortFrom(local.Addr().Unmap(), local.Port())
 	address := ceph.Address{Type: 2, Nonce: target.advertised.Nonce, Endpoint: target.advertised.Endpoint}
 	adminOptions := client.OptionsOf[control.Client, control.Options](admin)
-	transport, err := policy.Handshake(dial, conn, address, 16, target.daemon.Identity().GlobalID, policy.ServiceAuth{Authorizer: authorizer}, connect.Mode(adminOptions.ConnectionMode), adminOptions.MaxFrameSize, adminOptions.ConnectTimeout)
+	transport, err := policy.Handshake(dial, conn, policy.DialOptions{Target: address,
+		Role:    16,
+		PeerID:  policy.PeerID(target.daemon.Identity().GlobalID),
+		Auth:    policy.ServiceAuth{Authorizer: authorizer},
+		Mode:    connect.Mode(adminOptions.ConnectionMode),
+		Limit:   adminOptions.MaxFrameSize,
+		Timeout: adminOptions.ConnectTimeout})
 	if err == nil {
 		_ = transport.Conn.Close()
 		for {

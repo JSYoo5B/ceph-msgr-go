@@ -178,7 +178,18 @@ func (c *Core) Open(ctx context.Context, endpoint string, address ceph.Address, 
 	if err != nil {
 		return nil, err
 	}
-	return policy.Handshake(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout)
+	var peerID *uint64
+	if role == uint8(ceph.EntityTypeOSD) || id != 0 {
+		peerID = &id
+	}
+	return policy.Handshake(ctx, conn, policy.DialOptions{Target: address,
+		Role:    role,
+		PeerID:  peerID,
+		Profile: policy.ClientProfile(auth),
+		Auth:    auth,
+		Mode:    c.Config.Mode,
+		Limit:   c.Config.MaxFrameSize,
+		Timeout: c.Config.ConnectTimeout})
 }
 
 // OpenInstance dials endpoint and performs a lossy client handshake that
@@ -191,7 +202,19 @@ func (c *Core) OpenInstance(ctx context.Context, endpoint string, address ceph.A
 	if err != nil {
 		return nil, err
 	}
-	return policy.HandshakeInstance(ctx, conn, address, role, id, auth, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout, c.Instance)
+	var peerID *uint64
+	if role == uint8(ceph.EntityTypeOSD) || id != 0 {
+		peerID = &id
+	}
+	return policy.HandshakeInstance(ctx, conn, policy.DialOptions{Target: address,
+		Instance: c.Instance,
+		Role:     role,
+		PeerID:   peerID,
+		Profile:  policy.ClientProfile(auth),
+		Auth:     auth,
+		Mode:     c.Config.Mode,
+		Limit:    c.Config.MaxFrameSize,
+		Timeout:  c.Config.ConnectTimeout})
 }
 
 // DialPeer dials endpoint. When address has no endpoint, as for a hostname

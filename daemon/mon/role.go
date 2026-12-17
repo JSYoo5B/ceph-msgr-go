@@ -444,7 +444,7 @@ func (e *Endpoint) monPeerAuth() (messenger.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return policy.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, nil
+	return policy.MonRoleAuth(a, e.options.Rank), nil
 }
 
 func (e *Endpoint) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
@@ -1195,7 +1195,13 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial MgrDial) (*MgrSession, erro
 	if err != nil {
 		return nil, err
 	}
-	t, err := policy.HandshakeMonMgrc(ctx, conn, target, dial.MgrGID, policy.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, e.mode, e.options.MaxFrameSize, e.options.HandshakeTimeout, instance)
+	t, err := policy.HandshakeMonMgrc(ctx, conn, policy.DialOptions{Target: target,
+		Instance: instance,
+		PeerID:   policy.PeerID(dial.MgrGID),
+		Auth:     policy.MonRoleAuth(a, e.options.Rank),
+		Mode:     e.mode,
+		Limit:    e.options.MaxFrameSize,
+		Timeout:  e.options.HandshakeTimeout})
 	if err != nil {
 		return nil, err
 	}

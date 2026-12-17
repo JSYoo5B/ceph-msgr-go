@@ -28,8 +28,8 @@ func TestOSDCachePoolFeaturesAreOptInAndRoleIsolated(t *testing.T) {
 					auth, base messenger.Authenticator
 					target     uint8
 				}{{mon, monBase, 1}, {&mon, monBase, 1}, {service, serviceBase, 4}, {&service, serviceBase, 4}} {
-					got, required := handshakeFeatures(role, tc.auth)
-					want, wantRequired := handshakeFeatures(role, tc.base)
+					got, required := handshakeFeatures(role, testProfile(tc.auth))
+					want, wantRequired := handshakeFeatures(role, testProfile(tc.base))
 					if enabled && role == tc.target {
 						want |= cache
 						wantRequired |= cache
@@ -89,7 +89,13 @@ func TestOSDCachePoolHandshakeRequiresCapabilityWithoutFallback(t *testing.T) {
 					}()
 					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 					defer cancel()
-					tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, role, 0, auth, mode, 4096, time.Second)
+					tr, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+						Role:    role,
+						Profile: testProfile(auth),
+						Auth:    auth,
+						Mode:    mode,
+						Limit:   4096,
+						Timeout: time.Second})
 					if tc.wantError {
 						if tr != nil {
 							_ = tr.Conn.Close()

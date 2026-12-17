@@ -60,7 +60,7 @@ func featureAdmissionProfiles() []featureAdmissionProfile {
 		case 4:
 			auth = profile.service
 		}
-		profile.supported, profile.required = handshakeFeatures(profile.role, auth)
+		profile.supported, profile.required = handshakeFeatures(profile.role, testProfile(auth))
 	}
 	return append(profiles,
 		featureAdmissionProfile{name: "fresh-mds", role: 2, policy: messenger.StatefulClient,
@@ -118,9 +118,9 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode m
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	config := lossyConfig(ceph.Address{Type: 2}, profile.role, 0, auth, mode, 4096, time.Second)
+	config := lossyConfig(DialOptions{Target: ceph.Address{Type: 2}, Role: profile.role, Auth: auth, Profile: testProfile(auth), Mode: mode, Limit: 4096, Timeout: time.Second})
 	if profile.policy == messenger.StatefulClient {
-		config = freshMDSConfig(ceph.Address{Type: 2}, 0, auth, mode, 4096, time.Second, nil, profile.supported, profile.required)
+		config = freshMDSConfig(DialOptions{Target: ceph.Address{Type: 2}, Auth: auth, Mode: mode, Limit: 4096, Timeout: time.Second}, 0, profile.supported, profile.required)
 	}
 	peerTransport, err := messenger.Dial(ctx, client, config)
 	if peerTransport != nil {

@@ -89,7 +89,13 @@ func dialDaemon(t *testing.T, f *acceptFixture, self DaemonIdentity) (*messenger
 	t.Helper()
 	client, server := messengertest.TCPPair(t)
 	done := f.accept(server)
-	transport, err := HandshakeDaemon(context.Background(), client, f.address, 0x10, 9001, ServiceAuth{Authorizer: f.Authorizer()}, self, messenger.CRCMode, 1<<20, 3*time.Second)
+	transport, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: f.address,
+		Role:    0x10,
+		PeerID:  PeerID(9001),
+		Auth:    ServiceAuth{Authorizer: f.Authorizer()},
+		Mode:    messenger.CRCMode,
+		Limit:   1 << 20,
+		Timeout: 3 * time.Second}, self)
 	return transport, <-done, err
 }
 
@@ -157,7 +163,13 @@ func TestHandshakeDaemonRefusesAnIncompleteIdentity(t *testing.T) {
 		self := valid
 		mutate(&self)
 		client, server := net.Pipe()
-		_, err := HandshakeDaemon(context.Background(), client, ceph.Address{}, 4, 3, ServiceAuth{}, self, messenger.CRCMode, 1<<20, time.Second)
+		_, err := HandshakeDaemon(context.Background(), client, DialOptions{Target: ceph.Address{},
+			Role:    4,
+			PeerID:  PeerID(3),
+			Auth:    ServiceAuth{},
+			Mode:    messenger.CRCMode,
+			Limit:   1 << 20,
+			Timeout: time.Second}, self)
 		if err == nil {
 			t.Fatalf("%s: admitted", name)
 		}

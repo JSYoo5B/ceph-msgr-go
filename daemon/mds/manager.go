@@ -154,7 +154,13 @@ func (m *Daemon) dialManager(ctx context.Context, address ceph.Address, globalID
 		return nil, err
 	}
 	self := m.role.identity(policy.MDSMgrFeatures, policy.MDSMgrRequiredFeatures)
-	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
+		Role:    uint8(ceph.EntityTypeMgr),
+		PeerID:  policy.PeerID(globalID),
+		Auth:    policy.ServiceAuth{Authorizer: authorizer},
+		Mode:    connect.Mode(options.ConnectionMode),
+		Limit:   options.MaxFrameSize,
+		Timeout: options.ConnectTimeout}, self)
 	if err != nil {
 		return nil, err
 	}

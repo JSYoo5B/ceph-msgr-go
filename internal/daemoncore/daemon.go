@@ -512,9 +512,19 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	var transport *messenger.Transport
 	if identity, ok := d.role.MonitorIdentity(); ok {
 		self := policy.DaemonIdentity{EntityType: identity.EntityType, ID: identity.ID, Addresses: identity.Addresses, Supported: identity.Supported, Required: identity.Required, Instance: identity.Instance}
-		transport, err = policy.HandshakeDaemon(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, self, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
+			Role:    1,
+			Auth:    policy.MonAuth{Client: auth},
+			Mode:    connect.Mode(d.options.ConnectionMode),
+			Limit:   d.options.MaxFrameSize,
+			Timeout: d.options.ConnectTimeout}, self)
 	} else {
-		transport, err = policy.Handshake(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.Handshake(linked, conn, policy.DialOptions{Target: address,
+			Role:    1,
+			Auth:    policy.MonAuth{Client: auth},
+			Mode:    connect.Mode(d.options.ConnectionMode),
+			Limit:   d.options.MaxFrameSize,
+			Timeout: d.options.ConnectTimeout})
 	}
 	if err != nil {
 		return err

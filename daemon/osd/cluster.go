@@ -329,7 +329,7 @@ func (o *Daemon) clusterAuthenticator() (messenger.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return policy.OSDRoleAuth{Authorizer: a}, nil
+	return policy.OSDRoleAuth(a), nil
 }
 
 func (c *Cluster) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {

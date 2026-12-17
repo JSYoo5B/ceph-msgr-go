@@ -279,7 +279,12 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 				out <- result{err: err}
 				return
 			}
-			tr, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+			tr, err := policy.Handshake(context.Background(), conn, policy.DialOptions{Target: target,
+				Role:    1,
+				Auth:    policy.MonAuth{Client: client},
+				Mode:    messenger.SecureMode,
+				Limit:   1 << 20,
+				Timeout: 5 * time.Second})
 			if tr != nil {
 				t.Cleanup(func() { _ = tr.Conn.Close() })
 			}
@@ -390,7 +395,12 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, err := policy.Handshake(ctx, conn, slices.Clone([]ceph.Address{a.addr})[0], 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+	tr, err := policy.Handshake(ctx, conn, policy.DialOptions{Target: slices.Clone([]ceph.Address{a.addr})[0],
+		Role:    1,
+		Auth:    policy.MonAuth{Client: client},
+		Mode:    messenger.SecureMode,
+		Limit:   1 << 20,
+		Timeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,7 +498,13 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		target := slices.Clone([]ceph.Address{f.addr})[0]
-		tr, err := policy.Handshake(ctx, conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+		tr, err := policy.Handshake(ctx, conn, policy.DialOptions{Target: target,
+			Role:    1,
+			PeerID:  policy.PeerID(2),
+			Auth:    policy.MonAuth{Client: client},
+			Mode:    messenger.SecureMode,
+			Limit:   1 << 20,
+			Timeout: 5 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}

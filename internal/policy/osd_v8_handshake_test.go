@@ -41,7 +41,7 @@ func TestReplicatedPGV8HandshakeFeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 	for _, role := range []uint8{1, 16, 4} {
 		for _, enabled := range []bool{false, true} {
 			for _, auth := range []messenger.Authenticator{ServiceAuth{ReplicatedPGV8: enabled}, &ServiceAuth{ReplicatedPGV8: enabled}} {
-				supported, required := handshakeFeatures(role, auth)
+				supported, required := handshakeFeatures(role, testProfile(auth))
 				wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 				if role == 4 && enabled {
 					wantSupported |= profile
@@ -91,7 +91,14 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+					Role:    4,
+					PeerID:  PeerID(0),
+					Profile: testProfile(auth),
+					Auth:    auth,
+					Mode:    mode,
+					Limit:   4096,
+					Timeout: time.Second})
 				if peerTransport != nil {
 					_ = peerTransport.Conn.Close()
 					t.Fatal("missing required profile capability produced a transport")
@@ -144,7 +151,14 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 						},
 					})
 				}()
-				peerTransport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+					Role:    4,
+					PeerID:  PeerID(0),
+					Profile: testProfile(auth),
+					Auth:    auth,
+					Mode:    mode,
+					Limit:   4096,
+					Timeout: time.Second})
 				if peerRequired == messenger.RequiredFeatures|profile {
 					if err != nil || peerTransport == nil {
 						t.Fatal("fixed profile failed negotiation", err)
@@ -177,7 +191,14 @@ func TestReplicatedPGV8HandshakeDoesNotDowngradeSecureMode(t *testing.T) {
 			IdentFeatures: func(uint64) error { return errors.New("security mismatch reached feature identification") },
 		})
 	}()
-	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, messenger.SecureMode, 4096, time.Second)
+	transport, err := Handshake(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+		Role:    4,
+		PeerID:  PeerID(0),
+		Profile: testProfile(auth),
+		Auth:    auth,
+		Mode:    messenger.SecureMode,
+		Limit:   4096,
+		Timeout: time.Second})
 	if transport != nil {
 		_ = transport.Conn.Close()
 		t.Fatal("secure profile silently downgraded")

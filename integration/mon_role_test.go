@@ -186,7 +186,12 @@ func mgrRotatingSecret(t *testing.T, ctx context.Context, dial func(context.Cont
 	if mode == messenger.CRCMode {
 		sessionMode = messenger.CRCMode
 	}
-	tr, err := policy.Handshake(ctx, conn, ceph.Address{Type: 2, Nonce: monSession.Nonce, Endpoint: monSession.Endpoint}, 1, 0, policy.MonAuth{Client: auth}, sessionMode, 16<<20, 10*time.Second)
+	tr, err := policy.Handshake(ctx, conn, policy.DialOptions{Target: ceph.Address{Type: 2, Nonce: monSession.Nonce, Endpoint: monSession.Endpoint},
+		Role:    1,
+		Auth:    policy.MonAuth{Client: auth},
+		Mode:    sessionMode,
+		Limit:   16 << 20,
+		Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatal("scoped MGR authentication", err)
 	}

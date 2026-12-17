@@ -19,12 +19,12 @@ import (
 //spec:unit Messenger/CephX
 func TestFeatureMasksByRole(t *testing.T) {
 	delta := func(role uint8, auth messenger.Authenticator) [2]uint64 {
-		baseS, baseR := handshakeFeatures(role, nil)
-		gotS, gotR := handshakeFeatures(role, auth)
+		baseS, baseR := handshakeFeatures(role, testProfile(nil))
+		gotS, gotR := handshakeFeatures(role, testProfile(auth))
 		return [2]uint64{gotS &^ baseS, gotR &^ baseR}
 	}
 	full := func(role uint8) [2]uint64 {
-		s, r := handshakeFeatures(role, nil)
+		s, r := handshakeFeatures(role, testProfile(nil))
 		return [2]uint64{s, r}
 	}
 	for _, row := range []struct {
@@ -122,4 +122,22 @@ func TestFeatureMasksByRole(t *testing.T) {
 			t.Errorf("%s: supported/required %#016x/%#016x, want %#016x/%#016x", row.profile, row.got[0], row.got[1], row.want[0], row.want[1])
 		}
 	}
+}
+
+func testProfile(a messenger.Authenticator) Profile {
+	switch v := a.(type) {
+	case *replicatedPGV8MONHandshakeAuth:
+		return ClientProfile(v.MonAuth)
+	case *mdsMapHandshakeAuth:
+		return ClientProfile(v.MonAuth)
+	case *replicatedPGV8HandshakeAuth:
+		return ClientProfile(v.ServiceAuth)
+	case replicatedPGV8MONHandshakeAuth:
+		return ClientProfile(v.MonAuth)
+	case mdsMapHandshakeAuth:
+		return ClientProfile(v.MonAuth)
+	case replicatedPGV8HandshakeAuth:
+		return ClientProfile(v.ServiceAuth)
+	}
+	return ClientProfile(a)
 }

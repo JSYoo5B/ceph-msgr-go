@@ -35,7 +35,14 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 						return nil
 					}})
 			}()
-			tr, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, test.id, auth, messenger.SecureMode, 4096, time.Second)
+			tr, err := Handshake(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+				Role:    4,
+				PeerID:  PeerID(test.id),
+				Profile: testProfile(auth),
+				Auth:    auth,
+				Mode:    messenger.SecureMode,
+				Limit:   4096,
+				Timeout: time.Second})
 			if (err != nil) != test.wantError {
 				t.Fatal("OSD identity or feature admission", err)
 			}

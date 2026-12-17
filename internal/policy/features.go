@@ -59,19 +59,19 @@ const replicatedPGReplyV8Features uint64 = replicatedPGV8Features | 1<<ceph.Feat
 // CRUSH_MSR is a distinct feature (38|57) and is not enabled here.
 const replicatedPGRequestV9Features uint64 = replicatedPGReplyV8Features | 1<<ceph.FeatureServerSquid | 1<<ceph.FeatureServerJewel
 
-func handshakeFeatures(role uint8, auth messenger.Authenticator) (supported, required uint64) {
+func handshakeFeatures(role uint8, profile Profile) (supported, required uint64) {
 	supported, required = featuresForRole(role), messenger.RequiredFeatures
 	if role == uint8(ceph.EntityTypeMon) {
-		if profile, ok := auth.(interface{ osdCachePoolsMON() bool }); ok && profile.osdCachePoolsMON() {
+		if profile.MonCache {
 			supported |= 1 << ceph.FeatureOSDCachePool
 			required |= 1 << ceph.FeatureOSDCachePool
 		}
-		if profile, ok := auth.(interface{ mdsMapsMON() bool }); ok && profile.mdsMapsMON() {
+		if profile.MonMaps {
 			// MMDSMap current encoding requires MDSENC (bit 29).
 			supported |= 1 << ceph.FeatureMDSEnc
 			required |= 1 << ceph.FeatureMDSEnc
 		}
-		if profile, ok := auth.(interface{ replicatedPGV8MON() bool }); ok && profile.replicatedPGV8MON() {
+		if profile.MonPG {
 			// include/ceph_features.h OSDHASHPSPOOL, bit 30/incarnation 1.
 			// MON admission precedes choosing an OSD target, so only this
 			// fixed opt-in pool capability is declared on the MON session.
@@ -80,21 +80,19 @@ func handshakeFeatures(role uint8, auth messenger.Authenticator) (supported, req
 		}
 	}
 	if role == uint8(ceph.EntityTypeOSD) {
-		if profile, ok := auth.(interface{ osdCachePools() bool }); ok && profile.osdCachePools() {
+		if profile.OSDCache {
 			supported |= 1 << ceph.FeatureOSDCachePool
 			required |= 1 << ceph.FeatureOSDCachePool
 		}
-		// The private boolean seam preserves the fixed ServiceAuth policy
-		// through internal authentication wrappers without exposing mask bits.
-		if profile, ok := auth.(interface{ replicatedPGV8() bool }); ok && profile.replicatedPGV8() {
+		if profile.PG {
 			supported |= replicatedPGV8Features
 			required |= replicatedPGV8Features
 		}
-		if profile, ok := auth.(interface{ replicatedPGReplyV8() bool }); ok && profile.replicatedPGReplyV8() {
+		if profile.Reply {
 			supported |= replicatedPGReplyV8Features
 			required |= replicatedPGReplyV8Features
 		}
-		if profile, ok := auth.(interface{ replicatedPGRequestV9() bool }); ok && profile.replicatedPGRequestV9() {
+		if profile.Request {
 			supported |= replicatedPGRequestV9Features
 			required |= replicatedPGRequestV9Features
 		}

@@ -6,7 +6,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
@@ -105,32 +104,23 @@ const (
 // MonRoleAuth presents a MON-role authorizer (cephx.NewMonPeerAuthorizer or
 // cephx.NewMonMgrAuthorizer): HELLO entity type MON and the rank as the
 // CLIENT_IDENT numeric name, as a MON's messengers (entity MON(rank)) do.
-type MonRoleAuth struct {
-	Authorizer *cephx.Authorizer
-	Rank       uint64
-}
-
-func (a MonRoleAuth) entityType() uint8               { return uint8(ceph.EntityTypeMon) }
-func (a MonRoleAuth) clientIdentName() (uint64, bool) { return a.Rank, true }
-func (a MonRoleAuth) Method() uint32                  { return ceph.AuthMethodCephX }
-func (a MonRoleAuth) Initial() ([]byte, error)        { return a.Authorizer.Payload(nil) }
-func (a MonRoleAuth) More(p []byte) ([]byte, error)   { return a.Authorizer.Payload(p) }
-func (a MonRoleAuth) Done(_ uint64, p []byte, requireSecret bool) (messenger.SessionKey, []byte, error) {
-	secret, err := a.Authorizer.Finish(p, requireSecret)
-	return signingKey(a.Authorizer.Key()), secret, err
+func MonRoleAuth(a *cephx.Authorizer, rank uint64) ServiceAuth {
+	return ServiceAuth{Authorizer: a, entity: uint8(ceph.EntityTypeMon), rank: rank}
 }
 
 // HandshakeMonMgrc connects the mon-mgrc messenger of instance to a MGR at
 // target: CLIENT_IDENT with flags 0, a nonzero cookie and MonMgrcFeatures,
 // admitted only by a LOSSY SERVER_IDENT. A nonzero mgrGID must equal the
 // SERVER_IDENT numeric name. It takes ownership of conn.
-func HandshakeMonMgrc(ctx context.Context, conn net.Conn, target ceph.Address, mgrGID uint64, auth MonRoleAuth, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance) (*messenger.Transport, error) {
-	if instance == nil || auth.Authorizer == nil {
+func HandshakeMonMgrc(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Transport, error) {
+	auth, ok := o.Auth.(ServiceAuth)
+	if o.Instance == nil || !ok || auth.Authorizer == nil || auth.entity != uint8(ceph.EntityTypeMon) {
 		_ = conn.Close()
-		return nil, errors.New("ceph messenger: mon-mgrc needs an instance and an authorizer")
+		return nil, errors.New("ceph messenger: mon-mgrc needs an instance and a MON authorizer")
 	}
-	config := lossyConfig(target, uint8(ceph.EntityTypeMgr), mgrGID, auth, mode, limit, timeout)
+	o.Role = uint8(ceph.EntityTypeMgr)
+	config := lossyConfig(o)
 	config.Supported, config.Required = MonMgrcFeatures, messenger.RequiredFeatures
-	config.Policy, config.Instance = messenger.DefaultClient, instance
+	config.Policy, config.Instance = messenger.DefaultClient, o.Instance
 	return messenger.Dial(ctx, conn, config)
 }

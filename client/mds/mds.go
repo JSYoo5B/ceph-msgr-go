@@ -345,7 +345,7 @@ func (m *Connection) resumeTransport(ctx context.Context, state messenger.Resume
 			return nil, fmt.Errorf("%w: %w", transport.ErrAuthentication, err)
 		}
 		linked, release := c.core.LinkedContext(ctx)
-		t, err := c.resumeCephFS(linked, m.address, m.target.Rank, policy.ServiceAuth{Authorizer: authorizer}, state)
+		t, err := c.resumeCephFS(linked, m.address, policy.ServiceAuth{Authorizer: authorizer}, state)
 		release()
 		return t, err
 	}
