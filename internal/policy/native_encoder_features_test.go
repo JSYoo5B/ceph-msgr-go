@@ -12,11 +12,11 @@ func TestNativeEncoderFeatureMasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	supported, _ := handshakeFeatures(4, nil)
+	supported, _ := handshakeFeatures(4, Profile{})
 	// Offline vectors predate the CRUSH_V2 admission bit. Early request-only
 	// v8 vectors also predate HASHPSPOOL admission.
 	base := supported &^ (1 << 36)
-	mon, _ := handshakeFeatures(1, nil)
+	mon, _ := handshakeFeatures(1, Profile{})
 	masks := map[string]uint64{
 		"OSDFeatures":                   base,
 		"replicatedPGV8Features":        base | (replicatedPGV8Features &^ (1 << 30)),
