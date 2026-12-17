@@ -490,13 +490,7 @@ func TestMDSPublicFreshAdmissionRejectsRankNonceAndLossy(t *testing.T) {
 						return p
 					}
 				case "authentication-global-id":
-					cfg.Payload = func(tag transport.Tag, p []byte) []byte {
-						if tag == transport.AuthDone {
-							p = append([]byte(nil), p...)
-							binary.LittleEndian.PutUint64(p, 99)
-						}
-						return p
-					}
+					cfg.AuthDoneID = 99
 				}
 				peertest.Run(t, server, func() error {
 					defer cleanuptest.Close(server)

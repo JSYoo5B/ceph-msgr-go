@@ -82,11 +82,14 @@ type Peer struct {
 	// Action selects a response for a decoded application message.
 	Action func(message.Message) Action
 	// Credential overrides the default encoded test key.
-	Credential  []byte
-	FSID        ceph.FSID
-	Release     byte
-	Role        uint8
-	ID          uint64
+	Credential []byte
+	FSID       ceph.FSID
+	Release    byte
+	Role       uint8
+	ID         uint64
+	// AuthDoneID overrides the assigned identity for refusal tests. ClientID
+	// remains the identity used in the service authorizer.
+	AuthDoneID  uint64
 	ClientID    uint64
 	AuthTTL     time.Duration
 	MgrTTL      time.Duration
@@ -144,6 +147,9 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 	}
 	if cfg.ClientID == 0 {
 		cfg.ClientID = 42
+	}
+	if cfg.AuthDoneID == 0 {
+		cfg.AuthDoneID = cfg.ClientID
 	}
 	if cfg.Mode == 0 {
 		cfg.Mode = 2
@@ -234,7 +240,7 @@ func Authenticate(conn net.Conn, cfg Peer) (*transport.Reader, *transport.Writer
 	if cfg.CephFS {
 		wantSupported, wantRequired = policy.CephFSFeatures, policy.CephFSFeatures&^policy.Features|messenger.RequiredFeatures
 	}
-	if cfg.Role == 2 && (clientID != cfg.ClientID || supported != wantSupported || required != wantRequired || flags != 0 || cookie == 0 || len(clientAddresses) != 1 || target.Type != 2 || target.Nonce != 0 && target.Nonce != 17 || target.Endpoint != netip.MustParseAddrPort("192.0.2.1:6805")) {
+	if cfg.Role == 2 && (clientID != cfg.AuthDoneID || supported != wantSupported || required != wantRequired || flags != 0 || cookie == 0 || len(clientAddresses) != 1 || target.Type != 2 || target.Nonce != 0 && target.Nonce != 17 || target.Endpoint != netip.MustParseAddrPort("192.0.2.1:6805")) {
 		return nil, nil, errors.New("MDS fresh stateful client ident changed identity, address, flags, cookie or fixed features")
 	}
 	if err := clientIdent.Err(); err != nil {
@@ -696,7 +702,7 @@ func (cfg Peer) exchange(read func(transport.Tag) ([]byte, error), write func(tr
 		final = out.Data
 	}
 	done := wire.Encoder{}
-	done.U64(cfg.ClientID)
+	done.U64(cfg.AuthDoneID)
 	done.U32(cfg.Mode)
 	done.Bytes(final)
 	if err := write(transport.AuthDone, done.Data); err != nil {

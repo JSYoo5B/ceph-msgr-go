@@ -25,10 +25,14 @@ func TestMonitorProofKinds(t *testing.T) {
 			t.Fatal(err)
 		}
 		local, remote := net.Pipe()
+		t.Cleanup(func() { _ = remote.Close() })
 		done := make(chan error, 1)
 		go func() {
-			defer remote.Close()
+
 			_, _, err := Authenticate(remote, Peer{Role: 1, Credential: encoded})
+			if err != nil {
+				_ = remote.Close()
+			}
 			done <- err
 		}()
 		tr, err := policy.Handshake(t.Context(), local, policy.DialOptions{Target: ceph.Address{Type: 2}, Role: 1, Mode: messenger.SecureMode, Auth: policy.MonAuth{Client: auth}, Limit: 65536, Timeout: time.Second})
