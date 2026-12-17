@@ -2,14 +2,14 @@ package cephx
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -60,11 +60,7 @@ func osdServiceVectors(t *testing.T) map[string]osdServiceExchange {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "..", "tools", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
+		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

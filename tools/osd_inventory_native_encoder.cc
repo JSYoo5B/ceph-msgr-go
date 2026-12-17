@@ -17,6 +17,7 @@
 // ONDISK|RETURNVEC are the fixed header flags of this repository's encoder
 // and are set explicitly for byte comparison. The features are the default
 // implemented set without OSD_CACHEPOOL.
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "msg/async/frames_v2.h"
 #include "osdc/Objecter.h"
@@ -43,9 +44,9 @@ static_assert(CEPH_OSD_FLAG_PGOP == 0x400);
 static_assert(CEPH_FEATURE_OSD_CACHEPOOL == (1ULL << 35));
 uint64_t features(unsigned version) {
   uint64_t value = 0;
-  if (version == 6) value = 3026423347916342070ULL;
-  else if (version == 8) value = 3386711319181820726ULL;
-  else if (version == 9) value = 3387274269135242038ULL;
+  if (version == 6) value = native_policy::OSDFeatures;
+  else if (version == 8) value = native_policy::replicatedPGReplyV8Features;
+  else if (version == 9) value = native_policy::replicatedPGRequestV9Features;
   else throw std::runtime_error("unsupported oracle request version");
   if (value & CEPH_FEATURE_OSD_CACHEPOOL)
     throw std::runtime_error("inventory vectors must not carry the cache-pool capability");

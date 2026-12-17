@@ -2,9 +2,7 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,11 +35,7 @@ func TestNativeEncoderProofRejectsStaleOrIncompleteEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapper, err := os.ReadFile("../../tools/osd_mutation_native_encoder.cc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrapperHash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
+	wrapperHash := retainedEncoderDigest(t, "../../tools/osd_mutation_native_encoder.cc")
 	for _, tc := range []struct {
 		name   string
 		change func(map[string]any)

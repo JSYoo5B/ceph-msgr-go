@@ -33,7 +33,7 @@ from osd_ignore_cache_native_encoder import CaptureProof, check_binding, digest
 
 TARGET = "osd_inventory_native_encoder"
 # Default implemented features without the OSD_CACHEPOOL capability (bit 35).
-FEATURES = {6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
+from native_features import FEATURES
 HEADER = struct.Struct("<QQHHHIHQBHH")
 # Sources compared with the pinned archive before and after the build. The
 # IgnoreCache driver's own set is not changed; this oracle adds its own

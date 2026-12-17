@@ -2,21 +2,20 @@ package mgr
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 type mgrMessageVector struct {
@@ -76,11 +75,7 @@ func mgrMessageVectors(t *testing.T) map[string]mgrMessageVector {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
+		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

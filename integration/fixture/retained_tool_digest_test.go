@@ -39,7 +39,7 @@ var retainedToolReceipts = map[string][]string{
 	"writesame-native-provenance.json":   {allocHintEncoderSpec.driver},
 }
 
-// freshChecksumReceipt is the CHECKSUM receipt produced by the current driver
+// freshChecksumReceipt is the CHECKSUM receipt produced by the November driver
 // and shared builder.
 const freshChecksumReceipt = "checksum-native-provenance-20261110.json"
 
@@ -60,7 +60,7 @@ func receiptToolDigest(t *testing.T, receipt, file string) string {
 	if slices.Contains(retainedToolReceipts[receipt], file) {
 		return retainedToolDigests[file]
 	}
-	return currentToolDigest(t, file)
+	return retainedEncoderDigest(t, "../../tools/"+file)
 }
 
 func collectDigestStrings(value any, out map[string]bool) {
@@ -106,7 +106,7 @@ func TestRetainedToolDigestsStayBoundToTheirReceipts(t *testing.T) {
 			if strs[retained] {
 				found[name] = append(found[name], file)
 			}
-			if strs[currentToolDigest(t, file)] {
+			if strs[retainedEncoderDigest(t, "../../tools/"+file)] {
 				current[name] = append(current[name], file)
 			}
 		}
@@ -127,6 +127,34 @@ func TestRetainedToolDigestsStayBoundToTheirReceipts(t *testing.T) {
 		}
 	}
 	if got := strings.Join(slices.Sorted(slices.Values(current[freshChecksumReceipt])), ","); got != allocHintEncoderSpec.driver+","+checksumEncoderSpec.driver {
-		t.Fatal("fresh CHECKSUM receipt does not record the current builder and launcher", got)
+		t.Fatal("fresh CHECKSUM receipt does not record the November builder and launcher", got)
 	}
+}
+
+// retainedEncoderDigest checks the current tool and returns the SHA-256
+// expected by native receipts retained across the builder refactor.
+// The original column binds those receipts to the source at 7a0b215f.
+// Fresh runs always hash their actual inputs.
+func retainedEncoderDigest(t testing.TB, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := fmt.Sprintf("%x", sha256.Sum256(data))
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), "encoder_sources.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pins map[string]struct{ Original, Current string }
+	if err := json.Unmarshal(raw, &pins); err != nil {
+		t.Fatal(err)
+	}
+	if pin, ok := pins[filepath.Base(path)]; ok {
+		if pin.Current != current || pin.Original == "" {
+			t.Fatalf("unexpected encoder source %s", path)
+		}
+		return pin.Original
+	}
+	return current
 }

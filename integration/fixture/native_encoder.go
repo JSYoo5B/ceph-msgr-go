@@ -105,7 +105,7 @@ func runNativeEncoder(ctx context.Context, args []string, spec nativeEncoderSpec
 	}
 	// A shared SDK cache can retain every oracle target. Supply all original
 	// wrapper sources during configuration, then build only the selected target.
-	files := []string{spec.driver, allocHintEncoderSpec.driver}
+	files := []string{spec.driver, allocHintEncoderSpec.driver, "native_env.py", "native_builder.py", "native_features.h", "native_features.py"}
 	for _, suite := range nativeEncoders {
 		files = append(files, suite.wrapper)
 	}

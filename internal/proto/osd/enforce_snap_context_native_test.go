@@ -2,20 +2,21 @@ package osd
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -176,11 +177,7 @@ func TestEnforceSnapContextNativeProofSourceAndSDKClosure(t *testing.T) {
 		}
 	}
 	for file, want := range map[string]string{"osd_enforce_snap_context_native_encoder.cc": p.Wrapper, "osd_enforce_snap_context_native_encoder.py": p.Driver, "mon_ping_native_encoder.py": p.SharedDriver, "mon_ping_native_encoder.cc": p.SharedWrapper, "osd_ignore_cache_native_encoder.py": p.HelperDriver} {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fmt.Sprintf("%x", sha256.Sum256(raw)) != want {
+		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native producer/shared build source differs from proof", file)
 		}
 	}

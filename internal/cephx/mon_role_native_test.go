@@ -9,8 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,6 +16,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 )
 
 // MON-role native vectors (testdata/mon-role-native-provenance.json).
@@ -400,11 +402,7 @@ func monRoleVectors(t *testing.T) monRoleProvenance {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "..", "tools", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
+		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from the recorded vectors", path)
 		}
 	}

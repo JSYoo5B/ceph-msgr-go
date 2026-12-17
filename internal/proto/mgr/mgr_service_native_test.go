@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -107,12 +109,7 @@ func TestMgrServiceNativeVectors(t *testing.T) {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sum := sha256.Sum256(b)
-		if hex.EncodeToString(sum[:]) != want {
+		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

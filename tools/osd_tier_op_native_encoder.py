@@ -23,7 +23,7 @@ from osd_ignore_cache_native_encoder import CaptureProof, check_binding, digest,
 TARGET = "osd_tier_op_native_encoder"
 # Default implemented features. The tier operations target a pool that is not
 # a cache tier, so the OSD_CACHEPOOL capability (bit 35) is absent.
-FEATURES = {6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
+from native_features import FEATURES
 HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = ("promote", "flush", "evict")
 ONDISK, WRITE, READ, RETURNVEC = 0x4, 0x20, 0x10, 0x4000000

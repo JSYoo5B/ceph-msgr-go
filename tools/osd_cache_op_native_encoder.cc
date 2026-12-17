@@ -14,6 +14,7 @@
 // ObjectWriteOperations (Objecter prepare_mutate_op adds WRITE), encoded with
 // and without IGNORE_CACHE. ONDISK|RETURNVEC are the fixed header flags of
 // this repository's encoder and are set explicitly for byte comparison.
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "msg/async/frames_v2.h"
 #include "osdc/Objecter.h"
@@ -43,9 +44,9 @@ static_assert(CEPH_OSD_FLAG_IGNORE_OVERLAY == 0x20000);
 static_assert(CEPH_FEATURE_OSD_CACHEPOOL == (1ULL << 35));
 uint64_t features(unsigned version) {
   constexpr uint64_t cache_pool = 1ULL << 35;
-  if (version == 6) return 3026423347916342070ULL | cache_pool;
-  if (version == 8) return 3386711319181820726ULL | cache_pool;
-  if (version == 9) return 3387274269135242038ULL | cache_pool;
+  if (version == 6) return native_policy::OSDFeatures | cache_pool;
+  if (version == 8) return native_policy::replicatedPGReplyV8Features | cache_pool;
+  if (version == 9) return native_policy::replicatedPGRequestV9Features | cache_pool;
   throw std::runtime_error("unsupported oracle request version");
 }
 std::string hex(const std::string& bytes) {

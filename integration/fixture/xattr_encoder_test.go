@@ -1,9 +1,7 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,11 +31,7 @@ func TestXattrEncoderProofKeepsItsOwnSourceAndVectorSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapper, err := os.ReadFile("../../tools/osd_xattr_native_encoder.cc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
+	hash := retainedEncoderDigest(t, "../../tools/osd_xattr_native_encoder.cc")
 	path := filepath.Join(t.TempDir(), "xattr-proof.log")
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)

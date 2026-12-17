@@ -15,6 +15,7 @@
 // repository's encoder and are set explicitly for byte comparison. Two closed
 // shapes (a non-zero source offset and a missing WITH_REFERENCE) are retained
 // as codec facts for requests the Go client refuses.
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "msg/async/frames_v2.h"
 #include "osdc/Objecter.h"
@@ -37,9 +38,9 @@ static_assert(CEPH_OSD_OP_MODE_CACHE == 0x8000);
 // cache-pool capability (PrimaryLogPG checks OSD_CACHEPOOL only for pools with
 // or in a tier relation), so bit 35 is not part of these requests.
 uint64_t features(unsigned version) {
-  if (version == 6) return 3026423347916342070ULL;
-  if (version == 8) return 3386711319181820726ULL;
-  if (version == 9) return 3387274269135242038ULL;
+  if (version == 6) return native_policy::OSDFeatures;
+  if (version == 8) return native_policy::replicatedPGReplyV8Features;
+  if (version == 9) return native_policy::replicatedPGRequestV9Features;
   throw std::runtime_error("unsupported oracle request version");
 }
 std::string hex(const std::string& bytes) {

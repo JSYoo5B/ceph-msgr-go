@@ -5,6 +5,7 @@
 // Ceph headers/library carry LGPL-2.1 notices. This wrapper only constructs
 // public native objects and invokes their encoders; it copies no implementation.
 // No decoded front is imported and no socket or network capture is used.
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "messages/MOSDOpReply.h"
 #include "msg/async/frames_v2.h"
@@ -22,7 +23,7 @@
 #include <vector>
 
 namespace {
-constexpr uint64_t features = 3026423347916342070ULL;
+constexpr uint64_t features = native_policy::OSDFeatures;
 // Pinned include/rados.h opcodes of the three extent operations.
 static_assert(CEPH_OSD_OP_READ == 0x1201, "pinned READ opcode changed");
 static_assert(CEPH_OSD_OP_WRITE == 0x2201, "pinned WRITE opcode changed");

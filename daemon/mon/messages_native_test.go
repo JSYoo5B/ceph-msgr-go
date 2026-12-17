@@ -15,6 +15,8 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
@@ -109,11 +111,7 @@ func monServiceVectors(t *testing.T) map[string]monServiceVector {
 		producers[path] = proof.Bootstrap[path]
 	}
 	for path, want := range producers {
-		b, err := os.ReadFile(filepath.Join("..", "..", "tools", path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
+		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "tools", path)) != want {
 			t.Fatal("producer differs from retained proof", path)
 		}
 	}

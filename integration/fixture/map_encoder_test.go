@@ -46,16 +46,8 @@ func mdsMapEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = encoded
 		}
 	}
-	wrapper, err := os.ReadFile("../../tools/" + mdsMapEncoderSpec.wrapper)
-	if err != nil {
-		t.Fatal(err)
-	}
-	driver, err := os.ReadFile("../../tools/" + mdsMapEncoderSpec.driver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
-	driverHash := fmt.Sprintf("%x", sha256.Sum256(driver))
+	hash := retainedEncoderDigest(t, "../../tools/"+mdsMapEncoderSpec.wrapper)
+	driverHash := retainedEncoderDigest(t, "../../tools/"+mdsMapEncoderSpec.driver)
 	if p["wrapper_sha256"] != hash || p["build_driver_sha256"] != driverHash || p["launcher_sha256"] != driverHash {
 		t.Fatal("retained native map producer differs from source")
 	}

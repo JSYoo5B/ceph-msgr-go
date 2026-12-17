@@ -2,18 +2,19 @@ package osd
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -144,11 +145,7 @@ func TestCopyFromAdmittedShapesMatchFreshNativeRequests(t *testing.T) {
 		t.Fatal("requires exactly 21 COPY_FROM requests from the pinned amd64 SDK without tracing")
 	}
 	for file, want := range map[string]string{"osd_copy_from_admitted_native_encoder.cc": proof.Wrapper, "osd_copy_from_admitted_native_encoder.py": proof.Driver} {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fmt.Sprintf("%x", sha256.Sum256(raw)) != want {
+		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", file)) != want {
 			t.Fatal("native copy source differs from the actual build", file)
 		}
 	}

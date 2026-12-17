@@ -22,7 +22,7 @@ import osd_ignore_cache_native_encoder as helpers
 from osd_ignore_cache_native_encoder import CaptureProof, check_binding, digest, original_sources
 
 TARGET = "osd_copy_from_admitted_native_encoder"
-FEATURES = {6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
+from native_features import FEATURES
 HEADER = struct.Struct("<QQHHHIHQBHH")
 MODERN = ("copy-head", "copy2-head", "copy2-truncate", "copy-snapshot", "copy2-snapshot",
           "copy-read-flags", "copy2-read-flags-truncate", "copy2-truncate-xattrs", "copy-shard")

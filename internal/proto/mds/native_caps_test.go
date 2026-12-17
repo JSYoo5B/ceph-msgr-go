@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -542,11 +544,7 @@ func TestNativeCapsProvenanceMatchesCurrentSourcesAndSegments(t *testing.T) {
 		t.Fatal("native caps proof lacks pinned source, cleanup or decoder")
 	}
 	for _, producer := range []struct{ hash, file string }{{proof.Wrapper, "mds_caps_native_encoder.cc"}, {proof.Driver, "mds_caps_native_encoder.py"}, {proof.Launcher, "mds_caps_native_encoder.py"}} {
-		raw, err := os.ReadFile("../../../tools/" + producer.file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if producer.hash != fmt.Sprintf("%x", sha256.Sum256(raw)) {
+		if prototest.RetainedEncoderDigest(t, "../../../tools/"+producer.file) != producer.hash {
 			t.Fatal("native caps producer hash differs", producer.file)
 		}
 	}

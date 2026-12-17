@@ -2,17 +2,17 @@ package osd
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -63,11 +63,7 @@ func TestTierOperationsRetainFreshNativeRequests(t *testing.T) {
 	}
 	// The proof binds the committed wrapper and driver.
 	for name, want := range map[string]string{"osd_tier_op_native_encoder.cc": proof.Wrapper, "osd_tier_op_native_encoder.py": proof.Driver} {
-		source, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sum := sha256.Sum256(source); hex.EncodeToString(sum[:]) != want {
+		if prototest.RetainedEncoderDigest(t, filepath.Join("..", "..", "..", "tools", name)) != want {
 			t.Fatalf("native proof does not bind the committed %s", name)
 		}
 	}

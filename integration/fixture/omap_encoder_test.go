@@ -1,11 +1,9 @@
 package main
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,11 +44,7 @@ func omapEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = strings.TrimSpace(string(data))
 		}
 	}
-	wrapper, err := os.ReadFile("../../tools/osd_omap_native_encoder.cc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
+	hash := retainedEncoderDigest(t, "../../tools/osd_omap_native_encoder.cc")
 	if receipt["wrapper_sha256"] != hash {
 		t.Fatal("stored native OMAP receipt does not match its actual compiled wrapper source")
 	}

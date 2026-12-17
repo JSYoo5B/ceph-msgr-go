@@ -7,6 +7,7 @@
 // ObjectReadRequest::read_object): one ObjectOperation carrying SPARSE_READ
 // and READ extents in caller order, with an optional fadvise hint that
 // neorados places on the last operation (neorados/RADOS.cc set_fadvise_*).
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "msg/async/frames_v2.h"
 #include "osdc/Objecter.h"
@@ -30,9 +31,9 @@ static_assert(CEPH_OSD_OP_FLAG_FADVISE_WILLNEED == 0x10);
 static_assert(CEPH_OSD_OP_FLAG_FADVISE_DONTNEED == 0x20);
 static_assert(CEPH_OSD_OP_FLAG_FADVISE_NOCACHE == 0x40);
 uint64_t features(unsigned version) {
-  if (version == 6) return 3026423347916342070ULL;
-  if (version == 8) return 3386711319181820726ULL;
-  if (version == 9) return 3387274269135242038ULL;
+  if (version == 6) return native_policy::OSDFeatures;
+  if (version == 8) return native_policy::replicatedPGReplyV8Features;
+  if (version == 9) return native_policy::replicatedPGRequestV9Features;
   throw std::runtime_error("unsupported oracle request version");
 }
 std::string hex(const std::string& bytes) {

@@ -23,7 +23,7 @@ import osd_ignore_cache_native_encoder as helpers
 from osd_ignore_cache_native_encoder import CaptureProof, check_binding, digest, original_sources
 
 TARGET = "osd_sparse_read_compound_replica_native_encoder"
-FEATURES = {6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
+from native_features import FEATURES
 HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = ("head-balance", "head-localize", "snap-balance", "snap-localize")
 MAXSNAP, NOSNAP = (1 << 64) - 3, (1 << 64) - 2

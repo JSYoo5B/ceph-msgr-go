@@ -24,7 +24,7 @@ from osd_ignore_cache_native_encoder import CaptureProof, check_binding, digest,
 TARGET = "osd_cache_op_native_encoder"
 # Default features plus the OSD_CACHEPOOL capability (bit 35) that a client
 # sending cache operations negotiates; MOSDOp encodes features in the front.
-FEATURES = {v: f | 1 << 35 for v, f in {6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}.items()}
+from native_features import CACHE_FEATURES as FEATURES
 HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = ("flush", "try-flush", "evict", "pin", "pin-ignore-cache", "unpin", "unpin-ignore-cache")
 ONDISK, WRITE, READ, RETURNVEC = 0x4, 0x20, 0x10, 0x4000000

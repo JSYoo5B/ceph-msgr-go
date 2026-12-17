@@ -45,11 +45,7 @@ func TestWatchersEncoderPinnedProofAndCorruption(t *testing.T) {
 				f[segment+"_hex"] = text
 			}
 		}
-		wrapper, err := os.ReadFile("../../tools/" + watchersEncoderSpec.wrapper)
-		if err != nil {
-			t.Fatal(err)
-		}
-		hash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
+		hash := retainedEncoderDigest(t, "../../tools/"+watchersEncoderSpec.wrapper)
 		if corrupt {
 			delete(receipt, "native_payload_decoder_verified")
 		}

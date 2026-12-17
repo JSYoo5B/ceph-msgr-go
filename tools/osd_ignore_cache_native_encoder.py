@@ -21,9 +21,7 @@ import mon_ping_native_encoder as sdk
 
 TARGET = "osd_ignore_cache_native_encoder"
 KINDS = ("stat", "read", "writefull", "delete")
-FEATURES = {6: 3026423347916342070 | (1 << 35),
-            8: 3386711319181820726 | (1 << 35),
-            9: 3387274269135242038 | (1 << 35)}
+from native_features import CACHE_FEATURES as FEATURES
 HEADER = struct.Struct("<QQHHHIHQBHH")
 SOURCE_FILES = ("src/messages/MOSDOp.h", "src/osdc/Objecter.h", "src/include/rados.h",
                 "src/include/ceph_features.h", "src/msg/Message.h", "src/msg/Message.cc",

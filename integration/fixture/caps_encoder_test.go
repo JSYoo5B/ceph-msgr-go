@@ -48,16 +48,8 @@ func mdsCapsEncoderReceipt(t *testing.T) (map[string]any, string) {
 			fixture[segment+"_hex"] = encoded
 		}
 	}
-	wrapper, err := os.ReadFile("../../tools/" + mdsCapsEncoderSpec.wrapper)
-	if err != nil {
-		t.Fatal(err)
-	}
-	driver, err := os.ReadFile("../../tools/" + mdsCapsEncoderSpec.driver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(wrapper))
-	driverHash := fmt.Sprintf("%x", sha256.Sum256(driver))
+	hash := retainedEncoderDigest(t, "../../tools/"+mdsCapsEncoderSpec.wrapper)
+	driverHash := retainedEncoderDigest(t, "../../tools/"+mdsCapsEncoderSpec.driver)
 	if p["wrapper_sha256"] != hash || p["build_driver_sha256"] != driverHash || p["launcher_sha256"] != driverHash {
 		t.Fatal("retained native capability producer differs from source")
 	}

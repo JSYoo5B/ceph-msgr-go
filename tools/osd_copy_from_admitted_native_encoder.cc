@@ -14,6 +14,7 @@
 // xattr suffix under a write SnapContext and an erasure-coded shard. v6 is
 // produced only for the shapes that have no v6 vector in
 // copy-from-native.json. Nothing about copy execution follows.
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "msg/async/frames_v2.h"
 #include "osdc/Objecter.h"
@@ -38,9 +39,9 @@ static_assert(CEPH_OSD_COPY_FROM_FLAG_TRUNCATE_SEQ == 32);
 // Default implemented features of each request version. The source-read copy
 // flags travel in the operation union; no request feature changes for them.
 uint64_t features(unsigned version) {
-  if (version == 6) return 3026423347916342070ULL;
-  if (version == 8) return 3386711319181820726ULL;
-  if (version == 9) return 3387274269135242038ULL;
+  if (version == 6) return native_policy::OSDFeatures;
+  if (version == 8) return native_policy::replicatedPGReplyV8Features;
+  if (version == 9) return native_policy::replicatedPGRequestV9Features;
   throw std::runtime_error("unsupported oracle request version");
 }
 std::string hex(const std::string& bytes) {

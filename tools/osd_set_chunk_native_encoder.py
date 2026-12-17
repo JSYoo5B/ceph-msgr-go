@@ -23,7 +23,7 @@ from osd_ignore_cache_native_encoder import CaptureProof, check_binding, digest,
 TARGET = "osd_set_chunk_native_encoder"
 # Default implemented features: a plain replicated pool needs no cache-pool
 # capability for SET_CHUNK, so bit 35 is absent.
-FEATURES = {6: 3026423347916342070, 8: 3386711319181820726, 9: 3387274269135242038}
+from native_features import FEATURES
 HEADER = struct.Struct("<QQHHHIHQBHH")
 SHAPES = ("chunk", "chunk-located", "nonzero-source", "without-reference")
 ONDISK, READ, RETURNVEC = 0x4, 0x10, 0x4000000

@@ -2,6 +2,7 @@
 // Pinned commit: 7f793731f1b39eb4f465e960113d2363c311b964.
 // Ceph headers/library are LGPL-2.1. This wrapper constructs public objects
 // and invokes unchanged native codecs; no Ceph implementation is copied.
+#include "native_features.h"
 #include "messages/MOSDOp.h"
 #include "msg/async/frames_v2.h"
 #include "osdc/Objecter.h"
@@ -21,9 +22,9 @@ static_assert(CEPH_OSD_OP_CHECKSUM == 0x121f);
 static_assert(CEPH_OSD_OP_CMPEXT == 0x1220);
 static_assert(CEPH_OSD_OP_ASSERT_VER == 0x1208);
 uint64_t features(unsigned version) {
-  if (version == 6) return 3026423347916342070ULL;
-  if (version == 8) return 3386711319181820726ULL;
-  if (version == 9) return 3387274269135242038ULL;
+  if (version == 6) return native_policy::OSDFeatures;
+  if (version == 8) return native_policy::replicatedPGReplyV8Features;
+  if (version == 9) return native_policy::replicatedPGRequestV9Features;
   throw std::runtime_error("unsupported oracle request version");
 }
 std::string hex(const std::string& bytes) {
