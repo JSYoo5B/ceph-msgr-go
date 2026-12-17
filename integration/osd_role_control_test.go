@@ -999,7 +999,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	daemonOptions := func(entity string, key ceph.Key, public osd.Address) osd.Options {
 		return osd.Options{
 			Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-			ExpectedFSID: base.ExpectedFSID.String(), Hostname: "go-osd-role", PublicAddresses: []osd.Address{public},
+			ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), Hostname: "go-osd-role", PublicAddresses: []osd.Address{public},
 			ServiceTicketTTL: ttl, DialContext: dial,
 		}
 	}

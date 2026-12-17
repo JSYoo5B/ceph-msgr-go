@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"net"
 	"net/netip"
 	"os"
@@ -263,7 +264,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	options := func(entity string) mds.Options {
 		return mds.Options{
 			Monitors: base.Monitors, Identity: entity, Key: keys[entity], ConnectionMode: base.ConnectionMode,
-			ExpectedFSID: base.ExpectedFSID.String(), ServiceTicketTTL: ttl, Addresses: addresses,
+			ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, Addresses: addresses,
 			DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 				conn, err := base.DialContext(ctx, network, endpoint)
 				if err != nil {
