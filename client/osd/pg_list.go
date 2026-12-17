@@ -1,6 +1,8 @@
 package osd
 
 import (
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+
 	"context"
 	"errors"
 	"fmt"
@@ -94,14 +96,9 @@ func pgListWireInput(r PGListRequest) osdproto.PGListRequest {
 func (o *Connection) ListPG(ctx context.Context, request PGListRequest) (PGListReply, error) {
 	var result PGListReply
 	input := pgListWireInput(request)
-	encode := func(v9, v8 bool) (message.Message, error) {
-		switch {
-		case v9:
-			return osdproto.EncodePGListRequestV9(input, o.features, o.client.options.MaxFrameSize)
-		case v8:
-			return osdproto.EncodePGListRequestV8(input, o.features, o.client.options.MaxFrameSize)
-		}
-		return osdproto.EncodePGListRequest(input, o.features, o.client.options.MaxFrameSize)
+	encode := func(profile control.OSDProfile) (message.Message, error) {
+		fn := selectEncoder(profile, osdproto.EncodePGListRequest, osdproto.EncodePGListRequestV8, osdproto.EncodePGListRequestV9)
+		return fn(input, o.features, o.client.options.MaxFrameSize)
 	}
 	validate := func(decoded osdproto.Reply, redirect bool) error {
 		return osdproto.ValidatePGListReply(input, decoded, redirect)
@@ -123,7 +120,7 @@ func (o *Connection) ListPG(ctx context.Context, request PGListRequest) (PGListR
 
 // pgOperation sends one PG-level operation to the explicit primary and
 // validates its reply; a refusal returns *Error with the reply retained.
-func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incarnation, epoch uint32, label string, encode func(v9, v8 bool) (message.Message, error), validate func(osdproto.Reply, bool) error) (Reply, osdproto.Reply, error) {
+func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incarnation, epoch uint32, label string, encode func(control.OSDProfile) (message.Message, error), validate func(osdproto.Reply, bool) error) (Reply, osdproto.Reply, error) {
 	var result Reply
 	c := o.client
 	if err := ctx.Err(); err != nil {
@@ -152,7 +149,7 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 	if err := operation.Err(); err != nil {
 		return result, osdproto.Reply{}, o.operationError(err)
 	}
-	m, err := encode(c.options.OSDProfile.RequestV9(), c.options.OSDProfile.ReplicatedPG())
+	m, err := encode(c.options.OSDProfile)
 	if err != nil {
 		if errors.Is(err, osdproto.ErrFeatures) {
 			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)

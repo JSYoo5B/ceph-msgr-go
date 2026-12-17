@@ -38,22 +38,20 @@ func TestOSDTierOperationPreflight(t *testing.T) {
 	}
 	for _, code := range []Opcode{TierPromote, TierFlush, TierEvict} {
 		r := tierTestRequest(code)
-		for name, check := range map[string]func(Request) error{"tier": o.validateTierOperation, "ignore-cache": o.validateIgnoreCache, "cache": o.validateCacheOperation} {
-			if err := check(r); err != nil {
-				t.Fatalf("%#x native shape refused by %s preflight: %v", code, name, err)
-			}
+		if err := o.checkOptions(r); err != nil {
+			t.Fatalf("%#x native shape refused: %v", code, err)
 		}
 	}
 	for _, r := range []Request{{Operations: []Operation{{Code: Read, Length: 1}}}, {Operations: []Operation{{Code: SetChunk}}}} {
-		if err := o.validateTierOperation(r); err != nil {
+		if err := o.checkOptions(r); err != nil {
 			t.Fatal("request without a tier operation changed", err)
 		}
 	}
 	// IgnoreOverlay and IgnoreCache stay refused or gated elsewhere.
-	if err := o.validateCacheOperation(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreOverlay: true}); !errors.Is(err, osdproto.ErrRequest) {
+	if err := o.checkOptions(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreOverlay: true}); !errors.Is(err, osdproto.ErrRequest) {
 		t.Fatal("IgnoreOverlay admitted on a READ", err)
 	}
-	if err := o.validateIgnoreCache(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreCache: true}); !errors.Is(err, ceph.ErrFeatures) {
+	if err := o.checkOptions(Request{Operations: []Operation{{Code: Read, Length: 1}}, IgnoreCache: true}); !errors.Is(err, ceph.ErrFeatures) {
 		t.Fatal("IgnoreCache READ admitted without EnableOSDCachePools", err)
 	}
 }

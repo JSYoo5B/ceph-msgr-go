@@ -188,15 +188,15 @@ func TestOSDEnforceSnapContextWireUnknownAndExplicitResubmitAllProfiles(t *testi
 func TestOSDEnforceSnapContextBoundAndFalsePreflight(t *testing.T) {
 	o := backoffUnitConnection()
 	r := Request{EnforceSnapContext: true, Operations: []Operation{{Code: WriteFull}}, SnapContext: SnapContext{Snapshots: make([]uint64, 1024)}}
-	if err := o.validateEnforceSnapContext(r); !errors.Is(err, wire.ErrLimit) {
+	if err := o.checkOptions(r); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("snapshot frame bound ignored", err)
 	}
 	r.EnforceSnapContext = false
-	if err := o.validateEnforceSnapContext(r); err != nil {
+	if err := o.checkOptions(r); err != nil {
 		t.Fatal("false changed ordinary preflight", err)
 	}
 	for _, ops := range [][]Operation{{{Code: WriteFull}}, {{Code: Rollback, Snapshot: 4}}, {{Code: Call, Class: ClassInput{Mode: CallWrite}}}} {
-		if err := o.validateEnforceSnapContext(Request{EnforceSnapContext: true, Operations: ops}); err != nil {
+		if err := o.checkOptions(Request{EnforceSnapContext: true, Operations: ops}); err != nil {
 			t.Fatal("valid writing mode refused", ops, err)
 		}
 	}

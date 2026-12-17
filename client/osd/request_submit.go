@@ -36,33 +36,13 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	if err := o.validatePlacement(request); err != nil {
 		return result, err
 	}
-	if err := o.validateChecksumCompound(request); err != nil {
-		return result, err
-	}
-	if err := o.validateErasureReexecution(request); err != nil {
-		return result, err
-	}
-	if err := o.validateSetChunk(request); err != nil {
-		return result, err
-	}
-	if err := o.validateIgnoreCache(request); err != nil {
-		return result, err
-	}
-	if err := o.validateCacheOperation(request); err != nil {
-		return result, err
-	}
-	if err := o.validateCopyFromCacheFlags(request); err != nil {
-		return result, err
-	}
-	if err := o.validateTierOperation(request); err != nil {
-		return result, err
-	}
-	if err := o.validateEnforceSnapContext(request); err != nil {
-		return result, err
-	}
 	request.Placement = cloneOSDPlacement(request.Placement)
 	if len(request.Operations) == 0 || len(request.Operations) > osdproto.MaxOperations {
 		return result, osdproto.ErrRequest
+	}
+	input, err := o.requestInput(request)
+	if err != nil {
+		return result, err
 	}
 	for _, op := range request.Operations {
 		if osdproto.IsWatchOperation(uint16(op.Code)) {
@@ -72,6 +52,10 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 		} else if owner != nil {
 			return result, cephosd.ErrOperation
 		}
+	}
+	prepared, err := o.prepare(input, request.Placement)
+	if err != nil {
+		return result, err
 	}
 	select {
 	case c.core.Calls <- struct{}{}:
@@ -108,49 +92,8 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 		}
 		fixedTID = prior.Transaction
 	}
-	if err := osdOmapEntryBound(request.Operations, c.options.MaxFrameSize); err != nil {
-		return result, err
-	}
-	input := osdproto.Request{
-		ClientInc:        request.ClientIncarnation,
-		MTimeSeconds:     request.ModificationTime.Seconds,
-		MTimeNanoseconds: request.ModificationTime.Nanoseconds,
-		MapEpoch:         request.MapEpoch, Object: request.Object.Name, Hash: request.Object.Hash,
-		Locator:    cephosd.Locator{Pool: request.Object.Pool, Key: request.Object.Key, Namespace: request.Object.Namespace, Hash: -1},
-		Operations: make([]osdproto.Operation, len(request.Operations)),
-		ReadSnap:   request.ReadSnapshot, SnapSeq: request.SnapContext.Sequence, Snaps: request.SnapContext.Snapshots, OrderSnap: request.OrderSnapshots, EnforceSnapContext: request.EnforceSnapContext, FullTry: request.FullTry, FullForce: request.FullForce, BalanceReads: request.BalanceReads, LocalizeReads: request.LocalizeReads, IgnoreRedirect: request.IgnoreRedirect, OrderReadsWrites: request.OrderReadsWrites, SkipRWLocks: request.SkipRWLocks, IgnoreCache: request.IgnoreCache, IgnoreOverlay: request.IgnoreOverlay, RetryAttempt: request.RetryAttempt}
-	for i, op := range request.Operations {
-		if (op.Code == SetRedirect) != (op.Redirect != RedirectInput{}) || op.Code == SetRedirect && op.CopyFrom != (CopyFromInput{}) {
-			return result, fmt.Errorf("%w: a redirect target belongs to OSDSetRedirect alone", osdproto.ErrRequest)
-		}
-		w := wireOperation(op)
-		w.AllocHint = osdproto.AllocHintInput{ExpectedObjectSize: op.AllocHint.ExpectedObjectSize, ExpectedWriteSize: op.AllocHint.ExpectedWriteSize, Flags: uint32(op.AllocHint.Flags)}
-		w.Watch = op.Watch
-		w.SparseRead = osdproto.SparseReadInput{MaxOutputBytes: op.SparseRead.MaxOutputBytes}
-		w.MapExt = osdproto.MapExtInput{MaxOutputBytes: op.MapExt.MaxOutputBytes}
-		w.Checksum = op.Checksum
-		w.ListWatchers = osdproto.ListWatchersInput{MaxOutputBytes: op.ListWatchers.MaxOutputBytes}
-		w.CopyFrom = copyFromWireInput(op)
-		w.SetChunk = setChunkWireInput(op)
-		w.Snap, w.ListSnaps = op.Snapshot, osdproto.ListSnapsInput{MaxOutputBytes: op.ListSnapshots.MaxOutputBytes}
-		input.Operations[i] = w
-	}
-	var m message.Message
-	var err error
-	if request.Placement != nil {
-		p := request.Placement.PG
-		if c.options.OSDProfile.RequestV9() {
-			m, err = osdproto.EncodeRequestV9(osdproto.RoutedRequest{Request: input, PG: osdproto.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)
-		} else {
-			m, err = osdproto.EncodeRequestV8(osdproto.RoutedRequest{Request: input, PG: osdproto.PG{Pool: p.Pool, Seed: p.Seed}, Shard: request.Placement.wireShard()}, o.features, c.options.MaxFrameSize)
-		}
-	} else {
-		m, err = osdproto.EncodeRequest(input, o.features, c.options.MaxFrameSize)
-	}
+	m, err := prepared.Encode()
 	if err != nil {
-		if errors.Is(err, osdproto.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
-		}
 		return result, err
 	}
 	var reply message.Message

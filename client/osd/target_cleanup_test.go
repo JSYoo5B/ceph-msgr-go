@@ -14,7 +14,11 @@ func TestFailedSetupHoldsOSDSlotDuringCleanup(t *testing.T) {
 	c := &client.Core{Ctx: t.Context()}
 	var slots client.Registry[int32, *Connection]
 	local, peer := net.Pipe()
-	defer peer.Close()
+	defer func() {
+		if err := peer.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	observed := false
 	open := func(id int32, setup func(context.Context, *Connection) error) error {
 		_, err := client.OpenTarget(t.Context(), c, &slots, id, ceph.Address{}, 1, ErrTargetChanged, ErrConnectionLimit, nil, func(ctx context.Context, cancel context.CancelFunc, g uint64) *Connection {

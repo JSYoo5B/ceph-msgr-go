@@ -100,21 +100,21 @@ func TestOSDIgnoreCacheExplicitScopeAndOrdinaryRequests(t *testing.T) {
 	o.features |= osdproto.FeatureCachePool
 	for _, code := range []Opcode{Stat, Read, WriteFull, Delete} {
 		r := Request{IgnoreCache: true, Operations: []Operation{{Code: code}}, ReadSnapshot: cephosd.NoSnap}
-		if err := o.validateIgnoreCache(r); err != nil {
+		if err := o.checkOptions(r); err != nil {
 			t.Fatal("supported head operation refused", code, err)
 		}
 		r.Placement = &Placement{Erasure: true}
-		if err := o.validateIgnoreCache(r); err == nil {
+		if err := o.checkOptions(r); err == nil {
 			t.Fatal("EC bypass admitted")
 		}
 		r.IgnoreCache = false
-		if err := o.validateIgnoreCache(r); err != nil {
+		if err := o.checkOptions(r); err != nil {
 			t.Fatal("ordinary EC request policy changed", err)
 		}
 	}
 	o.client.options.EnableOSDCachePools = false
 	o.features = 0
-	if err := o.validateIgnoreCache(Request{Operations: []Operation{{Code: Append}}, RetryAttempt: 1}); err != nil {
+	if err := o.checkOptions(Request{Operations: []Operation{{Code: Append}}, RetryAttempt: 1}); err != nil {
 		t.Fatal("ordinary request validation changed", err)
 	}
 }
@@ -349,10 +349,10 @@ func TestOSDCacheOperationPreflight(t *testing.T) {
 		o.client.options.EnableOSDCachePools = true
 		o.features |= osdproto.FeatureCachePool
 		r.Operations = []Operation{{Code: code}}
-		if err := o.validateIgnoreCache(r); err != nil {
+		if err := o.checkOptions(r); err != nil {
 			t.Fatal("IgnoreCache preflight refused a cache operation", code, err)
 		}
-		if err := o.validateCacheOperation(r); err != nil {
+		if err := o.checkOptions(r); err != nil {
 			t.Fatal("native cache flag set refused", code, err)
 		}
 		for name, edit := range map[string]func(*Connection, *Request){
@@ -369,16 +369,16 @@ func TestOSDCacheOperationPreflight(t *testing.T) {
 			o.client.options.EnableOSDCachePools = true
 			o.features |= osdproto.FeatureCachePool
 			edit(o, &r)
-			if err := o.validateCacheOperation(r); err == nil {
+			if err := o.checkOptions(r); err == nil {
 				t.Fatal("invalid cache request passed preflight", code, name)
 			}
 		}
 	}
 	o := backoffUnitConnection()
-	if err := o.validateCacheOperation(Request{Operations: []Operation{{Code: Read}}}); err != nil {
+	if err := o.checkOptions(Request{Operations: []Operation{{Code: Read}}}); err != nil {
 		t.Fatal("ordinary request policy changed", err)
 	}
-	if err := o.validateCacheOperation(Request{Operations: []Operation{{Code: Read}}, IgnoreOverlay: true}); err == nil {
+	if err := o.checkOptions(Request{Operations: []Operation{{Code: Read}}, IgnoreOverlay: true}); err == nil {
 		t.Fatal("IgnoreOverlay admitted outside a cache operation")
 	}
 }

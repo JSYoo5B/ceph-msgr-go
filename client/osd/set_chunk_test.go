@@ -22,18 +22,18 @@ func setChunkTestOperation() Operation {
 }
 
 func TestOSDSetChunkPreflight(t *testing.T) {
-	o := backoffUnitConnection()
+
 	good := Request{MapEpoch: 17, Object: Object{Pool: 7, Name: "object"}, Operations: []Operation{setChunkTestOperation()}}
 	// SET_CHUNK on a plain pool needs neither EnableOSDCachePools nor bit 35.
-	if err := o.validateSetChunk(good); err != nil {
+	if err := checkChunkInput(good); err != nil {
 		t.Fatal("native SET_CHUNK shape refused", err)
 	}
 	for _, r := range []Request{{Operations: []Operation{{Code: Read, Length: 1}}}, {Operations: []Operation{{Code: CacheFlush}}}} {
-		if err := o.validateSetChunk(r); err != nil {
+		if err := checkChunkInput(r); err != nil {
 			t.Fatal("request without SET_CHUNK changed", err)
 		}
 	}
-	if err := o.validateSetChunk(Request{Operations: []Operation{{Code: Read, Length: 1, Chunk: ChunkInput{SourceLength: 1}}}}); !errors.Is(err, osdproto.ErrRequest) {
+	if err := checkChunkInput(Request{Operations: []Operation{{Code: Read, Length: 1, Chunk: ChunkInput{SourceLength: 1}}}}); !errors.Is(err, osdproto.ErrRequest) {
 		t.Fatal("chunk input admitted outside OSDSetChunk", err)
 	}
 }

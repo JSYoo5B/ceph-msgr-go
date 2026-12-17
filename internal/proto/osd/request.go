@@ -31,28 +31,11 @@ type PreparedRequest struct {
 // PrepareRequest checks the selected envelope, operation policy and budgets
 // before allocating the wire message.
 func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint16) (PreparedRequest, error) {
-	switch version {
-	case 6:
-		if features&(featureObjectLocator|featurePGID64) != featureObjectLocator|featurePGID64 || features&featureNewOSDOp != 0 || features&featureNewOSDReply != 0 {
-			return PreparedRequest{}, ErrFeatures
-		}
-
+	if version == 9 && r.Shard != -1 {
+		return PreparedRequest{}, ErrRequest
+	}
+	if version == 6 {
 		r.Shard = -1
-		r.PG = PG{Pool: uint64(r.Locator.Pool), Seed: r.Hash}
-	case 8:
-		if features&(featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask) != featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask || features&featureServerSquidMask == featureServerSquidMask {
-			return PreparedRequest{}, ErrFeatures
-		}
-
-	case 9:
-		if !v9RequestFeatures(features) {
-			return PreparedRequest{}, ErrFeatures
-		}
-		if r.Shard != -1 {
-			return PreparedRequest{}, ErrRequest
-		}
-	default:
-		return PreparedRequest{}, ErrFeatures
 	}
 	if limit == 0 {
 		limit = wire.DefaultLimit
@@ -93,6 +76,26 @@ func PrepareRequest(r RoutedRequest, features uint64, limit uint32, version uint
 	}
 	if (r.IgnoreCache || IsSetChunk(r.Operations) || IsTierRequest(r.Operations)) && r.Shard != -1 {
 		return PreparedRequest{}, ErrRequest
+	}
+	switch version {
+	case 6:
+		if features&(featureObjectLocator|featurePGID64) != featureObjectLocator|featurePGID64 || features&featureNewOSDOp != 0 || features&featureNewOSDReply != 0 {
+			return PreparedRequest{}, ErrFeatures
+		}
+
+		r.Shard = -1
+		r.PG = PG{Pool: uint64(r.Locator.Pool), Seed: r.Hash}
+	case 8:
+		if features&(featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask) != featureObjectLocator|featurePGID64|featureNewOSDOp|featureResendOnSplitMask || features&featureServerSquidMask == featureServerSquidMask {
+			return PreparedRequest{}, ErrFeatures
+		}
+
+	case 9:
+		if !v9RequestFeatures(features) {
+			return PreparedRequest{}, ErrFeatures
+		}
+	default:
+		return PreparedRequest{}, ErrFeatures
 	}
 	if r.PG.Pool > math.MaxInt64 || r.PG.Pool != uint64(r.Locator.Pool) || r.Shard < -1 || r.MapEpoch == 0 || r.Locator.Pool < 0 || r.Object == "" || r.Locator.Hash != -1 || len(r.Operations) == 0 || len(r.Operations) > MaxOperations {
 		return PreparedRequest{}, ErrRequest
