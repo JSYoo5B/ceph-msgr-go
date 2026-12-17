@@ -12,15 +12,15 @@ import (
 )
 
 func TestObjectBackoffControlRefusesUnownedOrUnboundedRecipe(t *testing.T) {
-	three := profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore"}
+	three := profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore"}
 	for _, test := range []struct {
 		name, input string
 		profile     profile
 	}{
-		{"legacy profile", "1 prepare", profile{osd: "1", osdProfile: "legacy-v6", osdReplicas: "3", osdStore: "bluestore"}},
-		{"no OSD", "1 prepare", profile{osd: "0", osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore"}},
-		{"single replica", "1 prepare", profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "1", osdStore: "bluestore"}},
-		{"memstore", "1 prepare", profile{osd: "1", osdProfile: "replicated-pg-reply-v8", osdReplicas: "3", osdStore: "memstore"}},
+		{"legacy profile", "1 prepare", profile{osd: true, osdProfile: "legacy-v6", osdReplicas: "3", osdStore: "bluestore"}},
+		{"no OSD", "1 prepare", profile{osd: false, osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore"}},
+		{"single replica", "1 prepare", profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "1", osdStore: "bluestore"}},
+		{"memstore", "1 prepare", profile{osd: true, osdProfile: "replicated-pg-reply-v8", osdReplicas: "3", osdStore: "memstore"}},
 		{"unsupported action", "1 reset", three},
 		{"extra argument", "1 prepare outside", three},
 		{"missing action", "1", three},

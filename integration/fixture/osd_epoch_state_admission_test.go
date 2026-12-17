@@ -111,17 +111,17 @@ func TestOSDEpochStateControlsRefuseNonExactSelections(t *testing.T) {
 // the modes of e2d4b01, all of which the oracle still has. This test names only
 // its own two modes, so a mode another change adds needs no edit here.
 func TestOSDEpochStateOracleModesAdmission(t *testing.T) {
-	for _, mode := range legacyOwnedPoolModes {
+	for _, mode := range requiredPoolModes {
 		if !oracleModes[mode] {
 			t.Fatal("a mode of the legacy admission proof is gone from the oracle", mode)
 		}
 	}
-	if !slices.IsSorted(legacyOwnedPoolModes) {
+	if !slices.IsSorted(requiredPoolModes) {
 		t.Fatal("legacy pool modes are not sorted")
 	}
 	added := []string{"pgstate", "watchers"}
 	for _, mode := range added {
-		if !oracleModes[mode] || slices.Contains(legacyOwnedPoolModes, mode) {
+		if !oracleModes[mode] || slices.Contains(requiredPoolModes, mode) {
 			t.Fatal("the epoch-state oracle mode is not a mode added after the migration", mode)
 		}
 	}
@@ -140,7 +140,7 @@ func TestOSDEpochStateOracleModesAdmission(t *testing.T) {
 		if !nativePoolModeAllowed(widthProfile, oracleModes, mode) {
 			t.Fatal("the epoch-state control was refused its oracle mode", mode)
 		}
-		if nativePoolModeAllowed(coldProfile, oracleModes, mode) || nativePoolModeAllowed(profile{osd: "0"}, oracleModes, mode) {
+		if nativePoolModeAllowed(coldProfile, oracleModes, mode) || nativePoolModeAllowed(profile{osd: false}, oracleModes, mode) {
 			t.Fatal("a fixture without OSDs was admitted the oracle mode", mode)
 		}
 	}

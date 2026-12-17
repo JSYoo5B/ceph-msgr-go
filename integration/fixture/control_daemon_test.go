@@ -31,7 +31,7 @@ func TestDaemonControlAdmitsOnlyStoppingTheCommandFixtureMDS(t *testing.T) {
 		return p
 	}
 	commands := load(nil)
-	if commands.mdsCommands != "1" || !commands.daemonControlAdmitted("mds", "stop") {
+	if !commands.mdsCommands || !commands.daemonControlAdmitted("mds", "stop") {
 		t.Fatal("the public MDS command acceptance cannot stop its MDS")
 	}
 	for _, action := range []string{"pause", "start", "kill", ""} {

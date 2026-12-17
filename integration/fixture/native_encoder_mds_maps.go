@@ -13,7 +13,7 @@ import (
 func closedMDSMapEncoderSpec(spec nativeEncoderSpec) bool {
 	return spec.command == mdsMapEncoderSpec.command && spec.wrapper == mdsMapEncoderSpec.wrapper &&
 		spec.driver == mdsMapEncoderSpec.driver && slices.Equal(spec.names, mdsMapEncoderSpec.names) &&
-		spec.mdsMaps && !spec.mdsSessions && !spec.mdsRequests && !spec.mdsCaps && !spec.mdsReconnect && spec.requests == 0 && spec.events == 0 && !spec.controls &&
+		spec.kind == encodeMdsMaps && spec.requests == 0 && spec.events == 0 && !spec.controls &&
 		spec.requestVersion == 0 && !spec.mixedV8 && spec.replyVersion == 0
 }
 

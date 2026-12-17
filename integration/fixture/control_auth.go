@@ -94,7 +94,7 @@ func (c *fixtureCluster) controlManagerAuthRequest(ctx context.Context, out stri
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 3 && (len(fields) != 4 || fields[3] != "expiry") || c.profile.nativeMgrPreparation != "1" {
+		if len(fields) != 3 && (len(fields) != 4 || fields[3] != "expiry") || !c.profile.nativeMgrPreparation {
 			return errors.New("native MGR rejection observation is restricted to its opt-in acceptance fixture")
 		}
 		paused, err := strconv.ParseUint(fields[2], 10, 64)
@@ -162,7 +162,7 @@ func (c *fixtureCluster) controlManagerKeyringRequest(ctx context.Context, out s
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || !shortTicketGateLabels[fields[1]] || c.profile.shortTickets != "1" {
+		if len(fields) != 2 || !shortTicketGateLabels[fields[1]] || !c.profile.shortTickets {
 			return errors.New("native MGR keyring gate is restricted to the short-ticket fixture")
 		}
 		if err = c.verifyShortTicketGate(ctx, out, fields[1]); err != nil {

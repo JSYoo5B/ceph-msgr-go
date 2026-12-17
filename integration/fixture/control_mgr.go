@@ -102,7 +102,7 @@ func (c *fixtureCluster) controlManagerFailoverRequest(ctx context.Context, out 
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || fields[1] != "ready" || c.profile.mgrCount != "2" || c.profile.authEpoch == "1" || c.profile.idleSessions == "1" || c.profile.shortTickets == "1" || c.profile.expireTickets == "1" || c.profile.modeRejection != "" {
+		if len(fields) != 2 || fields[1] != "ready" || c.profile.mgrCount != "2" || c.profile.authEpoch || c.profile.idleSessions || c.profile.shortTickets || c.profile.expireTickets || c.profile.modeRejection != "" {
 			return errors.New("invalid ordinary MGR failover preparation request")
 		}
 		if err = c.prepareManagerFailover(ctx, out); err != nil {

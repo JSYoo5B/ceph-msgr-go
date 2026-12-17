@@ -23,7 +23,7 @@ func TestMDSCephFSRanksReplayClosedProfile(t *testing.T) {
 		env := mdsCephFSRanksReplayProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSCephFSRanksReplayIntegration$" || p.mdsCephFSRanks != "1" || p.mdsCephFSRanksReplay != "1" || p.cleanupBudget() != 4*time.Minute ||
+		if err != nil || p.testRun != "^TestCephMDSCephFSRanksReplayIntegration$" || !p.mdsCephFSRanks || !p.mdsCephFSRanksReplay || p.cleanupBudget() != 4*time.Minute ||
 			!p.mdsPublicClient() || !p.mdsFreshOSDAllowed() {
 			t.Fatal("standby-replay extension did not select its isolated fixture", p, err)
 		}
@@ -39,7 +39,7 @@ func TestMDSCephFSRanksReplayClosedProfile(t *testing.T) {
 		}
 	}
 	base, err := loadProfile(func(k string) string { return mdsCephFSRanksProfileEnv()[k] })
-	if err != nil || base.mdsCephFSRanksReplay != "0" || base.testRun != "^TestCephMDSCephFSRanksIntegration$" {
+	if err != nil || base.mdsCephFSRanksReplay || base.testRun != "^TestCephMDSCephFSRanksIntegration$" {
 		t.Fatal("the base multi-rank profile changed", base, err)
 	}
 	for _, change := range []map[string]string{

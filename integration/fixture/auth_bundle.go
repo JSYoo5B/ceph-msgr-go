@@ -60,8 +60,8 @@ const (
 
 // authBundleLabels names the profiles allowed to request a bundle.
 var authBundleLabels = map[string]func(profile) bool{
-	"auth-epoch":    func(p profile) bool { return p.authEpoch == "1" },
-	"short-tickets": func(p profile) bool { return p.shortTickets == "1" },
+	"auth-epoch":    func(p profile) bool { return p.authEpoch },
+	"short-tickets": func(p profile) bool { return p.shortTickets },
 }
 
 type authBundleProvenance struct {

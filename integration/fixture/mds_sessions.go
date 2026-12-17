@@ -560,7 +560,7 @@ func (c *fixtureCluster) mdsSessionsWaitDaemonConfig(ctx context.Context, name, 
 
 func (c *fixtureCluster) prepareMDSSessions(ctx context.Context, out string) error {
 	p := c.profile
-	if p.mdsSessions != "1" || p.mdsFresh != "1" || p.mdsCommands == "1" || p.osdProfile != "legacy-v6" || c.mdsFresh == nil || c.mdsFresh.fs == nil || c.mdsSessions != nil {
+	if !p.mdsSessions || !p.mdsFresh || p.mdsCommands || p.osdProfile != "legacy-v6" || c.mdsFresh == nil || c.mdsFresh.fs == nil || c.mdsSessions != nil {
 		return errors.New("invalid MDS sessions preparation scope")
 	}
 	s := c.mdsFresh
@@ -653,7 +653,7 @@ func (c *fixtureCluster) mdsSessionsRecord(m *mdsSessionsMutation, state string,
 
 func (c *fixtureCluster) mdsSessionsControl(ctx context.Context, out string, fields []string) (resultErr error) {
 	s, x := c.mdsFresh, c.mdsSessions
-	if c.profile.mdsSessions != "1" || c.profile.mdsFresh != "1" || s == nil || s.fs == nil || x == nil || s.out != out || x.out != out {
+	if !c.profile.mdsSessions || !c.profile.mdsFresh || s == nil || s.fs == nil || x == nil || s.out != out || x.out != out {
 		return errors.New("invalid owned MDS sessions control scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, 90*time.Second)

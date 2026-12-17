@@ -255,7 +255,7 @@ func TestRBDJournalLostAppendSelectorIsExclusive(t *testing.T) {
 	}
 	// Without the RBD opt-in the selector matches a test no fixture serves.
 	delete(base, "CEPH_MSGR_TEST_RBD")
-	if p, err := load(rbdJournalLostAppendSelector); err == nil && p.rbdBase == "1" {
+	if p, err := load(rbdJournalLostAppendSelector); err == nil && p.rbdBase {
 		t.Fatal("lost-append selector enabled the RBD fixture by itself")
 	}
 	for _, action := range rbdJournalLostAppendActions {
@@ -932,7 +932,7 @@ func TestRBDJournalNativeOutputShapeIsClosed(t *testing.T) {
 	if _, err := decodeRBDJournalNative("replay", token, 9, plan, encode(replay)); err == nil {
 		t.Fatal("replay output with concurrent phases admitted")
 	}
-	if err := (&fixtureCluster{profile: profile{rbdBase: "1"}}).rbdJournalControl(t.Context(), t.TempDir(), []string{"1", token, "setup"}); err == nil {
+	if err := (&fixtureCluster{profile: profile{rbdBase: true}}).rbdJournalControl(t.Context(), t.TempDir(), []string{"1", token, "setup"}); err == nil {
 		t.Fatal("journal control admitted without a prepared scope")
 	}
 }

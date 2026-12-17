@@ -448,7 +448,7 @@ func ciSelection(sources map[string]string, scenarios []ciScenario) ([]ciTestSel
 			label, name := ciSplitKey(rows[index].Test)
 			// A routed row selects only the RGW checkpoints, every other
 			// row only the suites the controller runs on its fixture.
-			if ciRoutedSuite(label) != (p.rgwNative == "1") || !selector.MatchString(name) || part != nil && !part[rows[index].Test] {
+			if ciRoutedSuite(label) != (p.rgwNative) || !selector.MatchString(name) || part != nil && !part[rows[index].Test] {
 				continue
 			}
 			matches++

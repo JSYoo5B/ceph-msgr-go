@@ -96,13 +96,13 @@ func buildTests(ctx context.Context, project, out, arch string, p profile) error
 	goos, goarch, cgo := "linux", arch, "0"
 	if p.runtime == "host" {
 		goos, goarch = runtime.GOOS, runtime.GOARCH
-		if p.race == "1" {
+		if p.race {
 			cgo = "1"
 		}
 	}
 	for _, suite := range nativeSuites {
 		args := []string{"test", "-c", "-o", filepath.Join(out, suite.name+".test")}
-		if p.race == "1" {
+		if p.race {
 			args = append(args, "-race")
 		}
 		args = append(args, "./"+suite.pkg)

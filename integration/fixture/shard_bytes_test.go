@@ -211,7 +211,7 @@ func TestShardBytesCaptureAdmission(t *testing.T) {
 	if err := writeRequestFile(out, "capture-osd-shard-bytes", "7 \n"); err != nil {
 		t.Fatal(err)
 	}
-	c := &fixtureCluster{profile: profile{osd: "1", osdStore: "bluestore", osdReplicas: "4", testRun: "^TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration$", capabilities: "osd-erasure-width"}}
+	c := &fixtureCluster{profile: profile{osd: true, osdStore: "bluestore", osdReplicas: "4", testRun: "^TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration$", capabilities: "osd-erasure-width"}}
 	if err := c.controlOSDShardBytesRequest(context.Background(), out); err == nil || !strings.Contains(err.Error(), "exclusive erasure-capacity BlueStore selector") {
 		t.Fatal("unselected capture request:", err)
 	}

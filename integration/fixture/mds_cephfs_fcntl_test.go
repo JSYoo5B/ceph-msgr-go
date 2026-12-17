@@ -22,7 +22,7 @@ func heldFcntlProfile(t *testing.T, selector, capabilities string) (profile, err
 // FCNTL probe action.
 func TestMDSCephFSHeldFcntlCapabilityAdmission(t *testing.T) {
 	p, err := heldFcntlProfile(t, mdsCephFSHeldFcntlSelector, "mds-held-fcntl")
-	if err != nil || p.testRun != mdsCephFSHeldFcntlSelector || p.mdsCephFS != "1" || !p.admits(capMDSHeldFcntl) {
+	if err != nil || p.testRun != mdsCephFSHeldFcntlSelector || !p.mdsCephFS || !p.admits(capMDSHeldFcntl) {
 		t.Fatal("the held-FCNTL acceptance was not admitted on the metadata fixture", p, err)
 	}
 	if err := admitMDSCephFSHeldFcntl("fcntl-probe", p); err != nil {

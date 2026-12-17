@@ -22,7 +22,7 @@ func TestMDSCephFSRanksClosedProfileAndCredentials(t *testing.T) {
 		env := mdsCephFSRanksProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSCephFSRanksIntegration$" || p.mdsCephFSRanks != "1" || p.mdsCephFS != "0" || p.mdsSessions != "0" || p.mdsCommands != "0" ||
+		if err != nil || p.testRun != "^TestCephMDSCephFSRanksIntegration$" || !p.mdsCephFSRanks || p.mdsCephFS || p.mdsSessions || p.mdsCommands ||
 			p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 3*time.Minute {
 			t.Fatal("MDS CephFS ranks did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
@@ -361,7 +361,7 @@ func TestMDSCephFSRanksControlRejectsBeforeNativeWork(t *testing.T) {
 		if err := writeRequestFile(out, "mds-cephfs-ranks", "1 "+strings.Repeat("a1", 16)+" takeover-fire\n"); err != nil {
 			t.Fatal(err)
 		}
-		c := &fixtureCluster{profile: profile{mdsFresh: enabled, mdsCephFSRanks: enabled}}
+		c := &fixtureCluster{profile: profile{mdsFresh: enabled == "1", mdsCephFSRanks: enabled == "1"}}
 		if err := c.controls(context.Background(), out); err == nil || !strings.Contains(err.Error(), "invalid owned MDS CephFS ranks control scope") {
 			t.Fatal("unowned multi-rank mutation reached native work", err)
 		}
@@ -411,7 +411,7 @@ func TestMDSCephFSRanksTakeoverPendingRefusesOrdinaryActions(t *testing.T) {
 
 func TestMDSFreshOracleAcceptsTheMultiRankTopology(t *testing.T) {
 	x := freshNativeFixture()
-	x.p.mdsCephFSRanks = "1"
+	x.p.mdsCephFSRanks = true
 	second := map[string]any{"name": x.name + ".b", "gid": 52, "rank": 1, "state": "up:active", "incarnation": 2, "join_fscid": 1,
 		"addrs": map[string]any{"addrvec": []any{map[string]any{"type": "v2", "addr": "172.18.0.10:6800", "nonce": 18}}}}
 	x.mds["max_mds"], x.mds["in"], x.mds["up"] = 2, []int{0, 1}, map[string]int{"mds_0": 51, "mds_1": 52}

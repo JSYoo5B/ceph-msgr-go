@@ -12,7 +12,7 @@ import (
 func closedMDSReconnectEncoderSpec(spec nativeEncoderSpec) bool {
 	return spec.command == mdsReconnectEncoderSpec.command && spec.wrapper == mdsReconnectEncoderSpec.wrapper &&
 		spec.driver == mdsReconnectEncoderSpec.driver && slices.Equal(spec.names, mdsReconnectEncoderSpec.names) &&
-		spec.mdsReconnect && !spec.mdsMaps && !spec.mdsSessions && !spec.mdsRequests && !spec.mdsCaps && spec.requests == 0 && spec.events == 0 && !spec.controls &&
+		spec.kind == encodeMdsReconnect && spec.requests == 0 && spec.events == 0 && !spec.controls &&
 		spec.requestVersion == 0 && !spec.mixedV8 && spec.replyVersion == 0
 }
 

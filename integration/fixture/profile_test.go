@@ -16,37 +16,37 @@ func TestProfileDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := profile{
-		mdsFresh:             "0",
-		mdsCommands:          "0",
-		mdsSessions:          "0",
-		mdsCephFS:            "0",
-		mdsCephFSRanks:       "0",
-		mdsCephFSRanksReplay: "0",
-		mdsCephFSCompletion:  "0",
-		mdsCephFSData:        "0",
-		rbdBase:              "0",
+		mdsFresh:             false,
+		mdsCommands:          false,
+		mdsSessions:          false,
+		mdsCephFS:            false,
+		mdsCephFSRanks:       false,
+		mdsCephFSRanksReplay: false,
+		mdsCephFSCompletion:  false,
+		mdsCephFSData:        false,
+		rbdBase:              false,
 		image:                "quay.io/ceph/ceph:v20.2.4@sha256:6bb1c8a42fbc0bf87938946990b65174466997bc11c31eb5a323225a779fd8f9",
 		keyType:              "aes256k",
 		serviceCipher:        "aes256k",
 		ipFamily:             "4",
 		mgrCount:             "2",
 		runtime:              "container",
-		race:                 "0",
-		expireTickets:        "0",
-		idleSessions:         "0",
-		authEpoch:            "0",
+		race:                 false,
+		expireTickets:        false,
+		idleSessions:         false,
+		authEpoch:            false,
 		authEpochCycles:      "2",
-		shortTickets:         "0",
-		nativeMgrPreparation: "0",
-		monPing:              "0",
-		osdCachePools:        "0", mgrService: "0",
+		shortTickets:         false,
+		nativeMgrPreparation: false,
+		monPing:              false,
+		osdCachePools:        false, mgrService: false,
 		connectionMode: "secure",
-		mappedIPv6:     "0",
-		osd:            "0",
+		mappedIPv6:     false,
+		osd:            false,
 		osdStore:       "memstore",
 		osdReplicas:    "1",
 		osdProfile:     "legacy-v6",
-		rgwNative:      "0",
+		rgwNative:      false,
 		testRun:        "^TestCeph.*Integration$",
 		defaultRun:     "^TestCeph.*Integration$",
 		testTimeout:    "10m",
@@ -94,7 +94,7 @@ func TestCompressionOfferCatalogProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.testRun != "^TestCephMsgrCompressionOfferIntegration$" ||
-		p.connectionMode != "crc" || p.osd != "1" || p.keyType != "aes" || p.serviceCipher != "aes" ||
+		p.connectionMode != "crc" || !p.osd || p.keyType != "aes" || p.serviceCipher != "aes" ||
 		p.ipFamily != "4" || p.runtime != "host" || p.osdStore != "bluestore" ||
 		p.osdProfile != "legacy-v6" || p.osdReplicas != "1" || p.image != profileDefaultImage {
 		t.Fatalf("compression-offer profile = %#v", p)
@@ -532,6 +532,36 @@ func TestContainerEnvironmentNamesOnlyFixtureInputs(t *testing.T) {
 		}
 		if _, err := loadEnvironmentProfile(reported); err != nil {
 			t.Fatalf("the container environment of %v is not admitted: %v", environ, err)
+		}
+	}
+}
+
+func TestExclusiveFixtureModes(t *testing.T) {
+	modes := []string{"AUTH_EPOCH", "EXPIRE_TICKETS", "IDLE_SESSIONS", "SHORT_TICKETS", "OSD", "NATIVE_MGR_PREPARATION", "MON_PING"}
+	for i, left := range modes {
+		for _, right := range modes[i+1:] {
+			if _, err := loadProfile(func(k string) string {
+				if k == "CEPH_MSGR_TEST_"+left || k == "CEPH_MSGR_TEST_"+right {
+					return "1"
+				}
+				return ""
+			}); err == nil {
+				t.Errorf("admitted %s with %s", left, right)
+			}
+		}
+	}
+	if !strings.Contains(fixtureBootstrapConfig(profile{idleSessions: true, mdsFresh: true}), "mon_allow_pool_delete = true") {
+		t.Fatal("idle timing erased pool policy")
+	}
+	for _, tc := range []struct {
+		p    profile
+		want string
+	}{
+		{profile{mgrCount: "0"}, "0 MGR, 0 OSD"},
+		{profile{mgrCount: "2", osd: true, osdReplicas: "3"}, "2 MGR, 3 OSD"},
+	} {
+		if got := tc.p.topologyDescription(); !strings.Contains(got, tc.want) {
+			t.Error(got)
 		}
 	}
 }

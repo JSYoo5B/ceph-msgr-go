@@ -338,7 +338,7 @@ func TestMDSRequestNativeProofClosedClassesAndCorruptions(t *testing.T) {
 		})
 	}
 	for _, edit := range []func(*nativeEncoderSpec){
-		func(s *nativeEncoderSpec) { s.mdsRequests = false }, func(s *nativeEncoderSpec) { s.mdsSessions = true }, func(s *nativeEncoderSpec) { s.mdsMaps = true },
+		func(s *nativeEncoderSpec) { s.kind = osdEncoder }, func(s *nativeEncoderSpec) { s.kind = encodeMdsSessions }, func(s *nativeEncoderSpec) { s.kind = encodeMdsMaps },
 		func(s *nativeEncoderSpec) { s.command = "encode-arbitrary" }, func(s *nativeEncoderSpec) { s.names = s.names[1:] },
 		func(s *nativeEncoderSpec) { s.requests = 1 }, func(s *nativeEncoderSpec) { s.events = 1 }, func(s *nativeEncoderSpec) { s.controls = true },
 		func(s *nativeEncoderSpec) { s.requestVersion = 8 }, func(s *nativeEncoderSpec) { s.replyVersion = 8 }, func(s *nativeEncoderSpec) { s.mixedV8 = true },
@@ -375,7 +375,7 @@ func TestMDSRequestNativeProofClosedClassesAndCorruptions(t *testing.T) {
 			t.Fatal("retained proof no longer admitted by its own suite", retained.spec.command, err)
 		}
 		flagged := retained.spec
-		flagged.mdsRequests = true
+		flagged.kind = encodeMdsRequests
 		if _, err = readNativeEncoderProofFor(path, proofHash, flagged); err == nil {
 			t.Fatal("request flag admitted on another MDS suite", retained.spec.command)
 		}

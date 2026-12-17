@@ -17,19 +17,19 @@ func readNativeEncoderProof(path, wrapperHash string) (map[string]any, error) {
 }
 
 func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec) (map[string]any, error) {
-	if spec.mdsMaps && !closedMDSMapEncoderSpec(spec) {
+	if spec.kind == encodeMdsMaps && !closedMDSMapEncoderSpec(spec) {
 		return nil, errors.New("unsupported native MDS map encoder specification")
 	}
-	if spec.mdsSessions && !closedMDSSessionEncoderSpec(spec) {
+	if spec.kind == encodeMdsSessions && !closedMDSSessionEncoderSpec(spec) {
 		return nil, errors.New("unsupported native MDS session encoder specification")
 	}
-	if spec.mdsRequests && !closedMDSRequestEncoderSpec(spec) {
+	if spec.kind == encodeMdsRequests && !closedMDSRequestEncoderSpec(spec) {
 		return nil, errors.New("unsupported native MDS request encoder specification")
 	}
-	if spec.mdsCaps && !closedMDSCapsEncoderSpec(spec) {
+	if spec.kind == encodeMdsCaps && !closedMDSCapsEncoderSpec(spec) {
 		return nil, errors.New("unsupported native MDS capability encoder specification")
 	}
-	if spec.mdsReconnect && !closedMDSReconnectEncoderSpec(spec) {
+	if spec.kind == encodeMdsReconnect && !closedMDSReconnectEncoderSpec(spec) {
 		return nil, errors.New("unsupported native MDS reconnect encoder specification")
 	}
 	f, err := os.Open(path)
@@ -57,7 +57,7 @@ func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec)
 	if spec.command != mutationEncoderSpec.command && proof["native_payload_decoder_verified"] != true {
 		return nil, errors.New("native proof lacks its independent decoder receipt")
 	}
-	if spec.mdsMaps || spec.mdsSessions || spec.mdsRequests || spec.mdsCaps || spec.mdsReconnect {
+	if spec.kind != osdEncoder {
 		if err := validateNativeMDSMapSourceProof(proof); err != nil {
 			return nil, err
 		}
@@ -74,7 +74,7 @@ func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec)
 		// Only the capability suite carries a (possibly empty) middle segment,
 		// and only the reconnect suite an empty front (its payload is data).
 		names := []string{"header", "front", "data"}
-		if spec.mdsCaps {
+		if spec.kind == encodeMdsCaps {
 			names = []string{"header", "front", "middle", "data"}
 		}
 		segments := make(map[string][]byte, len(names))
@@ -83,36 +83,36 @@ func readNativeEncoderProofFor(path, wrapperHash string, spec nativeEncoderSpec)
 			data, err := hex.DecodeString(h)
 			number, numeric := fixture[segment+"_bytes"].(json.Number)
 			count, countErr := number.Int64()
-			if !ok || err != nil || !numeric || countErr != nil || count != int64(len(data)) || segment == "front" && (len(data) == 0) != spec.mdsReconnect || segment == "header" && len(data) != 41 {
+			if !ok || err != nil || !numeric || countErr != nil || count != int64(len(data)) || segment == "front" && (len(data) == 0) != (spec.kind == encodeMdsReconnect) || segment == "header" && len(data) != 41 {
 				return nil, fmt.Errorf("native proof has invalid %s %s bytes", name, segment)
 			}
 			segments[segment] = data
 		}
-		if spec.mdsMaps {
+		if spec.kind == encodeMdsMaps {
 			if err := validateNativeMDSMapFixture(name, fixture, segments); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		if spec.mdsSessions {
+		if spec.kind == encodeMdsSessions {
 			if err := validateNativeMDSSessionFixture(name, fixture, segments); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		if spec.mdsRequests {
+		if spec.kind == encodeMdsRequests {
 			if err := validateNativeMDSRequestFixture(name, fixture, segments); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		if spec.mdsCaps {
+		if spec.kind == encodeMdsCaps {
 			if err := validateNativeMDSCapsFixture(name, fixture, segments); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		if spec.mdsReconnect {
+		if spec.kind == encodeMdsReconnect {
 			if err := validateNativeMDSReconnectFixture(name, fixture, segments); err != nil {
 				return nil, err
 			}

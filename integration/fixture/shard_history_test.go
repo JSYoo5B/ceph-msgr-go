@@ -336,7 +336,7 @@ func shardHistoryRows(t *testing.T) map[string][2]string {
 }
 
 func TestShardHistoryCaptureAdmission(t *testing.T) {
-	base := profile{osd: "1", osdStore: "bluestore", osdProfile: "replicated-pg-v8"}
+	base := profile{osd: true, osdStore: "bluestore", osdProfile: "replicated-pg-v8"}
 	rows := shardHistoryRows(t)
 	intervals, topologies := 0, map[string]bool{}
 	for selector, declared := range rows {
@@ -372,7 +372,7 @@ func TestShardHistoryCaptureAdmission(t *testing.T) {
 			"three OSDs":         func(p *profile) { p.osdReplicas = "3" },
 			"one OSD":            func(p *profile) { p.osdReplicas = "1" },
 			"MemStore":           func(p *profile) { p.osdStore = "memstore" },
-			"no OSD acceptance":  func(p *profile) { p.osd = "0" },
+			"no OSD acceptance":  func(p *profile) { p.osd = false },
 		} {
 			changed := p
 			change(&changed)
@@ -399,7 +399,7 @@ func TestShardHistoryCaptureAdmission(t *testing.T) {
 	if err := writeRequestFile(out, "capture-osd-shard-history", "7 \n"); err != nil {
 		t.Fatal(err)
 	}
-	c := &fixtureCluster{profile: profile{osd: "1", osdStore: "bluestore", osdReplicas: "4", testRun: "^TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration$", capabilities: "osd-erasure-width"}}
+	c := &fixtureCluster{profile: profile{osd: true, osdStore: "bluestore", osdReplicas: "4", testRun: "^TestCephOSDErasureOptimizedK2M2PrimaryHistoryCalibrationIntegration$", capabilities: "osd-erasure-width"}}
 	if err := c.controlOSDShardHistoryRequest(context.Background(), out); err == nil || !strings.Contains(err.Error(), "exclusive erasure-capacity BlueStore selector") {
 		t.Fatal("unselected capture request:", err)
 	}

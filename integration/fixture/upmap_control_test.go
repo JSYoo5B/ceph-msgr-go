@@ -10,7 +10,7 @@ import (
 )
 
 func TestUpmapTicketWindowKeepsOtherProfiles(t *testing.T) {
-	selected := profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore", mdsFresh: "0", shortTickets: "0", testRun: "^TestCephOSDUpmapIntegration$", capabilities: "osd-long-tickets"}
+	selected := profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore", mdsFresh: false, shortTickets: false, testRun: "^TestCephOSDUpmapIntegration$", capabilities: "osd-long-tickets"}
 	for _, tc := range []struct {
 		name    string
 		change  func(*profile)
@@ -22,11 +22,11 @@ func TestUpmapTicketWindowKeepsOtherProfiles(t *testing.T) {
 		{"two tests", func(p *profile) { p.testRun = "^TestCephOSD(Upmap|ObjectBackoffFailover)Integration$" }, 12 * time.Second, 12 * time.Second},
 		{"whole suite", func(p *profile) { p.testRun = "" }, 12 * time.Second, 12 * time.Second},
 		{"one OSD", func(p *profile) { p.osdReplicas = "1" }, 12 * time.Second, 12 * time.Second},
-		{"no OSD", func(p *profile) { p.osd = "0" }, 12 * time.Second, 12 * time.Second},
+		{"no OSD", func(p *profile) { p.osd = false }, 12 * time.Second, 12 * time.Second},
 		{"other wire profile", func(p *profile) { p.osdProfile = "replicated-pg-reply-v8" }, 12 * time.Second, 12 * time.Second},
 		{"other store", func(p *profile) { p.osdStore = "memstore" }, 12 * time.Second, 12 * time.Second},
-		{"MDS workflow", func(p *profile) { p.mdsFresh = "1" }, 12 * time.Second, 12 * time.Second},
-		{"fractional auth", func(p *profile) { p.shortTickets = "1" }, shortTicketAuthTTL, 12 * time.Second},
+		{"MDS workflow", func(p *profile) { p.mdsFresh = true }, 12 * time.Second, 12 * time.Second},
+		{"fractional auth", func(p *profile) { p.shortTickets = true }, shortTicketAuthTTL, 12 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := selected
@@ -40,16 +40,16 @@ func TestUpmapTicketWindowKeepsOtherProfiles(t *testing.T) {
 }
 
 func TestUpmapControlRejectsUnownedOrUnboundedRecipe(t *testing.T) {
-	valid := profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore"}
+	valid := profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore"}
 	for _, tc := range []struct {
 		name, input string
 		profile     profile
 	}{
-		{"legacy", "1 prepare", profile{osd: "1", osdProfile: "legacy-v6", osdReplicas: "3", osdStore: "bluestore"}},
-		{"no OSD", "1 prepare", profile{osd: "0", osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore"}},
-		{"one daemon", "1 prepare", profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "1", osdStore: "bluestore"}},
-		{"MemStore", "1 prepare", profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "memstore"}},
-		{"MDS fixture", "1 prepare", profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore", mdsFresh: "1"}},
+		{"legacy", "1 prepare", profile{osd: true, osdProfile: "legacy-v6", osdReplicas: "3", osdStore: "bluestore"}},
+		{"no OSD", "1 prepare", profile{osd: false, osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore"}},
+		{"one daemon", "1 prepare", profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "1", osdStore: "bluestore"}},
+		{"MemStore", "1 prepare", profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "memstore"}},
+		{"MDS fixture", "1 prepare", profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore", mdsFresh: true}},
 		{"unbounded action", "1 raw", valid},
 		{"caller pool", "1 prepare outside-pool", valid},
 		{"missing action", "1", valid},

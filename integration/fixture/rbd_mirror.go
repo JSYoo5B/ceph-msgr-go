@@ -68,9 +68,9 @@ const (
 )
 
 func (p profile) rbdMirrorFixture() bool {
-	return p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "1" && p.osdProfile == "legacy-v6" && p.ipFamily == "4" &&
-		p.mappedIPv6 == "0" && p.rbdBase == "0" && p.mdsFresh == "0" && p.osdCachePools == "0" && p.mgrService == "0" &&
-		p.osdSoak == "" && p.monFreeze == "" && p.sparseReadOracle == "" && p.mapExtOracle == "" && p.u64XattrOracle == "" && p.writeSameOracle == ""
+	return p.osd && p.osdStore == "bluestore" && p.osdReplicas == "1" && p.osdProfile == "legacy-v6" && p.ipFamily == "4" &&
+		!p.mappedIPv6 && !p.rbdBase && !p.mdsFresh && !p.osdCachePools && !p.mgrService &&
+		p.osdSoak == "" && !p.monFreeze.set && p.sparseReadOracle == "" && p.mapExtOracle == "" && p.u64XattrOracle == "" && p.writeSameOracle == ""
 }
 
 func (p profile) rbdMirrorSelected() bool {

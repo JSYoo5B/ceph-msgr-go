@@ -151,7 +151,7 @@ func TestRBDLockOwnerLossSelectorIsExclusive(t *testing.T) {
 	}
 	// Without the RBD opt-in the selector matches a test no fixture serves.
 	delete(base, "CEPH_MSGR_TEST_RBD")
-	if p, err := load(rbdLockOwnerLossSelector); err == nil && p.rbdBase == "1" {
+	if p, err := load(rbdLockOwnerLossSelector); err == nil && p.rbdBase {
 		t.Fatal("lock-owner-loss selector enabled the RBD fixture by itself")
 	}
 	plan := rbdLockPlan{Image: "i"}
@@ -861,7 +861,7 @@ func TestRBDLockJournalCarriesThePlan(t *testing.T) {
 		t.Fatal("RBD lock journal differs", string(data), err)
 	}
 	// The control refuses to run outside a prepared RBD scope.
-	if err := (&fixtureCluster{profile: profile{rbdBase: "1"}}).rbdLockControl(t.Context(), dir, []string{"1", token, "setup"}); err == nil {
+	if err := (&fixtureCluster{profile: profile{rbdBase: true}}).rbdLockControl(t.Context(), dir, []string{"1", token, "setup"}); err == nil {
 		t.Fatal("lock control admitted without a prepared scope")
 	}
 }

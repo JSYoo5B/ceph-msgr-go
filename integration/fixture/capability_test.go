@@ -158,7 +158,7 @@ func TestFixtureRefusesCapabilityOutsideItsDeclaration(t *testing.T) {
 	}
 	// A profile built without loadProfile still needs the exact selector.
 	for _, selector := range []string{"", "^TestCephOSD.*Integration$", upmap + "|^TestCephOSDReadIntegration$"} {
-		direct := profile{osd: "1", osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore", testRun: selector, capabilities: "osd-long-tickets"}
+		direct := profile{osd: true, osdProfile: "replicated-pg-v8", osdReplicas: "3", osdStore: "bluestore", testRun: selector, capabilities: "osd-long-tickets"}
 		if direct.declares(capOSDLongTickets) || direct.admits(capOSDLongTickets) {
 			t.Fatal("capability admitted without an exact selector", selector)
 		}
@@ -175,7 +175,7 @@ func TestFixtureRefusesCapabilityOutsideItsDeclaration(t *testing.T) {
 // ciSelectorLine is the selectorRowMark line of one admitted row.
 func ciSelectorLine(id string, p profile) string {
 	routed := "0"
-	if p.rgwNative == "1" {
+	if p.rgwNative {
 		routed = "1"
 	}
 	return fmt.Sprintf("%s %s %s", id, routed, p.testRun)

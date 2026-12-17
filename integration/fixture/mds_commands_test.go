@@ -19,7 +19,7 @@ func TestMDSCommandsClosedProfileAndSeparateCredentials(t *testing.T) {
 		env := mdsCommandsProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSCommandsIntegration$" || p.mdsCommands != "1" || p.osdPGV8() || !p.mdsFreshOSDAllowed() {
+		if err != nil || p.testRun != "^TestCephMDSCommandsIntegration$" || !p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() {
 			t.Fatal("D2 did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		p.mdsFreshIdentity, p.mdsCommandsIdentity = "client.readonly-owned", "client.commands-owned"
@@ -54,13 +54,13 @@ func TestMDSCommandsPoolAndCapabilityContracts(t *testing.T) {
 		t.Fatal("command capability is not the explicit native allow_all contract")
 	}
 	for _, enabled := range []string{"0", "1"} {
-		p := profile{mdsCommands: enabled}
+		p := profile{mdsCommands: enabled == "1"}
 		config := mdsFreshFilesystemConfig(p, name)
 		if config.MetadataPool.PGNum != 16 || config.DataPool.PGNum != 1 || config.MetadataPool.Name != name+"-meta" || config.DataPool.Name != name+"-data" || config.MetadataPool.Replicas != 1 || config.DataPool.Replicas != 1 || config.MetadataPool.NoHashPSPool != (enabled == "1") || config.DataPool.NoHashPSPool != (enabled == "1") {
 			t.Fatal("D2 requires explicit no-HASHPSPOOL pools; existing M0 must retain its profile", config)
 		}
 	}
-	sections := bootstrapSections(t, fixtureBootstrapConfig(profile{mdsFresh: "1", mdsCommands: "1", osd: "1", osdProfile: "legacy-v6"}))
+	sections := bootstrapSections(t, fixtureBootstrapConfig(profile{mdsFresh: true, mdsCommands: true, osd: true, osdProfile: "legacy-v6"}))
 	if sections["global"]["osd_pool_default_flag_hashpspool"] != "false" {
 		t.Fatal("MDS-only public admission fixture inherited HASHPSPOOL", sections)
 	}
@@ -98,7 +98,7 @@ func TestMDSCommandsNativeControlIsClosedAndScoped(t *testing.T) {
 		if err := writeRequestFile(out, "mds-commands-native", "10 "+token+" version\n"); err != nil {
 			t.Fatal(err)
 		}
-		c := &fixtureCluster{profile: profile{mdsCommands: enabled}}
+		c := &fixtureCluster{profile: profile{mdsCommands: enabled == "1"}}
 		if err := c.controls(context.Background(), out); err == nil || !strings.Contains(err.Error(), "invalid owned native MDS command") {
 			t.Fatal("unowned native action reached an external call", err)
 		}

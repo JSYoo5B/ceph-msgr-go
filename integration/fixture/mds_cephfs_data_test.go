@@ -20,8 +20,8 @@ func TestMDSCephFSDataClosedProfileAndCredentials(t *testing.T) {
 		env := mdsCephFSDataProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSCephFSDataIntegration$" || p.mdsCephFSData != "1" || p.mdsCephFSCompletion != "0" || p.mdsCephFS != "0" || p.mdsCephFSRanks != "0" ||
-			p.mdsSessions != "0" || p.mdsCommands != "0" || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 2*time.Minute {
+		if err != nil || p.testRun != "^TestCephMDSCephFSDataIntegration$" || !p.mdsCephFSData || p.mdsCephFSCompletion || p.mdsCephFS || p.mdsCephFSRanks ||
+			p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 2*time.Minute {
 			t.Fatal("MDS CephFS data did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		if active, standby := p.mdsFreshTopology(); active != 1 || standby != 0 {
@@ -285,7 +285,7 @@ func TestMDSCephFSDataControlRejectsBeforeNativeWork(t *testing.T) {
 		if err := writeRequestFile(out, "mds-cephfs-data", "1 "+strings.Repeat("a1", 16)+" layout-set\n"); err != nil {
 			t.Fatal(err)
 		}
-		c := &fixtureCluster{profile: profile{mdsFresh: enabled, mdsCephFSData: enabled}}
+		c := &fixtureCluster{profile: profile{mdsFresh: enabled == "1", mdsCephFSData: enabled == "1"}}
 		if err := c.controls(context.Background(), out); err == nil || !strings.Contains(err.Error(), "invalid owned MDS CephFS data control scope") {
 			t.Fatal("unowned data action reached native work", err)
 		}

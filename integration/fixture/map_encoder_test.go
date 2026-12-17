@@ -204,7 +204,7 @@ func TestMDSMapNativeProofClosedClassesAndCorruptions(t *testing.T) {
 		})
 	}
 	for _, edit := range []func(*nativeEncoderSpec){
-		func(s *nativeEncoderSpec) { s.mdsMaps = false }, func(s *nativeEncoderSpec) { s.command = "encode-arbitrary" },
+		func(s *nativeEncoderSpec) { s.kind = osdEncoder }, func(s *nativeEncoderSpec) { s.command = "encode-arbitrary" },
 		func(s *nativeEncoderSpec) { s.requests = 1 }, func(s *nativeEncoderSpec) { s.events = 1 }, func(s *nativeEncoderSpec) { s.controls = true },
 		func(s *nativeEncoderSpec) { s.requestVersion = 8 }, func(s *nativeEncoderSpec) { s.replyVersion = 8 }, func(s *nativeEncoderSpec) { s.mixedV8 = true },
 	} {

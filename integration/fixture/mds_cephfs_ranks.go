@@ -1098,11 +1098,11 @@ func (c *fixtureCluster) mdsCephFSRanksViews(ctx context.Context, t mdsCephFSRan
 
 func (c *fixtureCluster) prepareMDSCephFSRanks(ctx context.Context, out string) error {
 	p := c.profile
-	if p.mdsCephFSRanks != "1" || p.mdsFresh != "1" || p.mdsCommands == "1" || p.mdsSessions == "1" || p.mdsCephFS == "1" || p.osdProfile != "legacy-v6" || c.mdsFresh == nil || c.mdsFresh.fs == nil || c.mdsCephFSRanks != nil {
+	if !p.mdsCephFSRanks || !p.mdsFresh || p.mdsCommands || p.mdsSessions || p.mdsCephFS || p.osdProfile != "legacy-v6" || c.mdsFresh == nil || c.mdsFresh.fs == nil || c.mdsCephFSRanks != nil {
 		return errors.New("invalid MDS CephFS ranks preparation scope")
 	}
 	s := c.mdsFresh
-	replay := p.mdsCephFSRanksReplay == "1"
+	replay := p.mdsCephFSRanksReplay
 	active, _ := p.mdsFreshTopology()
 	x := &mdsCephFSRanksScope{out: out, plan: mdsCephFSRanksPlanFor(s.token, replay), shape: mdsCephFSRanksShape{Ranks: active}, replay: replay, pinBaseline: map[string]string{},
 		pinApplied: map[string]string{}, pinInode: map[string]uint64{}, owned: map[string]uint64{}}
@@ -1224,7 +1224,7 @@ func (c *fixtureCluster) mdsCephFSRanksRunNative(ctx context.Context, action, pa
 
 func (c *fixtureCluster) mdsCephFSRanksControl(ctx context.Context, out string, fields []string) (resultErr error) {
 	s, x := c.mdsFresh, c.mdsCephFSRanks
-	if c.profile.mdsCephFSRanks != "1" || c.profile.mdsFresh != "1" || s == nil || s.fs == nil || x == nil || s.out != out || x.out != out {
+	if !c.profile.mdsCephFSRanks || !c.profile.mdsFresh || s == nil || s.fs == nil || x == nil || s.out != out || x.out != out {
 		return errors.New("invalid owned MDS CephFS ranks control scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, 110*time.Second)

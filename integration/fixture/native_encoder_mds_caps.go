@@ -14,7 +14,7 @@ import (
 func closedMDSCapsEncoderSpec(spec nativeEncoderSpec) bool {
 	return spec.command == mdsCapsEncoderSpec.command && spec.wrapper == mdsCapsEncoderSpec.wrapper &&
 		spec.driver == mdsCapsEncoderSpec.driver && slices.Equal(spec.names, mdsCapsEncoderSpec.names) &&
-		spec.mdsCaps && !spec.mdsMaps && !spec.mdsSessions && !spec.mdsRequests && !spec.mdsReconnect && spec.requests == 0 && spec.events == 0 && !spec.controls &&
+		spec.kind == encodeMdsCaps && spec.requests == 0 && spec.events == 0 && !spec.controls &&
 		spec.requestVersion == 0 && !spec.mixedV8 && spec.replyVersion == 0
 }
 

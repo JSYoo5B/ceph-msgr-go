@@ -1926,7 +1926,7 @@ func rbdJournalTarget(plan rbdJournalPlan, action string) string {
 // fixture's own OSDMap epoch advance and runs no driver.
 func (c *fixtureCluster) rbdJournalControl(ctx context.Context, out string, fields []string) (resultErr error) {
 	x := c.rbdBase
-	if c.profile.rbdBase != "1" || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) || !x.journalPlan.owned(x.token) {
+	if !c.profile.rbdBase || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) || !x.journalPlan.owned(x.token) {
 		return errors.New("invalid owned RBD journal control scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, rbdJournalProduceTimeout+20*time.Second)

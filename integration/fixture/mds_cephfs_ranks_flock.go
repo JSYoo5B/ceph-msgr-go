@@ -19,7 +19,7 @@ import (
 // the lock probe.
 var capMDSRanksHeldFlock = defineExclusiveCapability(fixtureMDSCephFSRanks, "mds-ranks-held-flock",
 	"run one test alone on a fresh two-rank MDS CephFS fixture with the plan file's lock probe",
-	"MDS_FRESH=1 MDS_CEPHFS_RANKS=1", func(p profile) bool { return p.mdsCephFSRanksReplay != "1" })
+	"MDS_FRESH=1 MDS_CEPHFS_RANKS=1", func(p profile) bool { return !p.mdsCephFSRanksReplay })
 
 // admitMDSCephFSRanksHeldFlock refuses the lock probe without its capability.
 func admitMDSCephFSRanksHeldFlock(action string, p profile) error {

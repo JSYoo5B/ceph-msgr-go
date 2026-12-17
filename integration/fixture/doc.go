@@ -1,4 +1,47 @@
 // Command fixture runs disposable Ceph clusters for integration tests.
 // Its nested module keeps Testcontainers and native Ceph oracles
 // outside the product module's dependency graph.
+//
+// Run starts the selected suites or routes a native RGW checkpoint to the
+// fixture tests. Serve exposes a private directory to a host runner. Wait for
+// provider.ready before reading the environment, request shutdown through
+// provider.stop and check provider.stopped, provider.error and
+// provider.cleanup.error before discarding the directory.
+//
+// The controller owns its disposable cluster and terminates it on exit.
+// Keep credentials and control files private. Only the selected diagnostics
+// and cleanup receipts belong in the diagnostics directory. A cleanup error
+// requires inspection even when the tests passed.
+//
+// Probe-osd-ignore-cache checks the isolated cache profile. The following
+// offline encoders use disposable build containers. The caller owns the
+// proof file and any explicit cache and must serialize access to that cache.
+//
+//   - encode-osd-mutations
+//   - encode-osd-xattrs
+//   - encode-osd-writesame
+//   - encode-osd-u64-xattrs
+//   - encode-osd-omap
+//   - encode-osd-omap-writes
+//   - encode-osd-omap-cmp
+//   - encode-osd-omap-range
+//   - encode-osd-call
+//   - encode-osd-alloc-hint
+//   - encode-osd-snap
+//   - encode-osd-truncate
+//   - encode-osd-watchers
+//   - encode-osd-mapext
+//   - encode-osd-checksum
+//   - encode-osd-sparse-read
+//   - encode-osd-pg-list
+//   - encode-osd-watch-notify
+//   - encode-osd-backoff
+//   - encode-osd-request-v8
+//   - encode-osd-pg-list-v8
+//   - encode-osd-reply-v8
+//   - encode-mds-maps
+//   - encode-mds-sessions
+//   - encode-mds-requests
+//   - encode-mds-caps
+//   - encode-mds-reconnect
 package main

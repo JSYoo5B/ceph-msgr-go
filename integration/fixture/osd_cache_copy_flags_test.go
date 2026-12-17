@@ -7,7 +7,7 @@ import (
 
 func TestCacheCopyFlagsControlIsClosed(t *testing.T) {
 	x := &osdCachePoolScope{Out: t.TempDir(), Plan: ignoreCacheProbePlan{Token: "owned"}, LastID: 9}
-	c := &fixtureCluster{profile: profile{osdCachePools: "1"}, cachePools: x}
+	c := &fixtureCluster{profile: profile{osdCachePools: true}, cachePools: x}
 	for _, fields := range [][]string{
 		{"10", "owned", cacheCopyFlagsAction},
 		{"10", "owned", cacheCopyFlagsAction, "observe"},

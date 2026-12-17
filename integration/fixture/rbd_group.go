@@ -1248,7 +1248,7 @@ func rbdGroupTarget(plan rbdGroupPlan, action string) string {
 // pool was created. Every action is journaled as a mutation.
 func (c *fixtureCluster) rbdGroupControl(ctx context.Context, out string, fields []string) (resultErr error) {
 	x := c.rbdBase
-	if c.profile.rbdBase != "1" || !c.profile.admits(capRBDGroupSnapshot) || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) ||
+	if !c.profile.rbdBase || !c.profile.admits(capRBDGroupSnapshot) || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) ||
 		!x.group.secondPoolIntent || x.group.secondPool == nil || x.group.secondPoolName != rbdGroupSecondPoolName(x.token) {
 		return errors.New("invalid owned RBD group control scope")
 	}

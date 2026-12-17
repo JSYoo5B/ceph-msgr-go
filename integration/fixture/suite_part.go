@@ -97,7 +97,7 @@ func suitePartProblem(p profile) error {
 	if err != nil || k == 0 {
 		return err
 	}
-	if p.rgwNative == "1" || p.sequence != "" || p.osdSoak != "" || !p.runsDefault() || p.capabilities != "" {
+	if p.rgwNative || p.sequence != "" || p.osdSoak != "" || !p.runsDefault() || p.capabilities != "" {
 		return fmt.Errorf("%s partitions only a fixture's default selection, without CEPH_MSGR_TEST_RUN, a capability, a sequence, a soak or %s", suitePartInput.variable, rgwNativeEnv)
 	}
 	return nil

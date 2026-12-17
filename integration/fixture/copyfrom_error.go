@@ -19,7 +19,7 @@ const copyFromMultiChunkMarker = "CEPH_MSGR_NATIVE_COPYFROM_MULTICHUNK_ERROR"
 const copyFromMultiChunkLimit = 32 << 10
 
 func (p profile) copyFromErrorFixture() bool {
-	return p.osd == "1" && p.osdStore == "bluestore" && p.osdReplicas == "1" && p.osdProfile == "legacy-v6"
+	return p.osd && p.osdStore == "bluestore" && p.osdReplicas == "1" && p.osdProfile == "legacy-v6"
 }
 
 // capOSDCopyFromLateError admits the injected late COPY_FROM error for one

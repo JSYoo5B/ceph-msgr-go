@@ -826,7 +826,7 @@ func rbdCloneTarget(plan rbdClonePlan, action string) string {
 // two observations as read-only actions.
 func (c *fixtureCluster) rbdCloneControl(ctx context.Context, out string, fields []string) (resultErr error) {
 	x := c.rbdBase
-	if c.profile.rbdBase != "1" || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) || !x.clonePlan.owned(x.token) {
+	if !c.profile.rbdBase || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) || !x.clonePlan.owned(x.token) {
 		return errors.New("invalid owned RBD clone control scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, rbdCloneNativeTimeout+20*time.Second)

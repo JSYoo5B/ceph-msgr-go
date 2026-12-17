@@ -210,7 +210,7 @@ func (c *fixtureCluster) restoreMgrServiceConfig(ctx context.Context) error {
 }
 
 func (c *fixtureCluster) mgrServiceConfigControl(ctx context.Context, out, action string) error {
-	if c.profile.mgrService != "1" {
+	if !c.profile.mgrService {
 		return errors.New("MGR configuration control requires the exclusive service fixture")
 	}
 	if action == "begin" {

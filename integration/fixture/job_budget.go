@@ -100,13 +100,13 @@ func teardownReserve(p profile) time.Duration {
 // one (finishMDSFresh, finishRBDBase, finishOSDCachePools).
 func afterSuiteReserve(p profile) time.Duration {
 	var reserve time.Duration
-	if p.mdsFresh == "1" {
+	if p.mdsFresh {
 		reserve += mdsFreshFinishMax
 	}
-	if p.rbdBase == "1" {
+	if p.rbdBase {
 		reserve += rbdBaseFinishBudget
 	}
-	if p.osdCachePools == "1" {
+	if p.osdCachePools {
 		reserve += cachePoolsFinishReserve
 	}
 	return reserve

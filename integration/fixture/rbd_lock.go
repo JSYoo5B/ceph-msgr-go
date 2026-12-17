@@ -1298,7 +1298,7 @@ func rbdLockTarget(plan rbdLockPlan, action string) string {
 // removes their blocklist entries.
 func (c *fixtureCluster) rbdLockControl(ctx context.Context, out string, fields []string) (resultErr error) {
 	x := c.rbdBase
-	if c.profile.rbdBase != "1" || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) || !x.lockPlan.owned(x.token) {
+	if !c.profile.rbdBase || x == nil || x.out != out || x.setup == nil || x.native == nil || !x.plan.owned(x.token) || !x.lockPlan.owned(x.token) {
 		return errors.New("invalid owned RBD lock control scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, rbdLockNativeTimeout("lock")+20*time.Second)

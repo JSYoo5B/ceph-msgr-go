@@ -425,7 +425,7 @@ func TestRBDCloneJournalCarriesThePlan(t *testing.T) {
 		t.Fatal("RBD clone journal differs", string(data), err)
 	}
 	// The control refuses to run outside a prepared RBD scope.
-	if err := (&fixtureCluster{profile: profile{rbdBase: "1"}}).rbdCloneControl(t.Context(), dir, []string{"1", token, "setup"}); err == nil {
+	if err := (&fixtureCluster{profile: profile{rbdBase: true}}).rbdCloneControl(t.Context(), dir, []string{"1", token, "setup"}); err == nil {
 		t.Fatal("clone control admitted without a prepared scope")
 	}
 }

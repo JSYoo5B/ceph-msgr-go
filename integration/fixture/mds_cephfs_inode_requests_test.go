@@ -10,9 +10,9 @@ import (
 // inode-request run's only, the request takes no caller argument, and the
 // fixed plan names only the owned child, its children and bounded values.
 func TestMDSCephFSInodeRequestsAreOwnedAndBounded(t *testing.T) {
-	inode := profile{mdsFresh: "1", mdsCephFSCompletion: "1", testRun: "^TestCephMDSCephFSInodeRequestsIntegration$", capabilities: capMDSInodeRequests.name}
-	other := profile{mdsFresh: "1", mdsCephFSCompletion: "1", testRun: "^TestCephMDSCephFSCompletionIntegration$"}
-	consumer := profile{mdsFresh: "1", mdsCephFSCompletion: "1", testRun: "^TestCephMDSCephFSConsumerRequestsIntegration$", capabilities: capMDSConsumerRequests.name}
+	inode := profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: "^TestCephMDSCephFSInodeRequestsIntegration$", capabilities: capMDSInodeRequests.name}
+	other := profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: "^TestCephMDSCephFSCompletionIntegration$"}
+	consumer := profile{mdsFresh: true, mdsCephFSCompletion: true, testRun: "^TestCephMDSCephFSConsumerRequestsIntegration$", capabilities: capMDSConsumerRequests.name}
 	for _, action := range mdsCephFSInodeActions {
 		if err := admitMDSCephFSInode(action, inode); err != nil {
 			t.Fatal("inode-request action refused under its capability", action, err)

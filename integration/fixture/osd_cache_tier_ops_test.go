@@ -29,14 +29,14 @@ func TestCacheTierOpsSelectorReusesExclusiveCachePoolProfile(t *testing.T) {
 	config["CEPH_MSGR_TEST_CAPABILITIES"] = "exclusive-osd-cache-pools"
 	config["CEPH_MSGR_TEST_OSD_CACHE_POOLS"] = "0"
 	p, err = loadProfile(func(k string) string { return config[k] })
-	if err == nil && p.osdCachePools != "0" {
+	if err == nil && p.osdCachePools {
 		t.Fatal("tier-ops selector enabled cache pools implicitly")
 	}
 }
 
 func TestCacheTierOpsControlIsClosedAndSelectedOnce(t *testing.T) {
 	x := &osdCachePoolScope{Out: t.TempDir(), Plan: ignoreCacheProbePlan{Token: "owned"}, LastID: 9}
-	c := &fixtureCluster{profile: profile{osdCachePools: "1"}, cachePools: x}
+	c := &fixtureCluster{profile: profile{osdCachePools: true}, cachePools: x}
 	if err := c.osdCachePoolsControl(context.Background(), x.Out, []string{"10", "owned", cacheTierOpsAction, "extra"}); err == nil || x.LastID != 9 || x.TierOps {
 		t.Fatal("tier-ops accepted an argument", err)
 	}

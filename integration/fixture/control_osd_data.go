@@ -38,7 +38,7 @@ func (c *fixtureCluster) controlOSDCompoundRequest(ctx context.Context, out stri
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || fields[1] != "snapshot" || c.profile.osd != "1" {
+		if len(fields) != 2 || fields[1] != "snapshot" || !c.profile.osd {
 			return errors.New("invalid compound oracle request")
 		}
 		if err = c.exec(ctx, "python3", "/out/osd_compound_oracle.py", "/tmp/ceph-msgr-test", "/out"); err != nil {
@@ -61,7 +61,7 @@ func (c *fixtureCluster) controlOSDMutationRequest(ctx context.Context, out stri
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || fields[1] != "compare" || c.profile.osd != "1" {
+		if len(fields) != 2 || fields[1] != "compare" || !c.profile.osd {
 			return errors.New("invalid mutation oracle request")
 		}
 		if err = c.runMutationCommand(ctx, out); err != nil {
@@ -91,7 +91,7 @@ func (c *fixtureCluster) controlOSDLimitRequest(ctx context.Context, out, family
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" {
+		if len(fields) != 2 || !c.profile.osd {
 			return errors.New("invalid scoped " + family + " limit request")
 		}
 		var scope *osdLimitsScope
@@ -141,7 +141,7 @@ func (c *fixtureCluster) controlOSDOMAPRequest(ctx context.Context, out string) 
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" {
+		if len(fields) != 2 || !c.profile.osd {
 			return errors.New("invalid native OMAP oracle request")
 		}
 		switch fields[1] {
@@ -170,7 +170,7 @@ func (c *fixtureCluster) controlOSDOMAPWriteRequest(ctx context.Context, out str
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" {
+		if len(fields) != 2 || !c.profile.osd {
 			return errors.New("invalid native OMAP write oracle request")
 		}
 		switch fields[1] {
@@ -200,7 +200,7 @@ func (c *fixtureCluster) controlOSDWatchNotifyRequest(ctx context.Context, out s
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || (fields[1] != "start" && fields[1] != "observe" && fields[1] != "finish") {
+		if len(fields) != 2 || !c.profile.osd || (fields[1] != "start" && fields[1] != "observe" && fields[1] != "finish") {
 			return errors.New("invalid native watch notify oracle request")
 		}
 		args := []string{"python3", "/out/osd_watch_notify_oracle.py", fields[1], "/tmp/ceph-msgr-test", "/out"}
@@ -224,7 +224,7 @@ func (c *fixtureCluster) controlOSDSparseReadRequest(ctx context.Context, out st
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || fields[1] != "observe" {
+		if len(fields) != 2 || !c.profile.osd || fields[1] != "observe" {
 			return errors.New("invalid native sparse-read oracle request")
 		}
 		args := []string{"python3", "/out/osd_sparse_read_oracle.py", fields[1], "/tmp/ceph-msgr-test", "/out"}
@@ -248,7 +248,7 @@ func (c *fixtureCluster) controlOSDPGListRequest(ctx context.Context, out string
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || fields[1] != "observe" {
+		if len(fields) != 2 || !c.profile.osd || fields[1] != "observe" {
 			return errors.New("invalid native pg-list oracle request")
 		}
 		args := []string{"python3", "/out/osd_pg_list_oracle.py", fields[1], "/tmp/ceph-msgr-test", "/out"}
@@ -272,7 +272,7 @@ func (c *fixtureCluster) controlOSDU64XattrRequest(ctx context.Context, out stri
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || c.profile.u64XattrOracle == "" || fields[1] != "compare" {
+		if len(fields) != 2 || !c.profile.osd || c.profile.u64XattrOracle == "" || fields[1] != "compare" {
 			return errors.New("invalid native U64 xattr oracle request")
 		}
 		args := []string{"python3", "/out/osd_u64_xattr_oracle.py", "/tmp/ceph-msgr-test", "/out"}
@@ -296,7 +296,7 @@ func (c *fixtureCluster) controlOSDWriteSameRequest(ctx context.Context, out str
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || c.profile.writeSameOracle == "" || fields[1] != "compare" {
+		if len(fields) != 2 || !c.profile.osd || c.profile.writeSameOracle == "" || fields[1] != "compare" {
 			return errors.New("invalid native WRITESAME oracle request")
 		}
 		args := []string{"python3", "/out/osd_writesame_oracle.py", "/tmp/ceph-msgr-test", "/out"}
@@ -320,7 +320,7 @@ func (c *fixtureCluster) controlOSDChecksumCompoundRequest(ctx context.Context, 
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || fields[1] != "compare" {
+		if len(fields) != 2 || !c.profile.osd || fields[1] != "compare" {
 			return errors.New("invalid native CHECKSUM compound comparison request")
 		}
 		args := []string{"python3", "/out/osd_checksum_compound_oracle.py", "/tmp/ceph-msgr-test", "/out"}
@@ -344,7 +344,7 @@ func (c *fixtureCluster) controlOSDEnforceSnapContextRequest(ctx context.Context
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || (fields[1] != "observe" && fields[1] != "ordinary-write") {
+		if len(fields) != 2 || !c.profile.osd || (fields[1] != "observe" && fields[1] != "ordinary-write") {
 			return errors.New("invalid native ENFORCE_SNAPC observation request")
 		}
 		args := []string{"python3", "/out/osd_enforce_snap_context_oracle.py", fields[1], "/tmp/ceph-msgr-test", "/out"}
@@ -368,7 +368,7 @@ func (c *fixtureCluster) controlOSDSetChunkRequest(ctx context.Context, out stri
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || fields[1] != setChunkNativeAction {
+		if len(fields) != 2 || !c.profile.osd || fields[1] != setChunkNativeAction {
 			return errors.New("invalid native SET_CHUNK checkpoint request")
 		}
 		if err = c.setChunkNative(ctx, out); err != nil {
@@ -391,7 +391,7 @@ func (c *fixtureCluster) controlOSDChecksumRequest(ctx context.Context, out stri
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || fields[1] != "compare" {
+		if len(fields) != 2 || !c.profile.osd || fields[1] != "compare" {
 			return errors.New("invalid native checksum oracle request")
 		}
 		args := []string{"python3", "/out/osd_checksum_oracle.py", "/tmp/ceph-msgr-test", "/out"}
@@ -415,7 +415,7 @@ func (c *fixtureCluster) controlOSDMapExtRangeRequest(ctx context.Context, out s
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || fields[1] != "observe" {
+		if len(fields) != 2 || !c.profile.osd || fields[1] != "observe" {
 			return errors.New("invalid native exact-range extent map oracle request")
 		}
 		args := []string{"python3", "/out/osd_mapext_range_oracle.py", fields[1], "/tmp/ceph-msgr-test", "/out"}
@@ -439,7 +439,7 @@ func (c *fixtureCluster) controlOSDMapExtRequest(ctx context.Context, out string
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || fields[1] != "observe" {
+		if len(fields) != 2 || !c.profile.osd || fields[1] != "observe" {
 			return errors.New("invalid native extent map oracle request")
 		}
 		args := []string{"python3", "/out/osd_mapext_oracle.py", fields[1], "/tmp/ceph-msgr-test", "/out"}
@@ -463,7 +463,7 @@ func (c *fixtureCluster) controlOSDWatchersRequest(ctx context.Context, out stri
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || (fields[1] != "start" && fields[1] != "observe" && fields[1] != "stop") {
+		if len(fields) != 2 || !c.profile.osd || (fields[1] != "start" && fields[1] != "observe" && fields[1] != "stop") {
 			return errors.New("invalid native watcher oracle request")
 		}
 		args := []string{"python3", "/out/osd_watchers_oracle.py", fields[1], "/tmp/ceph-msgr-test", "/out"}
@@ -487,7 +487,7 @@ func (c *fixtureCluster) controlOSDCommandRequest(ctx context.Context, out strin
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || c.profile.osd != "1" || fields[1] != "run" {
+		if len(fields) != 2 || !c.profile.osd || fields[1] != "run" {
 			return errors.New("invalid native OSD command oracle request")
 		}
 		args := []string{"python3", "/out/osd_command_native.py", "/tmp/ceph-msgr-test", "/out"}
@@ -511,7 +511,7 @@ func (c *fixtureCluster) controlOSDXattrNativeRequest(ctx context.Context, out s
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || fields[1] != "matrix" || c.profile.osd != "1" {
+		if len(fields) != 2 || fields[1] != "matrix" || !c.profile.osd {
 			return errors.New("invalid native xattr oracle request")
 		}
 		if err = c.runXattrOracle(ctx, out); err != nil {
@@ -534,7 +534,7 @@ func (c *fixtureCluster) controlOSDXattrRequest(ctx context.Context, out string)
 		return err
 	}
 	if fields != nil {
-		if len(fields) != 2 || fields[1] != "compare" || c.profile.osd != "1" {
+		if len(fields) != 2 || fields[1] != "compare" || !c.profile.osd {
 			return errors.New("invalid xattr comparison oracle request")
 		}
 		if err = c.runXattrCommand(ctx, out, true); err != nil {

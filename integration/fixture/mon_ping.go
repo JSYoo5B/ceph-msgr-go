@@ -42,7 +42,7 @@ func validateNativeMonPing(data []byte, name string, rank int, fsid string) erro
 }
 
 func (c *fixtureCluster) prepareMonPing(ctx context.Context, out string) error {
-	if c.profile.monPing != "1" {
+	if !c.profile.monPing {
 		return errors.New("native MON ping requires its explicit fixture opt-in")
 	}
 	for rank, name := range []string{"a", "b", "c"} {

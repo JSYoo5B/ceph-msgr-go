@@ -21,7 +21,7 @@ func TestMDSCephFSClosedProfileAndCredentials(t *testing.T) {
 		env := mdsCephFSProfileEnv()
 		env["CEPH_MSGR_TEST_RUNTIME"] = runtime
 		p, err := loadProfile(func(k string) string { return env[k] })
-		if err != nil || p.testRun != "^TestCephMDSCephFS(Push|Recovery)?Integration$" || p.mdsCephFS != "1" || p.mdsSessions != "0" || p.mdsCommands != "0" || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 2*time.Minute {
+		if err != nil || p.testRun != "^TestCephMDSCephFS(Push|Recovery)?Integration$" || !p.mdsCephFS || p.mdsSessions || p.mdsCommands || p.osdPGV8() || !p.mdsFreshOSDAllowed() || !p.mdsPublicClient() || p.cleanupBudget() != 2*time.Minute {
 			t.Fatal("MDS CephFS did not select its isolated no-HASHPSPOOL fixture", p, err)
 		}
 		config := mdsFreshFilesystemConfig(p, "ceph-msgr-fresh-"+strings.Repeat("ab", 16))
@@ -43,7 +43,7 @@ func TestMDSCephFSClosedProfileAndCredentials(t *testing.T) {
 	env := mdsCephFSProfileEnv()
 	env["CEPH_MSGR_TEST_RUN"] = "^TestCephMDSCephFSSharedFlockRecoveryIntegration$"
 	env["CEPH_MSGR_TEST_CAPABILITIES"] = "exclusive-mds-cephfs"
-	if p, err := loadProfile(func(k string) string { return env[k] }); err != nil || p.testRun != "^TestCephMDSCephFSSharedFlockRecoveryIntegration$" || p.mdsCephFS != "1" ||
+	if p, err := loadProfile(func(k string) string { return env[k] }); err != nil || p.testRun != "^TestCephMDSCephFSSharedFlockRecoveryIntegration$" || !p.mdsCephFS ||
 		p.osdPGV8() || !p.mdsFreshOSDAllowed() || p.cleanupBudget() != 2*time.Minute {
 		t.Fatal("MDS CephFS did not admit the shared held-lock recovery selector", p, err)
 	}
@@ -250,7 +250,7 @@ func TestMDSCephFSControlRejectsBeforeNativeWork(t *testing.T) {
 		if err := writeRequestFile(out, "mds-cephfs", "1 "+strings.Repeat("a1", 16)+" write go-file\n"); err != nil {
 			t.Fatal(err)
 		}
-		c := &fixtureCluster{profile: profile{mdsFresh: enabled, mdsCephFS: enabled}}
+		c := &fixtureCluster{profile: profile{mdsFresh: enabled == "1", mdsCephFS: enabled == "1"}}
 		if err := c.controls(context.Background(), out); err == nil || !strings.Contains(err.Error(), "invalid owned MDS CephFS control scope") {
 			t.Fatal("unowned CephFS mutation reached native work", err)
 		}

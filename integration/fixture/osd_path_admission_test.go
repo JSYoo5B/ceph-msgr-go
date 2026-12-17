@@ -93,11 +93,11 @@ func TestOSDPathAdmissionAnswersOnlyForItsCapabilities(t *testing.T) {
 // before the cluster is touched.
 func TestOSDHeartbeatRefusesRequestsOutOfOrder(t *testing.T) {
 	out := t.TempDir()
-	c := &fixtureCluster{profile: profile{osd: "1", osdReplicas: "3", osdStore: "bluestore"}}
+	c := &fixtureCluster{profile: profile{osd: true, osdReplicas: "3", osdStore: "bluestore"}}
 	if err := c.osdHeartbeatRequest(context.Background(), out, []string{"1", "cut", "2"}); err == nil {
 		t.Fatal("a cut without the capability was accepted")
 	}
-	c.profile = profile{osd: "1", osdReplicas: "3", osdStore: "bluestore", osdProfile: "replicated-pg-v8", runtime: "container", ipFamily: "4", mappedIPv6: "0",
+	c.profile = profile{osd: true, osdReplicas: "3", osdStore: "bluestore", osdProfile: "replicated-pg-v8", runtime: "container", ipFamily: "4", mappedIPv6: false,
 		testRun: "^TestCephOSDHeartbeatClusterNetworkIntegration$", capabilities: "osd-heartbeat"}
 	if !c.profile.admits(capOSDHeartbeat) {
 		t.Fatal("the direct profile does not admit osd-heartbeat")

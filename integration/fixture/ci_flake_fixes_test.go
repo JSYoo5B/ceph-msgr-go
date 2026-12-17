@@ -17,7 +17,7 @@ import (
 )
 
 func TestShortTicketProfileUsesNativeSurvivableFractionalAuthTTL(t *testing.T) {
-	auth, service := fixtureTicketTTLs(profile{shortTickets: "1"})
+	auth, service := fixtureTicketTTLs(profile{shortTickets: true})
 	if auth != 6500*time.Millisecond || service != 12*time.Second {
 		t.Fatal("short-ticket TTLs changed", auth, service)
 	}
@@ -31,11 +31,11 @@ func TestShortTicketProfileUsesNativeSurvivableFractionalAuthTTL(t *testing.T) {
 		auth, service time.Duration
 	}{
 		{profile{}, 12 * time.Second, 12 * time.Second},
-		{profile{monFreeze: "0"}, 12 * time.Second, 12 * time.Second},
-		{profile{monFreeze: "1"}, 120 * time.Second, 12 * time.Second},
-		{profile{monFreeze: "1", shortTickets: "1"}, 6500 * time.Millisecond, 12 * time.Second},
-		{profile{authEpoch: "1"}, 120 * time.Second, 120 * time.Second},
-		{profile{idleSessions: "1"}, 120 * time.Second, 120 * time.Second},
+		{profile{monFreeze: optionalFlag{set: true}}, 12 * time.Second, 12 * time.Second},
+		{profile{monFreeze: optionalFlag{set: true, enabled: true}}, 120 * time.Second, 12 * time.Second},
+		{profile{monFreeze: optionalFlag{set: true, enabled: true}, shortTickets: true}, 6500 * time.Millisecond, 12 * time.Second},
+		{profile{authEpoch: true}, 120 * time.Second, 120 * time.Second},
+		{profile{idleSessions: true}, 120 * time.Second, 120 * time.Second},
 	} {
 		if auth, service := fixtureTicketTTLs(test.p); auth != test.auth || service != test.service {
 			t.Fatal("ordinary ticket TTLs changed", test.p, auth, service)

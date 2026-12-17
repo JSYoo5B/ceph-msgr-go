@@ -11,11 +11,48 @@ type nativeEncoderSpec struct {
 	requestVersion uint16 // zero retains v6; explicit v8 suites declare their request class
 	mixedV8        bool   // explicitly permits leading v8 requests followed by native v6 replies
 	replyVersion   uint16 // explicit all-reply v8 suite; zero preserves the first-request default
-	mdsMaps        bool   // closed five-vector MFSMapUser/MMDSMap suite, never an OSD header override
-	mdsSessions    bool   // closed eight-vector MClientSession suite, never an OSD or map override
-	mdsRequests    bool   // closed seven-vector MClientRequest/Forward/Reply suite, never another override
-	mdsCaps        bool   // closed ten-vector MClientCaps/CapRelease/Lease/Snap/Quota suite with a middle segment
-	mdsReconnect   bool   // closed three-vector MClientReconnect suite with an empty front and the payload in the data segment
+	kind           encoderKind
+}
+
+type encoderKind uint8
+
+const (
+	osdEncoder encoderKind = iota
+	encodeMdsMaps
+	encodeMdsSessions
+	encodeMdsRequests
+	encodeMdsCaps
+	encodeMdsReconnect
+)
+
+var nativeEncoders = []nativeEncoderSpec{
+	mutationEncoderSpec,
+	xattrEncoderSpec,
+	writeSameEncoderSpec,
+	u64XattrEncoderSpec,
+	omapEncoderSpec,
+	omapWriteEncoderSpec,
+	omapCmpEncoderSpec,
+	omapRangeEncoderSpec,
+	callEncoderSpec,
+	allocHintEncoderSpec,
+	snapEncoderSpec,
+	truncateEncoderSpec,
+	watchersEncoderSpec,
+	mapextEncoderSpec,
+	checksumEncoderSpec,
+	sparseReadEncoderSpec,
+	pgListEncoderSpec,
+	watchNotifyEncoderSpec,
+	backoffEncoderSpec,
+	requestV8EncoderSpec,
+	pgListV8EncoderSpec,
+	replyV8EncoderSpec,
+	mdsMapEncoderSpec,
+	mdsSessionEncoderSpec,
+	mdsRequestEncoderSpec,
+	mdsCapsEncoderSpec,
+	mdsReconnectEncoderSpec,
 }
 
 var mutationEncoderSpec = nativeEncoderSpec{
@@ -133,26 +170,26 @@ var replyV8EncoderSpec = nativeEncoderSpec{
 }
 
 var mdsMapEncoderSpec = nativeEncoderSpec{
-	command: "encode-mds-maps", wrapper: "mds_map_native_encoder.cc", driver: "mds_map_native_encoder.py", mdsMaps: true,
+	command: "encode-mds-maps", wrapper: "mds_map_native_encoder.cc", driver: "mds_map_native_encoder.py", kind: encodeMdsMaps,
 	names: []string{"mds-map-native-fsmap-empty", "mds-map-native-fsmap-multi", "mds-map-native-mdsmap-empty", "mds-map-native-mdsmap-populated", "mds-map-native-mdsmap-unknown"},
 }
 
 var mdsSessionEncoderSpec = nativeEncoderSpec{
-	command: "encode-mds-sessions", wrapper: "mds_session_native_encoder.cc", driver: "mds_session_native_encoder.py", mdsSessions: true,
+	command: "encode-mds-sessions", wrapper: "mds_session_native_encoder.cc", driver: "mds_session_native_encoder.py", kind: encodeMdsSessions,
 	names: []string{"mds-session-native-request-open", "mds-session-native-request-renewcaps", "mds-session-native-request-close", "mds-session-native-open", "mds-session-native-reject", "mds-session-native-renewcaps", "mds-session-native-recall-state", "mds-session-native-stale"},
 }
 
 var mdsRequestEncoderSpec = nativeEncoderSpec{
-	command: "encode-mds-requests", wrapper: "mds_request_native_encoder.cc", driver: "mds_request_native_encoder.py", mdsRequests: true,
+	command: "encode-mds-requests", wrapper: "mds_request_native_encoder.cc", driver: "mds_request_native_encoder.py", kind: encodeMdsRequests,
 	names: []string{"mds-request-native-request-lookup", "mds-request-native-request-mkdir-release", "mds-request-native-request-rename", "mds-request-native-forward", "mds-request-native-reply-lookup", "mds-request-native-reply-readdir", "mds-request-native-reply-unsafe-error"},
 }
 
 var mdsCapsEncoderSpec = nativeEncoderSpec{
-	command: "encode-mds-caps", wrapper: "mds_caps_native_encoder.cc", driver: "mds_caps_native_encoder.py", mdsCaps: true,
+	command: "encode-mds-caps", wrapper: "mds_caps_native_encoder.cc", driver: "mds_caps_native_encoder.py", kind: encodeMdsCaps,
 	names: []string{"mds-caps-native-caps-grant", "mds-caps-native-caps-export", "mds-caps-native-caps-import", "mds-caps-native-caps-flush-ack", "mds-caps-native-caps-update", "mds-caps-native-cap-release", "mds-caps-native-lease-revoke", "mds-caps-native-lease-release", "mds-caps-native-snap-split", "mds-caps-native-quota"},
 }
 
 var mdsReconnectEncoderSpec = nativeEncoderSpec{
-	command: "encode-mds-reconnect", wrapper: "mds_reconnect_native_encoder.cc", driver: "mds_reconnect_native_encoder.py", mdsReconnect: true,
+	command: "encode-mds-reconnect", wrapper: "mds_reconnect_native_encoder.cc", driver: "mds_reconnect_native_encoder.py", kind: encodeMdsReconnect,
 	names: []string{"mds-reconnect-native-reconnect-two-caps", "mds-reconnect-native-reconnect-more", "mds-reconnect-native-reconnect-empty"},
 }

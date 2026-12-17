@@ -23,8 +23,8 @@ var capOSDLongTickets = defineCapability("osd-long-tickets",
 // The original three-replica fixture remains unchanged. The closed native
 // recipe owns a separate two-replica pool on its three BlueStore daemons.
 func (c *fixtureCluster) upmapControl(ctx context.Context, out string, fields []string) error {
-	if len(fields) != 2 || c.profile.osd != "1" || !c.profile.osdPGV8() ||
-		c.profile.osdReplicas != "3" || c.profile.osdStore != "bluestore" || c.profile.mdsFresh == "1" ||
+	if len(fields) != 2 || !c.profile.osd || !c.profile.osdPGV8() ||
+		c.profile.osdReplicas != "3" || c.profile.osdStore != "bluestore" || c.profile.mdsFresh ||
 		!slices.Contains(upmapActions, fields[1]) {
 		return errors.New("invalid owned three-OSD upmap oracle request")
 	}

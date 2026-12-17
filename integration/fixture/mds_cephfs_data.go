@@ -736,7 +736,7 @@ func (c *fixtureCluster) mdsCephFSDataJournal() error {
 
 func (c *fixtureCluster) prepareMDSCephFSData(ctx context.Context, out string) error {
 	p := c.profile
-	if p.mdsCephFSData != "1" || p.mdsFresh != "1" || p.mdsCommands == "1" || p.mdsSessions == "1" || p.mdsCephFS == "1" || p.mdsCephFSRanks == "1" || p.mdsCephFSCompletion == "1" ||
+	if !p.mdsCephFSData || !p.mdsFresh || p.mdsCommands || p.mdsSessions || p.mdsCephFS || p.mdsCephFSRanks || p.mdsCephFSCompletion ||
 		p.osdProfile != "legacy-v6" || c.mdsFresh == nil || c.mdsFresh.fs == nil || c.mdsCephFSData != nil {
 		return errors.New("invalid MDS CephFS data preparation scope")
 	}
@@ -861,7 +861,7 @@ func (c *fixtureCluster) mdsCephFSDataRunNativeAdmitted(ctx context.Context, act
 
 func (c *fixtureCluster) mdsCephFSDataControl(ctx context.Context, out string, fields []string) (resultErr error) {
 	s, x := c.mdsFresh, c.mdsCephFSData
-	if c.profile.mdsCephFSData != "1" || c.profile.mdsFresh != "1" || s == nil || s.fs == nil || x == nil || s.out != out || x.out != out {
+	if !c.profile.mdsCephFSData || !c.profile.mdsFresh || s == nil || s.fs == nil || x == nil || s.out != out || x.out != out {
 		return errors.New("invalid owned MDS CephFS data control scope")
 	}
 	ctx, stop := context.WithTimeout(ctx, 110*time.Second)
