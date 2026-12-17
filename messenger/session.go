@@ -132,9 +132,13 @@ func (r *request) releaseUnstarted() {
 }
 
 // Config controls one session's writes, keepalives, reply matching and recovery.
-// Set a positive WriteTimeout for each frame write. Zero keepalive interval
+// WriteTimeout defaults to ten seconds per frame. Zero keepalive interval
 // and timeout select 15 and 45 seconds respectively.
 type Config struct {
+	// OnMessage receives messages outside Replies. An error ends the session.
+	OnMessage func(message.Message) error
+	// OnClose receives the first failure after the connection closes.
+	OnClose                                           func(error)
 	WriteTimeout, KeepaliveInterval, KeepaliveTimeout time.Duration
 	// OSD request identities must not restart on a new connection belonging to
 	// the same client. The coordinator can supply a client-wide transaction source.
@@ -166,10 +170,10 @@ type Config struct {
 	// type is a reply type in the table is matched by transaction ID to the
 	// pending Call; a reply whose type is not the one the pending request's
 	// type maps to fails the session with message.ErrFrame, and a reply with
-	// no pending Call is dropped. Every other message goes to onMessage. A
+	// no pending Call is dropped. Every other message goes to OnMessage. A
 	// session without a table (an accepted one, or a daemon role's session
 	// whose consumer correlates replies itself) delivers every received
-	// message to onMessage and matches none to a pending request. New copies
+	// message to OnMessage and matches none to a pending request. New copies
 	// the table; the session never changes the caller's map.
 	Replies map[uint16]uint16
 }
@@ -215,10 +219,15 @@ type Session struct {
 }
 
 // New takes ownership of t and returns a session ready for Start. The reader
-// passes messages outside Config.Replies to onMessage if set. Returning an
-// error ends the session. The first Fail calls onClose, if set, after closing
+// passes messages outside Config.Replies to OnMessage if set. Returning an
+// error ends the session. The first Fail calls OnClose, if set, after closing
 // the connection. Neither callback may wait for the session to exit.
-func New(t *Transport, config Config, onMessage func(message.Message) error, onClose func(error)) *Session {
+// Negative durations or bounds and a keepalive timeout no longer than its
+// interval return an already failed session. OnClose then runs before New returns.
+func New(t *Transport, config Config) *Session {
+	if config.WriteTimeout == 0 {
+		config.WriteTimeout = 10 * time.Second
+	}
 	if config.KeepaliveInterval == 0 {
 		config.KeepaliveInterval = 15 * time.Second
 	}
@@ -242,7 +251,11 @@ func New(t *Transport, config Config, onMessage func(message.Message) error, onC
 		}
 	}
 	config.Replies = nil
-	return &Session{transport: t, config: config, replies: replies, replyTypes: replyTypes, pending: make(map[uint64]*request), idle: make(chan struct{}), queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1), done: make(chan struct{}), cleanupDone: make(chan struct{}), onMessage: onMessage, onClose: onClose, resumeState: t.Resume}
+	s := &Session{transport: t, config: config, replies: replies, replyTypes: replyTypes, pending: make(map[uint64]*request), idle: make(chan struct{}), queue: make(chan *request, 64), controls: make(chan transport.Frame, 16), ack: make(chan struct{}, 1), done: make(chan struct{}), cleanupDone: make(chan struct{}), onMessage: config.OnMessage, onClose: config.OnClose, resumeState: t.Resume}
+	if config.WriteTimeout < 0 || config.KeepaliveInterval < 0 || config.KeepaliveTimeout <= config.KeepaliveInterval || config.ResumeTimeout < 0 || config.MaxUnacked < 0 {
+		s.Fail(errors.New("ceph messenger: invalid session bounds"))
+	}
+	return s
 }
 
 // Resumes counts successful stateful transport resumes.
@@ -297,7 +310,7 @@ func (s *Session) LocalAddr() net.Addr {
 // Err returns the first terminal cause, or nil while the session is live.
 func (s *Session) Err() error { s.mu.Lock(); defer s.mu.Unlock(); return s.err }
 
-// Wait blocks until the session ends and all its workers and onClose return.
+// Wait blocks until the session ends and all its workers and OnClose return.
 func (s *Session) Wait() {
 	// Fail closes admission under mu before done, so Start cannot add workers
 	// after this barrier. The failure owner can also be an application caller;
@@ -789,7 +802,7 @@ func (s *Session) readLoop(t *Transport, epoch uint64, stop <-chan struct{}, loo
 				}
 				continue
 			}
-			if s.config.Resume != nil && m.Sequence != s.received.Load()+1 {
+			if s.config.Resume != nil && sequenceGap(s.received.Load(), m.Sequence) {
 				// A stateful stream is gapless; a gap means lost messages.
 				s.Fail(fmt.Errorf("%w: stateful message sequence gap", message.ErrFrame))
 				return
@@ -885,7 +898,7 @@ func (s *Session) keepaliveLoop(epoch uint64, stop <-chan struct{}, loops *sync.
 func resumableFault(err error) bool {
 	switch {
 	case err == nil, errors.Is(err, message.ErrFrame), errors.Is(err, transport.ErrCRC), errors.Is(err, transport.ErrAuthentication),
-		errors.Is(err, ceph.ErrFeatures), errors.Is(err, wire.ErrLimit), errors.Is(err, wire.ErrVersion),
+		errors.Is(err, ceph.ErrFeatures), errors.Is(err, ErrSessionPolicy), errors.Is(err, wire.ErrLimit), errors.Is(err, wire.ErrVersion),
 		errors.Is(err, ErrSessionReset), errors.Is(err, ErrClosed), errors.Is(err, context.Canceled):
 		return false
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -52,89 +53,96 @@ func pushServiceConfigure(t *testing.T, ctx context.Context, peerMGR *serviceMGR
 }
 
 func TestMgrServiceReconfigurationControlsBeaconAndKeepsSession(t *testing.T) {
-	peerMGR := &serviceMGR{ack: true, period: 1}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	c, err := control.Dial(ctx, serviceOptions(t, peerMGR))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanuptest.Close(c)
-	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "reconfigure"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Exercise concurrent snapshots while receive and timer goroutines process
-	// the changes; -race checks their shared state separately from byte parity.
-	readDone := make(chan struct{})
-	defer func() { <-readDone }()
-	go func() {
-		defer close(readDone)
-		for {
-			select {
-			case <-svc.Done():
-				return
-			case <-time.After(time.Millisecond):
-				_ = svc.Configure()
-			}
+	synctest.Test(t, func(t *testing.T) {
+		peerMGR := &serviceMGR{ack: true, period: 1}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		c, err := control.Dial(ctx, serviceOptions(t, peerMGR))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}()
-	defer func() { _ = svc.Close(ctx) }()
-	clienttest.WaitFor(t, ctx, "initial automatic report", func() bool { return serviceAutomaticReports(peerMGR) > 0 })
-	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 7))
-	// A report can already have passed local admission when the push arrives.
-	// Let that report settle before starting the no-new-report observation.
-	time.Sleep(1100 * time.Millisecond)
-	before := serviceAutomaticReports(peerMGR)
-	time.Sleep(1200 * time.Millisecond)
-	if got := serviceAutomaticReports(peerMGR); got != before {
-		t.Fatal("zero period admitted another automatic report after settling", before, got)
-	}
-	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 7))
-	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 9)) // threshold-only replacement
-	clienttest.WaitFor(t, ctx, "resumed two-second report", func() bool { return serviceAutomaticReports(peerMGR) > before })
-	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 10), serviceConfigure(3, 11), serviceConfigure(0, 12), serviceConfigure(1, 13))
-	before = serviceAutomaticReports(peerMGR)
-	clienttest.WaitFor(t, ctx, "latest rapid-push period report", func() bool { return serviceAutomaticReports(peerMGR) > before })
-	if err := svc.Close(ctx); err != nil {
-		t.Fatal("close reconfigured session", err)
-	}
-	before = serviceAutomaticReports(peerMGR)
-	time.Sleep(1100 * time.Millisecond)
-	peerMGR.mu.Lock()
-	dials := peerMGR.connects
-	peerMGR.mu.Unlock()
-	if serviceAutomaticReports(peerMGR) != before || dials != 1 || len(peerMGR.messages(ceph.MgrOpenMessage)) != 1 || len(peerMGR.messages(ceph.MgrCloseMessage)) != 1 {
-		t.Fatal("reconfiguration reopened the session or reports survived Close", dials)
-	}
+		defer cleanuptest.Close(c)
+		svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "reconfigure"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Exercise concurrent snapshots while receive and timer goroutines process
+		// the changes; -race checks their shared state separately from byte parity.
+		readDone := make(chan struct{})
+		defer func() { <-readDone }()
+		go func() {
+			defer close(readDone)
+			for {
+				select {
+				case <-svc.Done():
+					return
+				case <-time.After(time.Millisecond):
+					_ = svc.Configure()
+				}
+			}
+		}()
+		defer func() { _ = svc.Close(ctx) }()
+		clienttest.WaitFor(t, ctx, "initial automatic report", func() bool { return serviceAutomaticReports(peerMGR) > 0 })
+		pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 7))
+		// A report can already have passed local admission when the push arrives.
+		// Drain runnable work before advancing the virtual clock.
+		synctest.Wait()
+		before := serviceAutomaticReports(peerMGR)
+		<-time.After(2 * time.Second)
+		synctest.Wait()
+		if got := serviceAutomaticReports(peerMGR); got != before {
+			t.Fatal("zero period admitted another automatic report after settling", before, got)
+		}
+		pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 7))
+		pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 9)) // threshold-only replacement
+		clienttest.WaitFor(t, ctx, "resumed two-second report", func() bool { return serviceAutomaticReports(peerMGR) > before })
+		pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 10), serviceConfigure(3, 11), serviceConfigure(0, 12), serviceConfigure(1, 13))
+		before = serviceAutomaticReports(peerMGR)
+		clienttest.WaitFor(t, ctx, "latest rapid-push period report", func() bool { return serviceAutomaticReports(peerMGR) > before })
+		if err := svc.Close(ctx); err != nil {
+			t.Fatal("close reconfigured session", err)
+		}
+		before = serviceAutomaticReports(peerMGR)
+		<-time.After(2 * time.Second)
+		synctest.Wait()
+		peerMGR.mu.Lock()
+		dials := peerMGR.connects
+		peerMGR.mu.Unlock()
+		if serviceAutomaticReports(peerMGR) != before || dials != 1 || len(peerMGR.messages(ceph.MgrOpenMessage)) != 1 || len(peerMGR.messages(ceph.MgrCloseMessage)) != 1 {
+			t.Fatal("reconfiguration reopened the session or reports survived Close", dials)
+		}
+	})
 }
 
 func TestMgrServiceReconfigurationCannotEnableDisabledBeacons(t *testing.T) {
-	peerMGR := &serviceMGR{ack: true, period: 1}
-	c, ctx := dialClient(t, peerMGR)
-	svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "reconfigure", DisableBeacon: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = svc.Close(ctx) }()
-	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 6))
-	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 6))
-	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 8))
-	pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 9), serviceConfigure(1, 10))
-	time.Sleep(1200 * time.Millisecond)
-	if got := serviceAutomaticReports(peerMGR); got != 0 {
-		t.Fatal("configure enabled disabled automatic beacons", got)
-	}
-	if err := svc.Report(ctx, map[string]string{"explicit": "still-usable"}, nil); err != nil {
-		t.Fatal("explicit report after reconfiguration", err)
-	}
-	want, _ := mgr.MgrReport("svc", "reconfigure", map[string]string{"explicit": "still-usable"}, nil)
-	clienttest.WaitFor(t, ctx, "explicit report with automatic beacons disabled", func() bool {
-		for _, got := range peerMGR.messages(ceph.MgrReportMessage) {
-			if bytes.Equal(got.Front, want.Front) {
-				return true
-			}
+	synctest.Test(t, func(t *testing.T) {
+		peerMGR := &serviceMGR{ack: true, period: 1}
+		c, ctx := dialClient(t, peerMGR)
+		svc, err := Open(ctx, c, Options{Service: "svc", Daemon: "reconfigure", DisableBeacon: true})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return false
+		defer func() { _ = svc.Close(ctx) }()
+		pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 6))
+		pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 6))
+		pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(2, 8))
+		pushServiceConfigure(t, ctx, peerMGR, svc, serviceConfigure(0, 9), serviceConfigure(1, 10))
+		<-time.After(2 * time.Second)
+		synctest.Wait()
+		if got := serviceAutomaticReports(peerMGR); got != 0 {
+			t.Fatal("configure enabled disabled automatic beacons", got)
+		}
+		if err := svc.Report(ctx, map[string]string{"explicit": "still-usable"}, nil); err != nil {
+			t.Fatal("explicit report after reconfiguration", err)
+		}
+		want, _ := mgr.MgrReport("svc", "reconfigure", map[string]string{"explicit": "still-usable"}, nil)
+		clienttest.WaitFor(t, ctx, "explicit report with automatic beacons disabled", func() bool {
+			for _, got := range peerMGR.messages(ceph.MgrReportMessage) {
+				if bytes.Equal(got.Front, want.Front) {
+					return true
+				}
+			}
+			return false
+		})
 	})
 }

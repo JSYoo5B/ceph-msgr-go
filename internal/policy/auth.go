@@ -13,30 +13,15 @@ import (
 // types keeps them.
 
 // MonAuth is a CephX client's authentication with a MON (cephx.Client):
-// the HELLO entity type of its identity and the AUTH_MODE_MON exchange, and
-// the MON profile selections of the client's options.
-type MonAuth struct {
-	Client *cephx.Client
-	// ReplicatedPGV8 declares only HASHPSPOOL support to MON for the
-	// explicitly selected client-wide OSD profile. It does not expand the
-	// unconditional MON-only CRUSH admission exception or select OSD codecs.
-	ReplicatedPGV8 bool
-	// MDSMaps enables only the audited current MON MDS map encoding.
-	MDSMaps bool
-	// OSDCachePools opts into the fixed cache-pool capability on MON only.
-	OSDCachePools bool
-}
-
-func (a MonAuth) replicatedPGV8MON() bool { return a.ReplicatedPGV8 }
-func (a MonAuth) mdsMapsMON() bool        { return a.MDSMaps }
-func (a MonAuth) osdCachePoolsMON() bool  { return a.OSDCachePools }
+// the HELLO entity type of its identity and the AUTH_MODE_MON exchange.
+type MonAuth struct{ Client *cephx.Client }
 
 // entityType is this identity's HELLO entity type: CLIENT (8) for client.*
 // and MGR (0x10) for a MGR daemon identity, which a MON then treats as that
 // daemon's session (ceph/ceph/blob/v20.2.4/src/msg/async/ProtocolV2.cc HELLO).
 func (a MonAuth) entityType() uint8 {
 	if a.Client == nil {
-		return 8
+		return uint8(ceph.EntityTypeClient)
 	}
 	return uint8(a.Client.EntityType())
 }
@@ -46,42 +31,52 @@ func (a MonAuth) Initial() ([]byte, error)      { return a.Client.Initial(), nil
 func (a MonAuth) More(p []byte) ([]byte, error) { return a.Client.Challenge(p) }
 func (a MonAuth) Done(id uint64, p []byte, requireSecret bool) (messenger.SessionKey, []byte, error) {
 	key, secret, err := a.Client.Finish(id, p, requireSecret)
-	return key, secret, err
+	return signingKey(key), secret, err
 }
 
 // ServiceAuth is a CephX service authorizer (cephx.Client.Authorizer) of a
-// client, with the OSD profile selections of the client's options.
+// client or daemon.
 type ServiceAuth struct {
+	entity     uint8
+	rank       uint64
 	Authorizer *cephx.Authorizer
-	// ReplicatedPGV8 selects the fixed caller-targeted replicated PG profile
-	// on OSD connections only. It never accepts an arbitrary feature mask or
-	// changes authentication, Messenger security or MON/MGR feature policy.
-	ReplicatedPGV8 bool
-	// ReplicatedPGReplyV8 additionally selects the current OSD reply encoding.
-	// It includes the replicated PG request profile, even when its older
-	// selector is false, and applies only to OSD connections.
-	ReplicatedPGReplyV8 bool
-	// ReplicatedPGRequestV9 selects untraced MOSDOp v9/compat3 plus the fixed
-	// reply-v8/base profile. Only OSD role 4 gains SERVER_SQUID; no trace SDK,
-	// arbitrary feature mask or other service policy is enabled.
-	ReplicatedPGRequestV9 bool
-	// OSDCachePools applies only to OSD sessions, independently of wire profile.
-	OSDCachePools bool
 }
-
-func (a ServiceAuth) replicatedPGV8() bool {
-	return a.ReplicatedPGV8 || a.ReplicatedPGReplyV8 || a.ReplicatedPGRequestV9
-}
-func (a ServiceAuth) replicatedPGReplyV8() bool {
-	return a.ReplicatedPGReplyV8 || a.ReplicatedPGRequestV9
-}
-func (a ServiceAuth) replicatedPGRequestV9() bool { return a.ReplicatedPGRequestV9 }
-func (a ServiceAuth) osdCachePools() bool         { return a.OSDCachePools }
 
 func (a ServiceAuth) Method() uint32                { return ceph.AuthMethodCephX }
 func (a ServiceAuth) Initial() ([]byte, error)      { return a.Authorizer.Payload(nil) }
 func (a ServiceAuth) More(p []byte) ([]byte, error) { return a.Authorizer.Payload(p) }
 func (a ServiceAuth) Done(_ uint64, p []byte, requireSecret bool) (messenger.SessionKey, []byte, error) {
 	secret, err := a.Authorizer.Finish(p, requireSecret)
-	return a.Authorizer.Key(), secret, err
+	return signingKey(a.Authorizer.Key()), secret, err
+}
+
+func (a ServiceAuth) entityType() uint8 {
+	if a.entity == 0 {
+		return uint8(ceph.EntityTypeClient)
+	}
+	return a.entity
+}
+
+// Profile selects fixed capabilities for one client handshake. It cannot
+// supply an arbitrary mask or change authentication or transport security.
+// Each selection affects only the named peer type.
+type Profile struct {
+	// MonPG adds only OSDHASHPSPOOL to MON admission for the replicated
+	// PG profile. It neither widens the MON-only CRUSH admission exception
+	// nor selects OSD codecs, placement or an OSDMap subscription.
+	MonPG bool
+	// MonMaps requires MDSENC on MON sessions for current MDS maps.
+	MonMaps bool
+	// MonCache requires the cache-pool capability on MON sessions only.
+	MonCache bool
+	// OSDCache requires the cache-pool capability on OSD sessions only,
+	// independently of the request and reply encodings.
+	OSDCache bool
+	// PG selects the fixed replicated PG request v8 profile on OSD sessions.
+	PG bool
+	// Reply selects OSD reply v8 and includes PG even when PG is false.
+	Reply bool
+	// Request selects untraced MOSDOp v9/compat3 and includes Reply and PG.
+	// Only the OSD peer (role 4) gains SERVER_SQUID.
+	Request bool
 }

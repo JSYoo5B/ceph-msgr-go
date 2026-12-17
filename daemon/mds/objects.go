@@ -157,7 +157,13 @@ func (m *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*ObjectSession
 	}
 	self := m.role.identity(policy.MDSOSDFeatures, policy.MDSOSDRequiredFeatures)
 	self.Instance = m.objectInstance
-	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeOSD), uint64(target.ID), policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
+		Role:    uint8(ceph.EntityTypeOSD),
+		PeerID:  policy.PeerID(uint64(target.ID)),
+		Auth:    policy.ServiceAuth{Authorizer: authorizer},
+		Mode:    connect.Mode(options.ConnectionMode),
+		Limit:   options.MaxFrameSize,
+		Timeout: options.ConnectTimeout}, self)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +171,9 @@ func (m *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*ObjectSession
 		name: self.ID, generation: m.objectGenerations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
 		KeepaliveTimeout: options.KeepaliveTimeout, NextTransaction: m.objectTransactions.take, Replies: policy.Replies()}
-	s.session = messenger.New(transport, config, s.receive, func(error) {})
+	config.OnMessage = s.receive
+	config.OnClose = func(error) {}
+	s.session = messenger.New(transport, config)
 	if !d.Adopt(s.session) {
 		s.session.Fail(messenger.ErrClosed)
 		s.session.Wait()

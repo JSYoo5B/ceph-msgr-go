@@ -295,7 +295,7 @@ func TestCephOSDCommandCrashInFlightIntegration(t *testing.T) {
 		case <-time.After(500 * time.Millisecond):
 		}
 		name := strconv.FormatInt(int64(current.ID), 10)
-		if err := testcluster.ControlDaemon(ctx, dir, action, "osd", name); err != nil {
+		if err := testcluster.ControlDaemon(ctx, dir, testcluster.DaemonAction(action), "osd", name); err != nil {
 			t.Fatal(action, err)
 		}
 		restarted := false

@@ -277,20 +277,19 @@ const (
 // connection.
 type DialConfig struct {
 	// Target is the peer's msgr2 address, sent in HELLO and CLIENT_IDENT;
-	// SERVER_IDENT's address vector must contain it. PeerType is the entity
-	// type the peer's HELLO must carry.
-	Target   ceph.Address
+	// SERVER_IDENT's address vector must contain it.
+	Target ceph.Address
+	// PeerType is the required HELLO entity type. A mismatch returns ErrPeerIdentity.
 	PeerType uint8
-	// CheckPeerID requires SERVER_IDENT's numeric name to be PeerID.
-	PeerID      uint64
-	CheckPeerID bool
+	// PeerID, when set, requires this numeric name in SERVER_IDENT.
+	// A mismatch returns ErrPeerIdentity.
+	PeerID *uint64
 	// Self is this side's HELLO entity type; zero is CLIENT (8).
 	Self uint8
-	// Name is the CLIENT_IDENT numeric name when PresentName is set;
+	// Name is the CLIENT_IDENT numeric name when non-nil;
 	// otherwise it is the global ID authentication returned (AUTH_DONE), as
 	// a native client names itself once authenticated.
-	Name        uint64
-	PresentName bool
+	Name *uint64
 	// Addresses is the CLIENT_IDENT address vector. Nil presents the
 	// instance address: the address the peer's HELLO reports for this side,
 	// with port 0 and the instance nonce.
@@ -300,7 +299,8 @@ type DialConfig struct {
 	// support every required bit, and this side must support every bit the
 	// peer requires.
 	Supported, Required uint64
-	Policy              SessionPolicy
+	// Policy selects the session semantics. Zero selects LossyClient.
+	Policy SessionPolicy
 	// Instance supplies the CLIENT_IDENT global sequence (its next value)
 	// and the nonce of the instance address. Nil samples both for this
 	// connection alone.
@@ -319,7 +319,7 @@ type DialConfig struct {
 	Mode ConnectionMode
 	// Limit bounds every frame, during setup and on the Transport.
 	Limit uint32
-	// Timeout bounds the setup, as does the context.
+	// Timeout bounds setup together with the context. Zero selects ten seconds.
 	Timeout time.Duration
 }
 
@@ -333,7 +333,8 @@ type DialConfig struct {
 // Dial returns a *ceph.AuthenticationError for AUTH_BAD_METHOD without
 // trying a different method. It rejects AUTH_DONE if the selected mode
 // differs from the requested mode. IDENT_MISSING_FEATURES during initial
-// identification returns an error wrapping ceph.ErrFeatures.
+// identification returns an error wrapping ceph.ErrFeatures. A HELLO role
+// or configured SERVER_IDENT name mismatch wraps ErrPeerIdentity.
 //
 // An unexpected tag ends the handshake with an error matching
 // message.ErrFrame, except that a different tag in place of AUTH_SIGNATURE
@@ -346,6 +347,9 @@ func Dial(ctx context.Context, conn net.Conn, config DialConfig) (*Transport, er
 	if config.Policy > DefaultClient || (config.Resume == nil && (config.Required&RequiredFeatures != RequiredFeatures || config.Required&^config.Supported != 0)) {
 		_ = conn.Close()
 		return nil, errors.New("ceph messenger: invalid dial configuration")
+	}
+	if config.Timeout == 0 {
+		config.Timeout = 10 * time.Second
 	}
 	config.Addresses = slices.Clone(config.Addresses)
 	return dial(ctx, conn, config)
@@ -521,7 +525,7 @@ func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uin
 		return ceph.Address{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
 	if peerRole != role {
-		return ceph.Address{}, errors.New("ceph messenger: unexpected daemon role")
+		return ceph.Address{}, fmt.Errorf("%w: unexpected peer role", ErrPeerIdentity)
 	}
 	return myAddr, nil
 }
@@ -696,7 +700,7 @@ func (c *authenticatedChannel) negotiateCompression(mode ConnectionMode) (transp
 func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admission, error) {
 	*stage = "session reconnect"
 	if c.globalID != state.GlobalID {
-		return admission{}, fmt.Errorf("%w: resumed MDS authenticated a different client identity", transport.ErrAuthentication)
+		return admission{}, fmt.Errorf("%w: resumed session authenticated a different identity", transport.ErrAuthentication)
 	}
 	resumed, peerSequence, err := reconnect(c.r, c.write, state)
 	if err != nil {
@@ -708,17 +712,14 @@ func (c *authenticatedChannel) resume(stage *string, state ResumeState) (admissi
 // identify performs fresh ClientIdent/ServerIdent identification with the
 // configured identity, feature masks and session policy.
 func (c *authenticatedChannel) identify(stage *string, target ceph.Address, config DialConfig) (admission, error) {
-	var random [8]byte
 	*stage = "session identification"
-	if _, err := rand.Read(random[:]); err != nil {
-		return admission{}, err
-	}
 	instance := config.Instance
 	if instance == nil {
-		// A transport of its own: a nonce and a global sequence for this
-		// identification and the resumes of its session alone.
-		instance = &Instance{nonce: binary.LittleEndian.Uint32(random[:4])}
-		instance.globalSeq.Store(binary.LittleEndian.Uint64(random[:]) >> 1) // room to increase on resume
+		var err error
+		instance, err = NewInstance()
+		if err != nil {
+			return admission{}, err
+		}
 	}
 	// The client instance's identity: every transport of the instance
 	// presents its one nonce, so one exact blocklist entry fences all of
@@ -737,41 +738,20 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 	if config.Addresses != nil {
 		presented = config.Addresses
 	}
-	if config.PresentName {
-		name = config.Name
+	if config.Name != nil {
+		name = *config.Name
 	}
-	ident := wire.Encoder{}
-	codec.EncodeAddresses(&ident, presented)
-	codec.EncodeAddress(&ident, target)
-	ident.U64(name)
-	ident.U64(globalSeq)
 	supportedFeatures, requiredFeatures := config.Supported, config.Required
 	flags, cookie := sessionFlagLossy, uint64(0)
-	switch config.Policy {
-	case DefaultClient:
-		// Native default Policy(): not lossy, so flags 0 and a cookie.
-		if cookie, err = newCookie(); err != nil {
+	if config.Policy == DefaultClient || config.Policy == StatefulClient {
+		cookie, err = newCookie()
+		if err != nil {
 			return admission{}, err
-		}
-		flags = 0
-	case StatefulClient:
-		// Pinned ProtocolV2.cc:1963-1980: a fresh stateful connection has a
-		// nonzero client cookie and no LOSSY flag.
-		var cookieRandom [8]byte
-		if _, err := rand.Read(cookieRandom[:]); err != nil {
-			return admission{}, err
-		}
-		cookie = binary.LittleEndian.Uint64(cookieRandom[:])
-		if cookie == 0 {
-			cookie = 1
 		}
 		flags = 0
 	}
-	ident.U64(supportedFeatures)
-	ident.U64(requiredFeatures)
-	ident.U64(flags)
-	ident.U64(cookie)
-	if err := c.write(transport.ClientIdent, ident.Data); err != nil {
+	ident := clientIdentification{presented, target, name, globalSeq, supportedFeatures, requiredFeatures, flags, cookie}
+	if err := c.write(transport.ClientIdent, ident.payload()); err != nil {
 		return admission{}, err
 	}
 	f, err := c.r.Read()
@@ -792,21 +772,16 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 	if f.Tag != transport.ServerIdent {
 		return admission{}, fmt.Errorf("%w: expected server ident, got %d", message.ErrFrame, f.Tag)
 	}
-	id := wire.NewDecoder(f.Segments[0])
-	serverAddresses := codec.DecodeAddresses(id)
-	serverID := id.U64()
-	id.U64()
-	supported, required := id.U64(), id.U64()
-	serverFlags := id.U64()
-	serverCookie := id.U64()
-	if err = id.Done(); err != nil {
-		return admission{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	id, err := decodeServerIdentification(wire.NewDecoder(f.Segments[0]))
+	if err != nil {
+		return admission{}, err
 	}
+	serverAddresses, serverID, supported, required, serverFlags, serverCookie := id.addresses, id.name, id.supported, id.required, id.flags, id.cookie
 	if !slices.Contains(serverAddresses, target) {
 		return admission{}, fmt.Errorf("%w: server identification does not include target address", transport.ErrAuthentication)
 	}
-	if config.CheckPeerID && serverID != config.PeerID {
-		return admission{}, errors.New("ceph messenger: unexpected daemon ID")
+	if config.PeerID != nil && serverID != *config.PeerID {
+		return admission{}, fmt.Errorf("%w: unexpected peer ID", ErrPeerIdentity)
 	}
 	if requiredFeatures&^supported != 0 || required&^supportedFeatures != 0 {
 		return admission{}, ceph.ErrFeatures
@@ -820,15 +795,15 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 		// A MGR's DaemonServer answers a MON lossy_client: the session is
 		// lossy from here, as native handle_server_ident makes it.
 		if serverFlags != sessionFlagLossy {
-			return admission{}, fmt.Errorf("%w: mon-mgrc requires a lossy MGR session, got flags %#x", ceph.ErrFeatures, serverFlags)
+			return admission{}, fmt.Errorf("%w: policy requires a lossy session, got flags %#x", ErrSessionPolicy, serverFlags)
 		}
 	case StatefulClient:
 		if serverFlags != 0 || serverCookie == 0 {
-			return admission{}, fmt.Errorf("%w: fresh MDS requires stateful flags 0 and a nonzero server cookie", ceph.ErrFeatures)
+			return admission{}, fmt.Errorf("%w: fresh session requires stateful flags 0 and a nonzero server cookie", ErrSessionPolicy)
 		}
 	default:
 		if serverFlags != sessionFlagLossy {
-			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", ceph.ErrFeatures, serverFlags)
+			return admission{}, fmt.Errorf("%w: unsupported session flags %#x", ErrSessionPolicy, serverFlags)
 		}
 	}
 	admitted := admission{features: supported & supportedFeatures}
@@ -859,14 +834,8 @@ func reconnect(r *transport.Reader, write func(transport.Tag, []byte) error, sta
 	state.GlobalSeq = globalSeq
 	state.ConnectSeq++
 	for range 8 {
-		e := wire.Encoder{}
-		codec.EncodeAddresses(&e, state.Addresses)
-		e.U64(state.ClientCookie)
-		e.U64(state.ServerCookie)
-		e.U64(state.GlobalSeq)
-		e.U64(state.ConnectSeq)
-		e.U64(state.InSeq)
-		if err := write(transport.SessionReconnect, e.Data); err != nil {
+		rc := reconnectRequest{state.Addresses, state.ClientCookie, state.ServerCookie, state.GlobalSeq, state.ConnectSeq, state.InSeq}
+		if err := write(transport.SessionReconnect, rc.payload()); err != nil {
 			return state, 0, err
 		}
 		f, err := r.Read()
@@ -878,35 +847,19 @@ func reconnect(r *transport.Reader, write func(transport.Tag, []byte) error, sta
 		}
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
-		case transport.SessionReconnectOK:
-			sequence := d.U64()
-			if err := d.Done(); err != nil {
-				return state, 0, fmt.Errorf("%w: %w", message.ErrFrame, err)
-			}
-			return state, sequence, nil
-		case transport.SessionRetry:
-			// The server holds a newer connect sequence: continue above it.
-			seq := d.U64()
-			if err := d.Done(); err != nil || seq == ^uint64(0) {
-				return state, 0, fmt.Errorf("%w: invalid session retry", message.ErrFrame)
-			}
-			state.ConnectSeq = seq + 1
-		case transport.SessionRetryGlobal:
-			seq := d.U64()
-			if err := d.Done(); err != nil || seq == ^uint64(0) {
-				return state, 0, fmt.Errorf("%w: invalid global session retry", message.ErrFrame)
-			}
-			// Pinned handle_session_retry_global: the instance's sequence
-			// moves above the peer's, for this and every later attempt.
-			if state.GlobalSeq, err = state.instance.nextGlobalSeq(seq); err != nil {
+		case transport.SessionReconnectOK, transport.SessionRetry, transport.SessionRetryGlobal, transport.SessionReset:
+			reply, err := decodeReconnectAnswer(f.Tag, d, state.instance, false)
+			if err != nil {
 				return state, 0, err
 			}
-		case transport.SessionReset:
-			d.Bool()
-			if err := d.Done(); err != nil {
-				return state, 0, fmt.Errorf("%w: %w", message.ErrFrame, err)
+			switch f.Tag {
+			case transport.SessionReconnectOK:
+				return state, reply.sequence, nil
+			case transport.SessionRetry:
+				state.ConnectSeq = reply.sequence
+			case transport.SessionRetryGlobal:
+				state.GlobalSeq = reply.sequence
 			}
-			return state, 0, ErrSessionReset
 		case transport.Wait:
 			return state, 0, fmt.Errorf("%w: peer asked to wait during session resume", message.ErrFrame)
 		default:

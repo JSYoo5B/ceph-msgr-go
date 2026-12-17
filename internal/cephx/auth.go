@@ -190,7 +190,7 @@ func (c *Client) validMask() bool {
 // Initial returns the opening MON authentication payload for this identity.
 func (c *Client) Initial() []byte {
 	e := wire.Encoder{}
-	e.U8(10)
+	e.U8(authModeMon)
 	e.U32(c.EntityType())
 	e.String(c.ID())
 	e.U64(c.GlobalID)
@@ -259,7 +259,7 @@ func (c *Client) authRequest(challenge, nonce uint64) ([]byte, error) {
 		return nil, err
 	}
 	e := wire.Encoder{}
-	e.U16(0x100)
+	e.U16(requestAuthSessionKey)
 	e.U8(3)
 	e.U64(nonce)
 	e.U64(sum)
@@ -319,7 +319,7 @@ func parseReplies(d *wire.Decoder, secret Key, old map[uint32]Ticket, now time.T
 		if err := d.Err(); err != nil {
 			return nil, err
 		}
-		plain, err := secret.Open(4, ciphertext)
+		plain, err := secret.Open(usageTicketSessionKey, ciphertext)
 		if err != nil {
 			return nil, err
 		}
@@ -352,7 +352,7 @@ func parseReplies(d *wire.Decoder, secret Key, old map[uint32]Ticket, now time.T
 			if !ok {
 				return nil, ErrTicket
 			}
-			plain, err := previous.Key.Open(5, blob)
+			plain, err := previous.Key.Open(usageTicketBlob, blob)
 			if err != nil {
 				return nil, err
 			}
@@ -390,11 +390,11 @@ func (c *Client) Finish(globalID uint64, p []byte, requireConnectionSecret bool)
 	if err := d.Err(); err != nil {
 		return Key{}, nil, err
 	}
-	if typ != 0x100 {
+	if typ != requestAuthSessionKey {
 		return Key{}, nil, wire.ErrVersion
 	}
 	if status != 0 {
-		return Key{}, nil, &ceph.AuthenticationError{Method: 2, Code: status}
+		return Key{}, nil, &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: status}
 	}
 	now := time.Now()
 	tickets, err := parseReplies(d, c.Key, c.Tickets, now)
@@ -416,7 +416,7 @@ func (c *Client) Finish(globalID uint64, p []byte, requireConnectionSecret bool)
 		if err := cd.Err(); err != nil {
 			return Key{}, nil, err
 		}
-		plain, err := auth.Key.Open(3, ciphertext)
+		plain, err := auth.Key.Open(usageConnectionSecret, ciphertext)
 		if err != nil {
 			return Key{}, nil, err
 		}
@@ -472,12 +472,16 @@ func (c *Client) Authorizer(service uint32) (*Authorizer, error) {
 	if err != nil {
 		return nil, err
 	}
+	return buildAuthorizer(c.GlobalID, service, t, nonce, nil), nil
+}
+
+func buildAuthorizer(id uint64, service uint32, t Ticket, nonce uint64, random io.Reader) *Authorizer {
 	e := wire.Encoder{}
 	e.U8(1)
-	e.U64(c.GlobalID)
+	e.U64(id)
 	e.U32(service)
 	t.encode(&e)
-	return &Authorizer{ticket: t, base: e.Data, nonce: nonce}, nil
+	return &Authorizer{ticket: t, base: e.Data, nonce: nonce, random: random}
 }
 
 // Key returns the session key from the captured ticket.
@@ -492,7 +496,7 @@ func (a *Authorizer) Payload(challenge []byte) ([]byte, error) {
 		e.U8(0)
 		e.U64(0)
 	} else {
-		plain, err := a.ticket.Key.Open(0x11, challenge)
+		plain, err := a.ticket.Key.Open(usageAuthorizeChallenge, challenge)
 		if err != nil {
 			return nil, err
 		}
@@ -515,7 +519,7 @@ func (a *Authorizer) Payload(challenge []byte) ([]byte, error) {
 	if random == nil {
 		random = rand.Reader
 	}
-	p, err := a.ticket.Key.sealFrom(random, 0x10, e.Data)
+	p, err := a.ticket.Key.sealFrom(random, usageAuthorize, e.Data)
 	if err != nil {
 		return nil, err
 	}
@@ -533,7 +537,7 @@ func (a *Authorizer) Finish(p []byte, requireConnectionSecret bool) ([]byte, err
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	plain, err := a.ticket.Key.Open(0x12, ciphertext)
+	plain, err := a.ticket.Key.Open(usageAuthorizeReply, ciphertext)
 	if err != nil {
 		return nil, err
 	}

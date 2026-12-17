@@ -78,7 +78,7 @@ func TestRejectedRenewalDoesNotReplayStartedMutation(t *testing.T) {
 			return nil, rejection
 		}
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
+		clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, FSID: [16]byte{1}, Release: 20, Role: 1, Command: func(m message.Message) {
 			if strings.Contains(string(m.Front), "block mutation") {
 				mutations.Add(1)
 				close(started)
@@ -198,9 +198,9 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 	defer close(release)
 	var monitors, managers, oldCommands, newCommands atomic.Int32
 	options.DialContext = func(ctx context.Context, _, endpoint string) (net.Conn, error) {
-		cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1, ClientID: 42}
+		cfg := clienttest.Peer{Action: clienttest.ControlScript, FSID: [16]byte{1}, Release: 20, Role: 1, ClientID: 42}
 		if strings.HasSuffix(endpoint, ":6800") {
-			cfg.Role, cfg.ID = 16, 99
+			cfg = clienttest.Peer{Role: 16, ID: 99, Action: clienttest.ControlScript}
 			if managers.Add(1) == 1 {
 				close(started)
 				select {
@@ -217,7 +217,7 @@ func TestManagerHandshakeCannotPublishAfterGlobalIDChange(t *testing.T) {
 			cfg.ClientID = 43
 		}
 		client, peer := net.Pipe()
-		go clienttest.DaemonUntilDisconnect(peer, cfg)
+		clienttest.DaemonUntilDisconnect(t, peer, cfg)
 		return client, ctx.Err()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

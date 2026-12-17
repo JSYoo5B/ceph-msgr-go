@@ -326,7 +326,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
-		NoResetCheck: true, Decode: decodeMDSPeer(options.MaxFrameSize),
+		Policy: messenger.PeerNoReset, Decode: decodeMDSPeer(options.MaxFrameSize),
 	})
 	if err != nil {
 		return fail(err)
@@ -338,7 +338,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
-		ServerOnly: true, SameEntity: true, DecodeSession: n.decodeClient,
+		Policy: messenger.BoundServer, DecodeSession: n.decodeClient,
 	})
 	if err != nil {
 		peerLinks.Close()
@@ -386,7 +386,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 // a CLIENT's or a MGR's CLIENT_IDENT numeric name is its ticket's global
 // ID; an MDS peer's numeric name is reported unbound. A SESSION_RECONNECT
 // carries no numeric name (its Target is unset); the CLIENT registry's
-// SameEntity check binds it to the session it resumes.
+// BoundServer policy binds it to the session it resumes.
 func mdsCheckIdentity(p messenger.AcceptedPeer) error {
 	if policy.PeerTicket(p.Auth).EntityType != uint32(p.PeerType) {
 		return fmt.Errorf("%w: ticket entity type %d, HELLO %d", messenger.ErrPeerIdentity, policy.PeerTicket(p.Auth).EntityType, p.PeerType)
@@ -408,7 +408,7 @@ func (m *Daemon) peerAuthenticator() (messenger.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return policy.MDSRoleAuth{Authorizer: a}, nil
+	return policy.MDSRoleAuth(a), nil
 }
 
 func (n *Messenger) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
@@ -561,7 +561,8 @@ func (n *Messenger) handshake(conn net.Conn) {
 			return nil
 		}
 	}
-	transport, peer, err := messenger.Accept(n.ctx, conn, policy, n.options.HandshakeTimeout)
+	policy.Timeout = n.options.HandshakeTimeout
+	transport, peer, err := messenger.Accept(n.ctx, conn, policy)
 	if commandReserved || (err == nil && peer.Link == nil) {
 		// A MGR command peer: published, or refused, by the command listener.
 		err = n.commands.Finish(transport, peer, policy.ServerID, remote, commandReserved, err)

@@ -222,7 +222,7 @@ func logFrameLimitFixture(t *testing.T, mode string) (*Client, context.Context, 
 		}
 		mu.Unlock()
 		peers <- p
-		go p.serve(!initial)
+		go p.serve(t, !initial)
 		if initial {
 			return protected, nil
 		}

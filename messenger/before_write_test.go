@@ -170,7 +170,7 @@ func TestBeforeWriteStartedObjectPrecedesQueuedBackoffAck(t *testing.T) {
 			return refusal
 		}
 		return nil
-	}}, nil, nil)
+	}})
 	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	s.Start()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -234,7 +234,7 @@ func TestBeforeWriteCompletedRejectionWinsLaterCancellation(t *testing.T) {
 func TestSendControlQueuedCallerCancellationCannotDiscardProtocolMessage(t *testing.T) {
 	client, peer := net.Pipe()
 	_ = peer.SetDeadline(time.Now().Add(3 * time.Second))
-	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 2 * time.Second}, nil, nil)
+	s := New(&Transport{Conn: client, reader: transport.NewReader(client, 0), writer: transport.NewWriter(client, 0)}, Config{Replies: testReplies, WriteTimeout: 2 * time.Second})
 	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	s.Start()
 	// Hold one started frame so the control remains queued when ctx cancels.
@@ -277,7 +277,7 @@ func TestBeforeWriteLateAckTurnRejectsAheadObjectBeforeOpeningGate(t *testing.T)
 			return refusal
 		}
 		return nil
-	}}, nil, nil)
+	}})
 	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	s.Start()
 	// Hold the writer in another started frame while both an earlier object

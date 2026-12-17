@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
@@ -424,7 +425,7 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 		{name: "reconnect FSID", reconnect: true, fsid: other, cause: isFSIDMismatch},
 		{name: "reconnect release", reconnect: true, release: 19, cause: isReleaseRejection},
 	} {
-		t.Run(test.name, func(t *testing.T) {
+		run := func(t *testing.T) {
 			f := daemontest.NewFakeMon(t)
 			release, fsid := test.release, test.fsid
 			if release == 0 {
@@ -441,7 +442,14 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 					return release, fsid
 				}
 			}
-			d, err := Dial(context.Background(), mgrOptions(f))
+			opts := mgrOptions(f)
+			dial := opts.DialContext
+			var attempts atomic.Int32
+			opts.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				attempts.Add(1)
+				return dial(ctx, network, addr)
+			}
+			d, err := Dial(context.Background(), opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -471,19 +479,19 @@ func TestMgrDaemonFatalMonMapCausesEndTheDaemon(t *testing.T) {
 			if _, err := d.Monitor(ctx); !test.cause(err) {
 				t.Fatal("waits do not report the cause", err)
 			}
-			// No retry as MON loss: no session after the failing one.
-			time.Sleep(700 * time.Millisecond)
-			f.Mu.Lock()
-			sessions := len(f.Conns)
-			f.Mu.Unlock()
+			// Let a retry run before Close can cancel it.
+			<-time.After(2 * time.Second)
+			synctest.Wait()
+			sessions := int(attempts.Load())
 			want := 1
 			if test.reconnect {
 				want = 2
 			}
 			if sessions != want {
-				t.Fatalf("%d MON sessions, want %d", sessions, want)
+				t.Fatalf("%d MON dial attempts, want %d", sessions, want)
 			}
-		})
+		}
+		t.Run(test.name, func(t *testing.T) { synctest.Test(t, run) })
 	}
 }
 

@@ -19,7 +19,12 @@ func TestFreshMDSHandshakeNegativeRankClosesBeforeAuthentication(t *testing.T) {
 	defer cleanuptest.Close(peer)
 	// A nil authenticator is safe here only because invalid rank admission
 	// must close before reading, writing or starting authentication.
-	tr, err := HandshakeFreshMDS(context.Background(), client, ceph.Address{Type: 2}, -1, nil, messenger.SecureMode, 4096, time.Second, nil)
+	tr, err := HandshakeFreshMDS(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+		Instance: nil,
+		Auth:     nil,
+		Mode:     messenger.SecureMode,
+		Limit:    4096,
+		Timeout:  time.Second}, -1)
 	if tr != nil || err == nil || !strings.Contains(err.Error(), "nonnegative active rank") {
 		t.Fatal("negative rank was admitted", err)
 	}
@@ -32,7 +37,14 @@ func TestFreshMDSHandshakeNegativeRankClosesBeforeAuthentication(t *testing.T) {
 func TestHandshakeInstanceRequiresAnInstance(t *testing.T) {
 	client, server := net.Pipe()
 	defer cleanuptest.Close(server)
-	if tr, err := HandshakeInstance(context.Background(), client, ceph.Address{Type: 2}, 4, 0, nil, messenger.SecureMode, 4096, time.Second, nil); err == nil || tr != nil {
+	if tr, err := HandshakeInstance(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+		Instance: nil,
+		Role:     4,
+		PeerID:   PeerID(0),
+		Auth:     nil,
+		Mode:     messenger.SecureMode,
+		Limit:    4096,
+		Timeout:  time.Second}); err == nil || tr != nil {
 		t.Fatal("nil instance admitted", err)
 	}
 	if _, err := client.Write([]byte{0}); err == nil {

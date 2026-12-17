@@ -127,7 +127,11 @@ func (h *Connection) targetState() client.TargetState {
 func (o *Connection) open(ctx context.Context) error {
 	c := o.client
 	return c.core.ConnectTarget(ctx, o.targetState(), ceph.EntityTypeOSD, func(linked context.Context, authorizer *cephx.Authorizer) (*messenger.Transport, error) {
-		return c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, uint64(o.target.ID), policy.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: o.client.options.OSDProfile.ReplicatedPG(), ReplicatedPGReplyV8: o.client.options.OSDProfile.ReplyV8(), ReplicatedPGRequestV9: o.client.options.OSDProfile.RequestV9()})
+		return c.core.OpenInstance(linked, connect.DialAddress(o.address), policy.DialOptions{
+			Target: o.address, Role: uint8(ceph.EntityTypeOSD), PeerID: policy.PeerID(uint64(o.target.ID)),
+			Auth:    policy.ServiceAuth{Authorizer: authorizer},
+			Profile: policy.Profile{OSDCache: c.options.EnableOSDCachePools, PG: c.options.OSDProfile.ReplicatedPG(), Reply: c.options.OSDProfile.ReplyV8(), Request: c.options.OSDProfile.RequestV9()},
+		})
 	}, func(tr *messenger.Transport, id uint64) (*messenger.Session, func()) {
 		config := c.core.SessionConfig()
 		config.NextTransaction = c.nextOSDTransaction
@@ -135,7 +139,7 @@ func (o *Connection) open(ctx context.Context) error {
 			config.BeforeWrite = o.beforeWriteBackoff
 		}
 		var s *messenger.Session
-		s = messenger.New(tr, config, func(m message.Message) error {
+		config.OnMessage = func(m message.Message) error {
 			if m.Type == ceph.OSDMapMessage {
 				return o.handleMap(s, m)
 			}
@@ -147,7 +151,9 @@ func (o *Connection) open(ctx context.Context) error {
 			}
 			// Other routing and backoff instructions remain unsupported.
 			return fmt.Errorf("%w: unsupported OSD control message %d", ceph.ErrFeatures, m.Type)
-		}, func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) })
+		}
+		config.OnClose = func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) }
+		s = messenger.New(tr, config)
 
 		return s, func() {
 			o.session, o.features, o.globalID, o.compression = s, tr.Features, id, tr.Compression

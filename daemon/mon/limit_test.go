@@ -30,7 +30,7 @@ func TestMonEndpointBoundsOpenClients(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := slices.Clone([]ceph.Address{f.addr})[0]
-	tr, err := policy.Handshake(context.Background(), conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+	tr, err := policy.Handshake(context.Background(), conn, policy.DialOptions{Target: target, Role: uint8(ceph.EntityTypeMon), PeerID: policy.PeerID(2), Auth: policy.MonAuth{Client: client}, Mode: messenger.SecureMode, Limit: 1 << 20, Timeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestMonEndpointBoundsOpenClients(t *testing.T) {
 	defer cleanuptest.Close(conn)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if _, err = policy.Handshake(ctx, conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second); err == nil {
+	if _, err = policy.Handshake(ctx, conn, policy.DialOptions{Target: target, Role: uint8(ceph.EntityTypeMon), PeerID: policy.PeerID(2), Auth: policy.MonAuth{Client: client}, Mode: messenger.SecureMode, Limit: 1 << 20, Timeout: 5 * time.Second}); err == nil {
 		t.Fatal("second client admitted")
 	}
 	r, err := f.listener.WaitRefusal(ctx, 0)

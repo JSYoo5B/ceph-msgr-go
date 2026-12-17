@@ -805,7 +805,7 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, sessionBytes := clienttest.CredentialKey()
+	session, sessionBytes := clienttest.CredentialKey(t)
 	const secretID = 5
 	authorizer := wire.Encoder{}
 	authorizer.U8(1)
@@ -813,7 +813,11 @@ func TestSecureIdentRewriteChangesOnlyTheFirstServerIdent(t *testing.T) {
 	authorizer.U32(ceph.EntityTypeMgr)
 	authorizer.U8(1)
 	authorizer.U64(secretID)
-	authorizer.Bytes(daemontest.PeerTicketInfo(t, cephx.FromKey(ring), sessionBytes, ceph.EntityTypeOSD, "0", 4100))
+	ticket, err := daemontest.PeerTicketInfo(cephx.FromKey(ring), sessionBytes, ceph.EntityTypeOSD, "0", 4100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorizer.Bytes(ticket)
 	authorizer.Bytes([]byte{1, 2, 3})
 	request := wire.Encoder{}
 	request.U32(2)

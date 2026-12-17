@@ -120,7 +120,11 @@ func dialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], add
 		return nil, err
 	}
 	self := role.Identity
-	transport, err := policy.HandshakeDaemon(linked, conn, address, uint8(ceph.EntityTypeMgr), globalID, policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{
+		Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: policy.PeerID(globalID),
+		Auth: policy.ServiceAuth{Authorizer: authorizer}, Mode: connect.Mode(options.ConnectionMode),
+		Limit: options.MaxFrameSize, Timeout: options.ConnectTimeout,
+	}, self)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +132,8 @@ func dialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], add
 	delivery := role.Receive(gen, options.MaxFrameSize)
 	p := &managerPeer[T]{role: role, inbound: delivery.Queue.(*daemon.Queue[T]), generation: gen, features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
-	p.session = messenger.New(transport, config, delivery.Deliver, func(error) {})
+	config.OnMessage = delivery.Deliver
+	p.session = messenger.New(transport, config)
 	if !d.Adopt(p.session) {
 		p.session.Fail(messenger.ErrClosed)
 		p.session.Wait()

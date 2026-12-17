@@ -56,7 +56,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 		t.Helper()
 		r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Name: 7, Addresses: []ceph.Address{addr},
 			Supported: testPeerFeatures, Required: testPeerRequiredFeatures, Mode: CRCMode,
-			HandshakeLimit: limit, MessageLimit: limit, NoResetCheck: true})
+			HandshakeLimit: limit, MessageLimit: limit, Policy: PeerNoReset})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +102,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 				in = link(s, self)
 				in.state = linkStandby
 			}
-			c.globalSeq.Store(11)
+			c.instance.globalSeq.Store(11)
 			want := "reconnect"
 			switch name {
 			case "retry":
@@ -115,7 +115,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 				in.clientCookie++
 			case "restart", "race", "race_after_full", "race_after_partial":
 				want = "client_ident"
-				c.globalSeq.Store(10)
+				c.instance.globalSeq.Store(10)
 				out.serverCookie, out.established, out.identity.Generation = 0, false, 0
 				out.admitting, out.attempt = true, 1
 				out.inSeq, out.outSeq, out.connectSeq = 0, 0, 0
@@ -178,7 +178,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 				var tr *Transport
 				request, tr, err = out.answer(out.attempt, check(t, name, reply.Bytes()), channel)
 				if name == "wait" {
-					if !errors.Is(err, errLinkWait) || tr != nil {
+					if !errors.Is(err, ErrLinkWait) || tr != nil {
 						t.Fatal("WAIT did not stop dial", err)
 					}
 					return

@@ -47,7 +47,14 @@ func TestOSDHandshakeRejectsCombinedBackoffRequirementBeforeApplication(t *testi
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	tr, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, messenger.SecureMode, 4096, time.Second)
+	tr, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+		Role:   4,
+		PeerID: PeerID(0),
+
+		Auth:    auth,
+		Mode:    messenger.SecureMode,
+		Limit:   4096,
+		Timeout: time.Second})
 	if tr != nil {
 		_ = tr.Conn.Close()
 		t.Fatal("unsupported backoff feature produced a usable OSD transport")

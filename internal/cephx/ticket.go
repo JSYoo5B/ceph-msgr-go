@@ -167,15 +167,7 @@ func (t issuedTicket) encode(e *wire.Encoder) error {
 // sealTicketBlob builds the encoded CephXTicketBlob of t and sessionKey
 // sealed with serviceSecret under secretID.
 func sealTicketBlob(random io.Reader, serviceSecret Key, secretID uint64, t issuedTicket, sessionKey Key) ([]byte, error) {
-	info := wire.Encoder{}
-	info.U8(ticketInfoVersion)
-	if err := t.encode(&info); err != nil {
-		return nil, err
-	}
-	if err := encodeKey(&info, sessionKey, t.Created); err != nil {
-		return nil, err
-	}
-	sealed, err := serviceSecret.sealFrom(random, usageTicketInfo, info.Data)
+	sealed, err := sealTicketInfo(random, serviceSecret, t, sessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -232,4 +224,16 @@ func encodeServiceTicketReply(random io.Reader, e *wire.Encoder, principal Key, 
 		e.Bytes(sealedBlob)
 	}
 	return nil
+}
+
+func sealTicketInfo(random io.Reader, serviceSecret Key, t issuedTicket, sessionKey Key) ([]byte, error) {
+	info := wire.Encoder{}
+	info.U8(ticketInfoVersion)
+	if err := t.encode(&info); err != nil {
+		return nil, err
+	}
+	if err := encodeKey(&info, sessionKey, t.Created); err != nil {
+		return nil, err
+	}
+	return serviceSecret.sealFrom(random, usageTicketInfo, info.Data)
 }

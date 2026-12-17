@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -31,7 +32,7 @@ type osdTestPeer struct {
 	globalSeq uint64
 }
 
-func (p *osdTestPeer) serve() {
+func (p *osdTestPeer) serve(t testing.TB) {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
 	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 4,
@@ -42,6 +43,7 @@ func (p *osdTestPeer) serve() {
 		},
 		ClientGlobalSeq: func(globalSeq uint64) { p.globalSeq = globalSeq }})
 	if err != nil {
+		peertest.Check(t, err)
 		return
 	}
 	p.writer = w
@@ -151,9 +153,9 @@ func osdTestClient(t *testing.T) (*control.Client, <-chan *osdTestPeer, *atomic.
 			dials.Add(1)
 			peer := &osdTestPeer{conn: server, requests: make(chan message.Message, 8), done: make(chan struct{})}
 			peers <- peer
-			go peer.serve()
+			go peer.serve(t)
 		} else {
-			go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
+			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeOSD})
 		}
 		return client, nil
 	}

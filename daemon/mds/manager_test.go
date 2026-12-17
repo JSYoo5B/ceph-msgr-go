@@ -25,6 +25,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -42,7 +43,7 @@ type fakeMDSMgr struct {
 	conns    chan *daemontest.FakeMonConn
 }
 
-func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
+func (g *fakeMDSMgr) serve(t testing.TB, conn net.Conn, gid uint64) {
 	defer cleanuptest.Close(conn)
 	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 	var ident daemontest.ClientIdent
@@ -52,6 +53,7 @@ func (g *fakeMDSMgr) serve(conn net.Conn, gid uint64) {
 		ClientName:      func(n, s, r uint64) { ident.Name, ident.Supported, ident.Required = n, s, r }}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
+		peertest.Check(t, err)
 		return
 	}
 	g.mu.Lock()
@@ -92,7 +94,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 				return monitors(ctx, network, endpoint)
 			}
 			client, peer := net.Pipe()
-			go peerMGR.serve(peer, 50)
+			go peerMGR.serve(t, peer, 50)
 			return client, nil
 		}
 	})
@@ -264,7 +266,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	ring, _ := clienttest.CredentialKey()
+	ring, _ := clienttest.CredentialKey(t)
 	dial := func(c daemontest.OSDPeerConfig) (*daemontest.OSDPeer, error) {
 		c.SecretID, c.RingKey, c.Target, c.Service, c.Required = 6, cephx.FromKey(ring), address, ceph.EntityTypeMDS, messenger.RequiredFeatures
 		return daemontest.DialOSDPeer(t, endpoint.String(), c)

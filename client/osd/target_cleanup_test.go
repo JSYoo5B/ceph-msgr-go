@@ -29,7 +29,7 @@ func TestFailedSetupHoldsOSDSlotDuringCleanup(t *testing.T) {
 	}
 	failure := errors.New("setup failed")
 	err := open(1, func(_ context.Context, h *Connection) error {
-		h.session = messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, func(error) {
+		h.session = messenger.New(&messenger.Transport{Conn: local}, messenger.Config{OnClose: func(error) {
 			observed = true
 			select {
 			case <-h.setupDone:
@@ -39,7 +39,7 @@ func TestFailedSetupHoldsOSDSlotDuringCleanup(t *testing.T) {
 			if err := open(2, func(context.Context, *Connection) error { return failure }); err != ErrConnectionLimit {
 				t.Errorf("second setup during cleanup: %v", err)
 			}
-		})
+		}})
 		return failure
 	})
 	if err != failure || !observed || slots.Len() != 0 {

@@ -40,7 +40,7 @@ import (
 // mdsServiceTickets issues the extra tickets of one principal: a ticket per
 // service whose blob is real ticket info for the entity, sealed with
 // rotating secret 5.
-func mdsServiceTickets(t *testing.T, services []uint32, entityType uint32, entityID string, gid uint64) func(cephx.Key, []byte, time.Duration) ([]byte, error) {
+func mdsServiceTickets(services []uint32, entityType uint32, entityID string, gid uint64) func(cephx.Key, []byte, time.Duration) ([]byte, error) {
 	return func(key cephx.Key, encoded []byte, ttl time.Duration) ([]byte, error) {
 		if ttl == 0 {
 			ttl = time.Hour
@@ -61,7 +61,11 @@ func mdsServiceTickets(t *testing.T, services []uint32, entityType uint32, entit
 			blob := wire.Encoder{}
 			blob.U8(1)
 			blob.U64(5)
-			blob.Bytes(daemontest.PeerTicketInfo(t, key, encoded, entityType, entityID, gid))
+			ticket, err := daemontest.PeerTicketInfo(key, encoded, entityType, entityID, gid)
+			if err != nil {
+				return nil, err
+			}
+			blob.Bytes(ticket)
 			out.U32(service)
 			out.U8(1)
 			out.Bytes(encrypted)
@@ -136,13 +140,13 @@ func startMDSNode(t *testing.T, name string, gid uint64, addresses []ceph.Addres
 	t.Helper()
 	f := newFakeMDSMon(t)
 	f.Name, f.Gids = name, []uint64{gid}
-	f.ExtraTickets = mdsServiceTickets(t, []uint32{ceph.EntityTypeMgr, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMon}, ceph.EntityTypeMDS, name, gid)
+	f.ExtraTickets = mdsServiceTickets([]uint32{ceph.EntityTypeMgr, ceph.EntityTypeOSD, ceph.EntityTypeMDS, ceph.EntityTypeMon}, ceph.EntityTypeMDS, name, gid)
 	d := dialTestMDS(t, f, func(o *Options) {
 		o.Identity, o.Addresses = "mds."+name, addresses
 		o.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 			if endpoint == daemontest.FakeMonEndpoint {
 				client, peer := net.Pipe()
-				go f.Serve(peer)
+				f.Serve(peer)
 				return client, nil
 			}
 			var dialer net.Dialer
@@ -696,11 +700,11 @@ func mdsMessengerClient(t *testing.T, cephfs bool) *control.Client {
 	t.Helper()
 	options := controltest.Options(t, 20, [16]byte{1})
 	options.EnableMDS, options.EnableCephFS, options.MaxMDSConnections, options.MaxInFlight = true, cephfs, 2, 4
-	tickets := mdsServiceTickets(t, []uint32{ceph.EntityTypeMgr, ceph.EntityTypeMDS}, ceph.EntityTypeClient, "test", 42)
+	tickets := mdsServiceTickets([]uint32{ceph.EntityTypeMgr, ceph.EntityTypeMDS}, ceph.EntityTypeClient, "test", 42)
 	options.DialContext = func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 		if endpoint == daemontest.FakeMonEndpoint {
 			client, server := net.Pipe()
-			go clienttest.MDSMonitorUntilDisconnect(server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
+			clienttest.MDSMonitorUntilDisconnect(t, server, clienttest.Peer{Role: 1, ClientID: 42, Services: ceph.EntityTypeAuth | ceph.EntityTypeMgr | ceph.EntityTypeMDS, ExtraTickets: tickets})
 			return client, nil
 		}
 		var dialer net.Dialer

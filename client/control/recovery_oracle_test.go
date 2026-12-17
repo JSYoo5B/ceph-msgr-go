@@ -35,10 +35,14 @@ func TestRecoveryReadOracleRejectsMalformedReply(t *testing.T) {
 				if strings.HasSuffix(endpoint, ":6800") {
 					role, id = 16, 99
 				}
-				go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{FSID: fsid, Release: 20, Role: role, ID: id, Reply: func(m *message.Message) {
+				cfg := clienttest.Peer{Role: role, ID: id, Reply: func(m *message.Message) {
 					commands.Add(1)
 					m.Front = m.Front[:len(m.Front)-1]
-				}})
+				}}
+				if role == 1 {
+					cfg.FSID, cfg.Release = fsid, 20
+				}
+				clienttest.DaemonUntilDisconnect(t, peer, cfg)
 				return client, ctx.Err()
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

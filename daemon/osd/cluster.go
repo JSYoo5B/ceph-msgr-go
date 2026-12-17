@@ -29,7 +29,7 @@ import (
 // either side may dial (OSDService::get_con_osd_cluster in
 // ceph/ceph/blob/v20.2.4/src/osd/OSD.cc). Daemon.Cluster serves that
 // messenger for this daemon on the shared lossless session code
-// (messenger.Lossless with NoResetCheck): one ClusterPeer per
+// (messenger.Lossless with messenger.PeerNoReset): one ClusterPeer per
 // peer cluster address, which outlives its transports.
 //
 // Session policy, as native: a transport fault requeues what the peer did
@@ -262,7 +262,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
-		NoResetCheck: true, Decode: decodeOSDCluster(options.MaxFrameSize),
+		Policy: messenger.PeerNoReset, Decode: decodeOSDCluster(options.MaxFrameSize),
 	})
 	if err != nil {
 		return fail(err)
@@ -274,7 +274,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 		Peers: map[uint8]messenger.AcceptPeerFeatures{uint8(ceph.EntityTypeOSD): {Supported: policy.OSDClusterFeatures, Required: policy.OSDClusterRequiredFeatures}},
 		Mode:  mode, Verifier: policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 		HandshakeLimit: min(64<<10, options.MaxFrameSize), MessageLimit: options.MaxFrameSize,
-		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true), Lossless: lossless,
+		GlobalSeq: lossless.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD), Lossless: lossless,
 	}
 	c.acceptor = daemoncore.Acceptor{Start: c.start, Shutdown: c.shutdown, Close: c.Close}
 	if !d.Publish(&c.acceptor) {
@@ -290,7 +290,7 @@ func (o *Daemon) clusterAuthenticator() (messenger.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return policy.OSDRoleAuth{Authorizer: a}, nil
+	return policy.OSDRoleAuth(a), nil
 }
 
 func (c *Cluster) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
@@ -449,7 +449,8 @@ func (c *Cluster) handshake(conn net.Conn) {
 		}
 		return nil
 	}
-	_, peer, err := messenger.Accept(c.ctx, conn, accept, c.options.HandshakeTimeout)
+	accept.Timeout = c.options.HandshakeTimeout
+	_, peer, err := messenger.Accept(c.ctx, conn, accept)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.admission.Finish()

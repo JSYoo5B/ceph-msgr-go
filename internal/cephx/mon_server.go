@@ -169,7 +169,7 @@ type MonKeyServer interface {
 	// ServiceSecretByID is the secret of service with exactly id.
 	ServiceSecretByID(service uint32, id uint64) (Key, bool)
 	// Caps returns the entity's caps for service, or false when it has no
-	// entry.
+	// entry. Missing entries grant nothing. Explicit MON caps also apply to MON service tickets.
 	Caps(entity ceph.EntityName, service uint32) (allowAll bool, caps string, ok bool)
 	// Rotating returns the rotating secrets of the entity's service type.
 	Rotating(entity ceph.EntityName) (RotatingSecrets, bool)
@@ -199,12 +199,15 @@ type MonAuthServer struct {
 	secret     []byte
 }
 
+// MonAuthOptions selects connection security and the global ID reclaim policy.
+type MonAuthOptions struct{ Secure, InsecureReclaim bool }
+
 // NewMonAuthServer serves one accepted connection. secure selects the
 // secure-mode connection secret (64 bytes); insecureReclaim is native
 // auth_allow_insecure_global_id_reclaim.
-func NewMonAuthServer(keys MonKeyServer, secure, insecureReclaim bool) *MonAuthServer {
-	s := &MonAuthServer{keys: keys, insecureReclaim: insecureReclaim, random: rand.Reader, now: time.Now}
-	if secure {
+func NewMonAuthServer(keys MonKeyServer, options MonAuthOptions) *MonAuthServer {
+	s := &MonAuthServer{keys: keys, insecureReclaim: options.InsecureReclaim, random: rand.Reader, now: time.Now}
+	if options.Secure {
 		s.secretLength = secureConnectionSecret
 	}
 	return s
@@ -468,7 +471,10 @@ func (s *MonAuthServer) issue(mask uint32, parent issuedTicket, keyType uint16, 
 		}
 		ticket := parent
 		ticket.Created, ticket.Expires = now, now.Add(secret.TTL)
-		ticket.AllowAll, ticket.Caps, _ = s.keys.Caps(parent.Name, service)
+		ticket.AllowAll, ticket.Caps = false, ""
+		if all, caps, found := s.keys.Caps(parent.Name, service); found {
+			ticket.AllowAll, ticket.Caps = all, caps
+		}
 		blob, err := sealTicketBlob(s.random, secret.Secret, secret.ID, ticket, sessionKey)
 		if err != nil {
 			return nil, 0, err
@@ -592,50 +598,10 @@ func (s *MonAuthServer) rotatingKey(d *wire.Decoder) ([]byte, int32) {
 // leaving d after it, and checks the service, the ticket and the authorize
 // request.
 func verifyAuthorizerOnce(d *wire.Decoder, service uint32, lookup ServiceKeyLookup) (PeerTicket, Key, error) {
-	version := d.U8()
-	globalID := d.U64()
-	presented := d.U32()
-	ticketVersion := d.U8()
-	secretID := d.U64()
-	blob := d.Bytes()
-	ciphertext := d.Bytes()
-	if d.Err() != nil {
-		return PeerTicket{}, Key{}, refuse(RefusedMalformed)
-	}
-	if version != 1 || ticketVersion != 1 {
-		return PeerTicket{}, Key{}, refuse(RefusedVersion)
-	}
-	if presented != service {
-		return PeerTicket{}, Key{}, refuse(RefusedService)
-	}
-	if secretID == allOnesSecretID {
-		return PeerTicket{}, Key{}, refuse(RefusedGeneralSecret)
-	}
-	key, ok := lookup(secretID)
-	if !ok {
-		return PeerTicket{}, Key{}, refuse(RefusedUnknownSecret)
-	}
-	ticket, sessionKey, err := decodeTicketInfo(key, blob)
-	if err != nil {
-		return PeerTicket{}, Key{}, err
-	}
-	ticket.SecretID = secretID
-	if ticket.GlobalID != globalID {
-		return PeerTicket{}, Key{}, refuse(RefusedGlobalID)
-	}
-	plain, err := sessionKey.Open(usageAuthorize, ciphertext)
-	if err != nil {
-		return PeerTicket{}, Key{}, refuse(RefusedAuthorize)
-	}
-	a := wire.NewDecoder(plain)
-	authorizeVersion := a.U8()
-	a.U64()
-	a.Bool()
-	a.U64()
-	if a.Done() != nil || authorizeVersion != 2 {
-		return PeerTicket{}, Key{}, refuse(RefusedAuthorize)
-	}
-	return ticket, sessionKey, nil
+	v := ServiceVerifier{service: service, lookup: lookup}
+	a, err := v.decodeAuthorizer(d, false)
+	return a.ticket, a.key, err
+
 }
 
 // Ticket returns the authenticated identity after the handshake: the

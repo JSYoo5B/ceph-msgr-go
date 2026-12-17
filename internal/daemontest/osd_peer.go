@@ -1,46 +1,30 @@
 package daemontest
 
 import (
-	"bytes"
-	"crypto/hmac"
 	"fmt"
 	"net"
 	"net/netip"
 	"testing"
 	"time"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-type recordingConn struct {
-	net.Conn
-	rx, tx  bytes.Buffer
-	enabled bool
-}
+// StopStep selects an intentional early stop in the dialing script.
+type StopStep string
 
-func (c *recordingConn) Read(p []byte) (int, error) {
-	n, err := c.Conn.Read(p)
-	if c.enabled {
-		c.rx.Write(p[:n])
-	}
-	return n, err
-}
-
-func (c *recordingConn) Write(p []byte) (int, error) {
-	if c.enabled {
-		c.tx.Write(p)
-	}
-	return c.Conn.Write(p)
-}
+const (
+	AfterConnect StopStep = "connect"
+	BeforeHello  StopStep = "hello"
+)
 
 // OSDPeer is a test peer that connected as an OSD or client to a Go
 // acceptor, built from this repository's frame and CephX code: its
@@ -62,7 +46,7 @@ type OSDPeerConfig struct {
 	RingKey  cephx.Key
 	Target   ceph.Address
 	// StopAfter ends the handshake early: "hello" stops before HELLO.
-	StopAfter string
+	StopAfter StopStep
 	// client makes the peer client.test (entity type CLIENT) whose
 	// CLIENT_IDENT numeric name is its global ID; IdentWrongID sends another.
 	Client, IdentWrongID bool
@@ -75,37 +59,9 @@ type OSDPeerConfig struct {
 	Supported, Required uint64
 }
 
-// OSDTicketInfo is the sealed ticket blob of osd.<osd>.
-func OSDTicketInfo(t *testing.T, ringKey, session cephx.Key, sessionBytes []byte, osd, globalID uint64) []byte {
-	return PeerTicketInfo(t, ringKey, sessionBytes, ceph.EntityTypeOSD, fmt.Sprint(osd), globalID)
-}
-
-// PeerTicketInfo is a CephX ticket blob for the named entity sealed with
-// ringKey.
-func PeerTicketInfo(t *testing.T, ringKey cephx.Key, sessionBytes []byte, entityType uint32, entityID string, globalID uint64) []byte {
-	t.Helper()
-	e := wire.Encoder{}
-	e.U8(1)
-	e.U8(2)
-	e.U32(entityType)
-	e.String(entityID)
-	e.U64(globalID)
-	e.U64(^uint64(0))
-	e.U64(0)
-	e.U32(uint32(time.Now().Add(time.Hour).Unix()))
-	e.U32(0)
-	e.U8(1)
-	e.U8(0)
-	caps := wire.Encoder{}
-	caps.String("allow profile osd")
-	e.Bytes(caps.Data)
-	e.U32(0)
-	e.Raw(sessionBytes)
-	blob, err := ringKey.Seal(0x30, e.Data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return blob
+// PeerTicketInfo seals a CephX ticket for the named entity.
+func PeerTicketInfo(ringKey cephx.Key, sessionBytes []byte, entityType uint32, entityID string, globalID uint64) ([]byte, error) {
+	return peertest.Ticket(ringKey, sessionBytes, entityType, entityID, globalID, 0, uint32(time.Now().Add(time.Hour).Unix()))
 }
 
 // DialOSDPeer runs an OSD-shaped initiating handshake against address.
@@ -116,61 +72,52 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 		return nil, err
 	}
 	_ = raw.SetDeadline(time.Now().Add(5 * time.Second))
-	if c.StopAfter == "connect" {
+	if c.StopAfter == AfterConnect {
 		return &OSDPeer{Conn: raw}, nil
 	}
-	conn := &recordingConn{Conn: raw, enabled: true}
 	fail := func(err error) (*OSDPeer, error) { _ = raw.Close(); return nil, err }
 	local := transport.Banner{Supported: transport.Revision1, Required: transport.Revision1}
-	if err := transport.WriteFull(conn, local.Encode()); err != nil {
-		return fail(err)
-	}
-	if _, err := transport.ReadBanner(conn, local); err != nil {
-		return fail(err)
-	}
-	r, w := transport.NewReader(conn, 1<<20), transport.NewWriter(conn, 1<<20)
-	write := func(tag transport.Tag, p []byte) error {
-		return w.Write(transport.Frame{Tag: tag, Segments: [][]byte{p}})
-	}
-	hello := wire.Encoder{}
-	if c.PeerType != 0 {
-		hello.U8(c.PeerType)
-	} else if c.Client {
-		hello.U8(uint8(ceph.EntityTypeClient))
-	} else {
-		hello.U8(4)
-	}
-	codec.EncodeAddress(&hello, c.Target)
-	if err := write(transport.Hello, hello.Data); err != nil {
-		return fail(err)
-	}
-	if f, err := r.Read(); err != nil || f.Tag != transport.Hello {
-		return fail(fmt.Errorf("hello: %v", err))
-	}
-	_, sessionBytes := clienttest.CredentialKey()
-	session, _ := clienttest.CredentialKey()
-	client, err := cephx.NewClient("client.osd", cephx.FromKey(session), ceph.EntityTypeAuth|ceph.EntityTypeMDS|ceph.EntityTypeMgr|ceph.EntityTypeOSD)
+	script, err := peertest.Begin(raw, local, 1<<20, true)
 	if err != nil {
 		return fail(err)
 	}
-	client.GlobalID = c.GlobalID
-	blob := OSDTicketInfo(t, c.RingKey, cephx.FromKey(session), sessionBytes, c.Osd, c.GlobalID)
-	if c.Client {
-		blob = PeerTicketInfo(t, c.RingKey, sessionBytes, ceph.EntityTypeClient, "test", c.GlobalID)
+	r, w, write := script.R, script.W, script.Write
+	if c.StopAfter == BeforeHello {
+		return &OSDPeer{Conn: raw, R: r, W: w}, nil
 	}
+	if c.StopAfter != "" {
+		return fail(fmt.Errorf("unknown stop step %q", c.StopAfter))
+	}
+	role := c.PeerType
+	if role == 0 {
+		role = uint8(ceph.EntityTypeOSD)
+		if c.Client {
+			role = uint8(ceph.EntityTypeClient)
+		}
+	}
+	if err := script.Hello(role, c.Target, nil); err != nil {
+		return fail(err)
+	}
+	session, sessionBytes := clienttest.CredentialKey(t)
+	entityType, entityID := uint32(ceph.EntityTypeOSD), fmt.Sprint(c.Osd)
 	if c.PeerType != 0 {
-		blob = PeerTicketInfo(t, c.RingKey, sessionBytes, uint32(c.PeerType), "x", c.GlobalID)
+		entityType, entityID = uint32(c.PeerType), "x"
+	} else if c.Client {
+		entityType, entityID = ceph.EntityTypeClient, "test"
+	}
+	blob, err := PeerTicketInfo(c.RingKey, sessionBytes, entityType, entityID, c.GlobalID)
+	if err != nil {
+		return fail(err)
 	}
 	service := c.Service
 	if service == 0 {
 		service = ceph.EntityTypeMgr
 	}
-	client.Tickets[service] = cephx.Ticket{Key: cephx.FromKey(session), SecretID: c.SecretID, Blob: blob, Expires: time.Now().Add(time.Hour)}
-	authorizer, err := client.Authorizer(service)
+	authorizer := peertest.Proof{Key: cephx.FromKey(session), GlobalID: c.GlobalID, Service: service, SecretID: c.SecretID, Ticket: blob}
+	payload, err := authorizer.Payload(nil)
 	if err != nil {
 		return fail(err)
 	}
-	payload, _ := authorizer.Payload(nil)
 	request := wire.Encoder{}
 	request.U32(2)
 	request.U32(1)
@@ -186,6 +133,9 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 		if err != nil {
 			return fail(err)
 		}
+		if len(f.Segments) != 1 {
+			return fail(message.ErrFrame)
+		}
 		d := wire.NewDecoder(f.Segments[0])
 		switch f.Tag {
 		case transport.AuthReplyMore:
@@ -200,7 +150,9 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 			}
 		case transport.AuthDone:
 			gid = d.U64()
-			d.U32()
+			if d.U32() != uint32(connect.Mode(c.Mode)) {
+				return fail(message.ErrFrame)
+			}
 			if secret, err = authorizer.Finish(d.Bytes(), connect.Mode(c.Mode) == messenger.SecureMode); err != nil {
 				return fail(err)
 			}
@@ -211,49 +163,29 @@ func DialOSDPeer(t *testing.T, address string, c OSDPeerConfig) (*OSDPeer, error
 			return fail(fmt.Errorf("tag %d", f.Tag))
 		}
 	}
-	if connect.Mode(c.Mode) == messenger.SecureMode {
-		if err := r.EnableSecure(secret[:16], secret[16:28]); err != nil {
-			return fail(err)
+	if err := script.Authenticate(func() (cephx.Key, []byte, error) {
+		if connect.Mode(c.Mode) == messenger.SecureMode {
+			return authorizer.Key, secret, nil
 		}
-		if err := w.EnableSecure(secret[:16], secret[28:40]); err != nil {
-			return fail(err)
-		}
-	}
-	sig, expected := cephx.FromKey(session).Signature(conn.rx.Bytes()), cephx.FromKey(session).Signature(conn.tx.Bytes())
-	conn.enabled = false
-	if err := write(transport.AuthSignature, sig); err != nil {
+		return authorizer.Key, nil, nil
+	}, nil); err != nil {
 		return fail(err)
 	}
-	if f, err := r.Read(); err != nil || f.Tag != transport.AuthSignature || !hmac.Equal(f.Segments[0], expected) {
-		return fail(fmt.Errorf("server signature: %v", err))
+	ident := peertest.Identity{Addresses: []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}}, Target: c.Target, Name: c.GlobalID, GlobalSeq: 1, Supported: c.Supported, Required: c.Required, Flags: 1}
+	if c.PeerType == 0 {
+		if !c.Client {
+			ident.Name = c.Osd
+		} else if c.IdentWrongID {
+			ident.Name++
+		}
 	}
-	ident := wire.Encoder{}
-	codec.EncodeAddresses(&ident, []ceph.Address{{Type: 2, Nonce: 9, Endpoint: netip.MustParseAddrPort("192.0.2.30:6802")}})
-	codec.EncodeAddress(&ident, c.Target)
-	switch {
-	case c.PeerType != 0:
-		ident.U64(c.GlobalID)
-	case c.Client && c.IdentWrongID:
-		ident.U64(c.GlobalID + 1)
-	case c.Client:
-		ident.U64(c.GlobalID)
-	default:
-		ident.U64(c.Osd)
+	if ident.Supported == 0 {
+		ident.Supported = ^uint64(0) >> 2
 	}
-	ident.U64(1)
-	if c.Supported != 0 {
-		ident.U64(c.Supported)
-	} else {
-		ident.U64(^uint64(0) >> 2)
+	if ident.Required == 0 {
+		ident.Required = 1<<0 | 1<<9 | 1<<13 | 1<<59
 	}
-	if c.Required != 0 {
-		ident.U64(c.Required)
-	} else {
-		ident.U64(1<<0 | 1<<9 | 1<<13 | 1<<59)
-	}
-	ident.U64(1)
-	ident.U64(0)
-	if err := write(transport.ClientIdent, ident.Data); err != nil {
+	if err := script.WriteIdent(ident, nil); err != nil {
 		return fail(err)
 	}
 	server, err := r.Read()
@@ -277,13 +209,7 @@ func (o *OSDPeer) Send(t *testing.T, seq uint64, typ uint16, front []byte) {
 
 // AcceptKey is a fixed rotating key filled with fill.
 func AcceptKey(fill byte) cephx.Key {
-	e := wire.Encoder{}
-	e.U16(2)
-	e.U32(0)
-	e.U32(0)
-	e.U16(32)
-	e.Raw(bytes.Repeat([]byte{fill}, 32))
-	return cephx.DecodeKey(wire.NewDecoder(e.Data))
+	return cephx.DecodeKey(wire.NewDecoder(peertest.EncodedKey(cephx.AES256K, fill)))
 }
 
 // Message writes m as one message frame.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -46,6 +47,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 			options := mockOptions(t, 20, [16]byte{1})
 			var monDials, mgrDials, monCommands, mgrCommands, mutations atomic.Uint32
 			var peers sync.WaitGroup
+			key, _ := clienttest.CredentialKey(t)
 			fixtureErrors := make(chan error, 1)
 			var c *Client
 			t.Cleanup(func() {
@@ -62,7 +64,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				cfg := clienttest.Peer{FSID: [16]byte{1}, Release: 20, Role: 1}
 				dials, commands := &monDials, &monCommands
 				if strings.HasSuffix(endpoint, ":6800") {
-					cfg.Role, cfg.ID = 16, 99
+					cfg = clienttest.Peer{Role: 16, ID: 99}
 					dials, commands = &mgrDials, &mgrCommands
 				}
 				if dials.Add(1) != 1 {
@@ -75,7 +77,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 							return payload
 						}
 						mutations.Add(1)
-						changed, err := authenticationPlaintextPayload(test.field, tag, payload)
+						changed, err := authenticationPlaintextPayload(key, test.field, tag, payload)
 						if err != nil {
 							select {
 							case fixtureErrors <- err:
@@ -88,7 +90,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 				}
 				client, peer := net.Pipe()
 				peers.Add(1)
-				go func() { defer peers.Done(); _ = clienttest.Daemon(peer, cfg) }()
+				go func() { defer peers.Done(); peertest.Check(t, clienttest.Daemon(peer, cfg)) }()
 				return client, nil
 			}
 			var err error
@@ -157,8 +159,7 @@ func TestPublicAuthenticationPlaintextCauses(t *testing.T) {
 // Rewrite a complete peer frame while preserving every outer length and the
 // CephX envelope/integrity. This fixture uses the existing synthetic peer; it
 // is a public error-propagation regression, not a real-Ceph protocol oracle.
-func authenticationPlaintextPayload(field string, tag transport.Tag, payload []byte) ([]byte, error) {
-	key, _ := clienttest.CredentialKey()
+func authenticationPlaintextPayload(key ceph.Key, field string, tag transport.Tag, payload []byte) ([]byte, error) {
 	d := wire.NewDecoder(payload)
 	var globalID uint64
 	var mode uint32

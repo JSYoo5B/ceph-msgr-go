@@ -5,6 +5,7 @@ import (
 	"context"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"net"
@@ -53,7 +54,7 @@ func renewalDeadlineOptions(t *testing.T, configure func(int32, *clienttest.Peer
 		peers.Add(1)
 		go func() {
 			defer peers.Done()
-			_ = clienttest.Daemon(peer, cfg)
+			peertest.Check(t, clienttest.Daemon(peer, cfg))
 		}()
 		return client, nil
 	}

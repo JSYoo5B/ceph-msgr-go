@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -59,6 +60,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 					return p
 				}})
 				if err != nil {
+					peertest.Check(t, err)
 					return
 				}
 				p.writer = writer
@@ -78,7 +80,7 @@ func reconnectProfileTestClient(t *testing.T, profile control.OSDProfile) (*cont
 				}
 			}()
 		} else {
-			go clienttest.DaemonUntilDisconnect(server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
+			clienttest.DaemonUntilDisconnect(t, server, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Services: ceph.EntityTypeAuth | ceph.EntityTypeOSD | ceph.EntityTypeMgr, Payload: func(tag transport.Tag, p []byte) []byte {
 				if profile.ReplicatedPG() {
 					return clienttest.TransportFeatures(tag, p, 1<<30)
 				}

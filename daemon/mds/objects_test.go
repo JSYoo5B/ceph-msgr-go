@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 )
 
 // The MDS role's OSD sessions (part 3) against a synthetic OSD: the identity
@@ -40,7 +41,7 @@ type fakeMDSOSD struct {
 	conns    chan *daemontest.FakeMonConn
 }
 
-func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
+func (o *fakeMDSOSD) serve(t testing.TB, conn net.Conn, osdID uint64) {
 	defer cleanuptest.Close(conn)
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	var ident daemontest.ClientIdent
@@ -51,6 +52,7 @@ func (o *fakeMDSOSD) serve(conn net.Conn, osdID uint64) {
 		ClientName:      func(n, s, r uint64) { ident.Name, ident.Supported, ident.Required = n, s, r }}
 	r, w, err := clienttest.Authenticate(conn, cfg)
 	if err != nil {
+		peertest.Check(t, err)
 		return
 	}
 	o.mu.Lock()
@@ -92,7 +94,7 @@ func dialTestMDSWithOSD(t *testing.T, fakeOSD *fakeMDSOSD, dials *atomic.Int32) 
 			}
 			dials.Add(1)
 			client, peer := net.Pipe()
-			go fakeOSD.serve(peer, 3)
+			go fakeOSD.serve(t, peer, 3)
 			return client, nil
 		}
 	})
@@ -272,7 +274,7 @@ func TestMDSObjectRequestsAreAdmittedByMaxInFlight(t *testing.T) {
 			}
 			dials.Add(1)
 			client, peer := net.Pipe()
-			go fake.serve(peer, 3)
+			go fake.serve(t, peer, 3)
 			return client, nil
 		}
 	})
@@ -392,7 +394,7 @@ func TestMDSObjectSessionInboundIsBounded(t *testing.T) {
 				return monitors(ctx, network, endpoint)
 			}
 			client, peer := net.Pipe()
-			go fake.serve(peer, 3)
+			go fake.serve(t, peer, 3)
 			return client, nil
 		}
 	})

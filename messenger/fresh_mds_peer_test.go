@@ -86,16 +86,21 @@ func handshakePeer(conn net.Conn, a fixtureAuth, cfg messengertest.PeerConfig) e
 // testHandshake dials a lossy session presenting testFeatures; the peer's
 // numeric name is checked for an OSD or a nonzero expectedID.
 func testHandshake(ctx context.Context, conn net.Conn, target ceph.Address, role uint8, expectedID uint64, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration) (*Transport, error) {
+	var peerID *uint64
+	if role == uint8(ceph.EntityTypeOSD) || expectedID != 0 {
+		peerID = &expectedID
+	}
 	return Dial(ctx, conn, DialConfig{
-		Target: target, PeerType: role, PeerID: expectedID, CheckPeerID: role == uint8(ceph.EntityTypeOSD) || expectedID != 0,
+		Target: target, PeerType: role, PeerID: peerID,
 		Supported: testFeatures, Required: RequiredFeatures, Auth: auth, Mode: mode, Limit: limit, Timeout: timeout,
 	})
 }
 
 // testFreshMDS dials a fresh stateful session with MDS rank.
 func testFreshMDS(ctx context.Context, conn net.Conn, target ceph.Address, rank int32, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, instance *Instance) (*Transport, error) {
+	id := uint64(rank)
 	return Dial(ctx, conn, DialConfig{
-		Target: target, PeerType: uint8(ceph.EntityTypeMDS), PeerID: uint64(rank), CheckPeerID: true,
+		Target: target, PeerType: uint8(ceph.EntityTypeMDS), PeerID: &id,
 		Supported: testFeatures, Required: RequiredFeatures, Policy: StatefulClient, Instance: instance,
 		Auth: auth, Mode: mode, Limit: limit, Timeout: timeout,
 	})
@@ -104,7 +109,7 @@ func testFreshMDS(ctx context.Context, conn net.Conn, target ceph.Address, rank 
 // testResume resumes state with an MDS.
 func testResume(ctx context.Context, conn net.Conn, target ceph.Address, auth Authenticator, mode ConnectionMode, limit uint32, timeout time.Duration, state ResumeState) (*Transport, error) {
 	return Dial(ctx, conn, DialConfig{
-		Target: target, PeerType: uint8(ceph.EntityTypeMDS), CheckPeerID: true, Resume: &state,
+		Target: target, PeerType: uint8(ceph.EntityTypeMDS), Resume: &state,
 		Auth: auth, Mode: mode, Limit: limit, Timeout: timeout,
 	})
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest/controltest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -72,7 +73,7 @@ func cephfsTestClientOptions(t *testing.T, configure func(*mdsTestPeer, int), ch
 			peers <- peer
 			go peer.serve()
 		} else {
-			go func() { _ = mdsMockMonitor(server) }()
+			peertest.Run(t, server, func() error { return mdsMockMonitor(server) })
 		}
 		return client, nil
 	}
@@ -340,7 +341,7 @@ func TestCephFSFeatureGatesAndDataSegment(t *testing.T) {
 			peer := &mdsTestPeer{conn: server, client: client, requests: make(chan message.Message, 64), done: make(chan struct{}), errors: make(chan error, 1), cephfs: true, serverFeatures: policy.Features}
 			go peer.serve()
 		} else {
-			go func() { _ = mdsMockMonitor(server) }()
+			peertest.Run(t, server, func() error { return mdsMockMonitor(server) })
 		}
 		return client, nil
 	}

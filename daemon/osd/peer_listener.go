@@ -233,7 +233,7 @@ func (o *Daemon) ListenPeers(options PeerListenerOptions) (*PeerListener, error)
 			Peers: peers, Mode: mode,
 			Verifier:       policy.ServiceVerifier(ceph.EntityTypeOSD, o.rotatingKey),
 			HandshakeLimit: min(64<<10, limits.MaxFrameSize), MessageLimit: limits.MaxFrameSize,
-			GlobalSeq: d.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(true),
+			GlobalSeq: d.NextGlobalSeq, CheckIdentity: policy.CheckIdentity(policy.ReportOSD),
 		},
 		identify: l.identity,
 		admit:    checkOSDPeerID,

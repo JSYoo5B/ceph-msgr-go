@@ -200,7 +200,7 @@ func monPingFixtureFor(t *testing.T, maxInFlight int, configure func(*monPingPee
 		switch endpoint {
 		case "192.0.2.1:6800":
 			f.mgrDials.Add(1)
-			go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 16, ID: 99, FSID: [16]byte{1}, ClientID: 42})
+			clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Role: 16, ID: 99, ClientID: 42})
 		case "192.0.2.1:3300":
 			f.monDials.Add(1)
 			p := &namedTestPeer{conn: peer, client: client, initial: true, globalID: 42,

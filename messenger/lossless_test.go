@@ -5,12 +5,13 @@ import (
 	"context"
 	"errors"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"net/netip"
-	"runtime"
+
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -120,7 +121,8 @@ func (e *monEndpoint) serve() {
 				Authorize:     func(context.Context, AcceptedPeer) error { return nil },
 				CheckIdentity: monPeerIdentity, Lossless: reg,
 			}
-			_, peer, err := Accept(context.Background(), conn, policy, 5*time.Second)
+			policy.Timeout = 5 * time.Second
+			_, peer, err := Accept(context.Background(), conn, policy)
 			if err != nil {
 				e.refused <- err
 				return
@@ -192,7 +194,7 @@ func next(t *testing.T, l *Link) LinkMessage {
 }
 
 func TestLosslessEstablishesAndResumesWithoutDuplicates(t *testing.T) {
-	key := messengertest.Key(cephx.AES256K, 0x41)
+	key := messengertest.Key(t, cephx.AES256K, 0x41)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	lb := b.published(t)
@@ -234,7 +236,7 @@ func TestLosslessEstablishesAndResumesWithoutDuplicates(t *testing.T) {
 }
 
 func TestLosslessFullResetFromARestartedAcceptor(t *testing.T) {
-	key := messengertest.Key(cephx.AES, 0x42)
+	key := messengertest.Key(t, cephx.AES, 0x42)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	b.published(t)
@@ -266,7 +268,7 @@ func TestLosslessFullResetFromARestartedAcceptor(t *testing.T) {
 }
 
 func TestLosslessRestartedConnectorResetsTheExistingSession(t *testing.T) {
-	key := messengertest.Key(cephx.AES256K, 0x43)
+	key := messengertest.Key(t, cephx.AES256K, 0x43)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	a.dial(t, b)
 	lb := b.published(t)
@@ -275,7 +277,7 @@ func TestLosslessRestartedConnectorResetsTheExistingSession(t *testing.T) {
 	// A global sequence below the existing session's peer global sequence
 	// would make the restarted peer's connection stale (dropped without a
 	// frame, as native handle_existing_connection does for a READY one).
-	a.registry().globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
+	a.registry().instance.globalSeq.Store(lb.State().Identity.PeerGlobalSeq + 1000)
 	// The restarted peer identifies with a new client cookie: the existing
 	// session is reset (resetcheck) and reused, not published again.
 	la := a.dial(t, b)
@@ -307,7 +309,7 @@ func TestLosslessRestartedConnectorResetsTheExistingSession(t *testing.T) {
 // delivered under the default byte bound when nothing else is undelivered;
 // a second one behind it still overflows that bound.
 func TestLosslessDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
-	key := messengertest.Key(cephx.AES, 0x45)
+	key := messengertest.Key(t, cephx.AES, 0x45)
 	a := newMonEndpoint(t, 0, key, nil)
 	b := newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
@@ -349,7 +351,7 @@ func TestLosslessDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 // frame limit). The receiver here is the dialing side, as the Go
 // MON peer was.
 func TestLosslessOversizedInboundFrameEndsTheLink(t *testing.T) {
-	key := messengertest.Key(cephx.AES, 0x46)
+	key := messengertest.Key(t, cephx.AES, 0x46)
 	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.MessageLimit = 128 << 10 })
 	b := newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
@@ -377,7 +379,7 @@ func TestLosslessOversizedInboundFrameEndsTheLink(t *testing.T) {
 }
 
 func TestLosslessBoundsAndClose(t *testing.T) {
-	key := messengertest.Key(cephx.AES, 0x44)
+	key := messengertest.Key(t, cephx.AES, 0x44)
 	a := newMonEndpoint(t, 0, key, nil)
 	b := newMonEndpoint(t, 1, key, func(c *LosslessConfig) { c.MaxInboundMessages = 1 })
 	la := a.dial(t, b)
@@ -407,7 +409,7 @@ func TestLosslessBoundsAndClose(t *testing.T) {
 }
 
 func TestLosslessClosedLinkFinishesQueuedAsNotSent(t *testing.T) {
-	key := messengertest.Key(cephx.AES, 0x45)
+	key := messengertest.Key(t, cephx.AES, 0x45)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	b.published(t)
@@ -522,21 +524,11 @@ func TestLosslessDecisions(t *testing.T) {
 	}
 }
 
-// allocatedBytes reports the bytes the process allocated while f ran.
-func allocatedBytes(f func()) uint64 {
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	f()
-	runtime.ReadMemStats(&after)
-	return after.TotalAlloc - before.TotalAlloc
-}
-
 // A Send refused by the queue bound copies nothing (SPEC: bulk inputs are
 // copied only after admission), and the slot it was refused for is free
 // again once the queue drains.
 func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
-	key := messengertest.Key(cephx.AES, 0x46)
+	key := messengertest.Key(t, cephx.AES, 0x46)
 	var unreachable atomic.Bool
 	a := newMonEndpoint(t, 0, key, func(c *LosslessConfig) {
 		c.MaxQueued = 1
@@ -561,7 +553,7 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	const refused = 16
-	allocated := allocatedBytes(func() {
+	allocated := alloctest.Bytes(1, func() {
 		for range refused {
 			if _, err := la.Send(context.Background(), generation, big); !errors.Is(err, ErrNotSent) || !errors.Is(err, wire.ErrLimit) {
 				t.Errorf("send over the queue bound: %v", err)
@@ -596,7 +588,7 @@ func TestLosslessRefusedSendsCopyNothing(t *testing.T) {
 // nothing, and the written message is requeued by the fault and delivered
 // once after the reconnect.
 func TestLosslessFutureAckAcknowledgesNothing(t *testing.T) {
-	key := messengertest.Key(cephx.AES, 0x47)
+	key := messengertest.Key(t, cephx.AES, 0x47)
 	a, b := newMonEndpoint(t, 0, key, nil), newMonEndpoint(t, 1, key, nil)
 	la := a.dial(t, b)
 	lb := b.published(t)

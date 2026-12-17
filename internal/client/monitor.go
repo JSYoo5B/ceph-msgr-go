@@ -9,6 +9,7 @@ import (
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
@@ -31,7 +32,11 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 	admitted := c.monTarget
 	c.Mu.Unlock()
 	healthy := old != nil && wasReady && old.Err() == nil && admitted.Endpoint != ""
-	targets, failures := connect.MonTargets(seeds, learned, admitted, healthy)
+	var preference connect.MonPreference
+	if healthy {
+		preference.Admitted = &admitted
+	}
+	targets, failures := connect.MonTargets(seeds, learned, preference)
 	seen := make(map[connect.MonTarget]bool)
 	barrierRetried := make(map[connect.MonTarget]bool)
 	for i := 0; i < len(targets); i++ {
@@ -44,7 +49,7 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 		c.Mu.Lock()
 		attempt := monAttempt{target: candidateTarget, auth: connect.CopyAuth(c.Auth), authEpoch: c.MonMap.AuthEpoch, knownEpoch: c.MonMap.Epoch != 0, refreshedBefore: c.authRefreshed[candidateTarget.Endpoint], barrierRetried: barrierRetried[candidateTarget]}
 		c.Mu.Unlock()
-		transport, err := c.Open(linked, candidateTarget.Endpoint, candidateTarget.Address, 1, 0, c.Config.MonAuth(attempt.auth))
+		transport, err := c.Open(linked, candidateTarget.Endpoint, policy.DialOptions{Target: candidateTarget.Address, Role: uint8(ceph.EntityTypeMon), Profile: c.Config.MonProfile, Auth: policy.MonAuth{Client: attempt.auth}})
 		if err != nil {
 			release()
 			failures = append(failures, err)
@@ -55,7 +60,10 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 		}
 		admission := newMonAdmission(c)
 		var s *messenger.Session
-		s = messenger.New(transport, c.SessionConfig(), admission.handle, func(err error) { c.monitorSessionClosed(s, err) })
+		config := c.SessionConfig()
+		config.OnMessage = admission.handle
+		config.OnClose = func(err error) { c.monitorSessionClosed(s, err) }
+		s = messenger.New(transport, config)
 		admission.session = s // before attach starts the reader
 		if old != nil {
 			// The old session may already be terminal while its custom Conn.Close

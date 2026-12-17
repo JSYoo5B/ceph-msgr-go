@@ -236,7 +236,8 @@ type Listener interface {
 func init() {
 	daemon.RegisterPeer(func(options ListenerOptions, id PeerIdentity, commands bool, tr *messenger.Transport, c messenger.Config) (*Peer, *messenger.Session) {
 		p := &Peer{options: options, identity: id, commandsOnly: commands, changed: make(chan struct{})}
-		p.session = messenger.New(tr, c, p.enqueue, p.closed)
+		c.OnMessage, c.OnClose = p.enqueue, p.closed
+		p.session = messenger.New(tr, c)
 		return p, p.session
 	})
 }

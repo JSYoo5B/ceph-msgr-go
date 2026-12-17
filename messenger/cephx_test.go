@@ -46,7 +46,7 @@ func (v testVerifier) ConnectionSecret() []byte { return v.server.ConnectionSecr
 // serviceVerifier verifies service authorizers for service with keys.
 func serviceVerifier(service uint32, keys cephx.ServiceKeyLookup) func(uint8, ConnectionMode) Verifier {
 	return func(_ uint8, mode ConnectionMode) Verifier {
-		return testVerifier{cephx.NewServiceVerifier(service, keys, mode == SecureMode)}
+		return testVerifier{cephx.NewServiceVerifier(service, keys, cephx.ServiceOptions{Secure: mode == SecureMode})}
 	}
 }
 

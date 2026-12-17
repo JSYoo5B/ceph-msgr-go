@@ -55,7 +55,7 @@ type monMDSMapsTestPeer struct {
 func (p *monMDSMapsTestPeer) serve(early bool) {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}, Payload: func(tag transport.Tag, p []byte) []byte { return clienttest.TransportFeatures(tag, p, 1<<29) }})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Payload: func(tag transport.Tag, p []byte) []byte { return clienttest.TransportFeatures(tag, p, 1<<29) }})
 	if err != nil {
 		p.errors <- err
 		return
@@ -651,7 +651,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				gate.Armed.Store(true)
 				s := &monMDSMapWatch{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, isMDS: isMDS, filesystemID: 7, id: 1, changed: make(chan struct{})}
 				var source *messenger.Session
-				source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { c.stopMDSMapsForFailedSession(source, err) })
+				source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: func(err error) { c.stopMDSMapsForFailedSession(source, err) }})
 				c.core.Mon, c.core.MonReady = source, true
 				if isMDS {
 					c.mdsMaps().mdsMap = s

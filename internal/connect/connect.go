@@ -109,6 +109,12 @@ type MonTarget struct {
 	Address  ceph.Address
 }
 
+// MonPreference selects an exact admitted target or a previous daemon endpoint.
+type MonPreference struct {
+	Admitted *MonTarget
+	Endpoint string
+}
+
 // MonTargets returns the seeds, then the learned MonMap addresses. When the
 // current MON session is admitted and healthy and its exact target is still
 // listed, that target moves to the front: routine renewal re-authenticates to
@@ -117,7 +123,7 @@ type MonTarget struct {
 // the reclaim proof age (native Tentacle refuses a reclaim whose rotating AUTH
 // secret expired with -13). The other targets keep their order as fallbacks.
 // Every attempt presents the same GlobalID and current AUTH ticket.
-func MonTargets(seeds []string, learned []ceph.Address, admitted MonTarget, healthy bool) ([]MonTarget, []error) {
+func MonTargets(seeds []string, learned []ceph.Address, preference MonPreference) ([]MonTarget, []error) {
 	var failures []error
 	targets := make([]MonTarget, 0, len(seeds)+len(learned))
 	for _, seed := range seeds {
@@ -133,11 +139,29 @@ func MonTargets(seeds []string, learned []ceph.Address, admitted MonTarget, heal
 		// SERVER_IDENT compares the full target, including IPv6 scope/flow.
 		targets = append(targets, MonTarget{Endpoint: DialAddress(address), Address: address})
 	}
-	if healthy {
-		if i := slices.Index(targets, admitted); i > 0 {
-			targets = slices.Insert(slices.Delete(targets, i, i+1), 0, admitted)
+	seen := make(map[MonTarget]bool, len(targets))
+	targets = slices.DeleteFunc(targets, func(t MonTarget) bool {
+		if seen[t] {
+			return true
 		}
+		seen[t] = true
+		return false
+	})
+	preferred := func(t MonTarget) bool {
+		if preference.Admitted != nil {
+			return t == *preference.Admitted
+		}
+		return preference.Endpoint != "" && t.Endpoint == preference.Endpoint
 	}
+	slices.SortStableFunc(targets, func(a, b MonTarget) int {
+		if preferred(a) == preferred(b) {
+			return 0
+		}
+		if preferred(a) {
+			return -1
+		}
+		return 1
+	})
 	return targets, failures
 }
 

@@ -1717,9 +1717,13 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	if base.ConnectionMode == messenger.CRCMode {
 		mode = messenger.CRCMode
 	}
-	_, err = policy.HandshakeDaemon(ctx, raw, stockTargets[osd.HeartbeatFront], 4, 0, emptyAuthorizer{},
-		policy.DaemonIdentity{EntityType: 4, ID: uint64(id), Addresses: presented, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures},
-		mode, 16<<20, 30*time.Second)
+	_, err = policy.HandshakeDaemon(ctx, raw, policy.DialOptions{Target: stockTargets[osd.HeartbeatFront],
+		Role:    4,
+		PeerID:  policy.PeerID(0),
+		Auth:    emptyAuthorizer{},
+		Mode:    mode,
+		Limit:   16 << 20,
+		Timeout: 30 * time.Second}, policy.DaemonIdentity{EntityType: 4, ID: uint64(id), Addresses: presented, Supported: policy.OSDHeartbeatFeatures, Required: messenger.RequiredFeatures})
 	var refusal *ceph.AuthenticationError
 	if !errors.As(err, &refusal) || refusal.Method != 2 || refusal.Code >= 0 {
 		t.Fatalf("osd.0 answer to a heartbeat connection without an authorizer: %v", err)

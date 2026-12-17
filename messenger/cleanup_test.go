@@ -35,10 +35,10 @@ func TestWaitIncludesConnectionAndCallbackCleanup(t *testing.T) {
 			releaseCallback := func() { callbackOnce.Do(func() { close(callbackRelease) }) }
 			held := &cleanupConn{Conn: conn, entered: make(chan struct{}), release: closeRelease}
 			callbackEntered, failed := make(chan struct{}), make(chan struct{})
-			s := New(&Transport{Conn: held, reader: transport.NewReader(held, 0), writer: transport.NewWriter(held, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second}, nil, func(error) {
+			s := New(&Transport{Conn: held, reader: transport.NewReader(held, 0), writer: transport.NewWriter(held, 0)}, Config{OnClose: func(error) {
 				close(callbackEntered)
 				<-callbackRelease
-			})
+			}, Replies: testReplies, WriteTimeout: time.Second})
 			t.Cleanup(func() { releaseClose(); releaseCallback(); s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 			if owner != "before Start" {
 				s.Start()
@@ -94,7 +94,7 @@ func TestWaitIncludesConnectionAndCallbackCleanup(t *testing.T) {
 
 func TestWaitBeforeStartWaitsForSessionTermination(t *testing.T) {
 	conn, peer := net.Pipe()
-	s := New(&Transport{Conn: conn, reader: transport.NewReader(conn, 0), writer: transport.NewWriter(conn, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second}, nil, nil)
+	s := New(&Transport{Conn: conn, reader: transport.NewReader(conn, 0), writer: transport.NewWriter(conn, 0)}, Config{Replies: testReplies, WriteTimeout: time.Second})
 	t.Cleanup(func() { s.Fail(ErrClosed); _ = peer.Close(); s.Wait() })
 	waited := make(chan struct{})
 	go func() { s.Wait(); close(waited) }()

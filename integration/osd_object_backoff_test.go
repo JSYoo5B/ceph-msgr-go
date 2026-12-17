@@ -167,7 +167,7 @@ func objectBackoffMust(t *testing.T, ctx context.Context, action string, input, 
 
 func objectBackoffDaemon(t *testing.T, ctx context.Context, action string, id int32) {
 	t.Helper()
-	if err := testcluster.ControlDaemon(ctx, os.Getenv("CEPH_MSGR_CONTROL_DIR"), action, "osd", strconv.Itoa(int(id))); err != nil {
+	if err := testcluster.ControlDaemon(ctx, os.Getenv("CEPH_MSGR_CONTROL_DIR"), testcluster.DaemonAction(action), "osd", strconv.Itoa(int(id))); err != nil {
 		t.Fatalf("%s osd.%d: %v", action, id, err)
 	}
 }

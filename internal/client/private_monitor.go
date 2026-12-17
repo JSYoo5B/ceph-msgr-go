@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -50,14 +51,15 @@ func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid ceph.FS
 	}
 	setup, release := c.LinkedContext(ctx)
 	defer release()
-	peerTransport, err := c.Open(setup, connect.DialAddress(address), address, 1, 0, c.Config.MonAuth(auth))
+	peerTransport, err := c.Open(setup, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMon), Profile: c.Config.MonProfile, Auth: policy.MonAuth{Client: auth}})
 	if err != nil {
 		return nil, err
 	}
 	ready := make(chan struct{})
 	var admitted sync.Once
 	var verified bool // Accessed only by the session reader.
-	s := messenger.New(peerTransport, c.SessionConfig(), func(m message.Message) error {
+	config := c.SessionConfig()
+	config.OnMessage = func(m message.Message) error {
 		if m.Type != ceph.MonMapMessage {
 			if verified && handle != nil {
 				return handle(m)
@@ -85,7 +87,8 @@ func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid ceph.FS
 			}
 		}
 		return fmt.Errorf("%w: %q", c.Config.MonitorTargetChanged, name)
-	}, nil)
+	}
+	s := messenger.New(peerTransport, config)
 	defer func() {
 		if err != nil {
 			s.Fail(err)

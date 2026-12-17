@@ -17,8 +17,7 @@ import (
 
 // These synthetic peers exercise negotiated wire policy and authenticated
 // Messenger framing. They do not establish native Ceph or object I/O support.
-// Embedding the real ServiceAuth policy retains its private boolean seam while
-// the existing fixture supplies deterministic authentication transcript proofs.
+// The fixture supplies deterministic authentication transcript proofs.
 type replicatedPGV8HandshakeAuth struct {
 	ServiceAuth
 	fixture fixtureAuth
@@ -40,8 +39,9 @@ func TestReplicatedPGV8HandshakeFeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 	}
 	for _, role := range []uint8{1, 16, 4} {
 		for _, enabled := range []bool{false, true} {
-			for _, auth := range []messenger.Authenticator{ServiceAuth{ReplicatedPGV8: enabled}, &ServiceAuth{ReplicatedPGV8: enabled}} {
-				supported, required := handshakeFeatures(role, auth)
+			for _, auth := range []messenger.Authenticator{ServiceAuth{}, &ServiceAuth{}} {
+				cfg := lossyConfig(DialOptions{Role: role, Auth: auth, Profile: Profile{PG: enabled}})
+				supported, required := cfg.Supported, cfg.Required
 				wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 				if role == 4 && enabled {
 					wantSupported |= profile
@@ -69,7 +69,7 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 				if mode == messenger.CRCMode {
 					fixture.Secret = nil
 				}
-				auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGV8: true}, fixture: fixture}
+				auth := replicatedPGV8HandshakeAuth{fixture: fixture}
 				done := make(chan error, 1)
 				advertised := make(chan uint64, 1)
 				go func() {
@@ -91,7 +91,14 @@ func TestReplicatedPGV8HandshakeRejectsEveryMissingProfileCapabilityBeforeApplic
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				peerTransport, err := Handshake(ctx, client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
+					Role:    4,
+					PeerID:  PeerID(0),
+					Profile: Profile{PG: true},
+					Auth:    auth,
+					Mode:    mode,
+					Limit:   4096,
+					Timeout: time.Second})
 				if peerTransport != nil {
 					_ = peerTransport.Conn.Close()
 					t.Fatal("missing required profile capability produced a transport")
@@ -120,7 +127,7 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 				if mode == messenger.CRCMode {
 					fixture.Secret = nil
 				}
-				auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGV8: true}, fixture: fixture}
+				auth := replicatedPGV8HandshakeAuth{fixture: fixture}
 				done := make(chan error, 1)
 				go func() {
 					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{
@@ -144,7 +151,14 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 						},
 					})
 				}()
-				peerTransport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, mode, 4096, time.Second)
+				peerTransport, err := Handshake(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+					Role:    4,
+					PeerID:  PeerID(0),
+					Profile: Profile{PG: true},
+					Auth:    auth,
+					Mode:    mode,
+					Limit:   4096,
+					Timeout: time.Second})
 				if peerRequired == messenger.RequiredFeatures|profile {
 					if err != nil || peerTransport == nil {
 						t.Fatal("fixed profile failed negotiation", err)
@@ -170,14 +184,21 @@ func TestReplicatedPGV8HandshakeIntersectsFeaturesWithoutNewReplyOrSquid(t *test
 func TestReplicatedPGV8HandshakeDoesNotDowngradeSecureMode(t *testing.T) {
 	client, peer := net.Pipe()
 	fixture := fixtureAuthData()
-	auth := replicatedPGV8HandshakeAuth{ServiceAuth: ServiceAuth{ReplicatedPGV8: true}, fixture: fixture}
+	auth := replicatedPGV8HandshakeAuth{fixture: fixture}
 	done := make(chan error, 1)
 	go func() {
 		done <- handshakePeer(peer, fixture, messengertest.PeerConfig{Mode: 1, OfferedMode: uint32(messenger.SecureMode), PeerRole: 4, ServerFlags: 1,
 			IdentFeatures: func(uint64) error { return errors.New("security mismatch reached feature identification") },
 		})
 	}()
-	transport, err := Handshake(context.Background(), client, ceph.Address{Type: 2}, 4, 0, auth, messenger.SecureMode, 4096, time.Second)
+	transport, err := Handshake(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
+		Role:    4,
+		PeerID:  PeerID(0),
+		Profile: Profile{PG: true},
+		Auth:    auth,
+		Mode:    messenger.SecureMode,
+		Limit:   4096,
+		Timeout: time.Second})
 	if transport != nil {
 		_ = transport.Conn.Close()
 		t.Fatal("secure profile silently downgraded")

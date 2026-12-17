@@ -1,7 +1,6 @@
 package messengertest
 
 import (
-	"bytes"
 	"encoding/base64"
 	"net"
 	"testing"
@@ -10,30 +9,14 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/wire"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 )
 
-// EncodedKey is the encoded CephX key of kind (cephx.AES or
-// cephx.AES256K) whose secret bytes are all fill.
-func EncodedKey(kind uint16, fill byte) []byte {
-	n := 16
-	if kind == cephx.AES256K {
-		n = 32
-	}
-	e := wire.Encoder{}
-	e.U16(kind)
-	e.U32(0)
-	e.U32(0)
-	e.U16(uint16(n))
-	e.Raw(bytes.Repeat([]byte{fill}, n))
-	return e.Data
-}
-
 // Key is the parsed EncodedKey.
-func Key(kind uint16, fill byte) cephx.Key {
-	key, err := cephx.ParseKey(base64.StdEncoding.EncodeToString(EncodedKey(kind, fill)))
+func Key(t testing.TB, kind uint16, fill byte) cephx.Key {
+	key, err := cephx.ParseKey(base64.StdEncoding.EncodeToString(peertest.EncodedKey(kind, fill)))
 	if err != nil {
-		panic(err)
+		t.Fatal(err)
 	}
 	return key
 }
@@ -42,25 +25,7 @@ func Key(kind uint16, fill byte) cephx.Key {
 // with the session key of sessionFill.
 func TicketBlob(t testing.TB, service cephx.Key, kind uint16, sessionFill byte, entity uint32, id string, globalID uint64) []byte {
 	t.Helper()
-	e := wire.Encoder{}
-	e.U8(1)
-	e.U8(2)
-	e.U32(entity)
-	e.String(id)
-	e.U64(globalID)
-	e.U64(^uint64(0))
-	e.U32(1700000000)
-	e.U32(0)
-	e.U32(1700003600)
-	e.U32(0)
-	e.U8(1)
-	e.U8(0)
-	caps := wire.Encoder{}
-	caps.String("allow profile osd")
-	e.Bytes(caps.Data)
-	e.U32(0)
-	e.Raw(EncodedKey(kind, sessionFill))
-	blob, err := service.Seal(0x30, e.Data)
+	blob, err := peertest.Ticket(service, peertest.EncodedKey(kind, sessionFill), entity, id, globalID, 1700000000, 1700003600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +51,7 @@ type ServiceTicket struct {
 // NewServiceTicket is osd.3 (global ID 4242) holding a ticket under secret
 // ID 7, with keys of kind.
 func NewServiceTicket(t testing.TB, kind uint16) ServiceTicket {
-	return ServiceTicket{T: t, Kind: kind, Service: Key(kind, 0x31), Session: Key(kind, 0x52), SecretID: 7, EntityID: "3", GlobalID: 4242}
+	return ServiceTicket{T: t, Kind: kind, Service: Key(t, kind, 0x31), Session: Key(t, kind, 0x52), SecretID: 7, EntityID: "3", GlobalID: 4242}
 }
 
 // Lookup is the acceptor's exact-ID rotating secret lookup.
@@ -107,7 +72,7 @@ func (s *ServiceTicket) Entity() uint8 {
 
 // Authorizer is the peer's authorizer for service MGR.
 func (s *ServiceTicket) Authorizer() *cephx.Authorizer {
-	c, err := cephx.NewClient("client.peer", Key(s.Kind, 0x11), 0)
+	c, err := cephx.NewClient("client.peer", Key(s.T, s.Kind, 0x11), 0)
 	if err != nil {
 		s.T.Fatal(err)
 	}

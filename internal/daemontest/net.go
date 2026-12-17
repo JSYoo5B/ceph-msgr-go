@@ -3,23 +3,13 @@ package daemontest
 import (
 	"context"
 	"net"
-	"runtime"
+
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 )
-
-// AllocatedBytes reports the bytes the process allocated while f ran.
-func AllocatedBytes(f func()) uint64 {
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	f()
-	runtime.ReadMemStats(&after)
-	return after.TotalAlloc - before.TotalAlloc
-}
 
 // UnusedAddress is a msgr2 address nothing listens on.
 func UnusedAddress(t *testing.T, nonce uint32) ceph.Address {

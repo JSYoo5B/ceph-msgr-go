@@ -254,7 +254,7 @@ func TestCephOSDCommandsIntegration(t *testing.T) {
 			refused func(error) bool
 		}{
 			{"another OSD ID", osd.Target{ID: primary + 1, Address: base.Address}, func(err error) bool {
-				return strings.Contains(err.Error(), "unexpected daemon ID")
+				return errors.Is(err, messenger.ErrPeerIdentity)
 			}},
 			{"another incarnation", osd.Target{ID: primary, Address: otherIncarnation(t, base.Address)}, func(error) bool { return true }},
 		} {

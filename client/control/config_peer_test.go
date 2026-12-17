@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/peertest"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -26,11 +27,12 @@ type configTestPeer struct {
 	serviceMapSubscriptions chan logTestSubscription
 }
 
-func (p *configTestPeer) serveConfig(early bool) {
+func (p *configTestPeer) serveConfig(t testing.TB, early bool) {
 	defer close(p.done)
 	defer cleanuptest.Close(p.conn)
-	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1, Release: 20, FSID: [16]byte{1}})
+	r, w, err := clienttest.Authenticate(p.conn, clienttest.Peer{Role: 1})
 	if err != nil {
+		peertest.Check(t, err)
 		return
 	}
 	type incoming struct {
@@ -187,7 +189,7 @@ func configTestFixture(t *testing.T, configure ...func(int, *configTestPeer)) (*
 		all = append(all, p)
 		mu.Unlock()
 		peers <- p
-		go p.serveConfig(index != 0)
+		go p.serveConfig(t, index != 0)
 		return client, nil
 	}
 	c, err := Dial(ctx, options)

@@ -232,7 +232,13 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal("dial fixture MON", err)
 	}
-	mon, err := policy.Handshake(ctx, monConn, ceph.Address{Type: 2, Endpoint: monAddress}, 1, 0, policy.MonAuth{Client: auth, ReplicatedPGV8: isReplicatedPGFixtureProfile()}, mode, mdsFreshLimit, 10*time.Second)
+	mon, err := policy.Handshake(ctx, monConn, policy.DialOptions{Target: ceph.Address{Type: 2, Endpoint: monAddress},
+		Role:    1,
+		Profile: policy.Profile{MonPG: isReplicatedPGFixtureProfile()},
+		Auth:    policy.MonAuth{Client: auth},
+		Mode:    mode,
+		Limit:   mdsFreshLimit,
+		Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatal("authenticate dedicated identity with MON", err)
 	}
@@ -273,7 +279,12 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(label, "dial the owned MDS", err)
 		}
-		tr, err := policy.HandshakeFreshCephFS(ctx, conn, target, oracle.MDS.Rank, mdsAuth, mode, mdsFreshLimit, 10*time.Second, instance)
+		tr, err := policy.HandshakeFreshCephFS(ctx, conn, policy.DialOptions{Target: target,
+			Instance: instance,
+			Auth:     mdsAuth,
+			Mode:     mode,
+			Limit:    mdsFreshLimit,
+			Timeout:  10 * time.Second}, oracle.MDS.Rank)
 		if err != nil {
 			t.Fatal(label, "fresh stateful MDS identification", err)
 		}
@@ -289,7 +300,11 @@ func TestCephMDSSessionRetryIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(label, "dial the owned MDS", err)
 		}
-		tr, err := policy.HandshakeResumeCephFS(ctx, conn, target, oracle.MDS.Rank, mdsAuth, mode, mdsFreshLimit, 10*time.Second, state)
+		tr, err := policy.HandshakeResumeCephFS(ctx, conn, policy.DialOptions{Target: target,
+			Auth:    mdsAuth,
+			Mode:    mode,
+			Limit:   mdsFreshLimit,
+			Timeout: 10 * time.Second}, state)
 		if err != nil {
 			t.Fatal(label, "resume the stateful MDS session", err)
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
 	"net"
 	"net/netip"
 	"slices"
@@ -15,7 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -48,7 +49,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ceph.Address, <-chan *messenge
 			out <- nil
 			return
 		}
-		tr, _, err := messenger.Accept(context.Background(), conn, messenger.AcceptPolicy{
+		tr, _, err := messenger.Accept(context.Background(), conn, messenger.AcceptPolicy{Timeout: 5 * time.Second,
 			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
 			Peers:          map[uint8]messenger.AcceptPeerFeatures{1: {Supported: policy.MgrClientPeerFeatures, Required: messenger.RequiredFeatures | 1 | 1<<9}},
 			Mode:           messenger.SecureMode,
@@ -61,7 +62,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ceph.Address, <-chan *messenge
 				}
 				return nil
 			},
-		}, 5*time.Second)
+		})
 		if err != nil {
 			t.Logf("synthetic MGR: %v", err)
 			_ = conn.Close()
@@ -279,7 +280,12 @@ func TestMonListenerReservesPendingSlotsThroughPublication(t *testing.T) {
 				out <- result{err: err}
 				return
 			}
-			tr, err := policy.Handshake(context.Background(), conn, target, 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+			tr, err := policy.Handshake(context.Background(), conn, policy.DialOptions{Target: target,
+				Role:    1,
+				Auth:    policy.MonAuth{Client: client},
+				Mode:    messenger.SecureMode,
+				Limit:   1 << 20,
+				Timeout: 5 * time.Second})
 			if tr != nil {
 				t.Cleanup(func() { _ = tr.Conn.Close() })
 			}
@@ -390,7 +396,12 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, err := policy.Handshake(ctx, conn, slices.Clone([]ceph.Address{a.addr})[0], 1, 0, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+	tr, err := policy.Handshake(ctx, conn, policy.DialOptions{Target: slices.Clone([]ceph.Address{a.addr})[0],
+		Role:    1,
+		Auth:    policy.MonAuth{Client: client},
+		Mode:    messenger.SecureMode,
+		Limit:   1 << 20,
+		Timeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,6 +439,23 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	case <-mgr.Done():
 		t.Fatalf("mon-mgrc session ended: %v", mgr.Err())
 	default:
+	}
+}
+
+func TestMonMgrOptionalID(t *testing.T) {
+	for _, id := range []uint64{0, 4100, 4101} {
+		secret := monTestKey(t, cephx.AES256K, 0x54)
+		addr, accepted := syntheticMgr(t, secret)
+		f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x46), &fixedKeyServer{}, admitMonPeer, func(*EndpointOptions) {})
+		_, err := f.endpoint.DialManager(t.Context(), presence.ManagerDial{Addresses: []ceph.Address{addr}, GlobalID: id, SecretID: 12, Secret: secret, Caps: presence.PeerCaps{Text: "allow *"}})
+		mgrTransport(t, accepted)
+		if id == 4101 {
+			if !errors.Is(err, messenger.ErrPeerIdentity) {
+				t.Fatalf("expected ID mismatch, got %v", err)
+			}
+		} else if err != nil {
+			t.Fatalf("expected ID %d: %v", id, err)
+		}
 	}
 }
 
@@ -488,7 +516,13 @@ func TestMonEndpointDeliversAMaximumFrameIntoAnEmptyQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		target := slices.Clone([]ceph.Address{f.addr})[0]
-		tr, err := policy.Handshake(ctx, conn, target, 1, 2, policy.MonAuth{Client: client}, messenger.SecureMode, 1<<20, 5*time.Second)
+		tr, err := policy.Handshake(ctx, conn, policy.DialOptions{Target: target,
+			Role:    1,
+			PeerID:  policy.PeerID(2),
+			Auth:    policy.MonAuth{Client: client},
+			Mode:    messenger.SecureMode,
+			Limit:   1 << 20,
+			Timeout: 5 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -833,7 +867,7 @@ func TestMonMgrSessionRefusedSendsCopyNothing(t *testing.T) {
 	const refused = 8
 	refuse := func(stage string, send func() error) {
 		t.Helper()
-		allocated := daemontest.AllocatedBytes(func() {
+		allocated := alloctest.Bytes(1, func() {
 			for range refused {
 				if err := send(); !errors.Is(err, messenger.ErrNotSent) {
 					t.Errorf("%s: %v", stage, err)

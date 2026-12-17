@@ -13,8 +13,8 @@ import (
 // peers are the synthetic peers of clienttest.Dialer for release and fsid.
 func Options(t testing.TB, release byte, fsid [16]byte) control.Options {
 	t.Helper()
-	key, _ := clienttest.CredentialKey()
-	return control.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
+	key, _ := clienttest.CredentialKey(t)
+	return control.Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(t, release, fsid)}
 }
 
 // Dial dials a client with options, fails t when Dial fails and closes the

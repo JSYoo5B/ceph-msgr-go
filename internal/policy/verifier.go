@@ -52,7 +52,7 @@ func (v cephxVerifier) Peer() messenger.PeerAuth {
 	return TicketAuth(t)
 }
 
-func (v cephxVerifier) SessionKey() messenger.SessionKey { return v.server.SessionKey() }
+func (v cephxVerifier) SessionKey() messenger.SessionKey { return signingKey(v.server.SessionKey()) }
 func (v cephxVerifier) ConnectionSecret() []byte         { return v.server.ConnectionSecret() }
 
 // ServiceVerifier is the AcceptPolicy.Verifier of a daemon accepting CephX
@@ -60,7 +60,7 @@ func (v cephxVerifier) ConnectionSecret() []byte         { return v.server.Conne
 // exact-ID rotating secret lookup.
 func ServiceVerifier(service uint32, keys cephx.ServiceKeyLookup) func(uint8, messenger.ConnectionMode) messenger.Verifier {
 	return func(_ uint8, mode messenger.ConnectionMode) messenger.Verifier {
-		return cephxVerifier{cephx.NewServiceVerifier(service, keys, mode == messenger.SecureMode)}
+		return cephxVerifier{cephx.NewServiceVerifier(service, keys, cephx.ServiceOptions{Secure: mode == messenger.SecureMode})}
 	}
 }
 
@@ -79,7 +79,7 @@ func MonVerifier(monSecret cephx.MonSecretLookup, keys cephx.MonKeyServer, insec
 		if peerType == uint8(ceph.EntityTypeMon) {
 			return cephxVerifier{cephx.NewMonPeerVerifier(monSecret, secure)}
 		}
-		return cephxVerifier{cephx.NewMonAuthServer(keys, secure, insecureReclaim)}
+		return cephxVerifier{cephx.NewMonAuthServer(keys, cephx.MonAuthOptions{Secure: secure, InsecureReclaim: insecureReclaim})}
 	}
 }
 
@@ -107,4 +107,11 @@ func MonAuthServer(peer messenger.AcceptedPeer) *cephx.MonAuthServer {
 	}
 	server, _ := v.server.(*cephx.MonAuthServer)
 	return server
+}
+
+func signingKey(k cephx.Key) messenger.SessionKey {
+	if k.Type() != cephx.AES && k.Type() != cephx.AES256K {
+		return nil
+	}
+	return k
 }

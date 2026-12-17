@@ -52,7 +52,7 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
-				cfg := clienttest.Peer{FSID: fsid, Release: 20, Role: 1, MonMap: clienttest.MonMapAddresses(20, fsid, learned)}
+				cfg := clienttest.Peer{FSID: fsid, Role: 1, MonMap: clienttest.MonMapAddresses(20, fsid, learned)}
 				if endpoint == options.Monitors[0] {
 					if seedDials.Add(1) > 1 {
 						return nil, errors.New("bootstrap monitor unavailable")
@@ -70,7 +70,7 @@ func TestLearnedMonitorRecoveryPreservesWireAddress(t *testing.T) {
 					return nil, errors.New("unexpected monitor endpoint")
 				}
 				client, peer := net.Pipe()
-				go clienttest.DaemonUntilDisconnect(peer, cfg)
+				clienttest.DaemonUntilDisconnect(t, peer, cfg)
 				return client, nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

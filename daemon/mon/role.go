@@ -140,6 +140,9 @@ type KeyServer interface {
 	// ServiceSecretByID is the secret of a service with exactly id.
 	ServiceSecretByID(service uint32, id uint64) (ceph.Key, bool)
 	// Caps is the entity's caps for a service; false without an entry.
+	// A missing entry grants nothing regardless of the other results. Explicit MON
+	// caps apply to both authentication and MON service tickets, preserving
+	// the recorded MON authentication transcript.
 	Caps(entity ceph.EntityName, service uint32) (allowAll bool, caps string, ok bool)
 	// Rotating is the rotating set of the entity's own service type, in
 	// ascending ID order, and its max version.
@@ -406,7 +409,7 @@ func (e *Endpoint) monPeerAuth() (messenger.Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return policy.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, nil
+	return policy.MonRoleAuth(a, e.options.Rank), nil
 }
 
 func (e *Endpoint) dialAddress(ctx context.Context, a ceph.Address) (net.Conn, error) {
@@ -947,7 +950,8 @@ func (l *Listener) handshake(conn net.Conn) {
 		}
 		return nil
 	}
-	transport, peer, err := messenger.Accept(l.ctx, conn, accept, l.endpoint.options.HandshakeTimeout)
+	accept.Timeout = l.endpoint.options.HandshakeTimeout
+	transport, peer, err := messenger.Accept(l.ctx, conn, accept)
 	var published *Peer
 	if err == nil && peer.Link != nil {
 		// A crossed CLIENT_IDENT can complete the first admission of a
@@ -993,7 +997,9 @@ func (l *Listener) handshake(conn net.Conn) {
 		p := &Peer{endpoint: l.endpoint, identity: l.identity(peer, remote), auth: policy.MonAuthServer(peer), sends: make(chan struct{}, l.endpoint.options.MaxQueuedMessages), changed: make(chan struct{})}
 		o := l.endpoint.options
 		config := messenger.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout}
-		p.session = messenger.New(transport, config, p.enqueue, p.closed)
+		config.OnMessage = p.enqueue
+		config.OnClose = p.closed
+		p.session = messenger.New(transport, config)
 		clientSlot = false
 		l.clients[p] = struct{}{}
 		l.wg.Add(1)
@@ -1169,12 +1175,22 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, targe
 	if err != nil {
 		return nil, err
 	}
-	t, err := policy.HandshakeMonMgrc(ctx, conn, target, dial.GlobalID, policy.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, e.mode, e.options.MaxFrameSize, e.options.HandshakeTimeout, instance)
+	var peerID *uint64
+	if dial.GlobalID != 0 {
+		peerID = policy.PeerID(dial.GlobalID)
+	}
+	t, err := policy.HandshakeMonMgrc(ctx, conn, policy.DialOptions{Target: target,
+		Instance: instance,
+		PeerID:   peerID,
+		Auth:     policy.MonRoleAuth(a, e.options.Rank),
+		Mode:     e.mode,
+		Limit:    e.options.MaxFrameSize,
+		Timeout:  e.options.HandshakeTimeout})
 	if err != nil {
 		return nil, err
 	}
 	s := &MgrSession{endpoint: e, features: t.Features, maxFrame: e.options.MaxFrameSize, sends: make(chan struct{}, e.options.MaxQueuedMessages), changed: make(chan struct{})}
-	s.session = messenger.New(t, messenger.Config{WriteTimeout: e.options.HandshakeTimeout, KeepaliveInterval: e.options.KeepaliveInterval, KeepaliveTimeout: e.options.KeepaliveTimeout}, s.enqueue, s.closed)
+	s.session = messenger.New(t, messenger.Config{OnMessage: s.enqueue, OnClose: s.closed, WriteTimeout: e.options.HandshakeTimeout, KeepaliveInterval: e.options.KeepaliveInterval, KeepaliveTimeout: e.options.KeepaliveTimeout})
 	e.mu.Lock()
 	closed := e.closed
 	if !closed {

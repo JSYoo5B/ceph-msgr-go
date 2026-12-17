@@ -460,27 +460,8 @@ func (d *Daemon) targets() []connect.MonTarget {
 	learned := append([]ceph.Address(nil), d.monMap.Addresses...)
 	previous := d.monEndpoint
 	d.mu.Unlock()
-	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonTarget{}, false)
-	// Try the MON that admitted the previous session first: its rotating
-	// AUTH keys certainly verify the presented reclaim ticket.
-	slices.SortStableFunc(targets, func(a, b connect.MonTarget) int {
-		switch {
-		case a.Endpoint == previous && b.Endpoint != previous:
-			return -1
-		case b.Endpoint == previous && a.Endpoint != previous:
-			return 1
-		}
-		return 0
-	})
-	seen := make(map[connect.MonTarget]bool, len(targets))
-	unique := targets[:0]
-	for _, target := range targets {
-		if !seen[target] {
-			seen[target] = true
-			unique = append(unique, target)
-		}
-	}
-	return unique
+	targets, _ := connect.MonTargets(d.options.Monitors, learned, connect.MonPreference{Endpoint: previous})
+	return targets
 }
 
 // connect admits one MON session, trying every target once.
@@ -531,9 +512,19 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	var transport *messenger.Transport
 	if identity, ok := d.role.MonitorIdentity(); ok {
 		self := policy.DaemonIdentity{EntityType: identity.EntityType, ID: identity.ID, Addresses: identity.Addresses, Supported: identity.Supported, Required: identity.Required, Instance: identity.Instance}
-		transport, err = policy.HandshakeDaemon(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, self, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
+			Role:    uint8(ceph.EntityTypeMon),
+			Auth:    policy.MonAuth{Client: auth},
+			Mode:    connect.Mode(d.options.ConnectionMode),
+			Limit:   d.options.MaxFrameSize,
+			Timeout: d.options.ConnectTimeout}, self)
 	} else {
-		transport, err = policy.Handshake(linked, conn, address, 1, 0, policy.MonAuth{Client: auth}, connect.Mode(d.options.ConnectionMode), d.options.MaxFrameSize, d.options.ConnectTimeout)
+		transport, err = policy.Handshake(linked, conn, policy.DialOptions{Target: address,
+			Role:    uint8(ceph.EntityTypeMon),
+			Auth:    policy.MonAuth{Client: auth},
+			Mode:    connect.Mode(d.options.ConnectionMode),
+			Limit:   d.options.MaxFrameSize,
+			Timeout: d.options.ConnectTimeout})
 	}
 	if err != nil {
 		return err
@@ -556,12 +547,14 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	if !delivery.Inbound {
 		config.Replies = policy.Replies()
 	}
-	s = messenger.New(transport, config, func(m message.Message) error { return handler.handle(m) }, func(err error) {
+	config.OnMessage = func(m message.Message) error { return handler.handle(m) }
+	config.OnClose = func(err error) {
 		if d.hooks != nil && d.hooks.BeforeSessionClosed != nil {
 			d.hooks.BeforeSessionClosed(admission.Generation)
 		}
 		d.sessionClosed(s, err)
-	})
+	}
+	s = messenger.New(transport, config)
 	d.mu.Lock()
 	if d.closed || d.failure != nil {
 		d.mu.Unlock()

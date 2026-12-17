@@ -86,7 +86,7 @@ func DecodeRotatingReply(resultBL []byte, principal Key) (RotatingSecrets, error
 		return RotatingSecrets{}, ErrRotating
 	}
 	if status != 0 {
-		return RotatingSecrets{}, &ceph.AuthenticationError{Method: 2, Code: status}
+		return RotatingSecrets{}, &ceph.AuthenticationError{Method: ceph.AuthMethodCephX, Code: status}
 	}
 	if err := d.Done(); err != nil {
 		return RotatingSecrets{}, err

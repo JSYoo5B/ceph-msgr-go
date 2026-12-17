@@ -269,7 +269,7 @@ func namedTestFixtureFor(t *testing.T, address ceph.Address, change func(*Option
 		if endpoint == "192.0.2.1:6800" {
 			f.mgrDials.Add(1)
 			client, peer := net.Pipe()
-			go clienttest.DaemonUntilDisconnect(peer, clienttest.Peer{Role: 16, ID: 99, FSID: [16]byte{1}, ClientID: 42})
+			clienttest.DaemonUntilDisconnect(t, peer, clienttest.Peer{Action: clienttest.ControlScript, Role: 16, ID: 99, ClientID: 42})
 			return client, nil
 		}
 		initial := endpoint == "192.0.2.1:3300"

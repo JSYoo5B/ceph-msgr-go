@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/alloctest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 	"net"
 	"net/netip"
 	"os"
-	"runtime"
+
 	"slices"
 	"strconv"
 	"strings"
@@ -108,7 +110,10 @@ func TestMgrMonitorReportCarriesConsumerContentAndOwnGlobalID(t *testing.T) {
 	if err := h.SendReport(canceled, report); !errors.Is(err, messenger.ErrNotSent) || errors.Is(err, ErrMonitorExpired) || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled report", err)
 	}
-	time.Sleep(100 * time.Millisecond)
+	if err := h.SendBeacon(ctx, Beacon{}); err != nil {
+		t.Fatal(err)
+	}
+	waitBeaconCount(t, f, 1)
 	if n := len(f.ReceivedReports()); n != 1 {
 		t.Fatal("refused reports reached the MON", n)
 	}
@@ -165,7 +170,10 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitReports(t, f, 1)
-	time.Sleep(100 * time.Millisecond)
+	if err := current.SendBeacon(ctx, Beacon{}); err != nil {
+		t.Fatal(err)
+	}
+	waitBeaconCount(t, f, 1)
 	if n := len(f.ReceivedReports()); n != 1 {
 		t.Fatal("the expired handle's report was sent", n)
 	}
@@ -195,6 +203,8 @@ type stallGate struct {
 	mu      sync.Mutex
 	stalled bool
 	release chan struct{}
+	entered chan struct{}
+	once    sync.Once
 }
 
 func (g *stallGate) stall() { g.mu.Lock(); g.stalled = true; g.mu.Unlock() }
@@ -204,6 +214,7 @@ func (c stallConn) Read(p []byte) (int, error) {
 	stalled, release := c.gate.stalled, c.gate.release
 	c.gate.mu.Unlock()
 	if stalled {
+		c.gate.once.Do(func() { close(c.gate.entered) })
 		<-release
 	}
 	return c.Conn.Read(p)
@@ -219,7 +230,7 @@ func (c stallConn) Read(p []byte) (int, error) {
 // the MON receives no report.
 func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 	f := daemontest.NewFakeMon(t)
-	gate := &stallGate{release: make(chan struct{})}
+	gate := &stallGate{entered: make(chan struct{}), release: make(chan struct{})}
 	defer close(gate.release)
 	f.Wrap = func(c net.Conn) net.Conn { return stallConn{Conn: c, gate: gate} }
 	results := make(chan error, 3)
@@ -265,7 +276,11 @@ func TestMgrMonitorQueuedReportIsWithdrawnOnClose(t *testing.T) {
 		}
 	}
 	waitFor(func() bool { return hooks.PendingSends() == 3 })
-	time.Sleep(200 * time.Millisecond) // let the writer take one into its blocked write
+	select {
+	case <-gate.entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
 	_ = d.Close()
 	if len(early) != 3 || !errors.Is(late, ErrMonitorExpired) || !errors.Is(late, messenger.ErrNotSent) || !errors.Is(late, messenger.ErrClosed) {
 		t.Fatal("Close hook", early, late)
@@ -308,19 +323,6 @@ func TestMgrMonitorWaitsForAdmissionAndHonorsContext(t *testing.T) {
 	if _, err := d.Monitor(canceled); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled Monitor", err)
 	}
-}
-
-// allocatedPerCall is the heap bytes f allocates per call, averaged over
-// ten calls; the daemon's own workers add only small noise.
-func allocatedPerCall(f func()) uint64 {
-	runtime.GC()
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	for range 10 {
-		f()
-	}
-	runtime.ReadMemStats(&after)
-	return (after.TotalAlloc - before.TotalAlloc) / 10
 }
 
 // TestCallerContentIsBoundedBeforeCopying walks the field list of the two
@@ -423,7 +425,7 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	}
 	for _, r := range rows {
 		var err error
-		bytes := allocatedPerCall(func() { err = r.send() })
+		bytes := alloctest.Bytes(10, func() { err = r.send() })
 		if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, messenger.ErrNotSent) {
 			t.Errorf("%s: %v", r.field, err)
 		}
@@ -432,17 +434,9 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 		}
 		t.Logf("%s: refused with %d bytes per call", r.field, bytes)
 	}
-	time.Sleep(100 * time.Millisecond)
-	f.Mu.Lock()
-	beacons, reports := len(f.Beacons), len(f.Reports)
-	f.Mu.Unlock()
-	if beacons != 0 || reports != 0 {
-		t.Fatal("refused content reached the MON", beacons, reports)
-	}
-
 	// Repeats of one tag fit after deduplication and are sent as that tag.
 	repeated := Beacon{Modules: optionWith(cephmaps.ModuleOption{Tags: strs(many, false)})}
-	bytes := allocatedPerCall(func() {
+	bytes := alloctest.Bytes(10, func() {
 		if err := h.SendBeacon(ctx, repeated); err != nil {
 			t.Error("repeated tag beacon", err)
 		}
@@ -459,15 +453,36 @@ func TestCallerContentIsBoundedBeforeCopying(t *testing.T) {
 	if err != nil || !slices.Equal(single.Front, deduplicated.Front) {
 		t.Fatal("65,536 repeats of one tag did not encode as the single tag", err)
 	}
+	// A distinct final beacon fences every earlier send on this session.
+	if err := h.SendBeacon(ctx, Beacon{Available: true}); err != nil {
+		t.Fatal(err)
+	}
+	clienttest.WaitFor(t, ctx, "ordered final beacon", func() bool {
+		f.Mu.Lock()
+		defer f.Mu.Unlock()
+		return len(f.Beacons) > 0 && f.Beacons[len(f.Beacons)-1].Available
+	})
+	f.Mu.Lock()
+	n := len(f.Beacons)
+	f.Mu.Unlock()
+	if n != 11 {
+		t.Fatalf("received %d beacons, want ten repeated-tag beacons and one marker", n)
+	}
+	if len(f.ReceivedReports()) != 0 {
+		t.Fatal("refused report reached the MON")
+	}
+}
+func waitBeaconCount(t *testing.T, f *daemontest.FakeMon, want int) {
+	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		f.Mu.Lock()
 		n := len(f.Beacons)
 		f.Mu.Unlock()
-		if n == 10 {
+		if n >= want {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("repeated-tag beacons received", n)
+			t.Fatalf("received %d beacons, want at least %d", n, want)
 		}
 	}
 }

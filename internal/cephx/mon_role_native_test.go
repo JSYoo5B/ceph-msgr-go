@@ -280,7 +280,7 @@ func (o *monRoleOracle) dispatch(line string) string {
 			return "err request"
 		}
 		keys := &monRoleKeyServer{kind: kind}
-		o.verifier = NewServiceVerifier(service, func(id uint64) (Key, bool) { return keys.ServiceSecretByID(service, id) }, f[4] == "1")
+		o.verifier = NewServiceVerifier(service, func(id uint64) (Key, bool) { return keys.ServiceSecretByID(service, id) }, ServiceOptions{Secure: f[4] == "1"})
 		o.verifier.random = newMonRoleStream(f[1])
 		return verifierAnswer(o.verifier.Verify(arg(5)))
 	case f[0] == "verify_more" && len(f) == 2 && o.verifier != nil:
@@ -290,7 +290,7 @@ func (o *monRoleOracle) dispatch(line string) string {
 		if err != nil {
 			return "err request"
 		}
-		o.server = NewMonAuthServer(&monRoleKeyServer{kind: kind}, f[3] == "1", false)
+		o.server = NewMonAuthServer(&monRoleKeyServer{kind: kind}, MonAuthOptions{Secure: f[3] == "1", InsecureReclaim: false})
 		o.server.random, o.server.now = newMonRoleStream(f[1]), func() time.Time { return monRoleNow }
 		return "ok"
 	case f[0] == "mon_verify" && len(f) == 2 && o.server != nil:

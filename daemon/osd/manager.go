@@ -125,13 +125,21 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, role uint8,
 	if err != nil {
 		return nil, err
 	}
-	transport, err := policy.HandshakeDaemon(linked, conn, address, role, expectedID, policy.ServiceAuth{Authorizer: authorizer}, self, connect.Mode(options.ConnectionMode), options.MaxFrameSize, options.ConnectTimeout)
+	transport, err := policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
+		Role:    role,
+		PeerID:  policy.PeerID(expectedID),
+		Auth:    policy.ServiceAuth{Authorizer: authorizer},
+		Mode:    connect.Mode(options.ConnectionMode),
+		Limit:   options.MaxFrameSize,
+		Timeout: options.ConnectTimeout}, self)
 	if err != nil {
 		return nil, err
 	}
 	p := &osdPeer{daemon: o, inbound: daemon.NewQueue[ControlMessage](o.role.maxInboundBytes), peer: role, generation: o.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout, Replies: policy.Replies()}
-	p.session = messenger.New(transport, config, p.receive, func(error) {})
+	config.OnMessage = p.receive
+	config.OnClose = func(error) {}
+	p.session = messenger.New(transport, config)
 	if !d.Adopt(p.session) {
 		p.session.Fail(messenger.ErrClosed)
 		p.session.Wait()

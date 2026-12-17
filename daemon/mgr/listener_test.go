@@ -57,7 +57,7 @@ func newListenerFixture(t *testing.T, options presence.ListenerOptions) *listene
 		t.Fatal(err)
 	}
 	f.daemon = d
-	ring, _ := clienttest.CredentialKey()
+	ring, _ := clienttest.CredentialKey(t)
 	f.ring = cephx.FromKey(ring)
 	bound, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -319,14 +319,14 @@ func TestMgrListenerCloseReleasesEveryWorkerAndWaiter(t *testing.T) {
 	pending, _ := f.osd(t, daemontest.OSDPeerConfig{Osd: 2}) // published, never accepted
 	waitListener(t, f.listener, func(s presence.ListenerState) bool { return s.Pending == 1 && s.Handshakes == 1 })
 	waits := make(chan error, 2)
-	go func() { _, err := peer.Next(ctx); waits <- err }()
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		_, _ = f.listener.Accept(ctx)
-		_, err := f.listener.Accept(ctx)
-		waits <- err
-	}()
-	time.Sleep(100 * time.Millisecond)
+	next, accept := newWaitContext(ctx), newWaitContext(ctx)
+	go func() { _, err := peer.Next(next); waits <- err }()
+	next.wait(t)
+	if _, err := f.listener.Accept(ctx); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, err := f.listener.Accept(accept); waits <- err }()
+	accept.wait(t)
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Add(1)
@@ -534,3 +534,30 @@ func TestMgrListenerWorkerIsAccountedWhenPublished(t *testing.T) {
 // rawOnlyType is a message type the peer delivers raw only (no MGR daemon
 // message has it).
 const rawOnlyType = 0x7f0
+
+type waitContext struct {
+	context.Context
+	ready chan struct{}
+	calls int
+}
+
+func newWaitContext(ctx context.Context) *waitContext {
+	return &waitContext{Context: ctx, ready: make(chan struct{})}
+}
+
+// Next and Accept obtain Done for the dequeue check and again in the wait select.
+func (c *waitContext) Done() <-chan struct{} {
+	c.calls++
+	if c.calls == 2 {
+		close(c.ready)
+	}
+	return c.Context.Done()
+}
+func (c *waitContext) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-c.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter did not reach its select")
+	}
+}

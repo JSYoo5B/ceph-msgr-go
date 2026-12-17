@@ -139,7 +139,7 @@ func (l *Listener) handshake(conn net.Conn) {
 	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		return l.authorize(ctx, peer, policy.ServerID, &reserved)
 	}
-	transport, peer, err := messenger.Accept(l.ctx, conn, policy, l.options.HandshakeTimeout)
+	transport, peer, err := messenger.Accept(l.ctx, conn, policy)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.admission.Finish()
@@ -376,7 +376,8 @@ func Listen(host ListenerHost, options presence.ListenerOptions, role ListenerRo
 	l := &Listener{options: options, listener: options.Listener, ctx: ctx, cancel: cancel, changed: make(chan struct{}), peers: make(map[*presence.Peer]*messenger.Session),
 		serverID: role.ServerID}
 	l.policy = messenger.AcceptPolicy{
-		Self: role.Self, Addresses: slices.Clone(options.Addresses),
+		Timeout: options.HandshakeTimeout,
+		Self:    role.Self, Addresses: slices.Clone(options.Addresses),
 		Peers:    role.Peers,
 		Mode:     mode,
 		Verifier: host.Verifier, CheckIdentity: policy.CheckIdentity(false),
