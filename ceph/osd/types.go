@@ -20,6 +20,7 @@ const NoSnap uint64 = ^uint64(0) - 1
 // MaxRetryAttempt bounds an explicit resubmission count (RetryAttempt).
 const MaxRetryAttempt int32 = 1 << 16
 
+// ErrOperation excludes stray input variants, which return ErrRequest.
 // ErrOperation rejects unknown opcodes, flags and unsupported compound
 // combinations before object-request transmission. In Tentacle, offset-zero
 // READ/CMPEXT after a possible full write can compare committed bytes with a

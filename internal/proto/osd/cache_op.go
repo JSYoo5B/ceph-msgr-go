@@ -46,25 +46,6 @@ func IsCacheOperation(code uint16) bool {
 	return false
 }
 
-// validateCacheOperation admits one standalone inputless cache operation with
-// no per-op flags. Flush, try-flush and evict contribute READ; pin and unpin
-// WRITE.
-func validateCacheOperation(op Operation, total int) (uint64, error) {
-	if total != 1 {
-		return 0, cephosd.ErrOperation
-	}
-	if op.Flags != 0 || op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 ||
-		op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Version != 0 || op.Snap != 0 ||
-		op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) ||
-		op.AllocHint != (AllocHintInput{}) || op.CopyFrom != (CopyFromInput{}) {
-		return 0, cephosd.ErrOperation
-	}
-	if op.Code == ceph.OSDOpCachePin || op.Code == ceph.OSDOpCacheUnpin {
-		return FlagWrite, nil
-	}
-	return FlagRead, nil
-}
-
 // ValidateCacheRequest enforces the request-level contract of a cache
 // operation: the negotiated cache-pool capability, a standalone head object
 // without snapshot context, replica-read, ordering, redirect, full or retry

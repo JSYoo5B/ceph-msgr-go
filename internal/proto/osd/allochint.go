@@ -35,7 +35,7 @@ type AllocHintInput struct {
 }
 
 func validateAllocHintOperation(op Operation) error {
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) {
+	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 		return ErrRequest
 	}
 	if op.AllocHint.Flags&^AllocHintFlags != 0 {

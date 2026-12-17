@@ -92,7 +92,7 @@ type Clone struct {
 }
 
 func validateSnapOperation(op Operation, limit uint32) (uint64, error) {
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) {
+	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 		return 0, ErrRequest
 	}
 	// FAILOK has no meaning for a single-operation vector and would hide
@@ -102,7 +102,7 @@ func validateSnapOperation(op Operation, limit uint32) (uint64, error) {
 	}
 	if op.Code == ceph.OSDOpRollback {
 		// Snap 0 never names a clone, so the OSD would delete the head.
-		if op.Snap == 0 || op.Snap > cephosd.MaxSnap || op.ListSnaps != (ListSnapsInput{}) {
+		if op.Snap == 0 || op.Snap > cephosd.MaxSnap {
 			return 0, ErrRequest
 		}
 		return FlagWrite, nil

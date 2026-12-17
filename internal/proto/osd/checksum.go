@@ -43,7 +43,7 @@ func validateChecksumOperation(op Operation, limit uint32) error {
 	if width == 4 && op.Checksum.Seed > math.MaxUint32 {
 		return ErrRequest
 	}
-	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || len(op.Data) != 0 || op.Version != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) {
+	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || len(op.Data) != 0 {
 		return ErrRequest
 	}
 	if op.Checksum.ChunkSize != 0 && op.Length%uint64(op.Checksum.ChunkSize) != 0 {

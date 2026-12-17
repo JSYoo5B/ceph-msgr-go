@@ -78,7 +78,7 @@ func omapInputEmpty(input cephosd.OmapInput) bool {
 
 // Bound every encoded field before sorting or allocating an encoded buffer.
 func omapInputBytes(op Operation, limit uint32) (uint64, error) {
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) {
+	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 		return 0, ErrRequest
 	}
 	input := op.Omap

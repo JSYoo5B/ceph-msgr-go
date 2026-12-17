@@ -62,24 +62,6 @@ func IsTierRequest(ops []Operation) bool {
 	return false
 }
 
-// validateTierOperation admits one standalone inputless tier operation with
-// no per-op flags. TIER_PROMOTE contributes WRITE; flush and evict READ.
-func validateTierOperation(op Operation, total int) (uint64, error) {
-	if total != 1 {
-		return 0, cephosd.ErrOperation
-	}
-	if op.Flags != 0 || op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 ||
-		op.TruncateSize != 0 || op.TruncateSequence != 0 || op.Version != 0 || op.Snap != 0 ||
-		op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) ||
-		op.AllocHint != (AllocHintInput{}) || op.CopyFrom != (CopyFromInput{}) || op.SetChunk != (SetChunkInput{}) {
-		return 0, cephosd.ErrOperation
-	}
-	if op.Code == ceph.OSDOpTierPromote {
-		return FlagWrite, nil
-	}
-	return FlagRead, nil
-}
-
 // ValidateTierRequest enforces the request-level contract of a tier
 // operation: a standalone head object without snapshot context, replica-read,
 // ordering, lock, redirect, full or retry flags, and exactly the native

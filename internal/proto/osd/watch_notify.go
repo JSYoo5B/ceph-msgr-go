@@ -39,7 +39,7 @@ func validateWatchOperation(op Operation, limit uint32) (uint64, uint64, error) 
 	if op.Flags != 0 {
 		return 0, 0, cephosd.ErrOperation
 	}
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || op.Snap != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (cephosd.ChecksumInput{}) {
+	if op.Offset != 0 || op.Length != 0 {
 		return 0, 0, ErrRequest
 	}
 	w := op.Watch

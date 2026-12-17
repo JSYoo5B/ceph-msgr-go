@@ -60,7 +60,7 @@ type ClassInput struct {
 }
 
 func validateClassOperation(op Operation, limit uint32) (uint64, uint64, error) {
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) {
+	if op.Offset != 0 || op.Length != 0 {
 		return 0, 0, ErrRequest
 	}
 	// The builder assigns u8 lengths, which would silently truncate longer

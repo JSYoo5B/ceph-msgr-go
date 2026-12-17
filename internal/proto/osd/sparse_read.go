@@ -32,7 +32,7 @@ func validateSparseReadOperation(op Operation, limit uint32) error {
 	if op.Flags&^OpFadviseMask != 0 {
 		return cephosd.ErrOperation
 	}
-	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt != (MapExtInput{}) || op.Checksum != (cephosd.ChecksumInput{}) {
+	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || len(op.Data) != 0 {
 		return ErrRequest
 	}
 	if op.Length > uint64(limit) || op.SparseRead.MaxOutputBytes < 8 || op.SparseRead.MaxOutputBytes > limit {

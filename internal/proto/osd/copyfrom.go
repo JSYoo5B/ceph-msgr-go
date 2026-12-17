@@ -229,7 +229,7 @@ func copyFromTruncates(input CopyFromInput) bool {
 }
 
 func validateCopyFromOperation(op Operation, limit uint32) (uint64, uint64, error) {
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Snap != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) {
+	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 		return 0, 0, ErrRequest
 	}
 	// FAILOK has no meaning for a standalone vector and EXCL is refused for

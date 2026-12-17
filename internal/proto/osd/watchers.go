@@ -28,7 +28,7 @@ func validateListWatchersOperation(op Operation, limit uint32) error {
 	if op.Flags != 0 {
 		return cephosd.ErrOperation
 	}
-	if op.Offset != 0 || op.Length != 0 || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers.MaxOutputBytes < 10 || op.ListWatchers.MaxOutputBytes > limit {
+	if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 || op.ListWatchers.MaxOutputBytes < 10 || op.ListWatchers.MaxOutputBytes > limit {
 		return ErrRequest
 	}
 	return nil

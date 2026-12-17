@@ -37,7 +37,7 @@ func validateMapExtOperation(op Operation, limit uint32) error {
 	if op.Flags != 0 {
 		return cephosd.ErrOperation
 	}
-	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || op.Version != 0 || len(op.Data) != 0 || op.Xattr != (XattrInput{}) || !omapInputEmpty(op.Omap) || op.Class != (ClassInput{}) || op.AllocHint != (AllocHintInput{}) || op.Snap != 0 || op.ListSnaps != (ListSnapsInput{}) || op.ListWatchers != (ListWatchersInput{}) || op.MapExt.MaxOutputBytes < 4 || op.MapExt.MaxOutputBytes > limit {
+	if op.Length == 0 || op.Offset > math.MaxUint64-op.Length || len(op.Data) != 0 || op.MapExt.MaxOutputBytes < 4 || op.MapExt.MaxOutputBytes > limit {
 		return ErrRequest
 	}
 	return nil
