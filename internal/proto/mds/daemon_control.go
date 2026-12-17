@@ -2,6 +2,7 @@ package mds
 
 import (
 	"fmt"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"maps"
 	"slices"
 
@@ -192,8 +193,8 @@ func fitsLimit(front []byte, limit uint32) error {
 
 // controlFront checks the envelope of a received control message: its type,
 // the one admitted header, no middle or data segment, and the frame limit.
-func controlFront(m message.Message, typ, version, compat uint16, limit uint32) (*wire.Decoder, error) {
-	raw, err := frameFront(m, typ, version, compat, limit)
+func controlFront(m message.Message, h codec.Header, limit uint32) (*wire.Decoder, error) {
+	raw, err := frameFront(m, h, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +209,7 @@ func controlFront(m message.Message, typ, version, compat uint16, limit uint32) 
 // and each health metric be a 1/1 structure with a type other than
 // MDS_HEALTH_NULL.
 func DecodeBeacon(m message.Message, limit uint32) (cephmds.Beacon, error) {
-	d, err := controlFront(m, ceph.MDSBeaconMessage, beaconVersion, beaconCompat, limit)
+	d, err := controlFront(m, codec.Header{Type: ceph.MDSBeaconMessage, Version: beaconVersion, Compat: beaconCompat}, limit)
 	if err != nil {
 		return cephmds.Beacon{}, err
 	}
@@ -304,7 +305,7 @@ func EncodeRemoveSnaps(r cephmds.RemoveSnaps, limit uint32) (message.Message, er
 // DecodeRemoveSnaps reads an MRemoveSnaps 1/1: pools strictly ascending, as
 // a std::map encodes them. The answering MON copies the request's map.
 func DecodeRemoveSnaps(m message.Message, limit uint32) (cephmds.RemoveSnaps, uint64, error) {
-	d, err := controlFront(m, ceph.RemoveSnapsMessage, 1, 1, limit)
+	d, err := controlFront(m, codec.Header{Type: ceph.RemoveSnapsMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return cephmds.RemoveSnaps{}, 0, err
 	}

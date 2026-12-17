@@ -319,5 +319,5 @@ func EncodePGStatsRaw(s cephmgr.PGStatsData, limit uint32) (message.Message, err
 		e.U64(uint64(pool.Pool))
 		e.Raw(pool.Statfs)
 	}
-	return osd.OSDControl(ceph.PGStatsMessage, 2, 1, &e, limit)
+	return osd.OSDControl(codec.Header{Type: ceph.PGStatsMessage, Version: 2, Compat: 1, Priority: codec.MonPriorityDefault}, &e, limit)
 }

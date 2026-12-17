@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -192,7 +193,7 @@ func EncodeCapRelease(items []cephmds.CapItem, osdEpochBarrier uint32) (message.
 
 // DecodeCapRelease decodes the exact v2 layout (vector comparison and peers).
 func DecodeCapRelease(m message.Message, limit uint32) ([]cephmds.CapItem, uint32, error) {
-	raw, err := plainFront(m, ceph.ClientCapReleaseMessage, 2, 1, limit)
+	raw, err := frameFront(m, codec.Header{Type: ceph.ClientCapReleaseMessage, Version: 2, Compat: 1}, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -228,7 +229,7 @@ func EncodeLease(l cephmds.Lease) message.Message {
 }
 
 func DecodeLease(m message.Message, limit uint32) (cephmds.Lease, error) {
-	raw, err := plainFront(m, ceph.ClientLeaseMessage, 1, 1, limit)
+	raw, err := frameFront(m, codec.Header{Type: ceph.ClientLeaseMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return cephmds.Lease{}, err
 	}
@@ -241,7 +242,7 @@ func DecodeLease(m message.Message, limit uint32) (cephmds.Lease, error) {
 }
 
 func DecodeSnap(m message.Message, limit uint32) (cephmds.Snap, error) {
-	raw, err := plainFront(m, ceph.ClientSnapMessage, 1, 1, limit)
+	raw, err := frameFront(m, codec.Header{Type: ceph.ClientSnapMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return cephmds.Snap{}, err
 	}
@@ -261,7 +262,7 @@ func DecodeSnap(m message.Message, limit uint32) (cephmds.Snap, error) {
 }
 
 func DecodeQuota(m message.Message, limit uint32) (cephmds.Quota, error) {
-	raw, err := plainFront(m, ceph.ClientQuotaMessage, 1, 1, limit)
+	raw, err := frameFront(m, codec.Header{Type: ceph.ClientQuotaMessage, Version: 1, Compat: 1}, limit)
 	if err != nil {
 		return cephmds.Quota{}, err
 	}

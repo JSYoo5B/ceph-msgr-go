@@ -79,7 +79,7 @@ func EncodeOSDPing(p cephosd.OSDPing, limit uint32) (message.Message, error) {
 // nothing may follow it; its bytes are not interpreted.
 func DecodeOSDPing(m message.Message, limit uint32) (p cephosd.OSDPing, err error) {
 	defer codec.WrapDecode("heartbeat ping", &err)
-	d, err := exactDecoder(m, ceph.OSDPingMessage, 5, 4, limit)
+	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDPingMessage, Version: 5, Compat: 4}, limit)
 	if err != nil {
 		return p, err
 	}
