@@ -114,7 +114,7 @@ retryManager:
 				}
 				attemptAuth, finishAttempt = c.AuthTrace.Manager(cycle, auth, mapSnapshot, address, attemptAuth)
 			}
-			transport, err := c.Open(linked, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: policy.PeerID(mapSnapshot.GlobalID), Auth: attemptAuth})
+			transport, err := c.Open(linked, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: selected.peerID(), Auth: attemptAuth})
 			if finishAttempt != nil {
 				finishAttempt(err)
 			}
@@ -135,33 +135,22 @@ retryManager:
 				failures = append(failures, err)
 				continue
 			}
+			s, err := c.newManagerSession(transport, selected, h)
+			if err != nil {
+				return nil, err
+			}
 			c.Mu.Lock()
 			if c.Closed || c.AuthErr != nil || !selected.Matches(c.MgrMap, c.Auth.GlobalID) {
 				c.Mu.Unlock()
+				// The unbound session has not started any workers.
 				_ = transport.Conn.Close()
 				continue retryManager
 			}
-			var s *messenger.Session
-			config := c.SessionConfig()
 			if h == nil {
-				config.BeforeWrite = func(message.Message) error { return c.ManagerBeforeWrite(s, selected) }
-				config.OnClose = func(error) {
-					c.Mu.Lock()
-					defer c.Mu.Unlock()
-					if c.Mgr == s {
-						c.Mgr = nil
-						c.Signal()
-					}
-				}
-				s = messenger.New(transport, config)
 				c.Mgr = s
 			} else {
-				config.BeforeWrite = func(message.Message) error { return h.BeforeWrite(selected) }
-				config.OnMessage, config.OnClose = h.Message, h.Close
-				s = messenger.New(transport, config)
 				h.Bind(s, selected)
 			}
-			// Mu has stayed locked since the closed and binding checks.
 			c.Attach(s)
 			c.Mu.Unlock()
 			return s, nil
@@ -172,6 +161,42 @@ retryManager:
 			}
 		}
 	}
+}
+
+// newManagerSession runs outside Mu. New can close the transport and call
+// OnClose synchronously on invalid bounds. No binding exists in that case.
+// Otherwise callbacks start only after the caller binds and attaches s.
+func (c *Core) newManagerSession(tr *messenger.Transport, selected ManagerBinding, h *ManagerHooks) (*messenger.Session, error) {
+	var s *messenger.Session
+	config := c.SessionConfig()
+	if h == nil {
+		config.BeforeWrite = func(message.Message) error { return c.ManagerBeforeWrite(s, selected) }
+	} else {
+		config.BeforeWrite = func(message.Message) error { return h.BeforeWrite(selected) }
+		config.OnMessage = h.Message
+	}
+	config.OnClose = func(err error) {
+		if s == nil {
+			return
+		}
+		if h != nil {
+			if h.Close != nil {
+				h.Close(err)
+			}
+			return
+		}
+		c.Mu.Lock()
+		defer c.Mu.Unlock()
+		if c.Mgr == s {
+			c.Mgr = nil
+			c.Signal()
+		}
+	}
+	s = messenger.New(tr, config)
+	if err := s.Err(); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // ManagerRefusal is the refusal state of one MGR setup across the attempts it
@@ -281,6 +306,14 @@ type ManagerBinding struct {
 // BindManager binds the active daemon of m for the authenticated clientID.
 func BindManager(m cephmaps.Mgr, clientID uint64) ManagerBinding {
 	return ManagerBinding{m.Name, m.GlobalID, append([]ceph.Address(nil), m.Addresses...), clientID}
+}
+
+// A zero MGR GID supplies no numeric identity to check.
+func (b ManagerBinding) peerID() *uint64 {
+	if b.gid == 0 {
+		return nil
+	}
+	return policy.PeerID(b.gid)
 }
 
 // Matches reports whether m still names the bound available active daemon at
