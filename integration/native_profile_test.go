@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -114,6 +115,18 @@ func pollAgain(deadline time.Time, interval time.Duration) bool {
 	}
 	time.Sleep(min(remaining, interval))
 	return true
+}
+
+func TestPollAgainAllowsOneFinalObservation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		deadline := time.Now().Add(time.Second)
+		if !pollAgain(deadline, time.Minute) || !time.Now().Equal(deadline) {
+			t.Fatal("expected a final observation at the deadline")
+		}
+		if pollAgain(deadline, time.Minute) {
+			t.Fatal("continued polling after the final observation")
+		}
+	})
 }
 
 func waitFor(t *testing.T, ctx context.Context, label string, ok func() bool) {
