@@ -15,6 +15,7 @@ import (
 )
 
 var (
+	// ErrSessionExists indicates that the MDS connection already owns a CephFS session.
 	ErrSessionExists = errors.New("ceph: MDS connection already owns a CephFS session")
 	// ErrSessionActive refuses a second connection or session at an MDS
 	// address where this client's CephFS session is active or was never
@@ -22,8 +23,10 @@ var (
 	// connection to that address would take over the remote session. A Lost
 	// session is reattached only by ReconnectSession on a new connection to
 	// a new incarnation (another address) of the same rank.
-	ErrSessionActive   = errors.New("ceph: this client has an active or unconfirmed CephFS session at that MDS address")
-	ErrSessionClosed   = errors.New("ceph: MDS closed the CephFS session")
+	ErrSessionActive = errors.New("ceph: this client has an active or unconfirmed CephFS session at that MDS address")
+	// ErrSessionClosed indicates that the MDS closed the CephFS session.
+	ErrSessionClosed = errors.New("ceph: MDS closed the CephFS session")
+	// ErrSessionOverflow reports overflow of the CephFS session event queue.
 	ErrSessionOverflow = errors.New("ceph: CephFS session event queue overflow")
 )
 
@@ -47,8 +50,11 @@ type SessionState uint8
 
 const (
 	SessionOpening SessionState = iota + 1
+	// SessionOpen denotes the open session state.
 	SessionOpen
+	// SessionStale denotes the stale session state.
 	SessionStale
+	// SessionClosing denotes the closing session state.
 	SessionClosing
 	// Terminal states. Closed and Rejected are confirmed by the MDS. Lost means
 	// the connection's Messenger session ended first (see Connection: a
@@ -57,7 +63,9 @@ const (
 	// reports Lost, not Closed. The remote session may remain open until the
 	// MDS times it out (stale, then autoclose eviction, usually blocklisting).
 	SessionClosed
+	// SessionRejected denotes the rejected session state.
 	SessionRejected
+	// SessionLost denotes the lost session state.
 	SessionLost
 )
 

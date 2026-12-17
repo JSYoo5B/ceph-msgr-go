@@ -4,8 +4,11 @@ import "github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 // MDS daemon states of a beacon and an MDSMap entry (MDSMap::DaemonState).
 const (
-	StateBoot          int32 = -4
-	StateStandby       int32 = -5
+	// StateBoot identifies the boot MDS state.
+	StateBoot int32 = -4
+	// StateStandby identifies the standby MDS state.
+	StateStandby int32 = -5
+	// StateStandbyReplay identifies the standby replay MDS state.
 	StateStandbyReplay int32 = -8
 )
 

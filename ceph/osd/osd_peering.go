@@ -68,9 +68,13 @@ type PGNotify struct {
 
 // Query types of pg_query_t (osd/osd_types.h).
 const (
-	PGQueryInfo    int32 = 0
-	PGQueryLog     int32 = 1
+	// PGQueryInfo requests  info from a placement group peer.
+	PGQueryInfo int32 = 0
+	// PGQueryLog requests  log from a placement group peer.
+	PGQueryLog int32 = 1
+	// PGQueryMissing requests  missing from a placement group peer.
 	PGQueryMissing int32 = 4
+	// PGQueryFullLog requests  full log from a placement group peer.
 	PGQueryFullLog int32 = 5
 )
 

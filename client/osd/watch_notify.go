@@ -15,8 +15,11 @@ import (
 )
 
 const (
-	WatchOperation     Opcode = Opcode(ceph.OSDOpWatch)
-	NotifyOperation    Opcode = Opcode(ceph.OSDOpNotify)
+	// WatchOperation selects ceph.OSDOpWatch in a request vector.
+	WatchOperation Opcode = Opcode(ceph.OSDOpWatch)
+	// NotifyOperation selects ceph.OSDOpNotify in a request vector.
+	NotifyOperation Opcode = Opcode(ceph.OSDOpNotify)
+	// NotifyAckOperation selects ceph.OSDOpNotifyAck in a request vector.
 	NotifyAckOperation Opcode = Opcode(ceph.OSDOpNotifyAck)
 )
 

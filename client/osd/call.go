@@ -17,8 +17,10 @@ const Call Opcode = Opcode(ceph.OSDOpCall)
 type CallMode uint8
 
 const (
-	CallRead  CallMode = CallMode(osdproto.ClassRead)
-	CallWrite CallMode = CallMode(osdproto.ClassWrite)
+	// CallRead sets the request READ flag for a class method.
+	CallRead CallMode = CallMode(1)
+	// CallWrite sets the request WRITE flag for a class method.
+	CallWrite CallMode = CallMode(2)
 )
 
 // ClassInput is the active union for Call; Operation.Data holds the

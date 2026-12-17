@@ -23,14 +23,16 @@ type PoolOpKind uint32
 const (
 	// PoolSnapshotCreate and PoolSnapshotRemove name a pool snapshot; they
 	// fail with EINVAL on a pool in self-managed snapshot mode.
-	PoolSnapshotCreate PoolOpKind = PoolOpKind(mon.PoolOpCreateSnap)
-	PoolSnapshotRemove PoolOpKind = PoolOpKind(mon.PoolOpDeleteSnap)
+	PoolSnapshotCreate PoolOpKind = PoolOpKind(0x11)
+	// PoolSnapshotRemove removes a named pool snapshot.
+	PoolSnapshotRemove PoolOpKind = PoolOpKind(0x12)
 	// SelfManagedSnapshotCreate allocates the next self-managed snapshot id
 	// and returns it in the reply data; SelfManagedSnapshotRemove deletes
 	// the id in PoolOpRequest.Snapshot. Both fail with EINVAL on a pool in
 	// pool-snapshot mode.
-	SelfManagedSnapshotCreate PoolOpKind = PoolOpKind(mon.PoolOpCreateUnmanagedSnap)
-	SelfManagedSnapshotRemove PoolOpKind = PoolOpKind(mon.PoolOpDeleteUnmanagedSnap)
+	SelfManagedSnapshotCreate PoolOpKind = PoolOpKind(0x21)
+	// SelfManagedSnapshotRemove removes a self-managed snapshot by ID.
+	SelfManagedSnapshotRemove PoolOpKind = PoolOpKind(0x22)
 )
 
 // MaxPoolSnapshotName bounds a pool snapshot name sent by PoolOp.

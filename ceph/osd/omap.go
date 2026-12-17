@@ -23,9 +23,12 @@ type OmapComparison int32
 // The OMAP_CMP identifiers the OSD accepts (CEPH_OSD_CMPXATTR_OP_EQ, _GT
 // and _LT).
 const (
-	OmapEqual   OmapComparison = 1
+	// OmapEqual requires the stored value to be equal to the supplied value.
+	OmapEqual OmapComparison = 1
+	// OmapGreater requires the stored value to be greater than the supplied value.
 	OmapGreater OmapComparison = 3
-	OmapLess    OmapComparison = 5
+	// OmapLess requires the stored value to be less than the supplied value.
+	OmapLess OmapComparison = 5
 )
 
 // OmapAssertion is one CompareOmap assertion. Key holds length-aware wire

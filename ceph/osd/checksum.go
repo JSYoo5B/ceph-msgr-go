@@ -7,9 +7,12 @@ package osd
 
 // Checksum algorithms of CEPH_OSD_OP_CHECKSUM (CEPH_OSD_CHECKSUM_OP_TYPE_*).
 const (
+	// ChecksumXXHash32 selects the XXHash32 digest.
 	ChecksumXXHash32 uint8 = 0
+	// ChecksumXXHash64 selects the XXHash64 digest.
 	ChecksumXXHash64 uint8 = 1
-	ChecksumCRC32C   uint8 = 2
+	// ChecksumCRC32C selects the CRC32C digest.
+	ChecksumCRC32C uint8 = 2
 )
 
 // ChecksumInput selects a checksum algorithm and its seed.

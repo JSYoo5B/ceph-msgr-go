@@ -145,12 +145,18 @@ type Compression uint32
 // The compression IDs include methods that can be identified on the wire
 // even when they cannot be negotiated by this implementation.
 const (
-	CompressionNone   = Compression(transport.CompAlgNone)
-	CompressionSnappy = Compression(transport.CompAlgSnappy)
-	CompressionZlib   = Compression(transport.CompAlgZlib)
-	CompressionZstd   = Compression(transport.CompAlgZstd)
-	CompressionLZ4    = Compression(transport.CompAlgLZ4)
-	CompressionBrotli = Compression(transport.CompAlgBrotli)
+	// CompressionNone denotes uncompressed frames.
+	CompressionNone = Compression(0)
+	// CompressionSnappy denotes Snappy compression.
+	CompressionSnappy = Compression(1)
+	// CompressionZlib denotes Zlib compression.
+	CompressionZlib = Compression(2)
+	// CompressionZstd denotes Zstd compression.
+	CompressionZstd = Compression(3)
+	// CompressionLZ4 denotes LZ4 compression.
+	CompressionLZ4 = Compression(4)
+	// CompressionBrotli denotes Brotli compression.
+	CompressionBrotli = Compression(5)
 )
 
 func init() {

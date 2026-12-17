@@ -151,13 +151,20 @@ type AcceptedPeer struct {
 type AcceptStage string
 
 const (
-	AcceptBanner         AcceptStage = "banner"
-	AcceptHello          AcceptStage = "hello"
+	// AcceptBanner identifies the banner stage of the handshake.
+	AcceptBanner AcceptStage = "banner"
+	// AcceptHello identifies the hello stage of the handshake.
+	AcceptHello AcceptStage = "hello"
+	// AcceptAuthentication identifies the authentication stage of the handshake.
 	AcceptAuthentication AcceptStage = "authentication"
-	AcceptSignature      AcceptStage = "signature"
-	AcceptCompression    AcceptStage = "compression negotiation"
+	// AcceptSignature identifies the signature stage of the handshake.
+	AcceptSignature AcceptStage = "signature"
+	// AcceptCompression identifies the compression negotiation stage of the handshake.
+	AcceptCompression AcceptStage = "compression negotiation"
+	// AcceptIdentification identifies the session identification stage of the handshake.
 	AcceptIdentification AcceptStage = "session identification"
-	AcceptAuthorization  AcceptStage = "authorization"
+	// AcceptAuthorization identifies the authorization stage of the handshake.
+	AcceptAuthorization AcceptStage = "authorization"
 )
 
 // AcceptError is the single terminal cause of a refused or failed accepted
