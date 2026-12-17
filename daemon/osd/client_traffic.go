@@ -71,17 +71,17 @@ var ErrReplyDone = errors.New("ceph: OSD role reply already sent")
 // Features of the public session (include/ceph_features.h; incarnation-2
 // masks carry bit 57).
 const (
-	featurePGID64           = 1 << 9
-	featurePGPool3          = 1 << 11
-	featureOSDEnc           = 1 << 13
-	featureRadosBackoff     = 1<<21 | 1<<57
-	featureNewOSDOpEncoding = 1 << 56
-	featureNewOSDOpReply    = 1 << 58
-	featureServerSquid      = 1<<49 | 1<<57
-	featureServerTentacle   = 1<<50 | 1<<57
+	featurePGID64           = 1 << ceph.FeaturePGID64
+	featurePGPool3          = 1 << ceph.FeaturePGPool3
+	featureOSDEnc           = 1 << ceph.FeatureOSDEnc
+	featureRadosBackoff     = 1<<ceph.FeatureRadosBackoff | 1<<ceph.FeatureServerJewel
+	featureNewOSDOpEncoding = 1 << ceph.FeatureNewOSDOpEncoding
+	featureNewOSDOpReply    = 1 << ceph.FeatureNewOSDOpReplyEncoding
+	featureServerSquid      = 1<<ceph.FeatureServerSquid | 1<<ceph.FeatureServerJewel
+	featureServerTentacle   = 1<<ceph.FeatureServerTentacle | 1<<ceph.FeatureServerJewel
 	osdMapEnvelopeFeatures  = featurePGID64 | featurePGPool3 | featureOSDEnc
 	osdOpReplyFeatures      = featurePGID64 | featureNewOSDOpReply
-	osdOpRequestV8Features  = 1<<8 | featurePGID64 | featureRadosBackoff | featureNewOSDOpEncoding
+	osdOpRequestV8Features  = 1<<ceph.FeatureObjectLocator | featurePGID64 | featureRadosBackoff | featureNewOSDOpEncoding
 	tellCommandMessage      = ceph.TellCommandMessage
 )
 

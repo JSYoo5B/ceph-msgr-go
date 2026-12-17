@@ -48,9 +48,9 @@ func TestOSDHandshakeRejectsCombinedBackoffRequirementBeforeApplication(t *testi
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	tr, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
-		Role:    4,
-		PeerID:  PeerID(0),
-		Profile: testProfile(auth),
+		Role:   4,
+		PeerID: PeerID(0),
+
 		Auth:    auth,
 		Mode:    messenger.SecureMode,
 		Limit:   4096,

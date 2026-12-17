@@ -18,13 +18,13 @@ import (
 //
 //spec:unit Messenger/CephX
 func TestFeatureMasksByRole(t *testing.T) {
-	delta := func(role uint8, auth messenger.Authenticator) [2]uint64 {
-		baseS, baseR := handshakeFeatures(role, testProfile(nil))
-		gotS, gotR := handshakeFeatures(role, testProfile(auth))
+	delta := func(role uint8, selection Profile) [2]uint64 {
+		baseS, baseR := handshakeFeatures(role, Profile{})
+		gotS, gotR := handshakeFeatures(role, selection)
 		return [2]uint64{gotS &^ baseS, gotR &^ baseR}
 	}
 	full := func(role uint8) [2]uint64 {
-		s, r := handshakeFeatures(role, testProfile(nil))
+		s, r := handshakeFeatures(role, Profile{})
 		return [2]uint64{s, r}
 	}
 	for _, row := range []struct {
@@ -60,10 +60,10 @@ func TestFeatureMasksByRole(t *testing.T) {
 		{"fresh CephFS", [2]uint64{CephFSFeatures, CephFSFeatures&^Features | messenger.RequiredFeatures}, [2]uint64{0x2e0085201c8080be, 0x0c0081200c000088}},
 		// MON MDSENC (29) for EnableMDSMaps, MON OSDHASHPSPOOL (30) for the
 		// replicated-PG profile, OSD_CACHEPOOL (35) for EnableOSDCachePools.
-		{"adds MON MDSENC", delta(1, MonAuth{MDSMaps: true}), [2]uint64{0x0000000020000000, 0x0000000020000000}},
-		{"adds MON HASHPSPOOL", delta(1, MonAuth{ReplicatedPGV8: true}), [2]uint64{0x0000000040000000, 0x0000000040000000}},
-		{"adds MON CACHEPOOL", delta(1, MonAuth{OSDCachePools: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},
-		{"adds OSD CACHEPOOL", delta(4, ServiceAuth{OSDCachePools: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},
+		{"adds MON MDSENC", delta(1, Profile{MonMaps: true}), [2]uint64{0x0000000020000000, 0x0000000020000000}},
+		{"adds MON HASHPSPOOL", delta(1, Profile{MonPG: true}), [2]uint64{0x0000000040000000, 0x0000000040000000}},
+		{"adds MON CACHEPOOL", delta(1, Profile{MonCache: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},
+		{"adds OSD CACHEPOOL", delta(4, Profile{OSDCache: true}), [2]uint64{0x0000000800000000, 0x0000000800000000}},
 		// The MGR acceptor's SERVER_IDENT to an OSD peer: the base plus UID
 		// (0), PGID64 (9) and OSDENC (13), which the stock OSD requires of its
 		// MGR, and SERVER_LUMINOUS (21); required is native DaemonServer's
@@ -122,22 +122,4 @@ func TestFeatureMasksByRole(t *testing.T) {
 			t.Errorf("%s: supported/required %#016x/%#016x, want %#016x/%#016x", row.profile, row.got[0], row.got[1], row.want[0], row.want[1])
 		}
 	}
-}
-
-func testProfile(a messenger.Authenticator) Profile {
-	switch v := a.(type) {
-	case *replicatedPGV8MONHandshakeAuth:
-		return ClientProfile(v.MonAuth)
-	case *mdsMapHandshakeAuth:
-		return ClientProfile(v.MonAuth)
-	case *replicatedPGV8HandshakeAuth:
-		return ClientProfile(v.ServiceAuth)
-	case replicatedPGV8MONHandshakeAuth:
-		return ClientProfile(v.MonAuth)
-	case mdsMapHandshakeAuth:
-		return ClientProfile(v.MonAuth)
-	case replicatedPGV8HandshakeAuth:
-		return ClientProfile(v.ServiceAuth)
-	}
-	return ClientProfile(a)
 }

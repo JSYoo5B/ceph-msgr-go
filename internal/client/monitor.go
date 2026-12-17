@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
@@ -46,7 +47,7 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 		c.Mu.Lock()
 		attempt := monAttempt{target: candidateTarget, auth: connect.CopyAuth(c.Auth), authEpoch: c.MonMap.AuthEpoch, knownEpoch: c.MonMap.Epoch != 0, refreshedBefore: c.authRefreshed[candidateTarget.Endpoint], barrierRetried: barrierRetried[candidateTarget]}
 		c.Mu.Unlock()
-		transport, err := c.Open(linked, candidateTarget.Endpoint, candidateTarget.Address, 1, nil, c.Config.MonAuth(attempt.auth))
+		transport, err := c.Open(linked, candidateTarget.Endpoint, policy.DialOptions{Target: candidateTarget.Address, Role: uint8(ceph.EntityTypeMon), Profile: c.Config.MonProfile, Auth: policy.MonAuth{Client: attempt.auth}})
 		if err != nil {
 			release()
 			failures = append(failures, err)

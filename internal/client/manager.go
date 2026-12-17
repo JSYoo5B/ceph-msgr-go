@@ -94,7 +94,7 @@ retryManager:
 				}
 				attemptAuth, finishAttempt = c.AuthTrace.Manager(cycle, auth, mapSnapshot, address, attemptAuth)
 			}
-			transport, err := c.Open(linked, connect.DialAddress(address), address, 16, policy.PeerID(mapSnapshot.GlobalID), attemptAuth)
+			transport, err := c.Open(linked, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: policy.PeerID(mapSnapshot.GlobalID), Auth: attemptAuth})
 			if finishAttempt != nil {
 				finishAttempt(err)
 			}

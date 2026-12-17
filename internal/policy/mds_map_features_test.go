@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Embedding the real policy must forward its private fixed boolean seam.
+// The authenticator can be wrapped independently of the MON profile.
 // The transcript is synthetic and does not establish native MON admission.
 type mdsMapHandshakeAuth struct {
 	MonAuth
@@ -32,10 +32,12 @@ func TestMDSMapFeaturePolicyAddsOnlyMDSENCOnOptInMON(t *testing.T) {
 	for _, role := range []uint8{0, 1, 2, 4, 8, 16, 32, 255} {
 		for _, enabled := range []bool{false, true} {
 			for _, pgV8 := range []bool{false, true} {
-				mon := MonAuth{MDSMaps: enabled, ReplicatedPGV8: pgV8}
-				embedded := mdsMapHandshakeAuth{MonAuth: mon}
+				selection := Profile{MonMaps: enabled, MonPG: pgV8}
+				mon := MonAuth{}
+				embedded := mdsMapHandshakeAuth{}
 				for _, auth := range []messenger.Authenticator{mon, &mon, embedded, &embedded} {
-					gotSupported, gotRequired := handshakeFeatures(role, testProfile(auth))
+					cfg := lossyConfig(DialOptions{Role: role, Auth: auth, Profile: selection})
+					gotSupported, gotRequired := cfg.Supported, cfg.Required
 					wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 					if role == 1 {
 						if enabled {
@@ -75,7 +77,7 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 				if mode == messenger.CRCMode {
 					fixture.Secret = nil
 				}
-				auth := mdsMapHandshakeAuth{MonAuth: MonAuth{MDSMaps: tc.enabled}, fixture: fixture}
+				auth := mdsMapHandshakeAuth{fixture: fixture}
 				peerSupported, peerRequired := featuresForRole(1), messenger.RequiredFeatures
 				if tc.peerSupports {
 					peerSupported |= mdsENC
@@ -106,7 +108,7 @@ func TestMDSMapHandshakeRequiresMDSENCBeforeApplicationTraffic(t *testing.T) {
 				defer cancel()
 				peerTransport, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
 					Role:    1,
-					Profile: testProfile(auth),
+					Profile: Profile{MonMaps: tc.enabled},
 					Auth:    auth,
 					Mode:    mode,
 					Limit:   4096,

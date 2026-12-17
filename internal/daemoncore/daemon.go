@@ -513,14 +513,14 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	if identity, ok := d.role.MonitorIdentity(); ok {
 		self := policy.DaemonIdentity{EntityType: identity.EntityType, ID: identity.ID, Addresses: identity.Addresses, Supported: identity.Supported, Required: identity.Required, Instance: identity.Instance}
 		transport, err = policy.HandshakeDaemon(linked, conn, policy.DialOptions{Target: address,
-			Role:    1,
+			Role:    uint8(ceph.EntityTypeMon),
 			Auth:    policy.MonAuth{Client: auth},
 			Mode:    connect.Mode(d.options.ConnectionMode),
 			Limit:   d.options.MaxFrameSize,
 			Timeout: d.options.ConnectTimeout}, self)
 	} else {
 		transport, err = policy.Handshake(linked, conn, policy.DialOptions{Target: address,
-			Role:    1,
+			Role:    uint8(ceph.EntityTypeMon),
 			Auth:    policy.MonAuth{Client: auth},
 			Mode:    connect.Mode(d.options.ConnectionMode),
 			Limit:   d.options.MaxFrameSize,

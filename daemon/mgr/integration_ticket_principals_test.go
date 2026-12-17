@@ -191,7 +191,7 @@ func stockMgrAddress(t *testing.T, d wipeMgrDump) ceph.Address {
 func stockPresent(ctx context.Context, admin *control.Client, d wipeMgrDump, address ceph.Address, authorizer *cephx.Authorizer) error {
 	open, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
-	transport, err := client.Of(admin).Open(open, connect.DialAddress(address), address, 16, policy.PeerID(d.ActiveGID), policy.ServiceAuth{Authorizer: authorizer})
+	transport, err := client.Of(admin).Open(open, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMgr), PeerID: policy.PeerID(d.ActiveGID), Auth: policy.ServiceAuth{Authorizer: authorizer}})
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -49,7 +50,7 @@ func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid [16]byt
 	}
 	setup, release := c.LinkedContext(ctx)
 	defer release()
-	peerTransport, err := c.Open(setup, connect.DialAddress(address), address, 1, nil, c.Config.MonAuth(auth))
+	peerTransport, err := c.Open(setup, connect.DialAddress(address), policy.DialOptions{Target: address, Role: uint8(ceph.EntityTypeMon), Profile: c.Config.MonProfile, Auth: policy.MonAuth{Client: auth}})
 	if err != nil {
 		return nil, err
 	}

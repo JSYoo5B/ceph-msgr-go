@@ -84,11 +84,11 @@ func handshakeFeatures(role uint8, profile Profile) (supported, required uint64)
 			supported |= 1 << ceph.FeatureOSDCachePool
 			required |= 1 << ceph.FeatureOSDCachePool
 		}
-		if profile.PG {
+		if profile.PG || profile.Reply || profile.Request {
 			supported |= replicatedPGV8Features
 			required |= replicatedPGV8Features
 		}
-		if profile.Reply {
+		if profile.Reply || profile.Request {
 			supported |= replicatedPGReplyV8Features
 			required |= replicatedPGReplyV8Features
 		}

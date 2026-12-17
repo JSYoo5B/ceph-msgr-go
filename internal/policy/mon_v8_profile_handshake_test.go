@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Synthetic authentication transcript proofs reuse the real MonAuth profile
+// Synthetic authentication transcript proofs exercise the MON handshake
 // policy without claiming native Ceph admission or object interoperability.
 type replicatedPGV8MONHandshakeAuth struct {
 	MonAuth
@@ -31,8 +31,9 @@ func TestReplicatedPGV8MONProfileAddsOnlyOptInHashPSPool(t *testing.T) {
 	const hashPSPool = uint64(1 << 30) // Pinned ceph_features.h OSDHASHPSPOOL, incarnation 1.
 	for _, role := range []uint8{1, 4, 16} {
 		for _, enabled := range []bool{false, true} {
-			for _, auth := range []messenger.Authenticator{MonAuth{ReplicatedPGV8: enabled}, &MonAuth{ReplicatedPGV8: enabled}} {
-				supported, required := handshakeFeatures(role, testProfile(auth))
+			for _, auth := range []messenger.Authenticator{MonAuth{}, &MonAuth{}} {
+				cfg := lossyConfig(DialOptions{Role: role, Auth: auth, Profile: Profile{MonPG: enabled}})
+				supported, required := cfg.Supported, cfg.Required
 				wantSupported, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 				if role == 1 && enabled {
 					wantSupported |= hashPSPool
@@ -71,7 +72,7 @@ func TestReplicatedPGV8MONHandshakeRequiresHashPSPoolWithoutDefaultDowngrade(t *
 				if mode == messenger.CRCMode {
 					fixture.Secret = nil
 				}
-				auth := replicatedPGV8MONHandshakeAuth{MonAuth: MonAuth{ReplicatedPGV8: tc.optIn}, fixture: fixture}
+				auth := replicatedPGV8MONHandshakeAuth{fixture: fixture}
 				peerSupported, peerRequired := featuresForRole(1), messenger.RequiredFeatures
 				if tc.peerHash {
 					peerSupported |= hashPSPool
@@ -102,7 +103,7 @@ func TestReplicatedPGV8MONHandshakeRequiresHashPSPoolWithoutDefaultDowngrade(t *
 				defer cancel()
 				peerTransport, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
 					Role:    1,
-					Profile: testProfile(auth),
+					Profile: Profile{MonPG: tc.optIn},
 					Auth:    auth,
 					Mode:    mode,
 					Limit:   4096,

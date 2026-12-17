@@ -30,7 +30,7 @@ func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					auth.ReplicatedPGV8, auth.ReplicatedPGReplyV8 = true, true
+
 					client, peer := net.Pipe()
 					t.Cleanup(func() { _ = client.Close(); _ = peer.Close() })
 					cfg := freshMDSPeerDefaults()
@@ -60,6 +60,7 @@ func TestFreshMDSHandshakeAuthorizerAndFraming(t *testing.T) {
 					tr, err := HandshakeFreshMDS(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
 						Instance: nil,
 						Auth:     auth,
+
 						// A fresh MDS always uses its fixed masks.
 						Profile: Profile{MonMaps: true, MonPG: true, PG: true, Reply: true},
 						Mode:    mode,

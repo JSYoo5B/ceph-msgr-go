@@ -36,9 +36,9 @@ func TestOSDHandshakeBindsZeroIDAndNegotiatesImplementedFeatures(t *testing.T) {
 					}})
 			}()
 			tr, err := Handshake(context.Background(), client, DialOptions{Target: ceph.Address{Type: 2},
-				Role:    4,
-				PeerID:  PeerID(test.id),
-				Profile: testProfile(auth),
+				Role:   4,
+				PeerID: PeerID(test.id),
+
 				Auth:    auth,
 				Mode:    messenger.SecureMode,
 				Limit:   4096,

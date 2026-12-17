@@ -206,7 +206,11 @@ func (o *Connection) open(ctx context.Context) error {
 			return err
 		}
 		linked, release := c.core.LinkedContext(ctx)
-		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), o.address, 4, policy.PeerID(uint64(o.target.ID)), policy.ServiceAuth{Authorizer: authorizer, OSDCachePools: c.options.EnableOSDCachePools, ReplicatedPGV8: o.client.options.OSDProfile.ReplicatedPG(), ReplicatedPGReplyV8: o.client.options.OSDProfile.ReplyV8(), ReplicatedPGRequestV9: o.client.options.OSDProfile.RequestV9()})
+		tr, err := c.core.OpenInstance(linked, connect.DialAddress(o.address), policy.DialOptions{
+			Target: o.address, Role: uint8(ceph.EntityTypeOSD), PeerID: policy.PeerID(uint64(o.target.ID)),
+			Auth:    policy.ServiceAuth{Authorizer: authorizer},
+			Profile: policy.Profile{OSDCache: c.options.EnableOSDCachePools, PG: c.options.OSDProfile.ReplicatedPG(), Reply: c.options.OSDProfile.ReplyV8(), Request: c.options.OSDProfile.RequestV9()},
+		})
 		release()
 		if err != nil {
 			return err

@@ -19,13 +19,12 @@ func TestReplicatedPGRequestV9FeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 	if replicatedPGRequestV9Features != profile {
 		t.Fatal("untraced v9 mask changed")
 	}
-	a := ServiceAuth{ReplicatedPGRequestV9: true}
-	if !a.replicatedPGV8() || !a.replicatedPGReplyV8() || !a.replicatedPGRequestV9() {
-		t.Fatal("new fixed profile omitted its base")
-	}
+	a := Profile{Request: true}
+
 	for _, role := range []uint8{1, 2, 4, 16} {
-		for _, auth := range []messenger.Authenticator{a, &a, replicatedPGV8HandshakeAuth{ServiceAuth: a}} {
-			got, required := handshakeFeatures(role, testProfile(auth))
+		for _, auth := range []messenger.Authenticator{ServiceAuth{}, &ServiceAuth{}, replicatedPGV8HandshakeAuth{}} {
+			cfg := lossyConfig(DialOptions{Role: role, Auth: auth, Profile: a})
+			got, required := cfg.Supported, cfg.Required
 			want, wantRequired := featuresForRole(role), messenger.RequiredFeatures
 			if role == 4 {
 				want |= profile
@@ -39,8 +38,8 @@ func TestReplicatedPGRequestV9FeaturePolicyIsFixedAndOSDOnly(t *testing.T) {
 			}
 		}
 	}
-	for _, a := range []ServiceAuth{{}, {ReplicatedPGV8: true}, {ReplicatedPGReplyV8: true}} {
-		got, required := handshakeFeatures(4, testProfile(a))
+	for _, a := range []Profile{{}, {PG: true}, {Reply: true}} {
+		got, required := handshakeFeatures(4, a)
 		if got&(1<<49) != 0 || required&(1<<49) != 0 {
 			t.Fatal("older fixed profile gained v9")
 		}
@@ -51,13 +50,13 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 	full := Features | replicatedPGRequestV9Features
 	type scenario struct {
 		name                string
-		auth                ServiceAuth
+		selection           Profile
 		supported, required uint64
 		accept              bool
 	}
-	cases := []scenario{{"new-fixed-profile", ServiceAuth{ReplicatedPGRequestV9: true}, full, messenger.RequiredFeatures | replicatedPGRequestV9Features, true}, {"v8-refuses-v9-required", ServiceAuth{ReplicatedPGReplyV8: true}, full, messenger.RequiredFeatures | 1<<49, false}, {"v6-refuses-v9-required", ServiceAuth{}, full, messenger.RequiredFeatures | 1<<49, false}, {"v8-with-peer-v9-optional", ServiceAuth{ReplicatedPGReplyV8: true}, full, messenger.RequiredFeatures, true}, {"v9-refuses-msr", ServiceAuth{ReplicatedPGRequestV9: true}, full | 1<<38, messenger.RequiredFeatures | 1<<38, false}}
+	cases := []scenario{{"new-fixed-profile", Profile{Request: true}, full, messenger.RequiredFeatures | replicatedPGRequestV9Features, true}, {"v8-refuses-v9-required", Profile{Reply: true}, full, messenger.RequiredFeatures | 1<<49, false}, {"v6-refuses-v9-required", Profile{}, full, messenger.RequiredFeatures | 1<<49, false}, {"v8-with-peer-v9-optional", Profile{Reply: true}, full, messenger.RequiredFeatures, true}, {"v9-refuses-msr", Profile{Request: true}, full | 1<<38, messenger.RequiredFeatures | 1<<38, false}}
 	for _, missing := range []uint{8, 9, 21, 30, 49, 56, 57, 58} {
-		cases = append(cases, scenario{fmt.Sprintf("missing%d", missing), ServiceAuth{ReplicatedPGRequestV9: true}, full &^ (uint64(1) << missing), messenger.RequiredFeatures, false})
+		cases = append(cases, scenario{fmt.Sprintf("missing%d", missing), Profile{Request: true}, full &^ (uint64(1) << missing), messenger.RequiredFeatures, false})
 	}
 	for _, mode := range []messenger.ConnectionMode{messenger.CRCMode, messenger.SecureMode} {
 		for _, tc := range cases {
@@ -67,8 +66,8 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 				if mode == messenger.CRCMode {
 					fixture.Secret = nil
 				}
-				auth := replicatedPGV8HandshakeAuth{ServiceAuth: tc.auth, fixture: fixture}
-				advertised, _ := handshakeFeatures(4, testProfile(auth))
+				auth := replicatedPGV8HandshakeAuth{fixture: fixture}
+				advertised, _ := handshakeFeatures(4, tc.selection)
 				done := make(chan error, 1)
 				go func() {
 					done <- handshakePeer(peer, fixture, messengertest.PeerConfig{Mode: uint32(mode), OfferedMode: uint32(mode), PeerRole: 4, ServerFlags: sessionFlagLossy, ServerSupported: tc.supported, ServerRequired: tc.required, IdentFeatures: func(bits uint64) error {
@@ -92,7 +91,7 @@ func TestReplicatedPGRequestV9HandshakeRequiresEveryFixedCapability(t *testing.T
 				tr, err := Handshake(ctx, client, DialOptions{Target: ceph.Address{Type: 2},
 					Role:    4,
 					PeerID:  PeerID(0),
-					Profile: testProfile(auth),
+					Profile: tc.selection,
 					Auth:    auth,
 					Mode:    mode,
 					Limit:   4096,

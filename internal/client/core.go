@@ -39,10 +39,8 @@ type Config struct {
 	Mode messenger.ConnectionMode
 	// DialContext opens every transport connection.
 	DialContext func(context.Context, string, string) (net.Conn, error)
-	// MonAuth returns the authenticator of a MON handshake that presents the
-	// given credentials, including the MON admission features the owner
-	// selected.
-	MonAuth func(*cephx.Client) messenger.Authenticator
+	// MonProfile is selected from the owner's options independently of authentication.
+	MonProfile policy.Profile
 	// ManagerChanged and ManagerTargetChanged are the owner's public errors
 	// for a replaced active MGR and a changed named MGR binding. The core
 	// returns these values so errors.Is matches the owner's names.
@@ -173,19 +171,13 @@ func (c *Core) LinkedContext(ctx context.Context) (context.Context, func()) {
 // clients, and both admit lossy clients without registering them
 // (src/ceph_mon.cc, src/mgr/DaemonServer.cc stateless_server), so their
 // source address fences nothing.
-func (c *Core) Open(ctx context.Context, endpoint string, address ceph.Address, role uint8, peerID *uint64, auth messenger.Authenticator) (*messenger.Transport, error) {
-	conn, address, err := c.DialPeer(ctx, endpoint, address)
+func (c *Core) Open(ctx context.Context, endpoint string, o policy.DialOptions) (*messenger.Transport, error) {
+	conn, address, err := c.DialPeer(ctx, endpoint, o.Target)
 	if err != nil {
 		return nil, err
 	}
-	return policy.Handshake(ctx, conn, policy.DialOptions{Target: address,
-		Role:    role,
-		PeerID:  peerID,
-		Profile: policy.ClientProfile(auth),
-		Auth:    auth,
-		Mode:    c.Config.Mode,
-		Limit:   c.Config.MaxFrameSize,
-		Timeout: c.Config.ConnectTimeout})
+	o.Target, o.Mode, o.Limit, o.Timeout = address, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout
+	return policy.Handshake(ctx, conn, o)
 }
 
 // OpenInstance dials endpoint and performs a lossy client handshake that
@@ -193,20 +185,14 @@ func (c *Core) Open(ctx context.Context, endpoint string, address ceph.Address, 
 // identifies as that instance, so an exact blocklist entry for its address
 // (a librbd lock break's entry from a lock record, or an MDS eviction's)
 // fences all of them, including those opened later by this client.
-func (c *Core) OpenInstance(ctx context.Context, endpoint string, address ceph.Address, role uint8, peerID *uint64, auth messenger.Authenticator) (*messenger.Transport, error) {
-	conn, address, err := c.DialPeer(ctx, endpoint, address)
+func (c *Core) OpenInstance(ctx context.Context, endpoint string, o policy.DialOptions) (*messenger.Transport, error) {
+	conn, address, err := c.DialPeer(ctx, endpoint, o.Target)
 	if err != nil {
 		return nil, err
 	}
-	return policy.HandshakeInstance(ctx, conn, policy.DialOptions{Target: address,
-		Instance: c.Instance,
-		Role:     role,
-		PeerID:   peerID,
-		Profile:  policy.ClientProfile(auth),
-		Auth:     auth,
-		Mode:     c.Config.Mode,
-		Limit:    c.Config.MaxFrameSize,
-		Timeout:  c.Config.ConnectTimeout})
+	o.Target, o.Mode, o.Limit, o.Timeout = address, c.Config.Mode, c.Config.MaxFrameSize, c.Config.ConnectTimeout
+	o.Instance = c.Instance
+	return policy.HandshakeInstance(ctx, conn, o)
 }
 
 // DialPeer dials endpoint. When address has no endpoint, as for a hostname

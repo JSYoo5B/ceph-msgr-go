@@ -26,8 +26,7 @@ import (
 type featureAdmissionProfile struct {
 	name                string
 	role                uint8
-	mon                 MonAuth
-	service             ServiceAuth
+	selection           Profile
 	policy              messenger.SessionPolicy
 	supported, required uint64
 }
@@ -39,28 +38,21 @@ func featureAdmissionProfiles() []featureAdmissionProfile {
 	for bits := 0; bits < 8; bits++ {
 		profiles = append(profiles, featureAdmissionProfile{
 			name: fmt.Sprintf("mon-%d", bits), role: 1,
-			mon: MonAuth{MDSMaps: bits&1 != 0, ReplicatedPGV8: bits&2 != 0, OSDCachePools: bits&4 != 0},
+			selection: Profile{MonMaps: bits&1 != 0, MonPG: bits&2 != 0, MonCache: bits&4 != 0},
 		})
 	}
 	for version := 0; version < 4; version++ {
 		for cache := 0; cache < 2; cache++ {
 			profiles = append(profiles, featureAdmissionProfile{
 				name: fmt.Sprintf("osd-%d-cache%d", version, cache), role: 4,
-				service: ServiceAuth{ReplicatedPGV8: version == 1, ReplicatedPGReplyV8: version == 2,
-					ReplicatedPGRequestV9: version == 3, OSDCachePools: cache != 0},
+				selection: Profile{PG: version == 1, Reply: version == 2,
+					Request: version == 3, OSDCache: cache != 0},
 			})
 		}
 	}
 	for i := range profiles {
 		profile := &profiles[i]
-		var auth messenger.Authenticator
-		switch profile.role {
-		case 1:
-			auth = profile.mon
-		case 4:
-			auth = profile.service
-		}
-		profile.supported, profile.required = handshakeFeatures(profile.role, testProfile(auth))
+		profile.supported, profile.required = handshakeFeatures(profile.role, profile.selection)
 	}
 	return append(profiles,
 		featureAdmissionProfile{name: "fresh-mds", role: 2, policy: messenger.StatefulClient,
@@ -85,9 +77,9 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode m
 	var auth messenger.Authenticator = fixture
 	switch profile.role {
 	case 1:
-		auth = replicatedPGV8MONHandshakeAuth{MonAuth: profile.mon, fixture: fixture}
+		auth = replicatedPGV8MONHandshakeAuth{fixture: fixture}
 	case 4:
-		auth = replicatedPGV8HandshakeAuth{ServiceAuth: profile.service, fixture: fixture}
+		auth = replicatedPGV8HandshakeAuth{fixture: fixture}
 	}
 	var flags uint64
 	if profile.policy == messenger.LossyClient {
@@ -118,7 +110,7 @@ func checkFeatureAdmission(t *testing.T, profile featureAdmissionProfile, mode m
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	config := lossyConfig(DialOptions{Target: ceph.Address{Type: 2}, Role: profile.role, Auth: auth, Profile: testProfile(auth), Mode: mode, Limit: 4096, Timeout: time.Second})
+	config := lossyConfig(DialOptions{Target: ceph.Address{Type: 2}, Role: profile.role, Auth: auth, Profile: profile.selection, Mode: mode, Limit: 4096, Timeout: time.Second})
 	if profile.policy == messenger.StatefulClient {
 		config = freshMDSConfig(DialOptions{Target: ceph.Address{Type: 2}, Auth: auth, Mode: mode, Limit: 4096, Timeout: time.Second}, 0, profile.supported, profile.required)
 	}
