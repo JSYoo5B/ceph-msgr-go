@@ -357,7 +357,7 @@ func pinCopy(request *osd.Request, pinned bool, version uint64) uint64 {
 //
 // The pinned variants follow. Not verified: an edit before the OMAP starts
 // (the second chunk), EC sources with OMAP (an erasure-coded pool has none),
-// and the legacy one-PG pools when their primaries coincide.
+// and the legacy one-PG pools.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunkomapedit key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunkomapedit key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
@@ -534,7 +534,7 @@ func copyRemovalAnswer(removal string, cloneUser uint64) (int32, uint64) {
 //
 // The pinned variants follow. Not verified: a removal before the first
 // chunk, a trimmed clone (it is -ENOENT by find_object_context as well) and
-// the legacy one-PG pools when their primaries coincide. The same cells on an
+// the legacy one-PG pools. The same cells on an
 // erasure-coded source are in the OSD erasure COPY_FROM snapshots tests.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourceremoval key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8

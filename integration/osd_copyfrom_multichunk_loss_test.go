@@ -419,7 +419,7 @@ type copyChunkLossReceipt struct {
 // including a loss before the primary's local commit of the final copy
 // transaction, in the OSD erasure COPY_FROM sources tests, and that loss on a
 // replicated destination in the OSD COPY_FROM precommit tests. Not verified:
-// the legacy one-PG pools when their primaries coincide.
+// the legacy one-PG pools.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfrommultichunkloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfrommultichunkloss key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8

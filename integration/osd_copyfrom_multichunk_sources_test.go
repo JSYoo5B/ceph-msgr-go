@@ -485,8 +485,7 @@ func omapDigest(t *testing.T, s omapWriteState) string {
 //
 // Not verified: EC destinations with OMAP (refused; the losses between
 // chunks on a four-OSD EC destination are in
-// the OSD erasure COPY_FROM sources tests), the legacy one-PG pools when their
-// primaries coincide, a loss before this replicated primary's local commit
+// the OSD erasure COPY_FROM sources tests), the legacy one-PG pools, a loss before this replicated primary's local commit
 // of the final copy transaction, and the OMAP of a replica, which is read
 // through the primary only.
 //
@@ -685,7 +684,7 @@ func judgeSourceChange(snapshot bool, reply osd.Reply, tid, cloneUser uint64) er
 // OMAP edits and removals between chunks, pinned or not, are in
 // the OSD COPY_FROM multichunk mutations tests, and EC sources and
 // destinations in the OSD erasure COPY_FROM * tests. Not verified: the legacy
-// one-PG pools when their primaries coincide.
+// one-PG pools.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourcechange key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourcechange key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8

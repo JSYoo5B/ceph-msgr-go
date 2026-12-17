@@ -406,8 +406,7 @@ func publishAfterCleanups(t *testing.T, publish func()) {
 // This replaces the earlier reason this interval had no replicated cell
 // (no stock control held a BlueStore commit). Not verified: an interval in
 // which the replicas did not commit either (a frozen replica would apply the
-// in-flight sub-op when resumed) and the legacy one-PG pools when their
-// primaries coincide. The separate precommit replica-loss test reuses this
+// in-flight sub-op when resumed) and the legacy one-PG pools. The separate precommit replica-loss test reuses this
 // barrier without resubmitting the copy.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromprecommitloss key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
