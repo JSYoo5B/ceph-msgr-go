@@ -93,8 +93,9 @@ type ListenerOptions struct {
 	HandshakeTimeout time.Duration
 	// MaxPeers bounds published sessions not yet closed, accepted or not
 	// (default 256, at most 65536). MaxPendingPeers bounds published
-	// sessions waiting for Accept (default 16, at most MaxPeers). A peer
-	// beyond either is refused before SERVER_IDENT, at authorization.
+	// sessions waiting for Accept (default min(16, MaxPeers), at most
+	// MaxPeers). Authorization reserves space against both limits before
+	// SERVER_IDENT and refuses a peer that would exceed either.
 	MaxPeers        int
 	MaxPendingPeers int
 	// MaxBufferedMessages and MaxBufferedBytes bound one peer's undelivered
@@ -425,7 +426,7 @@ func (p *Peer) decode(m message.Message, in *InboundMessage) (bool, error) {
 // again when its configuration changes). An MDS metric configuration goes
 // as absent to a peer without SERVER_PACIFIC, as native should_encode
 // decides; this acceptor never negotiates it. The outcomes are those of a
-// reply: nil once written to the socket, messenger.ErrNotSent, or an
+// reply: nil once written to the socket, messenger.ErrNotSent, or a
 // messenger.OutcomeUnknownError. A MGR command peer of the MDS messenger
 // (mds.Messenger.AcceptCommand) is refused before anything is sent: a stock
 // MDS sends its command peers no MMgrConfigure.

@@ -870,10 +870,13 @@ func (l *Listener) handshake(conn net.Conn) {
 	defer l.wg.Done()
 	remote := daemoncore.RemoteOf(conn)
 	accept := l.policy
-	// A peer that may publish a new session reserves a pending slot until
-	// it is published or fails. A MON peer with a live session continues
-	// it without one (it publishes nothing); should that session close
-	// before the claim, publication rechecks the bound.
+	// Before SERVER_IDENT, Authorize reserves an endpoint slot for the
+	// MON's lossless key. A continuing link shares its existing slot.
+	// Publication takes the new link's own reference to that slot.
+	//
+	// The listener separately reserves pending queue space for new
+	// sessions. A live MON link skips that reservation. If it ends before
+	// the claim, publication checks MaxPendingPeers for its replacement.
 	var monKey *ceph.Address
 	clientSlot := false
 	release := func() { l.endpoint.mu.Lock(); l.endpoint.clients--; l.endpoint.mu.Unlock() }

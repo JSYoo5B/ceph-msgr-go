@@ -323,7 +323,12 @@ func (m *ClientMessage) Reply(ctx context.Context, o cephmds.ClientOutbound) (pr
 
 // Reply answers the command with MCommandReply and the TID captured at
 // receipt: the signed result, the status string and output as the data
-// segment, for the session generation the command arrived in. At most one reply can be queued, even through copies.
+// segment, for the session generation the command arrived in. Copies share
+// one handle. While a reply is in progress or once it has been queued,
+// a second attempt returns an error wrapping presence.ErrReplyDuplicate
+// and messenger.ErrNotSent.
+// This refusal does not reopen the handle. Only the original attempt can
+// release its claim by failing before the reply is queued.
 func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, output []byte) (presence.Send, error) {
 	h := c.reply
 	if h == nil {
