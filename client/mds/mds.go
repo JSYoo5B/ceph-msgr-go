@@ -113,29 +113,30 @@ func Open(ctx context.Context, owner *control.Client, target Target) (*Connectio
 		return nil, errors.New("ceph: MDS target requires nonnegative filesystem/rank and a numeric v2 address with explicit nonce")
 	}
 	key := mdsTargetKey{target.FilesystemID, target.Rank}
-	return client.OpenTarget(ctx, c.core, &c.mdsConns().conns, key, address, c.options.MaxMDSConnections, ErrTargetChanged, ErrConnectionLimit, func() error {
-		if c.mdsConns().unresolved[address] {
-			return ErrSessionActive
-		}
-		for other, held := range c.mdsConns().conns.All() {
-			// A new connection with this GlobalID would take over the MDS's
-			// remote session, which only the session's own handle may use.
-			if other != key && held.address == address && held.cephfs != nil {
+	return client.OpenTarget(ctx, c.core, &c.mdsConns().conns, key, client.TargetOptions[Connection]{Address: address, Max: c.options.MaxMDSConnections, Changed: ErrTargetChanged, Limit: ErrConnectionLimit,
+		Validate: func() error {
+			if c.mdsConns().unresolved[address] {
 				return ErrSessionActive
 			}
-			// Every MDS connection presents the client's one address; the MDS
-			// registers stateful connections by it, so a second one would
-			// replace (and reset) the first.
-			if other != key && held.address == address {
-				return ErrAddressInUse
+			for other, held := range c.mdsConns().conns.All() {
+				// A new connection with this GlobalID would take over the MDS's
+				// remote session, which only the session's own handle may use.
+				if other != key && held.address == address && held.cephfs != nil {
+					return ErrSessionActive
+				}
+				// Every MDS connection presents the client's one address; the MDS
+				// registers stateful connections by it, so a second one would
+				// replace (and reset) the first.
+				if other != key && held.address == address {
+					return ErrAddressInUse
+				}
 			}
-		}
-		return nil
-	},
-		func(base context.Context, cancel context.CancelFunc, generation uint64) *Connection {
+			return nil
+		},
+		Create: func(base context.Context, cancel context.CancelFunc, generation uint64) *Connection {
 			return &Connection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), generation: generation}
 		},
-		(*Connection).targetState, func(ctx context.Context, h *Connection) error { return h.open(ctx) })
+		State: (*Connection).targetState, Setup: func(ctx context.Context, h *Connection) error { return h.open(ctx) }})
 }
 func (h *Connection) targetState() client.TargetState {
 	return client.TargetState{Address: h.address, Done: h.setupDone, Err: &h.setupErr, Closed: &h.closed, Session: &h.session, Once: &h.closeOnce, Cancel: h.cancel}

@@ -15,6 +15,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
+// TargetTell binds one command to an authenticated target. Validate checks
+// any role-specific JSON fields and Submitted records the call identity.
 type TargetTell struct {
 	Core           *Core
 	Context        context.Context
@@ -28,6 +30,7 @@ type TargetTell struct {
 	Submitted      func(uint64)
 }
 
+// Call retains raw output on malformed replies and fails the session without replay.
 func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, error) {
 	var result ceph.Result
 	c := t.Core
@@ -54,9 +57,7 @@ func (t TargetTell) Call(ctx context.Context, input ceph.Command) (ceph.Result, 
 	if err := operation.Err(); err != nil {
 		return result, t.OperationError(err)
 	}
-	c.Mu.Lock()
 	s := t.Session
-	c.Mu.Unlock()
 	if err := s.Err(); err != nil {
 		return result, err
 	}

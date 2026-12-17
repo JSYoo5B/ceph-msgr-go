@@ -13,6 +13,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// TargetState refers to the setup and shutdown fields of a role-owned handle.
+// Core.Mu protects Err, Closed and Session. Done closes after setup or failed cleanup.
 type TargetState struct {
 	Address ceph.Address
 	Done    chan struct{}
@@ -23,28 +25,41 @@ type TargetState struct {
 	Cancel  context.CancelFunc
 }
 
+// TargetOptions supplies the address policy and transport setup for one role.
+// Validate and Create run under Core.Mu. Setup may block and runs outside it.
+type TargetOptions[T any] struct {
+	Address        ceph.Address
+	Max            int
+	Changed, Limit error
+	Validate       func() error
+	Create         func(context.Context, context.CancelFunc, uint64) *T
+	State          func(*T) TargetState
+	Setup          func(context.Context, *T) error
+}
+
 // OpenTarget reserves one slot through setup and any resulting teardown.
 // Validation runs under the core lock before looking up a shared handle.
-func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K, *T], key K, address ceph.Address, max int, changed, limit error, validate func() error, create func(context.Context, context.CancelFunc, uint64) *T, get func(*T) TargetState, setup func(context.Context, *T) error) (*T, error) {
+func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K, *T], key K, opt TargetOptions[T]) (*T, error) {
 	c.Mu.Lock()
 	if c.Closed {
 		c.Mu.Unlock()
 		return nil, messenger.ErrClosed
 	}
-	if validate != nil {
-		if err := validate(); err != nil {
+	if opt.Validate != nil {
+		if err := opt.Validate(); err != nil {
 			c.Mu.Unlock()
 			return nil, err
 		}
 	}
 	if held := r.Get(key); held != nil {
-		if get(held).Address != address {
+		state := opt.State(held)
+		if state.Address != opt.Address {
 			c.Mu.Unlock()
-			return nil, changed
+			return nil, opt.Changed
 		}
 		c.Mu.Unlock()
 		select {
-		case <-get(held).Done:
+		case <-state.Done:
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-c.Ctx.Done():
@@ -52,20 +67,20 @@ func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K
 		}
 		c.Mu.Lock()
 		defer c.Mu.Unlock()
-		if *get(held).Err != nil {
-			return nil, *get(held).Err
+		if *state.Err != nil {
+			return nil, *state.Err
 		}
-		if c.Closed || *get(held).Closed {
+		if c.Closed || *state.Closed {
 			return nil, messenger.ErrClosed
 		}
-		if err := (*get(held).Session).Err(); err != nil {
+		if err := (*state.Session).Err(); err != nil {
 			return nil, err
 		}
 		return held, nil
 	}
-	if r.Len() >= max {
+	if r.Len() >= opt.Max {
 		c.Mu.Unlock()
-		return nil, limit
+		return nil, opt.Limit
 	}
 	generation, ok := r.NextGeneration()
 	if !ok {
@@ -73,8 +88,8 @@ func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K
 		return nil, errors.New("ceph: target connection generations exhausted")
 	}
 	base, cancel := context.WithCancel(c.Ctx)
-	m := create(base, cancel, generation)
-	state := get(m)
+	m := opt.Create(base, cancel, generation)
+	state := opt.State(m)
 	r.Put(key, m)
 	c.WG.Add(1)
 	c.Mu.Unlock()
@@ -82,34 +97,34 @@ func OpenTarget[K comparable, T any](ctx context.Context, c *Core, r *Registry[K
 	operation, stopOperation := context.WithCancel(ctx)
 	stop := context.AfterFunc(base, stopOperation)
 	defer func() { stop(); stopOperation() }()
-	err := setup(operation, m)
+	err := opt.Setup(operation, m)
 	c.Mu.Lock()
 	if err == nil && (c.Closed || *state.Closed) {
 		err = messenger.ErrClosed
 	}
 	*state.Err = err
-	s := *state.Session
-	c.Mu.Unlock()
-	if err != nil {
-		cancel()
-		if s != nil {
-			s.Fail(err)
-			s.Wait()
-		}
-		// Keep the slot reserved until cleanup completes; concurrent callers must
-		// not bypass the configured setup/connection bound during a failed close.
-		c.Mu.Lock()
-		r.Release(key, m)
+	if err == nil {
 		close(state.Done)
 		c.Mu.Unlock()
-		return nil, c.NamedMonitorError(err)
+		return m, nil
 	}
+	s := *state.Session
+	c.Mu.Unlock()
+	cancel()
+	if s != nil {
+		s.Fail(err)
+		s.Wait()
+	}
+	// Keep the slot reserved until cleanup completes; concurrent callers must
+	// not bypass the configured setup/connection bound during a failed close.
 	c.Mu.Lock()
+	r.Release(key, m)
 	close(state.Done)
 	c.Mu.Unlock()
-	return m, nil
+	return nil, c.NamedMonitorError(err)
 }
 
+// CloseTarget cancels setup, waits for teardown and releases the slot once.
 func CloseTarget(c *Core, state TargetState, release func()) error {
 	state.Once.Do(func() {
 
@@ -132,6 +147,7 @@ func CloseTarget(c *Core, state TargetState, release func()) error {
 	return nil
 }
 
+// NextTargetTransaction issues a nonzero TID without wrapping.
 func NextTargetTransaction(next *atomic.Uint64) (uint64, error) {
 	for {
 		previous := next.Load()
@@ -144,6 +160,8 @@ func NextTargetTransaction(next *atomic.Uint64) (uint64, error) {
 	}
 }
 
+// ConnectTarget obtains a current ticket and publishes the session only if
+// the authenticated identity is still current. The publish callback runs under Mu.
 func (c *Core) ConnectTarget(ctx context.Context, state TargetState, role uint32, dial func(context.Context, *cephx.Authorizer) (*messenger.Transport, error), start func(*messenger.Transport, uint64) (*messenger.Session, func())) error {
 	for {
 		if err := ctx.Err(); err != nil {

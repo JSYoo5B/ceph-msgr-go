@@ -114,11 +114,12 @@ func Open(ctx context.Context, owner *control.Client, target Target) (*Connectio
 	if err != nil || target.ID < 0 || !address.Endpoint.IsValid() {
 		return nil, errors.New("ceph: OSD target requires a nonnegative ID and numeric v2 address")
 	}
-	return client.OpenTarget(ctx, c.core, &c.osdConns().conns, target.ID, address, c.options.MaxOSDConnections, ErrTargetChanged, ErrConnectionLimit, nil,
-		func(base context.Context, cancel context.CancelFunc, generation uint64) *Connection {
+	return client.OpenTarget(ctx, c.core, &c.osdConns().conns, target.ID, client.TargetOptions[Connection]{Address: address, Max: c.options.MaxOSDConnections, Changed: ErrTargetChanged, Limit: ErrConnectionLimit,
+
+		Create: func(base context.Context, cancel context.CancelFunc, generation uint64) *Connection {
 			return &Connection{client: c, target: target, address: address, ctx: base, cancel: cancel, setupDone: make(chan struct{}), mapChanged: make(chan struct{}), generation: generation}
 		},
-		(*Connection).targetState, func(ctx context.Context, h *Connection) error { return h.open(ctx) })
+		State: (*Connection).targetState, Setup: func(ctx context.Context, h *Connection) error { return h.open(ctx) }})
 }
 func (h *Connection) targetState() client.TargetState {
 	return client.TargetState{Address: h.address, Done: h.setupDone, Err: &h.setupErr, Closed: &h.closed, Session: &h.session, Once: &h.closeOnce, Cancel: h.cancel}

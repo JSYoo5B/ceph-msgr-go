@@ -21,9 +21,10 @@ func TestFailedSetupHoldsOSDSlotDuringCleanup(t *testing.T) {
 	}()
 	observed := false
 	open := func(id int32, setup func(context.Context, *Connection) error) error {
-		_, err := client.OpenTarget(t.Context(), c, &slots, id, ceph.Address{}, 1, ErrTargetChanged, ErrConnectionLimit, nil, func(ctx context.Context, cancel context.CancelFunc, g uint64) *Connection {
-			return &Connection{ctx: ctx, cancel: cancel, generation: g, setupDone: make(chan struct{})}
-		}, (*Connection).targetState, setup)
+		_, err := client.OpenTarget(t.Context(), c, &slots, id, client.TargetOptions[Connection]{Address: ceph.Address{}, Max: 1, Changed: ErrTargetChanged, Limit: ErrConnectionLimit,
+			Create: func(ctx context.Context, cancel context.CancelFunc, g uint64) *Connection {
+				return &Connection{ctx: ctx, cancel: cancel, generation: g, setupDone: make(chan struct{})}
+			}, State: (*Connection).targetState, Setup: setup})
 		return err
 	}
 	failure := errors.New("setup failed")
