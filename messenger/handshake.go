@@ -273,16 +273,14 @@ type DialConfig struct {
 	// type the peer's HELLO must carry.
 	Target   ceph.Address
 	PeerType uint8
-	// CheckPeerID requires SERVER_IDENT's numeric name to be PeerID.
-	PeerID      uint64
-	CheckPeerID bool
+	// PeerID, when set, requires this numeric name in SERVER_IDENT.
+	PeerID *uint64
 	// Self is this side's HELLO entity type; zero is CLIENT (8).
 	Self uint8
-	// Name is the CLIENT_IDENT numeric name when PresentName is set;
+	// Name is the CLIENT_IDENT numeric name when non-nil;
 	// otherwise it is the global ID authentication returned (AUTH_DONE), as
 	// a native client names itself once authenticated.
-	Name        uint64
-	PresentName bool
+	Name *uint64
 	// Addresses is the CLIENT_IDENT address vector. Nil presents the
 	// instance address: the address the peer's HELLO reports for this side,
 	// with port 0 and the instance nonce.
@@ -720,8 +718,8 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 	if config.Addresses != nil {
 		presented = config.Addresses
 	}
-	if config.PresentName {
-		name = config.Name
+	if config.Name != nil {
+		name = *config.Name
 	}
 	ident := wire.Encoder{}
 	ceph.EncodeAddresses(&ident, presented)
@@ -788,7 +786,7 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 	if !slices.Contains(serverAddresses, target) {
 		return admission{}, fmt.Errorf("%w: server identification does not include target address", transport.ErrAuthentication)
 	}
-	if config.CheckPeerID && serverID != config.PeerID {
+	if config.PeerID != nil && serverID != *config.PeerID {
 		return admission{}, errors.New("ceph messenger: unexpected daemon ID")
 	}
 	if requiredFeatures&^supported != 0 || required&^supportedFeatures != 0 {

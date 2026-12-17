@@ -15,12 +15,12 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
-// The stateful_server policy (LosslessConfig.ServerOnly), which an MDS gives
+// The stateful_server policy (StatefulServer), which an MDS gives
 // its CLIENT peers, between two Go endpoints of the MON-role harness: the
 // server side never connects, keeps its queue in standby until the peer
 // returns, and resets the session (resetcheck) when the peer restarted.
 
-func serverOnly(c *LosslessConfig) { c.ServerOnly, c.Dial = true, nil }
+func serverOnly(c *LosslessConfig) { c.Policy, c.Dial = StatefulServer, nil }
 
 // standbyOf blocks until l is not ready, taking the change channel before
 // each look so that no transition is missed.
@@ -121,14 +121,14 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 	low := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}
 	high := ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.9:6800")}
 	config := LosslessConfig{Self: 2, PeerType: 8, Addresses: []ceph.Address{low}, Supported: testFeatures,
-		Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, ServerOnly: true}
+		Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: StatefulServer}
 	// Validation: a server-only registry neither dials nor drops the reset
 	// check, and has one decoder.
 	for name, edit := range map[string]func(*LosslessConfig){
 		"dial": func(c *LosslessConfig) {
 			c.Dial = func(context.Context, ceph.Address) (net.Conn, error) { return nil, nil }
 		},
-		"no reset": func(c *LosslessConfig) { c.NoResetCheck = true },
+		"unknown policy": func(c *LosslessConfig) { c.Policy = 255 },
 		"decoders": func(c *LosslessConfig) {
 			c.Decode = func(message.Message) (any, error) { return nil, nil }
 			c.DecodeSession = func(*Link, LinkIdentity, message.Message) (any, error) { return nil, nil }
@@ -142,7 +142,9 @@ func TestLosslessServerOnlyDecisions(t *testing.T) {
 	}
 	for _, server := range []bool{false, true} {
 		c := config
-		c.ServerOnly = server
+		if !server {
+			c.Policy = PeerReuse
+		}
 		r, err := NewLossless(c)
 		if err != nil {
 			t.Fatal(err)
@@ -201,7 +203,7 @@ func TestLosslessSameEntityAndMarkDown(t *testing.T) {
 	other.Nonce = 78
 	r, err := NewLossless(LosslessConfig{Self: 2, PeerType: 8, Addresses: []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}},
 		Supported: testFeatures, Required: RequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16,
-		ServerOnly: true, SameEntity: true})
+		Policy: BoundServer})
 	if err != nil {
 		t.Fatal(err)
 	}

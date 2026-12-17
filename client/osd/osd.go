@@ -221,7 +221,7 @@ func (o *Connection) open(ctx context.Context) error {
 			config.BeforeWrite = o.beforeWriteBackoff
 		}
 		var s *messenger.Session
-		s = messenger.New(tr, config, func(m message.Message) error {
+		config.OnMessage = func(m message.Message) error {
 			if m.Type == ceph.OSDMapMessage {
 				return o.handleMap(s, m)
 			}
@@ -233,7 +233,9 @@ func (o *Connection) open(ctx context.Context) error {
 			}
 			// Other routing and backoff instructions remain unsupported.
 			return fmt.Errorf("%w: unsupported OSD control message %d", ceph.ErrFeatures, m.Type)
-		}, func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) })
+		}
+		config.OnClose = func(err error) { o.stopMaps(err); o.stopWatch(err); o.stopBackoffs(err) }
+		s = messenger.New(tr, config)
 		c.core.Mu.Lock()
 		stale := c.core.Closed || o.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID
 		if !stale {

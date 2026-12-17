@@ -556,12 +556,14 @@ func (d *Daemon) attempt(ctx context.Context, target connect.MonTarget) error {
 	if !delivery.Inbound {
 		config.Replies = policy.Replies()
 	}
-	s = messenger.New(transport, config, func(m message.Message) error { return handler.handle(m) }, func(err error) {
+	config.OnMessage = func(m message.Message) error { return handler.handle(m) }
+	config.OnClose = func(err error) {
 		if d.hooks != nil && d.hooks.BeforeSessionClosed != nil {
 			d.hooks.BeforeSessionClosed(admission.Generation)
 		}
 		d.sessionClosed(s, err)
-	})
+	}
+	s = messenger.New(transport, config)
 	d.mu.Lock()
 	if d.closed || d.failure != nil {
 		d.mu.Unlock()

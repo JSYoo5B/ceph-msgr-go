@@ -52,7 +52,9 @@ type acceptResult struct {
 func (f *acceptFixture) accept(server net.Conn) chan acceptResult {
 	done := make(chan acceptResult, 1)
 	go func() {
-		transport, peer, err := messenger.Accept(context.Background(), server, f.policy, 3*time.Second)
+		policy := f.policy
+		policy.Timeout = 3 * time.Second
+		transport, peer, err := messenger.Accept(context.Background(), server, policy)
 		done <- acceptResult{transport, peer, err}
 	}()
 	return done

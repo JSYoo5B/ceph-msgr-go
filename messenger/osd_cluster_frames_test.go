@@ -56,7 +56,7 @@ func TestOSDClusterFrameTranscripts(t *testing.T) {
 		t.Helper()
 		r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Name: 7, Addresses: []ceph.Address{addr},
 			Supported: testPeerFeatures, Required: testPeerRequiredFeatures, Mode: CRCMode,
-			HandshakeLimit: limit, MessageLimit: limit, NoResetCheck: true})
+			HandshakeLimit: limit, MessageLimit: limit, Policy: PeerNoReset})
 		if err != nil {
 			t.Fatal(err)
 		}

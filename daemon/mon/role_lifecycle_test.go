@@ -48,7 +48,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ceph.Address, <-chan *messenge
 			out <- nil
 			return
 		}
-		tr, _, err := messenger.Accept(context.Background(), conn, messenger.AcceptPolicy{
+		tr, _, err := messenger.Accept(context.Background(), conn, messenger.AcceptPolicy{Timeout: 5 * time.Second,
 			Self: uint8(ceph.EntityTypeMgr), ServerID: 4100, Addresses: []ceph.Address{target},
 			Peers:          map[uint8]messenger.AcceptPeerFeatures{1: {Supported: policy.MgrClientPeerFeatures, Required: messenger.RequiredFeatures | 1 | 1<<9}},
 			Mode:           messenger.SecureMode,
@@ -61,7 +61,7 @@ func syntheticMgr(t *testing.T, secret ceph.Key) (ceph.Address, <-chan *messenge
 				}
 				return nil
 			},
-		}, 5*time.Second)
+		})
 		if err != nil {
 			t.Logf("synthetic MGR: %v", err)
 			_ = conn.Close()

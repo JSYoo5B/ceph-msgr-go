@@ -21,7 +21,7 @@ import (
 func mdsSubmitBlockedAtAdmission(t *testing.T) (*clientRef, *Session, context.CancelFunc, <-chan error) {
 	t.Helper()
 	local, remote := net.Pipe()
-	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{}, nil, nil)
+	transport := messenger.New(&messenger.Transport{Conn: local}, messenger.Config{})
 	t.Cleanup(func() { transport.Fail(messenger.ErrClosed); _ = remote.Close(); transport.Wait() })
 	for range 64 { // internal/messenger.New's bounded ordered writer queue.
 		ctx, stop := context.WithTimeout(context.Background(), time.Second)

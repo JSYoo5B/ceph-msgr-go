@@ -261,9 +261,9 @@ func TestFreshMDSEstablishedSessionRefusesRecoveryWithoutApplicationTraffic(t *t
 				if err != nil {
 					t.Fatal(err)
 				}
-				s := messenger.New(tr, messenger.Config{}, func(message.Message) error {
+				s := messenger.New(tr, messenger.Config{OnMessage: func(message.Message) error {
 					return errors.New("unexpected MDS application message")
-				}, nil)
+				}})
 				s.Start()
 				select {
 				case <-s.Done():

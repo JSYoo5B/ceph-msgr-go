@@ -838,7 +838,7 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 			gate.Armed.Store(true)
 			stream := &MapStream{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 1024, changed: make(chan struct{})}
 			var source *messenger.Session
-			source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { c.stopOSDMapForFailedSession(source, err) })
+			source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: func(err error) { c.stopOSDMapForFailedSession(source, err) }})
 			c.core.Mon, c.core.MonReady, c.osdMaps().watch = source, true, stream
 			stream.source, stream.observed = source, source
 			c.core.Sessions[source] = struct{}{}
@@ -1012,7 +1012,7 @@ func TestMonOSDMapRequestCancellationArbitratesPublishedSourceFailure(t *testing
 				conn, peer := net.Pipe()
 				release := make(chan struct{})
 				held := &clienttest.CleanupConn{Conn: conn, Closing: make(chan struct{}), Cleaned: make(chan struct{}), Release: release}
-				source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, nil)
+				source := messenger.New(&messenger.Transport{Conn: held}, messenger.Config{})
 				t.Cleanup(func() { close(release); source.Fail(messenger.ErrClosed); source.Wait(); _ = peer.Close() })
 				var cause error
 				switch failure {

@@ -242,7 +242,9 @@ func (m *Connection) open(ctx context.Context) error {
 			config.Resume = m.resumeTransport
 			config.OnResume = func() { m.resumes.Add(1) }
 		}
-		s := messenger.New(tr, config, m.dispatchMDSMessage, m.mdsTransportEnded)
+		config.OnMessage = m.dispatchMDSMessage
+		config.OnClose = m.mdsTransportEnded
+		s := messenger.New(tr, config)
 		c.core.Mu.Lock()
 		stale := c.core.Closed || m.closed || c.core.AuthErr != nil || c.core.Auth.GlobalID != auth.GlobalID
 		if !stale {

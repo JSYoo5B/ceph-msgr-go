@@ -347,7 +347,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
-		NoResetCheck: true, Decode: decodeMDSPeer(options.MaxFrameSize),
+		Policy: messenger.PeerNoReset, Decode: decodeMDSPeer(options.MaxFrameSize),
 	})
 	if err != nil {
 		return fail(err)
@@ -359,7 +359,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
-		ServerOnly: true, SameEntity: true, DecodeSession: n.decodeClient,
+		Policy: messenger.BoundServer, DecodeSession: n.decodeClient,
 	})
 	if err != nil {
 		peerLinks.Close()
@@ -618,7 +618,8 @@ func (n *Messenger) handshake(conn net.Conn) {
 			return nil
 		}
 	}
-	transport, peer, err := messenger.Accept(n.ctx, conn, policy, n.options.HandshakeTimeout)
+	policy.Timeout = n.options.HandshakeTimeout
+	transport, peer, err := messenger.Accept(n.ctx, conn, policy)
 	if commandReserved || (err == nil && peer.Link == nil) {
 		// A MGR command peer: published, or refused, by the command listener.
 		err = n.commands.Finish(transport, peer, policy.ServerID, remote, commandReserved, err)

@@ -160,7 +160,9 @@ func (m *Daemon) dialManager(ctx context.Context, address ceph.Address, globalID
 	}
 	p := &mdsPeer{daemon: m, inbound: daemon.NewQueue[ControlMessage](m.role.maxInboundBytes), generation: m.generations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
-	p.session = messenger.New(transport, config, p.receive, func(error) {})
+	config.OnMessage = p.receive
+	config.OnClose = func(error) {}
+	p.session = messenger.New(transport, config)
 	if !d.Adopt(p.session) {
 		p.session.Fail(messenger.ErrClosed)
 		p.session.Wait()

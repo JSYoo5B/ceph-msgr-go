@@ -30,13 +30,19 @@ func helloType(auth messenger.Authenticator) uint8 {
 // lossyConfig is the lossy identification of auth toward a peer of role.
 func lossyConfig(target ceph.Address, role uint8, expectedID uint64, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration) messenger.DialConfig {
 	supported, required := handshakeFeatures(role, auth)
+	var peerID *uint64
+	if role == uint8(ceph.EntityTypeOSD) || expectedID != 0 {
+		peerID = &expectedID
+	}
 	config := messenger.DialConfig{
-		Target: target, PeerType: role, PeerID: expectedID, CheckPeerID: role == uint8(ceph.EntityTypeOSD) || expectedID != 0,
+		Target: target, PeerType: role, PeerID: peerID,
 		Self: helloType(auth), Supported: supported, Required: required, Policy: messenger.LossyClient,
 		Auth: auth, Mode: mode, Limit: limit, Timeout: timeout,
 	}
 	if named, ok := auth.(interface{ clientIdentName() (uint64, bool) }); ok {
-		config.Name, config.PresentName = named.clientIdentName()
+		if name, present := named.clientIdentName(); present {
+			config.Name = &name
+		}
 	}
 	return config
 }
@@ -46,7 +52,8 @@ func lossyConfig(target ceph.Address, role uint8, expectedID uint64, auth messen
 // on a lossy session.
 func freshMDSConfig(target ceph.Address, rank int32, auth messenger.Authenticator, mode messenger.ConnectionMode, limit uint32, timeout time.Duration, instance *messenger.Instance, supported, required uint64) messenger.DialConfig {
 	config := lossyConfig(target, uint8(ceph.EntityTypeMDS), uint64(rank), auth, mode, limit, timeout)
-	config.CheckPeerID, config.Policy, config.Instance = true, messenger.StatefulClient, instance
+	id := uint64(rank)
+	config.PeerID, config.Policy, config.Instance = &id, messenger.StatefulClient, instance
 	config.Supported, config.Required = supported, required
 	return config
 }
@@ -161,7 +168,7 @@ func HandshakeDaemon(ctx context.Context, conn net.Conn, target ceph.Address, ro
 		return nil, errors.New("ceph messenger: invalid daemon identity")
 	}
 	config := lossyConfig(target, role, expectedID, auth, mode, limit, timeout)
-	config.Self, config.Name, config.PresentName = self.EntityType, self.ID, true
+	config.Self, config.Name = self.EntityType, &self.ID
 	config.Addresses, config.Supported, config.Required, config.Instance = slices.Clone(self.Addresses), self.Supported, self.Required, self.Instance
 	return messenger.Dial(ctx, conn, config)
 }

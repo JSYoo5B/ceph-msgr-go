@@ -69,6 +69,8 @@ import (
 
 // AcceptPolicy is the fixed policy of one accepting endpoint.
 type AcceptPolicy struct {
+	// Timeout bounds the handshake and defaults to ten seconds.
+	Timeout time.Duration
 	// Self is this endpoint's entity type (HELLO), ServerID its numeric
 	// name (SERVER_IDENT gid), ServerEpoch the epoch of that name recorded
 	// as LinkIdentity.NameEpoch, and Addresses the exact address vector a
@@ -189,11 +191,13 @@ const errnoEOPNOTSUPP int32 = -95
 const maxAcceptFrames = 8
 
 // Accept takes ownership of conn, closing it on failure, and runs the
-// accepting handshake under policy. ctx and timeout govern only the
+// accepting handshake under policy. ctx and policy.Timeout govern only the
 // handshake; a published transport has its deadline cleared and its owner
 // closes it. Failures are *AcceptError, returned with the peer fields
 // established before the failure (for a refusal record; never a session).
-func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout time.Duration) (_ *Transport, _ AcceptedPeer, err error) {
+// On successful handoff to policy.Lossless, Accept returns a nil transport,
+// the accepted peer and a nil error. The registry owns the connection.
+func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy) (_ *Transport, _ AcceptedPeer, err error) {
 	stage := AcceptBanner
 	refused := false
 	ctx, cancelHandshake := context.WithCancel(ctx)
@@ -230,7 +234,10 @@ func Accept(ctx context.Context, conn net.Conn, policy AcceptPolicy, timeout tim
 	if len(policy.Peers) == 0 || len(policy.Addresses) == 0 || policy.Verifier == nil || policy.CheckIdentity == nil || policy.GlobalSeq == nil || policy.Authorize == nil {
 		return nil, AcceptedPeer{}, errors.New("ceph messenger: incomplete accept policy")
 	}
-	deadline := time.Now().Add(timeout)
+	if policy.Timeout == 0 {
+		policy.Timeout = 10 * time.Second
+	}
+	deadline := time.Now().Add(policy.Timeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}

@@ -123,7 +123,9 @@ type acceptResult struct {
 func (f *acceptFixture) accept(server net.Conn) chan acceptResult {
 	done := make(chan acceptResult, 1)
 	go func() {
-		transport, peer, err := Accept(context.Background(), server, f.policy, 3*time.Second)
+		policy := f.policy
+		policy.Timeout = 3 * time.Second
+		transport, peer, err := Accept(context.Background(), server, policy)
 		done <- acceptResult{transport, peer, err}
 	}()
 	return done
@@ -360,7 +362,9 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 	f := newAcceptFixture(t, cephx.AES, CRCMode)
 	client, server := messengertest.TCPPair(t)
 	start := time.Now()
-	_, _, err := Accept(context.Background(), server, f.policy, 200*time.Millisecond)
+	policy := f.policy
+	policy.Timeout = 200 * time.Millisecond
+	_, _, err := Accept(context.Background(), server, policy)
 	if !errors.Is(err, context.DeadlineExceeded) && !isTimeout(err) || time.Since(start) > 2*time.Second {
 		t.Fatal("stalled handshake", err)
 	}
@@ -368,7 +372,9 @@ func TestAcceptRefusesTamperedSignatureAndStalledPeers(t *testing.T) {
 	client, server = messengertest.TCPPair(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
-	if _, _, err := Accept(ctx, server, f.policy, time.Minute); !errors.Is(err, context.Canceled) {
+	policy = f.policy
+	policy.Timeout = time.Minute
+	if _, _, err := Accept(ctx, server, policy); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled handshake", err)
 	}
 	_ = client.Close()
@@ -412,7 +418,8 @@ func TestAcceptPolicyIsComplete(t *testing.T) {
 		policy := f.policy
 		change(&policy)
 		client, server := messengertest.TCPPair(t)
-		if _, _, err := Accept(context.Background(), server, policy, time.Second); err == nil {
+		policy.Timeout = time.Second
+		if _, _, err := Accept(context.Background(), server, policy); err == nil {
 			t.Fatal(name, "accepted an incomplete policy")
 		}
 		if _, err := server.Write([]byte{0}); err == nil {

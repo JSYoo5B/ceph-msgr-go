@@ -165,7 +165,9 @@ func (m *Daemon) OpenOSD(ctx context.Context, target osd.Target) (*ObjectSession
 		name: self.ID, generation: m.objectGenerations.Add(1), features: transport.Features, limit: options.MaxFrameSize}
 	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval,
 		KeepaliveTimeout: options.KeepaliveTimeout, NextTransaction: m.objectTransactions.take, Replies: policy.Replies()}
-	s.session = messenger.New(transport, config, s.receive, func(error) {})
+	config.OnMessage = s.receive
+	config.OnClose = func(error) {}
+	s.session = messenger.New(transport, config)
 	if !d.Adopt(s.session) {
 		s.session.Fail(messenger.ErrClosed)
 		s.session.Wait()

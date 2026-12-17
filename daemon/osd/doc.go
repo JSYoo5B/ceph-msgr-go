@@ -920,7 +920,7 @@
 // is admitted only as 3/2, because no pinned decoder reads the 2/1 form its
 // encoder writes without OSD_FADVISE_FLAGS. Cluster, ClusterMessage and
 // ClusterSend implement the session, events, replies and send outcomes
-// below using messenger.Lossless with NoResetCheck and the cluster masks
+// below using messenger.Lossless with messenger.PeerNoReset and the cluster masks
 // in internal/policy. Evidence includes messenger.TestLosslessNoResetCheckDecisions
 // and TestOSDClusterSessionsIdentifyAuthorizeAndExchange between Go peers.
 // TestCephOSDRolePeeringIntegration describes the stock exchange it

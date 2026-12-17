@@ -16,7 +16,7 @@ import (
 func admissionTerminationSession(t *testing.T) *messenger.Session {
 	t.Helper()
 	conn, peer := net.Pipe()
-	s := messenger.New(&messenger.Transport{Conn: conn}, messenger.Config{}, nil, nil)
+	s := messenger.New(&messenger.Transport{Conn: conn}, messenger.Config{})
 	t.Cleanup(func() { s.Fail(messenger.ErrClosed); _ = peer.Close(); s.Wait() })
 	return s
 }

@@ -383,7 +383,8 @@ func (l *Listener) handshake(conn net.Conn) {
 	policy.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		return l.authorize(ctx, peer, policy.ServerID, &reserved)
 	}
-	transport, peer, err := messenger.Accept(l.ctx, conn, policy, l.options.HandshakeTimeout)
+	policy.Timeout = l.options.HandshakeTimeout
+	transport, peer, err := messenger.Accept(l.ctx, conn, policy)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.handshakes--
@@ -422,7 +423,9 @@ func (l *Listener) finishLocked(transport *messenger.Transport, peer messenger.A
 	}
 	p := &Peer{listener: l, identity: l.identity(peer, serverID, remote), changed: make(chan struct{})}
 	config := messenger.Config{WriteTimeout: l.options.HandshakeTimeout, KeepaliveInterval: l.options.KeepaliveInterval, KeepaliveTimeout: l.options.KeepaliveTimeout}
-	p.session = messenger.New(transport, config, p.enqueue, p.closed)
+	config.OnMessage = p.enqueue
+	config.OnClose = p.closed
+	p.session = messenger.New(transport, config)
 	l.peers[p] = struct{}{}
 	l.pending = append(l.pending, p)
 	l.accepted++

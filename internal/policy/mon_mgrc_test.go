@@ -51,7 +51,8 @@ func TestMonMgrcIdentifiesStatefullyAndAdmitsOnlyALossyAnswer(t *testing.T) {
 		}
 		done := make(chan acceptResult, 1)
 		go func() {
-			tr, peer, err := messenger.Accept(context.Background(), server, policy, 3*time.Second)
+			policy.Timeout = 3 * time.Second
+			tr, peer, err := messenger.Accept(context.Background(), server, policy)
 			done <- acceptResult{tr, peer, err}
 		}()
 		authorizer, err := cephx.NewMonMgrAuthorizer(12, mgrSecret, cephx.AuthorizerTicket{Caps: "allow *", TTL: time.Hour})

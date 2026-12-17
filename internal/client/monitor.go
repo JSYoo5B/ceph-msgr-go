@@ -53,7 +53,10 @@ func (c *Core) ConnectMonitor(ctx context.Context) error {
 		}
 		admission := newMonAdmission(c)
 		var s *messenger.Session
-		s = messenger.New(transport, c.SessionConfig(), admission.handle, func(err error) { c.monitorSessionClosed(s, err) })
+		config := c.SessionConfig()
+		config.OnMessage = admission.handle
+		config.OnClose = func(err error) { c.monitorSessionClosed(s, err) }
+		s = messenger.New(transport, config)
 		admission.session = s // before attach starts the reader
 		if old != nil {
 			// The old session may already be terminal while its custom Conn.Close

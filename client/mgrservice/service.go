@@ -264,7 +264,9 @@ func dialService(ctx context.Context, c *client.Core, svc *Service) (err error) 
 			svc.binding = client.BindManager(mapSnapshot, auth.GlobalID)
 			config := c.SessionConfig()
 			config.BeforeWrite = func(message.Message) error { return beforeWrite(c, svc.binding) }
-			svc.s = messenger.New(transport, config, svc.onMessage, func(err error) { svc.fail(err) })
+			config.OnMessage = svc.onMessage
+			config.OnClose = func(err error) { svc.fail(err) }
+			svc.s = messenger.New(transport, config)
 			c.Mu.Lock()
 			stale := c.Closed || c.AuthErr != nil || c.Auth.GlobalID != auth.GlobalID || !svc.binding.Matches(c.MgrMap, auth.GlobalID)
 			if !stale {

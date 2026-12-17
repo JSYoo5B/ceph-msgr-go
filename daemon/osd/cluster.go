@@ -28,7 +28,7 @@ import (
 // either side may dial (OSDService::get_con_osd_cluster in
 // ceph/ceph/blob/v20.2.4/src/osd/OSD.cc). Daemon.Cluster serves that
 // messenger for this daemon on the shared lossless session code
-// (messenger.Lossless with NoResetCheck): one ClusterPeer per
+// (messenger.Lossless with messenger.PeerNoReset): one ClusterPeer per
 // peer cluster address, which outlives its transports.
 //
 // Session policy, as native: a transport fault requeues what the peer did
@@ -301,7 +301,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 		HandshakeTimeout: options.HandshakeTimeout, WriteTimeout: options.HandshakeTimeout,
 		KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout,
 		MaxQueued: options.MaxQueuedMessages, MaxInboundMessages: options.MaxBufferedMessages, MaxInboundBytes: options.MaxBufferedBytes,
-		NoResetCheck: true, Decode: decodeOSDCluster(options.MaxFrameSize),
+		Policy: messenger.PeerNoReset, Decode: decodeOSDCluster(options.MaxFrameSize),
 	})
 	if err != nil {
 		return fail(err)
@@ -523,7 +523,8 @@ func (c *Cluster) handshake(conn net.Conn) {
 		}
 		return nil
 	}
-	_, peer, err := messenger.Accept(c.ctx, conn, accept, c.options.HandshakeTimeout)
+	accept.Timeout = c.options.HandshakeTimeout
+	_, peer, err := messenger.Accept(c.ctx, conn, accept)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.handshakes--

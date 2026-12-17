@@ -650,7 +650,7 @@ func TestMonMDSMapsFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 				gate.Armed.Store(true)
 				s := &monMDSMapWatch{client: c, ctx: gate, cancel: watchCancel, done: make(chan struct{}), limit: 64 << 10, isMDS: isMDS, filesystemID: 7, id: 1, changed: make(chan struct{})}
 				var source *messenger.Session
-				source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{}, nil, func(err error) { c.stopMDSMapsForFailedSession(source, err) })
+				source = messenger.New(&messenger.Transport{Conn: held}, messenger.Config{OnClose: func(err error) { c.stopMDSMapsForFailedSession(source, err) }})
 				c.core.Mon, c.core.MonReady = source, true
 				if isMDS {
 					c.mdsMaps().mdsMap = s

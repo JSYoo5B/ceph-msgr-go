@@ -56,7 +56,8 @@ func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid [16]byt
 	ready := make(chan struct{})
 	var admitted sync.Once
 	var verified bool // Accessed only by the session reader.
-	s := messenger.New(peerTransport, c.SessionConfig(), func(m message.Message) error {
+	config := c.SessionConfig()
+	config.OnMessage = func(m message.Message) error {
 		if m.Type != ceph.MonMapMessage {
 			if verified && handle != nil {
 				return handle(m)
@@ -84,7 +85,8 @@ func (c *Core) OpenPrivateMonitor(ctx context.Context, name string, fsid [16]byt
 			}
 		}
 		return fmt.Errorf("%w: %q", c.Config.MonitorTargetChanged, name)
-	}, nil)
+	}
+	s := messenger.New(peerTransport, config)
 	defer func() {
 		if err != nil {
 			s.Fail(err)

@@ -120,7 +120,8 @@ func (e *monEndpoint) serve() {
 				Authorize:     func(context.Context, AcceptedPeer) error { return nil },
 				CheckIdentity: monPeerIdentity, Lossless: reg,
 			}
-			_, peer, err := Accept(context.Background(), conn, policy, 5*time.Second)
+			policy.Timeout = 5 * time.Second
+			_, peer, err := Accept(context.Background(), conn, policy)
 			if err != nil {
 				e.refused <- err
 				return

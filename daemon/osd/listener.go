@@ -241,7 +241,8 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		return a.authorizePeer(ctx, peer, local, remote, &reserved)
 	}
-	transport, peer, err := messenger.Accept(a.ctx, conn, accept, a.limits.HandshakeTimeout)
+	accept.Timeout = a.limits.HandshakeTimeout
+	transport, peer, err := messenger.Accept(a.ctx, conn, accept)
 	a.mu.Lock()
 	a.handshakes--
 	if reserved {
@@ -266,7 +267,9 @@ func (a *osdAcceptor[S, I]) handshake(conn net.Conn) {
 	}
 	p := &osdPeer{daemon: a.daemon, inbound: daemon.NewQueue[ControlMessage](a.daemon.role.maxInboundBytes), peer: peer.PeerType, generation: peer.ServerGlobalSeq, features: peer.Features, limit: a.limits.MaxFrameSize, public: a.public, peerID: peer.PeerID}
 	config := messenger.Config{WriteTimeout: a.limits.HandshakeTimeout, KeepaliveInterval: a.limits.KeepaliveInterval, KeepaliveTimeout: a.limits.KeepaliveTimeout}
-	p.session = messenger.New(transport, config, p.receive, func(error) {})
+	config.OnMessage = p.receive
+	config.OnClose = func(error) {}
+	p.session = messenger.New(transport, config)
 	s := a.publish(p, a.identify(peer, local, remote))
 	a.peers[s] = struct{}{}
 	a.pending = append(a.pending, s)

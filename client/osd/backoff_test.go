@@ -20,7 +20,7 @@ import (
 func backoffUnitConnection() *Connection {
 	ctx := context.Background()
 	c := &clientRef{options: &control.Options{MaxFrameSize: 4096, OSDProfile: control.OSDProfileReplicatedPG}, core: &client.Core{Ctx: ctx, Auth: &cephx.Client{GlobalID: 7}}}
-	o := &Connection{client: c, ctx: ctx, target: Target{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)}
+	o := &Connection{client: c, ctx: ctx, target: Target{ID: 3, Address: "192.0.2.3:6800"}, globalID: 7, generation: 11, session: messenger.New(&messenger.Transport{}, messenger.Config{})}
 	c.osdConns().conns.Put(3, o)
 	o.backoffState = newOSDBackoffState(4096)
 	return o
@@ -207,7 +207,7 @@ func TestOSDBackoffDecodedControlCannotPublishAfterIdentityChange(t *testing.T) 
 			case "authentication":
 				o.client.core.Auth = &cephx.Client{GlobalID: 8}
 			case "session":
-				o.session = messenger.New(&messenger.Transport{}, messenger.Config{}, nil, nil)
+				o.session = messenger.New(&messenger.Transport{}, messenger.Config{})
 			case "owner":
 				o.client.osdConns().conns.Release(o.target.ID, o)
 			case "closed":

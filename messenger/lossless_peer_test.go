@@ -18,7 +18,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 )
 
-// The lossless_peer policy (LosslessConfig.NoResetCheck), which OSD cluster
+// The lossless_peer policy (PeerNoReset), which OSD cluster
 // sessions use, between two Go endpoints of the MON-role harness: what
 // differs from lossless_peer_reuse is the answer to a reconnect with a
 // different client cookie (a partial reset) and a restarted peer that keeps
@@ -31,7 +31,7 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 	for _, noReset := range []bool{false, true} {
 		reg := func() *Lossless {
 			r, err := NewLossless(LosslessConfig{Self: 4, PeerType: 4, Addresses: []ceph.Address{low}, Supported: testPeerFeatures,
-				Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, NoResetCheck: noReset})
+				Required: testPeerRequiredFeatures, Mode: CRCMode, HandshakeLimit: 1 << 16, MessageLimit: 1 << 16, Policy: map[bool]LosslessPolicy{true: PeerNoReset}[noReset]})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,9 +95,9 @@ func TestLosslessNoResetCheckDecisions(t *testing.T) {
 func osdPeerPair(t *testing.T, seed byte) (a, b *monEndpoint, down *atomic.Bool) {
 	key := messengertest.Key(cephx.AES256K, seed)
 	down = new(atomic.Bool)
-	a = newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.NoResetCheck = true })
+	a = newMonEndpoint(t, 0, key, func(c *LosslessConfig) { c.Policy = PeerNoReset })
 	b = newMonEndpoint(t, 1, key, func(c *LosslessConfig) {
-		c.NoResetCheck = true
+		c.Policy = PeerNoReset
 		dial := c.Dial
 		c.Dial = func(ctx context.Context, address ceph.Address) (net.Conn, error) {
 			if down.Load() {

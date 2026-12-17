@@ -121,14 +121,15 @@ retryManager:
 			config.BeforeWrite = func(message.Message) error {
 				return c.ManagerBeforeWrite(s, selected)
 			}
-			s = messenger.New(transport, config, nil, func(error) {
+			config.OnClose = func(error) {
 				c.Mu.Lock()
 				if c.Mgr == s {
 					c.Mgr = nil
 					c.Signal()
 				}
 				c.Mu.Unlock()
-			})
+			}
+			s = messenger.New(transport, config)
 			c.Mu.Lock()
 			stale := c.Closed || c.AuthErr != nil || c.Auth.GlobalID != auth.GlobalID || c.MgrMap.Name != mapSnapshot.Name || c.MgrMap.GlobalID != mapSnapshot.GlobalID || !c.MgrMap.Available || !reflect.DeepEqual(c.MgrMap.Addresses, mapSnapshot.Addresses)
 			if !stale {
