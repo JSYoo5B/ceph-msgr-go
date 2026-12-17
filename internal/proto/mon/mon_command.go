@@ -115,13 +115,13 @@ func ServiceMapSubscribe(next uint64, hostname string) message.Message {
 // handle_subscribe). Names must be nonempty and distinct.
 func SubscribeItems(items []cephmon.SubscribeItem, hostname string, limit uint32) (message.Message, error) {
 	if len(items) > MaxSubscribeItems {
-		return message.Message{}, fmt.Errorf("%w: %d subscription items", codec.ErrDaemonClientContent, len(items))
+		return message.Message{}, fmt.Errorf("%w: %d subscription items", ceph.ErrDaemonClientContent, len(items))
 	}
 	sorted := slices.Clone(items)
 	slices.SortFunc(sorted, func(a, b cephmon.SubscribeItem) int { return cmp.Compare(a.What, b.What) })
 	for i, item := range sorted {
 		if item.What == "" || (i > 0 && sorted[i-1].What == item.What) {
-			return message.Message{}, fmt.Errorf("%w: subscription names must be nonempty and distinct", codec.ErrDaemonClientContent)
+			return message.Message{}, fmt.Errorf("%w: subscription names must be nonempty and distinct", ceph.ErrDaemonClientContent)
 		}
 	}
 	e := wire.Encoder{}

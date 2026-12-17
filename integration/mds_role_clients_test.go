@@ -835,7 +835,7 @@ func TestCephMDSRoleStockClientIntegration(t *testing.T) {
 		}
 		addresses := []ceph.Address{{Type: 2, Nonce: binary.LittleEndian.Uint32(nonce[:])&0x7fffffff | 1, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}}
 		daemon, err := mds.Dial(ctx, mds.Options{Monitors: base.Monitors, Identity: entity, Key: key, ConnectionMode: base.ConnectionMode,
-			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
+			ExpectedFSID: base.ExpectedFSID.String(), ServiceTicketTTL: ttl, Addresses: addresses, DialContext: base.DialContext})
 		if err != nil {
 			_ = bound.Close()
 			t.Fatal("Go MDS daemon", entity, err)

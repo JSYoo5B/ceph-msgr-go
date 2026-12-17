@@ -119,7 +119,7 @@ func TestMgrPeerReportWithoutItsDeclarationsEndsTheSession(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := p.Next(ctx); !errors.Is(err, mgrproto.ErrMgrCounterSchema) {
+	if _, err := p.Next(ctx); !errors.Is(err, cephmgr.ErrMgrCounterSchema) {
 		t.Fatal("cause", err)
 	}
 	if err := p.Configure(context.Background(), cephmgr.MgrConfigureData{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {
@@ -158,7 +158,7 @@ func TestMgrPeerCounterDeclarationsPastTheBoundEndTheSession(t *testing.T) {
 	o.Message(t, report(9, "i"))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := p.Next(ctx); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, mgrproto.ErrMgrCounterSchemaLimit) {
+	if _, err := p.Next(ctx); !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, cephmgr.ErrMgrCounterSchemaLimit) {
 		t.Fatal("cause", err)
 	}
 	if err := p.Configure(context.Background(), cephmgr.MgrConfigureData{StatsPeriod: 1}); !errors.Is(err, messenger.ErrNotSent) {

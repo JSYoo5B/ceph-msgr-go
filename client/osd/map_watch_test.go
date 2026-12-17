@@ -98,11 +98,11 @@ func (p *monOSDMapsTestPeer) serve(early bool) {
 	// setup-context release then legitimately drops that unnecessary request.
 	admitted := false
 	admit := func() error {
-		for _, message := range []message.Message{
+		for _, payload := range []message.Message{
 			{Type: ceph.MonMapMessage, Version: 1, Front: clienttest.MonMap(20, [16]byte{1})},
 			{Type: ceph.MgrMapMessage, Version: 1, Front: clienttest.MgrMap(1, 99, 6800)},
 		} {
-			if err := send(message); err != nil {
+			if err := send(payload); err != nil {
 				return err
 			}
 		}
@@ -301,10 +301,10 @@ func monOSDMapsTestBarrier(t *testing.T, ctx context.Context, c *control.Client)
 	}
 }
 
-func monOSDMapsTestBatch(t *testing.T, ctx context.Context, stream *MapStream, message message.Message) MapBatch {
+func monOSDMapsTestBatch(t *testing.T, ctx context.Context, stream *MapStream, payload message.Message) MapBatch {
 	t.Helper()
 	batch, err := stream.Next(ctx)
-	if err != nil || batch.FSID.String() != "01000000-0000-0000-0000-000000000000" || batch.Version != message.Version || batch.CompatVersion != message.CompatVersion || !bytes.Equal(batch.RawFront, message.Front) {
+	if err != nil || batch.FSID.String() != "01000000-0000-0000-0000-000000000000" || batch.Version != payload.Version || batch.CompatVersion != payload.CompatVersion || !bytes.Equal(batch.RawFront, payload.Front) {
 		t.Fatal("MON OSD map lost its raw envelope or FIFO order", batch, err)
 	}
 	return batch
@@ -502,7 +502,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			p.send(t, ctx, bad)
 			err = osdMapsAwaitResult(t, ctx, result)
 			var unknown *messenger.OutcomeUnknownError
-			if !errors.As(err, &unknown) || !errors.Is(err, control.ErrMalformedMessage) {
+			if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 				t.Fatal("malformed MON map lost started-command uncertainty", err)
 			}
 			if err := c.WaitMonReady(ctx); err != nil {
@@ -512,7 +512,7 @@ func TestMonOSDMapWatchMalformedFailsStartedCommandWithoutReplay(t *testing.T) {
 			monOSDMapsTestBarrier(t, ctx, c)
 			monOSDMapsTestBatch(t, ctx, stream, accepted)
 			cause := source.Err()
-			if !errors.Is(cause, control.ErrMalformedMessage) {
+			if !errors.Is(cause, message.ErrFrame) {
 				t.Fatal("session did not arbitrate malformed-map failure", cause)
 			}
 			_ = stream.Close()
@@ -654,10 +654,10 @@ func (p *monOSDMapsTestPeer) nextRequest(t *testing.T, ctx context.Context, typ 
 	var observed []uint16
 	for {
 		select {
-		case message := <-p.requests:
-			observed = append(observed, message.Type)
-			if message.Type == typ {
-				return message
+		case payload := <-p.requests:
+			observed = append(observed, payload.Type)
+			if payload.Type == typ {
+				return payload
 			}
 		case err := <-p.errors:
 			t.Fatal("MON OSD map peer failed", err)
@@ -785,9 +785,9 @@ func TestMonOSDMapRequestCancellationAndClientCloseJoinPrivateConnection(t *test
 				}
 				defer cleanuptest.Close(stream)
 				primary.subscription(t, ctx, 0)
-				message := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{8}}})
-				primary.send(t, ctx, message)
-				monOSDMapsTestBatch(t, ctx, stream, message)
+				payload := osdMapsMessage(1, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 7, Data: []byte{8}}})
+				primary.send(t, ctx, payload)
+				monOSDMapsTestBatch(t, ctx, stream, payload)
 				select {
 				case err := <-result:
 					t.Fatal("ACK-only map request completed before caller cancellation", err)
@@ -875,13 +875,13 @@ func TestMonOSDMapWatchFirstFatalCauseSurvivesDelayedCleanup(t *testing.T) {
 					t.Fatal("preserving the map cause suppressed client authentication refusal")
 				}
 			default:
-				message := osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 6, Data: []byte{8}}})
+				payload := osdMapsMessage(4, [16]byte{1}, nil, []cephmaps.OSDBlob{{Epoch: 6, Data: []byte{8}}})
 				if late == "malformed" {
-					message.Front = message.Front[:len(message.Front)-1]
+					payload.Front = payload.Front[:len(payload.Front)-1]
 				}
-				err := c.handleMonOSDMap(source, message)
+				err := c.handleMonOSDMap(source, payload)
 				if late == "malformed" {
-					if err != nil && !errors.Is(err, control.ErrMalformedMessage) {
+					if err != nil && !errors.Is(err, message.ErrFrame) {
 						t.Fatal("late callback returned an unrelated error", err)
 					}
 					if err != nil {

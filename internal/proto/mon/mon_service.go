@@ -2,6 +2,7 @@ package mon
 
 import (
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephcommand "github.com/JSYoo5B/ceph-msgr-go/ceph/command"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
@@ -309,8 +310,8 @@ func EncodeMonLog(b cephmon.LogBatch, limit uint32) (message.Message, error) {
 			p.U8(entry.RankType)
 			p.U64(uint64(entry.RankNumber))
 			p.Addresses(entry.Addresses)
-			p.U32(entry.Seconds)
-			p.U32(entry.Nanoseconds)
+			p.U32(entry.Stamp.Seconds)
+			p.U32(entry.Stamp.Nanoseconds)
 			p.U64(entry.Sequence)
 			p.U16(entry.Priority)
 			p.String(entry.Message)

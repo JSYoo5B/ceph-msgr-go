@@ -39,9 +39,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"math"
 	"slices"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -433,11 +434,7 @@ func FitsFrame(front []byte, limit uint32) error {
 		limit = wire.DefaultLimit
 	}
 	if uint64(len(front))+41 > uint64(limit) {
-		return fmt.Errorf("%w: %w", ErrDaemonClientContent, wire.ErrLimit)
+		return fmt.Errorf("%w: %w", ceph.ErrDaemonClientContent, wire.ErrLimit)
 	}
 	return nil
 }
-
-// ErrDaemonClientContent is ceph.ErrDaemonClientContent: daemon content the
-// pinned encoder could not have written. Nothing was sent.
-var ErrDaemonClientContent = ceph.ErrDaemonClientContent

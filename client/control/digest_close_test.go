@@ -2,11 +2,13 @@ package control
 
 import (
 	"context"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
 )
 
 func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
@@ -25,7 +27,7 @@ func TestDigestWatchClosePreservesSourceAndAuthenticationCauses(t *testing.T) {
 			go stream.watch.run()
 			t.Cleanup(func() { gate.Unblock(); _ = stream.Close() })
 			clienttest.AwaitCleanup(t, f.ctx, gate.Entered)
-			var cause error = &streamCloseCause{client: f.client, cause: ErrMalformedMessage}
+			var cause error = &streamCloseCause{client: f.client, cause: message.ErrFrame}
 			failed := make(chan struct{})
 			if mode == "auth rejection" {
 				cause = &ceph.AuthenticationError{Method: 2, Code: -13}

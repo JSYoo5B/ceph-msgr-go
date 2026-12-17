@@ -2,6 +2,7 @@ package mon
 
 import (
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -48,7 +49,7 @@ func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err err
 		if entry.Addresses = ceph.DecodeAddresses(p); len(entry.Addresses) == 0 {
 			entry.Addresses = nil
 		}
-		entry.Seconds, entry.Nanoseconds = p.U32(), p.U32()
+		entry.Stamp.Seconds, entry.Stamp.Nanoseconds = p.U32(), p.U32()
 		entry.Sequence = p.U64()
 		entry.Priority = p.U16()
 		entry.Message, entry.Channel = p.String(), p.String()

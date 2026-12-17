@@ -3,16 +3,16 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -90,22 +90,22 @@ func TestConfigWatchMalformedCurrentMapFailsUncertainCallWithoutReplay(t *testin
 				}
 			}
 		received:
-			message := configTestMessage("malformed", "map")
+			payload := configTestMessage("malformed", "map")
 			switch mode {
 			case "truncated":
-				message.Front = message.Front[:len(message.Front)-1]
+				payload.Front = payload.Front[:len(payload.Front)-1]
 			case "unsupported compatibility":
-				message.Version, message.CompatVersion = 2, 2
+				payload.Version, payload.CompatVersion = 2, 2
 			case "duplicate key":
-				message = configTestMessage("a", "one", "a", "two")
+				payload = configTestMessage("a", "one", "a", "two")
 			case "unexpected data":
-				message.Data = []byte{0}
+				payload.Data = []byte{0}
 			}
-			p.send(t, ctx, message)
+			p.send(t, ctx, payload)
 			select {
 			case err := <-finished:
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) {
+				if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) {
 					t.Fatal("malformed config hid started call uncertainty/provenance", err)
 				}
 			case <-ctx.Done():
@@ -114,7 +114,7 @@ func TestConfigWatchMalformedCurrentMapFailsUncertainCallWithoutReplay(t *testin
 			if config, err := stream.Next(ctx); err != nil || config["accepted"] != "before malformed" {
 				t.Fatal("malformed current map discarded accepted data", config, err)
 			}
-			configTestTerminal(t, ctx, stream, ErrMalformedMessage)
+			configTestTerminal(t, ctx, stream, message.ErrFrame)
 			if err := c.WaitMonReady(ctx); err != nil {
 				t.Fatal("ordinary MON recovery after malformed config", err)
 			}
@@ -167,7 +167,7 @@ func TestConfigWatchRestoredMonitorRequestsFullMapWhenWorkerMissedCandidate(t *t
 	case <-ctx.Done():
 		t.Fatal("worker did not reach controlled boundary", ctx.Err())
 	}
-	if err := c.core.ConnectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, maps.ErrRelease) {
+	if err := c.core.ConnectMonitor(context.WithValue(ctx, logTestOwnerKey{}, owner)); !errors.Is(err, ceph.ErrRelease) {
 		t.Fatal("candidate did not fail release admission", err)
 	}
 	c.core.Mu.Lock()

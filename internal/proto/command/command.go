@@ -60,7 +60,7 @@ func CommandReplyFor(request uint16, transaction uint64, result int32, status st
 	return message.Message{Transaction: transaction, Type: typ, Version: 1, CompatVersion: 1, Priority: 127, Front: e.Data, Data: slices.Clone(output)}, nil
 }
 
-func CommandMessage(mgr bool, fsid [16]byte, commands []string, input []byte) message.Message {
+func CommandMessage(mgr bool, fsid ceph.FSID, commands []string, input []byte) message.Message {
 	e := wire.Encoder{}
 	typ := ceph.MonCommandMessage
 	if mgr {
@@ -78,7 +78,7 @@ func CommandMessage(mgr bool, fsid [16]byte, commands []string, input []byte) me
 
 // TellCommand encodes Tentacle's daemon-local MCommand. The caller supplies
 // the authenticated FSID; Session.Call assigns the transaction in the header.
-func TellCommand(fsid [16]byte, commands []string, input []byte) message.Message {
+func TellCommand(fsid ceph.FSID, commands []string, input []byte) message.Message {
 	e := wire.Encoder{}
 	e.Raw(fsid[:])
 	e.U32(uint32(len(commands)))

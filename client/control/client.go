@@ -174,13 +174,7 @@ func Dial(ctx context.Context, options Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if options.ExpectedFSID != "" {
-		c.core.FSID, err = ceph.ParseFSID(options.ExpectedFSID)
-		if err != nil {
-			c.core.Cancel()
-			return nil, err
-		}
-	}
+	c.core.FSID = options.ExpectedFSID
 	if err = c.core.Start(ctx); err != nil {
 		return nil, err
 	}

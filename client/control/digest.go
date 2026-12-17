@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
@@ -11,16 +12,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// ErrDigestWatchActive means another watch owns this client's digest stream.
-var ErrDigestWatchActive = errors.New("ceph: a digest watch is already active")
-
-// ErrDigestStreamClosed is the terminal cause of an explicitly closed watch.
-var ErrDigestStreamClosed = errors.New("ceph: digest stream closed")
-
-// ErrDigestOverflow terminates a watch that cannot retain a full digest.
-// The previously accepted unread digest and shared MON connection remain intact.
-var ErrDigestOverflow = errors.New("ceph: digest watch buffer exceeded")
 
 // DigestOptions bounds the unread full digest retained by a watch.
 type DigestOptions struct {
@@ -98,7 +89,7 @@ func (c *Client) WatchDigest(ctx context.Context, options DigestOptions) (*Diges
 	if c.monWatches().digest != nil {
 		c.core.Mu.Unlock()
 		cancel()
-		return nil, ErrDigestWatchActive
+		return nil, ErrWatchActive
 	}
 	c.monWatches().digest = s
 	c.core.WG.Add(1)
@@ -108,10 +99,10 @@ func (c *Client) WatchDigest(ctx context.Context, options DigestOptions) (*Diges
 }
 
 // Close releases the watch slot and joins its registration worker. The unread
-// digest remains readable. ErrDigestStreamClosed becomes the terminal cause only
+// digest remains readable. ErrStreamClosed becomes the terminal cause only
 // when no earlier cause was recorded.
 func (s *DigestStream) Close() error {
-	s.watch.closeWatch(ErrDigestStreamClosed)
+	s.watch.closeWatch(ErrStreamClosed)
 	return nil
 }
 
@@ -152,7 +143,7 @@ func (c *Client) handleDigest(source *messenger.Session, m message.Message) erro
 		return err
 	}
 	if bytes > s.watch.limit {
-		s.watch.stopLocked(ErrDigestOverflow)
+		s.watch.stopLocked(ErrWatchOverflow)
 		c.core.Mu.Unlock()
 		s.watch.cancel()
 		return nil

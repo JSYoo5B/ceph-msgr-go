@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -132,7 +133,7 @@ func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Comman
 	return result, errors.New("ceph: named monitor has no Messenger v2 address")
 }
 
-func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]byte, []ceph.Address, error) {
+func (c *Client) namedMonitorAddresses(ctx context.Context, name string) (ceph.FSID, []ceph.Address, error) {
 	for {
 		primary, err := c.core.Monitor(ctx)
 		if err != nil {
@@ -165,6 +166,6 @@ func (c *Client) namedMonitorAddresses(ctx context.Context, name string) ([16]by
 	}
 }
 
-func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid [16]byte, address ceph.Address) (_ *messenger.Session, err error) {
+func (c *Client) openNamedMonitor(ctx context.Context, name string, fsid ceph.FSID, address ceph.Address) (_ *messenger.Session, err error) {
 	return c.core.OpenPrivateMonitor(ctx, name, fsid, address, nil)
 }

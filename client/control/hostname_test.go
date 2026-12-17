@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
@@ -66,13 +67,13 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 
 			// Rejected registrations and cancelled local waits must not send a
 			// different host, another subscription, GetConfig or JSON command.
-			if next, err := client.WatchConfig(ctx, ConfigOptions{}); next != nil || !errors.Is(err, ErrConfigWatchActive) {
+			if next, err := client.WatchConfig(ctx, ConfigOptions{}); next != nil || !errors.Is(err, ErrWatchActive) {
 				t.Fatal("second config watch admitted", err)
 			}
-			if next, err := client.WatchLogs(ctx, LogOptions{}); next != nil || !errors.Is(err, ErrLogWatchActive) {
+			if next, err := client.WatchLogs(ctx, LogOptions{}); next != nil || !errors.Is(err, ErrWatchActive) {
 				t.Fatal("second log watch admitted", err)
 			}
-			if next, err := client.WatchDigest(ctx, DigestOptions{}); next != nil || !errors.Is(err, ErrDigestWatchActive) {
+			if next, err := client.WatchDigest(ctx, DigestOptions{}); next != nil || !errors.Is(err, ErrWatchActive) {
 				t.Fatal("second digest watch admitted", err)
 			}
 			cancelled, cancel := context.WithCancel(ctx)
@@ -173,7 +174,7 @@ func TestHostnameRequestLimitBeforeDial(t *testing.T) {
 					}
 				} else {
 					var unknown *messenger.OutcomeUnknownError
-					if calls != 0 || !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrMalformedMessage) || errors.As(err, &unknown) {
+					if calls != 0 || !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, message.ErrFrame) || errors.As(err, &unknown) {
 						t.Fatal("oversize hostname was dialed or misclassified", calls, err)
 					}
 				}

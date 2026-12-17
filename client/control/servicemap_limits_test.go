@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
+	"testing"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"strings"
-	"testing"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -92,7 +93,7 @@ func TestServiceMapWatchBudgetOverflowIsIsolated(t *testing.T) {
 		t.Fatal("drained map lost its daemon GID or raw metadata", d.GID, len(d.Metadata["pad"]))
 	}
 	for range 2 {
-		if m, err := watch.Next(ctx); err != ErrServiceMapOverflow || m.Raw != nil || m.Services != nil {
+		if m, err := watch.Next(ctx); err != ErrWatchOverflow || m.Raw != nil || m.Services != nil {
 			t.Fatal("overflow was not the stable terminal cause", m.Epoch, err)
 		}
 	}
@@ -181,7 +182,7 @@ func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
 			var first error
 			for range 2 {
 				m, err := watch.Next(ctx)
-				if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrServiceMapOverflow) || m.Raw != nil || first != nil && err != first {
+				if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrWatchOverflow) || m.Raw != nil || first != nil && err != first {
 					t.Fatal("session limit was not the stable terminal cause", m.Epoch, err, first)
 				}
 				first = err
@@ -235,7 +236,7 @@ func TestServiceMapOverflowKeepsAcceptedMapForLiveNext(t *testing.T) {
 	if m, err := watch.Next(ctx); err != nil || m.Epoch != 1 {
 		t.Fatal("Close or a canceled Next discarded the accepted map", m.Epoch, err)
 	}
-	if _, err := watch.Next(ctx); err != ErrServiceMapOverflow {
+	if _, err := watch.Next(ctx); err != ErrWatchOverflow {
 		t.Fatal("Close replaced the earlier overflow cause", err)
 	}
 }

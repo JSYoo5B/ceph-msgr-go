@@ -4,30 +4,31 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// ErrLogWatchActive means another watch still owns this client's log stream.
-var ErrLogWatchActive = errors.New("ceph: a log watch is already active")
+// ErrWatchActive means the client already has a watch of this kind.
+var ErrWatchActive = errors.New("ceph: watch already active")
 
-// ErrLogOverflow terminates a watch whose bounded queue cannot accept a batch.
-// It does not terminate the shared MON connection or discard accepted batches.
-var ErrLogOverflow = errors.New("ceph: log watch buffer exceeded")
+// ErrStreamClosed marks an explicitly closed stream.
+var ErrStreamClosed = errors.New("ceph: stream closed")
 
-// ErrLogStreamClosed is the terminal cause of an explicitly closed watch.
-var ErrLogStreamClosed = errors.New("ceph: log stream closed")
+// ErrWatchOverflow ends a watch when its buffer cannot accept an item.
+// Previously accepted items remain readable.
+var ErrWatchOverflow = errors.New("ceph: watch buffer exceeded")
 
 // ErrLogCursorOverflow rejects a service version that cannot be incremented.
 var ErrLogCursorOverflow = errors.New("ceph: log service version cannot be resumed")
 
 // LogLevel requests a minimum cluster-log priority from the server. Its zero
-// value is info. Delivered entries retain their raw Priority; Ceph can send a
+// value is info. Numeric values do not indicate severity. Delivered entries retain their raw Priority; Ceph can send a
 // lower-priority warning when history was skipped.
 type LogLevel uint8
 
@@ -136,7 +137,7 @@ func (c *Client) WatchLogs(ctx context.Context, options LogOptions) (*LogStream,
 	if c.monWatches().log != nil {
 		c.core.Mu.Unlock()
 		cancel()
-		return nil, ErrLogWatchActive
+		return nil, ErrWatchActive
 	}
 	c.monWatches().log = s
 	c.core.WG.Add(1) // Close cannot begin waiting before this worker is owned.
@@ -171,7 +172,7 @@ func (s *LogStream) stop(err error) {
 
 // Close releases the watch slot and waits for its registration worker to exit.
 // Accepted batches remain readable. Closing an active watch sets its terminal
-// cause to ErrLogStreamClosed; an existing terminal cause remains unchanged.
+// cause to ErrStreamClosed; an existing terminal cause remains unchanged.
 func (s *LogStream) Close() error {
 	s.client.core.Mu.Lock()
 	source := s.observed
@@ -182,7 +183,7 @@ func (s *LogStream) Close() error {
 			s.failCurrent(source, err)
 		}
 	}
-	s.stop(ErrLogStreamClosed)
+	s.stop(ErrStreamClosed)
 	<-s.done
 	return nil
 }
@@ -367,7 +368,7 @@ func (c *Client) handleLog(source *messenger.Session, m message.Message) error {
 		c.core.Mu.Unlock()
 		return nil
 	} else if len(s.queue) == 64 || bytes > s.limit-s.bufferedBytes {
-		err = ErrLogOverflow
+		err = ErrWatchOverflow
 	}
 	if err != nil {
 		s.stopLocked(err)

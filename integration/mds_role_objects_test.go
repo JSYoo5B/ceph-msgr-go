@@ -263,7 +263,7 @@ func TestCephMDSRoleObjectTrafficIntegration(t *testing.T) {
 	options := func(entity string) mds.Options {
 		return mds.Options{
 			Monitors: base.Monitors, Identity: entity, Key: keys[entity], ConnectionMode: base.ConnectionMode,
-			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses,
+			ExpectedFSID: base.ExpectedFSID.String(), ServiceTicketTTL: ttl, Addresses: addresses,
 			DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 				conn, err := base.DialContext(ctx, network, endpoint)
 				if err != nil {

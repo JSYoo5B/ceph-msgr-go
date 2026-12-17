@@ -183,7 +183,7 @@ func TestMalformedTellReplyPreservesRawOutputWithoutReplay(t *testing.T) {
 				if malformed == "compatibility" {
 					cause = wire.ErrVersion
 				}
-				if !errors.As(err, &unknown) || !errors.Is(err, ErrMalformedMessage) || !errors.Is(err, cause) || errors.As(err, &server) || !bytes.Equal(result.Data, input) {
+				if !errors.As(err, &unknown) || !errors.Is(err, message.ErrFrame) || !errors.Is(err, cause) || errors.As(err, &server) || !bytes.Equal(result.Data, input) {
 					t.Fatal("invalid tell reply lost raw data or unknown outcome", result, err)
 				}
 				if result, err := normal(ctx, ceph.Command{JSON: []byte(`{"prefix":"status"}`)}); err != nil || result.Code != 0 {

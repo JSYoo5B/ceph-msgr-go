@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"sync"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"maps"
-	"sync"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -19,21 +20,17 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// MaxServices bounds the service registrations one client holds open.
+// MaxServices bounds the service registrations one client holds open. Further opens return messenger.ErrLimitExceeded.
 const MaxServices = 16
 
 var (
 	// ErrDisabled means control.Options.EnableMgrService was not set.
 	ErrDisabled = errors.New("ceph: MGR service registration requires Options.EnableMgrService")
 	// ErrExists means this client already holds a registration for the
-	// same service and daemon name, or MaxServices are open. Nothing was sent.
+	// same service and daemon name. Nothing was sent.
 	ErrExists = errors.New("ceph: MGR service registration already open")
 	// ErrServiceClosed means the registration handle was closed or failed.
 	ErrServiceClosed = errors.New("ceph: MGR service registration closed")
-	// ErrOutcomeUnknown wraps a failure after the registration was
-	// queued: the MGR may or may not have registered the daemon. The library
-	// never opens a registration again on its own.
-	ErrOutcomeUnknown = errors.New("ceph: MGR service registration outcome unknown")
 	// ErrCloseUnconfirmed means the MGR's close acknowledgement was not
 	// received. The local connection is torn down, but the MGR may still list the
 	// daemon until its own beacon grace expires.
@@ -117,7 +114,7 @@ type Service struct {
 // a ServiceMap stream for visibility). Setup presents an MGR-refused authorizer
 // again as control.Client.MgrCommand does. ctx governs setup and that wait only:
 // ending it after a handle is returned does not affect the handle. After the
-// open is queued, cancellation or failure returns ErrOutcomeUnknown,
+// open is queued, cancellation or failure returns *messenger.OutcomeUnknownError,
 // and the MGR may have registered the daemon.
 func Open(ctx context.Context, owner *control.Client, options Options) (*Service, error) {
 	c := client.Of(owner)
@@ -148,10 +145,10 @@ func Open(ctx context.Context, owner *control.Client, options Options) (*Service
 	case <-svc.configured:
 		return svc, nil
 	case <-svc.done:
-		return nil, fmt.Errorf("%w: %w", ErrOutcomeUnknown, svc.Err())
+		return nil, &messenger.OutcomeUnknownError{Cause: svc.Err()}
 	case <-ctx.Done():
 		svc.fail(ctx.Err())
-		return nil, fmt.Errorf("%w: %w", ErrOutcomeUnknown, ctx.Err())
+		return nil, &messenger.OutcomeUnknownError{Cause: ctx.Err()}
 	}
 }
 
@@ -170,8 +167,11 @@ func reserveService(c *client.Core, svc *Service) error {
 		return messenger.ErrClosed
 	}
 	services := &registry(c).services
-	if services.Get(svc.key) != nil || services.Len() >= MaxServices {
+	if services.Get(svc.key) != nil {
 		return ErrExists
+	}
+	if services.Len() >= MaxServices {
+		return messenger.ErrLimitExceeded
 	}
 	services.Put(svc.key, svc)
 	return nil

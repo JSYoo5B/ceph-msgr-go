@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -28,7 +29,9 @@ func testMappedAddressLifecycle(t *testing.T) {
 	options := integrationOptions(t)
 	options.Monitors = []string{"v2:" + testcluster.PeerEndpoint("mon.a") + "/0"}
 	options.DialContext = nil
-	options.ExpectedFSID = fsid
+	if err := options.ExpectedFSID.UnmarshalText([]byte(fsid)); err != nil {
+		t.Fatal(err)
+	}
 	options.ConnectTimeout = 5 * time.Second
 	options.KeepaliveInterval, options.KeepaliveTimeout = 200*time.Millisecond, 2*time.Second
 	seedFault := installSeedPathFault(&options)

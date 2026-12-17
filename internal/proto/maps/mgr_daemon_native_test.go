@@ -7,17 +7,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -207,7 +208,7 @@ func TestMgrMapDecodesNativeEncodings(t *testing.T) {
 		Standbys:       []cephmaps.Standby{{Name: "y", GlobalID: 4300, Modules: []cephmaps.ModuleInfo{{Name: "zeta", CanRun: true}}, Features: 0x3f}, {Name: "z", GlobalID: 4400}},
 		EnabledModules: []string{"balancer", "pg_autoscaler"}, Services: map[string]string{"dashboard": "https://10.0.0.5:8443/"},
 		AvailableModules: modules, AlwaysOnModules: map[uint32][]string{20: {"balancer", "crash"}},
-		ForceDisabledModules: []string{"telemetry"}, ActiveChange: [2]uint32{1700000000, 5}, ActiveFeatures: 0x3f,
+		ForceDisabledModules: []string{"telemetry"}, ActiveChange: ceph.UTime{Seconds: 1700000000, Nanoseconds: 5}, ActiveFeatures: 0x3f,
 		LastFailureOSDEpoch: 9, Clients: []cephmaps.MgrClient{{Name: "libcephsqlite", Addresses: []ceph.Address{sixOne}}}, Flags: 1,
 	}
 	if !reflect.DeepEqual(got, want) {

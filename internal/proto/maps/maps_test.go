@@ -2,11 +2,12 @@ package maps
 
 import (
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"net/netip"
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -54,7 +55,7 @@ func TestMonMapReleaseAndAddresses(t *testing.T) {
 	if err != nil || m.Epoch != 7 || len(m.Addresses) != 1 {
 		t.Fatal(m, err)
 	}
-	if _, err := DecodeMon(monFixture(19)); !errors.Is(err, ErrRelease) {
+	if _, err := DecodeMon(monFixture(19)); !errors.Is(err, ceph.ErrRelease) {
 		t.Fatal("Squid accepted")
 	}
 	for n := 0; n < len(monFixture(20)); n++ {

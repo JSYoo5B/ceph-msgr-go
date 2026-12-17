@@ -3,22 +3,13 @@ package control
 import (
 	"context"
 	"errors"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
-
-// ErrConfigWatchActive means another watch owns this client's config stream.
-var ErrConfigWatchActive = errors.New("ceph: a config watch is already active")
-
-// ErrConfigStreamClosed is the terminal cause of an explicitly closed watch.
-var ErrConfigStreamClosed = errors.New("ceph: config stream closed")
-
-// ErrConfigOverflow terminates a watch that cannot retain an effective map.
-// The previously accepted unread map and shared MON connection remain intact.
-var ErrConfigOverflow = errors.New("ceph: config watch buffer exceeded")
 
 // ConfigOptions bounds the unread full map retained by a config watch.
 type ConfigOptions struct {
@@ -98,7 +89,7 @@ func (c *Client) WatchConfig(ctx context.Context, options ConfigOptions) (*Confi
 	if c.monWatches().config != nil {
 		c.core.Mu.Unlock()
 		cancel()
-		return nil, ErrConfigWatchActive
+		return nil, ErrWatchActive
 	}
 	c.monWatches().config = s
 	c.core.WG.Add(1)
@@ -108,10 +99,10 @@ func (c *Client) WatchConfig(ctx context.Context, options ConfigOptions) (*Confi
 }
 
 // Close releases the watch slot and joins its registration worker. The unread
-// map remains readable. ErrConfigStreamClosed becomes the terminal cause only
+// map remains readable. ErrStreamClosed becomes the terminal cause only
 // when no earlier cause was recorded.
 func (s *ConfigStream) Close() error {
-	s.watch.closeWatch(ErrConfigStreamClosed)
+	s.watch.closeWatch(ErrStreamClosed)
 	return nil
 }
 
@@ -157,7 +148,7 @@ func (c *Client) handleConfig(source *messenger.Session, m message.Message) erro
 		return err
 	}
 	if bytes > s.watch.limit {
-		s.watch.stopLocked(ErrConfigOverflow)
+		s.watch.stopLocked(ErrWatchOverflow)
 		c.core.Mu.Unlock()
 		s.watch.cancel()
 		return nil

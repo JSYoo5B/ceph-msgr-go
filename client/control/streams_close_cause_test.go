@@ -3,14 +3,16 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"io"
 	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
@@ -151,7 +153,7 @@ func TestClientClosePreservesRegisteredStreamSourceCause(t *testing.T) {
 		name  string
 		cause error
 	}{
-		{"malformed frame", ErrMalformedMessage},
+		{"malformed frame", message.ErrFrame},
 		{"logical frame limit", wire.ErrLimit},
 		{"authentication", &ceph.AuthenticationError{Method: 2, Code: -13}},
 	} {
@@ -201,7 +203,7 @@ func TestClientClosePreservesRegisteredStreamSourceCause(t *testing.T) {
 
 func TestClientCloseIgnoresAlreadyReplacedStreamSourceCause(t *testing.T) {
 	f := newStreamCloseFixture(t)
-	cause := &streamCloseCause{client: f.client, cause: ErrMalformedMessage}
+	cause := &streamCloseCause{client: f.client, cause: message.ErrFrame}
 	f.replaceSource(t, true)
 	go f.source.Fail(cause)
 	clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
@@ -222,7 +224,7 @@ func TestClientCloseIgnoresAlreadyReplacedStreamSourceCause(t *testing.T) {
 		t.Fatal("Close failed to join replaced source", f.ctx.Err())
 	}
 	f.drain(t, messenger.ErrClosed)
-	if !errors.Is(f.source.Err(), ErrMalformedMessage) {
+	if !errors.Is(f.source.Err(), message.ErrFrame) {
 		t.Fatal("stale source's own error was lost")
 	}
 }
@@ -233,7 +235,7 @@ func TestStreamClosePreservesRecordedSourceCauseAndJoinsWorker(t *testing.T) {
 		cause error
 		fatal bool
 	}{
-		{"malformed frame", ErrMalformedMessage, true},
+		{"malformed frame", message.ErrFrame, true},
 		{"logical frame limit", wire.ErrLimit, true},
 		{"authentication", &ceph.AuthenticationError{Method: 2, Code: -13}, true},
 		{"ordinary transport", io.EOF, false},
@@ -295,7 +297,7 @@ func TestStreamClosePreservesRecordedSourceCauseAndJoinsWorker(t *testing.T) {
 			if test.fatal {
 				f.drain(t, cause)
 			} else {
-				f.drainCauses(t, ErrConfigStreamClosed, ErrLogStreamClosed)
+				f.drainCauses(t, ErrStreamClosed, ErrStreamClosed)
 			}
 		})
 	}
@@ -303,7 +305,7 @@ func TestStreamClosePreservesRecordedSourceCauseAndJoinsWorker(t *testing.T) {
 
 func TestStreamCloseIgnoresAlreadyReplacedSource(t *testing.T) {
 	f := newStreamCloseFixture(t)
-	cause := &streamCloseCause{client: f.client, cause: ErrMalformedMessage}
+	cause := &streamCloseCause{client: f.client, cause: message.ErrFrame}
 	f.replaceSource(t, false) // The worker has not observed this new current MON.
 	go f.source.Fail(cause)
 	clienttest.AwaitCleanup(t, f.ctx, f.held.Closing)
@@ -328,5 +330,5 @@ func TestStreamCloseIgnoresAlreadyReplacedSource(t *testing.T) {
 	if err := f.client.Close(); err != nil {
 		t.Fatal(err)
 	}
-	f.drainCauses(t, ErrConfigStreamClosed, ErrLogStreamClosed)
+	f.drainCauses(t, ErrStreamClosed, ErrStreamClosed)
 }

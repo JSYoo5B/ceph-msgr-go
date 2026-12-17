@@ -4,17 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"net"
 	"net/netip"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -92,7 +93,7 @@ import (
 // error wrapping messenger.ErrLimitExceeded. A part-2 message whose decoder refuses it
 // (a version the pinned encoder does not write, a malformed or oversized
 // structure) is not acknowledged and ends the peer with an error wrapping
-// ErrMalformedMessage. Other types (map shares, and the recovery and scrub
+// message.ErrFrame. Other types (map shares, and the recovery and scrub
 // messages of parts 3 and 5) are delivered raw.
 //
 // The library applies no stock dispatch guard (epoch, PG reset, caps,

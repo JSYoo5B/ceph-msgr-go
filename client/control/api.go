@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"net"
 	"strings"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -19,12 +20,6 @@ import (
 // ErrManagerChanged indicates that the active manager changed. A command
 // already in flight may still have executed on the previous manager.
 var ErrManagerChanged = errors.New("ceph: active manager changed")
-
-// ErrMalformedMessage identifies invalid Messenger framing or message encoding.
-// A complete malformed payload may also wrap io.ErrUnexpectedEOF from decoding;
-// check this marker before treating that cause as a transient connection loss.
-// Started commands still have an messenger.OutcomeUnknownError and are never replayed.
-var ErrMalformedMessage = message.ErrFrame
 
 // Options configures the client's identity, monitor endpoints, protocol
 // profiles and resource limits before Dial establishes any sessions.
@@ -128,9 +123,9 @@ type Options struct {
 	// request for this client's lifetime. Empty is the default. The client does
 	// not look up, normalize or shorten an operating-system hostname.
 	Hostname string
-	// ExpectedFSID pins the cluster UUID. When empty, the first authenticated
+	// ExpectedFSID pins the cluster UUID. When zero, the first authenticated
 	// MonMap establishes the FSID used to validate all later maps.
-	ExpectedFSID string
+	ExpectedFSID ceph.FSID
 	// ConnectTimeout bounds each endpoint's setup, additional bootstrap
 	// retries after transient connection errors, and retired MON draining.
 	ConnectTimeout time.Duration

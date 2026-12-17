@@ -38,7 +38,7 @@ import (
 // is queued (and drops the record if the send is refused), and refuses, on
 // receipt, a reconnect of the same generation whose header version is not
 // the one they select (internal/proto/mds CheckReconnectVersion): the session
-// ends with an error wrapping ErrMalformedMessage. A reconnect in any
+// ends with an error wrapping message.ErrFrame. A reconnect in any
 // other generation, or before the consumer sent an OPEN, is not checked:
 // after an MDS failover a stock client reconnects to the new instance with
 // the features the previous instance sent it, which this session never
@@ -60,7 +60,7 @@ type mdsClientDecoded struct {
 // decodeClient decodes a client's message on receipt, before it is
 // acknowledged (LosslessConfig.DecodeSession), with the features of the
 // session it arrived in: a refusal ends the session, wrapping
-// ErrMalformedMessage. MCommand is decoded as a tell command; other types
+// message.ErrFrame. MCommand is decoded as a tell command; other types
 // are delivered raw (nil).
 func (n *Messenger) decodeClient(l *messenger.Link, id messenger.LinkIdentity, m message.Message) (any, error) {
 	limit := n.options.MaxFrameSize

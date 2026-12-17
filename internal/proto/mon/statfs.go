@@ -18,7 +18,7 @@ import (
 // cluster total, as librados cluster_stat does; otherwise the pool's figures,
 // as libcephfs statfs does for a data pool. The header TID is assigned by
 // Session.Call and echoed by the reply.
-func Statfs(fsid [16]byte, dataPool *int64) message.Message {
+func Statfs(fsid ceph.FSID, dataPool *int64) message.Message {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, 0)
 	e.Raw(fsid[:])

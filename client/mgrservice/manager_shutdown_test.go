@@ -3,13 +3,14 @@ package mgrservice
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
 )
@@ -91,7 +92,7 @@ func TestCloseWaitsForManagerHandshakeConnectionCleanup(t *testing.T) {
 					want = context.Canceled
 				}
 				var unknown *messenger.OutcomeUnknownError
-				if !errors.Is(err, want) || errors.As(err, &unknown) || errors.Is(err, ErrOutcomeUnknown) {
+				if !errors.Is(err, want) || errors.As(err, &unknown) {
 					t.Fatal("unsubmitted MGR call lost its known closed outcome", err)
 				}
 			case <-ctx.Done():

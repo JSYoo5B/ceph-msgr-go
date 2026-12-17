@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"io"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -48,7 +49,7 @@ func publicLimitUnknown(t *testing.T, result ceph.Result, err error, mode string
 	if !errors.Is(err, messenger.ErrLimitExceeded) || !errors.Is(err, wire.ErrLimit) || !errors.As(err, &unknown) || !errors.Is(unknown.Cause, wire.ErrLimit) || errors.As(err, &server) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("received limit failure lost its public/raw cause or execution uncertainty", err)
 	}
-	if errors.Is(err, ErrMalformedMessage) != (mode != "frame") {
+	if errors.Is(err, message.ErrFrame) != (mode != "frame") {
 		t.Fatal("configured frame refusal and malformed decoder data were conflated", mode, err)
 	}
 	if mode == "frame" {
@@ -102,7 +103,7 @@ func TestPublicReplyLimitsPreserveCauseRawOutputAndUnknownOutcome(t *testing.T) 
 				input := []byte{0, 255, 1, 0}
 				result, err := call(ctx, ceph.Command{JSON: []byte(`{"prefix":"mutation"}`), Input: input})
 				publicLimitUnknown(t, result, err, mode, input)
-				if !errors.Is(source.Err(), messenger.ErrLimitExceeded) || !errors.Is(source.Err(), wire.ErrLimit) || errors.Is(source.Err(), ErrMalformedMessage) != (mode != "frame") {
+				if !errors.Is(source.Err(), messenger.ErrLimitExceeded) || !errors.Is(source.Err(), wire.ErrLimit) || errors.Is(source.Err(), message.ErrFrame) != (mode != "frame") {
 					t.Fatal("failed secure source did not retain the reply's original classes", source.Err())
 				}
 				request := nextTellRequest(t, ctx, f)

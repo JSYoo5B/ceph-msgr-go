@@ -3,14 +3,13 @@ package maps
 import (
 	"errors"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
-
-// ErrRelease is ceph.ErrRelease.
-var ErrRelease = ceph.ErrRelease
 
 type Mon struct {
 	FSID           ceph.FSID
@@ -128,7 +127,7 @@ func DecodeMon(front []byte) (Mon, error) {
 		return Mon{}, err
 	}
 	if m.MinimumRelease < 20 {
-		return Mon{}, fmt.Errorf("%w: %d", ErrRelease, m.MinimumRelease)
+		return Mon{}, fmt.Errorf("%w: %d", ceph.ErrRelease, m.MinimumRelease)
 	}
 	if m.FSID == (ceph.FSID{}) || len(m.Addresses) == 0 {
 		return Mon{}, errors.New("ceph: empty monitor map")
@@ -201,7 +200,7 @@ func DecodeMgr(front []byte) (cephmaps.Mgr, error) {
 	}
 	m.AvailableModules = decodeModuleInfos(p)
 	if v >= 7 {
-		m.ActiveChange = [2]uint32{p.U32(), p.U32()}
+		m.ActiveChange = codec.DecodeUTime(p)
 	}
 	if v >= 8 {
 		n := p.Count(8, 65536) // release code and module-set count

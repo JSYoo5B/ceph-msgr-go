@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"sync"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
@@ -46,7 +47,7 @@ var (
 
 // decodeOSDCluster decodes each part-2 message on receipt, before it is
 // acknowledged (LosslessConfig.Decode): a refusal ends the peer, wrapping
-// ErrMalformedMessage. Other types are delivered raw (nil).
+// message.ErrFrame. Other types are delivered raw (nil).
 func decodeOSDCluster(limit uint32) func(message.Message) (any, error) {
 	return func(m message.Message) (v any, err error) {
 		switch m.Type {

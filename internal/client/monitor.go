@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"reflect"
-	"slices"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -307,7 +308,7 @@ func (c *Core) HandleMap(source *messenger.Session, m message.Message) (*maps.Mo
 	case ceph.MonMapMessage:
 		mon, err := maps.DecodeMon(m.Front)
 		if err != nil {
-			if errors.Is(err, maps.ErrRelease) {
+			if errors.Is(err, ceph.ErrRelease) {
 				return nil, err
 			}
 			return nil, fmt.Errorf("%w: invalid MON map: %w", message.ErrFrame, err)
