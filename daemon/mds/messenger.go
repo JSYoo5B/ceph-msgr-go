@@ -407,7 +407,7 @@ func (m *Daemon) Serve(options MessengerOptions) (*Messenger, error) {
 // a CLIENT's or a MGR's CLIENT_IDENT numeric name is its ticket's global
 // ID; an MDS peer's numeric name is reported unbound. A SESSION_RECONNECT
 // carries no numeric name (its Target is unset); the CLIENT registry's
-// SameEntity check binds it to the session it resumes.
+// BoundServer policy binds it to the session it resumes.
 func mdsCheckIdentity(p messenger.AcceptedPeer) error {
 	if policy.PeerTicket(p.Auth).EntityType != uint32(p.PeerType) {
 		return fmt.Errorf("%w: ticket entity type %d, HELLO %d", messenger.ErrPeerIdentity, policy.PeerTicket(p.Auth).EntityType, p.PeerType)

@@ -51,9 +51,16 @@ func TestLosslessSequenceBoundaries(t *testing.T) {
 	if r.NextGlobalSeq() != 0 || r.instance.globalSeq.Load() != ^uint64(0) {
 		t.Fatal("global sequence wrapped")
 	}
+	r.config.Policy = PeerNoReset
+	r.config.MaxInboundMessages = 2
 	l := r.newLinkLocked([]ceph.Address{{Type: 2}})
-	l.received(l.attempt, message.Message{Sequence: 2})
-	if !errors.Is(l.Err(), message.ErrFrame) || l.inSeq != 0 {
-		t.Fatal("accepted a gap", l.Err())
+	// The peer retained seq 2 after seq 1 was acknowledged before restart.
+	for range 2 {
+		if !l.received(l.attempt, message.Message{Sequence: 2}) {
+			t.Fatal("fault on carried message")
+		}
+	}
+	if l.Err() != nil || l.inSeq != 2 || len(l.inbound) != 1 || !l.ackDue {
+		t.Fatal("carried message was lost or duplicated", l.Err())
 	}
 }

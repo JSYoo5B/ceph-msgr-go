@@ -1195,9 +1195,13 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial MgrDial) (*MgrSession, erro
 	if err != nil {
 		return nil, err
 	}
+	var peerID *uint64
+	if dial.MgrGID != 0 {
+		peerID = policy.PeerID(dial.MgrGID)
+	}
 	t, err := policy.HandshakeMonMgrc(ctx, conn, policy.DialOptions{Target: target,
 		Instance: instance,
-		PeerID:   policy.PeerID(dial.MgrGID),
+		PeerID:   peerID,
 		Auth:     policy.MonRoleAuth(a, e.options.Rank),
 		Mode:     e.mode,
 		Limit:    e.options.MaxFrameSize,

@@ -40,6 +40,17 @@ func decodeServerIdentification(d *wire.Decoder) (serverIdentification, error) {
 	}
 	return i, nil
 }
+func decodeReconnectRequest(d *wire.Decoder) (reconnectRequest, error) {
+	var rc reconnectRequest
+	rc.addresses = ceph.DecodeAddresses(d)
+	rc.clientCookie, rc.serverCookie = d.U64(), d.U64()
+	rc.globalSeq, rc.connectSeq, rc.messageSeq = d.U64(), d.U64(), d.U64()
+	if err := d.Done(); err != nil {
+		return rc, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	}
+	return rc, nil
+}
+
 func (rc reconnectRequest) payload() []byte {
 	e := wire.Encoder{}
 	ceph.EncodeAddresses(&e, rc.addresses)

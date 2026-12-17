@@ -774,7 +774,8 @@ func newCookie() (uint64, error) {
 // as one that already existed (the acceptor admitted the peer). A link
 // that closes before it was admitted is replaced as if none existed. ctx
 // and Close both end the attempt and admit's context, and Close returns
-// only after the attempt has. ErrLinkWait means a competing connection\n// won the race before this dial could publish a link.
+// only after the attempt has. ErrLinkWait means a competing connection
+// won the race before this dial could publish a link.
 func (r *Lossless) Dial(ctx context.Context, target []ceph.Address, admit func(context.Context, LinkIdentity) error) (*Link, error) {
 	if r.config.Policy.server() {
 		return nil, errors.New("ceph messenger: a server-only lossless session does not dial")
@@ -1184,12 +1185,9 @@ type reconnectRequest struct {
 // reconnectLossless decides a SESSION_RECONNECT on an accepted connection:
 // resumed reports a claimed session (RECONNECT_OK follows).
 func (a *acceptor) reconnectLossless(d *wire.Decoder, refused *bool) (bool, error) {
-	var rc reconnectRequest
-	rc.addresses = ceph.DecodeAddresses(d)
-	rc.clientCookie, rc.serverCookie = d.U64(), d.U64()
-	rc.globalSeq, rc.connectSeq, rc.messageSeq = d.U64(), d.U64(), d.U64()
-	if err := d.Done(); err != nil {
-		return false, fmt.Errorf("%w: %w", message.ErrFrame, err)
+	rc, err := decodeReconnectRequest(d)
+	if err != nil {
+		return false, err
 	}
 	if len(rc.addresses) == 0 || rc.addresses[0] == (ceph.Address{}) {
 		return false, fmt.Errorf("%w: session reconnect has no address", message.ErrFrame)
@@ -1583,10 +1581,6 @@ func (l *Link) received(attempt uint64, m message.Message) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.attempt != attempt {
-		return true
-	}
-	if sequenceGap(l.inSeq, m.Sequence) {
-		l.closeLocked(fmt.Errorf("%w: stateful message sequence gap", message.ErrFrame))
 		return true
 	}
 	if m.Sequence == 0 || m.AckSequence > l.outSeq {

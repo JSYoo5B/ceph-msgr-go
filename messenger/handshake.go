@@ -309,7 +309,7 @@ type DialConfig struct {
 	Mode ConnectionMode
 	// Limit bounds every frame, during setup and on the Transport.
 	Limit uint32
-	// Timeout bounds the setup, as does the context.
+	// Timeout bounds setup together with the context. Zero selects ten seconds.
 	Timeout time.Duration
 }
 
@@ -327,6 +327,9 @@ func Dial(ctx context.Context, conn net.Conn, config DialConfig) (*Transport, er
 	if config.Policy > DefaultClient || (config.Resume == nil && (config.Required&RequiredFeatures != RequiredFeatures || config.Required&^config.Supported != 0)) {
 		_ = conn.Close()
 		return nil, errors.New("ceph messenger: invalid dial configuration")
+	}
+	if config.Timeout == 0 {
+		config.Timeout = 10 * time.Second
 	}
 	config.Addresses = slices.Clone(config.Addresses)
 	return dial(ctx, conn, config)
@@ -502,7 +505,7 @@ func (c *authenticatedChannel) exchangeHello(target ceph.Address, self, role uin
 		return ceph.Address{}, fmt.Errorf("%w: %w", message.ErrFrame, err)
 	}
 	if peerRole != role {
-		return ceph.Address{}, errors.New("ceph messenger: unexpected daemon role")
+		return ceph.Address{}, fmt.Errorf("%w: unexpected peer role", ErrPeerIdentity)
 	}
 	return myAddr, nil
 }
@@ -758,7 +761,7 @@ func (c *authenticatedChannel) identify(stage *string, target ceph.Address, conf
 		return admission{}, fmt.Errorf("%w: server identification does not include target address", transport.ErrAuthentication)
 	}
 	if config.PeerID != nil && serverID != *config.PeerID {
-		return admission{}, errors.New("ceph messenger: unexpected daemon ID")
+		return admission{}, fmt.Errorf("%w: unexpected peer ID", ErrPeerIdentity)
 	}
 	if requiredFeatures&^supported != 0 || required&^supportedFeatures != 0 {
 		return admission{}, ceph.ErrFeatures

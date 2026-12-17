@@ -658,12 +658,8 @@ func (a *acceptor) identify(refused *bool) error {
 				}
 				continue
 			}
-			ceph.DecodeAddresses(d)
-			for range 5 {
-				d.U64() // client and server cookies, global, connect and message sequences
-			}
-			if err := d.Done(); err != nil {
-				return fmt.Errorf("%w: %w", message.ErrFrame, err)
+			if _, err := decodeReconnectRequest(d); err != nil {
+				return err
 			}
 			if err := a.write(transport.SessionReset, sessionResetPayload()); err != nil {
 				return err

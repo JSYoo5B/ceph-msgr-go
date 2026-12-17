@@ -442,6 +442,23 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	}
 }
 
+func TestMonMgrOptionalID(t *testing.T) {
+	for _, id := range []uint64{0, 4100, 4101} {
+		secret := monTestKey(t, cephx.AES256K, 0x54)
+		addr, accepted := syntheticMgr(t, secret)
+		f := newMonRoleFixtureWith(t, 0, monTestKey(t, cephx.AES256K, 0x46), &fixedKeyServer{}, admitMonPeer, func(*EndpointOptions) {})
+		_, err := f.endpoint.DialMgr(t.Context(), MgrDial{Address: addr, MgrGID: id, SecretID: 12, Secret: secret, Caps: PeerCaps{Text: "allow *"}})
+		mgrTransport(t, accepted)
+		if id == 4101 {
+			if !errors.Is(err, messenger.ErrPeerIdentity) {
+				t.Fatalf("expected ID mismatch, got %v", err)
+			}
+		} else if err != nil {
+			t.Fatalf("expected ID %d: %v", id, err)
+		}
+	}
+}
+
 // A mon-mgrc session's undelivered inbound messages are bounded by the
 // endpoint's MaxBufferedMessages; overflow ends it.
 func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {

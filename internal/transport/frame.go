@@ -112,9 +112,10 @@ const (
 	// v20.2.4 assembles (internal/cephx/testdata/mgr-acceptor-native-provenance.json).
 	Wait
 	// Message (established) is sent and received. Sequence, ACK sequence and
-	// stateful gaps are validated, duplicates dropped and replies matched to
+	// resumable Session gaps are validated, duplicates dropped and replies matched to
 	// pending requests by type and transaction. A zero sequence, an ACK
-	// beyond what was sent, a stateful gap or a wrong reply type is refused.
+	// beyond what was sent, a gap on a resumable Session or a wrong reply type is refused.
+	// Link permits forward jumps across peer restarts and partial resets.
 	Message
 	// Keepalive (established) is sent periodically; a received Keepalive is
 	// echoed as KeepaliveAck. A segment other than 8 bytes is refused.

@@ -15,7 +15,10 @@
 // that run through it; use outside Ceph is unverified and is not a support
 // claim.
 //
-// Stateful streams refuse sequence gaps and never wrap global sequences.
+// Global sequences never wrap. A resumable Session refuses gaps because
+// its requests depend on uninterrupted delivery. Link accepts forward jumps
+// like native peers. After a restart or partial reset, a peer may retain
+// an unacknowledged message numbered above the new receive sequence.
 // Session retains request outcomes and cannot initiate a fresh identification
 // after a reset. Either reset ends its resume attempt. Link owns both sides
 // of connection races and can identify again after a partial reset, keeping

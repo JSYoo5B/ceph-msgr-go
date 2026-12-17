@@ -93,8 +93,7 @@ func HandshakeFreshMDS(ctx context.Context, conn net.Conn, o DialOptions, rank i
 		_ = conn.Close()
 		return nil, errors.New("ceph messenger: fresh MDS connection requires a nonnegative active rank")
 	}
-	// Never offer MON/OSD policy extensions, even if an authentication
-	// wrapper exposes their seams.
+	// Fresh MDS uses the base mask regardless of the dial profile.
 	return messenger.Dial(ctx, conn, freshMDSConfig(o, rank, Features, messenger.RequiredFeatures))
 }
 

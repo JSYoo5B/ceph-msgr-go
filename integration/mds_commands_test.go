@@ -470,7 +470,7 @@ func TestCephMDSCommandsIntegration(t *testing.T) {
 			target  mds.Target
 			refused func(error) bool
 		}{
-			{"another rank", otherRank, func(err error) bool { return strings.Contains(err.Error(), "unexpected daemon ID") }},
+			{"another rank", otherRank, func(err error) bool { return errors.Is(err, messenger.ErrPeerIdentity) }},
 			{"another incarnation", otherNonce, func(error) bool { return true }},
 		} {
 			probe, dials := mdsCommandClient(t, ctx, scope.Identity, key, fresh.MDS.Endpoint, true)

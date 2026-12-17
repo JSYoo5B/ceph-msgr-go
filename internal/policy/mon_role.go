@@ -110,7 +110,7 @@ func MonRoleAuth(a *cephx.Authorizer, rank uint64) ServiceAuth {
 
 // HandshakeMonMgrc connects the mon-mgrc messenger of instance to a MGR at
 // target: CLIENT_IDENT with flags 0, a nonzero cookie and MonMgrcFeatures,
-// admitted only by a LOSSY SERVER_IDENT. A nonzero mgrGID must equal the
+// admitted only by a LOSSY SERVER_IDENT. If set, o.PeerID must match the
 // SERVER_IDENT numeric name. It takes ownership of conn.
 func HandshakeMonMgrc(ctx context.Context, conn net.Conn, o DialOptions) (*messenger.Transport, error) {
 	auth, ok := o.Auth.(ServiceAuth)
