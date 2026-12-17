@@ -354,7 +354,7 @@ func (m *ClusterMessage) answer(ctx context.Context, family uint16, ok func(*osd
 // its generation.
 
 // RepOpResponse supplies the replica fields for ClusterMessage.ReplyRepOp.
-// The received request supplies correlation. Byte slices are borrowed during encoding.
+// The received request supplies correlation.
 type RepOpResponse struct {
 	From               ceph.PGShard
 	Result             int32
@@ -365,8 +365,8 @@ type RepOpResponse struct {
 
 // ReplyRepOp answers a MOSDRepOp with the MOSDRepOpReply its constructor
 // builds (cephosd.OSDRepOp.Reply): the header TID, request ID and PG (the primary's
-// shard) come from the request; from, result, mapEpoch, ackType and the
-// last complete version on disk are the consumer's. A stock primary counts
+// shard) come from the request. The caller supplies From, Result, MapEpoch,
+// AckType and LastCompleteOnDisk. A stock primary counts
 // the write committed on a reply with cephosd.OSDFlagOnDisk.
 func (m *ClusterMessage) ReplyRepOp(ctx context.Context, response RepOpResponse) (presence.Send, error) {
 	return m.answer(ctx, ceph.OSDRepOpMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
@@ -395,8 +395,8 @@ type QueryNotifyResponse struct {
 // MOSDPGNotify2 a stock replica sends (PeeringState::fulfill_info and
 // fulfill_query in ceph/ceph/blob/v20.2.4/src/osd/PeeringState.cc): the PG
 // with the querier's shard, To and From swapped from the query and
-// QueryEpoch its epoch_sent. epochSent (the replica's map epoch), info (a
-// complete pg_info_t), pastIntervals and pgFeatures are the consumer's.
+// QueryEpoch its epoch_sent. EpochSent (the replica's map epoch), Info (a
+// complete pg_info_t), PastIntervals and PGFeatures are the consumer's.
 func (m *ClusterMessage) ReplyQueryNotify(ctx context.Context, response QueryNotifyResponse) (presence.Send, error) {
 	ok := func(r *osdClusterRequest) bool { return r.query.Query.Type == cephosd.PGQueryInfo }
 	return m.answer(ctx, ceph.OSDPGQuery2Message, ok, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
@@ -420,8 +420,8 @@ type QueryLogResponse struct {
 
 // ReplyQueryLog answers a LOG or FULLLOG query of a MOSDPGQuery2 with the
 // MOSDPGLog a stock replica sends (PeeringState::fulfill_log): To and From
-// swapped from the query and QueryEpoch its epoch_sent. epoch, info, the
-// log, missing and past intervals (complete raw structures) are the
+// swapped from the query and QueryEpoch its epoch_sent. Epoch, Info,
+// Log, Missing and PastIntervals (complete raw structures) are the
 // consumer's.
 func (m *ClusterMessage) ReplyQueryLog(ctx context.Context, response QueryLogResponse) (presence.Send, error) {
 	ok := func(r *osdClusterRequest) bool {

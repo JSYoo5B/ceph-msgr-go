@@ -461,8 +461,7 @@ func (m *MonitorSession) Subscribe(ctx context.Context, items []cephmon.Subscrib
 	return m.monitor.Subscribe(ctx, items, osdContent)
 }
 
-// osdContent marks a refusal of a daemon encoder the OSD role shares with
-// the MDS role (internal/proto/mgr) as cephosd.ErrOSDControlContent.
+// osdContent marks subscription encoding refusals as cephosd.ErrOSDControlContent.
 func osdContent(err error) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", cephosd.ErrOSDControlContent, err)
@@ -471,6 +470,9 @@ func osdContent(err error) error {
 }
 
 // GetOSDMaps sends MMonGetOSDMap for inclusive full and incremental ranges.
+// Only MapRequest's fields apply here. Both ranges are sent verbatim,
+// without ordering checks. All zeros sends two 0..0 ranges and does
+// not select the client's latest-full-map operation.
 func (m *MonitorSession) GetOSDMaps(ctx context.Context, request osdclient.MapRequest) error {
 	return m.send(ctx, mon.GetOSDMaps(request.FullFirst, request.FullLast, request.IncrementalFirst, request.IncrementalLast), nil)
 }

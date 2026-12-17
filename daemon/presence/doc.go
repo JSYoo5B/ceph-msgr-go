@@ -1,5 +1,5 @@
 // Package presence declares what the daemon roles (daemon/mgr, daemon/osd
-// and daemon/mds) share internally for one daemon identity's presence on the cluster
+// and daemon/mds) share for one daemon identity's presence on the cluster
 // messenger: the admitted Identity, the local State with its Tickets and
 // RotatingKeys, and the causes that end a daemon (ErrIdentityChanged,
 // TerminalError). The role-neutral core those roles build on, which

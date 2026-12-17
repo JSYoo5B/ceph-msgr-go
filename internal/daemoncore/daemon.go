@@ -409,7 +409,7 @@ func (d *Daemon) Remove(l *Acceptor) {
 }
 
 // Register prepares the registration of the acceptor of start, shutdown and
-// close (presence.ListenerHost.Acceptor): publish is Publish and remove is
+// close (ListenerHost.Acceptor): publish is Publish and remove is
 // Remove of that acceptor.
 func (d *Daemon) Register(start func(), shutdown func(error), close func() error) (publish func() bool, remove func()) {
 	a := &Acceptor{Start: start, Shutdown: shutdown, Close: close}

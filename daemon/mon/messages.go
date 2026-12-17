@@ -377,8 +377,9 @@ type Outbound struct {
 func NewOutbound[T Payload](value T) Outbound { return Outbound{value: value} }
 
 // SendMessage encodes the typed value for this session's features and queues
-// it as Send does. An absent payload, stale generation or unsupported encoding
-// is refused before queuing with messenger.ErrNotSent.
+// it as Send does. Refusals before queuing wrap messenger.ErrNotSent and
+// ErrMessageType for an absent payload, messenger.ErrStaleGeneration for
+// a stale generation or ceph.ErrMonMessageFeature for missing features.
 func (p *Peer) SendMessage(ctx context.Context, out Outbound) (presence.Send, error) {
 	generation, transaction, m := out.Generation, out.Transaction, out.value
 	id := p.Identity()
