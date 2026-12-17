@@ -37,9 +37,6 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 		return result, err
 	}
 	request.Placement = cloneOSDPlacement(request.Placement)
-	if len(request.Operations) == 0 || len(request.Operations) > osdproto.MaxOperations {
-		return result, osdproto.ErrRequest
-	}
 	input, err := o.requestInput(request)
 	if err != nil {
 		return result, err
@@ -57,55 +54,84 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	if err != nil {
 		return result, err
 	}
+	var fixedTID uint64
+	if request.Resubmit != nil || request.RetryAttempt != 0 {
+		prior := request.Resubmit
+		if prior == nil || owner != nil || request.RetryAttempt < 1 || request.RetryAttempt > cephosd.MaxRetryAttempt ||
+			prior.Transaction == 0 || prior.Transaction > c.osdConns().next.Load() || prior.GlobalID != o.globalID || prior.ClientIncarnation != request.ClientIncarnation {
+			return result, fmt.Errorf("%w: resubmission needs the earlier submission of this client identity and a positive retry attempt", osdproto.ErrRequest)
+		}
+		fixedTID = prior.Transaction
+	}
+
+	result, _, err = o.exchange(ctx, osdExchange{
+		label: "object", fixedTID: fixedTID, encode: prepared.Encode, validate: prepared.ValidateReply,
+		submission: Submission{Attempt: request.RetryAttempt, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch, Placement: request.Placement},
+		outputs:    func(r *Reply, decoded osdproto.Reply) { r.fillObjectOutputs(input.Operations, decoded) },
+	})
+	return result, err
+}
+
+type osdExchange struct {
+	label      string
+	fixedTID   uint64
+	submission Submission
+	encode     func() (message.Message, error)
+	validate   func(osdproto.Reply, bool) error
+	outputs    func(*Reply, osdproto.Reply)
+}
+
+// exchange keeps the call slot through reply validation and retains the raw
+// reply and submission identity even when completion is uncertain.
+func (o *Connection) exchange(ctx context.Context, call osdExchange) (Reply, osdproto.Reply, error) {
+	var result Reply
+	c := o.client
 	select {
 	case c.core.Calls <- struct{}{}:
 		defer func() { <-c.core.Calls }()
 	case <-ctx.Done():
-		return result, ctx.Err()
+		return result, osdproto.Reply{}, ctx.Err()
 	case <-o.ctx.Done():
-		return result, messenger.ErrClosed
+		return result, osdproto.Reply{}, messenger.ErrClosed
 	}
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(o.ctx, cancel)
 	defer func() { stop(); cancel() }()
 	if err := operation.Err(); err != nil {
-		return result, o.operationError(err)
+		return result, osdproto.Reply{}, o.operationError(err)
+	}
+	m, err := call.encode()
+	if err != nil {
+		if errors.Is(err, osdproto.ErrFeatures) {
+			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
+		}
+		return result, osdproto.Reply{}, err
 	}
 	if _, err := c.core.Monitor(operation); err != nil {
-		return result, o.operationError(err)
+		return result, osdproto.Reply{}, o.operationError(err)
 	}
 	c.core.Mu.Lock()
 	s, closed, globalID := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID
 	c.core.Mu.Unlock()
 	if closed {
-		return result, messenger.ErrClosed
+		return result, osdproto.Reply{}, messenger.ErrClosed
 	}
 	if globalID != o.globalID {
-		return result, ErrIdentityChanged
-	}
-	var fixedTID uint64
-	if request.Resubmit != nil || request.RetryAttempt != 0 {
-		prior := request.Resubmit
-		if prior == nil || owner != nil || request.RetryAttempt < 1 || request.RetryAttempt > cephosd.MaxRetryAttempt ||
-			prior.Transaction == 0 || prior.Transaction > c.osdConns().next.Load() || prior.GlobalID != globalID || prior.ClientIncarnation != request.ClientIncarnation {
-			return result, fmt.Errorf("%w: resubmission needs the earlier submission of this client identity and a positive retry attempt", osdproto.ErrRequest)
-		}
-		fixedTID = prior.Transaction
-	}
-	m, err := prepared.Encode()
-	if err != nil {
-		return result, err
+		return result, osdproto.Reply{}, ErrIdentityChanged
 	}
 	var reply message.Message
-	if fixedTID != 0 {
-		reply, err = s.CallAt(operation, m, fixedTID)
+	if call.fixedTID != 0 {
+		reply, err = s.CallAt(operation, m, call.fixedTID)
 	} else {
 		reply, err = s.Call(operation, m)
 	}
-	submission := Submission{Attempt: request.RetryAttempt, Transaction: reply.Transaction, GlobalID: o.globalID, ClientIncarnation: request.ClientIncarnation, MapEpoch: request.MapEpoch, Placement: request.Placement}
+
+	submission := call.submission
+	submission.Transaction = reply.Transaction
+	submission.GlobalID = o.globalID
 	result.Submission = submission
 	if err != nil {
-		return result, o.operationError(err)
+		return result, osdproto.Reply{}, o.operationError(err)
 	}
 	decoded, err := o.decodeReply(reply)
 	result = rawOSDReply(decoded)
@@ -113,18 +139,28 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 	result.Transaction, result.GlobalID = reply.Transaction, o.globalID
 	redirect := errors.Is(err, cephosd.ErrRedirect)
 	if err == nil || redirect {
-		if request.Placement != nil {
-			input.Hash = request.Placement.PG.Seed
-		}
-		err = osdproto.ValidateReply(input, decoded, redirect)
+		err = call.validate(decoded, redirect)
 	}
 	if err != nil {
-		cause := fmt.Errorf("%w: invalid OSD reply: %w", message.ErrFrame, err)
+		cause := fmt.Errorf("%w: invalid OSD %s reply: %w", message.ErrFrame, call.label, err)
 		s.Fail(cause)
-		return result, &messenger.OutcomeUnknownError{Cause: cause}
+		return result, decoded, &messenger.OutcomeUnknownError{Cause: cause}
 	}
+	if call.outputs != nil && !redirect {
+		call.outputs(&result, decoded)
+	}
+	if redirect {
+		return result, decoded, cephosd.ErrRedirect
+	}
+	if result.Code < 0 {
+		return result, decoded, &Error{Code: result.Code}
+	}
+	return result, decoded, nil
+}
+
+func (result *Reply) fillObjectOutputs(ops []osdproto.Operation, decoded osdproto.Reply) {
 	result.fillOutputs(decoded)
-	if !redirect && osdproto.ChecksumCompound(input.Operations) {
+	if osdproto.ChecksumCompound(ops) {
 		// Decode prefix values only after the complete compound validates,
 		// including a valid signed error after an earlier checksum output.
 		for i := 0; i < osdproto.ChecksumCompoundPrefix(decoded); i++ {
@@ -133,20 +169,14 @@ func (o *Connection) request(ctx context.Context, request Request, owner *WatchS
 			}
 		}
 	}
-	if !redirect && osdproto.SparseReadCompound(input.Operations) {
+	if osdproto.SparseReadCompound(ops) {
 		for i := 0; i < osdproto.SparseReadCompoundPrefix(decoded); i++ {
 			if op := decoded.Operations[i]; op.Code == ceph.OSDOpSparseRead {
 				result.Operations[i].SparseRead = publicSparseRead(op.Data)
 			}
 		}
 	}
-	if redirect {
-		return result, cephosd.ErrRedirect
-	}
-	if result.Code < 0 {
-		return result, &Error{Code: result.Code}
-	}
-	return result, nil
+
 }
 
 func copyFromWireInput(op Operation) osdproto.CopyFromInput {

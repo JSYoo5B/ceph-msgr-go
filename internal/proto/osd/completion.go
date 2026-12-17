@@ -39,12 +39,24 @@ func RequiresOnDisk(ops []Operation, mode uint64) bool {
 // are checked without their success output. The OSD client and the MDS
 // daemon role's object traffic validate every reply with it.
 func ValidateReply(input Request, reply Reply, redirect bool) error {
-	if reply.Object != input.Object || reply.PG.Pool != uint64(input.Locator.Pool) || reply.PG.Seed != input.Hash || reply.RetryAttempt != input.RetryAttempt || len(reply.Operations) != len(input.Operations) {
-		return errors.New("OSD reply does not match request identity or operations")
-	}
 	flags, _, err := ValidateOperations(input.Operations, ^uint32(0))
 	if err != nil {
 		return err
+	}
+	return validateCompletion(input, reply, redirect, flags)
+}
+
+// ValidateReply checks a response against the actual PG and completion mode
+// captured at preparation. The caller keeps the borrowed input unchanged.
+func (p PreparedRequest) ValidateReply(reply Reply, redirect bool) error {
+	input := p.r.Request
+	input.Hash = p.r.PG.Seed
+	return validateCompletion(input, reply, redirect, p.flags)
+}
+
+func validateCompletion(input Request, reply Reply, redirect bool, flags uint64) error {
+	if reply.Object != input.Object || reply.PG.Pool != uint64(input.Locator.Pool) || reply.PG.Seed != input.Hash || reply.RetryAttempt != input.RetryAttempt || len(reply.Operations) != len(input.Operations) {
+		return errors.New("OSD reply does not match request identity or operations")
 	}
 	if !redirect && reply.Result >= 0 && RequiresOnDisk(input.Operations, flags) && !reply.OnDisk() {
 		return errors.New("OSD reply lacks requested ONDISK completion")

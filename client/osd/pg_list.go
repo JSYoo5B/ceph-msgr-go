@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -135,64 +134,7 @@ func (o *Connection) pgOperation(ctx context.Context, target PGListTarget, incar
 	if !validShardPlacement(target.Erasure, target.Shard, target.PrimaryFirst) || target.Erasure && !c.options.OSDProfile.ReplicatedPG() {
 		return result, osdproto.Reply{}, fmt.Errorf("%w: a PG shard needs erasure-coded placement and a replicated-PG profile", osdproto.ErrRequest)
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, osdproto.Reply{}, ctx.Err()
-	case <-o.ctx.Done():
-		return result, osdproto.Reply{}, messenger.ErrClosed
-	}
-	operation, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(o.ctx, cancel)
-	defer func() { stop(); cancel() }()
-	if err := operation.Err(); err != nil {
-		return result, osdproto.Reply{}, o.operationError(err)
-	}
-	m, err := encode(c.options.OSDProfile)
-	if err != nil {
-		if errors.Is(err, osdproto.ErrFeatures) {
-			err = fmt.Errorf("%w: %w", ceph.ErrFeatures, err)
-		}
-		return result, osdproto.Reply{}, err
-	}
-	if _, err := c.core.Monitor(operation); err != nil {
-		return result, osdproto.Reply{}, o.operationError(err)
-	}
-	c.core.Mu.Lock()
-	s, closed, globalID := o.session, c.core.Closed || o.closed, c.core.Auth.GlobalID
-	c.core.Mu.Unlock()
-	if closed {
-		return result, osdproto.Reply{}, messenger.ErrClosed
-	}
-	if globalID != o.globalID {
-		return result, osdproto.Reply{}, ErrIdentityChanged
-	}
-	reply, err := s.Call(operation, m)
-	submission := Submission{Transaction: reply.Transaction, GlobalID: o.globalID, ClientIncarnation: incarnation, MapEpoch: epoch,
+	submission := Submission{ClientIncarnation: incarnation, MapEpoch: epoch,
 		Placement: &Placement{PG: PG{Pool: target.Pool, Seed: target.Seed}, Primary: target.Primary, Erasure: target.Erasure, Shard: target.Shard, PrimaryFirst: cloneOSDPrimaryFirst(target.PrimaryFirst)}}
-	result.Submission = submission
-	if err != nil {
-		return result, osdproto.Reply{}, o.operationError(err)
-	}
-	decoded, err := o.decodeReply(reply)
-	result = publicOSDReply(decoded)
-	result.Submission = submission
-	result.Transaction, result.GlobalID = reply.Transaction, o.globalID
-	redirect := errors.Is(err, cephosd.ErrRedirect)
-	if err == nil || redirect {
-		err = validate(decoded, redirect)
-	}
-	if err != nil {
-		cause := fmt.Errorf("%w: invalid OSD %s reply: %w", message.ErrFrame, label, err)
-		s.Fail(cause)
-		return result, decoded, &messenger.OutcomeUnknownError{Cause: cause}
-	}
-	if redirect {
-		return result, decoded, cephosd.ErrRedirect
-	}
-	if result.Code < 0 {
-		return result, decoded, &Error{Code: result.Code}
-	}
-	return result, decoded, nil
+	return o.exchange(ctx, osdExchange{label: label, submission: submission, encode: func() (message.Message, error) { return encode(c.options.OSDProfile) }, validate: validate})
 }
