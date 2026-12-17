@@ -82,3 +82,38 @@ func TestWriteReplyOverflowChecksRetainedOmapOutput(t *testing.T) {
 		t.Fatal("accepted output after an ordinary ASSERT_VER overflow", err)
 	}
 }
+
+// A later one-byte READ distinguishes a cleared result from a terminal
+// failure. STAT can overflow when the configured limit is below 16 bytes.
+func TestWriteReplyOverflowKeepsLaterRead(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		request Operation
+		cleared OperationResult
+	}{
+		{"read", Operation{Code: ceph.OSDOpRead, Length: 128}, OperationResult{Length: 128}},
+		{"stat", Operation{Code: ceph.OSDOpStat}, OperationResult{}},
+		{"getxattr", Operation{Code: ceph.OSDOpGetXattr, Xattr: XattrInput{Name: "k", MaxOutputBytes: 128}}, OperationResult{Xattr: cephosd.XattrResult{NameLength: 1, ValueLength: 100}}},
+		{"getxattrs", Operation{Code: ceph.OSDOpGetXattrs, Xattr: XattrInput{MaxOutputBytes: 128}}, OperationResult{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := Request{Operations: []Operation{tc.request,
+				{Code: ceph.OSDOpRead, Length: 1},
+				{Code: ceph.OSDOpWrite, Length: 1, Data: []byte{2}},
+			}}
+			first := tc.cleared
+			first.Code, first.Result = tc.request.Code, -75
+			reply := Reply{Result: -75, Flags: FlagWrite | FlagRead | FlagReturnVec, Operations: []OperationResult{first,
+				{Code: ceph.OSDOpRead, Length: 1, PayloadLength: 1, Data: []byte{1}},
+				{Code: ceph.OSDOpWrite, Length: 1},
+			}}
+			if err := ValidateReply(in, reply, false); err != nil {
+				t.Fatal("retained READ rejected after write reply overflow", err)
+			}
+			reply.Result, reply.Operations[0].Result = -5, -5
+			if err := ValidateReply(in, reply, false); !errors.Is(err, errFailedOutput) {
+				t.Fatal("accepted READ after ordinary failure", err)
+			}
+		})
+	}
+}
