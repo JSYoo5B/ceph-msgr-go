@@ -49,8 +49,8 @@ import (
 // rotating-secret refresh), src/mon/MgrMonitor.cc (beacon handling, the
 // direct null map) and src/mon/MgrMap.h.
 
-// ErrMapOverflow ends a Daemon whose undelivered MgrMap events
-// exceeded MaxBufferedMaps. Dropping an event could hide an active/standby
+// ErrMapOverflow ends the Daemon if any one MON session's inbox
+// exceeds MaxBufferedMaps. Dropping an event could hide an active/standby
 // transition, so the daemon fails instead. Accepted events still drain.
 var ErrMapOverflow = errors.New("ceph: MGR daemon map buffer exceeded")
 
@@ -77,8 +77,8 @@ type Options struct {
 	// to 30 s after the held current key expired, so the MON can rotate past
 	// the held set and issue service tickets under a secret ID it lacks.
 	ServiceTicketTTL time.Duration
-	// MaxBufferedMaps bounds undelivered MgrMap events (default 64, at most
-	// 4096); see ErrMapOverflow.
+	// MaxBufferedMaps bounds undelivered MgrMap events separately for
+	// each MON session (default 64, at most 4096). See ErrMapOverflow.
 	MaxBufferedMaps   int
 	ConnectTimeout    time.Duration
 	KeepaliveInterval time.Duration

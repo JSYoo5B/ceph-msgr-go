@@ -118,8 +118,9 @@ var (
 	// ErrPeerDenied is the cause recorded for a peer an Authorize hook
 	// refused, or every peer of a type whose hook is not set.
 	ErrPeerDenied = errors.New("ceph: MDS messenger peer not authorized")
-	// ErrSessionLimit refuses a session beyond MaxPeers, MaxClients or
-	// MaxCommandPeers, or beyond their pending bounds.
+	// ErrSessionLimit wraps presence.ErrPeerLimit for MaxPeers, MaxClients
+	// and their pending bounds. Command peers exceeding MaxCommandPeers
+	// or MaxPendingCommandPeers report presence.ErrPeerLimit directly.
 	ErrSessionLimit = fmt.Errorf("%w: MDS messenger", presence.ErrPeerLimit)
 	// ErrMarkedDown ends the sessions MarkDown closed.
 	ErrMarkedDown = errors.New("ceph: MDS messenger address vector marked down")

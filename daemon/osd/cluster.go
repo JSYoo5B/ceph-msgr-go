@@ -129,9 +129,9 @@ type ClusterOptions struct {
 	// undelivered inbound messages per peer. MaxQueuedMessages
 	// (default 1024) bounds queued and unacknowledged messages per peer.
 	// Each inbound message counts its segments plus 64 bytes.
-	// MaxBufferedBytes defaults to MaxFrameSize and refuses a message
-	// only behind undelivered ones, so one maximum frame is always
-	// deliverable.
+	// MaxBufferedBytes ranges from 1 KiB to 1 GiB and defaults to
+	// MaxFrameSize. It refuses a message only behind undelivered ones,
+	// so one maximum frame is always deliverable.
 	MaxBufferedMessages, MaxBufferedBytes, MaxQueuedMessages int
 	// HandshakeTimeout (default 10s) bounds one handshake and one frame
 	// write; keepalive and frame limits default to the daemon's.

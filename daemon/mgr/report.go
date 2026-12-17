@@ -67,9 +67,9 @@ type MonReport struct {
 // Daemon. Its identity is fixed when Monitor returns it.
 type MonitorSession struct {
 	daemon *Daemon
-	// monitor is the role-neutral part every daemon role's handle shares;
-	// Its inbox is shared by handles to this session only.
-	inbox   *monSession
+	// inbox holds maps and digests shared by handles to this session only.
+	inbox *monSession
+	// monitor binds the handle to the admitted MON session.
 	monitor *daemoncore.MonitorSession[struct{}]
 }
 

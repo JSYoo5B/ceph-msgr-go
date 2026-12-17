@@ -24,7 +24,8 @@ type ManagerDial struct {
 // Manager is an admitted daemon-to-MGR connection. Methods are safe for
 // concurrent use. The daemon closes it on shutdown or failure.
 type Manager[T any] interface {
-	// Generation is the session's local dial count.
+	// Generation is the daemon's local dial count. OSD shares this
+	// counter with dialed heartbeat sessions.
 	Generation() uint64
 	// ManagerGlobalID is the MGR global ID SERVER_IDENT named.
 	ManagerGlobalID() uint64
@@ -48,7 +49,12 @@ type Manager[T any] interface {
 	SendOpen(ctx context.Context, config, configDefaults []byte) error
 	// SendReport sends MMgrReport 9/1. Packed must encode exactly the
 	// counters remaining after declarations and withdrawals, in path order.
+	// A stock MGR decodes Packed in its dispatcher without catching decode
+	// errors. Malformed data, including an empty Packed, can abort the MGR.
 	// A schema refusal wraps ceph.ErrDaemonClientContent before transmission.
+	// A stock MGR keeps the first type declared for each path by any daemon.
+	// SendReport does not detect redeclaring a known path with another
+	// type, including paths first declared by another daemon.
 	// The schema advances on a completed write or messenger.OutcomeUnknownError.
 	// Other failures leave it unchanged.
 	SendReport(ctx context.Context, r cephmgr.MgrDaemonReport) error

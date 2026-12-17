@@ -99,9 +99,10 @@ type ListenerOptions struct {
 	MaxPeers        int
 	MaxPendingPeers int
 	// MaxBufferedMessages and MaxBufferedBytes bound one peer's undelivered
-	// inbound messages (defaults 64 and the frame limit); see
-	// ErrPeerOverflow. Each counts its segments plus 64 bytes, twice when
-	// decoded. The byte bound refuses a message only behind others: one
+	// inbound messages (defaults 64 and the frame limit).
+	// MaxBufferedBytes ranges from 1 KiB to 1 GiB. See ErrPeerOverflow.
+	// Each message counts its segments plus 64 bytes, twice when decoded.
+	// The byte bound refuses a message only behind others: one
 	// MaxFrameSize admitted is always queued when nothing is undelivered.
 	MaxBufferedMessages int
 	MaxBufferedBytes    int
