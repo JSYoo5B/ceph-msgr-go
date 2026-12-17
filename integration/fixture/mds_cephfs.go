@@ -27,7 +27,7 @@ import (
 // an uncertain outcome. The Go test removes the namespace with its own
 // requests; cleanup independently reads it back, checks residual sessions and
 // the blocklist, and removes its identities (the recovery and push extensions
-// add their own; see mds_cephfs_recovery.go and mds_cephfs_push.go). Native
+// add their own; see the MDS CephFS recovery helpers and the MDS CephFS push helpers). Native
 // behavior relied upon:
 // client/Client.cc, pybind/cephfs/cephfs.pyx, mds/Server.cc and
 // mds/SessionMap.cc at mdsFreshSource (LGPL-2.1 references; no code copied).
@@ -1198,7 +1198,7 @@ func (c *fixtureCluster) finishMDSCephFS(ctx context.Context) error {
 	return errors.Join(errors.Join(errs...), writeMDSFreshJSON(x.out, "mds-cephfs-cleanup.json", receipt))
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-cleanup.json",

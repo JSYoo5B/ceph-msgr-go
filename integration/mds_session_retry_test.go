@@ -28,7 +28,7 @@ import (
 const mdsRetryHighSeq = uint64(3) << 61
 
 // mdsRetryLog is the receipt of the fixture control mds-fresh-messenger-log
-// (integration/fixture/mds_fresh_messenger_log.go).
+// (fixture.mdsFreshMessengerLogData).
 type mdsRetryLog struct {
 	Label    string `json:"label"`
 	Action   string `json:"action"`

@@ -68,7 +68,7 @@ import (
 // rbd-base-owned.json before it is issued and is never reissued; whatever an
 // uncertain action leaves goes with the owned pools at fixture cleanup.
 // Group-record, notification and snapshot decoding stay in the test-only
-// consumer (integration/rbd_group_test.go). Native behavior relied upon, at
+// consumer (the RBD group tests). Native behavior relied upon, at
 // rbdBaseSource: librbd/api/Group.cc (membership, snapshot creation with its
 // INCOMPLETE record, quiesce, exclusive locks, COMPLETE record, unquiesce and
 // both compensations; rollback, snapshot removal, the
@@ -1306,7 +1306,7 @@ func (c *fixtureCluster) rbdGroupControl(ctx context.Context, out string, fields
 
 var _ = defineRequestControl("rbd-group", controlAfterRanked, (*fixtureCluster).rbdGroupControl)
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's control when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-group-accepted-state.json",

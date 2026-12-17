@@ -5,14 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 type publicLimitConn struct {
@@ -109,7 +111,7 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 					}
 					result, err := route.call(ctx, command)
 					var unknown *messenger.OutcomeUnknownError
-					if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, control.ErrMalformedMessage) || errors.As(err, &unknown) || result.Code != 0 || result.Message != "" || len(result.Data) != 0 {
+					if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, message.ErrFrame) || errors.As(err, &unknown) || result.Code != 0 || result.Message != "" || len(result.Data) != 0 {
 						t.Fatal("unsent oversized command lost its public limit classification", result.Code, err)
 					}
 					if dials.Load() != connections || c.Snapshot().Manager.Ready {
@@ -132,7 +134,7 @@ func TestCephPublicLimitErrorsIntegration(t *testing.T) {
 	_, err = c.MonCommand(ctx, ceph.Command{JSON: padded})
 	var unknown *messenger.OutcomeUnknownError
 	var server *ceph.CommandError
-	if !errors.Is(err, messenger.ErrLimitExceeded) || !errors.As(err, &unknown) || errors.Is(err, control.ErrMalformedMessage) || errors.As(err, &server) {
+	if !errors.Is(err, messenger.ErrLimitExceeded) || !errors.As(err, &unknown) || errors.Is(err, message.ErrFrame) || errors.As(err, &server) {
 		t.Fatal("valid oversized native reply lost its limit and uncertain outcome", err)
 	}
 	// Readiness recovery submits no command. The following small read is a

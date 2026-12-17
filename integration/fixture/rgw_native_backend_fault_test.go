@@ -30,7 +30,7 @@ const rgwNativeOverlapWindow = 5 * time.Second
 // an independent native readback; reception after the OSD's return, the
 // gateway's watch reconnect and its Messenger reconnections are attributed
 // to the gateway's own client identities. A catalog row with rgw_native=1
-// routes the trusted native workflow to this test (rgw_native_route.go).
+// routes the trusted native workflow to this test (the RGW native route helpers).
 //
 // Pinned v20.2.4 behaviour it relies on (ceph/ceph/blob/v20.2.4/src/...):
 // osd_fast_shutdown_notify_mon makes a stopping OSD tell the MON;

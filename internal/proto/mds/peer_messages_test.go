@@ -3,13 +3,15 @@ package mds
 import (
 	"bytes"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"reflect"
 	"runtime"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -54,7 +56,7 @@ func sampleClientMap() []byte {
 			e.U64(uint64(client))
 			e.U8(8)
 			e.U64(uint64(client))
-			ceph.Address{Type: 2, Nonce: 77}.Encode(e)
+			codec.EncodeAddress(e, ceph.Address{Type: 2, Nonce: 77})
 		}
 	})
 }

@@ -11,6 +11,8 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
@@ -160,7 +162,7 @@ func Peer(conn net.Conn, a FixtureAuth, cfg PeerConfig) error {
 		role = 1
 	}
 	hello.U8(role)
-	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+	codec.EncodeAddress(&hello, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")})
 	if err := write(transport.Hello, hello.Data); err != nil {
 		return err
 	}
@@ -335,8 +337,8 @@ func peerIdent(conn net.Conn, r *transport.Reader, w *transport.Writer, write fu
 		}
 	}
 	d := wire.NewDecoder(f.Segments[0])
-	ceph.DecodeAddresses(d)
-	target := ceph.DecodeAddress(d)
+	codec.DecodeAddresses(d)
+	target := codec.DecodeAddress(d)
 	d.U64()
 	d.U64()
 	clientFeatures := d.U64()
@@ -364,7 +366,7 @@ func peerIdent(conn net.Conn, r *transport.Reader, w *transport.Writer, write fu
 	}
 	ident := wire.Encoder{}
 	if cfg.ServerAddrWire == nil {
-		ceph.EncodeAddresses(&ident, addresses)
+		codec.EncodeAddresses(&ident, addresses)
 	} else {
 		ident.Raw(cfg.ServerAddrWire)
 	}
@@ -518,13 +520,13 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 	}
 	d := wire.NewDecoder(f.Segments[0])
 	clientRole := d.U8()
-	ceph.DecodeAddress(d)
+	codec.DecodeAddress(d)
 	if err := d.Done(); err != nil || clientRole != 8 {
 		return errors.New("invalid CLIENT hello")
 	}
 	e := wire.Encoder{}
 	e.U8(cfg.Role)
-	ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&e)
+	codec.EncodeAddress(&e, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")})
 	if err := write(transport.Hello, e.Data); err != nil {
 		return err
 	}
@@ -658,8 +660,8 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 		return errors.New("fresh MDS did not send ClientIdent")
 	}
 	d = wire.NewDecoder(f.Segments[0])
-	clientAddresses := ceph.DecodeAddresses(d)
-	target := ceph.DecodeAddress(d)
+	clientAddresses := codec.DecodeAddresses(d)
+	target := codec.DecodeAddress(d)
 	globalID, globalSeq := d.U64(), d.U64()
 	supported, required, flags, cookie := d.U64(), d.U64(), d.U64(), d.U64()
 	if err := d.Done(); err != nil {
@@ -687,7 +689,7 @@ func FreshMDSPeer(conn net.Conn, fixture FixtureAuth, mode uint32, cfg FreshMDSP
 		addresses = cfg.Addresses(target)
 	}
 	e = wire.Encoder{}
-	ceph.EncodeAddresses(&e, addresses)
+	codec.EncodeAddresses(&e, addresses)
 	e.U64(cfg.Rank)
 	e.U64(19)
 	e.U64(cfg.Supported)

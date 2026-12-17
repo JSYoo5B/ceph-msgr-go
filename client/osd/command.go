@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"strings"
 )
 
 // CommandPG identifies an actual placement group selected by the caller's
@@ -76,14 +77,10 @@ func (o *Connection) command(ctx context.Context, input ceph.Command, pg *Comman
 	if uint64(len(input.JSON))+uint64(len(input.Input))+256 > uint64(c.options.MaxFrameSize) {
 		return result, fmt.Errorf("ceph: OSD command exceeds frame limit: %w", messenger.ErrLimitExceeded)
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case <-o.ctx.Done():
-		return result, messenger.ErrClosed
+	if err := c.core.AcquireCall(ctx, o.ctx.Done()); err != nil {
+		return result, err
 	}
+	defer c.core.ReleaseCall()
 	operation, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(o.ctx, cancel)
 	defer func() { stop(); cancel() }()
@@ -130,18 +127,18 @@ func (o *Connection) command(ctx context.Context, input ceph.Command, pg *Comman
 	if err != nil {
 		return result, o.operationError(err)
 	}
-	code, msg, err := command.CommandReply(reply, c.options.MaxFrameSize)
+	result.Result, err = command.CommandReply(reply, c.options.MaxFrameSize)
 	if err != nil {
 		// A received but undecodable reply does not establish whether the
 		// command ran. Keep raw output and retire the invalid OSD session.
-		result.Data = append([]byte(nil), reply.Data...)
+
 		cause := fmt.Errorf("%w: invalid OSD command reply: %w", message.ErrFrame, err)
 		s.Fail(cause)
 		return result, &messenger.OutcomeUnknownError{Cause: cause}
 	}
-	result.Result = ceph.Result{Data: append([]byte(nil), reply.Data...), Message: msg, Code: code}
-	if code < 0 {
-		return result, &ceph.CommandError{Code: code, Message: msg}
+
+	if result.Code < 0 {
+		return result, &ceph.CommandError{Code: result.Code, Message: result.Message}
 	}
 	return result, nil
 }

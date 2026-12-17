@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -29,7 +30,15 @@ func integrationOptions(t *testing.T) control.Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return control.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: os.Getenv("CEPH_MSGR_FSID"), DialContext: testcluster.Dialer(), ConnectionMode: integrationConnectionMode(t)}
+	var pin ceph.FSID
+	if raw := os.Getenv("CEPH_MSGR_FSID"); raw != "" {
+		var parseErr error
+		pin, parseErr = ceph.ParseFSID(raw)
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+	}
+	return control.Options{Monitors: strings.Split(monitors, ","), Identity: os.Getenv("CEPH_MSGR_IDENTITY"), Key: key, ExpectedFSID: pin, DialContext: testcluster.Dialer(), ConnectionMode: integrationConnectionMode(t)}
 }
 
 func integrationConnectionMode(t *testing.T) messenger.ConnectionMode {

@@ -93,7 +93,7 @@ func forgedTicket(t *testing.T, retained principalTicket, entity string, sealing
 }
 
 // authRefusal is one authorizer refusal a stock MGR logged (control
-// mgr-auth-log, integration/fixture/mgr_auth_log.go).
+// mgr-auth-log, fixture.mgrAuthEvent).
 type authRefusal struct {
 	Line     int    `json:"line"`
 	Time     string `json:"time"`
@@ -280,8 +280,7 @@ func refreshPool(t *testing.T, ticket principalTicket, n int) []*cephx.Authorize
 // starts with a fresh ticket.
 var errWindowMissed = errors.New("window missed")
 
-// TestCephMgrTicketRefreshSplitIntegration answers the remaining questions
-// of #139: what two independently authenticated MGRs decide about one MGR
+// TestCephMgrTicketRefreshSplitIntegration checks what two independently authenticated MGRs decide about one MGR
 // service ticket while their rotating sets differ during a refresh, whether
 // they keep validating one secret ID across a rollover, and what the
 // all-ones (general) secret ID does at the stock and Go MGR acceptors.

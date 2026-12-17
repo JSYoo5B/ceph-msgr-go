@@ -506,7 +506,7 @@ func mgrTellOutcome(ctx context.Context, out string, fields []string, backend mg
 	return mgrTellJournal(out, receipt)
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mgr-current-tell-outcome-identity.json",

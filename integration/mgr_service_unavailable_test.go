@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,6 +11,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/client/mgrservice"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
@@ -181,7 +182,7 @@ func testMgrServiceInitiallyUnavailable(t *testing.T, ctx context.Context, admin
 		t.Helper()
 		select {
 		case got := <-result:
-			if got.svc != nil || !errors.Is(got.err, want) || errors.Is(got.err, mgrservice.ErrOutcomeUnknown) {
+			if got.svc != nil || !errors.Is(got.err, want) || errors.As(got.err, new(*messenger.OutcomeUnknownError)) {
 				t.Fatal("unavailable setup was not a known local failure", got.err)
 			}
 			return true

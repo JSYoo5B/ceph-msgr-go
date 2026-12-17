@@ -41,7 +41,7 @@ func lifetimeStock(t *testing.T, ctx context.Context, controlDir string, admin *
 
 // TestCephMgrTicketLifetimeIntegration classifies which MGR service ticket
 // lifetimes the stock MGR accepts, and checks the Go MGR acceptor against
-// it (#133, with the secret-ID observation of #139). One CLIENT MGR service
+// it including secret IDs. One CLIENT MGR service
 // ticket issued by the stock MON to the admin connection is retained, and
 // fresh authorizers of that one copy are presented, at three points of its
 // life, to a Go MGR daemon's listener (scoped mgr.<id> principal, no

@@ -34,7 +34,7 @@ func TestObserveNativeDaemonCommandRejectsOpenRequestsBeforePublishing(t *testin
 	}
 }
 
-// Receipt shapes published by integration/fixture/daemon_command_outcome.go.
+// Receipt shapes published by the daemon command outcome helpers.
 const (
 	nativeDaemonCommandOptionSample = `{"request_id":3,"token":"cccccccccccccccccccccccccccccccc","phase":"applied","target":{"kind":"osd","id":"0"},"restorable":true,"baseline":{"present":false,"value":"","effective":"500"},"views":{"daemon_before":{"ok":true,"error":"","daemon":"osd.0","up":true,"incarnation":5,"address":"192.0.2.7:6800/9"},"config_get":{"ok":true,"error":"","data":"eyJsb2dfbWF4X3JlY2VudCI6IjUwMCJ9"},"config_diff":{"ok":true,"error":"","data_bytes":12,"valid":true,"entry":null,"top_level_keys":["diff"],"diff_entries":3},"daemon_after":{"ok":true,"error":"","daemon":"osd.0","up":true,"incarnation":5,"address":"192.0.2.7:6800/9"}}}`
 	nativeDaemonCommandPGSample     = `{"request_id":4,"token":"cccccccccccccccccccccccccccccccc","phase":"applied","target":{"kind":"pg","id":"0","pgid":"2.0"},"restorable":true,"views":{"daemon_before":{"ok":true,"error":"","daemon":"osd.0","up":true,"incarnation":5,"address":"192.0.2.7:6800/9"},"pg_query":{"ok":true,"error":"","data_bytes":6755,"valid":true,"pgid":"2.0","state":"active+clean","scrubber_present":true,"flag_present":true},"daemon_after":{"ok":true,"error":"","daemon":"osd.0","up":true,"incarnation":5,"address":"192.0.2.7:6800/9"}}}`

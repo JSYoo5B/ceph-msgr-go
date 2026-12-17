@@ -32,7 +32,7 @@ func validateIgnoreCacheProbeProfile(p profile) error {
 }
 
 // validateIgnoreCacheProbeTopology is the probe's fixture shape, which the
-// cache-pool profile also has to keep (profile.go).
+// cache-pool profile also has to keep (the profile helpers).
 func validateIgnoreCacheProbeTopology(p profile) error {
 	if p.osdCachePools || p.image != profileDefaultImage || !p.osd || p.osdReplicas != "1" || p.osdStore != "bluestore" || p.osdProfile != "legacy-v6" ||
 		p.mdsFresh || p.mdsCommands || p.mdsSessions || p.mdsCephFS || p.mdsCephFSRanks || p.mdsCephFSCompletion || p.mdsCephFSData || p.rbdBase || p.monPing || p.mgrService || p.monFreeze.set || p.osdSoak != "" || p.stressDuration != "" ||
@@ -357,5 +357,5 @@ func saveIgnoreCacheEvidence(out, diagnostics string) error {
 
 var ignoreCacheProbeEvidence = []string{"osd-ignore-cache-probe.json", "osd-ignore-cache-plan.json", "osd-ignore-cache-attached.json", "osd-ignore-cache-detached.json", "osd-ignore-cache-native.json", "osd-ignore-cache-command.json"}
 
-// saveMetadata (diagnostics.go) collects the probe evidence above.
+// saveMetadata collects the probe evidence above.
 var _ = collectDiagnosticFiles(ignoreCacheProbeEvidence...)

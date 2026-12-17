@@ -316,7 +316,7 @@ func ignoredReports(t *testing.T, ctx context.Context, controlDir, label, mon st
 //
 // Not verified here: progress events and a ServiceMap on a live MON (native
 // codec vectors and synthetic tests only; the ServiceMap needs an epoch
-// positive control of its own, see #137), every PGMapDigest field beyond
+// positive control of its own, see the PGMapDigest checks), every PGMapDigest field beyond
 // the statfs projection, a report written but uncertain (synthetic), a
 // stale report from a GID that MON never assigned, and other key, mode or
 // address profiles.
@@ -388,7 +388,7 @@ func TestCephMgrDaemonReportIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		return mgr.Options{Monitors: options.Monitors, Identity: entity, Key: key, ConnectionMode: options.ConnectionMode,
-			ExpectedFSID: options.ExpectedFSID, ServiceTicketTTL: ttl, DialContext: options.DialContext}
+			ExpectedFSID: testcluster.DaemonFSID(options.ExpectedFSID), ServiceTicketTTL: ttl, DialContext: options.DialContext}
 	}
 	base := time.Now().UnixNano() % 1_000_000
 	nameA, nameB := fmt.Sprintf("gorpta%d", base), fmt.Sprintf("gorptb%d", base)

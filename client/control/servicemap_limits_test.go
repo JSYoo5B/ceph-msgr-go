@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -21,7 +23,7 @@ import (
 func serviceMapLimitsMessage(epoch uint32, pad int, claimed uint32) message.Message {
 	var daemon, svc, body, front wire.Encoder
 	daemon.U64(4242)
-	ceph.Address{}.Encode(&daemon)
+	codec.EncodeAddress(&daemon, ceph.Address{})
 	daemon.U32(epoch)
 	daemon.U32(0)
 	daemon.U32(0)
@@ -92,7 +94,7 @@ func TestServiceMapWatchBudgetOverflowIsIsolated(t *testing.T) {
 		t.Fatal("drained map lost its daemon GID or raw metadata", d.GID, len(d.Metadata["pad"]))
 	}
 	for range 2 {
-		if m, err := watch.Next(ctx); err != ErrServiceMapOverflow || m.Raw != nil || m.Services != nil {
+		if m, err := watch.Next(ctx); err != ErrWatchOverflow || m.Raw != nil || m.Services != nil {
 			t.Fatal("overflow was not the stable terminal cause", m.Epoch, err)
 		}
 	}
@@ -181,7 +183,7 @@ func TestServiceMapSessionLimitEndsWatchAndRecoversClient(t *testing.T) {
 			var first error
 			for range 2 {
 				m, err := watch.Next(ctx)
-				if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrServiceMapOverflow) || m.Raw != nil || first != nil && err != first {
+				if !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrWatchOverflow) || m.Raw != nil || first != nil && err != first {
 					t.Fatal("session limit was not the stable terminal cause", m.Epoch, err, first)
 				}
 				first = err
@@ -235,7 +237,7 @@ func TestServiceMapOverflowKeepsAcceptedMapForLiveNext(t *testing.T) {
 	if m, err := watch.Next(ctx); err != nil || m.Epoch != 1 {
 		t.Fatal("Close or a canceled Next discarded the accepted map", m.Epoch, err)
 	}
-	if _, err := watch.Next(ctx); err != ErrServiceMapOverflow {
+	if _, err := watch.Next(ctx); err != ErrWatchOverflow {
 		t.Fatal("Close replaced the earlier overflow cause", err)
 	}
 }

@@ -117,7 +117,7 @@ func TestCephFractionalTicketRenewalIntegration(t *testing.T) {
 }
 
 // shortTicketAuthTTL is the fixture's fractional AUTH ticket lifetime
-// (integration/fixture/provider.go). The MGR service ticket keeps 12 s.
+// (the provider helpers). The MGR service ticket keeps 12 s.
 const shortTicketAuthTTL = 6500 * time.Millisecond
 
 // requireFreshNativeManagerKeyring asks the fixture whether an owned native MGR

@@ -4,13 +4,15 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"net/netip"
 	"reflect"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -60,7 +62,7 @@ func testMDSMap() ([]byte, map[string]int) {
 	daemon.U32(7)
 	daemon.U32(777)
 	daemon.U64(150)
-	ceph.EncodeAddresses(&daemon, []ceph.Address{{Type: 2, Nonce: 42, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}, {Type: 2, Nonce: 43, Endpoint: netip.MustParseAddrPort("[2001:db8::10]:6801")}})
+	codec.EncodeAddresses(&daemon, []ceph.Address{{Type: 2, Nonce: 42, Endpoint: netip.MustParseAddrPort("192.0.2.10:6800")}, {Type: 2, Nonce: 43, Endpoint: netip.MustParseAddrPort("[2001:db8::10]:6801")}})
 	daemon.U32(1700000002)
 	daemon.U32(1)
 	daemon.U32(math.MaxUint32)

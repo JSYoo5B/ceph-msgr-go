@@ -3,13 +3,15 @@ package control
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
 func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
@@ -39,6 +41,10 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 				t.Fatal(err)
 			}
 			peer.registrations(t, ctx, test.hostname, identity, "mgrdigest")
+			if _, err := client.WatchServiceMap(ctx, ServiceMapOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			peer.registrations(t, ctx, test.hostname, identity, "servicemap")
 
 			// Host selection must not turn these raw streams into an effective
 			// configuration loader or a JSON result interpreter.
@@ -61,13 +67,13 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 
 			// Rejected registrations and cancelled local waits must not send a
 			// different host, another subscription, GetConfig or JSON command.
-			if next, err := client.WatchConfig(ctx, ConfigOptions{}); next != nil || !errors.Is(err, ErrConfigWatchActive) {
+			if next, err := client.WatchConfig(ctx, ConfigOptions{}); next != nil || !errors.Is(err, ErrWatchActive) {
 				t.Fatal("second config watch admitted", err)
 			}
-			if next, err := client.WatchLogs(ctx, LogOptions{}); next != nil || !errors.Is(err, ErrLogWatchActive) {
+			if next, err := client.WatchLogs(ctx, LogOptions{}); next != nil || !errors.Is(err, ErrWatchActive) {
 				t.Fatal("second log watch admitted", err)
 			}
-			if next, err := client.WatchDigest(ctx, DigestOptions{}); next != nil || !errors.Is(err, ErrDigestWatchActive) {
+			if next, err := client.WatchDigest(ctx, DigestOptions{}); next != nil || !errors.Is(err, ErrWatchActive) {
 				t.Fatal("second digest watch admitted", err)
 			}
 			cancelled, cancel := context.WithCancel(ctx)
@@ -118,13 +124,13 @@ func TestHostnameSubscriptionsStayConsistentAcrossSources(t *testing.T) {
 			client.core.Mu.Unlock()
 			client.core.WakeMonitor()
 			peer = hostnameTestNextPeer(t, ctx, peers)
-			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest")
+			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest", "servicemap")
 			if client.Snapshot().GlobalID != initialID {
 				t.Fatal("renewal changed client identity")
 			}
 			_ = peer.conn.Close()
 			peer = hostnameTestNextPeer(t, ctx, peers)
-			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest")
+			peer.registrations(t, ctx, test.hostname, identity, "maps", "config", "getconfig", "log-debug", "mgrdigest", "servicemap")
 			if err := peer.send(configTestMessage("recovered", "raw value\x00\xff")); err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +150,7 @@ func TestHostnameRequestLimitBeforeDial(t *testing.T) {
 		name, identity string
 		hostBytes      int
 	}{
-		{"subscription governs", "client.test", frameLimit - 109},
+		{"subscription governs", "client.test", frameLimit - 110},
 		{"getconfig governs", "client." + strings.Repeat("x", 900), frameLimit - (57 + 900)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -168,7 +174,7 @@ func TestHostnameRequestLimitBeforeDial(t *testing.T) {
 					}
 				} else {
 					var unknown *messenger.OutcomeUnknownError
-					if calls != 0 || !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, ErrMalformedMessage) || errors.As(err, &unknown) {
+					if calls != 0 || !errors.Is(err, messenger.ErrLimitExceeded) || errors.Is(err, message.ErrFrame) || errors.As(err, &unknown) {
 						t.Fatal("oversize hostname was dialed or misclassified", calls, err)
 					}
 				}

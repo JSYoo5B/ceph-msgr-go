@@ -24,7 +24,7 @@ func (c *fixtureCluster) setChunkNative(ctx context.Context, out string) error {
 	return c.runOracleCommandWithTimeout(ctx, out, args, "osd-set-chunk-command.json", "closed native SET_CHUNK checkpoint", 3*time.Minute)
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-set-chunk-command.json",

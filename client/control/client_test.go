@@ -5,15 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
+
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
 )
 
 func mockOptions(t *testing.T, release byte, fsid [16]byte) Options {
@@ -22,7 +22,7 @@ func mockOptions(t *testing.T, release byte, fsid [16]byte) Options {
 	return Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
 }
 
-func TestNativeMONAndMGRCommandPath(t *testing.T) {
+func TestSyntheticMONAndMGRCommandPath(t *testing.T) {
 	fsid := [16]byte{1, 2, 3}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -56,26 +56,26 @@ func TestMinimumReleaseAndPinnedFSID(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// Each refusal must name its own admission check: a release refusal is
-	// maps.ErrRelease, a cluster refusal the FSID mismatch, neither an
+	// ceph.ErrRelease, a cluster refusal the FSID mismatch, neither an
 	// authentication rejection, and no client is returned.
 	var rejected *ceph.AuthenticationError
 	c, err := Dial(ctx, mockOptions(t, 19, fsid))
-	if c != nil || !errors.Is(err, maps.ErrRelease) || errors.As(err, &rejected) || strings.Contains(fmt.Sprint(err), "FSID") {
+	if c != nil || !errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || strings.Contains(fmt.Sprint(err), "FSID") {
 		if c != nil {
 			_ = c.Close()
 		}
 		t.Fatal("Squid accepted or refused for another reason", err)
 	}
 	options := mockOptions(t, 20, fsid)
-	options.ExpectedFSID = "02000000-0000-0000-0000-000000000000"
+	options.ExpectedFSID = ceph.FSID{2}
 	c, err = Dial(ctx, options)
-	if c != nil || errors.Is(err, maps.ErrRelease) || errors.As(err, &rejected) || fmt.Sprint(err) != "ceph: monitor FSID mismatch" {
+	if c != nil || errors.Is(err, ceph.ErrRelease) || errors.As(err, &rejected) || fmt.Sprint(err) != "ceph: monitor FSID mismatch" {
 		if c != nil {
 			_ = c.Close()
 		}
 		t.Fatal("wrong cluster accepted or refused for another reason", err)
 	}
-	options.ExpectedFSID = "01000000-0000-0000-0000-000000000000"
+	options.ExpectedFSID = ceph.FSID{1}
 	if c, err = Dial(ctx, options); err != nil {
 		t.Fatal("the expected cluster was refused", err)
 	}

@@ -47,7 +47,7 @@ const (
 )
 
 // mdsRoleReceipt is the public receipt of the fixture control mds-role
-// (integration/fixture/mds_role.go).
+// (fixture.mdsRoleTell).
 type mdsRoleReceipt struct {
 	Label    string          `json:"label"`
 	Admitted bool            `json:"admitted"`
@@ -387,7 +387,7 @@ func TestCephMDSRoleControlIntegration(t *testing.T) {
 	options := func(entity string) mds.Options {
 		return mds.Options{
 			Monitors: base.Monitors, Identity: entity, Key: keys[entity], ConnectionMode: base.ConnectionMode,
-			ExpectedFSID: base.ExpectedFSID, ServiceTicketTTL: ttl, Addresses: addresses,
+			ExpectedFSID: testcluster.DaemonFSID(base.ExpectedFSID), ServiceTicketTTL: ttl, Addresses: addresses,
 			DialContext: func(ctx context.Context, network, endpoint string) (net.Conn, error) {
 				conn, err := base.DialContext(ctx, network, endpoint)
 				if err == nil {

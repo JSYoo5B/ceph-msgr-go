@@ -1,6 +1,6 @@
 name: Messenger capture PoC
 
-# Development-only research workflow for issue #48. It never gates the
+# Development-only research workflow. It never gates the
 # product: tcpdump, libpcap and tshark run only on the runner, the analyzer is
 # a separate Go module under tools/msgrcap, and the provider capture driver
 # (ceph-testcontainers-go capture.Start) is another under

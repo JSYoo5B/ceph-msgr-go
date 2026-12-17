@@ -4,17 +4,18 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 )
 
 type mgrMessageVector struct {
@@ -259,7 +260,7 @@ func TestMgrDaemonMessagesEncodeNativeBytes(t *testing.T) {
 		"mgr-command-reply":  {ceph.MgrCommandMessage, 7, -22, "bad input", allBytes()},
 		"tell-command-reply": {ceph.TellCommandMessage, 9, -61, "gone", []byte("\x00\xff")},
 	} {
-		got, err := command.CommandReplyFor(c.request, c.tid, c.result, c.status, c.output, 1<<20)
+		got, err := command.CommandReplyFor(c.request, c.tid, ceph.Result{Code: c.result, Message: c.status, Data: c.output}, 1<<20)
 		if err != nil {
 			t.Fatal(err)
 		}

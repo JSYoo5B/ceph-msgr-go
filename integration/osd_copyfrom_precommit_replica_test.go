@@ -38,7 +38,7 @@ type copyPrecommitReplicaLoss struct {
 }
 
 // Both COPY_FROM opcodes lose a destination replica, never either primary,
-// in the replicated precommit barrier documented in osd_copyfrom_precommit_test.go:
+// in the replicated precommit barrier documented in the OSD COPY_FROM precommit tests:
 // the source read is complete, both replicas committed the final transaction,
 // and the destination primary has not committed it. The same owned two-chunk
 // source, populated destination seed, trigger write and bounded commitstall

@@ -313,7 +313,7 @@ func TestMonMessagesEncodeNative(t *testing.T) {
 	vectors := monServiceVectors(t)
 	structure := func(name string) []byte { return monHex(t, vectors[name].Structure) }
 	entry := cephmon.LogEntry{NameType: 1, NameID: "a", RankType: 1, Addresses: monNativeAddrs(3300),
-		Seconds: 1700000031, Nanoseconds: 10, Sequence: 6, Priority: 1, Message: "mon.a calling monitor election",
+		Stamp: ceph.UTime{Seconds: 1700000031, Nanoseconds: 10}, Sequence: 6, Priority: 1, Message: "mon.a calling monitor election",
 		Channel: "cluster"}
 	cases := []struct {
 		name     string

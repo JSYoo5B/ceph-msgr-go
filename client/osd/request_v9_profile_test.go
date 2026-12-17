@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-	"testing"
-	"time"
 
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -272,12 +273,12 @@ func TestOSDRequestV9BackoffPGNLSUsesEmptyOIDAndExplicitHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := o.beforeWriteBackoff(old); !errors.Is(err, control.ErrMalformedMessage) {
+	if err := o.beforeWriteBackoff(old); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("v9 backoff fell back to v8 parser", err)
 	}
 	m.Front = bytes.Clone(m.Front)
 	m.Front[93] = 1
-	if err := o.beforeWriteBackoff(m); !errors.Is(err, control.ErrMalformedMessage) {
+	if err := o.beforeWriteBackoff(m); !errors.Is(err, message.ErrFrame) {
 		t.Fatal("nonempty trace escaped installed v9 writer gate", err)
 	}
 }

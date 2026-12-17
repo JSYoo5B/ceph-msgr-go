@@ -2,11 +2,12 @@ package osd
 
 import (
 	"fmt"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -49,6 +50,7 @@ func decodeSpan(d *wire.Decoder) cephosd.Span {
 // with the 41-byte message header exceeds limit is refused before any
 // allocation of the padding.
 func EncodeOSDPing(p cephosd.OSDPing, limit uint32) (message.Message, error) {
+	limit = codec.Limit(limit)
 	size := uint64(osdPingPrefix) + 4 + 4 + 8 + 8 + 1 + uint64(p.Padding)
 	if p.DeltaUB != nil {
 		size += 8
@@ -77,7 +79,7 @@ func EncodeOSDPing(p cephosd.OSDPing, limit uint32) (message.Message, error) {
 // nothing may follow it; its bytes are not interpreted.
 func DecodeOSDPing(m message.Message, limit uint32) (p cephosd.OSDPing, err error) {
 	defer codec.WrapDecode("heartbeat ping", &err)
-	d, err := exactDecoder(m, ceph.OSDPingMessage, 5, 4, limit)
+	d, err := exactDecoder(m, codec.Header{Type: ceph.OSDPingMessage, Version: 5, Compat: 4}, limit)
 	if err != nil {
 		return p, err
 	}

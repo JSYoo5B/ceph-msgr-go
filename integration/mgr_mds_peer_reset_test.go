@@ -19,7 +19,7 @@ import (
 )
 
 // mgrPeerMDSReceipt is the public receipt of the fixture control
-// mgr-peer-mds (integration/fixture/mgr_peer_mds.go).
+// mgr-peer-mds (the MGR peer MDS helpers).
 type mgrPeerMDSReceipt struct {
 	Label      string `json:"label"`
 	Capability string `json:"capability"`
@@ -114,7 +114,7 @@ func mdsPairSpec(name string) pairSpec { return pairSpec{Who: "mds." + name, Cli
 
 // TestCephMgrMDSPeerResetIntegration determines whether a stock MDS receives
 // SESSION_RESET while its MgrClient reconnects to stock MGRs, on the
-// disposable one-OSD, two-MGR fixture with one owned filesystem (#141).
+// disposable one-OSD, two-MGR fixture with one owned filesystem.
 //
 // Source prediction (pinned): the stock MGR gives MDS peers
 // Policy::stateless_server (src/mgr/DaemonServer.cc), so its SERVER_IDENT to

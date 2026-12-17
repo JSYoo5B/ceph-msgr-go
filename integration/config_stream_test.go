@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,6 +13,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -111,7 +112,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 		t.Fatal("receive native full config while the command slot is held", err)
 	}
 	verifyNativeConfig(t, ctx, controlDir, "client.test", "initial", baseline)
-	if _, err := c.WatchConfig(ctx, control.ConfigOptions{}); !errors.Is(err, control.ErrConfigWatchActive) {
+	if _, err := c.WatchConfig(ctx, control.ConfigOptions{}); !errors.Is(err, control.ErrWatchActive) {
 		t.Fatal("second config watch acquired the active slot", err)
 	}
 	stopHeld()
@@ -212,7 +213,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	verifyNativeConfig(t, ctx, controlDir, "client.configwatch", "no-read", view)
 	result, err := restricted.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"fsid","format":"json"}`)})
 	var identity struct{ FSID string }
-	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &identity) != nil || identity.FSID != initial.FSID.String() || identity.FSID != restricted.Snapshot().FSID.String() || identity.FSID != restrictedOptions.ExpectedFSID {
+	if err != nil || result.Code != 0 || json.Unmarshal(result.Data, &identity) != nil || identity.FSID != initial.FSID.String() || identity.FSID != restricted.Snapshot().FSID.String() || identity.FSID != restrictedOptions.ExpectedFSID.String() {
 		t.Fatal("restricted account did not exercise its one exact MON command", result.Code, err)
 	}
 	for _, command := range []string{`{"prefix":"status","format":"json"}`, `{"prefix":"config get","who":"client.configwatch","format":"json"}`} {
@@ -260,14 +261,14 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 	set("client.test", configFixtureRaw, strings.Repeat("x", 8<<10), true)
 	for {
 		_, err := overflow.Next(ctx)
-		if errors.Is(err, control.ErrConfigOverflow) {
+		if errors.Is(err, control.ErrWatchOverflow) {
 			break
 		}
 		if err != nil {
 			t.Fatal("bounded native config overflow", err)
 		}
 	}
-	if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrConfigOverflow) {
+	if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrWatchOverflow) {
 		t.Fatal("config overflow cause was unstable", err)
 	}
 	_ = overflow.Close()
@@ -332,7 +333,7 @@ func TestCephConfigStreamIntegration(t *testing.T) {
 		if _, err := stream.Next(ctx); !errors.Is(err, messenger.ErrClosed) {
 			t.Fatal("Client.Close config cause was overwritten", err)
 		}
-		if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrConfigOverflow) {
+		if _, err := overflow.Next(ctx); !errors.Is(err, control.ErrWatchOverflow) {
 			t.Fatal("Client.Close overwrote prior config overflow", err)
 		}
 	}

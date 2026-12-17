@@ -25,7 +25,7 @@ func TestObserveNativeMgrTellRejectsOpenRequestsBeforePublishing(t *testing.T) {
 	}
 }
 
-// Receipt shape published by integration/fixture/mgr_tell_outcome.go for an
+// Receipt shape published by the MGR tell outcome helpers for an
 // absent override, effective value 500 and one bracketing active manager.
 const nativeMgrTellReceiptSample = `{"request_id":3,"token":"cccccccccccccccccccccccccccccccc","phase":"applied","target":"a","baseline":{"present":false,"value":"","effective":"500"},"views":{"manager_before":{"ok":true,"error":"","available":true,"active_name":"a","active_gid":4167,"epoch":4,"standbys":["b"]},"config_get":{"ok":true,"error":"","data":"eyJsb2dfbWF4X3JlY2VudCI6IjUwMCJ9"},"config_diff":{"ok":true,"error":"","data_bytes":12,"valid":true,"entry":null,"top_level_keys":["diff"],"diff_entries":3},"manager_after":{"ok":true,"error":"","available":true,"active_name":"a","active_gid":4167,"epoch":4,"standbys":["b"]}}}`
 

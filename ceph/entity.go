@@ -8,12 +8,18 @@ import "strconv"
 // The msgr2 wire carries an entity type as a u8, CephX and entity names as a
 // u32.
 const (
-	EntityTypeMon    uint32 = 0x01
-	EntityTypeMDS    uint32 = 0x02
-	EntityTypeOSD    uint32 = 0x04
+	// EntityTypeMon identifies a MON principal.
+	EntityTypeMon uint32 = 0x01
+	// EntityTypeMDS identifies a MDS principal.
+	EntityTypeMDS uint32 = 0x02
+	// EntityTypeOSD identifies a OSD principal.
+	EntityTypeOSD uint32 = 0x04
+	// EntityTypeClient identifies a CLIENT principal.
 	EntityTypeClient uint32 = 0x08
-	EntityTypeMgr    uint32 = 0x10
-	EntityTypeAuth   uint32 = 0x20
+	// EntityTypeMgr identifies a MGR principal.
+	EntityTypeMgr uint32 = 0x10
+	// EntityTypeAuth identifies a AUTH principal.
+	EntityTypeAuth uint32 = 0x20
 )
 
 // EntityName is a Ceph entity name (EntityName, common/entity_name.h): its

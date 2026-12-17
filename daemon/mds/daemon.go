@@ -4,6 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"net"
+	"slices"
+	"sync/atomic"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
@@ -17,11 +23,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"net"
-	"slices"
-	"sync/atomic"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -433,7 +434,9 @@ func decodeMDSControl(m message.Message, peer uint8, generation, gid uint64, lim
 		}
 	case peer == uint8(ceph.EntityTypeMon) && m.Type == ceph.MonCommandReplyMessage:
 		var reply MonCommandReply
-		if reply.Result, reply.Status, err = command.CommandReply(m, limit); err == nil {
+		var decoded ceph.Result
+		if decoded, err = command.CommandReply(m, limit); err == nil {
+			reply.Result, reply.Status = decoded.Code, decoded.Message
 			out.CommandReply = &reply
 		}
 	case m.Type == ceph.MgrMapMessage && peer == uint8(ceph.EntityTypeMon):
@@ -578,7 +581,7 @@ func (s *MonitorSession) SendCommand(ctx context.Context, transaction uint64, cm
 	d.Lock()
 	fsid := d.FSIDLocked()
 	d.Unlock()
-	message := command.CommandMessage(false, fsid, cmd, input)
+	message := command.MonCommand(fsid, cmd, input)
 	message.Transaction = transaction
 	size := uint64(len(message.Front)) + uint64(len(message.Data)) + 41
 	if size > uint64(s.limit()) {

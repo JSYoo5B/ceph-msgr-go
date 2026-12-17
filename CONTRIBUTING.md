@@ -28,7 +28,7 @@ fixture job. A local `tools` run already includes it.
 | --- | --- |
 | Build, lint and unit tests | `tools` runs Python tests and validates scenarios. Run `format`, `build` (including vet and the dependency policy), `unit`, `race`, `cluster-free`, `fuzz` (inventory) and `workflows` with `GOTOOLCHAIN=go1.25.0`. |
 | Fixture build and unit checks without a cluster | `fixture-build`, `fixture`, `merge-proof` |
-| Quality tooling tests | `tooling` runs the quality module and the Actions scripts' tests. |
+| Quality tooling tests | `tooling` vets and tests both capture modules and runs the quality module and the Actions scripts' tests. |
 | Lint (module) | `lint .`, `lint integration/fixture`, `lint tools/quality` |
 | Vulnerabilities (scan ID) | `scanner` installs govulncheck. With the same `RUNNER_TEMP`, run `python3 .github/scripts/scan_matrix.py` to replay every `scan` from [Code quality](.github/workflows/code.yml). |
 

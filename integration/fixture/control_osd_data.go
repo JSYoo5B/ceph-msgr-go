@@ -549,7 +549,7 @@ func (c *fixtureCluster) controlOSDXattrRequest(ctx context.Context, out string)
 
 var _ = defineControl("osd-xattr", frozenControlRank(54), (*fixtureCluster).controlOSDXattrRequest)
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-checksum-command.json",

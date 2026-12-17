@@ -240,7 +240,7 @@ class NativeResultTests(unittest.TestCase):
 
     def test_trusted_workflow_captures_expectation_then_gates_process_success(self):
         text = plan.NATIVE_WORKFLOW.read_text(encoding="utf-8")
-        self.assertLess(text.index("ref: ${{ github.workflow_sha }}"), text.index("ref: ${{ inputs.ref }}"))
+        self.assertLess(text.index("ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.workflow_sha }}"), text.index("ref: ${{ inputs.ref }}"))
         self.assertLess(text.index("native_test_results.py\" snapshot"), text.index("sh integration/run.sh"))
         self.assertLess(text.index("sh integration/run.sh"), text.index("native_test_results.py\" verify"))
         self.assertIn('if test "$result" -eq 0; then result=1; fi', text)

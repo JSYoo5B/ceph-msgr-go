@@ -6,8 +6,8 @@ import (
 )
 
 // legacySplitSelectors are the three selectors of two tests each that the
-// capability rows split into one row per test; the legacy admission is
-// evaluated with the selector the new single-test row was split from.
+// capability rows split into one row per test; the joined selectors
+// must remain unavailable to each individual row.
 var legacySplitSelectors = map[string]string{
 	"^TestCephMonMapVersionConnectedKillIntegration$":                      "^TestCephMonMapVersion(ConnectedKill|UnprocessedKill)Integration$",
 	"^TestCephMonMapVersionUnprocessedKillIntegration$":                    "^TestCephMonMapVersion(ConnectedKill|UnprocessedKill)Integration$",

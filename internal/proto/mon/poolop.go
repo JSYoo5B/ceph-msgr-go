@@ -24,7 +24,7 @@ const (
 // and the deprecated session fields are -1/0, as for MMonCommand; the header
 // TID is assigned by Session.Call. name is the pool snapshot name for the
 // *Snap operations; snapid names the unmanaged snapshot to delete.
-func PoolOp(fsid [16]byte, pool uint32, op uint32, snapid uint64, name string) message.Message {
+func PoolOp(fsid ceph.FSID, pool uint32, op uint32, snapid uint64, name string) message.Message {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, 0)
 	e.Raw(fsid[:])
@@ -46,7 +46,9 @@ type PoolOpReplyResult struct {
 }
 
 // DecodePoolOpReply decodes one reply and refuses trailing bytes.
-func DecodePoolOpReply(m message.Message, limit uint32) (PoolOpReplyResult, error) {
+func DecodePoolOpReply(m message.Message, limit uint32) (decoded PoolOpReplyResult, decodeErr error) {
+	defer codec.WrapDecode("PoolOpReply", &decodeErr)
+	limit = codec.Limit(limit)
 	var r PoolOpReplyResult
 	if m.Type != ceph.PoolOpReplyMessage || len(m.Middle) != 0 || len(m.Data) != 0 {
 		return r, message.ErrFrame

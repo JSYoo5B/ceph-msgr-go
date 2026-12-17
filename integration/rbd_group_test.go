@@ -38,7 +38,7 @@ const (
 	rbdGroupSnapStateComplete     = 1 // cls::rbd::GROUP_SNAPSHOT_STATE_COMPLETE
 	rbdSnapshotNamespaceTypeGroup = 1 // cls::rbd::SNAPSHOT_NAMESPACE_TYPE_GROUP
 	// cls_rbd's image_group_add sets RBD_OPERATION_FEATURE_GROUP, and with
-	// it RBD_FEATURE_OPERATIONS (rbd_clone_test.go), on every group member
+	// it RBD_FEATURE_OPERATIONS, on every group member
 	// (ceph/ceph/blob/v20.2.4/src/include/rbd/features.h).
 	rbdOperationFeatureGroup = 1 << 2
 )

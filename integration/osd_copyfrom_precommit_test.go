@@ -373,7 +373,7 @@ func publishAfterCleanups(t *testing.T, publish func()) {
 // an owned replicated pool onto a natively seeded head of another owned
 // replicated pool runs in two chunks under the destination primary's
 // osd_copyfrom_max_chunk lowered to 32 KiB, and the barrier of
-// osd_copyfrom_multichunk_sources_test.go holds it before the second, with
+// the OSD COPY_FROM multichunk sources tests holds it before the second, with
 // one temporary object listed on all three OSDs of the destination PG.
 //
 // The destination primary's commit stall is armed (bdev_inject_crash with a

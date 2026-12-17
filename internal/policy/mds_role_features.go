@@ -2,9 +2,8 @@ package policy
 
 import "github.com/JSYoo5B/ceph-msgr-go/messenger"
 
-// Feature masks of the MDS daemon role's MON, MGR and command sessions (part
-// 1 of the daemon/mds contract), its OSD sessions (part 3), its
-// MDS-peer sessions (part 2) and its CLIENT sessions (part 4). Bit numbers are from
+// Feature masks of the MDS daemon role's MON, MGR and command sessions, its OSD sessions, its
+// MDS-peer sessions and its CLIENT sessions. Bit numbers are from
 // ceph/ceph/blob/v20.2.4/src/include/ceph_features.h; a feature of
 // incarnation 2 also needs bit 57 and one of incarnation 3 bits 57 and 28,
 // which Features always carries. The stock MDS policies these follow are in
@@ -71,8 +70,7 @@ const (
 	MDSCommandMgrRequiredFeatures uint64 = MDSMgrRequiredFeatures
 )
 
-// MDSOSDFeatures is what the MDS role advertises on an OSD session (part 3 of
-// the daemon/mds contract), the session of the stock MDS's Objecter.
+// MDSOSDFeatures is what the MDS role advertises on an OSD session, the session of the stock MDS's Objecter.
 // Beyond the base Features:
 //
 //   - OBJECTLOCATOR (8) and PGID64 (9): they select the MOSDOp v6 and
@@ -98,7 +96,7 @@ const MDSOSDFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<12
 const MDSOSDRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<8 | 1<<9 | 1<<12
 
 // MDSPeerFeatures is what the MDS role advertises on its lossless sessions
-// with MDS peers (part 2), as connector and as acceptor. Beyond the base
+// with MDS peers, as connector and as acceptor. Beyond the base
 // Features:
 //
 //   - UID (0): admission only. A stock MDS requires it of an MDS peer
@@ -113,7 +111,7 @@ const MDSOSDRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<8 | 1<<9 |
 //     maps of MMDSCacheRejoin and MExportCaps, the form those codecs admit.
 //
 // No other bit selects an encoding of a cache or migrator message
-// (internal/proto/mds peer_messages.go).
+// (internal/proto/mds).
 const MDSPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<29
 
 // MDSPeerRequiredFeatures is what the MDS role requires of an MDS peer: the
@@ -122,9 +120,8 @@ const MDSPeerFeatures uint64 = Features | 1<<0 | 1<<9 | 1<<29
 const MDSPeerRequiredFeatures uint64 = messenger.RequiredFeatures | 1<<0 | 1<<9 | 1<<29
 
 // MDSClientFeatures is what the MDS role advertises in SERVER_IDENT to a
-// CLIENT peer (part 4, stateful_server). Beyond the base Features, each bit
-// selects a form the client-traffic codecs implement (internal/proto/mds
-// server_messages.go):
+// CLIENT peer (stateful_server). Beyond the base Features, each bit
+// selects a form the client-traffic codecs implement (internal/proto/mds):
 //
 //   - FLOCK (3) and EXPORT_PEER (37): a stock client writes, and the MDS
 //     writes, MClientCaps 12/1 only with both (messages/MClientCaps.h); the

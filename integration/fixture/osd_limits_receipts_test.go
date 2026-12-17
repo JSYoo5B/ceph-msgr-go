@@ -14,8 +14,8 @@ import (
 
 // osdLimitReceiptNames returns the JSON receipts that the OSD limit native
 // tests read or write in the fixture output directory, taken from the
-// filepath.Join arguments of integration/osd_omap_caps_test.go and
-// integration/osd_xattr_limits_test.go.
+// filepath.Join arguments of TestCephOSDOmapServerCapsIntegration and
+// TestCephOSDXattrServerLimitsIntegration.
 func osdLimitReceiptNames(t *testing.T) []string {
 	t.Helper()
 	var names []string

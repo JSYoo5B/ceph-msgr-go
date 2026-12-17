@@ -134,7 +134,7 @@ func parseMDSFreshOracle(p profile, token, name, identity string, owned map[stri
 		return result, errors.New("MDS fresh native cluster identity differs")
 	}
 	// The oracle describes rank 0. The multi-rank profile also requires its
-	// second active rank and one owned standby (mds_cephfs_ranks.go proves
+	// second active rank and one owned standby (the rank fixture proves
 	// those daemons separately).
 	active, standby := p.mdsFreshTopology()
 	if directory.Epoch == 0 || len(directory.Filesystems) != 1 || directory.Standbys == nil || len(directory.Standbys) != standby || fs.ID < 0 || fs.ID > math.MaxInt32 || fs.ID != status.FilesystemID ||
@@ -694,7 +694,7 @@ func removeOwnedFilesystem(ctx context.Context, cluster *ceph.Container, name st
 	return fmt.Errorf("no owned filesystem %q", name)
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-fresh-cleanup.json",

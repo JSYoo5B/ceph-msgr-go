@@ -30,7 +30,7 @@ import (
 // native action is journaled in rbd-base-owned.json before it is issued and is
 // never reissued; the image goes with the owned pool at cleanup. Image layout,
 // class encodings and lock decoding stay in the test-only consumer
-// (integration/rbd_write_test.go). Native behavior relied upon:
+// (the RBD write tests). Native behavior relied upon:
 // cls/rbd/cls_rbd.cc (set_size, metadata_set/get/list), cls/lock/cls_lock.cc
 // and cls_lock_ops.h, librbd/ImageWatcher.cc (HeaderUpdatePayload),
 // librbd/ImageState.cc (refresh_if_required), librbd/internal.cc
@@ -607,7 +607,7 @@ func (c *fixtureCluster) rbdWriteControl(ctx context.Context, out string, fields
 
 var _ = defineRequestControl("rbd-write", frozenControlRank(12), (*fixtureCluster).rbdWriteControl)
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-write-observe-locked.json",

@@ -59,7 +59,7 @@ const (
 	// rbdMirrorCutWindow is how long the cut daemon is sampled for absent
 	// progress, rbdMirrorSampleEvery the sampling interval and
 	// rbdMirrorCutMinSamples the fewest samples a cut window takes, which
-	// integration/rbd_mirror_test.go and rbd_mirror_journal_test.go require.
+	// the RBD mirror and journal tests require.
 	rbdMirrorCutWindow     = 30 * time.Second
 	rbdMirrorSampleEvery   = 5 * time.Second
 	rbdMirrorCutMinSamples = 4
@@ -219,7 +219,7 @@ type rbdMirrorFixtureReceipt struct {
 	// destination replayed the journal.
 	JournalGroupSnapshot rbdMirrorJournalGroupReceipt `json:"journal_group_snapshot"`
 	// JournalFault is the journal-cut and journal-restore phases', and
-	// Migration the migration phases' (rbd_mirror_journal.go).
+	// Migration the migration phases'.
 	JournalFault rbdMirrorJournalFaultReceipt `json:"journal_fault"`
 	Migration    rbdMirrorMigrationReceipt    `json:"migration"`
 	Cleanup      struct {
@@ -1517,7 +1517,7 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-mirror-receipt.json",

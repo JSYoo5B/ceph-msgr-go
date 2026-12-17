@@ -65,10 +65,10 @@ type nativeRBDJournalEvent struct {
 
 type nativeRBDJournalPlan struct {
 	// JournalOrder is the journal object order the setup created the journal
-	// with, 0 for librbd's default (the trim plan, rbd_journal_trim_test.go).
+	// with, 0 for librbd's default (the trim plan, journal trimming tests).
 	JournalOrder int `json:"journal_order"`
 	// JournalPool is the pool of the journal's data objects in the
-	// erasure-hold plan (rbd_journal_held_test.go), empty otherwise.
+	// erasure-hold plan, empty otherwise.
 	JournalPool  string                  `json:"journal_pool"`
 	Pool         string                  `json:"pool"`
 	BaseImage    string                  `json:"base_image"`
@@ -87,7 +87,7 @@ type nativeRBDJournalPlan struct {
 	ConcurrentEvents      []nativeRBDJournalEvent `json:"concurrent_events"`
 	TakeoverEvents        []nativeRBDJournalEvent `json:"takeover_events"`
 
-	// The consumer plan only (rbd_journal_consumer_test.go): the producer's
+	// The consumer plan only: the producer's
 	// two batches and its laggy-client bound.
 	ProduceEvents           []nativeRBDJournalEvent `json:"produce_events"`
 	LaggyEvents             []nativeRBDJournalEvent `json:"laggy_events"`
@@ -147,7 +147,7 @@ type nativeRBDJournalCLI struct {
 }
 
 type nativeRBDJournal struct {
-	// Split is the multi-PG setup's record (rbd_journal_multi_pg_test.go).
+	// Split is the multi-PG setup's record.
 	Split          *nativeRBDJournalSplit `json:"split"`
 	Action         string                 `json:"action"`
 	RequestID      int64                  `json:"request_id"`
@@ -185,7 +185,7 @@ type nativeRBDJournal struct {
 	Phases         []nativeRBDJournalPhase   `json:"phases"`
 	AioReturns     []int64                   `json:"aio_return_values"`
 	FinalWaitNS    int64                     `json:"final_wait_ns"`
-	// The owner-loss and forced-break actions only (rbd_journal.go).
+	// The owner-loss and forced-break actions only.
 	WriteNS         int64                       `json:"write_ns"`
 	ForceBreak      *nativeRBDJournalForceBreak `json:"force_break"`
 	BlocklistBefore *[]nativeRBDLockBlock       `json:"blocklist_before"`
@@ -197,9 +197,9 @@ type nativeRBDJournal struct {
 		Watchers []nativeRBDWatcher    `json:"watchers"`
 	} `json:"boundary"`
 	// LockLog is the lock state machines' part of librbd's debug log of the
-	// force-break and takeover actions (rbd_journal.go lock_log).
+	// force-break and takeover actions (lock_log).
 	LockLog *nativeRBDJournalLockLog `json:"lock_log"`
-	// The trimming sequence only (rbd_journal_trim_test.go): the
+	// The trimming sequence only: the
 	// disconnect-oracle action's `rbd journal client disconnect`, and the
 	// takeover's wait for its journal trimmer and that trimmer's debug lines.
 	Disconnect *nativeRBDJournalCLI `json:"disconnect"`
@@ -217,7 +217,7 @@ type nativeRBDJournal struct {
 			Text  string `json:"text"`
 		} `json:"lines"`
 	} `json:"trim_log"`
-	// The consumer sequence's producer only (rbd_journal_consumer_test.go):
+	// The consumer sequence's producer only:
 	// its laggy-client debug lines and its published phases.
 	LaggyLog *struct {
 		Matched   int  `json:"matched"`

@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// The OSD role's peering and replication messages (daemon/osd part 2)
+// The OSD role's peering and replication messages
 // compared with native vectors. Regenerate
 // testdata/osd-role-peering-native-provenance.json on a Linux
 // amd64 Docker host with the tools directory mounted writable at /tools and

@@ -33,7 +33,7 @@ type fixtureCluster struct {
 	done       chan struct{}
 	mu         sync.Mutex
 	controlErr error
-	// leases are the daemon pause leases (daemon_lease.go), served by
+	// leases are the daemon pause leases, served by
 	// leaseLoop, which closes leaseDone when it stops.
 	leases    *daemonLeases
 	leaseDone chan struct{}
@@ -68,21 +68,19 @@ type fixtureCluster struct {
 	// cephFSMirror owns the CephFS mirror checkpoint's source filesystem,
 	// destination cluster, mirror daemon and directed source OSD fault.
 	cephFSMirror *cephFSMirrorScope
-	// mgrPeerMDS owns the filesystem and MDS of the MGR peer MDS control
-	// (mgr_peer_mds.go).
+	// mgrPeerMDS owns the filesystem and MDS of the MGR peer MDS control.
 	mgrPeerMDS *mgrPeerMDSScope
-	// mdsRoleFailed are the GIDs the MDS role control failed (mds_role.go).
+	// mdsRoleFailed are the GIDs the MDS role control failed.
 	mdsRoleFailed map[string]bool
 	// mdsRoleFrozen are the GIDs the MDS role control froze and has not
 	// thawed yet.
 	mdsRoleFrozen map[string]bool
-	// mdsRoleFuse owns the ceph-fuse helper of the MDS role's stock client
-	// (mds_role_fuse.go).
+	// mdsRoleFuse owns the ceph-fuse helper of the MDS role's stock client.
 	mdsRoleFuse *mdsRoleFuseScope
-	// mgrVIP owns the MGR VIP helpers and public_addr overrides (mgr_vip.go).
+	// mgrVIP owns the MGR VIP helpers and public_addr overrides.
 	mgrVIP *mgrVIPScope
 	// osdHeartbeat owns the cluster-endpoint cut of the OSD heartbeat
-	// control (osd_heartbeat.go).
+	// control.
 	osdHeartbeat *osdHeartbeatScope
 	// startState is the snapshot recorded once the fixture was ready, before
 	// its control loop started; startStateErr explains a missing snapshot.
@@ -283,7 +281,7 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 	}
 	if p.admits(capOSDFrozenTickets) {
 		// An OSD paused for up to 16 s must still present a decodable
-		// AUTH ticket when it resumes (osd_frozen_tickets.go).
+		// AUTH ticket when it resumes.
 		auth = 120 * time.Second
 	}
 	if p.admits(capOSDLongTickets) {
@@ -297,7 +295,7 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 	}
 	if p.admits(capMONPause) {
 		// A stock MGR keeps the paused MON's session past the pause and then
-		// presents a reclaim proof from before it (mon_pause.go).
+		// presents a reclaim proof from before it.
 		auth = 120 * time.Second
 	}
 	if p.monForcedKillSelected() {
@@ -323,7 +321,7 @@ func fixtureTicketTTLs(p profile) (auth, service time.Duration) {
 // full OSD discards write-ordered ops submitted before the full transition
 // without a reply (ceph/ceph/blob/v20.2.4/src/osd/PrimaryLogPG.cc), and the
 // workers then end unknown. Sparse files reserve no RAM or disk in advance.
-// The soak monitor (integration/osd_soak_monitor_test.go) ends a workload
+// The soak monitor (the OSD soak monitor tests) ends a workload
 // with a capacity verdict before an OSD reaches 70% of this size. Zero leaves
 // the producer's default untouched for every other profile.
 func fixtureOSDBlockSize(p profile) int64 {
@@ -339,7 +337,7 @@ func fixtureOSDBlockSize(p profile) int64 {
 // The soak OSDs' sparse device sizes. Under the steady workload BlueStore
 // metadata (BlueFS/RocksDB) grew by about 100 MiB a minute per OSD until
 // compaction, and in a 30-minute measurement peaked at 1.83 GiB per OSD
-// while object bytes stayed below 1 MiB (#305): 45% of a 4 GiB device, too
+// while object bytes stayed below 1 MiB: 45% of a 4 GiB device, too
 // close to the soak monitor's 70% limit for a workload of an hour. The
 // four-minute pair keeps 4 GiB; a longer workload gets 16 GiB. The files
 // stay sparse, but freed extents are not returned to the host, so the
@@ -394,7 +392,7 @@ func startCluster(ctx context.Context, p profile, out string) (*fixtureCluster, 
 	}
 	if p.admits(capOSDHeartbeat) {
 		// The heartbeat control cuts one OSD's cluster endpoint while its
-		// public endpoint stays (osd_heartbeat.go).
+		// public endpoint stays.
 		networkConfig = networkConfig.WithSeparateClusterNetwork()
 	}
 	if p.mappedIPv6 {
@@ -706,8 +704,8 @@ func (c *fixtureCluster) launch(ctx context.Context, args ...string) error {
 	return nil
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts when they
-// exist. The native oracle worker (integration/cluster.sh) and the relay that
+// saveMetadata collects these public receipts when they
+// exist. The native oracle worker (the cluster runner) and the relay that
 // launch starts write them; each oracle's files are declared on their own.
 var _ = collectDiagnosticFiles(
 	"command-oracle-mgr.json",

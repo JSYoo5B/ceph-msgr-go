@@ -16,7 +16,7 @@ import (
 	"github.com/JSYoo5B/ceph-testcontainers-go/ceph"
 )
 
-// The interrupted-writeback/fencing recipe (issue #10 checkpoint 2) shares the
+// The interrupted-writeback/fencing recipe shares the
 // DATA scope and adds closed controls, admitted only by capability
 // mds-writeback-fence:
 //
@@ -24,7 +24,7 @@ import (
 //     OSD, debug_ms=10/10 then ms_blackhole_client=true, read back from its
 //     admin socket and restored (blackhole first) with readback. debug_ms is
 //     one override.SetDebugLevel window and ms_blackhole_client one config
-//     set/get through the OSD handle's AdminSocket (runtime_config.go). At most two
+//     set/get through the OSD handle's AdminSocket (the runtime config helpers). At most two
 //     drops are issued per run, one at a time: the second only after the
 //     first is restored. Native
 //     Connection::is_blackhole applies ms_blackhole_client to client peers
@@ -59,7 +59,7 @@ var capMDSWritebackFence = defineExclusiveCapability(fixtureMDSCephFSData, "mds-
 	"MDS_FRESH=1 MDS_CEPHFS_DATA=1", nil)
 
 // capMDSWritebackMixed admits the closed native object-bytes view of the
-// mixed-extent writeback recipe (issue #10 checkpoint 2): object-bytes
+// mixed-extent writeback recipe: object-bytes
 // capsnap-file returns, for each planned object of that one file, its
 // existence, size and a SHA-256 digest (whole and per 16 KiB chunk) of its
 // head content, read by the native identity through the python rados
@@ -162,7 +162,7 @@ func (c *fixtureCluster) mdsCephFSDataOSDConfig(ctx context.Context, daemon stri
 
 // mdsCephFSDataOSDApply sets values in the given order, each read back:
 // debug_ms through override.SetDebugLevel, ms_blackhole_client through the
-// OSD handle's AdminSocket (runtime_config.go).
+// OSD handle's AdminSocket (the runtime config helpers).
 func (c *fixtureCluster) mdsCephFSDataOSDApply(ctx context.Context, daemon string, order []string, values map[string]string, readback *map[string]string) error {
 	r, err := c.mdsCephFSDataOSDRuntime(daemon)
 	if err != nil {
@@ -591,7 +591,7 @@ func (c *fixtureCluster) mdsCephFSDataEvict(ctx context.Context, id int64, gid u
 }
 
 // mdsCephFSDataRestoreOSDDrop restores an override still active at cleanup.
-// The one OSD restart of the persistence cell (mds_cephfs_data_osd_restart.go)
+// The one OSD restart of the persistence cell (the MDS CephFS data OSD restart helpers)
 // is admitted only after the drop is restored, so there is no discard path.
 func (c *fixtureCluster) mdsCephFSDataRestoreOSDDrop(ctx context.Context, receipt *mdsCephFSDataCleanup) error {
 	d := c.mdsCephFSData.osdDrop

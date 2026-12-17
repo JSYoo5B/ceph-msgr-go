@@ -24,7 +24,7 @@ import (
 )
 
 // nativeMDSCephFSCharmapEntry is one planned entry of the charmap fixture
-// (integration/fixture/mds_cephfs_charmap.go): its original spelling and
+// (the MDS CephFS charmap helpers): its original spelling and
 // another spelling a stock client resolves to the same entry.
 type nativeMDSCephFSCharmapEntry struct {
 	Name  string `json:"name"`

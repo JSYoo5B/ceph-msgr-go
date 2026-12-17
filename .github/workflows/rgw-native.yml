@@ -88,30 +88,37 @@ jobs:
         run: |
           cp .trusted-gate/tools/native_env.py .trusted-gate/tools/native_pull.py "$RUNNER_TEMP/"
           cp .trusted-gate/tools/rgw_native_gate.py "$RUNNER_TEMP/rgw_native_gate.py"
-          # The Go cache locator; the tested revision may predate it.
-          cp .trusted-gate/tools/go_cache.py "$RUNNER_TEMP/go_cache.py"
           # The gate loads each checkpoint's receipt check from beside it.
           cp .trusted-gate/tools/rgw_native_gate_*.py "$RUNNER_TEMP/"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .go-cache-locator
+          persist-credentials: false
+          sparse-checkout: |
+            tools/go_cache.py
+            .github/actions/go-cache-*/action.yml
+            .github/scripts/ryuk.go
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache: false
       # Read-only: the fixture family is written by Basic CI's fixture job on
       # the default branch (tools/go_cache.py); this job never saves.
-      - name: Locate the Go caches
-        id: go_cache
-        run: python3 "$RUNNER_TEMP/go_cache.py" locate fixture
       - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache
+        uses: ./.go-cache-locator/.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: fixture
+      - name: Stage the reaper image helper
+        run: |
+          cp .go-cache-locator/.github/scripts/ryuk.go "$RUNNER_TEMP/"
+          rm -rf .go-cache-locator
       - name: Record the tested source and prove it equals the immutable archive
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -143,7 +150,8 @@ jobs:
         run: |
           image=$(python3 "$RUNNER_TEMP/native_env.py" image)
           python3 "$RUNNER_TEMP/native_pull.py" fixture docker pull "$image" --directory "$RUNNER_TEMP"
-          python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull testcontainers/ryuk:0.14.0 --directory "$RUNNER_TEMP"
+          ryuk=$(go -C integration/fixture run -mod=readonly "$RUNNER_TEMP/ryuk.go")
+          python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull "$ryuk" --directory "$RUNNER_TEMP"
       - name: Run the selected native test under an exclusive lock
         id: native
         env:

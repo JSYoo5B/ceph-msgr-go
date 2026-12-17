@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -183,16 +184,19 @@ func TestRelayListensBelowEphemeralRangeAndFailsFastOnBind(t *testing.T) {
 func TestCIPrePullsTheTestcontainersReaperWithRetry(t *testing.T) {
 	// The replacement lives in an internal package. Keep checking the actual SDK pin until it exposes a public accessor.
 	image := testcontainers.ReaperDefaultImage //nolint:staticcheck // SA1019: see above.
-	pull := "docker pull " + image
-	// Both jobs that start Testcontainers clusters pre-pull the exact reaper
-	// image this module's Testcontainers version runs. Both jobs are reusable.
-	for _, name := range []string{"platform-checks.yml", "native-scenarios.yml"} {
+	out, err := exec.CommandContext(t.Context(), "go", "run", "-mod=readonly", "../../.github/scripts/ryuk.go").Output()
+	if err != nil || strings.TrimSpace(string(out)) != image {
+		t.Fatalf("reaper helper returned %q, want %s: %v", out, image, err)
+	}
+	const pull = `ryuk=$(go -C integration/fixture run -mod=readonly "$RUNNER_TEMP/ryuk.go")
+          python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull "$ryuk"`
+	for _, name := range []string{"platform-checks.yml", "native-scenarios.yml", "rgw-native.yml"} {
 		data, err := os.ReadFile("../../.github/workflows/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		workflow := string(data)
-		if strings.Count(workflow, pull) != 1 || strings.Count(workflow, "name: Pre-pull the Testcontainers reaper image") != 1 {
+		if strings.Count(workflow, pull) != 1 || strings.Count(workflow, `cp .go-cache-locator/.github/scripts/ryuk.go "$RUNNER_TEMP/"`) != 1 {
 			t.Fatal(name, "must pre-pull the Testcontainers reaper", image)
 		}
 	}

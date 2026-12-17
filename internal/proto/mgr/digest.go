@@ -3,6 +3,7 @@ package mgr
 import (
 	"bytes"
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
@@ -22,6 +23,7 @@ type Digest struct {
 // status followed by health detail. The logical frame limit includes the
 // 41-byte Messenger header. Failure returns no partial digest.
 func DecodeDigest(m message.Message, limit uint32) (digest Digest, err error) {
+	limit = codec.Limit(limit)
 	defer func() {
 		if err != nil {
 			digest = Digest{}
@@ -54,5 +56,5 @@ func EncodeMonMgrDigest(monStatus, health []byte, limit uint32) (message.Message
 	e := codec.NewMonEncoder(limit)
 	e.Bytes(monStatus)
 	e.Bytes(health)
-	return e.Message(ceph.MgrDigestMessage, 1, 1, codec.MonPriorityDefault, nil, nil, limit)
+	return e.Message(codec.Header{Type: ceph.MgrDigestMessage, Version: 1, Compat: 1, Priority: codec.MonPriorityDefault}, nil, nil)
 }

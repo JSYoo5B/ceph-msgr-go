@@ -402,7 +402,7 @@ func (c *fixtureCluster) mdsCephFSConsumerAct(ctx context.Context, id int64, act
 	return nil
 }
 
-// saveMetadata (diagnostics.go) collects the public receipt the CephFS
+// saveMetadata collects the public receipt the CephFS
 // consumer-request test writes into the control directory.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-consumer-requests-results.json",

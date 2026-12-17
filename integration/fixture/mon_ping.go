@@ -63,7 +63,7 @@ func (c *fixtureCluster) prepareMonPing(ctx context.Context, out string) error {
 	return nil
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mon-ping-native-a.json",

@@ -14,11 +14,10 @@ import (
 	"testing"
 )
 
-// Held whole-file FLOCK locks on inodes of a split client reconnect (issue
-// #10). The recipe is the split reconnect of
-// mds_cephfs_multi_reconnect_test.go with exclusive locks held on
+// Held whole-file FLOCK locks on inodes of a split client reconnect. The recipe is the split reconnect of
+// TestCephMDSCephFSMultiReconnectIntegration with exclusive locks held on
 // predetermined split files of the plan. The blob builder is the test-only
-// one of mds_cephfs_heldflock_test.go; the product carries
+// one of the MDS CephFS heldflock tests; the product carries
 // mds.CapReconnect.Flock as opaque bytes and implements no lock policy.
 
 // TestCephMDSCephFSHeldFlockSplitReconnectIntegration holds one lock before
@@ -200,7 +199,7 @@ type splitHeldFlock struct {
 	MinFragments   int    `json:",omitempty"`
 	SharedFragment bool   `json:",omitempty"`
 	// Cut, when set, cuts the connection to the replacement between the
-	// first and the second fragment (mds_cephfs_split_cut_test.go).
+	// first and the second fragment.
 	Cut *splitCutEvidence `json:",omitempty"`
 	// Locks are in acquisition order, which is also the order of the
 	// explicit unlocks.

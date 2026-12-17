@@ -3,11 +3,13 @@ package mgr
 import (
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"slices"
 	"strings"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephmgr "github.com/JSYoo5B/ceph-msgr-go/ceph/mgr"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -231,6 +233,7 @@ type MgrConfigure struct {
 
 // DecodeMgrConfigure reads MMgrConfigure versions 1 through 4.
 func DecodeMgrConfigure(m message.Message, limit uint32) (c MgrConfigure, err error) {
+	limit = codec.Limit(limit)
 	defer func() {
 		if err != nil {
 			c = MgrConfigure{}
@@ -276,6 +279,7 @@ func DecodeMgrConfigure(m message.Message, limit uint32) (c MgrConfigure, err er
 
 // DecodeMgrClose reads the MGR's echo of MMgrClose.
 func DecodeMgrClose(m message.Message, limit uint32) (service, daemon string, err error) {
+	limit = codec.Limit(limit)
 	defer func() {
 		if err != nil {
 			service, daemon = "", ""

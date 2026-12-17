@@ -23,7 +23,7 @@ import (
 )
 
 // nativeMDSCephFSInodePlan is the inode-request plan of the completion
-// fixture (integration/fixture/mds_cephfs_inode_requests.go).
+// fixture (the MDS CephFS inode requests helpers).
 type nativeMDSCephFSInodePlan struct {
 	Dir        string            `json:"dir"`
 	Sub        string            `json:"sub"`

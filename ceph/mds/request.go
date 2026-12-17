@@ -9,34 +9,62 @@ const RequestFlagWantDentry = 2
 
 // Metadata operation codes (CEPH_MDS_OP_*).
 const (
-	OpLookup       uint32 = 0x00100
-	OpGetattr      uint32 = 0x00101
-	OpLookupHash   uint32 = 0x00102
+	// OpLookup is the metadata request code for lookup.
+	OpLookup uint32 = 0x00100
+	// OpGetattr is the metadata request code for getattr.
+	OpGetattr uint32 = 0x00101
+	// OpLookupHash is the metadata request code for lookup hash.
+	OpLookupHash uint32 = 0x00102
+	// OpLookupParent is the metadata request code for lookup parent.
 	OpLookupParent uint32 = 0x00103
-	OpLookupIno    uint32 = 0x00104
-	OpLookupName   uint32 = 0x00105
-	OpSetxattr     uint32 = 0x01105
-	OpRmxattr      uint32 = 0x01106
-	OpSetlayout    uint32 = 0x01107
-	OpSetattr      uint32 = 0x01108
-	OpSetFileLock  uint32 = 0x01109
-	OpGetFileLock  uint32 = 0x00110
+	// OpLookupIno is the metadata request code for lookup ino.
+	OpLookupIno uint32 = 0x00104
+	// OpLookupName is the metadata request code for lookup name.
+	OpLookupName uint32 = 0x00105
+	// OpSetxattr is the metadata request code for setxattr.
+	OpSetxattr uint32 = 0x01105
+	// OpRmxattr is the metadata request code for rmxattr.
+	OpRmxattr uint32 = 0x01106
+	// OpSetlayout is the metadata request code for setlayout.
+	OpSetlayout uint32 = 0x01107
+	// OpSetattr is the metadata request code for setattr.
+	OpSetattr uint32 = 0x01108
+	// OpSetFileLock is the metadata request code for set file lock.
+	OpSetFileLock uint32 = 0x01109
+	// OpGetFileLock is the metadata request code for get file lock.
+	OpGetFileLock uint32 = 0x00110
+	// OpSetDirLayout is the metadata request code for set dir layout.
 	OpSetDirLayout uint32 = 0x0110a
-	OpMknod        uint32 = 0x01201
-	OpLink         uint32 = 0x01202
-	OpUnlink       uint32 = 0x01203
-	OpRename       uint32 = 0x01204
-	OpMkdir        uint32 = 0x01220
-	OpRmdir        uint32 = 0x01221
-	OpSymlink      uint32 = 0x01222
-	OpCreate       uint32 = 0x01301
-	OpOpen         uint32 = 0x00302
-	OpReaddir      uint32 = 0x00305
-	OpLookupSnap   uint32 = 0x00400
-	OpMksnap       uint32 = 0x01400
-	OpRmsnap       uint32 = 0x01401
-	OpLssnap       uint32 = 0x00402
-	OpRenamesnap   uint32 = 0x01403
+	// OpMknod is the metadata request code for mknod.
+	OpMknod uint32 = 0x01201
+	// OpLink is the metadata request code for link.
+	OpLink uint32 = 0x01202
+	// OpUnlink is the metadata request code for unlink.
+	OpUnlink uint32 = 0x01203
+	// OpRename is the metadata request code for rename.
+	OpRename uint32 = 0x01204
+	// OpMkdir is the metadata request code for mkdir.
+	OpMkdir uint32 = 0x01220
+	// OpRmdir is the metadata request code for rmdir.
+	OpRmdir uint32 = 0x01221
+	// OpSymlink is the metadata request code for symlink.
+	OpSymlink uint32 = 0x01222
+	// OpCreate is the metadata request code for create.
+	OpCreate uint32 = 0x01301
+	// OpOpen is the metadata request code for open.
+	OpOpen uint32 = 0x00302
+	// OpReaddir is the metadata request code for readdir.
+	OpReaddir uint32 = 0x00305
+	// OpLookupSnap is the metadata request code for lookup snap.
+	OpLookupSnap uint32 = 0x00400
+	// OpMksnap is the metadata request code for mksnap.
+	OpMksnap uint32 = 0x01400
+	// OpRmsnap is the metadata request code for rmsnap.
+	OpRmsnap uint32 = 0x01401
+	// OpLssnap is the metadata request code for lssnap.
+	OpLssnap uint32 = 0x00402
+	// OpRenamesnap is the metadata request code for renamesnap.
+	OpRenamesnap uint32 = 0x01403
 )
 
 // FilePath is the filepath encoding: a base inode (0 for a purely relative

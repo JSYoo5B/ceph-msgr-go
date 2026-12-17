@@ -18,7 +18,7 @@ import (
 )
 
 // vipReceipt is the receipt of one mgr-vip request
-// (integration/fixture/mgr_vip.go, which documents every field).
+// (the MGR VIP helpers, which document every field).
 type vipReceipt struct {
 	Label      string `json:"label"`
 	Action     string `json:"action"`
@@ -198,7 +198,7 @@ func vipTrigger(lines []vipClientLine, since time.Time, endpoint string) (string
 
 // TestCephMgrVIPIntegration asks whether a stock MGR publishes a VIP it
 // owns in the MgrMap, and whether a stock OSD's authenticated reports
-// follow the VIP to a replacement MGR (#140), on the disposable one-OSD,
+// follow the VIP to a replacement MGR, on the disposable one-OSD,
 // two-MGR container fixture, IPv4, msgr2 only.
 //
 // Source (pinned ceph/ceph/blob/v20.2.4/src/mgr/DaemonServer.cc and

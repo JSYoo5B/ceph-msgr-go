@@ -4,6 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
@@ -14,13 +22,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"net/netip"
-	"slices"
-	"strings"
-	"sync"
-	"testing"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/clienttest"
@@ -569,7 +570,7 @@ func TestMDSPeerMessageKeepsItsArrivalIdentity(t *testing.T) {
 
 // A cache message the pinned encoder would not write is refused on
 // receipt: not acknowledged, and the peer ends wrapping
-// ErrMalformedMessage. The sender's handle is uncertain.
+// message.ErrFrame. The sender's handle is uncertain.
 //
 //spec:unit MDS daemon peer and client sessions
 func TestMDSPeerRefusesMalformedMessages(t *testing.T) {
@@ -589,7 +590,7 @@ func TestMDSPeerRefusesMalformedMessages(t *testing.T) {
 		t.Fatalf("first message %+v", in)
 	}
 	_, err = server.Next(daemontest.Bounded(t))
-	if !errors.Is(err, ErrPeerExpired) || !errors.Is(err, control.ErrMalformedMessage) || !errors.Is(err, cephmds.ErrPeerMessageVersion) {
+	if !errors.Is(err, ErrPeerExpired) || !errors.Is(err, message.ErrFrame) || !errors.Is(err, cephmds.ErrPeerMessageVersion) {
 		t.Fatal("refused message", err)
 	}
 	var unknown *messenger.OutcomeUnknownError
@@ -906,7 +907,7 @@ func TestMDSClientSessionChecksTheReconnectVersion(t *testing.T) {
 	if err := check(v5, 1); err != nil {
 		t.Fatal("v5 reconnect", err)
 	}
-	if err := check(v3, 1); !errors.Is(err, cephmds.ErrServerMessageVersion) || !errors.Is(err, control.ErrMalformedMessage) {
+	if err := check(v3, 1); !errors.Is(err, cephmds.ErrServerMessageVersion) || !errors.Is(err, message.ErrFrame) {
 		t.Fatal("v3 reconnect after MULTI_RECONNECT", err)
 	}
 	if err := check(v3, 2); err != nil {

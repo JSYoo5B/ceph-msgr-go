@@ -19,7 +19,7 @@ import (
 
 // The osd-heartbeat control replays the fixture provider's cluster-network
 // heartbeat recipe (ceph-testcontainers-go v1.0.1,
-// internal/integration/osd_heartbeat_topology_integration_helpers_test.go
+// the OSD heartbeat topology integration test helpers
 // and docs/guides/fault-injection.md) through the provider's public API on
 // this fixture's three OSDs, which its capability gives a separate cluster
 // network (ceph.NetworkConfig.WithSeparateClusterNetwork; the provider

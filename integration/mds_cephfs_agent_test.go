@@ -327,7 +327,7 @@ type cephfsFlushHold struct {
 // being flushed (Flushing, as flushing_caps) and, while Buffered, data held
 // as the native ObjectCacher holds it (FILE_BUFFER in use). WriteBack writes
 // the buffered data to the OSDs; it runs without the agent lock after Hold.
-// A writeback that does not complete sets Latch (mds_cephfs_writeback_test.go):
+// A writeback that does not complete sets Latch (TestCephFSWritebackLedgerClassifiesAndBoundsMetadata):
 // the data stays buffered and only an explicit decision resolves it.
 type cephfsDirtyFile struct {
 	Ino             uint64
@@ -815,7 +815,7 @@ func (a *cephfsCapAgent) handleCapsLocked(e mds.SessionEvent) {
 			// look like no change and go unacknowledged, and the reply
 			// applied afterwards would restore them (add_update_cap with an
 			// older sequence): the MDS then waits for the acknowledgement
-			// with the lock transition unfinished (#273).
+			// with the lock transition unfinished.
 			r.Note = fmt.Sprintf("deferred until the reply that issued seq %d is applied (tracked %d)", m.IssueSeq, c.IssueSeq)
 			a.pending = append(a.pending, e)
 			a.recordLocked(r)

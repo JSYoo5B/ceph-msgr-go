@@ -5,11 +5,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
+
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"strings"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -23,14 +24,16 @@ type PoolOpKind uint32
 const (
 	// PoolSnapshotCreate and PoolSnapshotRemove name a pool snapshot; they
 	// fail with EINVAL on a pool in self-managed snapshot mode.
-	PoolSnapshotCreate PoolOpKind = PoolOpKind(mon.PoolOpCreateSnap)
-	PoolSnapshotRemove PoolOpKind = PoolOpKind(mon.PoolOpDeleteSnap)
+	PoolSnapshotCreate PoolOpKind = PoolOpKind(0x11)
+	// PoolSnapshotRemove removes a named pool snapshot.
+	PoolSnapshotRemove PoolOpKind = PoolOpKind(0x12)
 	// SelfManagedSnapshotCreate allocates the next self-managed snapshot id
 	// and returns it in the reply data; SelfManagedSnapshotRemove deletes
 	// the id in PoolOpRequest.Snapshot. Both fail with EINVAL on a pool in
 	// pool-snapshot mode.
-	SelfManagedSnapshotCreate PoolOpKind = PoolOpKind(mon.PoolOpCreateUnmanagedSnap)
-	SelfManagedSnapshotRemove PoolOpKind = PoolOpKind(mon.PoolOpDeleteUnmanagedSnap)
+	SelfManagedSnapshotCreate PoolOpKind = PoolOpKind(0x21)
+	// SelfManagedSnapshotRemove removes a self-managed snapshot by ID.
+	SelfManagedSnapshotRemove PoolOpKind = PoolOpKind(0x22)
 )
 
 // MaxPoolSnapshotName bounds a pool snapshot name sent by PoolOp.
@@ -73,7 +76,7 @@ func (e *PoolOpError) Error() string { return fmt.Sprintf("ceph: pool op result 
 // command, notably self-managed snapshot id allocation for RBD). The paxos
 // version is zero, so the MON does not wait for a newer map first. ctx bounds
 // only the local wait: after transmission a cancelled wait or lost session
-// returns an messenger.OutcomeUnknownError, because the MON may have allocated the id
+// returns a messenger.OutcomeUnknownError, because the MON may have allocated the id
 // or changed the snapshot; the operation is never replayed. Allocating twice
 // allocates two ids. The MON requires its pool-op capabilities for the
 // identity (MON "osd" write, or the unmanaged-snapshot rule for self-managed
@@ -108,47 +111,18 @@ func (c *Client) PoolOp(ctx context.Context, request PoolOpRequest) (PoolOpResul
 	default:
 		return result, osd.ErrRequest
 	}
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
 	if request.Pool > math.MaxInt32 {
 		return result, osd.ErrRequest
 	}
-	select {
-	case c.core.Calls <- struct{}{}:
-		defer func() { <-c.core.Calls }()
-	case <-ctx.Done():
-		return result, ctx.Err()
-	case <-c.core.Ctx.Done():
-		return result, messenger.ErrClosed
-	}
-	if err := ctx.Err(); err != nil {
+	if err := c.core.AcquireCall(ctx, nil); err != nil {
 		return result, err
 	}
-	if c.core.Ctx.Err() != nil {
-		return result, messenger.ErrClosed
-	}
+	defer c.core.ReleaseCall()
 	c.core.Mu.Lock()
 	fsid := c.core.FSID
 	c.core.Mu.Unlock()
 	msg := mon.PoolOp(fsid, request.Pool, uint32(request.Op), request.Snapshot, request.Name)
-	var s *messenger.Session
-	var reply message.Message
-	var err error
-	for {
-		if s, err = c.core.Monitor(ctx); err != nil {
-			return result, err
-		}
-		reply, err = s.Call(ctx, msg)
-		var unknown *messenger.OutcomeUnknownError
-		if errors.Is(err, messenger.ErrRetired) && !errors.As(err, &unknown) {
-			continue
-		}
-		break
-	}
+	s, reply, err := c.core.CallMonitor(ctx, msg)
 	if err != nil {
 		return result, err
 	}

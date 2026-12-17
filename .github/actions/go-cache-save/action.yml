@@ -1,0 +1,26 @@
+name: Save Go caches
+description: Publish the located paths after an authorized restore and successful checks
+inputs:
+  key:
+    description: Exact key
+    required: true
+  path:
+    description: Module and build cache paths
+    required: true
+  trim:
+    description: Trim old build entries for revision families
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Trim old entries from the Go build cache
+      if: inputs.trim == 'true'
+      shell: bash
+      env:
+        GO_CACHE_PATHS: ${{ inputs.path }}
+      run: python3 "$GITHUB_ACTION_PATH/../../../tools/go_cache.py" trim "$RUNNER_TEMP/go-cache-census.json"
+    - name: Save the Go caches from the default branch
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}

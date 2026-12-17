@@ -4,10 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,6 +11,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -145,7 +146,7 @@ func TestCephDigestIntegration(t *testing.T) {
 	t.Cleanup(func() { _ = stream.Close() })
 	baseline := waitDigest(t, ctx, stream, func(status, health map[string]any) bool { return status["name"] == initialName })
 	verifyNativeDigest(t, ctx, controlDir, "initial", baseline)
-	if _, err := c.WatchDigest(ctx, control.DigestOptions{}); !errors.Is(err, control.ErrDigestWatchActive) {
+	if _, err := c.WatchDigest(ctx, control.DigestOptions{}); !errors.Is(err, control.ErrWatchActive) {
 		t.Fatal("second digest watch acquired the slot", err)
 	}
 	stopHeld()

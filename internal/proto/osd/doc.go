@@ -1,5 +1,6 @@
-// Package osd implements the bounded Tentacle wire codecs for explicitly
-// targeted object requests. It does not discover or route objects.
+// Package osd implements the bounded Tentacle wire codecs for object requests,
+// server replies, peering, replication, EC sub-operations, heartbeat,
+// daemon control and MON service messages. It does not discover or route objects.
 //
 // The codecs are implemented independently in Go.
 // Wire format and semantics were determined from Ceph v20.2.4

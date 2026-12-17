@@ -13,7 +13,7 @@ import (
 // rbdJournalConsumerHeaderReads are the journal header reads of a compared
 // consumer stage: the mutable metadata, the client list and the three
 // registered clients, with the inputs the producer's exec used
-// (rbd_journal.go journal_calls).
+// (journal_calls).
 func rbdJournalConsumerHeaderReads(goClient, oracle string) []rbdJournalTrimHeaderRead {
 	return []rbdJournalTrimHeaderRead{{"get_minimum_set", ""}, {"get_active_set", ""}, {"client_list", hex.EncodeToString(rbdJournalClientListInput())},
 		{"get_client", hex.EncodeToString(rbdString(""))}, {"get_client", hex.EncodeToString(rbdString(goClient))}, {"get_client", hex.EncodeToString(rbdString(oracle))}}

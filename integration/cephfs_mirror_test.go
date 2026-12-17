@@ -368,7 +368,7 @@ func judgeCephFSMirrorCleanup(r cephFSMirrorReceipt) error {
 }
 
 // TestCephCephFSMirrorPathRecoveryIntegration is the local CephFS
-// snapshot-mirror checkpoint (issue #14, task T3), the counterpart of
+// snapshot-mirror checkpoint, the counterpart of
 // TestCephRBDMirrorPathRecoveryIntegration. The fixture's single-BlueStore
 // cluster is the source: the fixture creates an owned filesystem on it,
 // starts an owned destination cluster with its own filesystem, and one

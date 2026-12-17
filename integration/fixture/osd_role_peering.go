@@ -3,7 +3,7 @@ package main
 import "context"
 
 // capOSDRolePeering admits the OSD role's peering and replication
-// acceptance (integration/osd_role_peering_test.go) on the ordinary one-OSD
+// acceptance (the OSD role peering tests) on the ordinary one-OSD
 // container fixture. Its test boots an extra OSD identity served by a Go OSD
 // daemon on the test host, adds it to the default CRUSH root with weight 0
 // (CRUSH maps no PG to it), creates a size-2 pool whose one PG an explicit

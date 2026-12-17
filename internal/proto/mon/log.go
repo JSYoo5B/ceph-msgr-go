@@ -2,8 +2,10 @@ package mon
 
 import (
 	"fmt"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -14,6 +16,7 @@ import (
 // implemented. Newer compatible envelopes may append fields. A batch contains
 // at most 65536 entries; malformed input returns no partially decoded entries.
 func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err error) {
+	limit = codec.Limit(limit)
 	defer func() {
 		if err != nil {
 			batch = cephmon.LogBatch{}
@@ -45,10 +48,10 @@ func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err err
 			RankType: p.U8(), RankNumber: int64(p.U64()),
 		}
 		// An entry without addresses, like an empty batch, decodes as nil.
-		if entry.Addresses = ceph.DecodeAddresses(p); len(entry.Addresses) == 0 {
+		if entry.Addresses = codec.DecodeAddresses(p); len(entry.Addresses) == 0 {
 			entry.Addresses = nil
 		}
-		entry.Seconds, entry.Nanoseconds = p.U32(), p.U32()
+		entry.Stamp.Seconds, entry.Stamp.Nanoseconds = p.U32(), p.U32()
 		entry.Sequence = p.U64()
 		entry.Priority = p.U16()
 		entry.Message, entry.Channel = p.String(), p.String()

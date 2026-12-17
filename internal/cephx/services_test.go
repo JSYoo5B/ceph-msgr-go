@@ -15,10 +15,10 @@ import (
 // Independently constructed service requests and replies follow pinned Ceph
 // v20.2.4 (7f793731f1b39eb4f465e960113d2363c311b964):
 // OSD/MGR/AUTH are 0x04/0x10/0x20, and Authenticate v3 ends in other_keys.
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/include/msgr.h#L91-L96
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/cephx/CephxProtocol.h#L176-L202
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/include/msgr.h#L91-L96
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/cephx/CephxProtocol.h#L176-L202
 // MON returns the requested non-AUTH services under the AUTH session key:
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/cephx/CephxServiceHandler.cc#L329-L358
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/auth/cephx/CephxServiceHandler.cc#L329-L358
 
 func assertServiceRequest(t *testing.T, c *Client, services uint32) {
 	t.Helper()

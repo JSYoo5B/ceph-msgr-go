@@ -55,7 +55,7 @@ import (
 // one pending append, and watch pings while replies are withheld.
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 
 // rbdJournalLostAppendThreshold is the write size the undecoded gate binds
 // to. The append frame is the only write of the subject that reaches it.
@@ -324,17 +324,17 @@ type rbdJournalLostAppendRecord struct {
 	// OwnerLoss is set in the owner-loss and forced-break variants only.
 	OwnerLoss *rbdJournalOwnerLoss
 	// ForcedPending is set in the forced-break variant with held appends
-	// (rbd_journal_forced_break_pending_test.go) only.
+	// only.
 	ForcedPending *rbdJournalForcedPending
 	// Inflight is set in the forced-break variant with an append whose reply
-	// is in flight (rbd_journal_forced_break_inflight_test.go) only.
+	// is in flight only.
 	Inflight *rbdJournalForcedInflight
-	// Trim is set in the trimming variant (rbd_journal_trim_test.go) only.
+	// Trim is set in the trimming variant only.
 	Trim *rbdJournalTrim
-	// Held is set in the held-request variants (rbd_journal_held_test.go)
+	// Held is set in the held-request variants
 	// only.
 	Held *rbdJournalHeld
-	// Consumer is set in the consumer variant (rbd_journal_consumer_test.go)
+	// Consumer is set in the consumer variant
 	// only.
 	Consumer *rbdJournalConsumer
 }
@@ -878,8 +878,8 @@ func TestCephRBDJournalPrimaryChangeIntegration(t *testing.T) {
 }
 
 // runRBDJournalLostAppend runs one variant: rbdJournalVariantLostAppend,
-// PrimaryChange, OwnerLoss (rbd_journal_owner_loss_test.go), ForcedBreak or
-// ForcedBreakPending (rbd_journal_forced_break_pending_test.go); the last two
+// PrimaryChange, OwnerLoss (the RBD journal owner loss tests), ForcedBreak or
+// ForcedBreakPending (TestCephRBDJournalForcedBreakPendingIntegration); the last two
 // withhold no reply.
 func runRBDJournalLostAppend(t *testing.T, variant string) {
 	primaryChange, ownerLoss, forced := variant == rbdJournalVariantPrimaryChange, variant == rbdJournalVariantOwnerLoss, variant == rbdJournalVariantForcedBreak

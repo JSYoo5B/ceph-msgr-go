@@ -6,7 +6,6 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
@@ -22,7 +21,7 @@ func TestSubscribeItemsWritesMapOrderAndRefusesRepeats(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	for _, items := range [][]cephmon.SubscribeItem{{{What: ""}}, {{What: "a"}, {What: "a"}}, make([]cephmon.SubscribeItem, MaxSubscribeItems+1)} {
-		if _, err := SubscribeItems(items, "", 0); !errors.Is(err, codec.ErrDaemonClientContent) {
+		if _, err := SubscribeItems(items, "", 0); !errors.Is(err, ceph.ErrDaemonClientContent) {
 			t.Fatal(items, err)
 		}
 	}

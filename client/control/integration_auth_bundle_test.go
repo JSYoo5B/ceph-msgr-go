@@ -20,7 +20,7 @@ import (
 
 // epochAuthBundleRequest is the cold client's frozen record of its first
 // rejected MGR authentication in the fixture's collect-auth-bundle schema
-// (integration/fixture/auth_bundle.go). Ticket labels are the trace's opaque
+// (the auth bundle helpers). Ticket labels are the trace's opaque
 // run-scoped HMACs; no key, ticket or proof is included.
 type epochAuthBundleRequest struct {
 	Label      string `json:"label"`

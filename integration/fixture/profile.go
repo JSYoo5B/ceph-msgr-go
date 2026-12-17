@@ -48,7 +48,7 @@ type profile struct {
 	osdStore, osdReplicas                                            string
 	stressDuration, testRun, testTimeout, diagnostics                string
 	// capabilities are the declared fixture capabilities in canonical
-	// (sorted, comma-separated) form; capability.go admits their modes.
+	// (sorted, comma-separated) form; the capability helpers admit their modes.
 	capabilities string
 	// defaultRun is the selection of the fixture this profile starts, which
 	// testRun equals unless a capability admits one exact test instead.
@@ -57,17 +57,16 @@ type profile struct {
 	osdSoak string
 	// sourceSHA is the controller's tested revision for workload receipts.
 	sourceSHA string
-	// sequence holds the space-separated selectors of a fixture sequence
-	// (sequence.go), whose union testRun is; empty for one row.
+	// sequence holds the space-separated selectors of a fixture sequence, whose union testRun is; empty for one row.
 	sequence string
 	// rgwNative routes the row to one dedicated RGW checkpoint of this
-	// module (rgw_native_route.go) instead of the controller's fixture.
+	// module instead of the controller's fixture.
 	rgwNative bool
 	// monFreeze opts in to the connected-MON freeze tests, which can leave the
 	// OSD on an old OSDMap (an unexplained fixture failure; see
-	// integration/mon_connected_stall_test.go).
+	// the mon connected stall test helpers).
 	monFreeze optionalFlag
-	// inputs holds the inputs declared with defineInput (input.go), the one
+	// inputs holds the inputs declared with defineInput, the one
 	// field for all of them. The fields above are frozen: a new input is
 	// declared beside the code that reads it and becomes no field.
 	inputs string
@@ -116,7 +115,7 @@ func loadEnvironmentProfile(environ []string) (profile, error) {
 }
 
 // loadProfile reads one row's fixture profile, or a sequence of rows that
-// share it (CEPH_MSGR_TEST_SEQUENCE, sequence.go).
+// share it (CEPH_MSGR_TEST_SEQUENCE, the sequence helpers).
 func loadProfile(getenv func(string) string) (profile, error) {
 	if sequence := getenv(sequenceEnv); sequence != "" {
 		return loadSequenceProfile(getenv, sequence)
@@ -316,7 +315,7 @@ func admitSingleProfile(p profile, getenv func(string) string) (profile, error) 
 	// minutes; an explicit CEPH_MSGR_TEST_TIMEOUT still wins. This static
 	// value bounds a run without a job deadline and each test of a fixture
 	// sequence; under a native CI job's deadline the default selection is
-	// bounded by the job instead (job_budget.go).
+	// bounded by the job instead.
 	if p.osd && getenv("CEPH_MSGR_TEST_TIMEOUT") == "" {
 		p.testTimeout = "30m"
 	}
@@ -348,7 +347,7 @@ func admitSingleProfile(p profile, getenv func(string) string) (profile, error) 
 	if p.mdsFresh {
 		selected = "^TestCephMDSFreshIntegration$"
 		// The session retry acceptance raises the owned MDS's debug_ms and
-		// is admitted only by its capability (mds_fresh_messenger_log.go).
+		// is admitted only by its capability.
 		admitted := p.admitsExclusive(fixtureMDSFresh)
 		if p.mdsCommands {
 			selected = "^TestCephMDSCommandsIntegration$"

@@ -3,15 +3,16 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 )
 
 // TestCephKeyringIntegration checks the selected identity against independent
@@ -62,7 +63,7 @@ func TestCephKeyringIntegration(t *testing.T) {
 		func() {
 			defer cleanuptest.Close(client)
 			state := client.Snapshot()
-			if state.GlobalID == 0 || state.GlobalID == previousID || state.FSID.String() != options.ExpectedFSID {
+			if state.GlobalID == 0 || state.GlobalID == previousID || state.FSID != options.ExpectedFSID {
 				t.Fatal("keyring identity did not establish a distinct admitted client", state)
 			}
 			previousID = state.GlobalID

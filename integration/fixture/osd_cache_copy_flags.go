@@ -185,7 +185,7 @@ func parseCacheCopyFlagsTiers(raw []byte, base, tier string) (cacheCopyFlagsTier
 	return state, nil
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-cache-copy-flags-command.json",

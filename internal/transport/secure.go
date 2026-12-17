@@ -85,6 +85,8 @@ func (r *Reader) EnableSecure(key, nonce []byte) error {
 	}
 	return err
 }
+
+// EnableSecure installs the outbound key and nonce once after AUTH_DONE. A failed or secure writer refuses the transition.
 func (w *Writer) EnableSecure(key, nonce []byte) error {
 	if w.crypto != nil || w.err != nil {
 		return errors.New("ceph messenger: invalid secure transition")

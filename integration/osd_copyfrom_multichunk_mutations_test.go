@@ -20,7 +20,7 @@ import (
 // Multi-chunk COPY_FROM and COPY_FROM2 sources mutated between two chunks
 // other than by a data write: an OMAP edit of the source head, the removal
 // of the head and the removal of the snapshot a copy reads. The barrier is
-// that of osd_copyfrom_multichunk_sources_test.go (holdAtChunk): the source
+// that of the OSD COPY_FROM multichunk sources tests (holdAtChunk): the source
 // primary is frozen while each copy-get is in flight, pauserd is set before
 // it is resumed, and the next copy-get stays paused and unsent with one
 // temporary object listed on every OSD of the destination PG. The pinned
@@ -332,7 +332,7 @@ func pinCopy(request *osd.Request, pinned bool, version uint64) uint64 {
 }
 
 // For COPY_FROM and COPY_FROM2, an unversioned copy of the three-chunk OMAP
-// source of osd_copyfrom_multichunk_sources_test.go (32 KiB of data, one
+// source of the OSD COPY_FROM multichunk sources tests (32 KiB of data, one
 // xattr, a header and 48 entries) onto a natively seeded destination is held
 // before its third chunk, in the middle of the OMAP: the held copy-get
 // asserts the source version and continues from the 33rd entry's key
@@ -535,7 +535,7 @@ func copyRemovalAnswer(removal string, cloneUser uint64) (int32, uint64) {
 // The pinned variants follow. Not verified: a removal before the first
 // chunk, a trimmed clone (it is -ENOENT by find_object_context as well) and
 // the legacy one-PG pools when their primaries coincide. The same cells on an
-// erasure-coded source are in osd_erasure_copyfrom_snapshots_test.go.
+// erasure-coded source are in the OSD erasure COPY_FROM snapshots tests.
 //
 //scenario:row osd.aes.ip4.crc.host.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourceremoval key=aes service=aes mode=crc family=4 stress= runtime=host osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8
 //scenario:row osd.aes256k.ip6.container.osd-store-bluestore.osd-replicas-3.osd-profile-replicated-pg-v8.t-osdcopyfromchunksourceremoval key=aes256k service=aes256k family=6 stress= runtime=container osd=1 osd_store=bluestore osd_replicas=3 osd_profile=replicated-pg-v8

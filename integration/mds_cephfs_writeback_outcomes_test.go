@@ -20,8 +20,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
 
-// Test-only consumer bookkeeping of the further interrupted-writeback cells of
-// issue #10 checkpoint 2: a reply withheld after the OSD applied the write, a
+// Test-only consumer bookkeeping of the further interrupted-writeback cells: a reply withheld after the OSD applied the write, a
 // consumer write applied in part, two writers on one file, an uncertain
 // metadata flush of the confirmed prefix across an MDS restart, eviction with
 // a later confirmed extent in place and an OSD restart. Which bytes count as

@@ -11,7 +11,7 @@ import (
 )
 
 // osdPathAdmitted asks the fixture whether this run admits capability
-// (integration/fixture/osd_path_admission.go). A broad suite that also
+// (the OSD path admission helpers). A broad suite that also
 // selects a test of these capabilities does not admit it.
 func osdPathAdmitted(t *testing.T, ctx context.Context, capability string) bool {
 	t.Helper()

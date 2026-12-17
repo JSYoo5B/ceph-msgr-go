@@ -2,9 +2,11 @@ package mon
 
 import (
 	"bytes"
+	"testing"
+
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/prototest"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"testing"
 )
 
 func TestHostnameRequestsIndependentVectors(t *testing.T) {
@@ -18,18 +20,18 @@ func TestHostnameRequestsIndependentVectors(t *testing.T) {
 			literal string
 			version uint16
 		}{
-			{"maps", Subscribe(0x11223344, 0x55667788, host.value), `02000000
+			{"maps", mustSubscribe(t, host.value, cephmon.SubscribeItem{What: "monmap", Start: 0x11223344}, cephmon.SubscribeItem{What: "mgrmap", Start: 0x55667788}), `02000000
 06000000 6d67726d6170 8877665500000000 00
 06000000 6d6f6e6d6170 4433221100000000 00 ` + host.literal, 3},
-			{"logs", LogSubscribe("debug", 0x1122334455667788, host.value), `03000000
+			{"logs", mustSubscribe(t, host.value, ControlItems(cephmon.SubscribeItem{What: "log-debug", Start: 0x1122334455667788})...), `03000000
 09000000 6c6f672d6465627567 8877665544332211 00
 06000000 6d67726d6170 0000000000000000 00
 06000000 6d6f6e6d6170 0000000000000000 00 ` + host.literal, 3},
-			{"config", ConfigSubscribe(host.value), `03000000
+			{"config", mustSubscribe(t, host.value, ControlItems(cephmon.SubscribeItem{What: "config", Start: 0})...), `03000000
 06000000 636f6e666967 0000000000000000 00
 06000000 6d67726d6170 0000000000000000 00
 06000000 6d6f6e6d6170 0000000000000000 00 ` + host.literal, 3},
-			{"digest", DigestSubscribe(host.value), `03000000
+			{"digest", mustSubscribe(t, host.value, ControlItems(cephmon.SubscribeItem{What: "mgrdigest", Start: 0})...), `03000000
 09000000 6d6772646967657374 0000000000000000 00
 06000000 6d67726d6170 0000000000000000 00
 06000000 6d6f6e6d6170 0000000000000000 00 ` + host.literal, 3},
@@ -50,4 +52,13 @@ func TestHostnameRequestsIndependentVectors(t *testing.T) {
 			})
 		}
 	}
+}
+
+func mustSubscribe(t *testing.T, host string, items ...cephmon.SubscribeItem) message.Message {
+	t.Helper()
+	m, err := SubscribeItems(items, host, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }

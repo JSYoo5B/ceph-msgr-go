@@ -4,18 +4,19 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
 // Assemble the pinned MMonCommandAck/MMgrCommandReply payload layout directly,
-// rather than using CommandMessage or the command reply decoder as an oracle.
+// rather than using the command builders or the command reply decoder as an oracle.
 func commandReplyPayload(mon bool, code int32, status string, commands ...string) []byte {
 	var front []byte
 	if mon {
@@ -60,11 +61,11 @@ func TestCommandReplyUsesConfiguredFrameLimit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			code, text, err := command.CommandReply(got, frameLimit)
-			if err != nil || code != -22 || text != status || !bytes.Equal(got.Data, data) {
-				t.Fatalf("valid bounded reply lost its server result: code=%d status-length=%d err=%v", code, len(text), err)
+			decoded, err := command.CommandReply(got, frameLimit)
+			if err != nil || decoded.Code != -22 || decoded.Message != status || !bytes.Equal(got.Data, data) {
+				t.Fatalf("valid bounded reply lost its server result: code=%d status-length=%d err=%v", decoded.Code, len(decoded.Message), err)
 			}
-			if _, _, err := command.CommandReply(got, wire.DefaultLimit); !errors.Is(err, wire.ErrLimit) {
+			if _, err := command.CommandReply(got, wire.DefaultLimit); !errors.Is(err, wire.ErrLimit) {
 				t.Fatal("smaller configured limit was ignored", err)
 			}
 		})
@@ -74,13 +75,13 @@ func TestCommandReplyUsesConfiguredFrameLimit(t *testing.T) {
 func TestCommandReplyRejectsTruncatedEchoedCommand(t *testing.T) {
 	front := commandReplyPayload(true, 0, "ok", "echo")
 	m := message.Message{Type: ceph.MonCommandReplyMessage, Version: 1, Front: front[:len(front)-1]}
-	if _, _, err := command.CommandReply(m, 32<<20); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if _, err := command.CommandReply(m, 32<<20); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal("truncated command was accepted", err)
 	}
 	// A permitted frame size still bounds the nested command length.
 	commandLengthOffset := len(front) - len("echo") - 4
 	binary.LittleEndian.PutUint32(m.Front[commandLengthOffset:], (32<<20)+1)
-	if _, _, err := command.CommandReply(m, 32<<20); !errors.Is(err, wire.ErrLimit) {
+	if _, err := command.CommandReply(m, 32<<20); !errors.Is(err, wire.ErrLimit) {
 		t.Fatal("oversized nested command was accepted", err)
 	}
 }

@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 
+	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 
 	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/client"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mon"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/maps"
@@ -49,7 +50,7 @@ type MapStream struct {
 	startEpoch uint64
 	limit      uint64
 
-	// Protected by client.mu.
+	// Protected by core.Mu.
 	source, observed *messenger.Session
 	queue            []queuedOSDMap
 	bufferedBytes    uint64
@@ -121,17 +122,7 @@ func (s *MapStream) stopLocked(err error) bool {
 }
 
 func (s *MapStream) stop(err error) {
-	// Lifetime cancellation can run before a failed source finishes custom
-	// connection cleanup/onClose. Preserve its already published fatal cause,
-	// as Close does, before releasing the watch slot. Inspect errors outside mu.
-	s.client.core.Mu.Lock()
-	source := s.observed
-	s.client.core.Mu.Unlock()
-	if source != nil {
-		if previous := source.Err(); client.FatalSessionError(previous) {
-			s.failCurrent(source, previous)
-		}
-	}
+	s.registration().PreserveFailure()
 	s.client.core.Mu.Lock()
 	s.stopLocked(err)
 	s.client.core.Mu.Unlock()
@@ -142,15 +133,6 @@ func (s *MapStream) stop(err error) {
 // Accepted batches remain readable. Closing an active watch sets its terminal
 // cause to ErrMapStreamClosed; an existing terminal cause remains unchanged.
 func (s *MapStream) Close() error {
-	s.client.core.Mu.Lock()
-	source := s.observed
-	s.client.core.Mu.Unlock()
-	if source != nil {
-		err := source.Err()
-		if client.FatalSessionError(err) {
-			s.failCurrent(source, err)
-		}
-	}
 	s.stop(ErrMapStreamClosed)
 	<-s.done
 	return nil
@@ -180,11 +162,7 @@ func (c *clientRef) stopOSDMapForFailedSession(source *messenger.Session, err er
 	}
 	c.core.Mu.Lock()
 	watch := c.osdMaps().watch
-	if c.core.Mon == source && watch != nil && watch.observed == source {
-		if !watch.stopLocked(err) {
-			watch = nil
-		}
-	} else {
+	if watch != nil && !watch.registration().FailSourceLocked(source, err) {
 		watch = nil
 	}
 	c.core.Mu.Unlock()
@@ -193,104 +171,29 @@ func (c *clientRef) stopOSDMapForFailedSession(source *messenger.Session, err er
 	}
 }
 
-func (s *MapStream) failCurrent(source *messenger.Session, err error) bool {
-	c := s.client
-	c.core.Mu.Lock()
-	current := s.terminal == nil && c.osdMaps().watch == s && c.core.Mon == source && s.observed == source && !c.core.Closed && c.core.AuthErr == nil
-	if current {
-		s.stopLocked(err)
-	}
-	c.core.Mu.Unlock()
-	if current {
-		s.cancel()
-	}
-	return current
-}
-
 func (s *MapStream) run() {
 	defer s.client.core.WG.Done()
 	defer close(s.done)
-	for {
-		if err := s.ctx.Err(); err != nil {
-			s.stop(err)
-			return
-		}
-		c := s.client
-		c.core.Mu.Lock()
-		terminal, closed, authErr := s.terminal, c.core.Closed, c.core.AuthErr
-		monSession, ready, changed := c.core.Mon, c.core.MonReady, c.core.Changed
-		previous := s.observed
-		if monSession != previous || !ready {
-			s.source = nil
-		}
-		c.core.Mu.Unlock()
-		if terminal != nil {
-			return
-		}
-		if closed {
-			s.stop(messenger.ErrClosed)
-			return
-		}
-		if authErr != nil {
-			s.stop(authErr)
-			return
-		}
-		if previous != nil && previous == monSession && client.FatalSessionError(previous.Err()) {
-			if s.failCurrent(previous, previous.Err()) {
-				return
-			}
-			continue
-		}
-		if monSession != nil && ready && monSession.Err() == nil {
-			c.core.Mu.Lock()
-			register := s.terminal == nil && c.core.Mon == monSession && c.core.MonReady && !c.core.Closed && c.core.AuthErr == nil && s.source != monSession
+	s.registration().Run(s.ctx)
+}
+func (s *MapStream) registration() client.Registration[uint64] {
+	c := s.client
+	return client.Registration[uint64]{Core: c.core,
+		Terminal: &s.terminal,
+		Source:   &s.source, Observed: &s.observed,
+		ActiveLocked: func() bool { return c.osdMaps().watch == s },
+		StopLocked:   s.stopLocked, Stop: s.stop, Cancel: s.cancel,
+		PrepareLocked: func(monSession *messenger.Session) (uint64, error) {
 			next := s.startEpoch
-			if register {
-				if s.hasEpoch {
-					next = max(s.startEpoch, s.lastEpoch+1) // uint64 also represents MaxUint32 + 1.
-				}
-				s.source, s.observed = monSession, monSession
+
+			if s.hasEpoch {
+				next = max(s.startEpoch, s.lastEpoch+1) // uint64 also represents MaxUint32 + 1.
 			}
-			c.core.Mu.Unlock()
-			if register {
-				if err := monSession.Send(s.ctx, mon.OSDMapSubscribe(next, false, c.options.Hostname)); err != nil {
-					if watchErr := s.ctx.Err(); watchErr != nil {
-						s.stop(watchErr)
-						return
-					}
-					if client.FatalSessionError(err) {
-						if s.failCurrent(monSession, err) {
-							return
-						}
-						continue
-					}
-					c.core.WakeMonitor()
-				}
-			}
-		}
-		var monDone <-chan struct{}
-		if monSession != nil {
-			monDone = monSession.Done()
-		}
-		select {
-		case <-changed:
-		case <-monDone:
-			// onClose publishes changed after the session becomes terminal.
-			// Wait on changed below rather than spinning on a closed Done.
-			if (ready || previous == monSession) && client.FatalSessionError(monSession.Err()) {
-				if s.failCurrent(monSession, monSession.Err()) {
-					return
-				}
-			}
-			select {
-			case <-changed:
-			case <-s.ctx.Done():
-			case <-c.core.Ctx.Done():
-			}
-		case <-s.ctx.Done():
-		case <-c.core.Ctx.Done():
-		}
-	}
+			return next, nil
+		},
+		Send: func(ctx context.Context, monSession *messenger.Session, next uint64) error {
+			return c.core.Subscribe(ctx, monSession, []cephmon.SubscribeItem{{What: "osdmap", Start: next}})
+		}}
 }
 
 func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message) error {
@@ -314,7 +217,7 @@ func (c *clientRef) handleMonOSDMap(source *messenger.Session, m message.Message
 	// A terminal source may still be inside delayed connection cleanup while
 	// a previously entered callback finishes. Do not accept its late data or
 	// let local overflow replace an already published fatal session cause.
-	// Error inspection can invoke caller code and stays outside client.mu.
+	// Error inspection can invoke caller code and stays outside core.Mu.
 	if previous := source.Err(); previous != nil {
 		c.stopOSDMapForFailedSession(source, previous)
 		return err // A late decode error cannot replace Session.Fail's winner.

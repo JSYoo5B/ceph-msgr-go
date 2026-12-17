@@ -19,7 +19,7 @@ import (
 )
 
 // namedMonTargetReceipt is the fixture's named-mon-target receipt
-// (integration/fixture/named_mon_target.go): native "mon dump" and
+// (the named MON target helpers): native "mon dump" and
 // "quorum_status" output and the admin socket of the process started as
 // mon.c, never read through the Go library.
 type namedMonTargetReceipt struct {

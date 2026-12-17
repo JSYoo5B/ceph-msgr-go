@@ -165,7 +165,7 @@ func run(ctx context.Context, project, out string, p profile, budget jobBudget) 
 	} else {
 		// The client package's final recovery test leaves MON a down. Preserve the
 		// public API -> daemon -> client suite ordering within each disposable fixture,
-		// also within a suite part (suite_part.go).
+		// also within a suite part.
 		if err := runSuites(ctx, p, suiteRunner(c, out, proxy, p, budget)); err != nil {
 			return err
 		}
@@ -174,7 +174,7 @@ func run(ctx context.Context, project, out string, p profile, budget jobBudget) 
 		return err
 	}
 	// The finish steps are reserved by the suites' timeouts and cut at the
-	// start of the teardown reserve (job_budget.go).
+	// start of the teardown reserve.
 	finish, stopFinish := budget.workContext(ctx, p)
 	defer stopFinish()
 	if err := c.finishSteps(finish); err != nil {
@@ -199,7 +199,7 @@ func (c *fixtureCluster) finishSteps(ctx context.Context) error {
 }
 
 // serveFinishTimeout bounds serve's finish steps. The MDS fresh finish alone
-// takes at most 190 s (mds_fresh.go); the Windows wrapper allows 300 s.
+// takes at most 190 s (the MDS fresh helpers); the Windows wrapper allows 300 s.
 const serveFinishTimeout = 4 * time.Minute
 
 // serveTestEnvironment is the file in which serve publishes, before
@@ -232,7 +232,7 @@ var suiteNames = func() []string {
 }()
 
 // suiteRunner binds the default path (runSuites) to the started fixture.
-// Each suite run gets the time the job budget leaves it (job_budget.go); its
+// Each suite run gets the time the job budget leaves it (the job budget helpers); its
 // listing is bounded by the start of the teardown reserve.
 func suiteRunner(c *fixtureCluster, out, proxy string, p profile, budget jobBudget) suiteSteps {
 	return suiteSteps{
@@ -578,7 +578,7 @@ func addManagerOwnership(owned map[string]string, managers ...*ceph.ManagerConta
 	}
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of the
+// saveMetadata collects these public receipts of the
 // fixture run when they exist.
 var _ = collectDiagnosticFiles(
 	"daemon-version",

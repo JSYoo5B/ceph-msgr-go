@@ -63,7 +63,7 @@ type Mgr struct {
 	ForceDisabledModules []string
 	// ActiveChange is the utime_t of the last active change (seconds,
 	// nanoseconds), ActiveFeatures the active daemon's mgr_features.
-	ActiveChange        [2]uint32
+	ActiveChange        ceph.UTime
 	ActiveFeatures      uint64
 	LastFailureOSDEpoch uint32
 	Clients             []MgrClient // The active daemon's reported RADOS clients, in wire order.

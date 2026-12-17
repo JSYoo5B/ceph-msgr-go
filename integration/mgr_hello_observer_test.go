@@ -3,9 +3,6 @@ package integration_test
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"io"
 	"net"
 	"net/netip"
@@ -13,6 +10,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -22,7 +24,7 @@ import (
 func helloSegment(entity uint8, target ceph.Address) []byte {
 	e := wire.Encoder{}
 	e.U8(entity)
-	target.Encode(&e)
+	codec.EncodeAddress(&e, target)
 	return e.Data
 }
 

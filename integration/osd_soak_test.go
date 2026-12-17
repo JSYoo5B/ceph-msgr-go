@@ -30,7 +30,7 @@ import (
 //
 // Each worker has its own client because OpenOSD shares one handle per OSD
 // within a client and Close ends it for every holder. The soak monitor
-// (osd_soak_monitor_test.go) follows every worker client's AUTH and OSD
+// (the OSD soak monitor tests) follows every worker client's AUTH and OSD
 // ticket renewals, which the fixture's 12 s tickets make routine, and samples
 // native OSD usage and host headroom with a capacity verdict. Not verified:
 // a soak under MON failure, PG splits, EC pools, and durations beyond the

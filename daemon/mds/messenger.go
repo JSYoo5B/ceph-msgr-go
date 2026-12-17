@@ -4,16 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"slices"
+	"sync"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net"
-	"slices"
-	"sync"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -107,7 +108,7 @@ import (
 // session with an error wrapping messenger.ErrLimitExceeded. MDS-peer and CLIENT
 // messages are decoded on receipt, before they are acknowledged.
 // A refusal ends the session with an
-// error wrapping ErrMalformedMessage and the message is neither
+// error wrapping message.ErrFrame and the message is neither
 // acknowledged nor delivered.
 //
 // Nothing is sent on the consumer's behalf: no MDSMap share, no session

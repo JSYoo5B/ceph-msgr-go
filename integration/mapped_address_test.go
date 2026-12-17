@@ -3,13 +3,14 @@ package integration_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/client/control"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/testcluster"
 )
@@ -75,7 +76,9 @@ func TestCephMappedAddressIntegration(t *testing.T) {
 	options := integrationOptions(t)
 	options.Monitors = []string{"v2:" + testcluster.PeerEndpoint("mon.a") + "/0"}
 	options.DialContext = nil
-	options.ExpectedFSID = fsid
+	if err := options.ExpectedFSID.UnmarshalText([]byte(fsid)); err != nil {
+		t.Fatal(err)
+	}
 	c, err := control.Dial(ctx, options)
 	if err != nil {
 		t.Fatal("default Go dialer could not authenticate authoritative mapped MON", err)
