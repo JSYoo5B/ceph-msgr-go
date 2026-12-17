@@ -82,9 +82,6 @@ func validateMapExtReply(requested Operation, reply OperationResult, policy outp
 		return errors.New("OSD extent map reply differs from request or budget")
 	}
 	if !success {
-		if reply.PayloadLength != 0 {
-			return errors.New("OSD failed extent map returned output")
-		}
 		return nil
 	}
 	extents, err := DecodeMapExt(reply.Data)

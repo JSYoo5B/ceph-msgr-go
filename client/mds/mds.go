@@ -22,7 +22,7 @@ import (
 
 var (
 	// ErrDisabled means the required MDS or map option was disabled.
-	ErrDisabled = errors.New("ceph: MDS communication requires EnableMDS")
+	ErrDisabled = errors.New("ceph: required MDS option is disabled")
 	// ErrConnectionLimit means all MDS slots are occupied.
 	ErrConnectionLimit = errors.New("ceph: MDS connection limit reached")
 	// ErrTargetChanged rejects a new address for a bound rank.
@@ -42,7 +42,8 @@ var (
 // authorizer authenticates an FSCID. Rank is the active nonnegative MDS rank,
 // including rank zero, not a daemon GID. Address is a numeric v2 IP:port with an
 // explicit /nonce suffix (including /0); an optional v2: prefix is accepted.
-// IPv6 is bracketed and address zones are unsupported. No discovery occurs.
+// IPv6 is bracketed and address zones are unsupported. Stateful MDS
+// identity requires a specified IP and explicit nonce even for rank zero. No discovery occurs.
 type Target struct {
 	FilesystemID int32
 	Rank         int32
@@ -114,21 +115,18 @@ func Open(ctx context.Context, owner *control.Client, target Target) (*Connectio
 	key := mdsTargetKey{target.FilesystemID, target.Rank}
 	return client.OpenTarget(ctx, c.core, &c.mdsConns().conns, key, address, c.options.MaxMDSConnections, ErrTargetChanged, ErrConnectionLimit, func() error {
 		if c.mdsConns().unresolved[address] {
-
 			return ErrSessionActive
 		}
 		for other, held := range c.mdsConns().conns.All() {
 			// A new connection with this GlobalID would take over the MDS's
 			// remote session, which only the session's own handle may use.
 			if other != key && held.address == address && held.cephfs != nil {
-
 				return ErrSessionActive
 			}
 			// Every MDS connection presents the client's one address; the MDS
 			// registers stateful connections by it, so a second one would
 			// replace (and reset) the first.
 			if other != key && held.address == address {
-
 				return ErrAddressInUse
 			}
 		}

@@ -105,6 +105,9 @@ func validateStaging(ops []Operation) error {
 			}
 			stagedXattr = stagedXattr || mode == FlagWrite
 		}
+		// A newer remote truncate can clip an offset-zero WRITE, including
+		// the nested WRITE of WRITESAME. Any positive prefix may then
+		// cover its digest. WRITEFULL and APPEND keep the supplied boundary.
 		switch op.Code {
 		case ceph.OSDOpDelete:
 			stagedXattr, stagedOmap = true, true
@@ -179,7 +182,6 @@ func operationSize(op Operation, ops []Operation, limit uint32, logical *uint64)
 	}
 	switch op.Code {
 	case ceph.OSDOpRead:
-
 		if op.Length > uint64(limit) {
 			return 0, wire.ErrLimit
 		}
@@ -187,17 +189,14 @@ func operationSize(op Operation, ops []Operation, limit uint32, logical *uint64)
 			return 0, ErrRequest
 		}
 	case ceph.OSDOpStat:
-
 		if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 			return 0, ErrRequest
 		}
 	case ceph.OSDOpAssertVersion:
-
 		if op.Offset != 0 || op.Length != 0 || op.Version == 0 || len(op.Data) != 0 {
 			return 0, ErrRequest
 		}
 	case ceph.OSDOpCompareExtent:
-
 		if op.Length == 0 || op.Length != uint64(len(op.Data)) || op.Offset > math.MaxUint64-op.Length {
 			return 0, ErrRequest
 		}
@@ -212,17 +211,7 @@ func operationSize(op Operation, ops []Operation, limit uint32, logical *uint64)
 		}
 		*logical += op.Length
 
-	// A newer remote truncate sequence can clip the nested WRITE to
-	// any smaller whole-object size while the original union is echoed.
-	// Refuse every following positive full-prefix READ/CMPEXT: callers
-	// do not supply that committed size, even after a staged TRUNCATE.
 	case ceph.OSDOpWrite, ceph.OSDOpWriteFull, ceph.OSDOpAppend:
-		// A newer remote truncate sequence can clip an offset-zero WRITE
-		// below its requested length before setting a full-object digest
-		// (pinned PrimaryLogPG.cc:6774-6782,6836-6840). The caller does not
-		// supply that remote size: any positive prefix read may cover it.
-		// WRITEFULL is not clipped; APPEND copies the current sequence.
-
 		if op.Length != uint64(len(op.Data)) || op.Offset > math.MaxUint64-op.Length || op.Code != ceph.OSDOpWrite && op.Offset != 0 {
 			return 0, ErrRequest
 		}
@@ -231,17 +220,14 @@ func operationSize(op Operation, ops []Operation, limit uint32, logical *uint64)
 		}
 		*logical += op.Length
 	case ceph.OSDOpTruncate:
-
 		if op.Length != 0 || len(op.Data) != 0 {
 			return 0, ErrRequest
 		}
 	case ceph.OSDOpZero:
-
 		if len(op.Data) != 0 || op.Offset > math.MaxUint64-op.Length {
 			return 0, ErrRequest
 		}
 	default:
-
 		if op.Offset != 0 || op.Length != 0 || len(op.Data) != 0 {
 			return 0, ErrRequest
 		}

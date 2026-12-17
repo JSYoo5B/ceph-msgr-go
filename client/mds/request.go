@@ -57,11 +57,11 @@ func (e *RequestForwardedError) Error() string {
 // the attempt counters the caller wants to report. Resubmission is always a
 // caller decision: ResubmitForwarded and ReconnectSession keep the original
 // TID, while a new Submit gets a new one.
-// Stamp zero means the local send time. Op is the caller's: GETVXATTR
-// (cephmds.OpGetVxattr) and FILE_BLOCKDIFF (cephmds.OpFileBlockdiff) need no client feature bit, since
-// the MDS reads neither op_getvxattr nor blockdiff; a caller that gates them
-// as the native client does checks ceph.CephFSFeatureOpGetVxattr and ceph.CephFSFeatureBlockdiff of the OPEN's
-// SupportedFeatures and decodes the reply's Extra itself.
+// Stamp zero selects the local send time. Neither cephmds.OpGetVxattr nor
+// cephmds.OpFileBlockdiff requires the client to declare the feature. To
+// follow the native client, check ceph.CephFSFeatureOpGetVxattr or
+// ceph.CephFSFeatureBlockdiff in the OPEN reply's SupportedFeatures before
+// submitting the corresponding operation. The caller decodes Extra.
 type Request struct {
 	Op                   uint32
 	Flags                uint32

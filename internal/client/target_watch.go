@@ -7,6 +7,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
+// TargetWatch follows admitted MON sessions for one target map stream.
+// Active, Next, Bind and StopLocked run with Core.Mu held.
 type TargetWatch struct {
 	Core             *Core
 	Context          context.Context
@@ -22,6 +24,7 @@ type TargetWatch struct {
 	Subscribe        func(uint64) message.Message
 }
 
+// Stop preserves a published fatal error before releasing the watch slot.
 func (s *TargetWatch) Stop(err error) {
 	c := s.Core
 	c.Mu.Lock()
@@ -29,7 +32,7 @@ func (s *TargetWatch) Stop(err error) {
 	c.Mu.Unlock()
 	if source != nil {
 		if previous := source.Err(); FatalSessionError(previous) {
-			s.FailCurrent(source, previous)
+			s.failCurrent(source, previous)
 		}
 	}
 	c.Mu.Lock()
@@ -37,7 +40,7 @@ func (s *TargetWatch) Stop(err error) {
 	c.Mu.Unlock()
 	s.Cancel()
 }
-func (s *TargetWatch) FailCurrent(source *messenger.Session, err error) bool {
+func (s *TargetWatch) failCurrent(source *messenger.Session, err error) bool {
 	c := s.Core
 	c.Mu.Lock()
 	current := *s.Terminal == nil && s.Active() && c.Mon == source && *s.Observed == source && !c.Closed && c.AuthErr == nil
@@ -50,6 +53,8 @@ func (s *TargetWatch) FailCurrent(source *messenger.Session, err error) bool {
 	}
 	return current
 }
+
+// Run registers each replacement source and exits on terminal failure or cancellation.
 func (s *TargetWatch) Run() {
 	defer s.Core.WG.Done()
 	defer close(s.Done)
@@ -79,7 +84,7 @@ func (s *TargetWatch) Run() {
 			return
 		}
 		if previous != nil && previous == mon && FatalSessionError(previous.Err()) {
-			if s.FailCurrent(previous, previous.Err()) {
+			if s.failCurrent(previous, previous.Err()) {
 				return
 			}
 			continue
@@ -95,7 +100,6 @@ func (s *TargetWatch) Run() {
 					localErr = s.Bind(mon)
 				}
 				if localErr == nil {
-
 					*s.Source, *s.Observed = mon, mon
 				} else {
 					s.StopLocked(localErr)
@@ -114,7 +118,7 @@ func (s *TargetWatch) Run() {
 						return
 					}
 					if FatalSessionError(err) {
-						if s.FailCurrent(mon, err) {
+						if s.failCurrent(mon, err) {
 							return
 						}
 						continue
@@ -131,7 +135,7 @@ func (s *TargetWatch) Run() {
 		case <-changed:
 		case <-monDone:
 			if (ready || previous == mon) && FatalSessionError(mon.Err()) {
-				if s.FailCurrent(mon, mon.Err()) {
+				if s.failCurrent(mon, mon.Err()) {
 					return
 				}
 			}

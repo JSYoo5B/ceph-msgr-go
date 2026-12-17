@@ -147,9 +147,6 @@ func validateChecksumReply(requested Operation, reply OperationResult, policy ou
 		return errors.New("OSD checksum reply differs from submitted extent or budget")
 	}
 	if !success {
-		if reply.PayloadLength != 0 {
-			return errors.New("OSD failed checksum returned output")
-		}
 		return nil
 	}
 	// do_checksum returns immediately with the original union and no output

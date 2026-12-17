@@ -79,9 +79,6 @@ func validateListWatchersReply(requested Operation, reply OperationResult, polic
 		return errors.New("OSD watcher listing reply differs from request or budget")
 	}
 	if !success {
-		if reply.PayloadLength != 0 {
-			return errors.New("OSD failed watcher listing returned output")
-		}
 		return nil
 	}
 	_, err := DecodeWatchers(reply.Data)

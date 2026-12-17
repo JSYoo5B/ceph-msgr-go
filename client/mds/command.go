@@ -34,7 +34,8 @@ type CommandResult struct {
 // (pinned mds/MDSDaemon.cc handle_command uses MDSAuthCaps::allow_all, and
 // mds/MDSAuthCaps.h is_match_all does not consider fs_name). MCommand and its
 // reply use the canonical header version 1/compat 1 that msg/Message.cc
-// encode normalizes a zero compat to; a compat 0 reply is refused.
+// encode normalizes a zero compat to. A compat 0 reply is refused. The
+// JSON prefix key is case-sensitive, as for OSD commands.
 func (m *Connection) Command(ctx context.Context, input ceph.Command) (CommandResult, error) {
 	var result CommandResult
 	t := client.TargetTell{Core: m.client.core, Context: m.ctx, Session: m.session, Closed: &m.closed, Identity: m.globalID, IdentityError: ErrIdentityChanged, Limit: m.client.options.MaxFrameSize, OperationError: m.operationError, Submitted: func(tid uint64) {

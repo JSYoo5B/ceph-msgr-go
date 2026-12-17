@@ -128,15 +128,6 @@ func (s *MapStream) stop(err error) {
 // Accepted batches remain readable. Closing an active watch sets its terminal
 // cause to ErrMapStreamClosed; an existing terminal cause remains unchanged.
 func (s *MapStream) Close() error {
-	s.client.core.Mu.Lock()
-	source := s.observed
-	s.client.core.Mu.Unlock()
-	if source != nil {
-		err := source.Err()
-		if client.FatalSessionError(err) {
-			s.failCurrent(source, err)
-		}
-	}
 	s.stop(ErrMapStreamClosed)
 	<-s.done
 	return nil
@@ -177,10 +168,6 @@ func (c *clientRef) stopOSDMapForFailedSession(source *messenger.Session, err er
 	if watch != nil {
 		watch.cancel()
 	}
-}
-
-func (s *MapStream) failCurrent(source *messenger.Session, err error) bool {
-	return s.worker().FailCurrent(source, err)
 }
 
 func (s *MapStream) run() { s.worker().Run() }

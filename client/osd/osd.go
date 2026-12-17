@@ -30,7 +30,8 @@ var ErrTargetChanged = errors.New("ceph: OSD ID already has a different connecti
 // Target is chosen by the caller's routing layer. ID is the nonnegative OSD
 // number, including osd.0. Address is a numeric Messenger v2 IP:port with an
 // optional v2: prefix and /nonce suffix. IPv6 is bracketed; zones are unsupported.
-// The caller is responsible for obtaining this target from its cluster map.
+// Unlike stateful MDS targets, lossy OSD targets permit omitted nonces
+// and unspecified IPs. The caller selects a reachable address from its map.
 type Target struct {
 	ID      int32
 	Address string

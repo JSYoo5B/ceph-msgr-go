@@ -407,6 +407,8 @@ type Version struct {
 }
 
 // OperationResult preserves each operation's wire metadata and raw output.
+// Decoded output values are populated only after reply validation. On an
+// uncertain outcome use Data for diagnostics.
 // Read and CompareExtent may report a shorter Length at EOF. CompareExtent
 // compares bytes beyond EOF with zero without returning a payload.
 // Stat's bytes describe size and mtime; this layer does not convert them into a
@@ -464,8 +466,9 @@ type Redirect struct {
 type Submission struct {
 	Transaction, GlobalID       uint64
 	ClientIncarnation, MapEpoch uint32
-	Attempt                     int32
-	Placement                   *Placement
+	// Attempt is the signed retry count submitted on the wire.
+	Attempt   int32
+	Placement *Placement
 }
 
 // Reply preserves the server's completion metadata and operation outputs.

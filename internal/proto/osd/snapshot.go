@@ -226,9 +226,6 @@ func validateListSnapsReply(requested Operation, reply OperationResult, policy o
 		return errors.New("OSD snapshot listing reply differs from submitted operation or budget")
 	}
 	if !success {
-		if reply.PayloadLength != 0 {
-			return errors.New("OSD failed snapshot listing returned output")
-		}
 		return nil
 	}
 	_, err := DecodeSnapList(reply.Data)
