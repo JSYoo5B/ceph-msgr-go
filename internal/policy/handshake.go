@@ -11,17 +11,33 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 )
 
-// DialOptions describes a single attempt. A nil PeerID skips numeric
-// verification. A pointer to zero checks the peer is exactly zero.
+// DialOptions describes one connecting handshake.
 type DialOptions struct {
-	Target   ceph.Address
-	Role     uint8
-	PeerID   *uint64
-	Auth     messenger.Authenticator
-	Profile  Profile
-	Mode     messenger.ConnectionMode
-	Limit    uint32
-	Timeout  time.Duration
+	// Target is the peer address sent in HELLO and, for fresh sessions,
+	// CLIENT_IDENT. The returned SERVER_IDENT must include it.
+	Target ceph.Address
+	// Role is the expected HELLO entity type. The MDS and mon-mgrc
+	// helpers set it to MDS and MGR respectively.
+	Role uint8
+	// PeerID checks the SERVER_IDENT numeric name. Nil skips the check,
+	// while a pointer to zero requires zero. Fresh MDS uses its rank
+	// instead. A resume exchanges no SERVER_IDENT.
+	PeerID *uint64
+	// Auth performs the authentication exchange for this attempt.
+	Auth messenger.Authenticator
+	// Profile selects MON or OSD features for Handshake and HandshakeInstance.
+	// Fresh MDS and CephFS, HandshakeDaemon and HandshakeMonMgrc use their
+	// own masks. HandshakeResumeCephFS retains the session's features.
+	Profile Profile
+	// Mode is the only connection mode offered to the peer.
+	Mode messenger.ConnectionMode
+	// Limit bounds each frame during setup and on the returned transport.
+	Limit uint32
+	// Timeout bounds setup together with the context. Zero selects ten seconds.
+	Timeout time.Duration
+	// Instance supplies the nonce and global sequence. HandshakeInstance and
+	// HandshakeMonMgrc require it. Handshake and fresh MDS sample per connection
+	// when nil. Daemon and resume use the instance from self and state respectively.
 	Instance *messenger.Instance
 }
 

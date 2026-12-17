@@ -57,5 +57,26 @@ func (a ServiceAuth) entityType() uint8 {
 	return a.entity
 }
 
-// Profile contains only the capabilities selected for a single dial.
-type Profile struct{ MonPG, MonMaps, MonCache, OSDCache, PG, Reply, Request bool }
+// Profile selects fixed capabilities for one client handshake. It cannot
+// supply an arbitrary mask or change authentication or transport security.
+// Each selection affects only the named peer type.
+type Profile struct {
+	// MonPG adds only OSDHASHPSPOOL to MON admission for the replicated
+	// PG profile. It neither widens the MON-only CRUSH admission exception
+	// nor selects OSD codecs, placement or an OSDMap subscription.
+	MonPG bool
+	// MonMaps requires MDSENC on MON sessions for current MDS maps.
+	MonMaps bool
+	// MonCache requires the cache-pool capability on MON sessions only.
+	MonCache bool
+	// OSDCache requires the cache-pool capability on OSD sessions only,
+	// independently of the request and reply encodings.
+	OSDCache bool
+	// PG selects the fixed replicated PG request v8 profile on OSD sessions.
+	PG bool
+	// Reply selects OSD reply v8 and includes PG even when PG is false.
+	Reply bool
+	// Request selects untraced MOSDOp v9/compat3 and includes Reply and PG.
+	// Only the OSD peer (role 4) gains SERVER_SQUID.
+	Request bool
+}
