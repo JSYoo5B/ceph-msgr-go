@@ -89,16 +89,22 @@ type quorumStatus struct {
 	} `json:"monmap"`
 }
 
+func decodeQuorum(t *testing.T, raw []byte) quorumStatus {
+	t.Helper()
+	var s quorumStatus
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal("decode quorum status", err)
+	}
+	return s
+}
+
 func fixtureQuorum(t *testing.T, ctx context.Context, client *control.Client, full bool) quorumStatus {
 	t.Helper()
 	result, err := client.MonCommand(ctx, ceph.Command{JSON: []byte(`{"prefix":"quorum_status","format":"json"}`)})
 	if err != nil {
 		t.Fatal("quorum status", err)
 	}
-	var s quorumStatus
-	if err := json.Unmarshal(result.Data, &s); err != nil {
-		t.Fatal("decode quorum status", err)
-	}
+	s := decodeQuorum(t, result.Data)
 	if s.Leader == "" || len(s.Map.Mons) != 3 || !slices.Contains(s.Names, s.Leader) {
 		t.Fatal("invalid fixture quorum", s)
 	}

@@ -345,10 +345,9 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 				next = status.Rank0
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("split replacement never reached reconnect", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		if next.State != "up:reconnect" || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
 			t.Fatal("split replacement incarnation differs", next)
@@ -384,10 +383,9 @@ func runCephFSSplitReconnect(t *testing.T, held *splitHeldFlock) {
 			if status.Rank0 != nil && status.Rank0.GID == next.GID && status.Rank0.State == "up:active" {
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("split replacement never became active", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		req(t, "restart-adopt")
 		log := req(t, "reconnect-log", strconv.FormatUint(snap.GlobalID, 10), strconv.FormatUint(uint64(snap.AddressNonce), 10)).Log

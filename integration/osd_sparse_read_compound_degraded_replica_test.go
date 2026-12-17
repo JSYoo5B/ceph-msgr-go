@@ -202,10 +202,9 @@ func TestCephOSDSparseReadCompoundDegradedReplicaIntegration(t *testing.T) {
 	}
 	started = true
 	for !slicesContains(route(subject, nil).Acting, victim) {
-		if time.Now().After(deadline.Add(120 * time.Second)) {
+		if !pollAgain(deadline.Add(120*time.Second), 2*time.Second) {
 			t.Fatal("victim never rejoined the acting set")
 		}
-		time.Sleep(2 * time.Second)
 	}
 
 	sr := func(offset, length uint64) osd.Operation {

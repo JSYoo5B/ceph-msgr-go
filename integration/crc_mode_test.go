@@ -158,10 +158,8 @@ func TestCephCRCConnectionModeIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_CONTROL_DIR") == "" || nativeProfile().MGRCount != "2" {
 		t.Skip("requires the disposable two-MGR fixture")
 	}
-	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS", "CEPH_MSGR_TEST_MAPPED_IPV6"} {
-		if os.Getenv(name) == "1" {
-			t.Skip("uses the ordinary CRC authentication fixture")
-		}
+	if !nativeProfile().ordinaryAuthentication() {
+		t.Skip("uses the ordinary CRC authentication fixture")
 	}
 	options := integrationOptions(t)
 	options.ConnectionMode = messenger.CRCMode

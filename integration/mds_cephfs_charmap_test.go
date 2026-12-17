@@ -693,10 +693,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 				next = status.Rank0
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("charmap replacement never reached reconnect", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		if next.State != "up:reconnect" || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
 			t.Fatal("charmap replacement incarnation differs", next)
@@ -725,10 +724,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			if status.Rank0 != nil && status.Rank0.GID == next.GID && status.Rank0.State == "up:active" {
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("charmap replacement never became active", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		req(t, "restart-adopt")
 		native := observe(t, snap.GlobalID)
@@ -864,10 +862,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 				next = status.Rank0
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("the second replacement never reached reconnect", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		if next.State != "up:reconnect" || next.Nonce == armed.Armed.Nonce || next.Incarnation == armed.Armed.Incarnation {
 			t.Fatal("the second replacement incarnation differs", next)
@@ -912,10 +909,9 @@ func TestCephMDSCephFSCharmapIntegration(t *testing.T) {
 			if status.Rank0 != nil && status.Rank0.GID == next.GID && status.Rank0.State == "up:active" {
 				break
 			}
-			if time.Now().After(until) {
+			if !pollAgain(until, 100*time.Millisecond) {
 				t.Fatal("the second replacement never became active", status)
 			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		req(t, "restart-adopt")
 		// The pinned handler logs the reason once without the client and once

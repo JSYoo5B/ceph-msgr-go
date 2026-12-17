@@ -257,6 +257,7 @@ func (c *mdsPeerRankConsumer) run(ctx context.Context) {
 	})
 }
 
+// want makes the consumer beacon state until a map publishes it.
 func (c *mdsPeerRankConsumer) want(state int32) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

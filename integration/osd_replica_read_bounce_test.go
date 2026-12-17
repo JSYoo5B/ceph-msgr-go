@@ -169,10 +169,9 @@ func TestCephOSDReplicaReadBounceIntegration(t *testing.T) {
 		}
 		started = true
 		for !slicesContains(poolPlace(t, ctx, 1, object, "").Acting, victim) {
-			if time.Now().After(deadline.Add(120 * time.Second)) {
+			if !pollAgain(deadline.Add(120*time.Second), 2*time.Second) {
 				t.Fatal("victim never rejoined the acting set")
 			}
-			time.Sleep(2 * time.Second)
 		}
 		// Peering can lag the map; poll until the rejoined replica answers.
 		var reply osd.Reply

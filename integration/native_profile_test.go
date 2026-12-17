@@ -10,6 +10,9 @@ import (
 )
 
 type testProfile struct {
+	AuthEpoch            string
+	ExpireTickets        string
+	IdleSessions         string
 	ConnectionMode       string
 	KeyType              string
 	MappedIPv6           string
@@ -43,6 +46,9 @@ type testProfile struct {
 // Read at the point of use so tests can override the environment.
 func nativeProfile() testProfile {
 	return testProfile{
+		AuthEpoch:            os.Getenv("CEPH_MSGR_TEST_AUTH_EPOCH"),
+		ExpireTickets:        os.Getenv("CEPH_MSGR_TEST_EXPIRE_TICKETS"),
+		IdleSessions:         os.Getenv("CEPH_MSGR_TEST_IDLE_SESSIONS"),
 		ConnectionMode:       os.Getenv("CEPH_MSGR_TEST_CONNECTION_MODE"),
 		KeyType:              os.Getenv("CEPH_MSGR_TEST_KEY_TYPE"),
 		MappedIPv6:           os.Getenv("CEPH_MSGR_TEST_MAPPED_IPV6"),
@@ -74,6 +80,10 @@ func nativeProfile() testProfile {
 	}
 }
 
+func (p testProfile) ordinaryAuthentication() bool {
+	return p.AuthEpoch != "1" && p.ExpireTickets != "1" && p.IdleSessions != "1" && p.ShortTickets != "1" && p.MappedIPv6 != "1"
+}
+
 func (p testProfile) freshLegacyMDS() bool {
 	return p.MDSFresh == "1" && p.OSDProfile == "legacy-v6"
 }
@@ -96,14 +106,14 @@ func stockFixture(t *testing.T, listener bool) string {
 	return dir
 }
 
-// pollAgain preserves the last observation for the caller's timeout diagnostic.
+// pollAgain allows a final observation after sleeping up to the deadline.
 func pollAgain(deadline time.Time, interval time.Duration) bool {
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
 		return false
 	}
 	time.Sleep(min(remaining, interval))
-	return time.Now().Before(deadline)
+	return true
 }
 
 func waitFor(t *testing.T, ctx context.Context, label string, ok func() bool) {

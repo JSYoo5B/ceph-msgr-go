@@ -23,13 +23,11 @@ import (
 //fixture:isolated runs mgr fail on the active MGR; not restored
 func TestCephTellRecoveryIntegration(t *testing.T) {
 	controlDir := os.Getenv("CEPH_MSGR_CONTROL_DIR")
-	if controlDir == "" || nativeProfile().MGRCount != "2" || nativeProfile().MappedIPv6 == "1" {
+	if controlDir == "" || nativeProfile().MGRCount != "2" {
 		t.Skip("requires the ordinary two-MGR disposable fixture")
 	}
-	for _, name := range []string{"CEPH_MSGR_TEST_EXPIRE_TICKETS", "CEPH_MSGR_TEST_IDLE_SESSIONS", "CEPH_MSGR_TEST_AUTH_EPOCH", "CEPH_MSGR_TEST_SHORT_TICKETS"} {
-		if os.Getenv(name) == "1" {
-			t.Skip("requires ordinary ticket lifetimes for tell recovery")
-		}
+	if !nativeProfile().ordinaryAuthentication() {
+		t.Skip("requires ordinary ticket lifetimes for tell recovery")
 	}
 	if nativeProfile().ModeRejection != "" {
 		t.Skip("requires secure MON and MGR listeners")

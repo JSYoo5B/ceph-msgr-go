@@ -59,7 +59,7 @@ func TestCephOSDCopyFromMultiChunkLateErrorIntegration(t *testing.T) {
 	if os.Getenv("CEPH_MSGR_NATIVE_COPYFROM_MULTICHUNK_ERROR") != "1" {
 		t.Skip("requires the fixture-selected exclusive multi-chunk copy fault marker")
 	}
-	if nativeProfile().OSDStore != "bluestore" || nativeProfile().OSDReplicas != "1" {
+	if !nativeProfile().blueStore("1") {
 		t.Skip("multi-chunk copy error requires its exclusive single-BlueStore fixture")
 	}
 	c, _, base, _ := osdFixture(t)
