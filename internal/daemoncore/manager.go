@@ -128,7 +128,7 @@ func dialManager[T any](ctx context.Context, d *Daemon, role ManagerRole[T], add
 	gen := role.Generation()
 	delivery := role.Receive(gen, options.MaxFrameSize)
 	p := &managerPeer[T]{role: role, inbound: delivery.Queue.(*daemon.Queue[T]), generation: gen, features: transport.Features, limit: options.MaxFrameSize}
-	config := messenger.Config{Replies: policy.Replies(), WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
+	config := messenger.Config{WriteTimeout: options.ConnectTimeout, KeepaliveInterval: options.KeepaliveInterval, KeepaliveTimeout: options.KeepaliveTimeout}
 	p.session = messenger.New(transport, config, delivery.Deliver, func(error) {})
 	if !d.Adopt(p.session) {
 		p.session.Fail(messenger.ErrClosed)

@@ -194,7 +194,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range []message.Message{configure, {Type: 0x705, Version: 1, Front: []byte{9}}, closeMessage} {
+	for _, m := range []message.Message{configure, {Type: 0x705, Version: 1, Front: []byte{9}}, {Type: ceph.MgrCommandReplyMessage, Transaction: 17, Version: 1, Front: []byte{7}}, closeMessage} {
 		if err := c.Push(m); err != nil {
 			t.Fatal(err)
 		}
@@ -204,6 +204,9 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 	if m := nextMDS(t, s.Next); m.Type != 0x705 || string(m.Front) != "\x09" || m.MgrConfigure != nil || m.MgrClose {
 		t.Fatalf("raw message %+v", m)
+	}
+	if m := nextMDS(t, s.Next); m.Type != ceph.MgrCommandReplyMessage || string(m.Front) != "\x07" {
+		t.Fatalf("raw reply %+v", m)
 	}
 	if m := nextMDS(t, s.Next); !m.MgrClose {
 		t.Fatalf("MMgrClose %+v", m)

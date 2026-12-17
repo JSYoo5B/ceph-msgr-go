@@ -141,9 +141,12 @@ func (o *Daemon) dialPeer(ctx context.Context, address ceph.Address, role uint8,
 }
 
 // ManagerSession is one connection to a MGR. The daemon closes it on failure or shutdown.
+// SendOpen and SendReport use ceph.ErrDaemonClientContent for encoder
+// and report schema refusals, including frames that do not fit.
 type ManagerSession interface {
 	presence.Manager[ControlMessage]
 	// SendPGStats sends the supplied raw PG statistics on this session only.
+	// Invalid PG content wraps cephosd.ErrOSDControlContent.
 	SendPGStats(context.Context, cephmgr.PGStatsData) error
 }
 
