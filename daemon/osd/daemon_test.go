@@ -268,7 +268,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	addresses := listener.State().Advertised
 	// The MGR publishes its side before the OSD checks SERVER_IDENT; the
 	// OSD then drops the connection.
-	if _, err := o.DialManager(daemontest.Bounded(t), 4243, addresses); err == nil {
+	if _, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: 4243, Addresses: addresses}); err == nil {
 		t.Fatal("a MGR naming another global ID was admitted")
 	}
 	stale, err := listener.Accept(daemontest.Bounded(t))
@@ -276,7 +276,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-stale.Done()
-	s, err := o.DialManager(daemontest.Bounded(t), manager.Identity().GlobalID, addresses)
+	s, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: manager.Identity().GlobalID, Addresses: addresses})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 		"missing value":        {DaemonName: "3", Declare: declare, Packed: packed()},
 		"value without a path": {DaemonName: "3", Packed: packed(1)},
 	} {
-		if err := s.SendReport(daemontest.Bounded(t), r); !errors.Is(err, cephosd.ErrOSDControlContent) {
+		if err := s.SendReport(daemontest.Bounded(t), r); !errors.Is(err, ceph.ErrDaemonClientContent) {
 			t.Fatal(name, err)
 		}
 	}
@@ -334,13 +334,13 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 	if err := s.SendReport(canceled, cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("canceled send", err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, cephosd.ErrOSDControlContent) {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(7)}); !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("an unsent declaration was kept", err)
 	}
 	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Declare: declare, Packed: packed(7)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, cephosd.ErrOSDControlContent) {
+	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed()}); !errors.Is(err, ceph.ErrDaemonClientContent) {
 		t.Fatal("a declared path without its value", err)
 	}
 	if err := s.SendReport(daemontest.Bounded(t), cephmgr.MgrDaemonReport{DaemonName: "3", Packed: packed(8)}); err != nil {
@@ -576,7 +576,7 @@ func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = o.Close() })
-	if _, err := o.DialManager(daemontest.Bounded(t), 4243, addresses); err == nil {
+	if _, err := o.DialManager(daemontest.Bounded(t), presence.ManagerDial{GlobalID: 4243, Addresses: addresses}); err == nil {
 		t.Fatal("MGR session over refused addresses")
 	}
 	mu.Lock()

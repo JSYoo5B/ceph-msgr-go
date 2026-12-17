@@ -102,13 +102,13 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := d.DialManager(ctx, 0, nil); err == nil {
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 0, Addresses: nil}); err == nil {
 		t.Fatal("MGR session without a global ID")
 	}
-	if _, err := d.DialManager(ctx, 99, []ceph.Address{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 99, Addresses: []ceph.Address{{Type: 1, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}}); err == nil {
 		t.Fatal("MGR session over a legacy address")
 	}
-	s, err := d.DialManager(ctx, 99, []ceph.Address{{Type: 2, Nonce: 3, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}})
+	s, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 99, Addresses: []ceph.Address{{Type: 2, Nonce: 3, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestMDSManagerSessionOpensReportsAndDeliversInOrder(t *testing.T) {
 	if _, err := s.Next(ctx); !errors.Is(err, ErrPeerExpired) {
 		t.Fatal("next after Close", err)
 	}
-	if _, err := d.DialManager(ctx, 99, []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}); err == nil {
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 99, Addresses: []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.5:6800")}}}); err == nil {
 		t.Fatal("MGR session after Close")
 	}
 }
@@ -397,7 +397,7 @@ func TestMDSDialManagerTriesTheAddressSnapshot(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := d.DialManager(ctx, 99, addresses); err == nil {
+	if _, err := d.DialManager(ctx, presence.ManagerDial{GlobalID: 99, Addresses: addresses}); err == nil {
 		t.Fatal("MGR session over refused addresses")
 	}
 	mu.Lock()

@@ -505,8 +505,8 @@ func TestCephMonRoleIntegration(t *testing.T) {
 	if err := json.Unmarshal(adminCommand(t, ctx, admin, map[string]any{"prefix": "mgr dump", "format": "json"}), &mgrMap); err != nil || !mgrMap.Available {
 		t.Fatal("native MgrMap", err)
 	}
-	mgrc, err := endpoint.DialMgr(ctx, mon.MgrDial{Address: msgr2Address(t, mgrMap.ActiveAddrs.Addrvec), MgrGID: mgrMap.ActiveGID,
-		SecretID: rotating.ID, Secret: mgrSecret, Caps: mon.PeerCaps{AllowAll: true}, TTL: time.Hour})
+	mgrc, err := endpoint.DialManager(ctx, presence.ManagerDial{Addresses: []ceph.Address{msgr2Address(t, mgrMap.ActiveAddrs.Addrvec)}, GlobalID: mgrMap.ActiveGID,
+		SecretID: rotating.ID, Secret: mgrSecret, Caps: presence.PeerCaps{AllowAll: true}, TTL: time.Hour})
 	if err != nil {
 		t.Fatalf("mon-mgrc session to mgr.%s: %v", mgrMap.ActiveName, err)
 	}

@@ -1176,7 +1176,7 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	log.mu.Lock()
 	mgrMap := *log.mgr
 	log.mu.Unlock()
-	early, err := daemon.DialManager(ctx, mgrMap.ActiveGlobalID, mgrMap.ActiveAddresses)
+	early, err := daemon.DialManager(ctx, presence.ManagerDial{GlobalID: mgrMap.ActiveGlobalID, Addresses: mgrMap.ActiveAddresses})
 	if err != nil {
 		t.Fatal("MGR session before boot", err)
 	}
@@ -1383,12 +1383,12 @@ func TestCephOSDRoleControlIntegration(t *testing.T) {
 	dialedAt := time.Now()
 
 	// The MGR after boot keeps the session.
-	var mgrSession *osd.ManagerSession
+	var mgrSession osd.ManagerSession
 	for attempt := 1; mgrSession == nil; attempt++ {
 		log.mu.Lock()
 		mgrMap = *log.mgr
 		log.mu.Unlock()
-		s, err := daemon.DialManager(ctx, mgrMap.ActiveGlobalID, mgrMap.ActiveAddresses)
+		s, err := daemon.DialManager(ctx, presence.ManagerDial{GlobalID: mgrMap.ActiveGlobalID, Addresses: mgrMap.ActiveAddresses})
 		if err != nil {
 			t.Fatal("MGR session after boot", err)
 		}

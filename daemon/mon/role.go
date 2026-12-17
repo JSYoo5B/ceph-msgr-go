@@ -40,7 +40,7 @@ import (
 //     AUTH_MODE_MON CephX exchange, whose KeyServer state (entity secrets,
 //     caps, rotating secrets, global IDs) is the consumer's KeyServer.
 //     Refusals carry the native codes (-EACCES, -EOPNOTSUPP, -EBUSY).
-//   - MGR (DialMgr): the mon-mgrc session, authenticated by a ticket for
+//   - MGR (DialManager): the mon-mgrc session, authenticated by a ticket for
 //     mon. sealed with the MGR rotating secret the consumer supplies.
 //   - OSD, MDS and MGR messengers (Listen): stateless service sessions
 //     authenticated by AUTH_MODE_MON like clients, each advertised the
@@ -349,7 +349,7 @@ type Endpoint struct {
 	mode     messenger.ConnectionMode
 	lossless *messenger.Lossless
 
-	// ctx ends with Close; setups counts DialMgr calls in progress.
+	// ctx ends with Close; setups counts DialManager calls in progress.
 	ctx    context.Context
 	cancel context.CancelFunc
 	setups sync.WaitGroup
@@ -1068,21 +1068,6 @@ func (l *Listener) Close() error {
 	return nil
 }
 
-// MgrDial is one mon-mgrc connection to a MGR.
-type MgrDial struct {
-	// Address is the MGR's msgr2 address (MgrMap); MgrGID, when nonzero,
-	// must be its SERVER_IDENT numeric name.
-	Address ceph.Address
-	MgrGID  uint64
-	// SecretID and Secret are the MGR rotating secret the ticket is sealed
-	// with (native: the KeyServer's current MGR secret); Caps and TTL what
-	// the ticket carries.
-	SecretID uint64
-	Secret   ceph.Key
-	Caps     PeerCaps
-	TTL      time.Duration
-}
-
 // MgrSession is the lossy mon-mgrc session to a MGR. Its undelivered
 // inbound messages are bounded by MaxBufferedMessages and
 // MaxBufferedBytes, as a client's are; overflow ends it with
@@ -1101,9 +1086,9 @@ type MgrSession struct {
 	err      error
 }
 
-// DialMgr connects the mon-mgrc messenger to a MGR (see MgrDial). ctx
+// DialManager connects the mon-mgrc messenger to a MGR (see presence.ManagerDial). ctx
 // and Close both end the dial; the session it returns ends with Close.
-func (e *Endpoint) DialMgr(ctx context.Context, dial MgrDial) (*MgrSession, error) {
+func (e *Endpoint) DialManager(ctx context.Context, dial presence.ManagerDial) (*MgrSession, error) {
 	e.mu.Lock()
 	if e.closed {
 		e.mu.Unlock()
@@ -1115,14 +1100,27 @@ func (e *Endpoint) DialMgr(ctx context.Context, dial MgrDial) (*MgrSession, erro
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(e.ctx, cancel)()
-	s, err := e.dialMgr(ctx, dial)
+	var s *MgrSession
+	var err error
+	for _, target := range slices.Clone(dial.Addresses) {
+		if target.Type != 2 {
+			continue
+		}
+		s, err = e.dialMgr(ctx, dial, target)
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+	}
+	if err == nil && s == nil {
+		err = errors.New("ceph: no msgr2 MGR address")
+	}
 	if err != nil && e.ctx.Err() != nil && !errors.Is(err, messenger.ErrClosed) {
 		err = fmt.Errorf("%w: %w", messenger.ErrClosed, err)
 	}
 	return s, err
 }
 
-func (e *Endpoint) dialMgr(ctx context.Context, dial MgrDial) (*MgrSession, error) {
+func (e *Endpoint) dialMgr(ctx context.Context, dial presence.ManagerDial, target ceph.Address) (*MgrSession, error) {
 	if dial.TTL == 0 {
 		dial.TTL = time.Hour
 	}
@@ -1134,12 +1132,12 @@ func (e *Endpoint) dialMgr(ctx context.Context, dial MgrDial) (*MgrSession, erro
 	if err != nil {
 		return nil, err
 	}
-	target := dial.Address
+
 	conn, err := e.options.Dial(ctx, "tcp", target.Endpoint.String())
 	if err != nil {
 		return nil, err
 	}
-	t, err := policy.HandshakeMonMgrc(ctx, conn, target, dial.MgrGID, policy.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, e.mode, e.options.MaxFrameSize, e.options.HandshakeTimeout, instance)
+	t, err := policy.HandshakeMonMgrc(ctx, conn, target, dial.GlobalID, policy.MonRoleAuth{Authorizer: a, Rank: e.options.Rank}, e.mode, e.options.MaxFrameSize, e.options.HandshakeTimeout, instance)
 	if err != nil {
 		return nil, err
 	}
