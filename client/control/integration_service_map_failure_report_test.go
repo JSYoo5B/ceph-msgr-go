@@ -30,7 +30,7 @@ const serviceMapFailureReportSelector = "^TestCephMonServiceMapLifecycleFailureR
 
 // TestCephMonServiceMapLifecycleFailureReportIntegration is the control of
 // the ServiceMap lifecycle cell's failure report
-// (integration_service_map_state_test.go): the report must hold its
+// (the integration service map state tests): the report must hold its
 // independent observations when a lifecycle read actually fails on a live
 // cluster, not only in the cluster-free tests of its formatting.
 //
@@ -39,7 +39,7 @@ const serviceMapFailureReportSelector = "^TestCephMonServiceMapLifecycleFailureR
 // and the same watch registered on another MON. It then stops the MGRs'
 // ticks, which send their reports and beacons, while they keep serving
 // clients, and lets the MONs keep the silent MGRs
-// (integration/fixture/service_map_report_freeze.go), so no report carries
+// (the service map report freeze helpers), so no report carries
 // a newer ServiceMap to a MON, and starts holder B. B registers with the
 // active MGR, but no MON publishes it. The cell's recovery read, a newer map
 // holding A and B, therefore fails, at the control's own 45-second bound

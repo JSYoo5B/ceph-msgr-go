@@ -14,7 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MON-to-MON messages (daemon/mon part 2, "MON-to-MON messages").
+// MON-to-MON messages.
 // Types are from ceph/ceph/blob/v20.2.4/src/msg/Message.h; layouts and
 // header versions are the pinned message headers named on each type
 // (ceph/ceph/blob/v20.2.4/src/messages/). Codec rules shared with the
@@ -85,7 +85,7 @@ func encodeEntityInst(e *codec.MonEncoder, i cephmon.EntityInst) {
 }
 
 func decodeEntityInst(d *wire.Decoder) cephmon.EntityInst {
-	return cephmon.EntityInst{Type: d.U8(), Num: d.U64(), Address: ceph.DecodeAddress(d)}
+	return cephmon.EntityInst{Type: d.U8(), Num: d.U64(), Address: codec.DecodeAddress(d)}
 }
 
 func compareEntityName(a, b ceph.EntityName) int {
@@ -320,7 +320,7 @@ func DecodeMonJoin(m message.Message, limit uint32) (j cephmon.MonJoin, err erro
 	j.PaxosVersion = codec.DecodePaxos(d)
 	j.FSID = codec.DecodeFSID(d)
 	j.Name = d.String()
-	j.Addresses = ceph.DecodeAddresses(d)
+	j.Addresses = codec.DecodeAddresses(d)
 	j.CrushLoc = codec.DecodeSortedStringMap(d)
 	j.ForceLoc = d.Bool()
 	return j, d.Done()
@@ -417,8 +417,8 @@ func DecodeMonForward(m message.Message, limit uint32) (f cephmon.MonForward, er
 	}
 	f.TID = d.U64()
 	f.ClientType = d.U8()
-	f.ClientAddrs = ceph.DecodeAddresses(d)
-	f.ClientSocketAddr = ceph.DecodeAddress(d)
+	f.ClientAddrs = codec.DecodeAddresses(d)
+	f.ClientSocketAddr = codec.DecodeAddress(d)
 	v, p := d.Struct(4)
 	f.Caps = p.String()
 	codec.End(d, v, 4, p)

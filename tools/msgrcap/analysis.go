@@ -97,7 +97,7 @@ func analyze(name string, r io.Reader, opts analysisOptions) (*report, error) {
 
 // pcapInput is one capture file. Several inputs are consecutive segments of
 // one capture: they are read in order into one connection tracker, and only
-// a capture manifest (coverage.go) may state the intervals between them.
+// a capture manifest may state the intervals between them.
 type pcapInput struct {
 	Name string
 	R    io.Reader

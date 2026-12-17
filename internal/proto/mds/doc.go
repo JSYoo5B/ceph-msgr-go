@@ -1,4 +1,7 @@
-// Package mds implements the bounded current Tentacle MDS wire codecs: FSMapUser
+// Package mds implements the bounded current Tentacle MDS wire codecs for clients,
+// servers and peer ranks. It covers beacon, load target and snapshot removal
+// controls, cache and migrator traffic, inbound requests and outbound replies,
+// MClientMetrics, FSMapUser
 // and MDSMap, MClientSession and reclaim, MClientRequest/Reply/Forward,
 // MClientReconnect and the capability, lease, snapshot and quota messages. It
 // does not select a filesystem or rank, authenticate an MDS, or implement

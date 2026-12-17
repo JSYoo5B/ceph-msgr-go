@@ -13,7 +13,7 @@ import (
 // dirtyEnvelope encodes a single standalone op and returns the packed 38-byte
 // per-op envelope and the ordered data segment. start=113 is the native
 // request-v6 front length for oracleRequest's locator/object (see
-// mutations_test.go).
+// the mutations tests).
 func dirtyEnvelope(t *testing.T, op Operation) (modes uint32, env, data []byte) {
 	t.Helper()
 	r := oracleRequest()

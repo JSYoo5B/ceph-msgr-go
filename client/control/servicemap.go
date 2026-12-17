@@ -93,7 +93,7 @@ func publicServiceMap(m mgr.ServiceMap) ServiceMap {
 type ServiceMapStream struct {
 	watch monSnapshotWatch[ServiceMapStream]
 
-	// Protected by client.mu.
+	// Protected by client.Core.Mu.
 	pending *ServiceMap // nil means no unread map.
 }
 

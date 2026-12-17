@@ -4,17 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
-	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"net"
 	"net/netip"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/framelink"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/messengertest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -47,8 +49,8 @@ func TestHandshakeDaemonPresentsTheDaemonIdentity(t *testing.T) {
 			},
 			ClientIdent: func(p []byte) error {
 				d := wire.NewDecoder(p)
-				addresses := ceph.DecodeAddresses(d)
-				ceph.DecodeAddress(d)
+				addresses := codec.DecodeAddresses(d)
+				codec.DecodeAddress(d)
 				name := d.U64()
 				d.U64()
 				supported, required := d.U64(), d.U64()

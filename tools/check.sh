@@ -68,6 +68,10 @@ case "${1:-all}" in
         test "$(tail -n 1 "$RUNNER_TEMP/merge-proof.log")" = OK
         ;;
     tooling)
+        for module in tools/msgrcap tools/msgrcap/providercap; do
+            go -C "$module" vet -mod=readonly ./...
+            go -C "$module" test -mod=readonly -count=1 ./...
+        done
         go -C tools/quality test -mod=readonly ./...
         python3 -m unittest discover -s .github/scripts -p 'test_*.py'
         ;;

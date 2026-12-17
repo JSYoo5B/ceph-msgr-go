@@ -13,7 +13,7 @@ import (
 // DATA keeps its own one-restart journal and target: it does not activate the
 // recovery profile or share that profile's mutable scope. The closed flow uses
 // the same native semantics and source provenance documented in
-// mds_cephfs_recovery.go (mdsFreshSource, LGPL-2.1 references; no native code
+// the MDS CephFS recovery helpers (mdsFreshSource, LGPL-2.1 references; no native code
 // copied): exact-GID fail, respawn, rank-0 adoption and old-incarnation fencing.
 
 func (c *fixtureCluster) mdsCephFSDataRankStatus(ctx context.Context) (mdsCephFSRankStatus, error) {
@@ -236,7 +236,7 @@ func validateMDSCephFSDataAdoption(base, current mdsFreshOracle, armed mdsFreshD
 	return nil
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-data-target.json",

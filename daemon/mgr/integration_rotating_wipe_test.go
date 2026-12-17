@@ -127,7 +127,7 @@ func wipeIDs(keys presence.RotatingKeys) []uint64 {
 }
 
 // TestCephMgrDaemonRotatingWipeIntegration is the native auth-epoch
-// invalidation cell of Daemon (#133): one `auth wipe-rotating-service-keys`
+// invalidation cell of Daemon: one `auth wipe-rotating-service-keys`
 // on a disposable one-OSD, two-MGR fixture whose service keys are never
 // restored.
 //

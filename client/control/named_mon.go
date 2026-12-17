@@ -18,7 +18,7 @@ var ErrMonitorNotFound = errors.New("ceph: named monitor not found")
 // ErrMonitorTargetChanged means the independently received MON map no longer
 // associates the requested name with the address selected for this operation.
 // During admission no command has been sent. A later change can be the cause
-// of an messenger.OutcomeUnknownError for a command whose transmission already started.
+// of a messenger.OutcomeUnknownError for a command whose transmission already started.
 var ErrMonitorTargetChanged = errors.New("ceph: named monitor target changed")
 
 // MonTellTo sends a daemon-local command to one named MON through a separately
@@ -31,7 +31,7 @@ var ErrMonitorTargetChanged = errors.New("ceph: named monitor target changed")
 // ctx governs this whole operation. ConnectTimeout bounds each endpoint's
 // setup, not the subsequent command wait. An unavailable named MON is never
 // replaced with another MON. After transmission starts, cancellation or loss
-// leaves an messenger.OutcomeUnknownError and the command is never automatically replayed.
+// leaves a messenger.OutcomeUnknownError and the command is never automatically replayed.
 // The daemon requires MON read, write and execute capabilities for Tell.
 func (c *Client) MonTellTo(ctx context.Context, name string, request ceph.Command) (ceph.Result, error) {
 	var result ceph.Result

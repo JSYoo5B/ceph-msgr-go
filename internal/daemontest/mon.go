@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
@@ -310,7 +312,7 @@ func DecodeMgrBeacon(m message.Message) (cephmaps.MgrBeacon, error) {
 	}
 	d := wire.NewDecoder(m.Front)
 	d.Raw(18)
-	b.ServerAddresses = ceph.DecodeAddresses(d)
+	b.ServerAddresses = codec.DecodeAddresses(d)
 	b.GlobalID = d.U64()
 	b.Available = d.Bool()
 	b.Name = d.String()
@@ -344,7 +346,7 @@ func DecodeMgrBeacon(m message.Message) (cephmaps.MgrBeacon, error) {
 	b.Features = d.U64()
 	n = d.Count(5, 1024)
 	for range n {
-		b.Clients = append(b.Clients, cephmaps.MgrClient{Addresses: ceph.DecodeAddresses(d)})
+		b.Clients = append(b.Clients, cephmaps.MgrClient{Addresses: codec.DecodeAddresses(d)})
 	}
 	if names := d.Count(4, 1024); names != n {
 		return b, message.ErrFrame
@@ -360,7 +362,7 @@ func DecodeMgrBeacon(m message.Message) (cephmaps.MgrBeacon, error) {
 func MgrMap(epoch uint32, active uint64, available bool, addresses []ceph.Address, standbys ...uint64) message.Message {
 	e := wire.Encoder{}
 	e.U32(epoch)
-	ceph.EncodeAddresses(&e, addresses)
+	codec.EncodeAddresses(&e, addresses)
 	e.U64(active)
 	if available {
 		e.U8(1)

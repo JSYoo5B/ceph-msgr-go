@@ -14,8 +14,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// OSD-role control messages between an OSD and its MON and MGR (protocol
-// stage 3, daemon/osd part 1). Types are from
+// OSD-role control messages between an OSD and its MON and MGR. Types are from
 // ceph/ceph/blob/v20.2.4/src/msg/Message.h; layouts and header versions are
 // the pinned message headers named on each type. Each encoder writes the
 // header version the pinned Tentacle encoder writes on an OSD's MON session,
@@ -105,10 +104,10 @@ func EncodeOSDBoot(b cephosd.OSDBoot, limit uint32) (message.Message, error) {
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, b.PaxosVersion)
 	e.Raw(b.Superblock)
-	ceph.EncodeAddresses(&e, b.HBBackAddrs)
-	ceph.EncodeAddresses(&e, b.ClusterAddrs)
+	codec.EncodeAddresses(&e, b.HBBackAddrs)
+	codec.EncodeAddresses(&e, b.ClusterAddrs)
 	e.U32(b.BootEpoch)
-	ceph.EncodeAddresses(&e, b.HBFrontAddrs)
+	codec.EncodeAddresses(&e, b.HBFrontAddrs)
 	encodeSortedStringMap(&e, b.Metadata)
 	e.U64(b.OSDFeatures)
 	return OSDControl(codec.Header{Type: ceph.OSDBootMessage, Version: 7, Compat: 7, Priority: codec.MonPriorityDefault}, &e, limit)
@@ -131,7 +130,7 @@ func EncodeOSDFailure(f cephosd.OSDFailure, limit uint32) (message.Message, erro
 	codec.PaxosPrefix(&e, f.PaxosVersion)
 	e.Raw(f.FSID[:])
 	e.U32(uint32(f.TargetOSD))
-	ceph.EncodeAddresses(&e, f.TargetAddrs)
+	codec.EncodeAddresses(&e, f.TargetAddrs)
 	e.U32(f.Epoch)
 	e.U8(f.Flags)
 	e.U32(uint32(f.FailedFor))
@@ -147,7 +146,7 @@ func EncodeOSDMarkMeDown(m cephosd.OSDMarkMeDown, limit uint32) (message.Message
 	codec.PaxosPrefix(&e, m.PaxosVersion)
 	e.Raw(m.FSID[:])
 	e.U32(uint32(m.TargetOSD))
-	ceph.EncodeAddresses(&e, m.TargetAddrs)
+	codec.EncodeAddresses(&e, m.TargetAddrs)
 	e.U32(m.Epoch)
 	encodeBool(&e, m.RequestAck)
 	encodeBool(&e, m.DownAndDead)
@@ -267,7 +266,7 @@ func DecodeOSDMarkMeDown(m message.Message, limit uint32) (r cephosd.OSDMarkMeDo
 	r.PaxosVersion = codec.DecodePaxos(d)
 	copy(r.FSID[:], d.Raw(16))
 	r.TargetOSD = int32(d.U32())
-	r.TargetAddrs = ceph.DecodeAddresses(d)
+	r.TargetAddrs = codec.DecodeAddresses(d)
 	r.Epoch = d.U32()
 	r.RequestAck, r.DownAndDead = d.Bool(), d.Bool()
 	if err := d.Done(); err != nil {

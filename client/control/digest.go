@@ -44,7 +44,7 @@ type ClusterDigest struct {
 type DigestStream struct {
 	watch monSnapshotWatch[DigestStream]
 
-	// Protected by client.mu.
+	// Protected by client.Core.Mu.
 	pending *ClusterDigest // nil means no unread digest; two empty buffers are valid.
 }
 

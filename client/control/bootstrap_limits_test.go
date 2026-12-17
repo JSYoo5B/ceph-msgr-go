@@ -15,6 +15,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -65,7 +66,7 @@ func TestBootstrapLimitRefusalStopsBeforeAuthentication(t *testing.T) {
 				}
 				hello := wire.Encoder{}
 				hello.U8(1)
-				ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")}.Encode(&hello)
+				codec.EncodeAddress(&hello, ceph.Address{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.2:0")})
 				// Valid HELLO fields with an extended address envelope. This
 				// exceeds the fixed transcript bound but fits the larger frame
 				// bound, so both public error paths have distinct causes.

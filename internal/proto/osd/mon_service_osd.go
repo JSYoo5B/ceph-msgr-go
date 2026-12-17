@@ -12,8 +12,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// OSD control messages at an accepting MON (daemon/mon part 3): the
-// MON-side decoders of what the OSD role's encoders in osd_control.go write
+// OSD control messages at an accepting MON: the
+// MON-side decoders of what the OSD role's encoders in internal/proto/osd write
 // (the same structures and header versions), and the encoders of the MON's
 // MOSDPGCreate2 and MMonGetPurgedSnapsReply, whose OSD-side decoders are
 // there too. The MON's acknowledgement of MOSDMarkMeDown is EncodeOSDMarkMeDown
@@ -29,10 +29,10 @@ func DecodeOSDBoot(m message.Message, limit uint32) (b cephosd.OSDBoot, err erro
 	}
 	b.PaxosVersion = codec.DecodePaxos(d)
 	b.Superblock = codec.RawStructure(d, superblockVersion)
-	b.HBBackAddrs = ceph.DecodeAddresses(d)
-	b.ClusterAddrs = ceph.DecodeAddresses(d)
+	b.HBBackAddrs = codec.DecodeAddresses(d)
+	b.ClusterAddrs = codec.DecodeAddresses(d)
 	b.BootEpoch = d.U32()
-	b.HBFrontAddrs = ceph.DecodeAddresses(d)
+	b.HBFrontAddrs = codec.DecodeAddresses(d)
 	b.Metadata = codec.DecodeSortedStringMap(d)
 	b.OSDFeatures = d.U64()
 	return b, d.Done()
@@ -60,7 +60,7 @@ func DecodeOSDFailure(m message.Message, limit uint32) (f cephosd.OSDFailure, er
 	f.PaxosVersion = codec.DecodePaxos(d)
 	f.FSID = codec.DecodeFSID(d)
 	f.TargetOSD = int32(d.U32())
-	f.TargetAddrs = ceph.DecodeAddresses(d)
+	f.TargetAddrs = codec.DecodeAddresses(d)
 	f.Epoch = d.U32()
 	f.Flags = d.U8()
 	f.FailedFor = int32(d.U32())

@@ -307,7 +307,7 @@ func injectedCut(l handshakeLog, activated time.Time) (time.Time, string, bool) 
 
 // TestCephMgrPeerResetIntegration determines when a stock OSD or MON receives
 // SESSION_RESET while its MgrClient reconnects, on a disposable one-OSD,
-// two-MGR fixture (#141).
+// two-MGR fixture.
 //
 // Source prediction (pinned ProtocolV2.cc): a connector sends
 // SESSION_RECONNECT only when it holds a nonzero server cookie
@@ -1117,7 +1117,7 @@ func ev(at string, process int, conn, kind string, set func(*handshakeEvent)) ha
 }
 
 // TestHealthyPairKeepsEachMatchWithinOneSession covers the reused-pointer
-// shapes on both sides (round-2 review of #281): a MGR pointer that stops,
+// shapes on both sides: a MGR pointer that stops,
 // is accepted again for another session and receives a new open seq 1 and
 // report seq 2; an OSD pointer whose report attempt belongs to a later
 // lifetime or to a retried identification; and a receipt only in an

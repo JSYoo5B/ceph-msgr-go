@@ -6,27 +6,33 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-
-	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 )
 
 // Opcode identifies the wire operation requested in an Operation.
 type Opcode uint16
 
 const (
-	Read      Opcode = Opcode(ceph.OSDOpRead)
-	Stat      Opcode = Opcode(ceph.OSDOpStat)
-	Write     Opcode = Opcode(ceph.OSDOpWrite)
+	// Read selects ceph.OSDOpRead in a request vector.
+	Read Opcode = Opcode(ceph.OSDOpRead)
+	// Stat selects ceph.OSDOpStat in a request vector.
+	Stat Opcode = Opcode(ceph.OSDOpStat)
+	// Write selects ceph.OSDOpWrite in a request vector.
+	Write Opcode = Opcode(ceph.OSDOpWrite)
+	// WriteFull selects ceph.OSDOpWriteFull in a request vector.
 	WriteFull Opcode = Opcode(ceph.OSDOpWriteFull)
+	// WriteSame selects ceph.OSDOpWriteSame in a request vector.
 	WriteSame Opcode = Opcode(ceph.OSDOpWriteSame)
-	CopyFrom  Opcode = Opcode(ceph.OSDOpCopyFrom)
+	// CopyFrom selects ceph.OSDOpCopyFrom in a request vector.
+	CopyFrom Opcode = Opcode(ceph.OSDOpCopyFrom)
+	// CopyFrom2 selects ceph.OSDOpCopyFrom2 in a request vector.
 	CopyFrom2 Opcode = Opcode(ceph.OSDOpCopyFrom2)
 	// SetRedirect turns the targeted object into a manifest redirect to the
 	// head of Redirect's target (librados set_redirect without
 	// WITH_REFERENCE): its data is truncated, later reads are served from
 	// the target, and its user version becomes TargetVersion. UnsetManifest
 	// removes the manifest again. Both are standalone and flagless.
-	SetRedirect   Opcode = Opcode(ceph.OSDOpSetRedirect)
+	SetRedirect Opcode = Opcode(ceph.OSDOpSetRedirect)
+	// UnsetManifest selects ceph.OSDOpUnsetManifest in a request vector.
 	UnsetManifest Opcode = Opcode(ceph.OSDOpUnsetManifest)
 	// Isdirty reports the targeted head object's committed object_info dirty
 	// flag as the result's Dirty bool (its per-op result is always 0); an
@@ -34,14 +40,22 @@ const (
 	// result always 0, no output). Both are inputless, standalone and flagless,
 	// and reach the handler on a plain replicated pool without a cache-tier
 	// overlay.
-	Isdirty       Opcode = Opcode(ceph.OSDOpIsdirty)
-	Undirty       Opcode = Opcode(ceph.OSDOpUndirty)
-	Append        Opcode = Opcode(ceph.OSDOpAppend)
-	Truncate      Opcode = Opcode(ceph.OSDOpTruncate)
-	Zero          Opcode = Opcode(ceph.OSDOpZero)
-	Create        Opcode = Opcode(ceph.OSDOpCreate)
-	Delete        Opcode = Opcode(ceph.OSDOpDelete)
+	Isdirty Opcode = Opcode(ceph.OSDOpIsdirty)
+	// Undirty selects ceph.OSDOpUndirty in a request vector.
+	Undirty Opcode = Opcode(ceph.OSDOpUndirty)
+	// Append selects ceph.OSDOpAppend in a request vector.
+	Append Opcode = Opcode(ceph.OSDOpAppend)
+	// Truncate selects ceph.OSDOpTruncate in a request vector.
+	Truncate Opcode = Opcode(ceph.OSDOpTruncate)
+	// Zero selects ceph.OSDOpZero in a request vector.
+	Zero Opcode = Opcode(ceph.OSDOpZero)
+	// Create selects ceph.OSDOpCreate in a request vector.
+	Create Opcode = Opcode(ceph.OSDOpCreate)
+	// Delete selects ceph.OSDOpDelete in a request vector.
+	Delete Opcode = Opcode(ceph.OSDOpDelete)
+	// AssertVersion selects ceph.OSDOpAssertVersion in a request vector.
 	AssertVersion Opcode = Opcode(ceph.OSDOpAssertVersion)
+	// CompareExtent selects ceph.OSDOpCompareExtent in a request vector.
 	CompareExtent Opcode = Opcode(ceph.OSDOpCompareExtent)
 	// CacheFlush, CacheTryFlush and CacheEvict write back or evict
 	// the targeted cache-tier head; CachePin and CacheUnpin set or clear
@@ -52,11 +66,15 @@ const (
 	// targets the tier pool itself. Results are the OSD's signed codes (for
 	// example EBUSY for a dirty evict, EPERM for a pinned object), and a lost
 	// reply after transmission remains an unknown outcome.
-	CacheFlush    Opcode = Opcode(ceph.OSDOpCacheFlush)
+	CacheFlush Opcode = Opcode(ceph.OSDOpCacheFlush)
+	// CacheTryFlush selects ceph.OSDOpCacheTryFlush in a request vector.
 	CacheTryFlush Opcode = Opcode(ceph.OSDOpCacheTryFlush)
-	CacheEvict    Opcode = Opcode(ceph.OSDOpCacheEvict)
-	CachePin      Opcode = Opcode(ceph.OSDOpCachePin)
-	CacheUnpin    Opcode = Opcode(ceph.OSDOpCacheUnpin)
+	// CacheEvict selects ceph.OSDOpCacheEvict in a request vector.
+	CacheEvict Opcode = Opcode(ceph.OSDOpCacheEvict)
+	// CachePin selects ceph.OSDOpCachePin in a request vector.
+	CachePin Opcode = Opcode(ceph.OSDOpCachePin)
+	// CacheUnpin selects ceph.OSDOpCacheUnpin in a request vector.
+	CacheUnpin Opcode = Opcode(ceph.OSDOpCacheUnpin)
 	// SetChunk records Chunk's source extent in the targeted object's
 	// chunked manifest after the OSD has its own client take a cls_cas
 	// reference on the chunk target (librados set_chunk, as `rados
@@ -92,8 +110,10 @@ const (
 	// resent. Choosing objects, chunking and dedup pools stays
 	// with the caller.
 	TierPromote Opcode = Opcode(ceph.OSDOpTierPromote)
-	TierFlush   Opcode = Opcode(ceph.OSDOpTierFlush)
-	TierEvict   Opcode = Opcode(ceph.OSDOpTierEvict)
+	// TierFlush selects ceph.OSDOpTierFlush in a request vector.
+	TierFlush Opcode = Opcode(ceph.OSDOpTierFlush)
+	// TierEvict selects ceph.OSDOpTierEvict in a request vector.
+	TierEvict Opcode = Opcode(ceph.OSDOpTierEvict)
 )
 
 // Object contains wire locator metadata prepared by the routing layer.
@@ -111,23 +131,28 @@ type Object struct {
 type OperationFlags uint32
 
 const (
-	ExclusiveCreate OperationFlags = OperationFlags(osdproto.OpExclusive)
+	// ExclusiveCreate requires Create to fail if the object already exists.
+	ExclusiveCreate OperationFlags = OperationFlags(1)
 	// FailOK continues a compound vector after this operation's error. Its
 	// negative per-op result is retained even if later mutations commit.
-	FailOK OperationFlags = OperationFlags(osdproto.OpFailOK)
+	FailOK OperationFlags = OperationFlags(2)
 	// WithReference is CEPH_OSD_OP_FLAG_WITH_REFERENCE, a per-operation
 	// flag that SetChunk requires and every other opcode refuses.
-	WithReference OperationFlags = OperationFlags(osdproto.OpWithReference)
-	// OSDFadvise* are cache hints (rados.h CEPH_OSD_OP_FLAG_FADVISE_*) that
+	WithReference OperationFlags = OperationFlags(0x80)
+	// OSDFadvise* are cache hints (CEPH_OSD_OP_FLAG_FADVISE_*) that
 	// READ, SPARSE_READ, CHECKSUM, CMPEXT, WRITE, WRITEFULL, WRITESAME and
 	// APPEND pass to the OSD's object store; other opcodes refuse them before
 	// submission. They change no result: the reply echoes them (the OSD may
 	// add DONTNEED to a write) and only EXCL and FAILOK are compared.
-	FadviseRandom     OperationFlags = OperationFlags(osdproto.OpFadviseRandom)
-	FadviseSequential OperationFlags = OperationFlags(osdproto.OpFadviseSequential)
-	FadviseWillNeed   OperationFlags = OperationFlags(osdproto.OpFadviseWillNeed)
-	FadviseDontNeed   OperationFlags = OperationFlags(osdproto.OpFadviseDontNeed)
-	FadviseNoCache    OperationFlags = OperationFlags(osdproto.OpFadviseNoCache)
+	FadviseRandom OperationFlags = OperationFlags(0x4)
+	// FadviseSequential hints at sequential access.
+	FadviseSequential OperationFlags = OperationFlags(0x8)
+	// FadviseWillNeed requests prefetching.
+	FadviseWillNeed OperationFlags = OperationFlags(0x10)
+	// FadviseDontNeed hints that cached data can be discarded.
+	FadviseDontNeed OperationFlags = OperationFlags(0x20)
+	// FadviseNoCache requests uncached access.
+	FadviseNoCache OperationFlags = OperationFlags(0x40)
 )
 
 // Operation is one ordered operation on the request's object. Write,
@@ -258,7 +283,7 @@ type CopyFromInput struct {
 	// writeback tier is not seen. SourceIgnoreCache (IGNORE_CACHE) makes a
 	// source in a cache pool read without promotion: a cache miss fails with
 	// ENOENT. Both change nothing for a pool without an overlay or cache mode,
-	// and both require ClientOptions.EnableOSDCachePools.
+	// and both require control.Options.EnableOSDCachePools.
 	SourceIgnoreOverlay, SourceIgnoreCache bool
 }
 
@@ -377,8 +402,7 @@ type Request struct {
 	// GlobalID, its transaction must not still be pending on the connection,
 	// and watch/notify requests cannot be resubmitted; these are refused
 	// before submission. The OSD answers a write whose reqid is still in its
-	// PG log with the original result and versions (osd/PrimaryLogPG.cc
-	// do_op). The entry replicates with the write and follows a PG split or
+	// PG log with the original result and versions (PrimaryLogPG::do_op). The entry replicates with the write and follows a PG split or
 	// merge, so a replacement primary or child PG reached by your new
 	// placement answers from its own copy. A trimmed entry still answers
 	// while it is one of the PG log's bounded duplicate records
@@ -494,7 +518,7 @@ type Reply struct {
 // Error carries the signed result code of an unsuccessful OSD request.
 type Error struct{ Code int32 }
 
-// Blocklisted is EBLOCKLISTED (108, include/rados.h; ESHUTDOWN on Linux),
+// Blocklisted is EBLOCKLISTED (108, ESHUTDOWN on Linux),
 // the pinned OSD's answer to a request whose source address the PG's OSDMap
 // blocklists (PrimaryLogPG::do_op checks it at admission). Such a reply is a
 // known refusal: Request returns it with an Error and the raw reply, and
@@ -502,7 +526,7 @@ type Error struct{ Code int32 }
 // (State.AddressNonce) to get around the fence; every later request of the
 // same client, on any OSD connection, is refused the same way while the
 // entry holds. A request sent before the fence that loses its connection
-// still ends with an messenger.OutcomeUnknownError.
+// still ends with a messenger.OutcomeUnknownError.
 const Blocklisted int32 = -108
 
 func (e *Error) Error() string { return fmt.Sprintf("ceph: OSD result code %d", e.Code) }

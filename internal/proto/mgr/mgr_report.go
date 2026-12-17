@@ -219,7 +219,7 @@ func decodePoolStat(d *wire.Decoder) PoolStat {
 
 // DecodePGMapDigest reads one complete PGMapDigest, the whole of b, with
 // every nested structure PGMapDigest::decode reads: pool_stat_t 7,
-// osd_stat_t 14 and object_stat_sum_t 20 (pgstats.go), the version a
+// osd_stat_t 14 and object_stat_sum_t 20 (PG statistics codecs), the version a
 // Tentacle MGR encodes with CEPH_FEATURES_ALL. Structure version 4, the
 // oldest PGMapDigest::decode accepts, and 5 are read; an older one is
 // refused (the native decoder asserts on it), and a newer one with compat

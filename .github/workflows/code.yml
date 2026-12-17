@@ -52,18 +52,12 @@ jobs:
           go-version: '1.27.x'
           check-latest: true
           cache: false
-      - name: Locate the Go caches
+      - name: Restore the Go caches
         id: go_cache
         if: needs.changes.outputs.docs_only != 'true'
-        run: python3 tools/go_cache.py locate lint-${{ strategy.job-index }}
-      - name: Restore the Go caches
-        id: go_cache_restore
-        if: needs.changes.outputs.docs_only != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: lint-${{ strategy.job-index }}
       - name: Install the verified linter
         if: needs.changes.outputs.docs_only != 'true'
         uses: ./.github/actions/golangci-lint
@@ -71,8 +65,9 @@ jobs:
         if: needs.changes.outputs.docs_only != 'true'
         run: bash tools/check.sh lint "${{ matrix.module }}"
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache_save
+        if: steps.go_cache.outputs.writable == 'true'
+        uses: ./.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
@@ -102,25 +97,21 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.25.x'
+          go-version: '1.27.x'
           check-latest: true
           cache: false
-      - name: Locate the Go caches
-        id: go_cache
-        run: python3 tools/go_cache.py locate tooling
       - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache
+        uses: ./.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: tooling
       - name: Install linter for analyzer regression controls
         uses: ./.github/actions/golangci-lint
       - run: bash tools/check.sh tooling
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache_save
+        if: steps.go_cache.outputs.writable == 'true'
+        uses: ./.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
@@ -191,18 +182,12 @@ jobs:
           cache: false
       # One restore of the module and build caches both toolchains share,
       # before the scanner install writes to them (tools/go_cache.py).
-      - name: Locate the Go caches
+      - name: Restore the Go caches
         id: go_cache
         if: needs.changes.outputs.docs_only != 'true'
-        run: python3 tools/go_cache.py locate vuln-${{ matrix.id }}
-      - name: Restore the Go caches
-        id: go_cache_restore
-        if: needs.changes.outputs.docs_only != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
+          family: vuln-${{ matrix.id }}
       - name: Install pinned scanner
         if: needs.changes.outputs.docs_only != 'true'
         run: bash tools/check.sh scanner
@@ -219,8 +204,9 @@ jobs:
           SCAN_POLICY: ${{ matrix.policy || 'security' }}
         run: bash tools/check.sh scan "${{ matrix.module }}" "${{ matrix.target }}" "$SCAN_POLICY"
       - name: Save the Go caches from the default branch
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && needs.changes.outputs.docs_only != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache_save
+        if: steps.go_cache.outputs.writable == 'true'
+        uses: ./.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}

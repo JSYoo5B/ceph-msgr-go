@@ -34,7 +34,7 @@ func EncodeMgrBeacon(b cephmaps.MgrBeacon, limit uint32) (message.Message, error
 	sets := &setBudget{remaining: uint64(limit)}
 	e := wire.Encoder{}
 	codec.PaxosPrefix(&e, 0)
-	ceph.EncodeAddresses(&e, b.ServerAddresses)
+	codec.EncodeAddresses(&e, b.ServerAddresses)
 	e.U64(b.GlobalID)
 	if b.Available {
 		e.U8(1)
@@ -78,7 +78,7 @@ func EncodeMgrBeacon(b cephmaps.MgrBeacon, limit uint32) (message.Message, error
 	})
 	e.U32(uint32(len(clients)))
 	for _, client := range clients {
-		ceph.EncodeAddresses(&e, client.Addresses)
+		codec.EncodeAddresses(&e, client.Addresses)
 	}
 	e.U32(uint32(len(clients)))
 	for _, client := range clients {

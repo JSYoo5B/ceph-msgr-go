@@ -16,7 +16,7 @@ import (
 )
 
 // The RBD migration-sources acceptance follows native librbd migration of
-// the two kinds of source image the migration acceptance (rbd_migration.go)
+// the two kinds of source image the migration acceptance (the RBD migration helpers)
 // leaves out, in the same RBD base scope with its second owned pool, every
 // mutation left to native librbd:
 //
@@ -771,7 +771,7 @@ func (c *fixtureCluster) rbdMigrationSourcesControl(ctx context.Context, out str
 
 var _ = defineRequestControl("rbd-migration-sources", controlAfterRanked, (*fixtureCluster).rbdMigrationSourcesControl)
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's control when they exist.
 var _ = collectDiagnosticFiles(
 	"rbd-migration-sources-abort-revert.json",

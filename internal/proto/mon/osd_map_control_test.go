@@ -13,8 +13,8 @@ import (
 // Literal payloads follow the fixed Tentacle C++ fields, without the product
 // encoder/decoder constructing expected bytes. Type 6 has a wire v1/compat1
 // header and an 18-byte Paxos prefix followed by four inclusive uint32 bounds.
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MMonGetOSDMap.h#L75
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/PaxosServiceMessage.h#L36
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MMonGetOSDMap.h#L75
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/PaxosServiceMessage.h#L36
 func TestGetOSDMapsIndependentVectors(t *testing.T) {
 	for _, test := range []struct {
 		name    string
@@ -40,8 +40,8 @@ func TestGetOSDMapsIndependentVectors(t *testing.T) {
 // MMonSubscribe v3 stores a map of key -> packed uint64 start/uint8 flags,
 // followed by the unmodified hostname. Only osdmap is encoded: MON updates the
 // provided key without replacing existing subscriptions. ONETIME is bit 0.
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MMonSubscribe.h#L103
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/mon/Monitor.cc#L5439
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MMonSubscribe.h#L103
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/mon/Monitor.cc#L5439
 func TestOSDMapSubscribeIndependentVectors(t *testing.T) {
 	for _, test := range []struct {
 		name     string

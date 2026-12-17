@@ -65,7 +65,7 @@ func DecodeReclaimReply(m message.Message, limit uint32) (decoded cephmds.Reclai
 	r.Result = int32(d.U32())
 	r.Epoch = d.U32()
 	// No target addresses decode as nil.
-	if r.Addresses = ceph.DecodeAddresses(d); len(r.Addresses) == 0 {
+	if r.Addresses = codec.DecodeAddresses(d); len(r.Addresses) == 0 {
 		r.Addresses = nil
 	}
 	if err := d.Done(); err != nil {

@@ -57,7 +57,7 @@ import (
 // sequence, acknowledges every notification as a non-owner and supplies the
 // Go-side reads. Native librbd, librados, `osd blocklist ls` and `rbd
 // object-map check` are the independent oracles. Every lock, notify and
-// object-map encoding is the test-only consumer code of rbd_lock_test.go. The
+// object-map encoding is the test-only consumer code of the RBD lock tests. The
 // product is unchanged. The break sequence follows v20.2.4 librbd
 // managed_lock/BreakRequest.cc (an owner is alive while a watcher has the
 // locker's address and handle; otherwise blocklist, then lock.break_lock), and

@@ -74,7 +74,7 @@ type LogStream struct {
 	startVersion uint64
 	limit        uint64
 
-	// All fields below are protected by client.mu.
+	// All fields below are protected by client.Core.Mu.
 	source        *messenger.Session
 	observed      *messenger.Session // Last session admitted to this watch.
 	queue         []queuedLogBatch

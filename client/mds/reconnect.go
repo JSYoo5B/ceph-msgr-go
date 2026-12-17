@@ -88,7 +88,7 @@ type ReconnectState struct {
 // *SessionRejectedError. Only the caller's Resubmit and PendingCapFlushes
 // choices are admitted; nothing is selected automatically. ctx follows
 // OpenSession: after the first message is queued its expiry returns the
-// still-opening session with an messenger.OutcomeUnknownError. When selected cap
+// still-opening session with a messenger.OutcomeUnknownError. When selected cap
 // flushes entered the writer, a reconnect failure (including CLOSE/REJECT)
 // also preserves their unknown outcome and wraps the original typed cause.
 func (m *Connection) ReconnectSession(ctx context.Context, previous *Session, state ReconnectState, options SessionOptions) (*Session, []*RequestCall, error) {

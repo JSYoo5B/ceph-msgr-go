@@ -53,7 +53,7 @@ import "testing"
 // marked down by its peers.
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 
 // TestCephRBDJournalErasureRollbackIntegration is the erasure-coded
 // pre-down restart with the paused shard replaced by a killed one. Before the

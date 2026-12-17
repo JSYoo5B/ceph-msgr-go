@@ -13,8 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MDS daemon-role control messages between an MDS and its MON (part 1 of the
-// daemon/mds contract). Independently written from the pinned Ceph
+// MDS daemon-role control messages between an MDS and its MON. Independently written from the pinned Ceph
 // v20.2.4 sources (LGPL-2.1; no code copied): messages/MMDSBeacon.h,
 // messages/MMDSLoadTargets.h, messages/MRemoveSnaps.h,
 // messages/PaxosServiceMessage.h, include/CompatSet.h and msg/Message.cc,

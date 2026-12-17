@@ -12,8 +12,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Client traffic at an accepting MDS (part 4 of the daemon/mds
-// contract): the opposite direction of every CLIENT<->MDS envelope this
+// Client traffic at an accepting MDS: the opposite direction of every CLIENT<->MDS envelope this
 // package already implements for the CLIENT side. DecodeClientInbound reads
 // what a client sends an MDS (MClientSession, MClientReconnect,
 // MClientReclaim, MClientRequest, MClientCaps, MClientCapRelease,

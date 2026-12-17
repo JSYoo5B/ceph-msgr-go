@@ -49,7 +49,7 @@ const (
 )
 
 // mdsRoleReceipt is the public receipt of the fixture control mds-role
-// (integration/fixture/mds_role.go).
+// (fixture.mdsRoleTell).
 type mdsRoleReceipt struct {
 	Label    string          `json:"label"`
 	Admitted bool            `json:"admitted"`

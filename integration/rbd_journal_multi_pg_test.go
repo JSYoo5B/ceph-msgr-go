@@ -16,7 +16,7 @@ import (
 // the three BlueStore OSDs; the image and journal headers stay in the owned
 // pool. The fixture's setup creates the journaling image until journal
 // objects 0 and 1 hash to different PGs of that pool, A and B
-// (integration/fixture/rbd_journal_multi.go); the test checks the setup's
+// (the RBD journal multi helpers); the test checks the setup's
 // own hashes against the OSDMap's raw placement seeds. align-primary makes
 // A led by the image header's primary H, so entry 0 travels on the
 // connection that took the lock, and split-primary keeps B led apart from
@@ -94,7 +94,7 @@ import (
 // own primary is paused, and IP-wide or range blocklist entries.
 //
 // Everything journal-specific is the test-only consumer code of
-// rbd_journal_test.go. The product is unchanged.
+// the RBD journal tests. The product is unchanged.
 
 // TestCephRBDJournalMultiPGHoldIntegration holds entries 0 and 1 in two PGs
 // of the replicated two-PG journal pool. After a watch ping the subject

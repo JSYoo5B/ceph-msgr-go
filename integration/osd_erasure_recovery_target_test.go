@@ -48,7 +48,7 @@ import (
 //     (src/osd/PeeringState.cc:6454-6470), a new interval.
 //
 // The flags are held with the shared recovery-flag hold
-// (osd_recovery_flags_test.go). These consumer helpers are test-only.
+// (the OSD recovery flags tests). These consumer helpers are test-only.
 
 // asyncRecoveryCost is the oracle's receipt of mode asyncrecoverycost.
 type asyncRecoveryCost struct {

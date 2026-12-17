@@ -13,7 +13,7 @@ import (
 
 // Synthetic round trips and refusals of the MDS daemon-role control codecs.
 // Native byte parity is checked against the pinned encoder's vectors in
-// daemon_control_native_test.go.
+// TestMDSRoleControlMatchesNativeEncoder.
 
 func testBeacon(state int32) cephmds.Beacon {
 	b := cephmds.Beacon{

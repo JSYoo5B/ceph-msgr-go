@@ -6,9 +6,12 @@ import (
 
 // Health check severities (health_status_t).
 const (
+	// HealthError reports an error.
 	HealthError uint8 = 0
-	HealthWarn  uint8 = 1
-	HealthOK    uint8 = 2
+	// HealthWarn reports a warning.
+	HealthWarn uint8 = 1
+	// HealthOK reports healthy status.
+	HealthOK uint8 = 2
 )
 
 // HealthCheck is one health_check_map_t entry, keyed by Code. Detail is

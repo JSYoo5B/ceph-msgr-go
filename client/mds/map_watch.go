@@ -18,14 +18,20 @@ import (
 )
 
 var (
-	ErrFSMapUserWatchActive  = errors.New("ceph: a filesystem directory watch is already active")
-	ErrMapWatchActive        = errors.New("ceph: an MDS map watch is already active")
+	// ErrFSMapUserWatchActive indicates that a filesystem directory watch is already active.
+	ErrFSMapUserWatchActive = errors.New("ceph: a filesystem directory watch is already active")
+	// ErrMapWatchActive indicates that an MDS map watch is already active.
+	ErrMapWatchActive = errors.New("ceph: an MDS map watch is already active")
+	// ErrFSMapUserStreamClosed indicates that filesystem directory stream closed.
 	ErrFSMapUserStreamClosed = errors.New("ceph: filesystem directory stream closed")
-	ErrMapStreamClosed       = errors.New("ceph: MDS map stream closed")
+	// ErrMapStreamClosed indicates that the MDS map stream closed.
+	ErrMapStreamClosed = errors.New("ceph: MDS map stream closed")
 	// ErrMapSourceBound prevents associating untagged MMDSMap replies with a
 	// second watch on the same MON session, even after the first watch closes.
-	ErrMapSourceBound    = errors.New("ceph: MON session already bound to another MDS map watch")
-	ErrMapWatchOverflow  = errors.New("ceph: MON map watch buffer exceeded")
+	ErrMapSourceBound = errors.New("ceph: MON session already bound to another MDS map watch")
+	// ErrMapWatchOverflow reports overflow of the MON map watch buffer.
+	ErrMapWatchOverflow = errors.New("ceph: MON map watch buffer exceeded")
+	// ErrMapEpochExhausted reports exhaustion of the MON map epoch range.
 	ErrMapEpochExhausted = errors.New("ceph: MON map epoch exhausted")
 )
 

@@ -117,6 +117,7 @@ Daemon roles have their own entry points.
 The cluster must already enforce Tentacle or later as its minimum MON
 release. Upgrades that still allow older MONs are outside this scope.
 OSD recovery, backfill and inter-OSD scrub protocols remain incomplete.
+MDS inter-rank coordination is incomplete.
 Live compressed client frames are unverified.
 
 Before retrying an operation, check its outcome rules. Start with the

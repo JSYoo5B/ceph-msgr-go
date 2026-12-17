@@ -17,6 +17,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemontest"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/transport"
@@ -30,7 +31,7 @@ import (
 
 // The MDS role's MGR session and the MDS messenger's MGR command path
 // against synthetic peers
-// (see daemon_test.go for what these tests do and do not check).
+// (see the daemon tests for what these tests do and do not check).
 
 // fakeMDSMgr is a synthetic MGR accepting the MDS role's MGR sessions.
 type fakeMDSMgr struct {
@@ -284,7 +285,7 @@ func TestMDSMessengerCommandPathAnswersTellAndDeliversOtherTypesRaw(t *testing.T
 	}
 	defer cleanuptest.Close(peerMGR.Conn)
 	server := wire.NewDecoder(peerMGR.Server.Segments[0])
-	ceph.DecodeAddresses(server)
+	codec.DecodeAddresses(server)
 	if name := server.U64(); name != 3 {
 		t.Fatal("SERVER_IDENT names the messenger name", name)
 	}

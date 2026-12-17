@@ -17,24 +17,28 @@ const Call Opcode = Opcode(ceph.OSDOpCall)
 type CallMode uint8
 
 const (
-	CallRead  CallMode = CallMode(osdproto.ClassRead)
-	CallWrite CallMode = CallMode(osdproto.ClassWrite)
+	// CallRead sets the request READ flag for a class method.
+	CallRead CallMode = CallMode(1)
+	// CallWrite sets the request WRITE flag for a class method.
+	CallWrite CallMode = CallMode(2)
 )
 
 // ClassInput is the active union for Call; Operation.Data holds the
 // method input. Class and Method are 1-255 bytes without NUL. Mode is
 // required. MaxOutputBytes is a positive local receipt budget, not a remote
-// limit. FAILOK is not yet supported for Call. A CALL may follow guards,
-// reads, a non-FAILOK Create and read-mode CALLs in the same vector, the
-// native forms of an exclusive create before a class initializer and of a
-// lock assertion (read mode) before a class update. A CALL after a write-mode
-// CALL or any other staged write, and any read or guard after a CALL, is
-// rejected with cephosd.ErrOperation: a method's data reads take their
-// length and full-object digest from the transaction's staged state but their
-// bytes from committed storage, and a write method followed by a full-reading
-// method made live Tentacle repair the primary copy in a loop without
-// replying. Read mode declares the method registered read-only; declaring a
-// write method as read mode voids that protection. The first failing
+// limit. FailOK preserves the failed method's result and allows the vector
+// to continue. Any writes staged by the failed method still commit if the
+// vector commits, even if the caller declared read mode.
+//
+// A CALL may follow guards, reads, a non-FAILOK Create and non-FAILOK
+// read-mode CALLs. This permits an exclusive create before an initializer
+// or a lock assertion before an update. A CALL after a FAILOK CALL, a
+// write-mode CALL or any other staged write is rejected. A read or guard
+// after a CALL is also rejected. Both cases return cephosd.ErrOperation.
+// A method reads length and digest from staged state but data bytes from
+// committed storage. On Tentacle a write method followed by a full read
+// caused the primary to repeat repairs without replying. Read mode declares the method registered read-only; declaring a
+// write method as read mode voids that protection. The first failing non-FAILOK
 // operation aborts the vector, later operations return result 0 and no
 // output, and the aggregate result is the last executed operation's return.
 //

@@ -9,6 +9,7 @@ import (
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cleanuptest"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -22,7 +23,7 @@ import (
 func serviceMapLimitsMessage(epoch uint32, pad int, claimed uint32) message.Message {
 	var daemon, svc, body, front wire.Encoder
 	daemon.U64(4242)
-	ceph.Address{}.Encode(&daemon)
+	codec.EncodeAddress(&daemon, ceph.Address{})
 	daemon.U32(epoch)
 	daemon.U32(0)
 	daemon.U32(0)

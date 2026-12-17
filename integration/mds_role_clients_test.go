@@ -509,7 +509,7 @@ func (c *mdsRankConsumer) advance(t *testing.T, ctx context.Context, states ...i
 }
 
 // mdsRoleFuseReceipt is the public receipt of the fixture control
-// mds-role-fuse (integration/fixture/mds_role_fuse.go).
+// mds-role-fuse (the MDS role fuse helpers).
 type mdsRoleFuseReceipt struct {
 	Label    string          `json:"label"`
 	Admitted bool            `json:"admitted"`

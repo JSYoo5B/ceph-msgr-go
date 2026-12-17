@@ -273,7 +273,7 @@ func TestCephOSDCopyFromPurgedSnapContextIntegration(t *testing.T) {
 	}
 	// Stopped, not paused: a resumed process can hold an AUTH ticket the MON
 	// no longer decodes and stay unauthenticated
-	// (TestCephOSDSnapshotLifecycleReadIntegration, #267). A started process
+	// (TestCephOSDSnapshotLifecycleReadIntegration). A started process
 	// authenticates from its keyring. The cleanup starts an MGR this test
 	// left stopped.
 	stopped := map[string]bool{}

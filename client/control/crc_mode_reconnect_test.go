@@ -20,7 +20,7 @@ import (
 // lost and the client reauthenticates with new tickets. Each synthetic peer
 // accepts only a single CRC offer and keeps CRC framing, so any secure offer
 // or extra mode fails the call that needed that connection. The live
-// counterpart, integration/crc_mode_test.go, checks the initial and
+// counterpart, TestCephCRCConnectionModeIntegration, checks the initial and
 // independent named Tell connections against real daemons but does not force
 // reconnection.
 func TestCRCModeHoldsAcrossReconnectAndRenewal(t *testing.T) {

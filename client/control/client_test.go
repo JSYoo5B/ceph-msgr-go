@@ -22,7 +22,7 @@ func mockOptions(t *testing.T, release byte, fsid [16]byte) Options {
 	return Options{Monitors: []string{"192.0.2.1:3300"}, Identity: "client.test", Key: key, ConnectTimeout: time.Second, DialContext: clienttest.Dialer(release, fsid)}
 }
 
-func TestNativeMONAndMGRCommandPath(t *testing.T) {
+func TestSyntheticMONAndMGRCommandPath(t *testing.T) {
 	fsid := [16]byte{1, 2, 3}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

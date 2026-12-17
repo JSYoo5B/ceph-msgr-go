@@ -18,7 +18,7 @@ import (
 
 // Shard-local object bytes for the disposable fixture. Test-only.
 //
-// The capture reuses the shard-history store copy (shard_history.go): each
+// The capture reuses the shard-history store copy (the shard history helpers): each
 // member OSD is paused only while its data directory is streamed into a
 // fresh reader container without a network, and the reader runs on that
 // private copy. Two offline operations of the pinned tool then read one

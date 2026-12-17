@@ -3,12 +3,14 @@ package osd
 import (
 	"context"
 	"errors"
-	"github.com/JSYoo5B/ceph-msgr-go/ceph"
-	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
-	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 	"testing"
 	"time"
+
+	"github.com/JSYoo5B/ceph-msgr-go/ceph"
+	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
+	"github.com/JSYoo5B/ceph-msgr-go/message"
+	"github.com/JSYoo5B/ceph-msgr-go/messenger"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
@@ -50,7 +52,7 @@ func watcherTestData() []byte {
 	item.U64(77)
 	item.U64(123)
 	item.U32(37)
-	ceph.Address{Type: 2, Nonce: 456}.Encode(&item)
+	codec.EncodeAddress(&item, ceph.Address{Type: 2, Nonce: 456})
 	body := wire.Encoder{}
 	body.U32(1)
 	body.Struct(2, 1, item.Data)

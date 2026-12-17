@@ -24,8 +24,8 @@ import (
 // Client operation traffic on the OSD role's public session against a Go
 // client-shaped peer. The peer's MOSDOp comes from this repository's own
 // client encoder and its view of the replies from the client decoders;
-// the native vectors (internal/proto/osd server_native_test.go) and the
-// stock-client run (integration/osd_role_client_traffic_test.go) are the
+// the native vectors (internal/proto/osd the server native tests) and the
+// stock-client run (TestCephOSDRoleClientTrafficIntegration) are the
 // independent evidence.
 
 func publicTrafficSession(t *testing.T, supported uint64) (*daemontest.OSDPeer, *PeerSession) {

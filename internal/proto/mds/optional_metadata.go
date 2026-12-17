@@ -13,7 +13,7 @@ import (
 // optmetadata_client_t), include/encoding.h (DECODE_START, DECODE_UNKNOWN),
 // messages/MClientReply.h (InodeStat::decode) and mds/CInode.cc
 // (encode_inodestat). LGPL-2.1 sources; no code copied.
-// https://github.com/ceph/ceph/blob/v20.2.4/src/include/cephfs/types.h
+// ceph/ceph/blob/v20.2.4/src/include/cephfs/types.h
 
 // MaxOptionalMetadataOptions bounds the option count of one InodeStat. The
 // pinned release defines one known kind and the MDS never repeats a kind.

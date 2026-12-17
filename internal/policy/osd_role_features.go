@@ -98,7 +98,7 @@ const OSDPublicFeatures uint64 = Features | 1<<8 | 1<<9 | 1<<11 | 1<<12 | 1<<13 
 // OSDClusterFeatures is what the OSD role advertises on its lossless
 // cluster sessions with OSD peers, as connector and as acceptor. Beyond the
 // base mask each bit is classified against what a stock peer writes or
-// asserts on this session (daemon/osd part 2):
+// asserts on this session:
 //
 //   - UID (0): admission only. A stock OSD requires it of a cluster peer
 //     (osd_required in ceph_osd.cc); no pinned code reads it outside

@@ -25,8 +25,8 @@ import (
 // These transport/lifetime controls follow the pinned Tentacle MOSDMap
 // envelope independently of the product decoder. Blob bodies deliberately
 // remain opaque; actual map bytes are compared with Ceph by integration tests.
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MOSDMap.h#L81-L100
-// https://github.com/ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MOSDMap.h#L101-L163
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MOSDMap.h#L81-L100
+// ceph/ceph/blob/7f793731f1b39eb4f465e960113d2363c311b964/src/messages/MOSDMap.h#L101-L163
 func osdMapsMessage(version uint16, fsid [16]byte, incremental, full []cephmaps.OSDBlob) message.Message {
 	e := wire.Encoder{}
 	e.Raw(fsid[:])

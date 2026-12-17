@@ -18,23 +18,40 @@ import (
 
 // Message types of the part-2 messages.
 const (
-	PGNotify2Message               = ceph.OSDPGNotify2Message
-	PGQuery2Message                = ceph.OSDPGQuery2Message
-	PGInfo2Message                 = ceph.OSDPGInfo2Message
-	PGLogMessage                   = ceph.OSDPGLogMessage
-	PGTrimMessage                  = ceph.OSDPGTrimMessage
-	PGLeaseMessage                 = ceph.OSDPGLeaseMessage
-	PGLeaseAckMessage              = ceph.OSDPGLeaseAckMessage
-	PGRemoveMessage                = ceph.OSDPGRemoveMessage
-	RepOpMessage                   = ceph.OSDRepOpMessage
-	RepOpReplyMessage              = ceph.OSDRepOpReplyMessage
-	PGPCTMessage                   = ceph.OSDPGPCTMessage
-	PGUpdateLogMissingMessage      = ceph.OSDPGUpdateLogMissingMessage
+	// PGNotify2Message selects the pgnotify2message on the OSD peer session.
+	PGNotify2Message = ceph.OSDPGNotify2Message
+	// PGQuery2Message selects the pgquery2message on the OSD peer session.
+	PGQuery2Message = ceph.OSDPGQuery2Message
+	// PGInfo2Message selects the pginfo2message on the OSD peer session.
+	PGInfo2Message = ceph.OSDPGInfo2Message
+	// PGLogMessage selects the pglog message on the OSD peer session.
+	PGLogMessage = ceph.OSDPGLogMessage
+	// PGTrimMessage selects the pgtrim message on the OSD peer session.
+	PGTrimMessage = ceph.OSDPGTrimMessage
+	// PGLeaseMessage selects the pglease message on the OSD peer session.
+	PGLeaseMessage = ceph.OSDPGLeaseMessage
+	// PGLeaseAckMessage selects the pglease ack message on the OSD peer session.
+	PGLeaseAckMessage = ceph.OSDPGLeaseAckMessage
+	// PGRemoveMessage selects the pgremove message on the OSD peer session.
+	PGRemoveMessage = ceph.OSDPGRemoveMessage
+	// RepOpMessage selects the rep op message on the OSD peer session.
+	RepOpMessage = ceph.OSDRepOpMessage
+	// RepOpReplyMessage selects the rep op reply message on the OSD peer session.
+	RepOpReplyMessage = ceph.OSDRepOpReplyMessage
+	// PGPCTMessage selects the pgpctmessage on the OSD peer session.
+	PGPCTMessage = ceph.OSDPGPCTMessage
+	// PGUpdateLogMissingMessage selects the pgupdate log missing message on the OSD peer session.
+	PGUpdateLogMissingMessage = ceph.OSDPGUpdateLogMissingMessage
+	// PGUpdateLogMissingReplyMessage selects the pgupdate log missing reply message on the OSD peer session.
 	PGUpdateLogMissingReplyMessage = ceph.OSDPGUpdateLogMissingReplyMessage
-	ECSubOpWriteMessage            = ceph.OSDECSubOpWriteMessage
-	ECSubOpWriteReplyMessage       = ceph.OSDECSubOpWriteReplyMessage
-	ECSubOpReadMessage             = ceph.OSDECSubOpReadMessage
-	ECSubOpReadReplyMessage        = ceph.OSDECSubOpReadReplyMessage
+	// ECSubOpWriteMessage selects the ecsub op write message on the OSD peer session.
+	ECSubOpWriteMessage = ceph.OSDECSubOpWriteMessage
+	// ECSubOpWriteReplyMessage selects the ecsub op write reply message on the OSD peer session.
+	ECSubOpWriteReplyMessage = ceph.OSDECSubOpWriteReplyMessage
+	// ECSubOpReadMessage selects the ecsub op read message on the OSD peer session.
+	ECSubOpReadMessage = ceph.OSDECSubOpReadMessage
+	// ECSubOpReadReplyMessage selects the ecsub op read reply message on the OSD peer session.
+	ECSubOpReadReplyMessage = ceph.OSDECSubOpReadReplyMessage
 )
 
 var (

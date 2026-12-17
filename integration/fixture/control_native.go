@@ -107,7 +107,7 @@ func readBoundedFile(path string, limit int64) ([]byte, error) {
 
 // controlOwnedPoolRequest runs one owned-pool oracle request to completion,
 // for up to its budget, and the control loop waits for it. A pause lease
-// does not: the leases have their own loop (daemon_lease.go), so a lease
+// does not: the leases have their own loop (the daemon lease helpers), so a lease
 // ends at its deadline also while a test's observation of the paused
 // cluster is still running here.
 func (c *fixtureCluster) controlOwnedPoolRequest(ctx context.Context, out string) error {
@@ -170,7 +170,7 @@ func nativePoolModeAllowed(p profile, modes map[string]bool, mode string) bool {
 	return modes[mode] && (p.osd == "1" || p.mgrServiceColdBootstrap() && (mode == "mgrstate" || mode == "servicewatch"))
 }
 
-// saveMetadata (diagnostics.go) collects these public receipts of this
+// saveMetadata collects these public receipts of this
 // file's controls when they exist.
 var _ = collectDiagnosticFiles(
 	"osd-pool-claims.json",

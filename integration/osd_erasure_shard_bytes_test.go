@@ -24,7 +24,7 @@ import (
 // copies the store of every OSD of the object's up vector, one paused
 // container at a time, and reads the object's bytes in that shard's own
 // collection of the private copy with the pinned tool's `--op list` and
-// `get-bytes` (integration/fixture/shard_bytes.go); the owned-pool oracle
+// `get-bytes` (the shard bytes helpers); the owned-pool oracle
 // brackets the capture with two native placement records and judges it
 // (tools/osd_pool_mode_shardbytes_oracle.py).
 //

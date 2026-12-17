@@ -13,13 +13,13 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MGR-side daemon messages (protocol stage 3, SPEC.md "Protocol stages"):
+// MGR-side daemon messages:
 // what a MGR daemon role receives from the daemons and clients connected to
 // it, and what it sends back. Wire authority, pinned Ceph v20.2.4
 // 7f793731f1b39eb4f465e960113d2363c311b964:
 // ceph/ceph/blob/v20.2.4/src/messages/MMgrOpen.h, MMgrUpdate.h, MMgrReport.h
 // (PerfCounterType), MMgrClose.h, MMgrConfigure.h, MMgrCommand.h,
-// MMgrCommandReply.h, MCommand.h, MCommandReply.h and MPGStats.h (pgstats.go);
+// MMgrCommandReply.h, MCommand.h, MCommandReply.h and MPGStats.h (PG statistics codecs);
 // ceph/ceph/blob/v20.2.4/src/mgr/MetricTypes.h, OSDPerfMetricTypes.h and
 // DaemonHealthMetric.h for the nested metric types;
 // ceph/ceph/blob/v20.2.4/src/mgr/MgrClient.cc (_send_report: how packed
@@ -29,8 +29,8 @@ import (
 // The decoders read exactly the fields of each header version the pinned
 // decode_payload reads, check every count against the remaining bytes and
 // require the front to be consumed. A nested versioned structure of the
-// version this file knows must be consumed exactly; one of a newer version
-// whose compat this file meets has its appended tail skipped, as
+// version the decoder knows must be consumed exactly; one of a newer version
+// whose compat the decoder supports has its appended tail skipped, as
 // DECODE_FINISH does. Nothing is interpreted: which daemon a message
 // belongs to, what a counter or a PG statistic means, and every reply are
 // the consumer's. The OSD performance-metric queries, limits and reports

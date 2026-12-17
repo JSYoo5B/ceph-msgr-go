@@ -8,7 +8,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// Migrator port codecs (peer_messages.go states the shared envelope, feature
+// Migrator port codecs (the peer message contract states the shared envelope, feature
 // and raw-field rules). Migrator sets the header TID of every export-dir
 // message to the export's tid, and the replies repeat it.
 

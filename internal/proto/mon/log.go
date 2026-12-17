@@ -3,10 +3,9 @@ package mon
 import (
 	"fmt"
 
-	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
-
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmon "github.com/JSYoo5B/ceph-msgr-go/ceph/mon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/codec"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
 
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
@@ -49,7 +48,7 @@ func DecodeLog(m message.Message, limit uint32) (batch cephmon.LogBatch, err err
 			RankType: p.U8(), RankNumber: int64(p.U64()),
 		}
 		// An entry without addresses, like an empty batch, decodes as nil.
-		if entry.Addresses = ceph.DecodeAddresses(p); len(entry.Addresses) == 0 {
+		if entry.Addresses = codec.DecodeAddresses(p); len(entry.Addresses) == 0 {
 			entry.Addresses = nil
 		}
 		entry.Stamp.Seconds, entry.Stamp.Nanoseconds = p.U32(), p.U32()

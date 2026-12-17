@@ -689,7 +689,7 @@ func (c *fixtureCluster) mdsCephFSCharmapReconcile(ctx context.Context) (*bool, 
 	return &restored, nil
 }
 
-// saveMetadata (diagnostics.go) collects the public receipt the CephFS
+// saveMetadata collects the public receipt the CephFS
 // charmap test writes beside this file's native readback when it exists.
 var _ = collectDiagnosticFiles(
 	"mds-cephfs-charmap-results.json",

@@ -9,9 +9,12 @@ import "github.com/JSYoo5B/ceph-msgr-go/ceph"
 // replica sends from its ObjectStore commit callback
 // (ReplicatedBackend::repop_commit).
 const (
-	OSDFlagAck     uint8 = 0x1
+	// OSDFlagAck identifies the Ack completion flag.
+	OSDFlagAck uint8 = 0x1
+	// OSDFlagOnNVRAM identifies the OnNVRAM completion flag.
 	OSDFlagOnNVRAM uint8 = 0x2
-	OSDFlagOnDisk  uint8 = 0x4
+	// OSDFlagOnDisk identifies the OnDisk completion flag.
+	OSDFlagOnDisk uint8 = 0x4
 )
 
 // OSDRepOp is MOSDRepOp 3/1; only version 3 is admitted, the only version

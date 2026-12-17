@@ -70,22 +70,14 @@ jobs:
           cache: false
       # One restore of the module and build caches both toolchains share,
       # before any step runs Go (tools/go_cache.py).
-      - name: Locate the Go caches
+      - name: Restore the Go caches
         id: go_cache
         env:
           GO_CACHE_NAMESPACE: ${{ inputs.go_cache_namespace }}
-        run: python3 tools/go_cache.py locate basic
-      - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
-      - name: Record the restored Go caches
-        env:
-          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
-        run: python3 tools/go_cache.py census record "$RUNNER_TEMP/go-cache-census.json"
+          family: basic
+          record: 'true'
       - name: Test Python tools and validate scenarios
         # The merge proof (tools/test_merge_proof.py) takes most of this
         # suite's time, so the fixture job runs it instead; it skips here.
@@ -138,18 +130,14 @@ jobs:
       # restored. The trim deletes build cache entries older than an hour
       # before the job, so a saved entry holds about one revision's outputs
       # (tools/go_cache.py trim).
-      - name: Trim old entries from the Go build cache
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'
-        env:
-          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
-        run: python3 tools/go_cache.py trim "$RUNNER_TEMP/go-cache-census.json"
       - name: Save the Go caches from the default branch
         id: go_cache_save
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.go_cache.outputs.writable == 'true' && steps.go_cache_census.outputs.added != '0'
+        uses: ./.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
+          trim: 'true'
       - name: Preserve basic test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -181,22 +169,14 @@ jobs:
           cache: false
       # The fixture family: read by every Linux job that only needs the
       # fixture module (native scenarios, RGW native, the periodic plan).
-      - name: Locate the Go caches
+      - name: Restore the Go caches
         id: go_cache
         env:
           GO_CACHE_NAMESPACE: ${{ inputs.go_cache_namespace }}
-        run: python3 tools/go_cache.py locate fixture
-      - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
-      - name: Record the restored Go caches
-        env:
-          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
-        run: python3 tools/go_cache.py census record "$RUNNER_TEMP/go-cache-census.json"
+          family: fixture
+          record: 'true'
       - name: Probe the fixture's compiler work
         run: python3 tools/go_cache.py probe integration/fixture
       - name: Build and lint fixture tools
@@ -223,18 +203,14 @@ jobs:
         env:
           GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
         run: python3 tools/go_cache.py census report "$RUNNER_TEMP/go-cache-census.json"
-      - name: Trim old entries from the Go build cache
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'
-        env:
-          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
-        run: python3 tools/go_cache.py trim "$RUNNER_TEMP/go-cache-census.json"
       - name: Save the Go caches from the default branch
         id: go_cache_save
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.go_cache.outputs.revision == github.sha && steps.go_cache_restore.outputs.cache-hit != 'true' && steps.go_cache_census.outputs.added != '0'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.go_cache.outputs.writable == 'true' && steps.go_cache_census.outputs.added != '0'
+        uses: ./.github/actions/go-cache-save
         with:
           path: ${{ steps.go_cache.outputs.path }}
           key: ${{ steps.go_cache.outputs.key }}
+          trim: 'true'
       - name: Preserve failed merge proof runs
         if: failure() && steps.merge_proof.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -13,8 +13,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/wire"
 )
 
-// MDS daemon-role inter-rank messages (part 2 of the daemon/mds
-// contract): every message of the MDCache port (0x2xx) and the Migrator port
+// MDS daemon-role inter-rank messages: every message of the MDCache port (0x2xx) and the Migrator port
 // (0x4xx) that MDSRank::handle_message dispatches, in both directions, and
 // the MMDSMap a rank sends a peer before its first message.
 //

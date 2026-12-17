@@ -12,12 +12,12 @@ import (
 )
 
 // The held-request journal sequences run the lost-append-reply setup on
-// three replicated BlueStore OSDs (profile.go rbdReplicas), with one PG in
+// three replicated BlueStore OSDs (rbdReplicas), with one PG in
 // the owned pool, and hold the Go lock owner's journal append in the
 // cluster instead of withholding its reply in the client:
 //
 //   - replica hold: the Go test pauses one replica of the PG through the
-//     fixture's daemon lease (daemon_lease.go) before it sends the append.
+//     fixture's daemon lease (the daemon lease helpers) before it sends the append.
 //     The primary executes it, sends one MOSDRepOp to each replica and
 //     answers the client only once every acting replica committed
 //     (osd/ReplicatedBackend.cc submit_transaction, do_repop_reply;
@@ -28,11 +28,11 @@ import (
 //     dispatch_session_waiting). The fixture's `change-primary` action marks
 //     that primary out, and its `advance-map` action then raises the epoch
 //     past the named one as the lock control's pending sequence does
-//     (rbdLockAdvanceMap in rbd_lock.go, sampling the old primary's
+//     (rbdLockAdvanceMap in the RBD lock helpers, sampling the old primary's
 //     operations in flight before and after), so that the old primary has
 //     the named epoch, in which it no longer leads the PG.
 //   - dead primary: the replica hold above, then the Go test kills the
-//     primary through the daemon control (control_daemon.go) while the
+//     primary through the daemon control (the control daemon helpers) while the
 //     append waits there, resumes the replica and lets the cluster mark the
 //     primary down.
 //   - pending hold: the replica hold with three appends of the Go lock
@@ -368,10 +368,10 @@ type rbdJournalHeldRead struct {
 	Polls     int                   `json:"polls"`
 	ElapsedMS int64                 `json:"elapsed_ms"`
 	// OSDInfo is the restarted primary's OSDMap entry once it was back, in
-	// the pre-down restart sequence only (rbd_journal_fenced.go).
+	// the pre-down restart sequence only.
 	OSDInfo *rbdJournalOSDInfo `json:"osd_info,omitempty"`
 	// Second is the multi-PG sequences' read of PG B and Third the three-PG
-	// sequences' read of PG C (rbd_journal_multi.go).
+	// sequences' read of PG C.
 	Second *rbdJournalHeldRead `json:"second,omitempty"`
 	Third  *rbdJournalHeldRead `json:"third,omitempty"`
 }
