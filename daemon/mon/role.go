@@ -93,6 +93,7 @@ import (
 // sent a frame larger than MaxFrameSize.
 var ErrPeerOverflow = messenger.ErrLinkOverflow
 
+var errPeersFull = errors.New("ceph: MON open peer limit reached")
 var errPendingFull = errors.New("ceph: pending MON-role peer limit reached")
 
 // ErrPeerDenied is the cause recorded for a peer the Authorize hook
@@ -231,6 +232,7 @@ type EndpointOptions struct {
 	// is always queued when nothing is undelivered.
 	HandshakeTimeout    time.Duration // 10 s
 	MaxHandshakes       int           // 16
+	MaxPeers            int           // Maximum open client and MON peers across the endpoint, default 256.
 	MaxPendingPeers     int           // 16
 	MaxBufferedMessages int           // 64
 	MaxBufferedBytes    int           // MaxFrameSize
@@ -353,6 +355,7 @@ type Endpoint struct {
 
 	mu        sync.Mutex
 	closed    bool
+	clients   int // Includes client handshakes past admission.
 	peers     map[*messenger.Link]*Peer
 	listeners map[*Listener]struct{}
 	mgrs      map[*MgrSession]struct{}
@@ -399,7 +402,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
 	for _, f := range []struct {
 		v        *int
 		def, max int
-	}{{&options.MaxHandshakes, 16, 1024}, {&options.MaxPendingPeers, 16, 65536}, {&options.MaxBufferedMessages, 64, 4096}, {&options.MaxQueuedMessages, 1024, 65536}} {
+	}{{&options.MaxPeers, 256, 65536}, {&options.MaxHandshakes, 16, 1024}, {&options.MaxPendingPeers, 16, 65536}, {&options.MaxBufferedMessages, 64, 4096}, {&options.MaxQueuedMessages, 1024, 65536}} {
 		if *f.v == 0 {
 			*f.v = f.def
 		}
@@ -463,8 +466,14 @@ func (e *Endpoint) peerFor(l *messenger.Link) (*Peer, error) {
 	}
 	p := e.peers[l]
 	if p == nil {
+		if len(e.peers)+e.clients >= e.options.MaxPeers {
+			l.Close()
+			return nil, errPeersFull
+		}
 		p = &Peer{endpoint: e, link: l}
 		e.peers[l] = p
+		e.setups.Add(1)
+		go func() { defer e.setups.Done(); <-l.Done(); e.mu.Lock(); delete(e.peers, l); e.mu.Unlock() }()
 	}
 	return p, nil
 }
@@ -762,6 +771,7 @@ type ListenerState struct {
 	Err        error
 	Bound      net.Addr
 	Handshakes int
+	Open       int // Open endpoint peers including client admission reservations.
 	Pending    int
 	Accepted   uint64 // Published sessions (new MON-peer sessions and clients).
 	Continued  uint64 // Connections that continued an existing MON-peer session.
@@ -924,6 +934,13 @@ func (l *Listener) handshake(conn net.Conn) {
 	// it is published or fails. A MON peer with a live session continues
 	// it without one (it publishes nothing); should that session close
 	// before the claim, publication rechecks the bound.
+	clientSlot := false
+	release := func() { l.endpoint.mu.Lock(); l.endpoint.clients--; l.endpoint.mu.Unlock() }
+	defer func() {
+		if clientSlot {
+			release()
+		}
+	}()
 	reserved := false
 	accept.Authorize = func(ctx context.Context, peer messenger.AcceptedPeer) error {
 		if peer.PeerType != uint8(ceph.EntityTypeMon) || !l.endpoint.lossless.Live(peer.Addresses) {
@@ -935,6 +952,18 @@ func (l *Listener) handshake(conn net.Conn) {
 			l.mu.Unlock()
 			if !reserved {
 				return errPendingFull
+			}
+		}
+		if peer.PeerType != uint8(ceph.EntityTypeMon) {
+			e := l.endpoint
+			e.mu.Lock()
+			if e.clients+len(e.peers) < e.options.MaxPeers {
+				e.clients++
+				clientSlot = true
+			}
+			e.mu.Unlock()
+			if !clientSlot {
+				return errPeersFull
 			}
 		}
 		if l.endpoint.options.Authorize == nil {
@@ -962,6 +991,9 @@ func (l *Listener) handshake(conn net.Conn) {
 			return
 		}
 		published, err = l.endpoint.peerFor(peer.Link)
+		if errors.Is(err, errPeersFull) {
+			err = &messenger.AcceptError{Stage: "admission", Refused: true, Err: err}
+		}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -999,6 +1031,7 @@ func (l *Listener) handshake(conn net.Conn) {
 		o := l.endpoint.options
 		config := messenger.Config{WriteTimeout: o.HandshakeTimeout, KeepaliveInterval: o.KeepaliveInterval, KeepaliveTimeout: o.KeepaliveTimeout}
 		p.session = messenger.New(transport, config, p.enqueue, p.closed)
+		clientSlot = false
 		l.clients[p] = struct{}{}
 		l.wg.Add(1)
 		go func() {
@@ -1007,6 +1040,7 @@ func (l *Listener) handshake(conn net.Conn) {
 			p.session.Wait()
 			l.mu.Lock()
 			delete(l.clients, p)
+			release()
 			l.mu.Unlock()
 		}()
 		p.session.Start()
@@ -1088,7 +1122,10 @@ func (l *Listener) WaitRefusal(ctx context.Context, after uint64) (ListenerRefus
 func (l *Listener) State() ListenerState {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return ListenerState{
+	l.endpoint.mu.Lock()
+	open := len(l.endpoint.peers) + l.endpoint.clients
+	l.endpoint.mu.Unlock()
+	return ListenerState{Open: open,
 		Closed: l.closed, Err: l.failure, Bound: l.listener.Addr(), Handshakes: l.handshakes, Pending: len(l.pending),
 		Accepted: l.accepted, Continued: l.continued, Refused: l.refused, Failed: l.failed, Recent: slices.Clone(l.recent),
 	}
