@@ -127,8 +127,6 @@ jobs:
         id: preserve_tools
         run: |
           cp .trusted-native/tools/native_test_results.py "$RUNNER_TEMP/native_test_results.py"
-          # The Go cache locator; the tested revision may predate it.
-          cp .trusted-native/tools/go_cache.py "$RUNNER_TEMP/go_cache.py"
           # The result gate imports its Go test listing from its own directory.
           cp .trusted-native/tools/go_test_list.py "$RUNNER_TEMP/go_test_list.py"
           # It verifies a routed RGW checkpoint's stream with this gate.
@@ -176,6 +174,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/periodic.py guard
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: cache_checkout
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .go-cache-locator
+          persist-credentials: false
+          sparse-checkout: |
+            tools/go_cache.py
+            .github/actions/go-cache-*/action.yml
+            .github/scripts/ryuk.go
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         id: toolchain
         with:
@@ -183,23 +192,18 @@ jobs:
           cache: false
       # Read-only: the fixture family is written by Basic CI's fixture job on
       # the default branch (tools/go_cache.py); this job never saves.
-      - name: Locate the Go caches
-        id: go_cache
-        run: python3 "$RUNNER_TEMP/go_cache.py" locate fixture
       - name: Restore the Go caches
-        id: go_cache_restore
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go_cache
+        uses: ./.go-cache-locator/.github/actions/go-cache-restore
         with:
-          path: ${{ steps.go_cache.outputs.path }}
-          key: ${{ steps.go_cache.outputs.key }}
-          restore-keys: ${{ steps.go_cache.outputs.prefix }}
-      # What the restore provided, so the report below separates the job's
-      # module downloads and compilation from test time (tools/go_cache.py).
-      - name: Record the restored Go caches
-        id: go_cache_record
-        env:
-          GO_CACHE_PATHS: ${{ steps.go_cache.outputs.path }}
-        run: python3 "$RUNNER_TEMP/go_cache.py" census record "$RUNNER_TEMP/go-cache-census.json"
+          family: fixture
+          record: 'true'
+      - name: Stage the reaper image helper
+        id: cache_helpers
+        run: |
+          cp .go-cache-locator/.github/scripts/ryuk.go "$RUNNER_TEMP/"
+          cp .go-cache-locator/tools/go_cache.py "$RUNNER_TEMP/"
+          rm -rf .go-cache-locator
       - name: Download fixture-only dependencies
         id: modules
         run: go -C integration/fixture mod download
@@ -371,7 +375,8 @@ jobs:
         id: reaper_pull
         timeout-minutes: 5
         run: |
-          python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull testcontainers/ryuk:0.14.0 --directory "$RUNNER_TEMP"
+          ryuk=$(go -C integration/fixture run -mod=readonly "$RUNNER_TEMP/ryuk.go")
+          python3 "$RUNNER_TEMP/native_pull.py" reaper docker pull "$ryuk" --directory "$RUNNER_TEMP"
       - name: Stage the isolated diagnostics probe and build its reference binary
         id: probe_build
         if: inputs.diagnostics_probe
@@ -602,9 +607,12 @@ jobs:
             bind_commit ${{ steps.bind_commit.outcome }} ${{ steps.bind_commit.conclusion }}
             release_queue ${{ steps.release_queue.outcome }} ${{ steps.release_queue.conclusion }}
             toolchain ${{ steps.toolchain.outcome }} ${{ steps.toolchain.conclusion }}
+            cache_checkout ${{ steps.cache_checkout.outcome }} ${{ steps.cache_checkout.conclusion }}
+            cache_helpers ${{ steps.cache_helpers.outcome }} ${{ steps.cache_helpers.conclusion }}
             go_cache ${{ steps.go_cache.outcome }} ${{ steps.go_cache.conclusion }}
-            go_cache_restore ${{ steps.go_cache_restore.outcome }} ${{ steps.go_cache_restore.conclusion }}
-            go_cache_record ${{ steps.go_cache_record.outcome }} ${{ steps.go_cache_record.conclusion }}
+            go_cache_locate ${{ steps.go_cache.outputs.locate || 'skipped' }} ${{ steps.go_cache.outputs.locate || 'skipped' }}
+            go_cache_restore ${{ steps.go_cache.outputs.restore || 'skipped' }} ${{ steps.go_cache.outputs.restore || 'skipped' }}
+            go_cache_record ${{ steps.go_cache.outputs.record || 'skipped' }} ${{ steps.go_cache.outputs.record || 'skipped' }}
             modules ${{ steps.modules.outcome }} ${{ steps.modules.conclusion }}
             image_cache ${{ steps.image_cache.outcome }} ${{ steps.image_cache.conclusion }}
             image_restore ${{ steps.image_restore.outcome }} ${{ steps.image_restore.conclusion }}
