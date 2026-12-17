@@ -53,6 +53,13 @@ class ChangePlanTests(unittest.TestCase):
                 self.assertFalse(result['docs_only'])
                 self.assertTrue(all(r['recommended'] for r in result['groups']))
 
+    def test_checkout_allows_only_root_readme(self):
+        consumers = plan.documentation_consumers(plan.ROOT)
+        self.assertEqual(plan.UNREAD_DOCS - consumers, {"README.md"})
+        self.write("tools/guide.py", 'guide = root / ".github" / "scenarios" / "README.md"')
+        self.commit()
+        self.assertEqual(plan.documentation_consumers(self.root), set())
+
     def test_consumed_document_contract_and_unknown_path_run_checks(self):
         self.write('README.md', 'after\n')
         self.write('tools/read.py', 'from pathlib import Path\nPath("README.md").read_text()\n')
