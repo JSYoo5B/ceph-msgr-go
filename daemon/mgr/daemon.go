@@ -355,7 +355,7 @@ func (d *Daemon) WaitRotatingKeys(ctx context.Context, after uint64) (presence.R
 }
 
 // NextMgrMap returns the oldest undelivered MgrMap event on this session. Accepted events
-// drain before the terminal cause. ctx bounds only this wait; a canceled
+// drain before ErrMonitorExpired. ctx bounds only this wait; a canceled
 // wait consumes nothing. Cancellation is decided under daemon.mu
 // immediately before the dequeue, so an event published after ctx ends,
 // even one published while this call waits for the lock, stays queued.
@@ -382,7 +382,11 @@ func (m *MonitorSession) NextMgrMap(ctx context.Context) (MapEvent, error) {
 		if err != nil {
 			err = expired(err)
 		} else if !d.core.OwnsLocked(m.monitor.Session()) {
-			err = expired(m.monitor.Session().Err())
+			cause := m.monitor.Session().Err()
+			if cause == nil {
+				cause = messenger.ErrClosed
+			}
+			err = expired(cause)
 		}
 		d.core.Unlock()
 		if err != nil {
@@ -397,7 +401,7 @@ func (m *MonitorSession) NextMgrMap(ctx context.Context) (MapEvent, error) {
 }
 
 // NextDigest returns the latest unread MMgrDigest on this session of a SubscribeDigest
-// daemon; a newer digest replaces an unread one. ctx bounds only this wait;
+// daemon. A newer digest replaces an unread one. Once drained, the ended session returns ErrMonitorExpired. ctx bounds only this wait;
 // a canceled wait consumes nothing. As in NextMgrMap, cancellation is
 // decided under daemon.mu immediately before the digest is taken.
 func (m *MonitorSession) NextDigest(ctx context.Context) (control.ClusterDigest, error) {
@@ -426,7 +430,11 @@ func (m *MonitorSession) NextDigest(ctx context.Context) (control.ClusterDigest,
 		if err != nil {
 			err = expired(err)
 		} else if !d.core.OwnsLocked(m.monitor.Session()) {
-			err = expired(m.monitor.Session().Err())
+			cause := m.monitor.Session().Err()
+			if cause == nil {
+				cause = messenger.ErrClosed
+			}
+			err = expired(cause)
 		}
 		d.core.Unlock()
 		if err != nil {

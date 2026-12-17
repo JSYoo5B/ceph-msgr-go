@@ -4,36 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephosd "github.com/JSYoo5B/ceph-msgr-go/ceph/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 	osdproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/osd"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"sync"
-
-	"github.com/JSYoo5B/ceph-msgr-go/messenger"
-)
-
-// Message types of the part-2 messages.
-const (
-	PGNotify2Message               = ceph.OSDPGNotify2Message
-	PGQuery2Message                = ceph.OSDPGQuery2Message
-	PGInfo2Message                 = ceph.OSDPGInfo2Message
-	PGLogMessage                   = ceph.OSDPGLogMessage
-	PGTrimMessage                  = ceph.OSDPGTrimMessage
-	PGLeaseMessage                 = ceph.OSDPGLeaseMessage
-	PGLeaseAckMessage              = ceph.OSDPGLeaseAckMessage
-	PGRemoveMessage                = ceph.OSDPGRemoveMessage
-	RepOpMessage                   = ceph.OSDRepOpMessage
-	RepOpReplyMessage              = ceph.OSDRepOpReplyMessage
-	PGPCTMessage                   = ceph.OSDPGPCTMessage
-	PGUpdateLogMissingMessage      = ceph.OSDPGUpdateLogMissingMessage
-	PGUpdateLogMissingReplyMessage = ceph.OSDPGUpdateLogMissingReplyMessage
-	ECSubOpWriteMessage            = ceph.OSDECSubOpWriteMessage
-	ECSubOpWriteReplyMessage       = ceph.OSDECSubOpWriteReplyMessage
-	ECSubOpReadMessage             = ceph.OSDECSubOpReadMessage
-	ECSubOpReadReplyMessage        = ceph.OSDECSubOpReadReplyMessage
 )
 
 var (
@@ -318,66 +296,12 @@ func (o ClusterOutbound) encode(limit uint32) (message.Message, error) {
 	return m, err
 }
 
-// ClusterSendState is a send's outcome so far.
-type ClusterSendState uint8
-
-const (
-	// ClusterSendQueued: not yet written.
-	ClusterSendQueued = ClusterSendState(messenger.SendQueued)
-	// ClusterSendWritten: written at least once, not acknowledged.
-	ClusterSendWritten = ClusterSendState(messenger.SendWritten)
-	// ClusterSendAcknowledged: a msgr2 ACK of the peer covered it (final).
-	ClusterSendAcknowledged = ClusterSendState(messenger.SendAcknowledged)
-	// ClusterSendNotSent: discarded before any write (final).
-	ClusterSendNotSent = ClusterSendState(messenger.SendNotSent)
-	// ClusterSendUncertain: written, then discarded unacknowledged by a
-	// full session reset or Close (final).
-	ClusterSendUncertain = ClusterSendState(messenger.SendUncertain)
-)
-
-// ClusterSend tracks one queued message. WrittenIn reports the generations
-// in which it was written. AcknowledgedIn reports the generation that
-// acknowledged it, which does not establish processing or persistence.
-type ClusterSend struct {
-	outbound *messenger.Outbound
-}
-
-// Generation is the session generation the message was sent for.
-func (s *ClusterSend) Generation() uint64 { return s.outbound.Generation() }
-
-// State returns the outcome so far and, once final and not acknowledged,
-// its cause.
-func (s *ClusterSend) State() (ClusterSendState, error) {
-	state, err := s.outbound.State()
-	return ClusterSendState(state), err
-}
-
-// Done is closed once the outcome is final.
-func (s *ClusterSend) Done() <-chan struct{} { return s.outbound.Done() }
-
-// Result returns nil once acknowledged, an error wrapping messenger.ErrNotSent when
-// discarded before any write, or an *messenger.OutcomeUnknownError when written and
-// then discarded. ctx bounds only this wait.
-func (s *ClusterSend) Result(ctx context.Context) error { return s.outbound.Result(ctx) }
-
-// WrittenIn returns the generations the message was written in, in order,
-// at most 32; more counts later ones. A write in a generation other than
-// AcknowledgedIn stays uncertain: that session's peer instance may have
-// received it.
-func (s *ClusterSend) WrittenIn() (generations []uint64, more uint64) {
-	return s.outbound.WrittenIn()
-}
-
-// AcknowledgedIn is the generation whose peer acknowledged the message,
-// zero unless the outcome is ClusterSendAcknowledged.
-func (s *ClusterSend) AcknowledgedIn() uint64 { return s.outbound.AcknowledgedIn() }
-
 // Send encodes m and queues it for the session of generation. Content the
 // pinned encoder would not write (cephosd.ErrOSDPeerContent), a frame over
-// MaxFrameSize (messenger.ErrLimitExceeded), a stale generation (presence.ErrStaleGeneration),
+// MaxFrameSize (messenger.ErrLimitExceeded), a stale generation (messenger.ErrStaleGeneration),
 // a full queue or a closed peer refuse it before any write, wrapping
 // messenger.ErrNotSent. ctx bounds only that decision.
-func (p *ClusterPeer) Send(ctx context.Context, generation uint64, m ClusterOutbound) (*ClusterSend, error) {
+func (p *ClusterPeer) Send(ctx context.Context, generation uint64, m ClusterOutbound) (presence.Send, error) {
 	data, err := m.encode(p.cluster.options.MaxFrameSize)
 	if err != nil {
 		return nil, daemon.NotSent(err)
@@ -385,12 +309,12 @@ func (p *ClusterPeer) Send(ctx context.Context, generation uint64, m ClusterOutb
 	return p.send(ctx, generation, data)
 }
 
-func (p *ClusterPeer) send(ctx context.Context, generation uint64, data message.Message) (*ClusterSend, error) {
+func (p *ClusterPeer) send(ctx context.Context, generation uint64, data message.Message) (presence.Send, error) {
 	o, err := p.link.Send(ctx, generation, data)
 	if err != nil {
 		return nil, err
 	}
-	return &ClusterSend{outbound: o}, nil
+	return o, nil
 }
 
 // answer sends one reply to the request m was received as, in the
@@ -398,7 +322,7 @@ func (p *ClusterPeer) send(ctx context.Context, generation uint64, data message.
 // request open, a queued reply closes it. family is the request type the
 // helper answers; ok, when set, further restricts the request (a query's
 // type). Both are checked against the receipt snapshot.
-func (m *ClusterMessage) answer(ctx context.Context, family uint16, ok func(*osdClusterRequest) bool, build func(r *osdClusterRequest, limit uint32) (message.Message, error)) (*ClusterSend, error) {
+func (m *ClusterMessage) answer(ctx context.Context, family uint16, ok func(*osdClusterRequest) bool, build func(r *osdClusterRequest, limit uint32) (message.Message, error)) (presence.Send, error) {
 	h := m.reply
 	if h == nil || h.family != family || ok != nil && !ok(&h.request) {
 		return nil, daemon.NotSent(ErrClusterNotRequest)
@@ -410,7 +334,7 @@ func (m *ClusterMessage) answer(ctx context.Context, family uint16, ok func(*osd
 	}
 	h.sending = true
 	h.mu.Unlock()
-	s, err := func() (*ClusterSend, error) {
+	s, err := func() (presence.Send, error) {
 		data, err := build(&h.request, h.peer.cluster.options.MaxFrameSize)
 		if err != nil {
 			return nil, daemon.NotSent(err)
@@ -429,23 +353,42 @@ func (m *ClusterMessage) answer(ctx context.Context, family uint16, ok func(*osd
 // replacing its decoded pointers, changes neither what a reply answers nor
 // its generation.
 
+// RepOpResponse supplies the replica fields for ClusterMessage.ReplyRepOp.
+// The received request supplies correlation. Byte slices are borrowed during encoding.
+type RepOpResponse struct {
+	From               ceph.PGShard
+	Result             int32
+	MapEpoch           uint32
+	AckType            uint8
+	LastCompleteOnDisk ceph.EVersion
+}
+
 // ReplyRepOp answers a MOSDRepOp with the MOSDRepOpReply its constructor
 // builds (cephosd.OSDRepOp.Reply): the header TID, request ID and PG (the primary's
 // shard) come from the request; from, result, mapEpoch, ackType and the
 // last complete version on disk are the consumer's. A stock primary counts
 // the write committed on a reply with cephosd.OSDFlagOnDisk.
-func (m *ClusterMessage) ReplyRepOp(ctx context.Context, from ceph.PGShard, result int32, mapEpoch uint32, ackType uint8, lastCompleteOnDisk ceph.EVersion) (*ClusterSend, error) {
-	return m.answer(ctx, RepOpMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
-		return osdproto.EncodeOSDRepOpReply(r.repOp.Reply(from, result, mapEpoch, ackType, lastCompleteOnDisk), limit)
+func (m *ClusterMessage) ReplyRepOp(ctx context.Context, response RepOpResponse) (presence.Send, error) {
+	return m.answer(ctx, ceph.OSDRepOpMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
+		return osdproto.EncodeOSDRepOpReply(r.repOp.Reply(response.From, response.Result, response.MapEpoch, response.AckType, response.LastCompleteOnDisk), limit)
 	})
 }
 
 // ReplyUpdateLogMissing answers a MOSDPGUpdateLogMissing as
 // PrimaryLogPG::do_update_log_missing does (cephosd.OSDPGUpdateLogMissing.Reply).
-func (m *ClusterMessage) ReplyUpdateLogMissing(ctx context.Context, from int8, lastCompleteOnDisk ceph.EVersion) (*ClusterSend, error) {
-	return m.answer(ctx, PGUpdateLogMissingMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
+func (m *ClusterMessage) ReplyUpdateLogMissing(ctx context.Context, from int8, lastCompleteOnDisk ceph.EVersion) (presence.Send, error) {
+	return m.answer(ctx, ceph.OSDPGUpdateLogMissingMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		return osdproto.EncodeOSDPGUpdateLogMissingReply(r.updateLogMissing.Reply(from, lastCompleteOnDisk), limit)
 	})
+}
+
+// QueryNotifyResponse supplies the replica fields for ClusterMessage.ReplyQueryNotify.
+// The received request supplies correlation. Byte slices are borrowed during encoding.
+type QueryNotifyResponse struct {
+	EpochSent     uint32
+	Info          []byte
+	PastIntervals []byte
+	PGFeatures    uint64
 }
 
 // ReplyQueryNotify answers an INFO query of a MOSDPGQuery2 with the
@@ -454,15 +397,25 @@ func (m *ClusterMessage) ReplyUpdateLogMissing(ctx context.Context, from int8, l
 // with the querier's shard, To and From swapped from the query and
 // QueryEpoch its epoch_sent. epochSent (the replica's map epoch), info (a
 // complete pg_info_t), pastIntervals and pgFeatures are the consumer's.
-func (m *ClusterMessage) ReplyQueryNotify(ctx context.Context, epochSent uint32, info, pastIntervals []byte, pgFeatures uint64) (*ClusterSend, error) {
+func (m *ClusterMessage) ReplyQueryNotify(ctx context.Context, response QueryNotifyResponse) (presence.Send, error) {
 	ok := func(r *osdClusterRequest) bool { return r.query.Query.Type == cephosd.PGQueryInfo }
-	return m.answer(ctx, PGQuery2Message, ok, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
+	return m.answer(ctx, ceph.OSDPGQuery2Message, ok, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		q := r.query
 		return osdproto.EncodeOSDPGNotify2(cephosd.OSDPGNotify2{PG: cephosd.SPGID{PG: q.PG.PG, Shard: q.Query.From}, Notify: cephosd.PGNotify{
-			QueryEpoch: q.Query.EpochSent, EpochSent: epochSent, Info: info, To: q.Query.From, From: q.Query.To,
-			PastIntervals: pastIntervals, PGFeatures: pgFeatures,
+			QueryEpoch: q.Query.EpochSent, EpochSent: response.EpochSent, Info: response.Info, To: q.Query.From, From: q.Query.To,
+			PastIntervals: response.PastIntervals, PGFeatures: response.PGFeatures,
 		}}, limit)
 	})
+}
+
+// QueryLogResponse supplies the replica fields for ClusterMessage.ReplyQueryLog.
+// The received request supplies correlation. Byte slices are borrowed during encoding.
+type QueryLogResponse struct {
+	Epoch         uint32
+	Info          []byte
+	Log           []byte
+	Missing       []byte
+	PastIntervals []byte
 }
 
 // ReplyQueryLog answers a LOG or FULLLOG query of a MOSDPGQuery2 with the
@@ -470,14 +423,14 @@ func (m *ClusterMessage) ReplyQueryNotify(ctx context.Context, epochSent uint32,
 // swapped from the query and QueryEpoch its epoch_sent. epoch, info, the
 // log, missing and past intervals (complete raw structures) are the
 // consumer's.
-func (m *ClusterMessage) ReplyQueryLog(ctx context.Context, epoch uint32, info, log, missing, pastIntervals []byte) (*ClusterSend, error) {
+func (m *ClusterMessage) ReplyQueryLog(ctx context.Context, response QueryLogResponse) (presence.Send, error) {
 	ok := func(r *osdClusterRequest) bool {
 		return r.query.Query.Type == cephosd.PGQueryLog || r.query.Query.Type == cephosd.PGQueryFullLog
 	}
-	return m.answer(ctx, PGQuery2Message, ok, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
+	return m.answer(ctx, ceph.OSDPGQuery2Message, ok, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		q := r.query
-		return osdproto.EncodeOSDPGLog(cephosd.OSDPGLog{Epoch: epoch, QueryEpoch: q.Query.EpochSent, Info: info, Log: log, Missing: missing,
-			PastIntervals: pastIntervals, To: q.Query.From, From: q.Query.To}, limit)
+		return osdproto.EncodeOSDPGLog(cephosd.OSDPGLog{Epoch: response.Epoch, QueryEpoch: q.Query.EpochSent, Info: response.Info, Log: response.Log, Missing: response.Missing,
+			PastIntervals: response.PastIntervals, To: q.Query.From, From: q.Query.To}, limit)
 	})
 }
 
@@ -485,8 +438,8 @@ func (m *ClusterMessage) ReplyQueryLog(ctx context.Context, epoch uint32, info, 
 // sends (PeeringState::proc_lease): the lease's pg_t with primaryShard (the
 // primary's shard, which MOSDPGLease does not carry: -1 for a replicated
 // pool), the consumer's epoch and ack.
-func (m *ClusterMessage) AckLease(ctx context.Context, epoch uint32, primaryShard int8, ack cephosd.PGLeaseAck) (*ClusterSend, error) {
-	return m.answer(ctx, PGLeaseMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
+func (m *ClusterMessage) AckLease(ctx context.Context, epoch uint32, primaryShard int8, ack cephosd.PGLeaseAck) (presence.Send, error) {
+	return m.answer(ctx, ceph.OSDPGLeaseMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		return osdproto.EncodeOSDPGLeaseAck(cephosd.OSDPGLeaseAck{Epoch: epoch, PG: cephosd.SPGID{PG: r.lease.PG.PG, Shard: primaryShard}, LeaseAck: ack}, limit)
 	})
 }
@@ -495,8 +448,8 @@ func (m *ClusterMessage) AckLease(ctx context.Context, epoch uint32, primaryShar
 // does: the PG with the primary's shard (Op.From.Shard), the request's
 // minimum epoch and the sub-operation TID; from, mapEpoch and the rest of
 // reply are the consumer's.
-func (m *ClusterMessage) ReplyECWrite(ctx context.Context, from ceph.PGShard, mapEpoch uint32, reply cephosd.ECSubWriteReply) (*ClusterSend, error) {
-	return m.answer(ctx, ECSubOpWriteMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
+func (m *ClusterMessage) ReplyECWrite(ctx context.Context, from ceph.PGShard, mapEpoch uint32, reply cephosd.ECSubWriteReply) (presence.Send, error) {
+	return m.answer(ctx, ceph.OSDECSubOpWriteMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		w := r.ecWrite
 		reply.From, reply.TID = from, w.Op.TID
 		return osdproto.EncodeOSDECSubOpWriteReply(cephosd.OSDECSubOpWriteReply{PG: cephosd.SPGID{PG: w.PG.PG, Shard: w.Op.From.Shard},
@@ -508,8 +461,8 @@ func (m *ClusterMessage) ReplyECWrite(ctx context.Context, from ceph.PGShard, ma
 // does: the PG with the primary's shard, the request's minimum epoch and
 // the TID; from, mapEpoch, the reply's version and rest, and data (the
 // buffers of a version-2 reply) are the consumer's.
-func (m *ClusterMessage) ReplyECRead(ctx context.Context, from ceph.PGShard, mapEpoch uint32, reply cephosd.ECSubReadReply, data []byte) (*ClusterSend, error) {
-	return m.answer(ctx, ECSubOpReadMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
+func (m *ClusterMessage) ReplyECRead(ctx context.Context, from ceph.PGShard, mapEpoch uint32, reply cephosd.ECSubReadReply, data []byte) (presence.Send, error) {
+	return m.answer(ctx, ceph.OSDECSubOpReadMessage, nil, func(r *osdClusterRequest, limit uint32) (message.Message, error) {
 		e := r.ecRead
 		reply.From, reply.TID = from, e.Op.TID
 		return osdproto.EncodeOSDECSubOpReadReply(cephosd.OSDECSubOpReadReply{PG: cephosd.SPGID{PG: e.PG.PG, Shard: e.Op.From.Shard},

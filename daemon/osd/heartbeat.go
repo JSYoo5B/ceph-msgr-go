@@ -102,8 +102,8 @@ type HeartbeatIdentity struct {
 	TicketExpires time.Time
 	Caps          presence.PeerCaps
 	// CLIENT_IDENT fields of an accepted peer.
-	Addresses     []Address
-	Target        Address
+	Addresses     []ceph.Address
+	Target        ceph.Address
 	PeerGlobalSeq uint64
 	PeerSupported uint64
 	PeerRequired  uint64
@@ -168,7 +168,7 @@ func endpointOf(a net.Addr) netip.AddrPort {
 // at address (one of the peer's hb_back_addrs or hb_front_addrs),
 // presenting self as CLIENT_IDENT address vector (a stock heartbeat client
 // presents its unbound messenger's learned address). ctx bounds setup only.
-func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, peerID int32, address Address, self []Address) (*HeartbeatSession, error) {
+func (o *Daemon) DialHeartbeat(ctx context.Context, channel HeartbeatChannel, peerID int32, address ceph.Address, self []ceph.Address) (*HeartbeatSession, error) {
 	if channel != HeartbeatBack && channel != HeartbeatFront {
 		return nil, errors.New("ceph: unknown heartbeat channel")
 	}
@@ -205,7 +205,7 @@ type HeartbeatListenerOptions struct {
 	// Addresses is the address vector this channel advertises, the
 	// hb_back_addrs or hb_front_addrs of the consumer's boot. A peer's
 	// CLIENT_IDENT target must belong to it.
-	Addresses      []Address
+	Addresses      []ceph.Address
 	ConnectionMode messenger.ConnectionMode
 	// Authorize admits or refuses each authenticated OSD peer (deny by
 	// default). A stock OSD refuses a ticket with empty or unparsable caps
@@ -231,7 +231,7 @@ type HeartbeatListenerState struct {
 	Err        error
 	Channel    HeartbeatChannel
 	Bound      net.Addr
-	Advertised []Address
+	Advertised []ceph.Address
 	Handshakes int
 	Peers      int
 	Pending    int

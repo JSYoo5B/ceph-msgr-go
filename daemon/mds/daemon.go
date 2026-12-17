@@ -4,6 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"net"
+	"slices"
+	"sync/atomic"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmaps "github.com/JSYoo5B/ceph-msgr-go/ceph/maps"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
@@ -17,11 +23,6 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/mgr"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"math"
-	"net"
-	"slices"
-	"sync/atomic"
-	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/internal/cephx"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
@@ -90,7 +91,7 @@ import (
 // ErrInboundOverflow ends an MDS daemon whose MON session's undelivered
 // messages exceeded MaxInboundBytes, or ends an MDS-role MGR or OSD session
 // whose own queue did.
-var ErrInboundOverflow = errors.New("ceph: MDS role inbound queue exceeded its bound")
+var ErrInboundOverflow = fmt.Errorf("ceph: MDS role inbound queue exceeded its bound: %w", messenger.ErrLimitExceeded)
 
 // ErrMonitorExpired refuses a send through an MonitorSession whose MON
 // session has ended. It wraps messenger.ErrNotSent and the session's cause.

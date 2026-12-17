@@ -8,7 +8,8 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
 )
 
-// ManagerMap is a complete decoded modern MgrMap. ActiveAddresses is the
+// ManagerMap is a detached projection of ceph/maps.Mgr. It renames GlobalID and Name
+// to ActiveGlobalID and ActiveName and omits Addresses. ActiveAddresses is the
 // exact active_addrs vector, every type and order included.
 type ManagerMap struct {
 	Epoch                uint32

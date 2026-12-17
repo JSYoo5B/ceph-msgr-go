@@ -57,7 +57,7 @@ import (
 var ErrReplyExpired = errors.New("ceph: MGR reply handle expired with its connection")
 
 // ErrReplyDuplicate refuses a second answer through one handle.
-var ErrReplyDuplicate = errors.New("ceph: MGR reply already sent or in progress")
+var ErrReplyDuplicate = errors.New("ceph: command or close reply already sent or in progress")
 
 // Command families a MGR receives: MMgrCommand (a client's mgr command)
 // and MCommand (a tell to this MGR). A reply goes back in the same family.

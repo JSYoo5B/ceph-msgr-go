@@ -452,11 +452,9 @@ func (n *Messenger) shutdown(cause error) {
 		n.mu.Unlock()
 		return
 	}
-	{
-		n.closed = true
-		if n.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
-			n.failure = cause
-		}
+	n.closed = true
+	if n.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
+		n.failure = cause
 	}
 	n.wg.Add(1)
 	n.signal()
@@ -465,7 +463,6 @@ func (n *Messenger) shutdown(cause error) {
 	_ = n.options.Listener.Close()
 	n.commands.Shutdown(cause)
 	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
-
 	go func() {
 		defer n.wg.Done()
 		n.peerLinks.Close()
@@ -916,27 +913,6 @@ func (n *Messenger) State() MessengerState {
 	}
 }
 
-// LinkState is a local snapshot of an MDS-peer or CLIENT session.
-type LinkState struct {
-	Closed, Ready bool
-	Err           error
-	Generation    uint64
-	// Resumes counts resumptions (RECONNECT_OK), Resets session resets.
-	Resumes, Resets uint64
-	// Queued and Unacked are the messages not yet written and those
-	// written and not acknowledged.
-	Queued, Unacked int
-	InSeq, OutSeq   uint64
-}
-
-func linkState(l *messenger.Link) LinkState {
-	s := l.State()
-	return LinkState{
-		Closed: s.Closed, Ready: s.Ready, Err: s.Err, Generation: s.Identity.Generation, Resumes: s.Resumes, Resets: s.Resets,
-		Queued: s.Queued, Unacked: s.Unacked, InSeq: s.InSeq, OutSeq: s.OutSeq,
-	}
-}
-
 // mdsLinkExpired is the error of Next on an ended MDS-peer or CLIENT
 // session.
 func mdsLinkExpired(ctx context.Context, err error) error {
@@ -946,66 +922,14 @@ func mdsLinkExpired(ctx context.Context, err error) error {
 	return mdsPeerExpired(err)
 }
 
-// SendState is a send's outcome so far.
-type SendState uint8
-
-const (
-	// SendQueued: not yet written.
-	SendQueued = SendState(messenger.SendQueued)
-	// SendWritten: written at least once, not acknowledged.
-	SendWritten = SendState(messenger.SendWritten)
-	// SendAcknowledged: a msgr2 ACK of the peer covered it (final).
-	SendAcknowledged = SendState(messenger.SendAcknowledged)
-	// SendNotSent: discarded before any write (final).
-	SendNotSent = SendState(messenger.SendNotSent)
-	// SendUncertain: written, then discarded unacknowledged by a full
-	// session reset, MarkDown or Close (final).
-	SendUncertain = SendState(messenger.SendUncertain)
-)
-
-// Send is one queued message's handle on an MDS-peer or CLIENT session.
-// Acknowledged means the messenger of the peer instance holding the session
-// received it, not that the peer processed it.
-type Send struct {
-	outbound *messenger.Outbound
-}
-
-// Generation is the session generation the message was sent for.
-func (s *Send) Generation() uint64 { return s.outbound.Generation() }
-
-// State returns the outcome so far and, once final and not acknowledged,
-// its cause.
-func (s *Send) State() (SendState, error) {
-	state, err := s.outbound.State()
-	return SendState(state), err
-}
-
-// Done is closed once the outcome is final.
-func (s *Send) Done() <-chan struct{} { return s.outbound.Done() }
-
-// Result returns nil once acknowledged, an error wrapping messenger.ErrNotSent when
-// discarded before any write, or an *messenger.OutcomeUnknownError when written and
-// then discarded. ctx bounds only this call.
-func (s *Send) Result(ctx context.Context) error { return s.outbound.Result(ctx) }
-
-// WrittenIn returns the generations the message was written in, in order,
-// at most 32; more counts later ones. A write in a generation other than
-// AcknowledgedIn stays uncertain: that session's peer instance may have
-// received it.
-func (s *Send) WrittenIn() (generations []uint64, more uint64) { return s.outbound.WrittenIn() }
-
-// AcknowledgedIn is the generation whose peer acknowledged the message,
-// zero unless the outcome is SendAcknowledged.
-func (s *Send) AcknowledgedIn() uint64 { return s.outbound.AcknowledgedIn() }
-
 // sendLink queues data on l for generation, refused before any write as
 // messenger.Link.Send refuses it.
-func sendLink(ctx context.Context, l *messenger.Link, generation uint64, data message.Message) (*Send, error) {
+func sendLink(ctx context.Context, l *messenger.Link, generation uint64, data message.Message) (presence.Send, error) {
 	o, err := l.Send(ctx, generation, data)
 	if err != nil {
 		return nil, err
 	}
-	return &Send{outbound: o}, nil
+	return o, nil
 }
 
 // identityCaps is a verified ticket's caps.

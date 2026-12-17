@@ -4,16 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"time"
+
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
 	cephmds "github.com/JSYoo5B/ceph-msgr-go/ceph/mds"
 	mdsclient "github.com/JSYoo5B/ceph-msgr-go/client/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
-	"net/netip"
-	"time"
 
 	mdsproto "github.com/JSYoo5B/ceph-msgr-go/internal/proto/mds"
 	"github.com/JSYoo5B/ceph-msgr-go/messenger"
@@ -22,40 +24,6 @@ import (
 // Daemon.Serve accepts MDS peers. The cache and migrator codecs in
 // internal/proto/mds document the pinned encoders, the versions admitted
 // and what stays raw.
-
-// Message types of the cache and migrator messages, and of MMDSMap.
-const (
-	ResolveMessage              = ceph.MDSResolveMessage
-	ResolveAckMessage           = ceph.MDSResolveAckMessage
-	CacheRejoinMessage          = ceph.MDSCacheRejoinMessage
-	DiscoverMessage             = ceph.MDSDiscoverMessage
-	DiscoverReplyMessage        = ceph.MDSDiscoverReplyMessage
-	DirUpdateMessage            = ceph.MDSDirUpdateMessage
-	CacheExpireMessage          = ceph.MDSCacheExpireMessage
-	DentryUnlinkMessage         = ceph.MDSDentryUnlinkMessage
-	FragmentNotifyMessage       = ceph.MDSFragmentNotifyMessage
-	DentryLinkMessage           = ceph.MDSDentryLinkMessage
-	FindInoMessage              = ceph.MDSFindInoMessage
-	FindInoReplyMessage         = ceph.MDSFindInoReplyMessage
-	OpenInoMessage              = ceph.MDSOpenInoMessage
-	OpenInoReplyMessage         = ceph.MDSOpenInoReplyMessage
-	SnapUpdateMessage           = ceph.MDSSnapUpdateMessage
-	FragmentNotifyAckMessage    = ceph.MDSFragmentNotifyAckMessage
-	ExportDirDiscoverMessage    = ceph.MDSExportDirDiscoverMessage
-	ExportDirDiscoverAckMessage = ceph.MDSExportDirDiscoverAckMessage
-	ExportDirCancelMessage      = ceph.MDSExportDirCancelMessage
-	ExportDirPrepMessage        = ceph.MDSExportDirPrepMessage
-	ExportDirPrepAckMessage     = ceph.MDSExportDirPrepAckMessage
-	ExportDirMessage            = ceph.MDSExportDirMessage
-	ExportDirAckMessage         = ceph.MDSExportDirAckMessage
-	ExportDirNotifyMessage      = ceph.MDSExportDirNotifyMessage
-	ExportDirNotifyAckMessage   = ceph.MDSExportDirNotifyAckMessage
-	ExportDirFinishMessage      = ceph.MDSExportDirFinishMessage
-	ExportCapsMessage           = ceph.MDSExportCapsMessage
-	ExportCapsAckMessage        = ceph.MDSExportCapsAckMessage
-	GatherCapsMessage           = ceph.MDSGatherCapsMessage
-	MapMessage                  = ceph.MDSMapMessage
-)
 
 // PeerIdentity is what an MDS peer's current session established. It
 // holds no key or ticket material.
@@ -162,7 +130,7 @@ type Peer struct {
 func (p *Peer) Identity() PeerIdentity { return p.messenger.peerIdentity(p.link.Identity()) }
 
 // State returns a local snapshot.
-func (p *Peer) State() LinkState { return linkState(p.link) }
+func (p *Peer) State() presence.LinkState { return daemoncore.LinkState(p.link) }
 
 // Break closes the current transport as a transport fault would; the
 // session resumes as native does (standby until a message is queued, or
@@ -275,9 +243,9 @@ func (o PeerOutbound) encode(limit uint32) (message.Message, error) {
 // Send encodes m and queues it for the session of generation. Content the
 // pinned encoder would not write (cephmds.ErrPeerMessageContent), a frame over
 // MaxFrameSize with its 41-byte header (messenger.ErrLimitExceeded), a stale
-// generation (presence.ErrStaleGeneration), a full queue or a closed peer refuse it
+// generation (messenger.ErrStaleGeneration), a full queue or a closed peer refuse it
 // before any write, wrapping messenger.ErrNotSent. ctx bounds only that decision.
-func (p *Peer) Send(ctx context.Context, generation uint64, m PeerOutbound) (*Send, error) {
+func (p *Peer) Send(ctx context.Context, generation uint64, m PeerOutbound) (presence.Send, error) {
 	data, err := m.encode(p.messenger.options.MaxFrameSize)
 	if err != nil {
 		return nil, daemon.NotSent(err)
@@ -287,9 +255,9 @@ func (p *Peer) Send(ctx context.Context, generation uint64, m PeerOutbound) (*Se
 
 // Reply sends r to the peer that delivered m, for the session generation m
 // arrived in, as Send does: once that generation is no longer current it is
-// refused with presence.ErrStaleGeneration. Any number of replies may answer one
+// refused with messenger.ErrStaleGeneration. Any number of replies may answer one
 // message; which ones a message needs is the consumer's.
-func (m *PeerMessage) Reply(ctx context.Context, r PeerOutbound) (*Send, error) {
+func (m *PeerMessage) Reply(ctx context.Context, r PeerOutbound) (presence.Send, error) {
 	if m.peer == nil {
 		return nil, daemon.NotSent(errors.New("ceph: not a received MDS-peer message"))
 	}

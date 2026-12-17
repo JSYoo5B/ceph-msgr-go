@@ -66,10 +66,10 @@ import (
 // stays across a resumption; a client's is its SERVER_IDENT global
 // sequence. Inbound messages are delivered in order with owned segments and
 // their generation; a resumption delivers none twice; undelivered messages
-// are bounded and overflow ends the peer with ErrPeerOverflow. A frame
+// are bounded and overflow ends the peer with messenger.ErrLinkOverflow. A frame
 // larger than MaxFrameSize is refused before it is read and ends the peer
 // with an error wrapping messenger.ErrLimitExceeded (a MON peer's also wraps
-// ErrPeerOverflow): the lossless session is not resumed, since the peer
+// messenger.ErrLinkOverflow): the lossless session is not resumed, since the peer
 // would write the same frame again.
 //
 // Sends (Peer.Send, MgrSession.Send) are refused before any write
@@ -88,11 +88,6 @@ import (
 // Close is idempotent: it ends every handshake and session, cancels the
 // context of every Authorize call in progress, and returns once they have
 // returned.
-
-// ErrPeerOverflow ends a client peer whose undelivered inbound messages
-// exceeded their bounds; a MON peer ends with the same cause, also when it
-// sent a frame larger than MaxFrameSize.
-var ErrPeerOverflow = messenger.ErrLinkOverflow
 
 var errPeersFull = errors.New("ceph: MON open peer limit reached")
 var errPendingFull = errors.New("ceph: pending MON-role peer limit reached")
@@ -234,7 +229,7 @@ type EndpointOptions struct {
 	HandshakeTimeout    time.Duration // 10 s
 	MaxHandshakes       int           // 16
 	MaxPeers            int           // Maximum open client and MON peers across the endpoint, default 256.
-	MaxPendingPeers     int           // 16
+	MaxPendingPeers     int           // min(16, MaxPeers)
 	MaxBufferedMessages int           // 64
 	MaxBufferedBytes    int           // MaxFrameSize
 	MaxQueuedMessages   int           // 1024, per MON peer; also the sends in progress per client or MGR session
@@ -300,47 +295,24 @@ func (p *Peer) decoded(m InboundMessage) InboundMessage {
 	return m
 }
 
-// SendState is a send's outcome so far.
-type SendState uint8
-
-// A send progresses from queued to written. Acknowledged means the peer's
-// Messenger received it. Not sent and uncertain distinguish a discard before
-// any write from a discard without acknowledgement after a write.
-const (
-	SendQueued       = SendState(messenger.SendQueued)
-	SendWritten      = SendState(messenger.SendWritten)
-	SendAcknowledged = SendState(messenger.SendAcknowledged)
-	SendNotSent      = SendState(messenger.SendNotSent)
-	SendUncertain    = SendState(messenger.SendUncertain)
-)
-
-// Send is one send's handle.
-type Send struct {
-	outbound *messenger.Outbound
-	state    SendState
-	err      error
+// A lossy send returns only after Deliver has settled.
+type clientSend struct {
+	generation uint64
+	err        error
+	written    bool
 }
 
-// State returns the outcome so far and, once final and not acknowledged,
-// its cause.
-func (s *Send) State() (SendState, error) {
-	if s.outbound == nil {
-		return s.state, s.err
+func (s clientSend) Generation() uint64                  { return s.generation }
+func (s clientSend) Done() <-chan struct{}               { ch := make(chan struct{}); close(ch); return ch }
+func (s clientSend) State() (messenger.SendState, error) { return messenger.SendUncertain, s.err }
+func (s clientSend) Result(context.Context) error        { return s.err }
+func (s clientSend) WrittenIn() ([]uint64, uint64) {
+	if s.written {
+		return []uint64{s.generation}, 0
 	}
-	state, err := s.outbound.State()
-	return SendState(state), err
+	return nil, 0
 }
-
-// Result returns nil once acknowledged, an error wrapping messenger.ErrNotSent when
-// discarded before any write, or an *messenger.OutcomeUnknownError when written and
-// not acknowledged in the end (a client send's only written outcome). ctx
-// bounds only this wait.
-func (s *Send) Result(ctx context.Context) error {
-	if s.outbound == nil {
-		return s.err
-	}
-	return s.outbound.Result(ctx)
-}
+func (s clientSend) AcknowledgedIn() uint64 { return 0 }
 
 // Endpoint is one MON-role messenger. Its methods are safe for
 // concurrent use.
@@ -349,7 +321,7 @@ type Endpoint struct {
 	mode     messenger.ConnectionMode
 	lossless *messenger.Lossless
 
-	// ctx ends with Close; setups counts DialManager calls in progress.
+	// ctx ends with Close; setups joins manager dials and link retirement.
 	ctx    context.Context
 	cancel context.CancelFunc
 	setups sync.WaitGroup
@@ -466,7 +438,13 @@ func (e *Endpoint) peerFor(l *messenger.Link) (*Peer, error) {
 		p = &Peer{endpoint: e, link: l}
 		e.peers[l] = p
 		e.setups.Add(1)
-		go func() { defer e.setups.Done(); <-l.Done(); e.mu.Lock(); delete(e.peers, l); e.mu.Unlock() }()
+		go func() {
+			defer e.setups.Done()
+			<-l.Done()
+			e.mu.Lock()
+			delete(e.peers, l)
+			e.mu.Unlock()
+		}()
 	}
 	return p, nil
 }
@@ -616,7 +594,7 @@ func (p *Peer) Next(ctx context.Context) (InboundMessage, error) {
 // Send queues m for the session of generation (see the package comment).
 // ctx bounds only the decision to queue (a MON peer) or the write's start
 // (a client).
-func (p *Peer) Send(ctx context.Context, generation uint64, m presence.OutboundMessage) (*Send, error) {
+func (p *Peer) Send(ctx context.Context, generation uint64, m presence.OutboundMessage) (presence.Send, error) {
 	data := message.Message{Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: m.Front, Middle: m.Middle, Data: m.Data}
 	if p.link != nil {
@@ -624,10 +602,10 @@ func (p *Peer) Send(ctx context.Context, generation uint64, m presence.OutboundM
 		if err != nil {
 			return nil, err
 		}
-		return &Send{outbound: o}, nil
+		return o, nil
 	}
 	if generation != p.identity.Generation {
-		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, presence.ErrStaleGeneration)
+		return nil, fmt.Errorf("%w: %w", messenger.ErrNotSent, messenger.ErrStaleGeneration)
 	}
 	if err := frameFits(data, p.endpoint.options.MaxFrameSize); err != nil {
 		return nil, err
@@ -641,11 +619,11 @@ func (p *Peer) Send(ctx context.Context, generation uint64, m presence.OutboundM
 	err = p.session.Deliver(ctx, data)
 	switch {
 	case err == nil:
-		return &Send{state: SendUncertain, err: &messenger.OutcomeUnknownError{Cause: errors.New("ceph: written to a client session without acknowledgement tracking")}}, nil
+		return clientSend{generation: generation, written: true, err: &messenger.OutcomeUnknownError{Cause: errors.New("ceph: written to a client session without acknowledgement tracking")}}, nil
 	case errors.Is(err, messenger.ErrNotSent):
 		return nil, err
 	}
-	return &Send{state: SendUncertain, err: err}, nil
+	return clientSend{generation: generation, err: err}, nil
 }
 
 // CephX answers one in-session CephX request of a client (the auth_payload
@@ -688,13 +666,13 @@ func (p *Peer) Err() error {
 	return p.session.Err()
 }
 
-// State reports a MON peer's session counters (zero for a client).
-func (p *Peer) State() (resumes, resets uint64) {
-	if p.link == nil {
-		return 0, 0
+// State reports lossless counters or the client session's generation and status.
+func (p *Peer) State() presence.LinkState {
+	if p.link != nil {
+		return daemoncore.LinkState(p.link)
 	}
-	s := p.link.State()
-	return s.Resumes, s.Resets
+	err := p.session.Err()
+	return presence.LinkState{Generation: p.identity.Generation, Closed: err != nil, Ready: err == nil, Err: err}
 }
 
 // Close is idempotent and ends the session; a MON peer's queued messages
@@ -721,7 +699,7 @@ func (p *Peer) enqueue(m message.Message) error {
 	}
 	options := p.endpoint.options
 	if len(p.queue) >= options.MaxBufferedMessages || len(p.queue) > 0 && p.bytes+size > options.MaxBufferedBytes {
-		return fmt.Errorf("%w: %w", ErrPeerOverflow, wire.ErrLimit)
+		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
 	}
 	p.queue = append(p.queue, InboundMessage{
 		Generation: p.identity.Generation, Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority,
@@ -1071,7 +1049,7 @@ func (l *Listener) Close() error {
 // MgrSession is the lossy mon-mgrc session to a MGR. Its undelivered
 // inbound messages are bounded by MaxBufferedMessages and
 // MaxBufferedBytes, as a client's are; overflow ends it with
-// ErrPeerOverflow.
+// messenger.ErrLinkOverflow.
 type MgrSession struct {
 	endpoint *Endpoint
 	session  *messenger.Session
@@ -1165,7 +1143,7 @@ func (s *MgrSession) enqueue(m message.Message) error {
 	defer s.mu.Unlock()
 	options := s.endpoint.options
 	if len(s.queue) >= options.MaxBufferedMessages || len(s.queue) > 0 && s.bytes+size > options.MaxBufferedBytes {
-		return fmt.Errorf("%w: %w", ErrPeerOverflow, wire.ErrLimit)
+		return fmt.Errorf("%w: %w", messenger.ErrLinkOverflow, wire.ErrLimit)
 	}
 	s.queue = append(s.queue, InboundMessage{Sequence: m.Sequence, Transaction: m.Transaction, Type: m.Type, Priority: m.Priority, Version: m.Version,
 		CompatVersion: m.CompatVersion, Front: slices.Clone(m.Front), Middle: slices.Clone(m.Middle), Data: slices.Clone(m.Data)})

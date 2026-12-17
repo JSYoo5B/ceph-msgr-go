@@ -83,7 +83,7 @@ func newFakeOSDMon(t *testing.T, id, ticketEntity string) *daemontest.FakeMon {
 	return f
 }
 
-var testOSDPublic = []Address{{Type: 2, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6800")}, {Type: 1, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6801")}}
+var testOSDPublic = []ceph.Address{{Type: 2, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6800")}, {Type: 1, Nonce: 1234, Endpoint: netip.MustParseAddrPort("192.0.2.40:6801")}}
 
 func dialTestOSDDaemon(t *testing.T, f *daemontest.FakeMon, id string) *Daemon {
 	t.Helper()
@@ -114,8 +114,8 @@ func TestDialOSDDaemonRefusesInvalidIdentities(t *testing.T) {
 		"leading zero":     {Identity: "osd.07", PublicAddresses: testOSDPublic},
 		"negative":         {Identity: "osd.-1", PublicAddresses: testOSDPublic},
 		"no address":       {Identity: "osd.1"},
-		"blank address":    {Identity: "osd.1", PublicAddresses: []Address{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}},
-		"bad address type": {Identity: "osd.1", PublicAddresses: []Address{{Type: 3, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}}},
+		"blank address":    {Identity: "osd.1", PublicAddresses: []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("0.0.0.0:6800")}}},
+		"bad address type": {Identity: "osd.1", PublicAddresses: []ceph.Address{{Type: 3, Endpoint: netip.MustParseAddrPort("192.0.2.1:6800")}}},
 	} {
 		options.Monitors, options.Key = []string{daemontest.FakeMonEndpoint}, key
 		options.DialContext = func(context.Context, string, string) (net.Conn, error) {
@@ -370,7 +370,7 @@ func TestOSDManagerSessionOpensAndReceivesConfigure(t *testing.T) {
 type heartbeatPair struct {
 	server, client *Daemon
 	listener       *HeartbeatListener
-	address        Address
+	address        ceph.Address
 }
 
 func newHeartbeatPair(t *testing.T, clientTicket string, authorize func(context.Context, HeartbeatIdentity) error) *heartbeatPair {
@@ -383,8 +383,8 @@ func newHeartbeatPair(t *testing.T, clientTicket string, authorize func(context.
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.address = Address{Type: 2, Nonce: 99, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
-	p.listener, err = p.server.ListenHeartbeat(HeartbeatListenerOptions{Listener: bound, Channel: HeartbeatBack, Addresses: []Address{p.address}, Authorize: authorize})
+	p.address = ceph.Address{Type: 2, Nonce: 99, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
+	p.listener, err = p.server.ListenHeartbeat(HeartbeatListenerOptions{Listener: bound, Channel: HeartbeatBack, Addresses: []ceph.Address{p.address}, Authorize: authorize})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func newHeartbeatPair(t *testing.T, clientTicket string, authorize func(context.
 	return p
 }
 
-var testHeartbeatSelf = []Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("127.0.0.1:0")}}
+var testHeartbeatSelf = []ceph.Address{{Type: 2, Nonce: 77, Endpoint: netip.MustParseAddrPort("127.0.0.1:0")}}
 
 func allowHeartbeat(context.Context, HeartbeatIdentity) error { return nil }
 
@@ -496,7 +496,7 @@ func TestOSDHeartbeatListenerReportsAnUnboundIdentityAndRecordsRefusals(t *testi
 
 func TestOSDHeartbeatListenerValidatesItsOptions(t *testing.T) {
 	o := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
-	address := []Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6802")}}
+	address := []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6802")}}
 	for name, options := range map[string]HeartbeatListenerOptions{
 		"no channel":   {Addresses: address},
 		"no addresses": {Channel: HeartbeatFront},
@@ -550,7 +550,7 @@ func TestOSDSharedEncoderRefusalsAreOSDControlContent(t *testing.T) {
 // not change the fallback.
 func TestOSDDialManagerTriesTheAddressSnapshot(t *testing.T) {
 	f := newFakeOSDMon(t, "3", "3")
-	addresses := []Address{
+	addresses := []ceph.Address{
 		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.6:6800")},
 		{Type: 2, Endpoint: netip.MustParseAddrPort("192.0.2.7:6800")},
 	}

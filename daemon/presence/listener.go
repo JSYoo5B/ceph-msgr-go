@@ -59,7 +59,7 @@ import (
 
 // ErrPeerOverflow ends a Peer whose undelivered inbound messages
 // exceeded its bounds. Accepted messages still drain before it.
-var ErrPeerOverflow = errors.New("ceph: peer message buffer exceeded")
+var ErrPeerOverflow = fmt.Errorf("ceph: peer message buffer exceeded: %w", messenger.ErrLimitExceeded)
 
 // ErrPeerDenied is the cause recorded for a peer the Authorize hook
 // refused, or every peer when no hook is set.

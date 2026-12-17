@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/JSYoo5B/ceph-msgr-go/ceph"
@@ -14,6 +15,7 @@ import (
 	"github.com/JSYoo5B/ceph-msgr-go/daemon/presence"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/connect"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/daemon"
+	"github.com/JSYoo5B/ceph-msgr-go/internal/daemoncore"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/policy"
 	"github.com/JSYoo5B/ceph-msgr-go/internal/proto/command"
 	"github.com/JSYoo5B/ceph-msgr-go/message"
@@ -159,7 +161,7 @@ func (s *ClientSession) Identity() ClientIdentity {
 }
 
 // State returns a local snapshot.
-func (s *ClientSession) State() LinkState { return linkState(s.link) }
+func (s *ClientSession) State() presence.LinkState { return daemoncore.LinkState(s.link) }
 
 // Break closes the current transport as a transport fault would; the
 // session stays in standby until the client resumes it.
@@ -210,6 +212,7 @@ type ClientMessage struct {
 // mdsClientReply is where a received message is answered, fixed at
 // receipt.
 type mdsClientReply struct {
+	answered   atomic.Bool
 	session    *ClientSession
 	generation uint64
 	features   uint64
@@ -262,19 +265,19 @@ func (s *ClientSession) Next(ctx context.Context) (*ClientMessage, error) {
 // features, and queues it. Content the pinned encoder would not write for
 // those features (cephmds.ErrServerMessageContent, cephmds.ErrServerMessageVersion), a frame over
 // MaxFrameSize with its 41-byte header (messenger.ErrLimitExceeded), a stale
-// generation (presence.ErrStaleGeneration), a full queue or a closed session refuse
+// generation (messenger.ErrStaleGeneration), a full queue or a closed session refuse
 // it before any write, wrapping messenger.ErrNotSent. An MClientSession OPEN records
 // its supported_features as the session's reconnect selector (see above).
 // ctx bounds only that decision.
-func (s *ClientSession) Send(ctx context.Context, generation uint64, o cephmds.ClientOutbound) (*Send, error) {
+func (s *ClientSession) Send(ctx context.Context, generation uint64, o cephmds.ClientOutbound) (presence.Send, error) {
 	id := s.link.Identity()
 	if id.Generation != generation {
-		return nil, daemon.NotSent(presence.ErrStaleGeneration)
+		return nil, daemon.NotSent(messenger.ErrStaleGeneration)
 	}
 	return s.send(ctx, generation, id.Features, o)
 }
 
-func (s *ClientSession) send(ctx context.Context, generation, features uint64, o cephmds.ClientOutbound) (*Send, error) {
+func (s *ClientSession) send(ctx context.Context, generation, features uint64, o cephmds.ClientOutbound) (presence.Send, error) {
 	n := s.messenger
 	data, err := mdsproto.EncodeClientOutbound(o, features, n.options.MaxFrameSize)
 	if err != nil {
@@ -307,10 +310,10 @@ func (s *ClientSession) send(ctx context.Context, generation, features uint64, o
 
 // Reply sends o to the client that delivered m, for the session generation
 // m arrived in and with its features, as Send does: once that generation
-// is no longer current it is refused with presence.ErrStaleGeneration. The header
+// is no longer current it is refused with messenger.ErrStaleGeneration. The header
 // TID is o's (MClientReply and MClientRequestForward carry the request's
 // TID, which is m.Transaction as received).
-func (m *ClientMessage) Reply(ctx context.Context, o cephmds.ClientOutbound) (*Send, error) {
+func (m *ClientMessage) Reply(ctx context.Context, o cephmds.ClientOutbound) (presence.Send, error) {
 	h := m.reply
 	if h == nil {
 		return nil, daemon.NotSent(errors.New("ceph: not a received client message"))
@@ -320,9 +323,8 @@ func (m *ClientMessage) Reply(ctx context.Context, o cephmds.ClientOutbound) (*S
 
 // Reply answers the command with MCommandReply and the TID captured at
 // receipt: the signed result, the status string and output as the data
-// segment, for the session generation the command arrived in. Each call
-// sends one reply.
-func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, output []byte) (*Send, error) {
+// segment, for the session generation the command arrived in. At most one reply can be queued, even through copies.
+func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, output []byte) (presence.Send, error) {
 	h := c.reply
 	if h == nil {
 		return nil, daemon.NotSent(errors.New("ceph: not a received command"))
@@ -331,5 +333,12 @@ func (c *ClientCommand) Reply(ctx context.Context, result int32, status string, 
 	if err != nil {
 		return nil, daemon.NotSent(err)
 	}
-	return sendLink(ctx, h.session.link, h.generation, m)
+	if !h.answered.CompareAndSwap(false, true) {
+		return nil, daemon.NotSent(presence.ErrReplyDuplicate)
+	}
+	out, err := sendLink(ctx, h.session.link, h.generation, m)
+	if errors.Is(err, messenger.ErrNotSent) {
+		h.answered.Store(false)
+	}
+	return out, err
 }

@@ -299,7 +299,7 @@ The daemon roles reach the control API through `client/control` and the OSD
 and MDS clients through `client/osd` and `client/mds`, and never import each
 other; what more than one role exposes (the admitted identity, the local
 state with its tickets and rotating keys, the causes that end a daemon, the
-MGR-protocol listener and peer, the ManagerMap projection (active identity renamed and addresses flattened) and the messages one role
+MGR-protocol listener and peer, the ManagerMap projection (active identity renamed and secondary Addresses omitted) and the messages one role
 sends and another receives) is declared in `daemon/presence`. The
 role-neutral core they stand on is `internal/daemoncore`: one daemon
 identity's MON control channel with its CephX tickets and rotating-secret

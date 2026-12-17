@@ -155,6 +155,9 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 	if err != nil || current.Generation() != 2 {
 		t.Fatal("new handle", current, err)
 	}
+	if _, err := old.NextMgrMap(ctx); !errors.Is(err, ErrMonitorExpired) {
+		t.Fatal("expired map wait", err)
+	}
 	if err := old.SendBeacon(ctx, Beacon{Available: event.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale beacon", err)
 	}
@@ -167,6 +170,9 @@ func TestMgrMonitorHandleExpiresWithItsSession(t *testing.T) {
 		t.Fatal("the expired handle's report was sent", n)
 	}
 	_ = d.Close()
+	if _, err := old.NextMgrMap(ctx); !errors.Is(err, ErrMonitorExpired) {
+		t.Fatal("expired map wait", err)
+	}
 	if err := old.SendBeacon(ctx, Beacon{Available: event.Role == RoleActive}); !errors.Is(err, ErrMonitorExpired) || !errors.Is(err, messenger.ErrNotSent) {
 		t.Fatal("stale beacon", err)
 	}

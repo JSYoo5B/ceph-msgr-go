@@ -378,8 +378,8 @@ func TestMonSendsRefuseOversizedFrames(t *testing.T) {
 	if m, err := pb.Next(ctx); err != nil || m.Front[0] != 9 {
 		t.Fatalf("%+v %v", m, err)
 	}
-	if resumes, resets := pa.State(); resumes != 0 || resets != 0 {
-		t.Fatalf("reconnected: resumes %d resets %d", resumes, resets)
+	if state := pa.State(); state.Resumes != 0 || state.Resets != 0 {
+		t.Fatalf("reconnected: state.Resumes %d state.Resets %d", state.Resumes, state.Resets)
 	}
 
 	client, err := cephx.NewClient("client.admin", cephx.FromKey(adminKey), 0)
@@ -455,7 +455,7 @@ func TestMonMgrSessionBoundsInboundMessages(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("two undelivered messages did not overflow a bound of one")
 	}
-	if !errors.Is(mgr.Err(), ErrPeerOverflow) {
+	if !errors.Is(mgr.Err(), messenger.ErrLinkOverflow) {
 		t.Fatalf("ended with %v", mgr.Err())
 	}
 }
@@ -725,8 +725,8 @@ func TestMonEndpointDialMonFailureKeepsACrossedSession(t *testing.T) {
 	if m, err := r.p.Next(ctx); err != nil || m.Front[0] != 7 {
 		t.Fatalf("%+v %v", m, err)
 	}
-	if resumes, resets := pb.State(); resets != 0 {
-		t.Fatalf("crossed session reset (resumes %d resets %d)", resumes, resets)
+	if state := pb.State(); state.Resets != 0 {
+		t.Fatalf("crossed session reset (state.Resumes %d state.Resets %d)", state.Resumes, state.Resets)
 	}
 }
 

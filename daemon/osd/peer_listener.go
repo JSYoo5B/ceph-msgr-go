@@ -47,17 +47,17 @@ import (
 // MON session, and the library sends nothing on its own: no reply, no map
 // share, no ack. Part 4 also decodes the client operation traffic.
 
-// Messenger names the public or cluster messenger of an OSD.
-type Messenger uint8
+// MessengerKind names the public or cluster messenger of an OSD.
+type MessengerKind uint8
 
 const (
 	// MessengerPublic is ms_public, at the public address.
-	MessengerPublic Messenger = 1
+	MessengerPublic MessengerKind = 1
 	// MessengerCluster is ms_cluster, at the cluster address.
-	MessengerCluster Messenger = 2
+	MessengerCluster MessengerKind = 2
 )
 
-func (m Messenger) String() string {
+func (m MessengerKind) String() string {
 	switch m {
 	case MessengerPublic:
 		return "public"
@@ -70,7 +70,7 @@ func (m Messenger) String() string {
 // PeerIdentity is what one accepted public or cluster session
 // established.
 type PeerIdentity struct {
-	Messenger Messenger
+	Messenger MessengerKind
 	// Generation is the SERVER_IDENT global sequence; the Authorize hook
 	// sees 0, because none is allocated before admission.
 	Generation uint64
@@ -89,8 +89,8 @@ type PeerIdentity struct {
 	TicketExpires time.Time
 	Caps          presence.PeerCaps
 	// CLIENT_IDENT fields.
-	Addresses     []Address
-	Target        Address
+	Addresses     []ceph.Address
+	Target        ceph.Address
 	PeerGlobalSeq uint64
 	PeerSupported uint64
 	PeerRequired  uint64
@@ -143,11 +143,11 @@ func (s *PeerSession) Close() error { return s.peer.close() }
 type PeerListenerOptions struct {
 	// Listener is the consumer's bound socket; the listener owns it.
 	Listener  net.Listener
-	Messenger Messenger
+	Messenger MessengerKind
 	// Addresses is the address vector this messenger advertises, the
 	// public addresses of the consumer's boot. A peer's
 	// CLIENT_IDENT target must belong to it.
-	Addresses      []Address
+	Addresses      []ceph.Address
 	ConnectionMode messenger.ConnectionMode
 	// Authorize admits or refuses each authenticated and identified peer
 	// (deny by default). A stock OSD refuses a ticket with empty or
@@ -168,9 +168,9 @@ type PeerListenerOptions struct {
 type PeerListenerState struct {
 	Closed     bool
 	Err        error
-	Messenger  Messenger
+	Messenger  MessengerKind
 	Bound      net.Addr
-	Advertised []Address
+	Advertised []ceph.Address
 	Handshakes int
 	Peers      int
 	Pending    int

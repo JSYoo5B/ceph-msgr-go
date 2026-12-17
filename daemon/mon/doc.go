@@ -108,7 +108,7 @@
 //   - An empty auth payload on msgr2 is refused with -EACCES.
 //   - Auth mode 1 to 9 (AUTH_MODE_AUTHORIZER, auth/Auth.h) verifies an
 //     authorizer; this is the MON-peer path.
-//   - Auth mode 10 to 19 (AUTH_MODE_MON) carries u8 mode, EntityName and u64
+//   - Auth mode 10 to 19 (AUTH_MODE_MON) carries u8 mode, ceph.EntityName and u64
 //     global_id. The method must be in auth_cluster_required for MON, OSD, MDS
 //     and MGR entity names and in auth_service_required otherwise
 //     (-EOPNOTSUPP). Global ID 0 gets a newly assigned one
@@ -495,7 +495,7 @@
 //  4. The MON-to-MGR authorizer builder (mon. name, global ID 0,
 //     consumer-supplied MGR rotating secret and its ID), and the mon-mgrc
 //     connector policy.
-//  5. The AUTH_MODE_MON server exchange: decode u8 mode, EntityName and global
+//  5. The AUTH_MODE_MON server exchange: decode u8 mode, ceph.EntityName and global
 //     ID, then the three CephX request types, and seal replies with
 //     consumer-supplied material through a consumer callback. Mode, method or
 //     global-ID refusals use the native return codes -EACCES, -EOPNOTSUPP and

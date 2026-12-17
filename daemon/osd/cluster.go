@@ -113,7 +113,7 @@ type ClusterOptions struct {
 	// its boot): CLIENT_IDENT and SERVER_IDENT carry it, an accepted peer's
 	// CLIENT_IDENT target must belong to it, and its msgr2 entry decides
 	// connection races. It needs a msgr2 entry.
-	Addresses      []Address
+	Addresses      []ceph.Address
 	ConnectionMode messenger.ConnectionMode
 	// Authorize admits or refuses each session that begins on a new peer
 	// address, dialed or accepted, and each CLIENT_IDENT that continues one
@@ -162,7 +162,7 @@ type ClusterIdentity struct {
 	TicketExpires time.Time
 	Caps          presence.PeerCaps
 	// Addresses is the peer's presented address vector.
-	Addresses     []Address
+	Addresses     []ceph.Address
 	PeerGlobalSeq uint64
 	Features      uint64
 	// PeerRestarted: the accepted CLIENT_IDENT that began this generation
@@ -183,7 +183,7 @@ type ClusterState struct {
 	Closed     bool
 	Err        error
 	Bound      net.Addr
-	Advertised []Address
+	Advertised []ceph.Address
 	Handshakes int
 	Peers      int
 	Pending    int
@@ -238,7 +238,7 @@ func (o *Daemon) Cluster(options ClusterOptions) (*Cluster, error) {
 	if err := checkOSDAddresses(options.Addresses); err != nil {
 		return fail(err)
 	}
-	if !slices.ContainsFunc(options.Addresses, func(a Address) bool { return a.Type == 2 }) {
+	if !slices.ContainsFunc(options.Addresses, func(a ceph.Address) bool { return a.Type == 2 }) {
 		return fail(errors.New("ceph: an OSD cluster address vector needs a msgr2 address"))
 	}
 	options.Addresses = slices.Clone(options.Addresses)
@@ -334,11 +334,9 @@ func (c *Cluster) shutdown(cause error) {
 		c.mu.Unlock()
 		return
 	}
-	{
-		c.closed = true
-		if c.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
-			c.failure = cause
-		}
+	c.closed = true
+	if c.failure == nil && cause != nil && !errors.Is(cause, messenger.ErrClosed) {
+		c.failure = cause
 	}
 	c.wg.Add(1)
 	c.signal()
@@ -348,7 +346,6 @@ func (c *Cluster) shutdown(cause error) {
 		_ = c.options.Listener.Close()
 	}
 	// Lossless.Close joins its workers; its links end with messenger.ErrClosed.
-
 	go func() {
 		defer c.wg.Done()
 		c.lossless.Close()
@@ -553,7 +550,7 @@ func (c *Cluster) adoptLocked(l *messenger.Link) *ClusterPeer {
 // peer beyond MaxPeers is refused with ErrClusterPeerLimit, closing a
 // session established meanwhile. An existing peer, dialed or accepted, is
 // returned as it is. ctx bounds only this call.
-func (c *Cluster) Dial(ctx context.Context, addresses []Address) (*ClusterPeer, error) {
+func (c *Cluster) Dial(ctx context.Context, addresses []ceph.Address) (*ClusterPeer, error) {
 	if err := checkOSDAddresses(addresses); err != nil {
 		return nil, err
 	}
@@ -687,29 +684,8 @@ func (p *ClusterPeer) Identity() ClusterIdentity {
 	return p.cluster.linkIdentity(p.link.Identity())
 }
 
-// ClusterPeerState is a local snapshot of a peer's session counters.
-type ClusterPeerState struct {
-	Closed, Ready bool
-	Err           error
-	Generation    uint64
-	// Resumes counts resumptions (RECONNECT_OK), Resets session resets
-	// (full SESSION_RESET received, or a restarted peer under a stricter
-	// native condition).
-	Resumes, Resets uint64
-	// Queued and Unacked are the messages not yet written and those
-	// written and not acknowledged.
-	Queued, Unacked int
-	InSeq, OutSeq   uint64
-}
-
-// State returns a local snapshot.
-func (p *ClusterPeer) State() ClusterPeerState {
-	s := p.link.State()
-	return ClusterPeerState{
-		Closed: s.Closed, Ready: s.Ready, Err: s.Err, Generation: s.Identity.Generation, Resumes: s.Resumes, Resets: s.Resets,
-		Queued: s.Queued, Unacked: s.Unacked, InSeq: s.InSeq, OutSeq: s.OutSeq,
-	}
-}
+// State returns a snapshot of this peer's session counters.
+func (p *ClusterPeer) State() presence.LinkState { return daemoncore.LinkState(p.link) }
 
 // Break closes the current transport as a transport fault would; the
 // session resumes as native does (standby until a message is queued, or

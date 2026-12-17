@@ -179,7 +179,7 @@ func TestMonEndpointAcceptsAnAuthModeMonClient(t *testing.T) {
 	if err != nil || in.Type != ceph.PingMessage || in.Generation != id.Generation || in.Front[0] != 7 {
 		t.Fatalf("inbound %+v %v", in, err)
 	}
-	if _, err := p.Send(ctx, id.Generation+1, presence.OutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, presence.ErrStaleGeneration) {
+	if _, err := p.Send(ctx, id.Generation+1, presence.OutboundMessage{Type: ceph.PingMessage}); !errors.Is(err, messenger.ErrNotSent) || !errors.Is(err, messenger.ErrStaleGeneration) {
 		t.Fatalf("stale send %v", err)
 	}
 	// An in-session request the handshake did not answer: rotating keys
@@ -246,7 +246,7 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 		if err := s.Result(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if state, _ := s.State(); state != SendAcknowledged {
+		if state, _ := s.State(); state != messenger.SendAcknowledged {
 			t.Fatalf("state %d", state)
 		}
 	}
@@ -259,8 +259,8 @@ func TestMonEndpointPeersResumeAndRefuseAWrongMonSecret(t *testing.T) {
 	if m, err := pb.Next(ctx); err != nil || m.Front[0] != 2 || m.Generation != 1 {
 		t.Fatalf("%+v %v", m, err)
 	}
-	if resumes, resets := pa.State(); resumes != 1 || resets != 0 {
-		t.Fatalf("resumes %d resets %d", resumes, resets)
+	if state := pa.State(); state.Resumes != 1 || state.Resets != 0 {
+		t.Fatalf("state.Resumes %d state.Resets %d", state.Resumes, state.Resets)
 	}
 	if s := b.listener.State(); s.Accepted != 1 || s.Continued != 1 {
 		t.Fatalf("listener %+v", s)

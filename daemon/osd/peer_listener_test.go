@@ -26,11 +26,11 @@ import (
 type peerListenerFixture struct {
 	daemon   *Daemon
 	listener *PeerListener
-	address  Address
+	address  ceph.Address
 	ring     cephx.Key
 }
 
-func newPeerListenerFixture(t *testing.T, messenger Messenger, authorize func(context.Context, PeerIdentity) error) *peerListenerFixture {
+func newPeerListenerFixture(t *testing.T, messenger MessengerKind, authorize func(context.Context, PeerIdentity) error) *peerListenerFixture {
 	t.Helper()
 	f := &peerListenerFixture{daemon: dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")}
 	if _, err := f.daemon.WaitRotatingKeys(daemontest.Bounded(t), 0); err != nil {
@@ -45,8 +45,8 @@ func newPeerListenerFixture(t *testing.T, messenger Messenger, authorize func(co
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.address = Address{Type: 2, Nonce: 55, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
-	f.listener, err = f.daemon.ListenPeers(PeerListenerOptions{Listener: bound, Messenger: messenger, Addresses: []Address{f.address}, Authorize: authorize})
+	f.address = ceph.Address{Type: 2, Nonce: 55, Endpoint: bound.Addr().(*net.TCPAddr).AddrPort()}
+	f.listener, err = f.daemon.ListenPeers(PeerListenerOptions{Listener: bound, Messenger: messenger, Addresses: []ceph.Address{f.address}, Authorize: authorize})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestOSDPeerListenersRecordRefusalsWithoutPublishing(t *testing.T) {
 
 func TestOSDPeerListenerValidatesItsOptions(t *testing.T) {
 	o := dialTestOSDDaemon(t, newFakeOSDMon(t, "3", "3"), "3")
-	address := []Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
+	address := []ceph.Address{{Type: 2, Endpoint: netip.MustParseAddrPort("127.0.0.1:6800")}}
 	for name, options := range map[string]PeerListenerOptions{
 		"no messenger": {Addresses: address},
 		"hb channel":   {Messenger: 3, Addresses: address},
